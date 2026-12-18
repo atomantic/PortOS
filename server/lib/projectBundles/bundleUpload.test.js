@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import express from './http/index.js';
-import { request } from './testHelper.js';
-import { errorMiddleware } from './errorHandler.js';
+import express from '../http/index.js';
+import { request } from '../testHelper.js';
+import { errorMiddleware } from '../errorHandler.js';
 
 const fixture = vi.hoisted(() => ({ mode: 'full' }));
 vi.mock('node:fs/promises', async original => {

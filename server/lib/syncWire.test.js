@@ -510,3 +510,9 @@ describe('syncWire', () => {
     });
   });
 });
+
+
+it('makes imported Music Video code inert again on the wire after local trust', () => {
+  const wire = sanitizeRecordForWire('musicVideoProject', { id: 'mv-example', bundleImport: { requiresCodeTrust: true }, composition: { mode: 'code' } });
+  expect(wire.importedCodeInert).toBe(true);
+});

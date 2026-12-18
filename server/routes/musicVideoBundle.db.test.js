@@ -1,7 +1,10 @@
 /** Disposable endpoint round trip for the footage-based Music Video bundle. */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { chromium } from 'playwright-core';
+import { browserSuiteCanRun, resolveTestChrome, resolveClientBundler } from '../lib/browserSuiteGate.js';
+import { buildRecordedViteFixture } from '../../scripts/lib/browserServedFiles.js';
 import { afterAll, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
@@ -44,7 +47,7 @@ const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.j
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
 const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./musicVideo/index.js');
-const { withTemporaryStoredZip64 } = await import('../lib/seekableStoredZip64.js');
+const { withTemporaryStoredZip64 } = await import('../lib/projectBundles/seekableStoredZip64.js');
 const { streamStoredZip } = await import('../lib/streamingZip.js');
 const roots = [], projectIds = [], catalogIds = [], mergeIds = [];
 afterAll(async () => {
@@ -69,7 +72,7 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
   await writeFile(join(PATHS.images, 'frame.metadata.json'), JSON.stringify({ prompt: 'fictional old frame' }));
   await writeFile(join(PATHS.videoThumbnails, 'thumb.png'), png);
   const bin = await findFfmpegWithLimiterLatency();
-  expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', 'color=c=blue:s=16x16:r=2', '-t', '1', '-c:v', 'mpeg4', join(PATHS.videos, 'clip.mp4')] })).ok).toBe(true);
+  expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', 'color=c=blue:s=16x16:r=2', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(PATHS.videos, 'clip.mp4')] })).ok).toBe(true);
   const video = await readFile(join(PATHS.videos, 'clip.mp4')); await writeFile(join(PATHS.videos, 'final.mp4'), video);
   expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:a', 'pcm_s16le', join(PATHS.music, 'same.wav')] })).ok).toBe(true);
   const audio = await readFile(join(PATHS.music, 'same.wav')); await writeFile(join(PATHS.audio, 'same.wav'), Buffer.from('different catalog audio'));
@@ -99,10 +102,16 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
   try {
     const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
     const zip = Buffer.from(await exported.arrayBuffer());
+    const sourceCode = 'function render(ctx) { ctx.fillRect(0, 0, 1, 1); }';
+    await projects.mutateProjectRecord(project.id, current => ({ project: { ...current, composition: { mode: 'code',
+      codeVideo: { sections: [{ id: 's1', source: sourceCode }] } } } }));
+    const codeExport = await fetch(`${base}/${project.id}/bundle-stream`);
+    expect(codeExport.status, await codeExport.clone().text()).toBe(200);
+    const codeZip = Buffer.from(await codeExport.arrayBuffer());
     const sourceArchive = join(sourceRoot, 'fixture.zip'); await writeFile(sourceArchive, zip);
     const unsafeZip = await withTemporaryStoredZip64(sourceArchive, async archive => {
       const manifest = JSON.parse((await archive.readSmall('manifest.json', 4 * 1024 * 1024)).toString());
-      manifest.project.composition = { mode: 'code', codeVideo: { source: 'throw new Error("must not run")' } };
+      manifest.project.composition = { mode: 'document', document: { directory: '../escape' } };
       const entries = [{ name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) }];
       for (const entry of archive.entries.filter(value => value.name.startsWith('assets/'))) entries.push({ name: entry.name, path: await archive.extract(entry.name, entry.name.slice('assets/'.length)) });
       const chunks = []; for await (const chunk of streamStoredZip(entries)) chunks.push(chunk);
@@ -142,6 +151,60 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     expect((await (await upload()).json()).project.id).toBe(imported.project.id);
     expect((await getCollection(musicVideoCollectionId(imported.project.id))).items).toEqual(restoredPool.items);
     expect(imported.project.bundleImport.media.find(item => item.filename === 'frame.png').provenance.sidecars[0].content).toContain('fictional old frame');
+    const codeForm = new FormData(); codeForm.append('file', new Blob([codeZip]), 'code-music-video.zip');
+    const codeResponse = await fetch(`${base}/import-bundle`, { method: 'POST', body: codeForm }), codeImport = await codeResponse.json();
+    expect(codeResponse.status, JSON.stringify(codeImport)).toBe(201); projectIds.push(codeImport.project.id);
+    expect(codeImport.project.importedCodeInert).toBe(true);
+    expect(codeImport.project.composition.codeVideo.sections[0].source).toBe(sourceCode);
+    expect((await fetch(`${base}/${codeImport.project.id}`)).status).toBe(200);
+    expect((await fetch(`${base}/${codeImport.project.id}/code/document`)).status).toBe(409);
+    expect((await fetch(`${base}/${codeImport.project.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ importedCodeInert: false }) })).status).toBe(400);
+    const clonedResponse = await fetch(`${base}/${codeImport.project.id}/clone`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(clonedResponse.status).toBe(201); const cloned = await clonedResponse.json(); projectIds.push(cloned.id);
+    expect(cloned.importedCodeInert).toBe(true);
+    expect((await fetch(`${base}/${cloned.id}/code/document`)).status).toBe(409);
+    expect((await fetch(`${base}/${codeImport.project.id}/render`, { method: 'POST' })).status).toBe(409);
+    const codeHistory = (await readHistorySnapshot()).find(row => row.id === codeImport.project.renderHistoryId);
+    expect(await probeVideoDuration(join(PATHS.videos, codeHistory.filename))).toBeCloseTo(1, 1);
+    const badTrust = await fetch(`${base}/${codeImport.project.id}/trust-imported-source`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(badTrust.status).toBe(400);
+    const chrome = resolveTestChrome(), client = resolve(import.meta.dirname, '../../client');
+    const browserReady = browserSuiteCanRun('Music Video bundle browser fixture', { Chrome: chrome, 'client workspace dependencies': resolveClientBundler(resolve(client, '..')) });
+    if (browserReady) {
+    const ui = join(targetRoot, 'browser-ui'); await mkdir(ui, { recursive: true });
+    await symlink(join(client, 'node_modules'), join(ui, 'node_modules'), 'dir');
+    const entry = `import React,{useState}from'react';import{createRoot}from'react-dom/client';import{createBrowserRouter,RouterProvider}from'${client}/src/lib/router/index.js';import Panel from'${client}/src/components/musicVideo/CodeVideoPanel.jsx';import Trust from'${client}/src/components/musicVideo/bundle/ImportedSourceTrust.jsx';function App(){const[p,setP]=useState(${JSON.stringify(codeImport.project)});return <main><Trust project={p} onTrusted={setP}/><Panel project={p} onProject={setP} productionReadiness={{}}/><video data-testid="saved-render" controls muted src=${JSON.stringify('/data/videos/' + codeHistory.filename)}/></main>}createRoot(document.getElementById('root')).render(<RouterProvider router={createBrowserRouter([{path:'*',element:<App/>}])}/>);`;
+    await writeFile(join(ui, 'entry.jsx'), entry);
+    await writeFile(join(ui, 'index.html'), '<html><body><div id="root"></div><script type="module" src="/entry.jsx"></script></body></html>');
+    const { build, react } = await import('../../client/src/test/clientBundler.js');
+    await buildRecordedViteFixture({ build, recordedRoot: client, temp: ui,
+      config: { configFile: false, root: ui, base: '/browser/', plugins: [react()], build: { outDir: join(ui, 'dist') }, logLevel: 'warn' } });
+    app.use('/browser', express.static(join(ui, 'dist')));
+    const browser = await chromium.launch({ executablePath: chrome, headless: true, chromiumSandbox: true });
+    try {
+      const page = await browser.newPage();
+      let sourceRequests = 0;
+      page.on('request', request => { if (request.url().includes('/code/document')) sourceRequests++; });
+      await page.goto(`${origin}/browser/index.html`);
+      await page.getByText(sourceCode, { exact: true }).waitFor();
+      expect(sourceRequests).toBe(0);
+      expect(await page.getByRole('button', { name: 'Trust imported source' }).isDisabled()).toBe(true);
+      await page.locator('[data-testid="saved-render"]').evaluate(video => video.play());
+      await page.waitForFunction(() => document.querySelector('video').currentTime > 0);
+      await page.getByLabel('I reviewed this source and trust it to run locally.').check();
+      const afterTrust = page.waitForResponse(response => response.url().includes('/code/document'));
+      await page.getByRole('button', { name: 'Trust imported source' }).click();
+      expect((await afterTrust).status()).toBe(200);
+      expect((await (await fetch(`${base}/${codeImport.project.id}`)).json()).importedCodeInert).toBeUndefined();
+    } finally { await browser.close(); }
+    } else {
+      const trusted = await fetch(`${base}/${codeImport.project.id}/trust-imported-source`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ acknowledgeLocalExecution: true }) });
+      expect(trusted.status).toBe(200);
+    }
+    const codeDocument = await fetch(`${base}/${codeImport.project.id}/code/document`);
+    expect(codeDocument.status, await codeDocument.clone().text()).toBe(200);
+    const trustedCodeExport = await fetch(`${base}/${codeImport.project.id}/bundle-stream`); expect(trustedCodeExport.status).toBe(200);
+    const trustedCodeZip = Buffer.from(await trustedCodeExport.arrayBuffer());
     const reexport = await fetch(`${base}/${imported.project.id}/bundle-stream`); expect(reexport.status).toBe(200);
     const reexportedZip = Buffer.from(await reexport.arrayBuffer());
     expect((await query('SELECT id, name, payload, updated_at FROM catalog_ingredients WHERE id = ANY($1) ORDER BY id', [[canonicalId, otherId]])).rows).toEqual(before);
@@ -164,5 +227,11 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     expect(reimportResponse.status, JSON.stringify(reimport)).toBe(201); projectIds.push(reimport.project.id);
     expect(reimport.project.scenes[0].referenceImageId).not.toBe(reimport.project.scenes[0].videoHistoryId);
     expect(await readFile(join(PATHS.music, reimport.project.uploadedAudioFilename))).toEqual(audio);
+    const fourthRoot = createTempDataRoot('mv-bundle-code-reimport-'); roots.push(fourthRoot); fixture.root = fourthRoot; fixture.instance = 'fictional-mv-code-reimport';
+    const trustedForm = new FormData(); trustedForm.append('file', new Blob([trustedCodeZip]), 'trusted-code.zip');
+    const trustedImportResponse = await fetch(`${base}/import-bundle`, { method: 'POST', body: trustedForm }), trustedImport = await trustedImportResponse.json();
+    expect(trustedImportResponse.status, JSON.stringify(trustedImport)).toBe(201); projectIds.push(trustedImport.project.id);
+    expect(trustedImport.project.importedCodeInert).toBe(true);
+    expect((await fetch(`${base}/${trustedImport.project.id}/code/document`)).status).toBe(409);
   } finally { fixture.fail = false; await closeLoopbackServer(server); }
-}, 30000);
+}, 120000);

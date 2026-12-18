@@ -1,4 +1,4 @@
-/** Native footage-based Music Video bundle. All media is staged and verified without running source. */
+/** Native Music Video bundle for footage and embedded code; imported source remains inert. */
 import { createHash } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
 import { lstat, readFile, statfs } from 'node:fs/promises';
@@ -8,11 +8,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { PATHS } from '../../lib/fileUtils.js';
 import { withTransaction } from '../../lib/db.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
-import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { sendStagedBundle, withStagedBundleExport } from '../../lib/stagedBundleExport.js';
-import { withTemporaryStoredZip64 } from '../../lib/seekableStoredZip64.js';
+import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
+import { withTemporaryStoredZip64 } from '../../lib/projectBundles/seekableStoredZip64.js';
 import { exportSliceForRef } from '../catalogDB/facets.js';
 import { getTrack } from '../tracks/index.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
@@ -27,6 +26,7 @@ import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';
 import { linkFilmBundleCatalog } from '../writersRoom/filmBundleCatalogCommit.js';
 import { publishFilmCollection } from '../writersRoom/filmBundleCollection.js';
 import { getStoredProjectRecord } from './projects.js';
+import { createImportedMusicVideoRecord } from './projects/projectsDB.js';
 import { projectTakeAssets } from './mediaPool.js';
 import * as projectLogic from './projectsLogic.js';
 import { collectMusicVideoReferences, remapMusicVideoReferences } from './bundleReferences.js';
@@ -218,16 +218,16 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
         }
         const notes = ['The packaged soundtrack is attached locally; any source track link and project lineage are retained as provenance.',
           'Source image metadata and video history are retained as provenance; verify reused Catalog references before rendering again.'];
+        const requiresCodeTrust = mapped.composition?.mode === 'code' || !!mapped.composition?.codeVideo;
         const result = { ...mapped, id, parentProjectId: null, rootProjectId: null, trackId: null,
+          ...(requiresCodeTrust ? { importedCodeInert: true } : {}),
           uploadedAudioFilename: audio ? published.get(keyOf('music', audio.filename)).filename : null,
-          bundleImport: { archiveSha256: archiveHash, instanceId: instance, sourceProject: project, sourceCatalog: catalog,
+          bundleImport: { archiveSha256: archiveHash, instanceId: instance, requiresCodeTrust, sourceProject: project, sourceCatalog: catalog,
             sourceHistory: history, sourceCollection: collection, sourceAudio: audio, catalogReport: linked, notes,
             media: [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(keyOf(asset.area, asset.filename)).filename })) } };
         const prepared = projectLogic.beforeSave(result), stored = projectLogic.toStored(prepared);
         if (!isDeepStrictEqual(projectLogic.afterLoad(stored), result)) throw conflict('Music Video project cannot be restored without changing its state');
-        const created = await client.query(`INSERT INTO music_video_projects (id, status, data, created_at, updated_at, deleted, deleted_at)
-          VALUES ($1, $2, $3::jsonb, $4, $5, false, NULL) ON CONFLICT (id) DO NOTHING RETURNING id`,
-        [id, projectLogic.mirrorStatus(result.status), toPgJson(stored), projectLogic.mirrorTimestamp(result.createdAt, timestamp), projectLogic.mirrorTimestamp(result.updatedAt, timestamp)]);
+        const created = await createImportedMusicVideoRecord(client, id, result, stored, timestamp);
         if (!created.rowCount) throw conflict('Music Video project identity already exists');
         return { project: result, report: { reusedImport: false, catalog: linked, notes } };
       };

@@ -33,11 +33,12 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
   useEffect(() => {
     let active = true;
     setError('');
+    if (project.importedCodeInert) { setDoc(null); return () => { active = false; }; }
     getMusicVideoCodeDocument(project.id, { silent: true })
       .then((next) => { if (active) setDoc(next); })
       .catch((err) => { if (active) setError(err?.message || 'Could not build the code preview'); });
     return () => { active = false; };
-  }, [project.id, project.composition?.codeVideo?.generatedAt]);
+  }, [project.id, project.composition?.codeVideo?.generatedAt, project.importedCodeInert]);
 
   const sections = useMemo(() => doc?.song?.sections || doc?.timeline?.sections || [], [doc]);
   const fps = doc?.fps || 24;
@@ -63,7 +64,7 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
 
   const revision = String(project.composition?.codeVideo?.generatedAt || '');
   const request = useMemo(() => ({ kind: 'music-video-code', projectId: project.id, revision }), [project.id, revision]);
-  const preview = useGeneratedPreview({ active: true, request });
+  const preview = useGeneratedPreview({ active: !project.importedCodeInert, request });
 
   const seek = useCallback((time) => {
     const next = Math.min(Math.max(0, time), duration || time);
@@ -171,6 +172,9 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
 
   return (
     <section className="mt-3 space-y-2 rounded-lg border border-port-border bg-port-bg p-2" aria-label="Code-rendered preview">
+      {project.importedCodeInert && <details open><summary>Imported source (inert)</summary>
+        {(project.composition?.codeVideo?.sections || []).map(item => <div key={item.id}><p>{item.id}</p><pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{item.source}</pre></div>)}
+      </details>}
       <div className="flex flex-wrap items-end gap-2">
         <DefaultModelRunsOn />
         <p className="text-xs text-port-text-muted">Nothing is sent until you click.</p>

@@ -1,12 +1,12 @@
 /** Nonexecuting validation of the standalone Production Film bundle manifest. */
 import { z } from '../../lib/schema/index.js';
-import { PRODUCTION_FILM_MAX_ITEMS } from '../../lib/productionFilmBundleLimits.js';
+import { PRODUCTION_FILM_MAX_ITEMS } from '../../lib/projectBundles/productionFilmBundleLimits.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeBlenderMotionReferences } from '../../lib/musicVideo/musicVideoBlender.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { createFilmSchema } from '../../lib/codeAnimationFilms.js';
-import { filmBundleCatalogSchema } from '../../lib/filmBundleCatalogValidation.js';
+import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
 import { isFilmBundleAssetName } from '../writersRoom/filmBundleArchive.js';
 import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';
 import { isPortableFilmWorkspacePath } from '../film/bundleWorkspaceSnapshot.js';

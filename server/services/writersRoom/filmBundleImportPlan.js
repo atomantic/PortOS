@@ -6,7 +6,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
-import { filmBundleCatalogSchema } from '../../lib/filmBundleCatalogValidation.js';
+import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
 import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
 import { isFilmBundleAssetName, readFilmBundleArchive } from './filmBundleArchive.js';
 import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';

@@ -15,7 +15,7 @@ import { exportSliceForRef } from '../catalogDB/facets.js';
 import { FILM_BUNDLE_MAX_BYTES, isFilmBundleAssetName, validateFilmBundleEnvelope, writeFilmBundleArchive } from './filmBundleArchive.js';
 import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
 import { planFilmBundleImport, planFilmBundleManifest } from './filmBundleImportPlan.js';
-import { sendStagedBundle, withStagedBundleExport } from '../../lib/stagedBundleExport.js';
+import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 
 const MAX_MEDIA_BYTES = FILM_BUNDLE_MAX_BYTES - 4 * 1024 * 1024;
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'FILM_BUNDLE_EXPORT' });

@@ -12,7 +12,7 @@ import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services
 import { dawBounceSynthLanes } from '../services/dawSessions/synthScores.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
 import { readFile, unlink } from 'node:fs/promises';
-import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/bundleUpload.js';
+import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/projectBundles/bundleUpload.js';
 import { isFileBackend } from '../lib/pgFileFacade.js';
 import { DAW_BUNDLE_MAX_BYTES } from '../lib/daw/dawLimits.js';
 

@@ -49,7 +49,7 @@ const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./codeAnimationFilms.js');
 const { default: codeRoutes } = await import('./codeAnimation.js');
 const { default: catalogRoutes } = await import('./catalogIngredients.js');
-const { withTemporaryStoredZip64 } = await import('../lib/seekableStoredZip64.js');
+const { withTemporaryStoredZip64 } = await import('../lib/projectBundles/seekableStoredZip64.js');
 const { streamStoredZip } = await import('../lib/streamingZip.js');
 const projectIds = [], catalogIds = [], mergeIds = [], roots = [];
 afterAll(async () => {

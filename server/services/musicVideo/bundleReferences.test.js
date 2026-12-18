@@ -15,11 +15,20 @@ it('keeps same-named image and video references distinct across the board, marks
   expect(restored.concept.subjects[0].ingredientId).toBe('cat-new');
 });
 
-it('refuses executable compositions, live jobs and ambiguous untyped asset references', () => {
-  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'code' } }, null, [])).toThrow(/executable composition/);
+it('refuses unsupported document compositions, live jobs and ambiguous untyped asset references', () => {
+  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'document' } }, null, [])).toThrow(/documents and drafts/);
+  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'eidoverse' } }, null, [])).toThrow(/Eidoverse.*external dependency/);
+  expect(() => collectMusicVideoReferences({ ...sample(), composition: { mode: 'blender' } }, null, [])).toThrow(/Blender workspaces/);
   expect(() => collectMusicVideoReferences({ ...sample(), composition: 'code' }, null, [])).toThrow(/Invalid/);
   expect(() => collectMusicVideoReferences({ ...sample(), concept: { universeId: 'external' } }, null, [])).toThrow(/external/);
   expect(() => collectMusicVideoReferences({ ...sample(), createdAt: {} }, null, [])).toThrow(/Invalid/);
   expect(() => collectMusicVideoReferences({ ...sample(), renderResume: { attempt: 1 } }, null, [])).toThrow(/active/);
   expect(() => collectMusicVideoReferences({ ...sample(), other: { assetId: 'same.png' } }, null, [])).toThrow(/untyped/);
+});
+
+
+it('accepts bounded code as data but rejects invalid source sections', () => {
+  const project = { ...sample(), composition: { mode: 'code', codeVideo: { sections: [{ id: 's1', source: 'function render(ctx) { ctx.fillRect(0, 0, 1, 1); }' }] } } };
+  expect(() => collectMusicVideoReferences(project, null, [])).not.toThrow();
+  expect(() => collectMusicVideoReferences({ ...project, composition: { mode: 'code', codeVideo: { sections: [{ id: 's1', source: 'fetch("https://example.invalid")' }] } } }, null, [])).toThrow(/Invalid Music Video code/);
 });

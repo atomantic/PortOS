@@ -348,3 +348,5 @@ export {
 } from './apiMusicVideoProjects.js';
 
 export const importMusicVideoBundle = (file, options = {}) => request('/music-video/import-bundle', { ...options, method: 'POST', body: uploadBody(file, file.name) });
+
+export const trustImportedMusicVideoSource = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/trust-imported-source`, { ...options, method: 'POST', body: JSON.stringify({ acknowledgeLocalExecution: true }) });

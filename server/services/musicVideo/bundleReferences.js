@@ -1,6 +1,7 @@
 /** Bounded reference walk for native Music Video bundles. No imported source is run. */
 import { ServerError } from '../../lib/errorHandler.js';
 import { projectTakeAssets } from './mediaPool.js';
+import { isDeterministicCodeSource } from '../../lib/musicVideo/musicVideoValidation.js';
 
 const fail = message => new ServerError(message, { status: 422, code: 'MUSIC_VIDEO_BUNDLE_UNSUPPORTED' });
 const imageKey = key => /imageids?$/i.test(key) && !/jobid$/i.test(key);
@@ -22,9 +23,17 @@ export function assertSupportedMusicVideoBundle(project) {
     || (project.trackId != null && (typeof project.trackId !== 'string' || project.trackId.length > 128))
     || (project.uploadedAudioFilename != null && typeof project.uploadedAudioFilename !== 'string')) throw fail('Invalid Music Video project fields');
   const composition = project.composition || {};
-  if (!['concat', 'composed'].includes(composition.mode || 'concat') || composition.codeVideo || composition.document || composition.documentDraft
-    || composition.eidoverseScene || project.blender || project.scenes.some(scene => scene?.codeClip || scene?.visualLayer === 'code')) {
-    throw fail('This Music Video has an executable composition; this bundle version cannot restore it safely yet');
+  if (composition.mode === 'eidoverse' || composition.eidoverseScene) throw fail('This Music Video depends on an Eidoverse scene; that external dependency is not yet supported by the bundle');
+  if (composition.mode === 'document' || composition.document || composition.documentDraft) throw fail('Music Video composition documents and drafts are not yet supported by the bundle');
+  if (composition.mode === 'blender' || project.blender) throw fail('Music Video Blender workspaces are not yet supported by the bundle');
+  if (!['concat', 'composed', 'code'].includes(composition.mode || 'concat') || project.scenes.some(scene => scene?.codeClip || scene?.visualLayer === 'code')) {
+    throw fail('This Music Video contains a mode or code-driven shot not yet supported by the bundle');
+  }
+  if (composition.codeVideo) {
+    const code = composition.codeVideo;
+    if (!record(code) || !Array.isArray(code.sections) || code.sections.length > 40
+      || code.sections.some(section => !record(section) || typeof section.id !== 'string' || !section.id || section.id.length > 64 || !isDeterministicCodeSource(section.source))
+      || new Set(code.sections.map(section => section.id)).size !== code.sections.length) throw fail('Invalid Music Video code sections');
   }
   if (project.status === 'rendering' || project.renderResume || project.renderingOn || project.renderPartialFilename
     || project.autonomousRun || (Array.isArray(project.productionRuns) && project.productionRuns.some(run => ['running', 'queued'].includes(run?.status)))) {

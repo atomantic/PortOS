@@ -6,7 +6,7 @@ import { lstat, mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
-import { unsafeZipEntryName } from './zipArchive.js';
+import { unsafeZipEntryName } from '../zipArchive.js';
 
 const CHUNK = 64 * 1024;
 const UINT32_MAX = 0xffffffff;

@@ -11,6 +11,7 @@ import { rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { requireTrustedMusicVideoSource } from './importedSourceTrust.js';
 import { buildCodeDocument } from './codeComposition.js';
 import { buildCodeTimeline, buildSongDocument, codeFrameSize, paletteFromProject, quantizeSongDuration } from './codeTimeline.js';
 
@@ -39,6 +40,7 @@ export function _muxExactArgs(videoPath, audioPath, outputPath, durationSec, aud
  * No provider call and no footage. Throws NO_TIMELINE / INVALID_EXCERPT_RANGE.
  */
 export function prepareCodeRender(project, { windowStart = null, windowEnd = null } = {}) {
+  requireTrustedMusicVideoSource(project);
   const timeline = buildCodeTimeline(project);
   if (!(timeline.durationSec > 0) || timeline.sections.length === 0) {
     throw new ServerError('Code-rendered video needs a song duration — analyze the track or time a scene or lyric line', { status: 422, code: 'NO_TIMELINE' });

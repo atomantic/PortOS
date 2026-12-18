@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { ServerError } from './errorHandler.js';
-import { streamStoredZip } from './streamingZip.js';
+import { ServerError } from '../errorHandler.js';
+import { streamStoredZip } from '../streamingZip.js';
 import { PRODUCTION_FILM_MAX_ZIP_ENTRIES } from './productionFilmBundleLimits.js';
 
 const CHUNK = 64 * 1024;

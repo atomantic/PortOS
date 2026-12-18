@@ -76,6 +76,8 @@ export function stripMusicVideoLocalRenderPins(record, { stripVideoBackend = tru
     blender: _blender,
     ...shared
   } = record;
+  // Trust is installation-local. A peer receiving imported code must make its own decision.
+  if (shared.bundleImport?.requiresCodeTrust === true) shared.importedCodeInert = true;
   // Only the portable versioned packet crosses the existing opted-in project wire.
   // Reject malformed/unsafe peer payloads instead of preserving unknown fields.
   if (shared.festivalPacket != null) {

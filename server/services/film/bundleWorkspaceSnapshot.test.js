@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { withStagedBundleExport } from '../../lib/stagedBundleExport.js';
+import { withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
 import { snapshotFilmWorkspace } from './bundleWorkspaceSnapshot.js';
 
 const roots = [];

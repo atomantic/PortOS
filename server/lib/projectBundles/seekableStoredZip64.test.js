@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { afterAll, describe, expect, it } from 'vitest';
-import { streamStoredZip } from './streamingZip.js';
+import { streamStoredZip } from '../streamingZip.js';
 import { withSeekableStoredZip64, withTemporaryStoredZip64 } from './seekableStoredZip64.js';
 
 const root = await mkdtemp(join(tmpdir(), 'portos-zip64-test-'));

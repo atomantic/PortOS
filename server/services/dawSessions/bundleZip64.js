@@ -3,7 +3,7 @@ import { isUtf8 } from 'node:buffer';
 import { statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { ServerError } from '../../lib/errorHandler.js';
-import { withTemporaryStoredZip64 } from '../../lib/seekableStoredZip64.js';
+import { withTemporaryStoredZip64 } from '../../lib/projectBundles/seekableStoredZip64.js';
 import { DAW_MANIFEST_MAX_BYTES, parseDawBundleManifest } from './bundle.js';
 
 const bad = message => new ServerError(message, { status: 400, code: 'DAW_BUNDLE_INVALID' });

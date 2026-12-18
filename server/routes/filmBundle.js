@@ -4,7 +4,7 @@ import { readFile, unlink } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/bundleUpload.js';
+import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/projectBundles/bundleUpload.js';
 import { isFileBackend } from '../lib/pgFileFacade.js';
 import { FILM_BUNDLE_MAX_BYTES } from '../services/writersRoom/filmBundleArchive.js';
 

@@ -1,4 +1,4 @@
-/** Run a disposable DAW, Film or Production crash probe against portos_test only. */
+/** Run a disposable DAW, Film, Production or Music Video crash probe against portos_test only. */
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -9,13 +9,13 @@ import { fileURLToPath } from 'node:url';
 
 if (process.env.PGTESTDATABASE && process.env.PGTESTDATABASE !== 'portos_test') throw new Error('Crash probe requires portos_test');
 const mode = process.argv[2] || 'daw';
-if (!['daw', 'film', 'production'].includes(mode)) throw new Error('Choose daw, film or production');
+if (!['daw', 'film', 'production', 'music-video'].includes(mode)) throw new Error('Choose daw, film, production or music-video');
 const boundary = process.argv[3] || 'before-commit';
 if (!['before-commit', 'after-commit'].includes(boundary)) throw new Error('Choose before-commit or after-commit');
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = await mkdtemp(join(tmpdir(), `portos-${mode}-crash-`));
-const title = mode === 'daw' ? `Fictional crash bundle ${randomUUID()}` : mode === 'film' ? `Fictional film crash ${randomUUID()}` : `Fictional production crash ${randomUUID()}`;
-const testFile = mode === 'production' ? 'productionFilm' : mode;
+const title = mode === 'daw' ? `Fictional crash bundle ${randomUUID()}` : mode === 'film' ? `Fictional film crash ${randomUUID()}` : mode === 'music-video' ? `Fictional music video crash ${randomUUID()}` : `Fictional production crash ${randomUUID()}`;
+const testFile = mode === 'production' ? 'productionFilm' : mode === 'music-video' ? 'musicVideo' : mode;
 await writeFile(join(root, '.portos-bundle-crash-fixture'), 'disposable');
 const run = phase => new Promise((resolve, reject) => {
   console.log(`Running disposable ${mode} crash fixture: ${phase}`);
@@ -56,6 +56,12 @@ try {
       await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [records.rows.map(row => row.id)]);
       await query('DELETE FROM daw_sessions WHERE title = $1', [title]);
       await query('DELETE FROM tracks WHERE title = $1', [title]);
+    } else if (mode === 'music-video') {
+      const projects = (await query("SELECT id FROM music_video_projects WHERE data->>'name' = $1", [title])).rows.map(row => row.id);
+      await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [projects]);
+      await query("DELETE FROM media_assets WHERE data->>'musicVideoImportProjectId' = ANY($1)", [projects]);
+      await query("DELETE FROM catalog_ingredient_refs WHERE ref_kind = 'music-video' AND ref_id = ANY($1)", [projects]);
+      await query('DELETE FROM music_video_projects WHERE id = ANY($1)', [projects]);
     } else if (mode === 'production') {
       const projects = (await query('SELECT id FROM code_animation_projects WHERE title = $1', [title])).rows.map(row => row.id);
       await query("DELETE FROM catalog_ingredient_refs WHERE ref_kind = 'production-film' AND ref_id = ANY($1)", [projects]);

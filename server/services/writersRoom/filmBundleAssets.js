@@ -5,7 +5,7 @@ import { extname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
+import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { isFilmBundleAssetName } from './filmBundleArchive.js';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');

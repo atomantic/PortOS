@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { filmBundleCatalogSchema } from '../../lib/filmBundleCatalogValidation.js';
+import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
 import { createIngredient, findIngredientsByName, getIngredient } from '../catalogDB/ingredients.js';
 import { linkIngredientToRef } from '../catalogDB/refs.js';
 import { attachMedia } from '../catalogDB/media.js';

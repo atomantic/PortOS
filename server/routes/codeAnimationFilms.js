@@ -1,7 +1,7 @@
 /** Standalone films in Code Animation Production. */
 import { Router } from '../lib/http/index.js';
 import { unlink } from 'node:fs/promises';
-import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/bundleUpload.js';
+import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/projectBundles/bundleUpload.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

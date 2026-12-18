@@ -1611,3 +1611,15 @@ describe('beforeSave frame cast re-stamp (#16375)', () => {
     expect(beforeSave(saved)).toBe(saved);
   });
 });
+
+
+it('does not let a peer change the local trust decision or replace imported source', () => {
+  const local = { id: 'mv-example', updatedAt: '2020-01-01T00:00:00.000Z', importedCodeInert: true,
+    bundleImport: { requiresCodeTrust: true }, composition: { mode: 'code', codeVideo: { sections: [{ id: 's', source: 'local' }] } } };
+  const remote = { ...local, importedCodeInert: false, updatedAt: '2021-01-01T00:00:00.000Z', composition: { mode: 'code', codeVideo: { sections: [{ id: 's', source: 'remote' }] } } };
+  const result = mergeProjectRecord(local, remote);
+  expect(result.next.importedCodeInert).toBe(true);
+  expect(result.next.composition.codeVideo).toEqual(local.composition.codeVideo);
+  const trusted = { ...local }; delete trusted.importedCodeInert;
+  expect(mergeProjectRecord(trusted, { ...remote, importedCodeInert: true }).next.importedCodeInert).toBeUndefined();
+});

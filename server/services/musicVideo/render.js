@@ -27,6 +27,7 @@
  * rather than whatever the current beat grid would produce.
  */
 
+import { requireTrustedMusicVideoSource } from './importedSourceTrust.js';
 import { spawn } from '../../lib/childProcess.js';
 import { existsSync } from 'fs';
 import { readdir, unlink } from 'fs/promises';
@@ -293,6 +294,7 @@ export async function renderMusicVideoVariant(projectId, variant, options = {}) 
 
 async function renderAdmittedMusicVideo(projectId, options, permit, variant = null) {
   const project = await requireProject(projectId);
+  if (project.composition?.mode === 'code') requireTrustedMusicVideoSource(project);
   assertProductionApproval(project, 'storyboard', { startedBy: options?.startedBy });
   if (typeof options?.codeDirectory === 'string' && options.codeDirectory) {
     throw new ServerError('Import and select the composition document before rendering.', { status: 409, code: 'MUSIC_VIDEO_UNREVIEWED_DIRECTORY' });

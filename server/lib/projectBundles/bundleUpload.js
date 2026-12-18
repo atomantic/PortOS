@@ -1,8 +1,8 @@
 /** Disk-backed bundle upload admission and native ZIP64 format detection. */
 import { open, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { asyncHandler, ServerError } from './errorHandler.js';
-import { uploadSingle } from './multipart.js';
+import { asyncHandler, ServerError } from '../errorHandler.js';
+import { uploadSingle } from '../multipart.js';
 
 const MAX_ARCHIVE_BYTES = 101 * 1024 ** 3;
 

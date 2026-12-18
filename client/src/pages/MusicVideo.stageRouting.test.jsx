@@ -5,7 +5,7 @@ import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZ
 import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
-import { importMusicVideoBundle, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
+import { importMusicVideoBundle, trustImportedMusicVideoSource, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
 import { listTracks } from '../services/apiTracks.js';
 
 installMusicVideoPageHooks();
@@ -734,4 +734,20 @@ describe('Music Video native bundles', () => {
     render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Export project bundle' })).toHaveAttribute('href', '/api/music-video/mv-1/bundle-stream');
   });
+});
+
+
+it('requires a source review before trusting an imported Music Video', async () => {
+  const project = { ...PROJECT_WITH_CLIP, importedCodeInert: true, bundleImport: { requiresCodeTrust: true, notes: [] } };
+  listMusicVideoProjects.mockResolvedValue([project]);
+  getMusicVideoProject.mockResolvedValue(project);
+  trustImportedMusicVideoSource.mockResolvedValue({ ...project, importedCodeInert: undefined });
+  render(<MemoryRouter initialEntries={['/music-video/mv-1/board']}><LocationProbe />{MV_ROUTES}</MemoryRouter>);
+  const button = await screen.findByRole('button', { name: 'Trust imported source' });
+  expect(button).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('I reviewed this source and trust it to run locally.'));
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await waitFor(() => expect(trustImportedMusicVideoSource).toHaveBeenCalledWith('mv-1', { silent: true }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Trust imported source' })).not.toBeInTheDocument());
 });

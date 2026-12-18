@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { filmBundleCatalogSchema } from '../../lib/filmBundleCatalogValidation.js';
+import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
 import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
 import { sanitizeCollection } from '../mediaCollections/collectionStore.js';
 import { musicVideoCollectionId } from '../mediaCollections/ownerAdapters.js';

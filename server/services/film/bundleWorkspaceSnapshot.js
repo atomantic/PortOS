@@ -6,7 +6,7 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { PRODUCTION_FILM_MAX_ITEMS } from '../../lib/productionFilmBundleLimits.js';
+import { PRODUCTION_FILM_MAX_ITEMS } from '../../lib/projectBundles/productionFilmBundleLimits.js';
 
 const MAX_DEPTH = 16;
 const MAX_PATH_BYTES = 1024;

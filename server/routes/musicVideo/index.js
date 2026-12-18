@@ -24,7 +24,8 @@ import { activeDcp } from '../../services/musicVideo/dcp.js';
 import { musicVideoReferenceBreakdownSchema } from '../../lib/musicVideo/routeValidation/misc.js';
 import { Router } from '../../lib/http/index.js';
 import { unlink } from 'node:fs/promises';
-import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../../lib/bundleUpload.js';
+import { trustImportedFilmSchema } from '../../lib/codeAnimationFilms.js';
+import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../../lib/projectBundles/bundleUpload.js';
 import { finishedOutsideBlocker } from '../../lib/musicVideo/musicVideoFinishedOutside.js';
 import { musicVideoCompletionBlocker } from '../../lib/musicVideo/musicVideoCompletion.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
@@ -103,6 +104,19 @@ router.get('/:id/bundle-stream', asyncHandler(async (req, res) => {
   try { await (await import('../../services/musicVideo/bundle.js')).streamMusicVideoBundle(req.params.id, res, { signal: abort.signal }); }
   catch (error) { throw bundleSpaceError(error); }
   finally { res.off('close', onClose); }
+}));
+
+// Trust changes only this installation's execution boundary; it does not start a preview or render.
+router.post('/:id/trust-imported-source', asyncHandler(async (req, res) => {
+  validateRequest(trustImportedFilmSchema, req.body ?? {});
+  const { project } = await mutateProjectRecord(req.params.id, current => {
+    if (current.importedCodeInert !== true || current.bundleImport?.requiresCodeTrust !== true) {
+      throw new ServerError('This project has no inert imported source to trust', { status: 409, code: 'MUSIC_VIDEO_SOURCE_NOT_INERT' });
+    }
+    const { importedCodeInert: _inert, ...next } = current;
+    return { project: { ...next, bundleImport: { ...current.bundleImport, trustedAt: new Date().toISOString() } } };
+  });
+  res.json(project);
 }));
 
 // Unpaged requests return cards in store order; explicit pagination without summary=1 returns full records.

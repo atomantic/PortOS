@@ -6,7 +6,7 @@ import { extname, join } from 'node:path';
 import { afterTransactionCommit } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
-import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
+import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { mediaCollectionStore, sanitizeCollection } from '../mediaCollections/collectionStore.js';
 import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 

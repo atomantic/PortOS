@@ -1,6 +1,6 @@
 /** Bounded Catalog subset carried by a Film bundle. */
-import { z } from './schema/index.js';
-import { catalogIngredientCreateSchema } from './catalog/catalogValidation.js';
+import { z } from '../schema/index.js';
+import { catalogIngredientCreateSchema } from '../catalog/catalogValidation.js';
 
 const media = z.strictObject({ kind: z.string().min(1).max(32), sha256: z.string().regex(/^[a-f0-9]{64}$/) });
 const item = catalogIngredientCreateSchema.pick({ type: true, name: true, payload: true, tags: true }).extend({
