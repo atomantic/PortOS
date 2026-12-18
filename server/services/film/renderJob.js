@@ -355,6 +355,8 @@ async function runContactSheet({
  * final, encoded; rejects with the reason otherwise.
  */
 export async function runBlenderShotRender(entry, { owner, shotId, quality, force = false, times = null, sheet = null }) {
+  const { requireExecutableFilmSource } = await import('./owner.js');
+  await requireExecutableFilmSource(owner);
   const { signal } = entry.abort;
   const log = await openBlenderJobLog(owner, entry.job.id);
   updateBlenderJob(entry, { status: 'running', logFile: log.file });

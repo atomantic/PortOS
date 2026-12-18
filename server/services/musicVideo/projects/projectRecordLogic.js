@@ -333,6 +333,7 @@ export function cloneProjectRecord(source, {
     // notes and the renders they are about stay with the source either way.
     ...(source.blender ? { blender: {
       settings: source.blender.settings,
+      ...(blenderFilm && source.blender.importedCodeInert === true ? { importedCodeInert: true } : {}),
       ...(blenderFilm && !videoVariant ? {
         sceneMap: Object.fromEntries(Object.entries(source.blender.sceneMap || {})
           .filter(([, sceneId]) => sceneIdMap.has(sceneId)).map(([shotId, sceneId]) => [shotId, sceneIdMap.get(sceneId)])),

@@ -6,7 +6,7 @@
  * after restart, bounded to two retries; completed frames are reused. Stills
  * remain memory-only. Cancellation removes intent and kills the process group.
  */
-import { filmOwnerKey } from './owner.js';
+import { filmOwnerKey, requireExecutableFilmSource } from './owner.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { readPendingBlenderRenders, writePendingBlenderRenders, removePendingBlenderShots } from './pending.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -95,7 +95,7 @@ export function enqueueBlenderRenders(owner, options) {
 async function enqueue(owner, { shotIds = null, quality, times = null, sheet = null, force = false, onlyStale = false }) {
   assertNotSyncing(owner);
 
-  const { settings } = normalizeBlenderRecord(await owner.readRecord());
+  const { settings } = normalizeBlenderRecord(await requireExecutableFilmSource(owner));
   const manifest = await readBlenderManifest(owner);
   // Before the first sync the film's Python decides: a Blender film still refuses contained mode here,
   // and a code film has nothing to render yet. A manifest copied in before sync is the same gate.

@@ -86,6 +86,11 @@ export default function BlenderFilmPanel({ board, api, tab: selectedTab, onTabCh
           <button type="button" className={buttonCls} onClick={blender.refresh}>Retry</button>
         </p>
       )}
+      {state?.importedCodeInert && (
+        <p role="status" className="rounded border border-port-warning/30 bg-port-warning/5 p-2 text-xs text-port-warning">
+          Imported film source is available to inspect, but sync and rendering are disabled on this installation.
+        </p>
+      )}
 
       {state && (
         <>

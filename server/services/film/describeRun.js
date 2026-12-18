@@ -85,6 +85,8 @@ function takeLines(chunk, onLog, sink) {
  * `runBlenderDriver`: `{ ok, canceled, error, traceback, manifest, events }`.
  */
 export async function runPythonDescribe({ owner, song, signal, onLog = () => {}, job }) {
+  const { requireExecutableFilmSource } = await import('./owner.js');
+  await requireExecutableFilmSource(owner);
   const python = await requirePythonDescribe();
   const scratch = blenderScratchDir(owner, `describe-${job.jobId || 'film'}`);
   await rm(scratch, { recursive: true, force: true });

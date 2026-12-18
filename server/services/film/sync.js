@@ -24,8 +24,10 @@ import { activeBlenderJobs, createBlenderJob, reserveBlenderSync, updateBlenderJ
 import { openBlenderJobLog } from './logs.js';
 import { announceBlenderState } from './record.js';
 import { dropBlenderFramesOutside } from './usage.js';
+import { requireExecutableFilmSource } from './owner.js';
 
 async function describeFilm(entry, { owner, settings, options, tool }) {
+  await requireExecutableFilmSource(owner);
   const log = await openBlenderJobLog(owner, entry.job.id);
   updateBlenderJob(entry, { status: 'running', logFile: log.file });
   const describe = async () => {
@@ -57,6 +59,7 @@ async function describeFilm(entry, { owner, settings, options, tool }) {
  * refused shot list, every problem in `problems`.
  */
 export async function startBlenderSync(owner, options = {}) {
+  await requireExecutableFilmSource(owner);
   const release = reserveBlenderSync(owner);
   if (!release) throw blenderRefusal('A sync is already running for this project', 'MUSIC_VIDEO_BLENDER_SYNC_IN_PROGRESS', 409);
   return prepareBlenderSync(owner, options).finally(release);

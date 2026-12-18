@@ -231,6 +231,7 @@ describe('blenderRenderBlocker', () => {
   it('puts Blender setup first, then anything unsaved a run would read, and names the tab that settles it', () => {
     const state = blenderFilmState();
     expect(blenderRenderBlocker(state)).toBeNull();
+    expect(blenderRenderBlocker({ ...state, importedCodeInert: true })).toMatchObject({ message: expect.stringMatching(/inert/), tab: 'files' });
     expect(blenderRenderBlocker(null).message).toMatch(/Loading/);
     expect(blenderRenderBlocker({ ...state, tool: { ...state.tool, executionMode: 'contained' } })).toMatchObject({ message: expect.stringMatching(/Trusted local/), tab: 'settings' });
     expect(blenderRenderBlocker({ ...state, tool: { ready: false, reason: 'Blender has not been checked.', executionMode: 'trusted-local' } }).message).toBe('Blender has not been checked.');

@@ -308,6 +308,16 @@ describe('BlenderFilmPanel: shots', () => {
 });
 
 describe('BlenderFilmPanel: getting started', () => {
+  it('explains that imported source can be inspected but cannot be run', async () => {
+    getMusicVideoBlender.mockResolvedValue({ ...blenderFilmState(), importedCodeInert: true });
+    await renderPanel();
+    expect(screen.getByText(/Imported film source is available to inspect/)).toBeInTheDocument();
+    expect(within(detail('s010')).getByRole('button', { name: 'Re-render preview' })).toBeDisabled();
+    expect(detail('s010').querySelector('video')).not.toBeNull();
+    openTab('Settings');
+    expect(screen.getByRole('button', { name: 'Sync shots from scripts' })).toBeDisabled();
+    await waitFor(() => expect(screen.queryByText('Measuring the workspace…')).not.toBeInTheDocument());
+  });
   it('offers a starter workspace and an agent brief when there is no film yet', async () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });

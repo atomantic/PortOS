@@ -55,7 +55,9 @@ export async function createProjectFromFilm(input, sourceOwner, settings) {
       const manifest = await readBlenderManifest(target);
       // Keep the authored shot/options inventory, but its timing has never been synced to this song.
       if (manifest) await writeBlenderManifest(target, { ...manifest, syncedAt: null });
-      return { blender: { settings }, sourceFilm: { kind: sourceOwner.kind, projectId: sourceOwner.id } };
+      const sourceRecord = await sourceOwner.readRecord();
+      return { blender: { settings, ...(sourceRecord?.importedCodeInert === true ? { importedCodeInert: true } : {}) },
+        sourceFilm: { kind: sourceOwner.kind, projectId: sourceOwner.id } };
     },
     finish: (project) => writeBlenderSong(project, normalizeBlenderRecord(project.blender).settings),
     rollback: () => (target ? removeBlenderFilmCopy(target) : null),

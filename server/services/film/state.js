@@ -90,6 +90,7 @@ async function buildBlenderState(owner) {
   // The stored shots (with their `deps`) decide staleness, not the presented ones.
   const renders = manifest ? await readBlenderRenders(owner, manifest, { settings: record.settings, sources }) : {};
   return {
+    ...(record.importedCodeInert === true ? { importedCodeInert: true } : {}),
     settings: record.settings,
     tool,
     workspace: {

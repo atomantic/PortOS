@@ -85,6 +85,8 @@ export async function renderFilmCodeFrames({
   owner, jobId, entry, space = 'canvas', song, width, height, alpha = false, paths, frames, signal, onFrame = () => {},
   reuseExisting = true,
 }) {
+  const { requireExecutableFilmSource } = await import('./owner.js');
+  await requireExecutableFilmSource(owner);
   const stage = blenderScratchDir(owner, `code-${jobId}`);
   await rm(stage, { recursive: true, force: true });
   await mkdir(stage, { recursive: true });

@@ -213,6 +213,7 @@ export function normalizeBlenderRecord(value) {
   const raw = plainObject(value);
   const final = plainObject(raw.final);
   return {
+    ...(raw.importedCodeInert === true ? { importedCodeInert: true } : {}),
     settings: normalizeBlenderSettings(raw.settings),
     sceneMap: plainObject(raw.sceneMap),
     notes: plainObject(raw.notes),
