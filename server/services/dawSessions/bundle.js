@@ -19,13 +19,14 @@ import { dawSessionSchema, isDawAudioFilename } from '../../lib/daw/dawValidatio
 import { DAW_BUNDLE_MAX_BYTES } from '../../lib/daw/dawLimits.js';
 import { sanitizeTrack } from '../tracks/logic.js';
 import { createTrack, getTrack, updateTrack } from '../tracks/index.js';
-import { musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
+import { afterMusicCommit, musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
 import { createDawImport, createDawSession, getDawImport, getDawSession, prepareDawSessionsBackend } from './index.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { getArtist } from '../artists/index.js';
 import { getAlbum } from '../albums/index.js';
-import { sanitizeArtist } from '../artists/logic.js';
+import { ARTIST_ID_RE, sanitizeArtist } from '../artists/logic.js';
 import { sanitizeAlbum } from '../albums/logic.js';
+import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 
 export const DAW_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
 const MANIFEST_MAX = DAW_MANIFEST_MAX_BYTES;
@@ -118,6 +119,7 @@ export function parseDawBundleManifest(raw) {
       ids.add(normalized.id);
     }
   }
+  if (artists.some(item => !ARTIST_ID_RE.test(item.id))) throw bad('Invalid artist identity');
   if (artists.some(item => item.portraitImageUrl) || albums.some(item => item.coverImageUrl)) throw bad('Artist portraits or album covers are not yet included', 422);
   if (version >= 3) {
     const artistIds = new Set(artists.map(item => item.id));
@@ -247,10 +249,17 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
     if (previous) return previous;
   }
   const existing = new Map();
-  const checkLinked = async client => {
+  const checkLinked = async (client, restore = false) => {
     for (const [records, getter, label] of [[artists, getArtist, 'artist'], [albums, getAlbum, 'album']]) {
       for (const source of [...records].sort((a, b) => a.id.localeCompare(b.id))) {
-        const local = await getter(source.id, { client });
+        let local = await getter(source.id, { client, includeDeleted: true });
+        if (!local && label === 'artist' && !fileBackend) {
+          if (!restore) continue;
+          const { insertBundleArtist } = await import('../artists/db.js');
+          const inserted = await insertBundleArtist(client, source);
+          local = await getter(source.id, { client, includeDeleted: true });
+          if (inserted) afterMusicCommit(() => emitRecordInvalidated('artist', source.id));
+        }
         if (!local) throw bad(`Linked ${label} is not present on this installation: ${source.id}`, 422);
         if (!jsonEqual(local, source)) throw new ServerError(`Linked ${label} conflict: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
       }
@@ -318,7 +327,7 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
         const previous = checkedImport(await getDawImport(importId, { client }));
         if (previous) { committedSession = previous; return; }
       }
-      await checkLinked(client);
+      await checkLinked(client, true);
       for (const track of tracks) {
         const current = await getTrack(track.id);
         if (current && !jsonEqual(current, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });

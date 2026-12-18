@@ -135,7 +135,33 @@ it.skipIf(!ready)('retains matching artist and album links and refuses a conflic
     const restoredTrackId = recreatedSession.lanes[0].clips[0].sourceTrackId;
     const restored = await query("SELECT data->>'artistId' AS artist_id FROM tracks WHERE id = $1", [restoredTrackId]);
     expect(restored.rows).toEqual([{ artist_id: artist.id }]);
-  } finally { await closeLoopbackServer(server); }
+    const missingArtistId = `artist-${randomUUID()}`;
+    manifest.artists[0].id = missingArtistId;
+    manifest.tracks[0].id = `track-${randomUUID()}`;
+    manifest.tracks[0].artistId = missingArtistId;
+    manifest.session.lanes[0].clips[0].sourceTrackId = manifest.tracks[0].id;
+    const missingArtist = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    fixture.failSession = true;
+    expect((await upload(missingArtist)).status).toBe(500);
+    expect((await query('SELECT id FROM artists WHERE id = $1', [missingArtistId])).rows).toEqual([]);
+    fixture.failSession = false;
+    const newArtistResponse = await upload(missingArtist);
+    const newArtistSession = await newArtistResponse.json();
+    expect(newArtistResponse.status, JSON.stringify(newArtistSession)).toBe(201);
+    expect((await query('SELECT data FROM artists WHERE id = $1', [missingArtistId])).rows).toEqual([{ data: manifest.artists[0] }]);
+    const newTrack = await query("SELECT data->>'artistId' AS artist_id FROM tracks WHERE id = $1", [newArtistSession.lanes[0].clips[0].sourceTrackId]);
+    expect(newTrack.rows).toEqual([{ artist_id: missingArtistId }]);
+    expect((await (await upload(missingArtist)).json()).id).toBe(newArtistSession.id);
+    const tombstoneId = `artist-${randomUUID()}`;
+    const tombstone = { ...manifest.artists[0], id: tombstoneId, deleted: true, deletedAt: '2026-01-01T00:00:00.000Z' };
+    await query('INSERT INTO artists (id, name, data, deleted, deleted_at) VALUES ($1, $2, $3::jsonb, true, $4)',
+      [tombstoneId, tombstone.name, JSON.stringify(tombstone), tombstone.deletedAt]);
+    manifest.artists[0].id = tombstoneId;
+    manifest.tracks[0].artistId = tombstoneId;
+    const tombstoneBundle = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    expect((await upload(tombstoneBundle)).status).toBe(409);
+    expect((await query('SELECT data FROM artists WHERE id = $1', [tombstoneId])).rows).toEqual([{ data: tombstone }]);
+  } finally { fixture.failSession = false; await closeLoopbackServer(server); }
 });
 
 it.skipIf(!ready)('commits a new bounce and its output track together and bundles their media', async () => {
