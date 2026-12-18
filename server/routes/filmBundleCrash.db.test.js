@@ -12,11 +12,23 @@ import { requireDbOrSkip } from '../lib/dbTestGate.js';
 const phase = process.env.PORTOS_BUNDLE_CRASH_PHASE;
 const root = process.env.PORTOS_BUNDLE_CRASH_ROOT;
 const title = process.env.PORTOS_BUNDLE_CRASH_TITLE;
+const boundary = process.env.PORTOS_BUNDLE_CRASH_BOUNDARY || 'before-commit';
 if (phase && (!root || !basename(root).startsWith('portos-film-crash-') || !/^Fictional film crash [a-f0-9-]{36}$/.test(title || '')
-  || !['kill', 'retry'].includes(phase) || !existsSync(join(root, '.portos-bundle-crash-fixture')) || process.env.PGDATABASE !== 'portos_test')) {
+  || !['kill', 'retry'].includes(phase) || !['before-commit', 'after-commit'].includes(boundary) || !existsSync(join(root, '.portos-bundle-crash-fixture')) || process.env.PGDATABASE !== 'portos_test')) {
   throw new Error('Crash fixture requires its disposable marker and portos_test');
 }
-const fixture = vi.hoisted(() => ({ root: '', importPg: false, kill: false }));
+const fixture = vi.hoisted(() => ({ root: '', importPg: false, kill: false, inserted: false }));
+vi.mock('../lib/db.js', async original => {
+  const actual = await original();
+  return { ...actual, withTransaction: async (...args) => {
+    const result = await actual.withTransaction(...args);
+    if (fixture.kill && fixture.inserted && process.env.PORTOS_BUNDLE_CRASH_BOUNDARY === 'after-commit') {
+      writeFileSync(join(process.env.PORTOS_BUNDLE_CRASH_ROOT, 'reached-publication'), 'work transaction committed');
+      process.kill(process.pid, 'SIGKILL');
+    }
+    return result;
+  } };
+});
 const proxy = actual => {
   const wrapped = makePathsProxy(actual, { dataRoot: () => fixture.root });
   return { ...wrapped, PATHS: new Proxy({}, { get: (_target, key) => wrapped.PATHS[key] }) };
@@ -30,7 +42,8 @@ vi.mock('../services/writersRoom/db.js', async original => {
   const actual = await original();
   return { ...actual, persistWorkTx: async (...args) => {
     const result = await actual.persistWorkTx(...args);
-    if (fixture.kill) {
+    if (fixture.kill) fixture.inserted = true;
+    if (fixture.kill && boundary === 'before-commit') {
       writeFileSync(join(root, 'reached-publication'), 'work inserted inside transaction');
       process.kill(process.pid, 'SIGKILL');
     }
@@ -90,8 +103,10 @@ it.skipIf(!ready || !phase)('recovers Film collection history after the publishi
     const upload = () => { const form = new FormData(); form.append('file', new Blob([zip]), 'film.zip'); return fetch(`${base}/works/import-film-bundle`, { method: 'POST', body: form }); };
     if (phase === 'kill') { await upload(); throw new Error('Expected the test worker to be killed'); }
     expect(phase).toBe('retry');
-    expect(existsSync(join(root, 'reached-publication'))).toBe(true);
-    expect((await query('SELECT id FROM writers_room_works WHERE title = $1', [title])).rows).toEqual([]);
+    expect(await readFile(join(root, 'reached-publication'), 'utf8')).toBe(boundary === 'after-commit'
+      ? 'work transaction committed' : 'work inserted inside transaction');
+    const committed = (await query('SELECT id FROM writers_room_works WHERE title = $1', [title])).rows;
+    expect(committed).toHaveLength(boundary === 'after-commit' ? 1 : 0);
     const partial = await readHistorySnapshot();
     expect(partial).toHaveLength(2);
     expect(partial.find(row => row.id === 'fictional-source')).toMatchObject({ filename: 'unrelated.mp4', prompt: 'Existing' });
@@ -100,6 +115,10 @@ it.skipIf(!ready || !phase)('recovers Film collection history after the publishi
     const response = await upload();
     const imported = await response.json();
     expect(response.status, JSON.stringify(imported)).toBe(201);
+    if (boundary === 'after-commit') {
+      expect(imported.work.id).toBe(committed[0].id);
+      expect(imported.report.reusedImport).toBe(true);
+    }
     const collection = await getCollection(imported.work.mediaCollectionId);
     expect(collection.items).toEqual([expect.objectContaining({ kind: 'video', ref: restoredVideo.id })]);
     expect((await (await upload()).json()).work.id).toBe(imported.work.id);

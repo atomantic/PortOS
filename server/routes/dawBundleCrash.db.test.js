@@ -13,11 +13,23 @@ import { requireDbOrSkip } from '../lib/dbTestGate.js';
 const phase = process.env.PORTOS_BUNDLE_CRASH_PHASE;
 const root = process.env.PORTOS_BUNDLE_CRASH_ROOT;
 const title = process.env.PORTOS_BUNDLE_CRASH_TITLE;
+const boundary = process.env.PORTOS_BUNDLE_CRASH_BOUNDARY || 'before-commit';
 if (phase && (!root || !basename(root).startsWith('portos-daw-crash-') || !/^Fictional crash bundle [a-f0-9-]{36}$/.test(title || '')
-  || !['kill', 'retry'].includes(phase) || !existsSync(join(root, '.portos-bundle-crash-fixture')) || process.env.PGDATABASE !== 'portos_test')) {
+  || !['kill', 'retry'].includes(phase) || !['before-commit', 'after-commit'].includes(boundary) || !existsSync(join(root, '.portos-bundle-crash-fixture')) || process.env.PGDATABASE !== 'portos_test')) {
   throw new Error('Crash fixture requires its disposable marker and portos_test');
 }
-const fixture = vi.hoisted(() => ({ kill: false }));
+const fixture = vi.hoisted(() => ({ kill: false, inserted: false }));
+vi.mock('../lib/db.js', async original => {
+  const actual = await original();
+  return { ...actual, withTransaction: async (...args) => {
+    const result = await actual.withTransaction(...args);
+    if (fixture.kill && fixture.inserted && process.env.PORTOS_BUNDLE_CRASH_BOUNDARY === 'after-commit') {
+      writeFileSync(join(process.env.PORTOS_BUNDLE_CRASH_ROOT, 'reached-publication'), 'session transaction committed');
+      process.kill(process.pid, 'SIGKILL');
+    }
+    return result;
+  } };
+});
 const proxy = actual => makePathsProxy(actual, { dataRoot: join(root || '/nonexistent-portos-crash-fixture', 'data') });
 vi.mock('../lib/fileUtils.js', async original => proxy(await original()));
 vi.mock('../lib/paths.js', async original => proxy(await original()));
@@ -33,7 +45,8 @@ vi.mock('../services/dawSessions/db.js', async original => {
   const actual = await original();
   return { ...actual, createImported: async (...args) => {
     const result = await actual.createImported(...args);
-    if (fixture.kill) {
+    if (fixture.kill) fixture.inserted = true;
+    if (fixture.kill && boundary === 'before-commit') {
       writeFileSync(join(root, 'reached-publication'), 'session inserted inside transaction');
       process.kill(process.pid, 'SIGKILL');
     }
@@ -92,14 +105,19 @@ it.skipIf(!ready || !phase)('recovers a DAW import after the publishing process 
       throw new Error('Expected the test worker to be killed');
     }
     expect(phase).toBe('retry');
-    expect(existsSync(join(root, 'reached-publication'))).toBe(true);
-    expect((await query('SELECT id FROM tracks WHERE title = $1', [title])).rows).toEqual([]);
-    expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [title])).rows).toEqual([{ id: await readFile(join(root, 'source-session'), 'utf8') }]);
+    expect(await readFile(join(root, 'reached-publication'), 'utf8')).toBe(boundary === 'after-commit'
+      ? 'session transaction committed' : 'session inserted inside transaction');
+    const committedTracks = (await query('SELECT id FROM tracks WHERE title = $1', [title])).rows;
+    const committedSessions = (await query('SELECT id FROM daw_sessions WHERE title = $1', [title])).rows;
+    expect(committedTracks).toHaveLength(boundary === 'after-commit' ? 1 : 0);
+    expect(committedSessions).toHaveLength(boundary === 'after-commit' ? 2 : 1);
+    expect(committedSessions).toContainEqual({ id: await readFile(join(root, 'source-session'), 'utf8') });
     const hash = createHash('sha256').update(audio).digest('hex');
     expect(await readFile(join(PATHS.music, `bundle-${hash}.wav`))).toEqual(audio);
     const response = await upload();
     const imported = await response.json();
     expect(response.status, JSON.stringify(imported)).toBe(201);
+    if (boundary === 'after-commit') expect(committedSessions).toContainEqual({ id: imported.id });
     expect((await (await upload()).json()).id).toBe(imported.id);
     expect((await query('SELECT id FROM tracks WHERE title = $1', [title])).rows).toHaveLength(1);
     expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [title])).rows).toHaveLength(2);

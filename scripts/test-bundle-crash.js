@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 if (process.env.PGTESTDATABASE && process.env.PGTESTDATABASE !== 'portos_test') throw new Error('Crash probe requires portos_test');
 const mode = process.argv[2] || 'daw';
 if (!['daw', 'film'].includes(mode)) throw new Error('Choose daw or film');
+const boundary = process.argv[3] || 'before-commit';
+if (!['before-commit', 'after-commit'].includes(boundary)) throw new Error('Choose before-commit or after-commit');
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = await mkdtemp(join(tmpdir(), `portos-${mode}-crash-`));
 const title = mode === 'daw' ? `Fictional crash bundle ${randomUUID()}` : `Fictional film crash ${randomUUID()}`;
@@ -18,7 +20,8 @@ const run = phase => new Promise((resolve, reject) => {
   console.log(`Running disposable ${mode} crash fixture: ${phase}`);
   const child = spawn('npm', ['run', 'test:db', '--prefix', 'server', '--', `routes/${mode}BundleCrash.db.test.js`], {
     cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PGTESTDATABASE: 'portos_test', PORTOS_REQUIRE_DB: '1',
-      PORTOS_BUNDLE_CRASH_ROOT: root, PORTOS_BUNDLE_CRASH_TITLE: title, PORTOS_BUNDLE_CRASH_PHASE: phase },
+      PORTOS_BUNDLE_CRASH_ROOT: root, PORTOS_BUNDLE_CRASH_TITLE: title, PORTOS_BUNDLE_CRASH_PHASE: phase,
+      PORTOS_BUNDLE_CRASH_BOUNDARY: boundary },
   });
   let output = '';
   for (const [stream, target] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) stream.on('data', chunk => {
@@ -37,7 +40,7 @@ try {
   }
   const retried = await run('retry');
   if (retried.code !== 0) throw new Error('The restarted import failed its recovery assertions');
-  console.log(`Disposable ${mode} process-kill recovery passed`);
+  console.log(`Disposable ${mode} ${boundary} process-kill recovery passed`);
 } catch (error) {
   failure = error;
 } finally {
