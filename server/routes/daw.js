@@ -12,7 +12,7 @@ import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services
 import { dawBounceSynthLanes } from '../services/dawSessions/synthScores.js';
 import { attachSseClient, cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.js';
 import { readFile, unlink } from 'node:fs/promises';
-import { bundleUpload, isStoredZip64 } from '../lib/bundleUpload.js';
+import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/bundleUpload.js';
 import { isFileBackend } from '../lib/pgFileFacade.js';
 import { DAW_BUNDLE_MAX_BYTES } from '../lib/daw/dawLimits.js';
 
@@ -36,7 +36,7 @@ router.post('/sessions/import-bundle', bundleUpload, asyncHandler(async (req, re
       if (req.file.size > DAW_BUNDLE_MAX_BYTES) throw new ServerError('Unsupported or oversized DAW ZIP', { status: 413, code: 'DAW_BUNDLE_INVALID' });
       res.status(201).json(await importDawBundle(await readFile(req.file.path)));
     }
-  }
+  } catch (error) { throw bundleSpaceError(error); }
   finally { await unlink(req.file.path).catch(() => {}); }
 }));
 
@@ -56,6 +56,7 @@ router.get('/sessions/:id/bundle-stream', asyncHandler(async (req, res) => {
   const onClose = () => { if (!res.writableFinished) abort.abort(); };
   res.once('close', onClose);
   try { await streamDawBundle(validateRequest(dawSessionId, req.params.id), res, { signal: abort.signal }); }
+  catch (error) { throw bundleSpaceError(error); }
   finally { res.off('close', onClose); }
 }));
 

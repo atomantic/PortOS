@@ -4,7 +4,7 @@ import { readFile, unlink } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { bundleUpload, isStoredZip64 } from '../lib/bundleUpload.js';
+import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../lib/bundleUpload.js';
 import { isFileBackend } from '../lib/pgFileFacade.js';
 import { FILM_BUNDLE_MAX_BYTES } from '../services/writersRoom/filmBundleArchive.js';
 
@@ -27,7 +27,8 @@ router.post('/works/import-film-bundle', bundleUpload, asyncHandler(async (req, 
       if (req.file.size > FILM_BUNDLE_MAX_BYTES) throw new ServerError('Unsupported or oversized Film ZIP', { status: 413, code: 'FILM_BUNDLE_INVALID' });
       res.status(201).json(await importFilmBundle(await readFile(req.file.path)));
     }
-  } finally { await unlink(req.file.path).catch(() => {}); }
+  } catch (error) { throw bundleSpaceError(error); }
+  finally { await unlink(req.file.path).catch(() => {}); }
 }));
 router.get('/works/:id/film-bundle', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
@@ -44,6 +45,7 @@ router.get('/works/:id/film-bundle-stream', asyncHandler(async (req, res) => {
   const onClose = () => { if (!res.writableFinished) abort.abort(); };
   res.once('close', onClose);
   try { await streamFilmBundle(req.params.id, res, { signal: abort.signal }); }
+  catch (error) { throw bundleSpaceError(error); }
   finally { res.off('close', onClose); }
 }));
 export default router;

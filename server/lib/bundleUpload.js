@@ -6,16 +6,24 @@ import { uploadSingle } from './multipart.js';
 
 const MAX_ARCHIVE_BYTES = 101 * 1024 ** 3;
 
+/** Space can run out after admission when another writer uses the same volume. */
+export function bundleSpaceError(error) {
+  if (error?.code === 'ENOSPC' || error?.code === 'EDQUOT') {
+    return new ServerError('Insufficient disk space for this bundle', { status: 507, code: 'BUNDLE_NO_SPACE' });
+  }
+  return error;
+}
+
 // STORE archives need space for both the uploaded archive and its extracted
 // media. The publisher separately checks its own destination volume. Space can
 // change concurrently, so all later writes must still handle ENOSPC.
 export const bundleUpload = asyncHandler(async (req, res, next) => {
-  const space = await statfs(tmpdir());
+  const space = await statfs(tmpdir()).catch(error => { throw bundleSpaceError(error); });
   const free = space.bavail * space.bsize;
   const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
   const maxSize = Math.min(MAX_ARCHIVE_BYTES, Math.floor((free - reserve) / 2));
   if (!Number.isSafeInteger(maxSize) || maxSize <= 0) throw new ServerError('Insufficient temporary space for a bundle', { status: 507, code: 'BUNDLE_NO_SPACE' });
-  return uploadSingle('file', { limits: { fileSize: maxSize, parts: 1 } })(req, res, next);
+  return uploadSingle('file', { limits: { fileSize: maxSize, parts: 1 } })(req, res, error => next(error ? bundleSpaceError(error) : undefined));
 });
 
 /** The only streamed ZIP64 format accepted is the repository's own STORE layout. */
