@@ -1,14 +1,14 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { bareButtonClass as buttonClass } from './controlClasses.js';
 import { useState } from 'react';
-import { CheckCircle2, RotateCcw, Trash2, ExternalLink, MessageSquarePlus } from '../icons';
+import { CheckCircle2, Download, History, RotateCcw, Trash2, ExternalLink, MessageSquarePlus } from '../icons';
 import Drawer from '../Drawer.jsx';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
 import Pill from '../ui/Pill.jsx';
-import { musicVideoDevArtifactFileUrl } from '../../services/apiMusicVideo.js';
 import { timeAgo } from '../../lib/formatters.js';
 import { isStandalonePwa } from '../../lib/standaloneDownload.js';
-import { DEV_ARTIFACT_KIND_LABELS, devArtifactStatus } from './DevArtifactsPanel.jsx';
+import { devArtifactStatus } from './DevArtifactsPanel.jsx';
+import { musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
 
 const NOTE_LIMIT = 2000;
 
@@ -31,9 +31,15 @@ function castAndSetsTargets(stage) {
  * waiting on, the review actions are the stage's own: "Regenerate with notes"
  * and "Approve & continue". Open state and the viewed version live in the URL
  * (`/music-video/:projectId/:stage/dev/:artifactId?v=N`; the older `/music-video/:projectId/dev/:artifactId` still opens it).
+ *
+ * Another owner passes an `adapter` (devArtifactAdapter.js). With
+ * `adapter.versionReview` the verdict, approve / request-changes actions and
+ * new notes all address the version on screen, so reviewing v2 leaves v1's
+ * verdict alone; `ops.restore(artifactId, version)` offers to make an older
+ * version current again. `children` render in the side rail (owner metadata).
  */
 export default function DevArtifactDrawer({
-  open, onClose, project, artifact, version, onVersionChange, ops, busy, castAndSets,
+  open, onClose, project, artifact, version, onVersionChange, ops, busy, castAndSets, adapter = null, children = null,
 }) {
   const [noteText, setNoteText] = useState('');
   const [noteTarget, setNoteTarget] = useState('');
@@ -46,24 +52,31 @@ export default function DevArtifactDrawer({
       </Drawer>
     );
   }
+  const owner = adapter || musicVideoDevArtifactAdapter(project?.id);
   const stage = project?.castAndSets || null;
   const isStageSheet = stage?.artifactId === artifact.id;
   const stageWorking = isStageSheet && ['directing', 'imaging', 'assembling'].includes(stage.status);
   const shown = (artifact.versions || []).some((v) => v.version === version) ? version : artifact.version;
+  const shownEntry = (artifact.versions || []).find((v) => v.version === shown) || null;
   const openNotes = (artifact.notes || []).filter((n) => !n.resolvedAt);
-  const status = devArtifactStatus(artifact, stage);
+  const status = owner.versionReview
+    ? devArtifactStatus({ ...artifact, status: shownEntry?.status || 'pending' }, stage)
+    : devArtifactStatus(artifact, stage);
+  const reviewedStatus = owner.versionReview ? (shownEntry?.status || 'pending') : artifact.status;
+  const versionField = owner.versionReview ? { version: shown } : {};
   const targets = isStageSheet ? castAndSetsTargets(stage) : null;
-  const idPrefix = `mv-dev-${artifact.id}`;
+  const idPrefix = `${owner.idPrefix}-${artifact.id}`;
+  const kindLabel = owner.kindLabels[artifact.kind] || artifact.kind;
 
   const addNote = () => {
     const text = noteText.trim();
     if (!text) return;
-    ops.addNote(artifact.id, { text, ...(noteTarget ? { target: noteTarget } : {}) })
+    ops.addNote(artifact.id, { text, ...(noteTarget ? { target: noteTarget } : {}), ...versionField })
       .then((res) => { if (res) setNoteText(''); });
   };
 
   return (
-    <Drawer open onClose={onClose} title={artifact.title} subtitle={`${DEV_ARTIFACT_KIND_LABELS[artifact.kind] || artifact.kind} · ${project?.name || ''}`}
+    <Drawer open onClose={onClose} title={artifact.title} subtitle={`${kindLabel} · ${project?.name || ''}`}
       widthClass="sm:w-[96vw] 2xl:w-[1600px]" closeLabel="Close development file" closeOnEsc={!noteText}>
       <div className="flex flex-col lg:flex-row gap-4 min-w-0">
         <div className="flex-1 min-w-0 space-y-2">
@@ -78,13 +91,26 @@ export default function DevArtifactDrawer({
             </select>
             {/* A Home Screen app opens same-origin links in place with no back control. */}
             {!isStandalonePwa() && (
-              <a href={musicVideoDevArtifactFileUrl(project.id, artifact.id, shown === artifact.version ? null : shown)} target="_blank" rel="noreferrer noopener"
+              <a href={owner.fileUrl(artifact.id, shown === artifact.version ? null : shown)} target="_blank" rel="noreferrer noopener"
                 className="flex items-center gap-1 text-port-accent min-h-[44px] pointer-fine:sm:min-h-0">
                 <ExternalLink size={12} aria-hidden="true" /> Open in a tab
               </a>
             )}
+            {owner.canDownload && (
+              <a href={owner.fileUrl(artifact.id, shown, { download: true })} download
+                className="flex items-center gap-1 text-port-accent min-h-[44px] pointer-fine:sm:min-h-0">
+                <Download size={12} aria-hidden="true" /> Download original
+              </a>
+            )}
+            {ops?.restore && shown !== artifact.version && (
+              <button type="button" disabled={busy || shownEntry?.missing} onClick={() => ops.restore(artifact.id, shown)}
+                className={`${buttonClass} border border-port-border`}>
+                <History size={12} aria-hidden="true" /> Make v{shown} current
+              </button>
+            )}
           </div>
-          <DevArtifactPreview projectId={project.id} artifact={artifact} version={shown} />
+          {shownEntry?.missing && <p role="alert" className="text-xs text-port-warning">v{shown} is not on this machine. Its notes and review are kept; import the file again as a new version to replace it.</p>}
+          <DevArtifactPreview projectId={project.id} artifact={artifact} version={shown} adapter={owner} />
         </div>
 
         <aside className="lg:w-80 shrink-0 space-y-3 min-w-0" aria-label="Review">
@@ -112,12 +138,12 @@ export default function DevArtifactDrawer({
               </>
             ) : (
               <>
-                <button type="button" disabled={busy || artifact.status === 'approved'} onClick={() => ops.review(artifact.id, { status: 'approved' })}
+                <button type="button" disabled={busy || reviewedStatus === 'approved'} onClick={() => ops.review(artifact.id, { status: 'approved', ...versionField })}
                   className={`${buttonClass} bg-port-accent text-white`}>
-                  <CheckCircle2 size={14} aria-hidden="true" /> Approve
+                  <CheckCircle2 size={14} aria-hidden="true" /> {owner.versionReview ? `Approve v${shown}` : 'Approve'}
                 </button>
                 <button type="button" disabled={busy}
-                  onClick={() => ops.review(artifact.id, { status: 'changes-requested', ...(noteText.trim() ? { note: noteText.trim() } : {}) }).then((res) => { if (res) setNoteText(''); })}
+                  onClick={() => ops.review(artifact.id, { status: 'changes-requested', ...versionField, ...(noteText.trim() ? { note: noteText.trim() } : {}) }).then((res) => { if (res) setNoteText(''); })}
                   className={`${buttonClass} border border-port-border`}>
                   Request changes
                 </button>
@@ -125,8 +151,10 @@ export default function DevArtifactDrawer({
             )}
           </div>
 
+          {children}
+
           <div className="space-y-1.5">
-            <label htmlFor={`${idPrefix}-note`} className="block text-xs text-port-text-muted">Note</label>
+            <label htmlFor={`${idPrefix}-note`} className="block text-xs text-port-text-muted">{owner.versionReview ? `Note on v${shown}` : 'Note'}</label>
             {targets && (
               <>
                 <label htmlFor={`${idPrefix}-target`} className="sr-only">Note is about</label>
@@ -173,6 +201,8 @@ export default function DevArtifactDrawer({
                       aria-current={v.version === shown ? 'true' : undefined}
                       className={`min-h-[44px] pointer-fine:sm:min-h-0 ${v.version === shown ? 'text-port-accent' : 'text-port-text'}`}>
                       v{v.version} · {v.source === 'cast-and-sets' ? 'generated' : v.source} · {timeAgo(v.createdAt)}
+                      {owner.versionReview && v.status && v.status !== 'pending' ? ` · ${v.status === 'approved' ? 'approved' : 'changes requested'}` : ''}
+                      {v.missing ? ' · missing' : ''}
                     </button>
                   </li>
                 ))}

@@ -74,6 +74,8 @@ export const SIMPLE_BRIDGES = [
   { emitter: fineTuningEvents, event: 'updated', channel: 'voice:fine-tune:updated' },
   // A storyboard render filed durably by writersRoomSceneImageHook (#1363).
   { emitter: writersRoomEvents, event: 'scene-image', channel: 'writers-room:scene-image' },
+  // A Film work's Development library changed (import, version, note, review, link, delete).
+  { emitter: writersRoomEvents, event: 'film-development', channel: 'writers-room:film-development' },
   // Scene reference frame / i2v clip filed durably by the music-video hooks
   // (#1760), an opt-in auto-review run advancing (#8988), and a server-owned
   // production run advancing (#9066) — all without a client refetch.

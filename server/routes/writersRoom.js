@@ -58,9 +58,11 @@ import {
 import { promoteWorkToPipeline, ERR_NO_DRAFT_BODY } from '../services/writersRoom/promoteToPipeline.js';
 import { scanProseForIngredientRefs } from '../services/catalog/catalogExtraction.js';
 import filmBundleRoutes from './filmBundle.js';
+import filmDevelopmentRoutes from './film/filmDevelopment.js';
 
 const router = Router();
 router.use(filmBundleRoutes);
+router.use(filmDevelopmentRoutes);
 
 // ---------- folders ----------
 

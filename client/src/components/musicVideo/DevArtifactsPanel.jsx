@@ -1,21 +1,14 @@
 import { GUIDE_MIME_TYPES } from '../../../../server/lib/musicVideo/musicVideoGuideMimeTypes.js';
 import { useState } from 'react';
-import { FileText, Film, Image as ImageIcon, LayoutGrid, Users, Upload, FolderOpen, Check } from '../icons';
+import { Image as ImageIcon, Upload, FolderOpen, Check } from '../icons';
 import Pill from '../ui/Pill.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import DevArtifactPdfButton from './DevArtifactPdfButton.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import { timeAgo } from '../../lib/formatters.js';
-import { musicVideoDevArtifactFileUrl } from '../../services/apiMusicVideo.js';
+import { DEV_ARTIFACT_KIND_LABELS, musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
 
-export const DEV_ARTIFACT_KIND_LABELS = {
-  'cast-sets': 'Cast & Sets',
-  animatic: 'Animatic',
-  treatment: 'Treatment',
-  storyboard: 'Storyboard',
-  other: 'Other',
-};
-const KIND_ICONS = { 'cast-sets': Users, animatic: Film, treatment: FileText, storyboard: LayoutGrid, other: ImageIcon };
+export { DEV_ARTIFACT_KIND_LABELS };
 const DEV_ARTIFACT_STATUS = {
   pending: { label: 'Pending review', tone: 'warning' },
   approved: { label: 'Approved', tone: 'success' },
@@ -30,7 +23,6 @@ export function devArtifactStatus(artifact, stage) {
   if (stage?.status === 'approved' && stage.artifactId === artifact.id) return DEV_ARTIFACT_STATUS.approved;
   return DEV_ARTIFACT_STATUS[artifact.status] || DEV_ARTIFACT_STATUS.pending;
 }
-const ACCEPT = '.html,.htm,.md,.mp4,.png,.jpg,.jpeg';
 /**
  * The project's development files ("ingredients") — the Cast & Sets sheet,
  * animatics, treatments, storyboards — with their review status. Opening one
@@ -42,16 +34,23 @@ const ACCEPT = '.html,.htm,.md,.mp4,.png,.jpg,.jpeg';
  * With `onUseAsGuide(artifactId)` each usable sheet or image gets a
  * "Use as visual guide" action; `guideId` marks the one already chosen. `id`
  * makes the panel a scroll target. An HTML sheet can be exported as a PDF.
+ *
+ * Another owner passes an `adapter` (devArtifactAdapter.js) with its own file
+ * route and kinds; `artifacts` replaces the project's list (an owner-side
+ * filter), `toolbar` adds controls under the header, `renderCardExtra(artifact)`
+ * adds a line to each card, and `gridClassName` fits a narrow dock pane.
  */
 export default function DevArtifactsPanel({
   id = undefined, project, busy, onOpen, onUpload = null, onUseAsGuide = null, guideId = null, kinds = null, title = 'Development',
-  emptyText = 'Check-in sheets, animatics and other working files',
+  emptyText = 'Check-in sheets, animatics and other working files', adapter = null, artifacts: shownArtifacts = null,
+  toolbar = null, renderCardExtra = null, gridClassName = 'grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4',
 }) {
-  const artifacts = (project.devArtifacts || [])
+  const owner = adapter || musicVideoDevArtifactAdapter(project.id);
+  const artifacts = (shownArtifacts || project.devArtifacts || [])
     .filter((a) => !a.deleted && (!kinds || kinds.includes(a.kind)))
     .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
   const [kind, setKind] = useState('other');
-  const idPrefix = `mv-dev-${project.id}`;
+  const idPrefix = `${owner.idPrefix}-${project.id}`;
 
   const upload = (e) => {
     const file = e.target.files?.[0];
@@ -71,19 +70,21 @@ export default function DevArtifactsPanel({
             <label htmlFor={`${idPrefix}-kind`} className="sr-only">Kind of file to import</label>
             <select id={`${idPrefix}-kind`} value={kind} onChange={(e) => setKind(e.target.value)} disabled={busy}
               className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
-              {Object.entries(DEV_ARTIFACT_KIND_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              {Object.entries(owner.kindLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
-            <FilePickerButton accept={ACCEPT} onChange={upload} disabled={busy} ariaLabel="Import development file"
+            <FilePickerButton accept={owner.accept} onChange={upload} disabled={busy} ariaLabel="Import development file"
               className="flex items-center gap-1 text-sm text-port-accent min-h-[44px] pointer-fine:sm:min-h-0 px-1 cursor-pointer">
               <Upload size={14} aria-hidden="true" /> Import
             </FilePickerButton>
           </div>
         )}
       </div>
+      {toolbar}
       {artifacts.length > 0 && (
-        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+        <ul className={gridClassName}>
           {artifacts.map((artifact) => {
-            const Icon = KIND_ICONS[artifact.kind] || ImageIcon;
+            const Icon = owner.kindIcons[artifact.kind] || ImageIcon;
+            const thumbUrl = owner.fileUrl(artifact.id, artifact.version);
             const status = devArtifactStatus(artifact, project.castAndSets);
             const open = (artifact.notes || []).filter((n) => !n.resolvedAt).length;
             return (
@@ -91,17 +92,19 @@ export default function DevArtifactsPanel({
                 <button type="button" onClick={() => onOpen(artifact.id)}
                   className="w-full min-w-0 space-y-1 text-left min-h-[44px] hover:bg-port-bg/60 rounded">
                   <span className="flex aspect-video items-center justify-center overflow-hidden rounded bg-port-bg">
-                    {artifact.mimeType?.startsWith('image/') ? <img loading="lazy" src={musicVideoDevArtifactFileUrl(project.id, artifact.id, artifact.version)} alt="" className="h-full w-full object-cover" />
-                      : artifact.mimeType === 'video/mp4' ? <VideoArtifactThumbnail src={musicVideoDevArtifactFileUrl(project.id, artifact.id, artifact.version)} className="h-full w-full" />
+                    {artifact.missing ? <span className="px-1 text-center text-[11px] text-port-warning">File missing on this machine</span>
+                      : artifact.mimeType?.startsWith('image/') ? <img loading="lazy" src={thumbUrl} alt="" className="h-full w-full object-cover" />
+                      : artifact.mimeType === 'video/mp4' ? <VideoArtifactThumbnail src={thumbUrl} className="h-full w-full" />
                         : <Icon size={28} className="text-port-text-muted" aria-hidden="true" />}
                   </span>
                   <span className="block text-sm min-w-0 truncate" title={artifact.title}><span className="sr-only">Open </span>{artifact.title}</span>
-                  <span className="text-[11px] text-port-text-muted">{DEV_ARTIFACT_KIND_LABELS[artifact.kind] || artifact.kind} · v{artifact.version}</span>
+                  <span className="text-[11px] text-port-text-muted">{owner.kindLabels[artifact.kind] || artifact.kind} · v{artifact.version}</span>
                   {open > 0 && <Pill size="xs" tone="accent">{open} open note{open === 1 ? '' : 's'}</Pill>}
                   <Pill size="xs" tone={status.tone}>{status.label}</Pill>
                   <span className="text-[11px] text-port-text-muted hidden sm:inline">{timeAgo(artifact.updatedAt)}</span>
                 </button>
-                {artifact.mimeType === 'text/html' && <DevArtifactPdfButton projectId={project.id} artifact={artifact} className="mb-1 mr-1" />}
+                {renderCardExtra?.(artifact)}
+                {owner.pdf && artifact.mimeType === 'text/html' && <DevArtifactPdfButton projectId={project.id} artifact={artifact} className="mb-1 mr-1" />}
                 {onUseAsGuide && (!artifact.mimeType || GUIDE_MIME_TYPES.includes(artifact.mimeType)) && (artifact.id === guideId
                   ? <Pill size="xs" tone="success"><Check size={11} className="inline" aria-hidden="true" /> Visual guide</Pill>
                   : (

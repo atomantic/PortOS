@@ -10,7 +10,7 @@ import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, List, Music, Orbit, Sparkles, Users, Zap } from '../icons';
+import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Orbit, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
@@ -28,6 +28,7 @@ import FilmScriptEditor, { ScriptLines } from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
 import FilmPrevizPanel from './FilmPrevizPanel.jsx';
+import FilmDevelopmentPanel from './FilmDevelopmentPanel.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import { stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
@@ -48,6 +49,7 @@ const EMPTY_FINISHING = Object.freeze({
 });
 const NO_SCENES = Object.freeze([]);
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
+const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
 function ShotPrompt({ shot, onGenerate }) {
   const [prompt, setPrompt] = useState([shot.heading, shot.direction, shot.action].filter(Boolean).join('\n'));
@@ -396,6 +398,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, onChange, onSave, saving, onView, onGenerate,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
+  development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
 }) {
   const [takes, setTakes] = useState({});
@@ -760,6 +763,24 @@ export default function FilmWorkspace({
       title: 'Guide',
       icon: BookOpen,
       content: <FilmGuidePanel />,
+    },
+    {
+      id: 'development',
+      title: 'Development',
+      icon: FolderOpen,
+      badge: development.artifacts.length || null,
+      padless: true,
+      content: (
+        <FilmDevelopmentPanel
+          workId={workId}
+          title={title}
+          development={development}
+          plan={plan}
+          shotId={shot?.sceneId ?? shotId ?? null}
+          drafts={drafts}
+          activeDraftId={activeDraftId}
+        />
+      ),
     },
   ];
 

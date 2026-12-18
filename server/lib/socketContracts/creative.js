@@ -1,6 +1,14 @@
 /** Creative workbench, pipeline, and universe Socket.IO contracts. */
 
 export const CREATIVE_SOCKET_CONTRACTS = {
+  'writers-room:film-development': {
+    direction: 'server-to-client',
+    summary: "A Film work's Development library changed (a file imported, versioned, restored, relinked, reviewed, noted or removed); refetch that work's library.",
+    payloadSchema: {
+      type: 'object', required: ['workId', 'artifactId'], additionalProperties: false,
+      properties: { workId: { type: 'string' }, artifactId: { type: ['string', 'null'] } },
+    },
+  },
   'code-animation:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate bounded Code Animation job/project galleries and matching details after a durable change; kind "poster" means only the gallery thumbnail changed.',
