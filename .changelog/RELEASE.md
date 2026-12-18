@@ -1,60 +1,53 @@
-# Release v7.0.0 - Rehearsal Mix
+# Release v7.1.0 - Dockside Studio
 
-Released: 2026-12-17
-
-## ⚠️ Before you update
-
-- **OpenClaw is retired.** The OpenClaw page, chat, API, feature toggle, and environment settings are removed. Your saved OpenClaw configuration stays on disk and can be deleted in **Data Manager → Retired feature data**.
-- **Automatic goal-fidelity follow-up is retired.** Findings no longer file tracker issues or queue agents automatically. The upgrade clears the retired settings and keeps historical findings and follow-up notes. Use **Investigate findings** on the agent card to follow up.
-- **Calendar Sync is gone from AI Assignments.** Google and Outlook calendar sync continue directly through their providers. Any saved AI provider preference stays on disk without taking effect.
-- **DAW Synth preview and bounce have a new contract.** The browser now draws the Synth lane preview and supplies the compiled score when you bounce. Integrations using the old server preview endpoint must update to the new contract.
-- To keep any of the old behavior, fork PortOS, stay on v6.2.0, and use **Update from Fork As-Is**.
+Released: 2026-12-18
 
 ## Highlights
 
-- Rehearse a Writers Room screenplay in **Create → Film** with timed action, dialogue, and sound cues, then edit passages in the same workspace.
-- Bounce DAW Synth lanes from the same score you hear during playback, including the shipped demos and lanes that run for the full session.
+- Make Film, the Music DAW, and Dashboard your own with dockable panels, saved layouts, compact controls, and workspace presets.
+- Open a saved music project, library track, demo, or audio file directly in the DAW, then arrange multiple tracks and edit their code and takes in the same studio.
+- Give Film and Music Video a photochemical finish with new film stocks, live preset previews, and a before-and-after comparison slider.
+- Try native project bundle exports and imports for Film, Production, DAW, and supported Music Video projects. This is a portability preview with documented asset and project-mode limits.
 
 ## Added
 
-- Compare gallery takes against a Film scene and carry editable scene details into Image Gen and Video Gen.
-- Archive a Music Video project from the library to remove it from navigation while retaining its history.
-- Stop image-to-3D renders, Three.js generation, deck prompt jobs, and media collection consolidation from their respective screens.
-- Tune Skill Curator thresholds and external skill directories in the curator panel.
-- See what each Feature Agent run did and reopen its recorded output.
-- See the next manual step on a Privacy opt-out case.
-- Audit the pages and API endpoints of a running install, and look up validated request fields and common response shapes in the API reference.
+- Audition soundtrack tracks against your screenplay timeline and apply per-shot film looks and start, middle, and end effects in the Film editor.
+- Write or revise Synth and SuperCollider lane code with AI, inspect the proposal, and apply or undo it in the DAW; also edit and record Tone.js and Strudel lanes.
+- Attach supporting reference images to image-to-video jobs, upload temporary references for a single generation, and upload multiple images directly to the gallery.
+- Inspect starting frames, ending frames, guidance, and reference images associated with generated videos in the media lightbox.
+- Access Seed Audio and the advertised Seedream models in Runway Creative, with the available model settings discovered from Runway.
+- Choose the applicable YouTube AI disclosure when preparing a Music Video upload.
+- Browse tabletop component art in a dedicated gallery with density controls, type filters, and a direct shortcut to editing each component.
+- Select all current repositories for Persistent Mind access or grant permissions individually.
+- See additional live telemetry instruments for agent activity, peer health, processing capacity, queues, and provider quotas in the selected theme.
 
 ## Changed
 
-- Load Music Video panels, clips, and gallery previews as needed so you can get to the editor and media sooner.
-- Browse 3D models, decks, media collections, and Creative Director lists with lighter list views.
-- See edits to storyboards, media collections, mood boards, music records, decks, and 3D models reflected in open views as they happen.
-- Keep small-screen focus inside open drawers and use Escape to close the top drawer first.
-- Load the shell and local runtime setup with less work up front.
+- Open Music directly into the DAW, with track management, take history, search, and the Code panel integrated into its project browser and workspace.
+- Fit docked Dashboard widgets into the desktop viewport with grouped tabs and saved arrangements, retaining the Grid view option.
+- Choose film looks by visual preview or compact preset selector, with new 35mm, 16mm, and Super 8 looks and more control over bloom, halation, film grain, color density, dust, scratches, and gate effects.
+- Keep voice calls live when navigating between pages, with floating controls available away from the call console.
+- Load more page code on demand and defer nonessential server startup work.
+- Expand the API reference with validated responses and realtime message contracts.
 
 ## Fixed
 
-- Reconnect to active Music Video research after reloading, and cancel a final render when you stop an autonomous Music Video run.
-- Open rendered clips in History, recover conflicting timeline edits, and prevent duplicate Generate and Render submissions.
-- Recover stalled Code Animation pilot captures and keep sampled export frames from freezing under load.
-- Surface results, errors, and cancellation controls when you reopen Image Gen during a render.
-- Keep unsaved changes recoverable in the DAW and preserve a recorded Suno submission when session autosave runs.
-- Autosave Music Code while you type and offer Undo when switching languages clears the editor.
-- Preserve the last successful 3D model, rig, or animation after a failed refinement.
-- Recover from voice capture failures and stop voice previews when leaving settings.
-- Keep completed practice drills after a reload.
-- Keep Process History paging through older entries, including after a deletion.
-- Reconcile interrupted saved-post triage and retain private Mind journals across backup and restore.
-- Limit access to private operator data and keep private agent records off peer activity feeds.
-
-## Removed
-
-- Retired the OpenClaw integration, including its chat, routes, feature flag, and environment settings.
-- Removed automatic issue filing, agent queuing, and false-positive reporting from goal-fidelity review.
-- Retired the Calendar Sync AI assignment.
-- Removed the DAW's server-rendered Synth lane preview and its endpoint.
+- Preserve words from an interrupted spoken question when a hands-free turn splits before the assistant has answered.
+- Import uploaded and Runway clips into the Video Timeline, distinguish clockwise and counterclockwise Film camera paths, and handle missing narration and invalid media durations.
+- Resume Music Video preview playback reliably, preserve even export dimensions, refresh cleanup inventories as projects change, and stop production runs when an automatic advance fails.
+- Keep finished generated images completed when verification stops, remove unfinished local image files, and make local GPU upscaling respect the heavy-job queue.
+- Stop canceled fal.ai submissions promptly, restore controls when Topaz refuses cancellation, and clear stale download progress after local model download errors or reconnects.
+- Honor the selected Splash model in local setup and runtime status, serialize overlapping Ollama context changes, and show the correct launch model and reasoning output.
+- Protect local model checkpoints in use and retain progress when speculative-decoding operations fail.
+- Keep review actions, task settings, autobiography drafts, app settings, and templates recoverable during edits, navigation, and asynchronous refreshes.
+- Preserve the selected component in Tabletop editor links, show matching Spotify tracks when searching playlists, and retain completed Digital Twin results across selection changes.
+- Keep focus on Actions queue changes, improve keyboard focus in dialogs, label audio and video playback controls, and restore take playback on phones.
+- Show loading, error, and retry states for Dashboard backup and auto-fix widgets and the Persistent Mind setup card.
+- Keep Brain Memory forms scoped to the selected tab, retain enrichment questions during submission, and refresh the Care Queue after identity repair.
+- Protect private operator records, host probes, and instance details from callers without operator authority, and verify peer credentials before accepting peer pulls.
+- Preserve restored data and invalidate stale caches during live restores, refuse corrupt record replacement, and re-verify downloaded agent archives before publishing them locally.
+- Improve CoS admission, claim ownership, task duration learning, stopped-job recovery, and repository-specific forge reconciliation.
 
 ## Full Changelog
 
-[Compare v6.2.0 and v7.0.0](https://github.com/atomantic/PortOS/compare/v6.2.0...v7.0.0)
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v7.0.0...v7.1.0
