@@ -15,6 +15,8 @@ vi.mock('../services/instances.js', async original => mockNoPeers(await original
 vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
 const { PATHS } = await import('../lib/fileUtils.js');
 const { createTrack, getTrack } = await import('../services/tracks/index.js');
+const { createArtist } = await import('../services/artists/index.js');
+const { createAlbum, getAlbum, updateAlbum } = await import('../services/albums/index.js');
 const { default: routes } = await import('./daw.js');
 const app = express();
 app.use(express.json());
@@ -22,13 +24,52 @@ app.use('/api/daw', routes);
 app.use(errorMiddleware);
 afterAll(cleanup);
 
+it('reuses matching artist and album identities without changing the existing album', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  await writeFile(join(PATHS.music, 'album-fixture.wav'), 'fictional album audio');
+  const artist = await createArtist({ name: 'Fictional album artist' });
+  const album = await createAlbum({ title: 'Fictional album', artistId: artist.id });
+  const track = await createTrack({ title: 'Fictional album track', artistId: artist.id, albumId: album.id, audioFilename: 'album-fixture.wav' });
+  await updateAlbum(album.id, { trackIds: [track.id] });
+  const before = await getAlbum(album.id);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  try {
+    const created = await fetch(`${base}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Fictional album mix',
+      lanes: [{ id: 'lane', name: 'Audio', kind: 'audio', clips: [{ id: 'clip', label: 'Take', audioFilename: 'album-fixture.wav',
+        sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
+    expect(created.status).toBe(201);
+    const session = await created.json();
+    const exported = await fetch(`${base}/sessions/${session.id}/bundle`);
+    expect(exported.status).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    const entries = readZipArchive(zip);
+    const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
+    expect(manifest.albums).toMatchObject([{ id: album.id, artistId: artist.id, trackIds: [track.id] }]);
+    const upload = value => {
+      const form = new FormData();
+      form.append('file', new Blob([value]), 'album.zip');
+      return fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+    };
+    const imported = await upload(zip);
+    expect(imported.status).toBe(201);
+    expect((await imported.json()).lanes[0].clips[0].sourceTrackId).toBe(track.id);
+    expect(await getAlbum(album.id)).toEqual(before);
+    manifest.albums[0].title = 'Conflicting album';
+    const conflict = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    expect((await upload(conflict)).status).toBe(409);
+    expect(await getAlbum(album.id)).toEqual(before);
+  } finally { await closeLoopbackServer(server); }
+});
+
 it('exports and imports an arrangement, source take and audio through the DAW API', async () => {
   await mkdir(PATHS.music, { recursive: true });
   const audio = Buffer.from('fictional audio bytes');
   await writeFile(join(PATHS.music, 'example.wav'), audio);
   const midi = encodeMidiFile({ tracks: [{ name: 'Fictional keys' }], notes: [{ midi: 60, startSec: 0, durationSec: 0.5 }] });
   await writeFile(join(PATHS.music, 'part.mid'), midi);
-  const track = await createTrack({ title: 'Fictional source', audioFilename: 'example.wav', renders: [{
+  const artist = await createArtist({ name: 'Fictional artist' });
+  const track = await createTrack({ title: 'Fictional source', artistId: artist.id, audioFilename: 'example.wav', renders: [{
     id: 'take-one', audioFilename: 'example.wav', source: 'upload', createdAt: '2026-01-01T00:00:00.000Z',
   }] });
   const server = await startLoopbackServer(app);
@@ -46,7 +87,7 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const zip = Buffer.from(await exported.arrayBuffer());
     const entries = readZipArchive(zip);
     const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
-    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 2, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }] });
+    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 3, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }], artists: [{ id: artist.id }] });
     const upload = async bytes => {
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'application/zip' }), 'daw.zip');
@@ -75,6 +116,7 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const copied = await importedElsewhere.json();
     const copiedTrack = await getTrack(copied.lanes[0].clips[0].sourceTrackId);
     expect(copiedTrack).toMatchObject({ title: track.title, renders: [{ id: 'take-one', source: 'upload' }] });
+    expect(copiedTrack.artistId).toBe(artist.id);
     expect(await readFile(join(PATHS.music, copiedTrack.renders[0].audioFilename))).toEqual(audio);
     const old = structuredClone(manifest);
     old.version = 1;
@@ -86,7 +128,10 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     expect((await upload(oldZip)).status).toBe(201);
     const missingAlbum = structuredClone(other);
     missingAlbum.tracks[0].albumId = 'album-example';
-    expect((await upload(packageWith(missingAlbum))).status).toBe(422);
+    expect((await upload(packageWith(missingAlbum))).status).toBe(400);
+    const artistConflict = structuredClone(other);
+    artistConflict.artists[0].name = 'Different artist';
+    expect((await upload(packageWith(artistConflict))).status).toBe(409);
     const conflict = structuredClone(manifest);
     conflict.tracks[0].title = 'Different track';
     expect((await upload(packageWith(conflict))).status).toBe(409);

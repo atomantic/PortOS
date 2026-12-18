@@ -22,6 +22,10 @@ import { createTrack, getTrack, updateTrack } from '../tracks/index.js';
 import { musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
 import { createDawImport, createDawSession, getDawImport, getDawSession, prepareDawSessionsBackend } from './index.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
+import { getArtist } from '../artists/index.js';
+import { getAlbum } from '../albums/index.js';
+import { sanitizeArtist } from '../artists/logic.js';
+import { sanitizeAlbum } from '../albums/logic.js';
 
 export const DAW_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
 const MANIFEST_MAX = DAW_MANIFEST_MAX_BYTES;
@@ -31,8 +35,8 @@ const isMidiFilename = filename => typeof filename === 'string' && /^[a-zA-Z0-9_
   && isSafeFilename(filename, ['.mid', '.midi']) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename);
 const isBundleFilename = filename => isDawAudioFilename(filename) || isMidiFilename(filename);
 const assetSchema = z.strictObject({ filename: z.string().max(256).refine(isBundleFilename), sha256: z.string().regex(HASH), size: z.number().int().min(0).max(STAGED_MEDIA_MAX) });
-const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2)]), session: dawSessionSchema,
-  tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096) });
+const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3)]), session: dawSessionSchema,
+  tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096), artists: z.array(z.unknown()).max(258).optional(), albums: z.array(z.unknown()).max(129).optional() });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const namesOf = session => [...session.lanes.flatMap(lane => [...lane.clips.map(clip => clip.audioFilename), ...(lane.midiFilename ? [lane.midiFilename] : [])]),
@@ -102,12 +106,29 @@ export function parseDawBundleManifest(raw) {
   }
   const parsed = manifestSchema.safeParse(raw);
   if (!parsed.success) throw bad('Invalid or unsupported bundle manifest');
-  const { session, assets } = parsed.data;
+  const { session, assets, version } = parsed.data;
   const tracks = parsed.data.tracks.map(validateTrack);
+  const artists = parsed.data.artists ?? [];
+  const albums = parsed.data.albums ?? [];
+  for (const [values, sanitize, label] of [[artists, sanitizeArtist, 'artist'], [albums, sanitizeAlbum, 'album']]) {
+    const ids = new Set();
+    for (const item of values) {
+      const normalized = sanitize(item);
+      if (!normalized || normalized.deleted || ids.has(normalized.id) || !jsonEqual(normalized, item)) throw bad(`Invalid or duplicate ${label} record`);
+      ids.add(normalized.id);
+    }
+  }
+  if (artists.some(item => item.portraitImageUrl) || albums.some(item => item.coverImageUrl)) throw bad('Artist portraits or album covers are not yet included', 422);
+  if (version >= 3) {
+    const artistIds = new Set(artists.map(item => item.id));
+    const albumIds = new Set(albums.map(item => item.id));
+    if (tracks.some(track => (track.artistId && !artistIds.has(track.artistId)) || (track.albumId && !albumIds.has(track.albumId)))
+      || albums.some(album => album.artistId && !artistIds.has(album.artistId))) throw bad('Missing linked artist or album record');
+  }
   validateReferences(session, tracks, assets);
   const total = assets.reduce((sum, asset) => sum + asset.size, 0);
   if (!Number.isSafeInteger(total) || total > STAGED_MEDIA_MAX) throw bad('Bundle audio exceeds the staged archive limit', 413);
-  return { session, tracks, assets };
+  return { session, tracks, assets, artists, albums };
 }
 
 async function collectDawBundle(id, readMedia, maxMediaBytes) {
@@ -120,6 +141,18 @@ async function collectDawBundle(id, readMedia, maxMediaBytes) {
     const track = await getTrack(trackId);
     if (!track || track.deleted) throw bad('A referenced track is missing', 409);
     tracks.push(validateTrack(track));
+  }
+  const albums = [];
+  for (const id of new Set(tracks.map(track => track.albumId).filter(Boolean))) {
+    const album = await getAlbum(id);
+    if (!album || album.deleted) throw bad('A linked album is missing', 409);
+    albums.push(album);
+  }
+  const artists = [];
+  for (const id of new Set([...tracks.map(track => track.artistId), ...albums.map(album => album.artistId)].filter(Boolean))) {
+    const artist = await getArtist(id);
+    if (!artist || artist.deleted) throw bad('A linked artist is missing', 409);
+    artists.push(artist);
   }
   const filenames = [...new Set([...namesOf(session), ...tracks.flatMap(trackNames)])];
   if (filenames.length > 4096) throw bad('Bundle has too many audio files', 413);
@@ -134,7 +167,7 @@ async function collectDawBundle(id, readMedia, maxMediaBytes) {
     contents.set(sha256, staged.value);
   }
   validateReferences(session, tracks, assets);
-  return { manifest: { format: 'portos.daw.bundle', version: 2, session, tracks, assets }, contents };
+  return { manifest: { format: 'portos.daw.bundle', version: 3, session, tracks, assets, artists, albums }, contents };
 }
 
 export async function exportDawBundle(id) {
@@ -176,7 +209,7 @@ function parseBundle(bytes) {
   }
   let raw;
   try { raw = JSON.parse(members.get('manifest.json').read().toString('utf8')); } catch { throw bad('Invalid bundle manifest'); }
-  const { session, tracks, assets } = parseDawBundleManifest(raw);
+  const { session, tracks, assets, artists, albums } = parseDawBundleManifest(raw);
   const digests = new Set(assets.map(asset => asset.sha256));
   if (members.size !== digests.size + 1 || [...digests].some(digest => !members.has(`assets/${digest}`))) throw bad('Missing or unexpected bundle media');
   const contents = new Map();
@@ -186,7 +219,7 @@ function parseBundle(bytes) {
     if (hash(data) !== digest || assets.some(asset => asset.sha256 === digest && asset.size !== data.length)) throw bad('Bundle media checksum or size mismatch');
     contents.set(digest, data);
   }
-  return { session, tracks, assets, contents };
+  return { session, tracks, assets, artists, albums, contents };
 }
 
 export async function importDawBundle(bytes) {
@@ -194,7 +227,7 @@ export async function importDawBundle(bytes) {
 }
 
 /** `plan` and the archive digest must have been fully verified before calling. */
-export async function importDawBundlePlan({ session, tracks, assets, contents }, archiveHash) {
+export async function importDawBundlePlan({ session, tracks, assets, artists = [], albums = [], contents }, archiveHash) {
   if (!HASH.test(archiveHash ?? '')) throw bad('DAW archive identity is missing');
   const fileBackend = isFileBackend();
   const instanceId = fileBackend ? null : await getInstanceId();
@@ -214,11 +247,22 @@ export async function importDawBundlePlan({ session, tracks, assets, contents },
     if (previous) return previous;
   }
   const existing = new Map();
+  const checkLinked = async client => {
+    for (const [records, getter, label] of [[artists, getArtist, 'artist'], [albums, getAlbum, 'album']]) {
+      for (const source of [...records].sort((a, b) => a.id.localeCompare(b.id))) {
+        const local = await getter(source.id, { client });
+        if (!local) throw bad(`Linked ${label} is not present on this installation: ${source.id}`, 422);
+        if (!jsonEqual(local, source)) throw new ServerError(`Linked ${label} conflict: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+      }
+    }
+  };
+  await checkLinked();
   const byFilename = new Map(assets.map(asset => [asset.filename, asset]));
   for (const track of tracks) {
     const local = await getTrack(track.id);
     if (local && !jsonEqual(local, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
-    if (!local && (track.albumId || track.artistId)) throw bad(`Cannot restore ${track.title}: linked artist or album records are not included`, 422);
+    if (!local && track.albumId) throw bad(`Cannot restore ${track.title}: its existing album membership cannot be changed safely`, 422);
+    if (!local && track.artistId && !artists.some(artist => artist.id === track.artistId)) throw bad(`Cannot restore ${track.title}: linked artist record is not included`, 422);
     if (local) {
       for (const filename of trackNames(track)) {
         const expected = byFilename.get(filename);
@@ -274,6 +318,7 @@ export async function importDawBundlePlan({ session, tracks, assets, contents },
         const previous = checkedImport(await getDawImport(importId, { client }));
         if (previous) { committedSession = previous; return; }
       }
+      await checkLinked(client);
       for (const track of tracks) {
         const current = await getTrack(track.id);
         if (current && !jsonEqual(current, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });

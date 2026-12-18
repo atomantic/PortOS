@@ -15,6 +15,8 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { encodeMidiFile, parseMidiFile } from '../lib/midiFile.js';
+import { createZip } from '../lib/zipWriter.js';
+import { readZipArchive } from '../lib/zipArchive.js';
 
 const fixture = vi.hoisted(() => ({ failSession: false, failBounce: false, jobs: [] }));
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-db-' });
@@ -52,9 +54,12 @@ if (ready) await ensureSchema();
 const title = `Fictional DAW transaction ${randomUUID()}`;
 const largeTitle = `Fictional large DAW ${randomUUID()}`;
 const bounceTitle = `Fictional DAW bounce ${randomUUID()}`;
+const linkedTitle = `Fictional linked DAW ${randomUUID()}`;
 const { PATHS } = await import('../lib/fileUtils.js');
 const { dawBounceJobSchema } = await import('../lib/daw/dawValidation.js');
 const { createTrack } = await import('../services/tracks/index.js');
+const { createArtist } = await import('../services/artists/index.js');
+const { createAlbum, getAlbum, updateAlbum } = await import('../services/albums/index.js');
 const { bounceDaw } = await import('../services/dawSessions/bounce.js');
 const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
 const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
@@ -63,14 +68,69 @@ const { default: routes } = await import('./daw.js');
 
 afterAll(async () => {
   if (ready) {
-    const titles = [title, largeTitle, bounceTitle];
+    const titles = [title, largeTitle, bounceTitle, linkedTitle];
     const records = await query('SELECT id FROM daw_sessions WHERE title = ANY($1) UNION ALL SELECT id FROM tracks WHERE title = ANY($1)', [titles]);
     await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [records.rows.map(row => row.id)]);
     await query('DELETE FROM daw_sessions WHERE title = ANY($1)', [titles]);
     await query('DELETE FROM tracks WHERE title = ANY($1)', [titles]);
+    const dependencies = await query('SELECT id FROM albums WHERE title = $1 UNION ALL SELECT id FROM artists WHERE name = $1', [linkedTitle]);
+    await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [dependencies.rows.map(row => row.id)]);
+    await query('DELETE FROM albums WHERE title = $1', [linkedTitle]);
+    await query('DELETE FROM artists WHERE name = $1', [linkedTitle]);
     await close();
   }
   cleanup();
+});
+
+it.skipIf(!ready)('retains matching artist and album links and refuses a conflicting album', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const filename = `linked-${randomUUID()}.wav`;
+  await writeFile(join(PATHS.music, filename), 'fictional audio');
+  const artist = await createArtist({ name: linkedTitle });
+  const album = await createAlbum({ title: linkedTitle, artistId: artist.id });
+  const track = await createTrack({ title: linkedTitle, artistId: artist.id, albumId: album.id, audioFilename: filename });
+  await updateAlbum(album.id, { trackIds: [track.id] });
+  const before = await getAlbum(album.id);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/daw', routes);
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  try {
+    const created = await fetch(`${base}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: linkedTitle,
+      lanes: [{ id: 'lane', name: 'Audio', kind: 'audio', clips: [{ id: 'clip', label: 'Take', audioFilename: filename, sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
+    const source = await created.json();
+    expect(created.status).toBe(201);
+    const exported = await fetch(`${base}/sessions/${source.id}/bundle`);
+    expect(exported.status).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    const upload = bytes => { const form = new FormData(); form.append('file', new Blob([bytes]), 'linked.zip'); return fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form }); };
+    const imported = await upload(zip);
+    const result = await imported.json();
+    expect(imported.status, JSON.stringify(result)).toBe(201);
+    expect(result.lanes[0].clips[0].sourceTrackId).toBe(track.id);
+    expect((await (await upload(zip)).json()).id).toBe(result.id);
+    expect(await getAlbum(album.id)).toEqual(before);
+    const entries = readZipArchive(zip);
+    const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
+    manifest.albums[0].title = 'Conflicting album';
+    const conflict = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    expect((await upload(conflict)).status).toBe(409);
+    expect(await getAlbum(album.id)).toEqual(before);
+    const missingTrackId = `track-${randomUUID()}`;
+    manifest.albums = [];
+    manifest.tracks[0].id = missingTrackId;
+    manifest.tracks[0].albumId = '';
+    manifest.session.lanes[0].clips[0].sourceTrackId = missingTrackId;
+    const artistOnly = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
+    const recreated = await upload(artistOnly);
+    const recreatedSession = await recreated.json();
+    expect(recreated.status, JSON.stringify(recreatedSession)).toBe(201);
+    const restoredTrackId = recreatedSession.lanes[0].clips[0].sourceTrackId;
+    const restored = await query("SELECT data->>'artistId' AS artist_id FROM tracks WHERE id = $1", [restoredTrackId]);
+    expect(restored.rows).toEqual([{ artist_id: artist.id }]);
+  } finally { await closeLoopbackServer(server); }
 });
 
 it.skipIf(!ready)('commits a new bounce and its output track together and bundles their media', async () => {

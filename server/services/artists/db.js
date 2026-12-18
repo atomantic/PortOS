@@ -21,4 +21,5 @@ export const {
   build: buildArtistRecord,
   applyPatch: applyArtistPatch,
   merge: mergeArtistRecord,
+  acceptsTransactionClient: true,
 });
