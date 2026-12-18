@@ -125,7 +125,7 @@ function BlenderMotionReferences({ blender, shot, sheet, still, playheadSec }) {
             <figcaption className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-port-text-muted">
               <span>{ref.filename} at {ref.speed}x{ref.note ? `: ${ref.note}` : ''}</span>
               {!aligned && !ref.missing && (
-                <button type="button" className={buttonCls} disabled={making} onClick={() => blender.makeMotionStrip(shot.id, ref.id, sheet.file)}>
+                <button type="button" className={buttonCls} disabled={making || blender.state?.importedCodeInert} onClick={() => blender.makeMotionStrip(shot.id, ref.id, sheet.file)}>
                   <RefreshCw size={14} aria-hidden="true" /> {making ? 'Making…' : 'Line up with this sheet'}
                 </button>
               )}

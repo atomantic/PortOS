@@ -7,7 +7,7 @@ import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { blenderRefusal, blenderRendersDir, blenderScratchDir, readBlenderJson } from './workspace.js';
 import { blenderNotSynced, planBlenderCut, readBlenderFilm } from './film.js';
-import { filmOwnerKey } from './owner.js';
+import { filmOwnerKey, requireExecutableFilmSource } from './owner.js';
 import { blenderLeadSec } from './manifest.js';
 import { assembleBlenderVideo } from './assemble.js';
 import { requireFfmpeg } from './encode.js';
@@ -80,6 +80,7 @@ async function runCut(entry, { owner, quality, audioPath, finish, afterCut }) {
  * job's progress and end arrive on the `music-video:blender` channel.
  */
 export async function startBlenderCut(owner, { quality, audioPath = null, finish = null, afterCut = null }) {
+  await requireExecutableFilmSource(owner);
   await requireFfmpeg();
   if (!(await readBlenderFilm(owner)).shots.length) throw blenderNotSynced();
   const entry = await onCutQueue(owner, () => {

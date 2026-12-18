@@ -77,7 +77,7 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
           {['preview', 'final'].map((quality) => {
             const busy = !!pending[`cut:${quality}`] || cutJobs.some((job) => job.quality === quality);
             return (
-              <button key={quality} type="button" className={quality === 'preview' ? primaryCls : buttonCls} disabled={busy || !shots.length} onClick={() => assemble(quality)}>
+              <button key={quality} type="button" className={quality === 'preview' ? primaryCls : buttonCls} disabled={busy || !shots.length || state.importedCodeInert} onClick={() => assemble(quality)}>
                 <Scissors size={14} aria-hidden="true" />
                 {busy ? `Assembling ${quality} cut…` : `Assemble ${quality} cut`}
               </button>
@@ -93,7 +93,7 @@ export default function BlenderCutTab({ blender, onGoToFinalRender, standalone =
           </label></>}
         </div>
         <p className="text-xs text-port-text-muted">
-          {shots.length
+          {state.importedCodeInert ? 'Review and trust imported film source before assembling a new cut.' : shots.length
             ? `${formatCount(rendered('preview'))} of ${formatCount(shots.length)} shots have a preview and ${formatCount(rendered('final'))} a final. A shot with no render plays as black for its length; the master song runs under the whole cut.`
             : 'Sync the shots from the scripts before assembling a cut.'}
         </p>

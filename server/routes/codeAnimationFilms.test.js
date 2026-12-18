@@ -103,10 +103,15 @@ it('keeps imported source inert through edits, promotion and Music Video cloning
   const sourceFile = join(ROOT(), 'code-animation', 'films', id, 'src', 'film.py');
   writeFileSync(sourceFile, "raise RuntimeError('imported source must stay inert')\n");
   await mutateFilmProject(id, current => ({ film: { ...current.film, importedCodeInert: true } }));
+  state.blender.getCodeAnimationExecution = vi.fn(state.blender.getCodeAnimationExecution);
   expect((await request(app).get(api())).body.importedCodeInert).toBe(true);
   expect((await post(api('/sync'))).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
   expect((await post(api('/render'), { quality: 'still' })).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
   expect((await post(api('/shots/s010/open'))).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(api('/cut'), { quality: 'preview' })).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(api('/shots/s010/motion-references/mr-a/strip'))).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect(state.blender.getCodeAnimationExecution).not.toHaveBeenCalled();
+  expect(state.ffmpeg).toEqual([]);
   expect((await request(app).put(api('/settings')).send({ previewSamples: 12 })).status).toBe(200);
   expect((await request(app).get(api())).body.importedCodeInert).toBe(true);
   expect(state.blender.control.jobs).toEqual([]);
@@ -119,10 +124,21 @@ it('keeps imported source inert through edits, promotion and Music Video cloning
   const musicApi = `/api/music-video/${promoted.body.project.id}/blender`;
   expect((await request(app).get(musicApi)).body.importedCodeInert).toBe(true);
   expect((await post(`${musicApi}/sync`)).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(`${musicApi}/cut`, { quality: 'preview' })).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect(state.ffmpeg).toEqual([]);
   const { cloneProject } = await import('../services/musicVideo/projects/projectFilmActions.js');
   const clone = await cloneProject(promoted.body.project.id);
   expect(clone.blender.importedCodeInert).toBe(true);
   expect((await post(`/api/music-video/${clone.id}/blender/render`, { quality: 'still' })).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect((await post(`${musicApi}/shots/s010/motion-references/mr-a/strip`)).body.code).toBe('FILM_IMPORTED_SOURCE_INERT');
+  expect(state.blender.getCodeAnimationExecution).not.toHaveBeenCalled();
+  const trustRoute = `/api/music-video/${clone.id}/blender/trust-imported-source`;
+  expect((await post(trustRoute, {})).status).toBe(400);
+  expect((await request(appFor('192.0.2.10')).post(trustRoute).send({ acknowledgeLocalExecution: true })).status).toBe(403);
+  const trust = await post(trustRoute, { acknowledgeLocalExecution: true });
+  expect(trust.status).toBe(200); expect(trust.body.importedCodeInert).toBeUndefined();
+  expect((await request(app).get(musicApi)).body.importedCodeInert).toBe(true);
+  expect(state.ffmpeg).toEqual([]);
   expect(state.blender.control.jobs).toEqual([]);
 });
 

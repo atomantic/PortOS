@@ -17,6 +17,7 @@ import {
 } from '../../lib/musicVideo/musicVideoBlender.js';
 import { resolveGalleryVideo } from '../../lib/pathSafety.js';
 import { encodeBlenderMotionStrip } from './encode.js';
+import { requireExecutableFilmSource } from './owner.js';
 import { readBlenderManifest } from './manifest.js';
 import { announceBlenderState } from './record.js';
 import { blenderSheetsFile } from './renderIndex.js';
@@ -129,6 +130,7 @@ const referenceOf = async (owner, shotId, refId) => {
 
 /** Make (or refresh) one reference's strip, lined up with `sheet` (a contact sheet's media path) when given. */
 export async function makeBlenderMotionStrip(owner, shotId, refId, { sheet = null } = {}) {
+  await requireExecutableFilmSource(owner);
   const shot = await requireManifestShot(owner, shotId);
   const { ref, settings } = await referenceOf(owner, shotId, refId);
   const strip = await buildStrip(owner, shot, ref, settings, sheet);

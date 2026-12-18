@@ -26,6 +26,7 @@
  */
 
 import { requireTrustedMusicVideoSource } from './importedSourceTrust.js';
+import { requireExecutableFilmSource } from '../film/owner.js';
 import { captureMusicVideoEvidence } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
@@ -359,6 +360,7 @@ export async function renderSeekedWindow(stored, { startSec, endSec, aspect, fad
 export async function startExcerptRender(projectId, { startSec, endSec, aspect = null, fade = false }, { revisionId = null, pilotSceneId = null, verifyCurrent = null } = {}) {
   const stored = await requireProject(projectId);
   if (stored.composition?.mode === 'code') requireTrustedMusicVideoSource(stored);
+  if (stored.composition?.mode === 'blender') await requireExecutableFilmSource({ readRecord: async () => stored.blender });
   await verifyCurrent?.(stored);
   const project = pilotSceneId ? productionPilotRenderProject(stored, pilotSceneId) : stored;
   const pilotEvidence = pilotSceneId ? pilotDependencies(stored, pilotSceneId) : null;
