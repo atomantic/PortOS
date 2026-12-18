@@ -58,6 +58,7 @@ const linkedTitle = `Fictional linked DAW ${randomUUID()}`;
 const { PATHS } = await import('../lib/fileUtils.js');
 const { dawBounceJobSchema } = await import('../lib/daw/dawValidation.js');
 const { createTrack } = await import('../services/tracks/index.js');
+const { getTrack } = await import('../services/tracks/index.js');
 const { createArtist } = await import('../services/artists/index.js');
 const { createAlbum, getAlbum, updateAlbum } = await import('../services/albums/index.js');
 const { bounceDaw } = await import('../services/dawSessions/bounce.js');
@@ -191,6 +192,50 @@ it.skipIf(!ready)('retains matching artist and album links and refuses a conflic
     expect((await upload(incompleteAlbum)).status).toBe(422);
     expect((await query('SELECT id FROM albums WHERE id = $1', [manifest.albums[0].id])).rows).toEqual([]);
   } finally { fixture.failSession = false; await closeLoopbackServer(server); }
+});
+
+it.skipIf(!ready)('round trips a linked album and its tracks outside the session on a clean target', async () => {
+  await mkdir(PATHS.music, { recursive: true });
+  const files = [`album-a-${randomUUID()}.wav`, `album-b-${randomUUID()}.wav`];
+  await Promise.all(files.map((file, index) => writeFile(join(PATHS.music, file), `fictional album track ${index}`)));
+  const artist = await createArtist({ name: linkedTitle });
+  const album = await createAlbum({ title: linkedTitle, artistId: artist.id });
+  const tracks = [];
+  for (const file of files) tracks.push(await createTrack({ title: linkedTitle, artistId: artist.id, albumId: album.id, audioFilename: file }));
+  await updateAlbum(album.id, { trackIds: tracks.map(track => track.id) });
+  const app = express();
+  app.use(express.json());
+  app.use('/api/daw', routes);
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  try {
+    const response = await fetch(`${base}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: linkedTitle,
+      lanes: [{ id: 'lane', name: 'Audio', kind: 'audio', clips: [{ id: 'clip', label: 'Take', audioFilename: files[0], sourceTrackId: tracks[0].id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
+    const session = await response.json();
+    expect(response.status).toBe(201);
+    const exported = await fetch(`${base}/sessions/${session.id}/bundle`);
+    expect(exported.status).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    await query('DELETE FROM record_audit WHERE record_id = ANY($1)', [[...tracks.map(track => track.id), album.id, artist.id]]);
+    await query('DELETE FROM tracks WHERE id = ANY($1)', [tracks.map(track => track.id)]);
+    await query('DELETE FROM albums WHERE id = $1', [album.id]);
+    await query('DELETE FROM artists WHERE id = $1', [artist.id]);
+    const upload = () => { const form = new FormData(); form.append('file', new Blob([zip]), 'album.zip'); return fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form }); };
+    const imported = await upload();
+    const restored = await imported.json();
+    expect(imported.status, JSON.stringify(restored)).toBe(201);
+    const restoredAlbum = await getAlbum(album.id);
+    expect(restoredAlbum.artistId).toBe(artist.id);
+    expect(restoredAlbum.trackIds).toHaveLength(2);
+    expect(restored.lanes[0].clips[0].sourceTrackId).toBe(restoredAlbum.trackIds[0]);
+    for (const [index, id] of restoredAlbum.trackIds.entries()) {
+      const track = await getTrack(id);
+      expect(track).toMatchObject({ artistId: artist.id, albumId: album.id });
+      expect(await readFile(join(PATHS.music, track.audioFilename), 'utf8')).toBe(`fictional album track ${index}`);
+    }
+    expect((await (await upload()).json()).id).toBe(restored.id);
+  } finally { await closeLoopbackServer(server); }
 });
 
 it.skipIf(!ready)('commits a new bounce and its output track together and bundles their media', async () => {

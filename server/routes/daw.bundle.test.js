@@ -87,7 +87,7 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const zip = Buffer.from(await exported.arrayBuffer());
     const entries = readZipArchive(zip);
     const manifest = JSON.parse(entries.find(entry => entry.name === 'manifest.json').read().toString());
-    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 3, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }], artists: [{ id: artist.id }] });
+    expect(manifest).toMatchObject({ format: 'portos.daw.bundle', version: 4, session: { title: 'Fictional mix' }, tracks: [{ id: track.id }], artists: [{ id: artist.id }] });
     const upload = async bytes => {
       const form = new FormData();
       form.append('file', new Blob([bytes], { type: 'application/zip' }), 'daw.zip');
@@ -129,6 +129,9 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const missingAlbum = structuredClone(other);
     missingAlbum.tracks[0].albumId = 'album-example';
     expect((await upload(packageWith(missingAlbum))).status).toBe(400);
+    const unrelated = structuredClone(manifest);
+    unrelated.tracks.push({ ...unrelated.tracks[0], id: 'track-00000000-0000-4000-8000-000000000002' });
+    expect((await upload(packageWith(unrelated))).status).toBe(400);
     const artistConflict = structuredClone(other);
     artistConflict.artists[0].name = 'Different artist';
     expect((await upload(packageWith(artistConflict))).status).toBe(409);
