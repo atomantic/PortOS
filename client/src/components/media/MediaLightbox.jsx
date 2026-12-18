@@ -319,7 +319,7 @@ export default function MediaLightbox({
           ) : filmLookShown ? (
             filmLook.waiting
               ? <p className="p-4 text-sm text-gray-400" role={filmLook.sourceError ? 'alert' : 'status'}>{filmLook.sourceError || 'Loading ungraded source…'}</p>
-              : <FilmLookPreview src={filmLook.src} alt={item.prompt} look={filmLook.look} className="flex min-h-0 items-center justify-center" imgClassName={fullScreen ? imgMax : FILM_LOOK_IMG_MAX} />
+              : <FilmLookPreview src={filmLook.src} alt={item.prompt} look={filmLook.activeLook} previewLabel={filmLook.previewLabel} showControls className="flex min-h-0 items-center justify-center" imgClassName={fullScreen ? imgMax : FILM_LOOK_IMG_MAX} />
           ) : (
             <MediaImage src={item.previewUrl} fallbackSrc={item.fallbackUrl} alt={item.label || item.prompt} className={`${imgMax} object-contain`} placeholderClassName="w-full h-full" />
           )}

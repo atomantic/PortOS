@@ -52,4 +52,29 @@ describe('FilmLookControls', () => {
     expect(screen.getByLabelText(/Halation color/)).toBeInTheDocument();
     expect(screen.getByTestId('film-look-words')).toHaveTextContent(/halation/);
   });
+
+  it('filters stock categories, switches between visual preview tiles and compact chips, and previews presets on hover', () => {
+    const onPreview = vi.fn();
+    const onCommit = vi.fn();
+    render(<FilmLookControls look={null} previewSrc="/data/images/sample.png" onPreview={onPreview} onCommit={onCommit} />);
+
+    // Defaults to visual preview cards; hovering streams a live preview look and label.
+    const vision250 = screen.getByRole('button', { name: 'Kodak Vision3 250D' });
+    expect(screen.getByRole('button', { name: 'Previews' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.pointerEnter(vision250);
+    expect(onPreview).toHaveBeenLastCalledWith(filmLookPreset('kodak-vision3-250d'), 'Kodak Vision3 250D');
+    fireEvent.pointerLeave(vision250);
+    expect(onPreview).toHaveBeenLastCalledWith(null, null);
+
+    // Category filter narrows to Super 8 cameras and hides 35mm stocks.
+    fireEvent.click(screen.getByRole('button', { name: 'Super 8 Cameras' }));
+    expect(screen.queryByRole('button', { name: 'Kodak Vision3 250D' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Super 8 Tri-X B&W' })).toBeInTheDocument();
+
+    // Switching to Chips view stays interactive and reveals v3 modifiers when a stock is applied.
+    fireEvent.click(screen.getByRole('button', { name: 'Chips' }));
+    expect(screen.getByRole('button', { name: 'Chips' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Super 8 Tri-X B&W' }));
+    expect(onCommit).toHaveBeenLastCalledWith(filmLookPreset('super8-trix'));
+  });
 });

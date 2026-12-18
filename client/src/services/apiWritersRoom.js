@@ -76,6 +76,14 @@ export const saveWritersRoomSoundtrack = (id, draftId, { tracks, baseRevision },
     ...options,
   });
 
+// Film finishing (film look + per-shot looks & shot effects) of one draft version → `{ revision, filmLook, shots }`.
+export const saveWritersRoomFinishing = (id, draftId, { filmLook, shots, baseRevision }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/finishing`, {
+    method: 'PUT',
+    body: JSON.stringify({ filmLook, shots, baseRevision }),
+    ...options,
+  });
+
 // Analysis (AI passes — evaluate / format / script)
 export const listWritersRoomAnalyses = (workId, options = {}) =>
   request(`/writers-room/works/${enc(workId)}/analysis`, options);

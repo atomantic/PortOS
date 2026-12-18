@@ -101,7 +101,7 @@ function validReplayProfile(profile) {
   const look = finishing.look;
   if (look == null) return true;
   if (!plain(look) || !knownKeys(look, ['version', 'preset', ...FILM_LOOK_CONTROLS.map(control => control.id)])
-    || (has(look, 'version') && ![1, 2].includes(look.version))
+    || (has(look, 'version') && ![1, 2, 3].includes(look.version))
     || (has(look, 'preset') && ![...FILM_LOOK_PRESET_IDS, 'custom'].includes(look.preset))) return false;
   return FILM_LOOK_CONTROLS.every(control => {
     if (!has(look, control.id)) return true;

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Aperture } from '../icons';
 import FilmLookControls from '../media/FilmLookControls.jsx';
 import FilmLookPreview from '../media/FilmLookPreview.jsx';
@@ -8,25 +8,28 @@ import { isFilmLookNeutral } from '../../lib/filmLook.js';
 
 // The look on one shot's still, right above the sliders: a single SVG filter
 // evaluation per change, which a phone can afford where a playing video can't.
-function ShotSample({ project, activeSceneId }) {
+function ShotSample({ shots, sample, onPick, look, previewLabel = null }) {
   const selectId = useId();
-  const shots = (project.scenes || []).map((scene, index) => ({ scene, number: index + 1 })).filter(({ scene }) => scene.referenceImageId);
-  const [pickedId, setPickedId] = useState(null);
-  if (!shots.length) return null;
-  const sample = shots.find(({ scene }) => scene.sceneId === (pickedId || activeSceneId)) || shots[0];
+  if (!shots.length || !sample) return null;
   return (
     <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
       <div className="flex items-center gap-2 text-xs">
         <label htmlFor={selectId} className="text-port-text-muted">Sample</label>
-        <select id={selectId} value={sample.scene.sceneId} onChange={(event) => setPickedId(event.target.value)}
+        <select id={selectId} value={sample.scene.sceneId} onChange={(event) => onPick(event.target.value)}
           className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 pointer-fine:sm:min-h-0">
           {shots.map(({ scene, number }) => (
             <option key={scene.sceneId} value={scene.sceneId}>Shot {number}{scene.sectionLabel ? ` · ${scene.sectionLabel}` : ''}</option>
           ))}
         </select>
       </div>
-      <FilmLookPreview src={`/data/images/${sample.scene.referenceImageId}`} alt={`Shot ${sample.number}`} look={project.filmLook}
-        className="flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[30dvh]" />
+      <FilmLookPreview
+        src={`/data/images/${sample.scene.referenceImageId}`}
+        alt={`Shot ${sample.number}`}
+        look={look}
+        previewLabel={previewLabel}
+        showControls
+        className="flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[30dvh]"
+      />
     </div>
   );
 }
@@ -48,6 +51,15 @@ export default function FilmLookPanel({ project, activeSceneId = null, onEditLoc
   const overscan = Number.isFinite(project.overscan) && project.overscan > 0 ? project.overscan : 0;
   // The draft stays as typed until blur, so a value like 4.5 is not rounded away mid-keystroke.
   const [overscanDraft, setOverscanDraft] = useState(null);
+  const [pickedId, setPickedId] = useState(null);
+  const [hovered, setHovered] = useState(null);
+  const shots = useMemo(
+    () => (project.scenes || []).map((scene, index) => ({ scene, number: index + 1 })).filter(({ scene }) => scene.referenceImageId),
+    [project.scenes],
+  );
+  const sample = shots.find(({ scene }) => scene.sceneId === (pickedId || activeSceneId)) || shots[0] || null;
+  const sampleSrc = sample ? `/data/images/${sample.scene.referenceImageId}` : null;
+
   const commitOverscan = (raw) => {
     setOverscanDraft(null);
     const n = Number(raw);
@@ -74,10 +86,16 @@ export default function FilmLookPanel({ project, activeSceneId = null, onEditLoc
         <span className="text-port-text-muted">% of each edge, cropped before the matte and the look</span>
       </div>
       {documentMode && <TemplateEffectsControls project={project} onChange={onEditLocal} onCommit={(patch) => { onEditLocal(patch); onSave(patch); }} />}
-      <ShotSample project={project} activeSceneId={activeSceneId} />
-      <FilmLookControls look={project.filmLook} compact saved={saved}
+      <ShotSample shots={shots} sample={sample} onPick={setPickedId} look={hovered?.look || project.filmLook} previewLabel={hovered?.label || null} />
+      <FilmLookControls
+        look={project.filmLook}
+        compact
+        saved={saved}
+        previewSrc={sampleSrc}
+        onPreview={(previewLook, label) => setHovered(previewLook ? { look: previewLook, label } : null)}
         onChange={(look) => onEditLocal({ filmLook: look })}
-        onCommit={(look) => onSave({ filmLook: isFilmLookNeutral(look) ? null : look })} />
+        onCommit={(look) => onSave({ filmLook: isFilmLookNeutral(look) ? null : look })}
+      />
     </section>
   );
 }

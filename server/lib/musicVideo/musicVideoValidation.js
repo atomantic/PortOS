@@ -12,7 +12,7 @@
 import { CLIP_SOUND_FADE_RANGE, CLIP_SOUND_MUSIC_RANGE, CLIP_SOUND_VOLUME_RANGE } from './musicVideoClipSound.js';
 import { SHOT_SHEET_CHARACTERS_MAX, SHOT_SHEET_TEXT_FIELDS } from './musicVideoShotSheet.js';
 import { MUSIC_VIDEO_GRADE_PRESETS, MUSIC_VIDEO_GRADE_MAX_GRAIN } from './musicVideoGrade.js';
-import { filmLookSchema } from '../filmLookValidation.js';
+import { shotFinishingFields, shotGlitchSchema } from '../film/shotEffectsValidation.js';
 import { TEMPLATE_EFFECT_CONTROLS } from './musicVideoTemplateEffects.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT, MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT } from '../referenceLimits.js';
 import { z } from '../schema/index.js';
@@ -30,11 +30,6 @@ import { GOOGLE_VIDEO_RESOLUTIONS } from '../googleVideoModels.js';
 import { knownFilmStyleIdSchema } from '../filmStyleGrammars.js';
 import { NARRATIVE_EVENT_KINDS } from './musicVideoNarrativeEvents.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, MUSIC_VIDEO_FRAME_FITS, MUSIC_VIDEO_LYRIC_ROLES, MUSIC_VIDEO_LYRIC_SIZES, MUSIC_VIDEO_STILL_MOVES, MUSIC_VIDEO_TEXT_ZONES, MUSIC_VIDEO_VISUAL_LAYERS } from './musicVideoLayers.js';
-import {
-  MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC, MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS,
-} from './musicVideoTransitions.js';
-import { BEAT_TOGGLE_OVERLAP, BEAT_TOGGLE_RATES, MUSIC_VIDEO_CUT_EFFECTS } from './musicVideoCutEffects.js';
-import { MUSIC_VIDEO_WIPE_SEC, MUSIC_VIDEO_WIPES } from './musicVideoWipes.js';
 import { IMAGE_EFFECT_SEC_RANGE, MUSIC_VIDEO_IMAGE_EFFECTS, PHOTO_LAYOUT_RANGES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, PHOTO_SEQUENCE_RATES } from './musicVideoImageEffects.js';
 import { PRE_MUSIC_DURATION_RANGE, PRE_MUSIC_EFFECT_IDS, PRE_MUSIC_LAYER_LIMIT, PRE_MUSIC_VOLUME_RANGE } from './musicVideoColdOpen.js';
 import { MUSIC_VIDEO_DIRECTOR_NOTE_MAX, MUSIC_VIDEO_MAX_SUBJECTS, MUSIC_VIDEO_MAX_VISUAL_REFERENCES } from './musicVideoLimits.js';
@@ -203,17 +198,8 @@ export const musicVideoLyricCueSchema = z.object({
   silentWords: z.array(z.number().int().min(0).max(399)).max(400).optional(),
 }).strict();
 
-// One glitch inside a shot, or a camera's default glitch (musicVideoTransitions.js).
-export const musicVideoShotGlitchSchema = z.object({
-  atSec: z.number().min(0).max(3600),
-  style: z.enum(MUSIC_VIDEO_TRANSITIONS),
-  lengthSec: z.number().positive().max(4).nullable().optional(),
-  strength: z.number().min(0).max(1).nullable().optional(),
-  count: z.number().int().min(1).max(MUSIC_VIDEO_GLITCH_REPEAT_LIMIT).nullable().optional(),
-  everySec: z.number().min(MUSIC_VIDEO_GLITCH_REPEAT_SEC.min).max(MUSIC_VIDEO_GLITCH_REPEAT_SEC.max).nullable().optional(),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').nullable().optional(),
-  edge: z.enum(MUSIC_VIDEO_GLITCH_EDGES).nullable().optional(),
-});
+// One glitch inside a shot, or a camera's default glitch (shared via shotEffectsValidation.js).
+export const musicVideoShotGlitchSchema = shotGlitchSchema;
 // The greybox previz: blocking over the song, played over each place's greybox (lib/musicVideo/musicVideoPreviz.js).
 const previzSec = z.number().finite().min(0).max(36000);
 const previzCoord = z.number().finite().min(-1000).max(1000);
@@ -589,13 +575,6 @@ const musicVideoResearchReferenceSchema = z.object({
   addedAt: z.string().max(64).optional(),
 }).strict();
 
-// A shot's wipe on one of its cuts (musicVideoWipes.js).
-const musicVideoWipeSchema = z.object({
-  style: z.enum(MUSIC_VIDEO_WIPES),
-  lengthSec: z.number().min(MUSIC_VIDEO_WIPE_SEC.min).max(MUSIC_VIDEO_WIPE_SEC.max).nullable().optional(),
-  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').nullable().optional(),
-});
-
 // Per-scene visual layer (#8985) — footage, a moved still, or a title card;
 // see musicVideoLayers.js. Only a composed render honors a non-footage layer.
 
@@ -627,26 +606,9 @@ const sceneLayerFields = {
   reverse: z.boolean().nullable().optional(),
   // A clip shorter than its shot holds its last frame for the rest of the shot; null clears it.
   holdLastFrame: z.boolean().nullable().optional(),
-  // The shot's own film look (lib/filmLook.js), kept when the video's look changes; null follows the camera, then the video.
-  filmLook: filmLookSchema.nullable().optional(),
+  // Shared per-shot film look, cut transitions, wipes, in-shot glitches and cut handovers (shotEffectsValidation.js).
+  ...shotFinishingFields,
   templateEffects: musicVideoTemplateEffectsSchema.nullable().optional(),
-  // A VHS glitch over the cut into / out of this shot (musicVideoTransitions.js); null clears it.
-  transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional(),
-  transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional(),
-  // An image-to-image wipe on the cut into / out of this shot (musicVideoWipes.js), its length and a
-  // shape wipe's edge color; a side with a wipe plays no glitch. null clears it.
-  wipeIn: musicVideoWipeSchema.nullable().optional(),
-  wipeOut: musicVideoWipeSchema.nullable().optional(),
-  // Glitches at moments inside the shot: `atSec` from the shot's start, `lengthSec` stretching the style,
-  // `strength` (0 = off), `count` repeats `everySec` apart, and a light leak's `color`/`edge`; null clears them.
-  glitches: z.array(musicVideoShotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).nullable().optional(),
-  // An effect across the cut out of this shot (musicVideoCutEffects.js), kept with its settings while switched off; null clears it.
-  cutEffect: z.object({
-    style: z.enum(MUSIC_VIDEO_CUT_EFFECTS),
-    enabled: z.boolean().optional(),
-    overlapSec: z.number().min(BEAT_TOGGLE_OVERLAP.min).max(BEAT_TOGGLE_OVERLAP.max).optional(),
-    rate: z.enum(BEAT_TOGGLE_RATES).optional(),
-  }).nullable().optional(),
   // A code-drawn effect a still shot plays instead of a clip (musicVideoImageEffects.js) and how long
   // it takes to finish; null clears it.
   imageEffect: z.enum(MUSIC_VIDEO_IMAGE_EFFECTS).nullable().optional(),
