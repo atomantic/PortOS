@@ -55,7 +55,7 @@ export async function readFilmLookSource(filename) {
 function filmLookBakePage(look, { width, height, src }) {
   const built = filmLookFilterMarkup(normalizeFilmLook(look), { frame: 0, width, height });
   return `<!doctype html><html><head><meta charset="utf-8"><title>Film look</title>
-<style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:${look.version === 2 ? 'transparent' : '#000'}}img{display:block;width:${width}px;height:${height}px;filter:${built.active ? built.css : 'none'}}</style>
+<style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:${look.version >= 2 ? 'transparent' : '#000'}}img{display:block;width:${width}px;height:${height}px;filter:${built.active ? built.css : 'none'}}</style>
 </head><body>${built.svg}<img src="${src}" alt=""></body></html>\n`;
 }
 
@@ -66,7 +66,7 @@ function filmLookBakePage(look, { width, height, src }) {
 export async function applyFilmLookBake({ filename, sourceMeta, look: input, signal, onCleanupFailure }) {
   const look = normalizeFilmLook(input);
   if (!look || isFilmLookNeutral(look)) throw new ServerError('The film look has no effect; move a control before saving a copy', { status: 422, code: 'FILM_LOOK_NEUTRAL' });
-  if (look.version === 2 && sourceMeta.filmLookFrom) {
+  if (look.version >= 2 && sourceMeta.filmLookFrom) {
     const source = await readFilmLookSource(filename);
     filename = source.filename;
     sourceMeta = source.metadata;
@@ -112,7 +112,7 @@ export async function applyFilmLookBake({ filename, sourceMeta, look: input, sig
     await writeFile(join(scratch, 'index.html'), filmLookBakePage(look, { width, height, src }));
     page = await openComposition(`${FILM_LOOK_SCRATCH_DIR}/${id}`, { signal, ownedBrowser: true, onOwnerCleanupFailure: markCleanupUncertain });
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    if (look.version === 2) await page.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+    if (look.version >= 2) await page.send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
     // The resize relays out the page; the screenshot waits for the paint after it.
     await page.evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
     page.check();

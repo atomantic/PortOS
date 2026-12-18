@@ -284,7 +284,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{musicVideo,filmRoutes,filmStyles,continuousVideoEpisode}*',
       'server/routes/musicVideo/**',
       'server/lib/{musicVideo,film,shot,previousShotNote}*',
-      'server/lib/musicVideo/**',
+      'server/lib/{musicVideo,film}/**',
       'server/services/{musicVideo,film,previz}*',
       'server/services/{musicVideo,film}/**',
       'server/services/audioMidiTranscription*',

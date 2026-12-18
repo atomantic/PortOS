@@ -18,6 +18,7 @@ import {
 import { MUSIC_VIDEO_CAMERA_FRAME_ASPECTS } from '../../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { sceneClipIsFinal, sceneFinalApproved, selectedVideoTake } from '../../../../../server/lib/musicVideo/musicVideoFinalApproval.js';
 import { FILM_LOOK_PRESETS, filmLookPreset } from '../../../lib/filmLook.js';
+import FilmLookPresetOptions from '../../media/FilmLookPresetOptions.jsx';
 import { MUSIC_VIDEO_TRANSITIONS, MUSIC_VIDEO_TRANSITION_LABELS } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
 
 /** A text box that grows to fit its text and commits on blur, only when its text changed. */
@@ -164,7 +165,7 @@ function CameraFinish({ camera, onPatch }) {
         }}>
         <option value="">Video&apos;s look</option>
         {preset === 'custom' && <option value="custom">Custom</option>}
-        {FILM_LOOK_PRESETS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+        <FilmLookPresetOptions />
       </select>
       <select aria-label={`${camera.name} frame`} value={aspect} className={`${inputCls} max-w-[7rem]`}
         onChange={(event) => {

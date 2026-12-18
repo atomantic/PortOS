@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { FILM_LOOK_PRESETS, filmLookPreset } from '../../../../server/lib/filmLook.js';
+import { filmLookPreset } from '../../../../server/lib/filmLook.js';
+import FilmLookPresetOptions from '../media/FilmLookPresetOptions.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../lib/providers/providerSelection.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
@@ -15,7 +16,7 @@ function LookSelect({ label, value, onChange, fallback, disabled }) {
     <select value={value} onChange={event => onChange(event.target.value)} disabled={disabled}
       className="w-full rounded border border-port-border bg-port-bg px-2 py-1">
       <option value="">{fallback}</option>
-      {FILM_LOOK_PRESETS.map(({ id, label: name }) => <option key={id} value={id}>{name}</option>)}
+      <FilmLookPresetOptions />
     </select>
   </label>;
 }

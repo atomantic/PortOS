@@ -37,7 +37,7 @@ export function paintFigureGlitch(canvas, figure, params, frame) {
  * paints the glitch of what is on screen; every other frame it stays hidden.
  * Below the lyric layer, as the render keeps its typography clean.
  */
-export default function TransitionGlitch({ scenes, figureRef, audioRef, time, endSec = null, fps, layered = false, cameras = null }) {
+export default function TransitionGlitch({ scenes, figureRef, audioRef = null, clock = null, time, endSec = null, fps, layered = false, cameras = null }) {
   const canvasRef = useRef(null);
   // A still's glitch to its end frame (an image effect) paints the same way, on the frames the render repaints.
   // So do the glitches a shot sets at moments inside it, including a camera's default cuts.
@@ -54,8 +54,8 @@ export default function TransitionGlitch({ scenes, figureRef, audioRef, time, en
   }, [glitches, fps, figureRef]);
   // A pause, a scrub or a frame step lands through `time`; playback runs on animation frames.
   // Paused, it repaints for a moment, since the clip's seek to the new frame decodes after the step.
-  useSettledPaint(audioRef, time, paint);
-  useSongFrames(audioRef, paint, glitches.length > 0);
+  useSettledPaint(audioRef, time, paint, clock);
+  useSongFrames(audioRef, paint, glitches.length > 0, clock);
   if (!glitches.length) return null;
   return (
     <canvas

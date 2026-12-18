@@ -1,18 +1,27 @@
-// Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Script, Cast, and Guide panes.
+// Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Effects, Film Look, Script, Cast, and Guide panes.
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDurationSec, plural } from '../../lib/formatters.js';
 import { noPointerFocusSurfaceProps } from '../../lib/a11yKeyboard.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { findPaneForPanel } from '../../lib/dockLayout.js';
+import { isFilmLookNeutral } from '../../lib/filmLook.js';
+import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
-import { BookOpen, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users } from '../icons';
+import { Aperture, BookOpen, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
+import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
+import FilmLookFrame from '../media/FilmLookFrame.jsx';
+import CutEffectOverlay from './CutEffectOverlay.jsx';
+import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
+import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
+import WipeOverlay from '../musicVideo/WipeOverlay.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
 import FilePickerButton from '../ui/FilePickerButton';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
+import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
 import FilmScriptEditor, { ScriptLines } from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
@@ -20,6 +29,17 @@ import FilmSoundtrackPanel from './FilmSoundtrackPanel';
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
 const time = formatDurationSec;
+const FILM_FPS = 24;
+const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
+const EMPTY_FINISHING = Object.freeze({
+  filmLook: null,
+  shots: {},
+  available: false,
+  busy: false,
+  setFilmLookLocal: () => {},
+  saveFilmLook: () => {},
+  patchShot: () => {},
+});
 
 function ShotPrompt({ shot, onGenerate }) {
   const [prompt, setPrompt] = useState([shot.heading, shot.direction, shot.action].filter(Boolean).join('\n'));
@@ -65,13 +85,25 @@ function FilmGuidePanel() {
       <p>
         Keep gallery takes across visits with <code>[[TAKE doorway.mp4 | First pass]]</code> under the shot note.
       </p>
+      <p>
+        Use the <strong>Film Look</strong> and <strong>Effects</strong> tabs to grade the whole film or individual shots, and add start/end transitions, wipes, fades, or mid-shot effects.
+      </p>
     </div>
   );
 }
 
 function FilmStagePanel({
-  shot, take, src, videoRef, sync, error, setError, onTryFiles,
+  shot, take, src, scenes, duration, posters, position, read,
+  activeLook, lookEnabled, onToggleLook,
+  videoRef, sync, error, setError, onTryFiles,
 }) {
+  const figureRef = useRef(null);
+  const [videoReady, setVideoReady] = useState(false);
+  useEffect(() => { setVideoReady(false); }, [src]);
+  const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
+  const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
+  const hasAnyLook = Boolean(activeLook);
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-port-bg/30" {...noPointerFocusSurfaceProps}>
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-port-border/60 px-2.5 py-1 text-[11px] text-port-text-muted">
@@ -83,37 +115,56 @@ function FilmStagePanel({
             {shot.heading}
           </h3>
         </div>
-        <span className="shrink-0 font-mono tabular-nums">
-          {time(shot.startSec)} – {time(shot.endSec)}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          {hasAnyLook && <PreviewFilmLook enabled={lookEnabled} onToggle={onToggleLook} />}
+          <span className="font-mono tabular-nums">
+            {time(shot.startSec)} – {time(shot.endSec)}
+          </span>
+        </div>
       </div>
 
       {src ? (
         <>
-          <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black">
-            {take.video ? (
-              <video
-                key={src}
-                ref={videoRef}
-                src={src}
-                playsInline
-                muted
-                className="h-full w-full object-contain"
-                aria-label={take.name}
-                onLoadedMetadata={(e) => sync(e.currentTarget, shot.startSec)}
-                onError={() => setError('This clip could not be opened.')}
-              >
-                <track kind="captions" />
-              </video>
-            ) : (
-              <img
-                src={src}
-                className="h-full w-full object-contain"
-                alt={take.name}
-                onError={() => setError('This frame could not be opened.')}
-              />
-            )}
-          </div>
+          <FilmLookFrame
+            look={lookEnabled ? activeLook : null}
+            frame={Math.round(position.t * FILM_FPS)}
+            frameAt={frameAt}
+            playing={position.playing}
+            className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
+          >
+            <figure ref={figureRef} className="relative flex h-full w-full items-center justify-center">
+              {take.video ? (
+                <video
+                  key={src}
+                  ref={videoRef}
+                  src={src}
+                  data-ready={videoReady ? 'true' : undefined}
+                  playsInline
+                  muted
+                  className="h-full w-full object-contain"
+                  aria-label={take.name}
+                  onLoadedMetadata={(e) => sync(e.currentTarget, shot.startSec)}
+                  onLoadedData={() => setVideoReady(true)}
+                  onCanPlay={() => setVideoReady(true)}
+                  onSeeked={() => setVideoReady(true)}
+                  onError={() => setError('This clip could not be opened.')}
+                >
+                  <track kind="captions" />
+                </video>
+              ) : (
+                <img
+                  src={src}
+                  data-shown="true"
+                  className="h-full w-full object-contain"
+                  alt={take.name}
+                  onError={() => setError('This frame could not be opened.')}
+                />
+              )}
+            </figure>
+            <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
+            <WipeOverlay scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
+            <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
+          </FilmLookFrame>
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
             <ScriptLines shot={shot} compact />
           </div>
@@ -140,33 +191,35 @@ function FilmStagePanel({
   );
 }
 
-function FilmShotsPanel({ plan, shot, position, select, lines, recording, setRecording, preview, read }) {
+function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
         <span className="text-[11px] tabular-nums text-port-text-muted">
-          {plural(plan.sections.length, 'scene')} · {plural(plan.scenes.length, 'shot')} · {time(plan.duration)}
+          {plural(plan.sections.length, 'scene')} · {plural(scenes.length, 'shot')} · {time(plan.duration)}
         </span>
         <ShotStepper
-          scenes={plan.scenes}
+          scenes={scenes}
           time={position.t}
           onSeek={(t) => {
-            const next = plan.scenes.findLast((scene) => scene.startSec <= t);
+            const next = scenes.findLast((scene) => scene.startSec <= t);
             if (next) select(next);
           }}
         />
       </div>
 
-      {plan.scenes.some((scene) => scene.estimated) && (
+      {scenes.some((scene) => scene.estimated) && (
         <p className="shrink-0 border-b border-port-warning/30 bg-port-warning/10 px-2 py-1 text-[11px] text-port-warning">
           Provisional 8s timing on unnoted scenes.
         </p>
       )}
 
       <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
-        {plan.scenes.map((item) => {
-          const active = item === shot;
+        {scenes.map((item) => {
+          const active = item.sceneId === shot.sceneId;
           const hasTakes = item.takes?.length > 0;
+          const fxCount = shotEffects(item, FILM_EFFECT_OPTIONS).length;
+          const hasOwnLook = item.filmLook != null;
           return (
             <li key={item.sceneId}>
               <button
@@ -181,9 +234,19 @@ function FilmShotsPanel({ plan, shot, position, select, lines, recording, setRec
                 <span className="min-w-0 truncate" title={`${item.sceneId} · ${item.direction || item.heading}`}>
                   <strong className="font-semibold">{item.sceneId}</strong> · {item.direction || item.heading}
                 </span>
-                {hasTakes && (
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-port-success" title="Has linked takes" aria-hidden="true" />
-                )}
+                <span className="flex shrink-0 items-center gap-1">
+                  {fxCount > 0 && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent" title={`${plural(fxCount, 'effect')}`}>
+                      <Zap size={9} aria-hidden="true" />{fxCount}
+                    </span>
+                  )}
+                  {hasOwnLook && (
+                    <Aperture size={10} className="text-port-accent" title="Custom shot film look" aria-hidden="true" />
+                  )}
+                  {hasTakes && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-port-success" title="Has linked takes" aria-hidden="true" />
+                  )}
+                </span>
               </button>
             </li>
           );
@@ -291,11 +354,13 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 
 export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, onChange, onView, onGenerate,
-  disabled, dirty, missing, playingShotRef, soundtrack,
+  disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
 }) {
   const [takes, setTakes] = useState({});
   const [recording, setRecording] = useState(null);
+  const [effectsEl, setEffectsEl] = useState(null);
+  const [stageLookOn, setStageLookOn] = useState(true);
   const internalPlayingShot = useRef(null);
   const playingShot = playingShotRef || internalPlayingShot;
   const ready = !plan.issues.length && !!plan.scenes.length;
@@ -304,6 +369,23 @@ export default function FilmWorkspace({
 
   const open = (id) => onView(id, false);
   const script = (id) => onView(id, true);
+
+  // Merge persisted film look + per-shot looks & start/mid/end shot effects onto the screenplay scenes.
+  const filmProject = useMemo(() => ({
+    id: workId,
+    filmLook: finishing.filmLook ?? null,
+    scenes: plan.scenes.map((scene) => {
+      const extra = finishing.shots?.[scene.sceneId];
+      return extra ? { ...scene, ...extra } : scene;
+    }),
+  }), [workId, finishing.filmLook, finishing.shots, plan.scenes]);
+
+  const totalEffects = useMemo(
+    () => filmProject.scenes.reduce((sum, scene) => sum + shotEffects(scene, FILM_EFFECT_OPTIONS).length, 0),
+    [filmProject.scenes],
+  );
+  const lookActive = !isFilmLookNeutral(finishing.filmLook)
+    || filmProject.scenes.some((scene) => !isFilmLookNeutral(scene.filmLook));
 
   // Keep route mode (/script vs /shot) synchronized with the pane hosting Stage / Script.
   useEffect(() => {
@@ -332,7 +414,8 @@ export default function FilmWorkspace({
   const audioUrl = useFileObjectUrl(recording);
   const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks);
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [track.role, !!playback.trackErrors[track.filename]]));
-  const shot = ready && !staleShot ? playback.shot : null;
+  const rawShot = ready && !staleShot ? playback.shot : null;
+  const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
   if (shot) playingShot.current = shot.sceneId;
 
   const audition = shot && Object.hasOwn(takes, shot.sceneId) ? takes[shot.sceneId] : [];
@@ -343,6 +426,25 @@ export default function FilmWorkspace({
   const take = choices[0] ?? null;
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
+
+  // Map each shot to its still image for Timeline strips, EffectThumb previews, WipeOverlay, CutEffectOverlay and FilmLookPreview.
+  const posters = useMemo(() => {
+    const map = new Map();
+    for (const scene of plan.scenes) {
+      if (shot && scene.sceneId === shot.sceneId && take && !take.video && src) {
+        map.set(scene.sceneId, src);
+        continue;
+      }
+      const still = (scene.takes || []).find((item) => !item.video && item.src);
+      if (still) map.set(scene.sceneId, still.src);
+    }
+    return map;
+  }, [plan.scenes, shot, take, src]);
+
+  const activeStageLook = useMemo(
+    () => (shot ? shotFilmLook(filmProject, shot) : null),
+    [filmProject, shot],
+  );
 
   const select = (next) => {
     playback.preview(next.startSec);
@@ -361,8 +463,12 @@ export default function FilmWorkspace({
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
   const stagePane = findPaneForPanel(dockLayout, 'stage');
+  const effectsPane = findPaneForPanel(dockLayout, 'effects');
+  const lookPane = findPaneForPanel(dockLayout, 'look');
   const scriptVisible = reading || scriptPane?.activeTab === 'script';
   const stageVisible = !reading && stagePane?.activeTab === 'stage';
+  const effectsVisible = effectsPane?.activeTab === 'effects';
+  const lookVisible = lookPane?.activeTab === 'look';
 
   // Ensure a blank or broken draft opens directly on the Script panel.
   useEffect(() => {
@@ -376,11 +482,12 @@ export default function FilmWorkspace({
       id: 'shots',
       title: 'Shots',
       icon: List,
-      badge: ready ? plan.scenes.length : null,
+      badge: ready ? filmProject.scenes.length : null,
       padless: true,
       content: ready && !staleShot && shot ? (
         <FilmShotsPanel
           plan={plan}
+          scenes={filmProject.scenes}
           shot={shot}
           position={playback.position}
           select={select}
@@ -415,6 +522,14 @@ export default function FilmWorkspace({
           shot={shot}
           take={take}
           src={src}
+          scenes={filmProject.scenes}
+          duration={plan.duration}
+          posters={posters}
+          position={playback.position}
+          read={playback.read}
+          activeLook={activeStageLook}
+          lookEnabled={stageLookOn}
+          onToggleLook={() => setStageLookOn((on) => !on)}
           videoRef={playback.video}
           sync={playback.sync}
           error={playback.error}
@@ -449,7 +564,8 @@ export default function FilmWorkspace({
         <div className="min-h-0 flex-1 overflow-auto">
           <ShotTimeline
             flush
-            project={plan}
+            project={filmProject}
+            posters={posters}
             sections={plan.sections}
             sectionLabel="Scenes"
             cueTracks={plan.tracks}
@@ -460,6 +576,9 @@ export default function FilmWorkspace({
             onPreview={playback.preview}
             onOpenShot={select}
             shotName={shotName}
+            effectOptions={FILM_EFFECT_OPTIONS}
+            onEditShot={finishing.available ? finishing.patchShot : null}
+            libraryEl={effectsVisible ? effectsEl : null}
           />
         </div>
       ) : (
@@ -485,6 +604,36 @@ export default function FilmWorkspace({
       ) : (
         <p className="text-xs text-port-text-muted">Select a shot to audition takes or craft a visual prompt.</p>
       ),
+    },
+    {
+      id: 'effects',
+      title: 'Effects',
+      icon: Zap,
+      badge: totalEffects || null,
+      padless: true,
+      content: effectsVisible ? (
+        ready && !staleShot && shot ? (
+          <div ref={setEffectsEl} className="h-full overflow-y-auto" />
+        ) : (
+          <p className="p-3 text-xs text-port-text-muted">
+            Select a timed shot to add start/end transitions, wipes, fades, or mid-shot effects.
+          </p>
+        )
+      ) : null,
+    },
+    {
+      id: 'look',
+      title: 'Film Look',
+      icon: Aperture,
+      badge: lookActive ? 'On' : null,
+      content: lookVisible ? (
+        <FilmLookStudioPanel
+          project={filmProject}
+          shot={shot}
+          posters={posters}
+          finishing={finishing}
+        />
+      ) : null,
     },
     {
       id: 'cast',

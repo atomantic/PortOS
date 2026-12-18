@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { runInNewContext } from 'node:vm';
 import {
-  FILM_LOOK_CONTROLS, FILM_LOOK_PRESETS, describeFilmLook, filmLookFilterMarkup, filmLookMotionLayers, filmLookPreset, filmLookRuntimeSource,
+  FILM_LOOK_CONTROLS, FILM_LOOK_GATE_FORMATS, FILM_LOOK_PRESET_CATEGORIES, FILM_LOOK_PRESETS, FILM_LOOK_STOCK_TYPES,
+  describeFilmLook, filmLookFilterMarkup, filmLookMotionLayers, filmLookPreset, filmLookRuntimeSource,
   isFilmLookNeutral, normalizeFilmLook, sameFilmLook, scaleFilmLook,
 } from './filmLook.js';
 import { filmLookSchema } from './filmLookValidation.js';
@@ -39,7 +40,7 @@ describe('film look settings', () => {
   });
 
   it('preserves the saved parameters and rendered filter of every pre-display preset', () => {
-    const legacy = FILM_LOOK_PRESETS.filter(({ id }) => id !== 'crt');
+    const legacy = FILM_LOOK_PRESETS.filter(({ id, values }) => id !== 'crt' && (values?.version ?? 1) < 3);
     expect(Object.fromEntries(legacy.map(({ id, values }) => [
       id, createHash('sha256').update(JSON.stringify(values)).update(filmLookFilterMarkup(filmLookPreset(id), { frame: 27 }).filter).digest('hex'),
     ]))).toMatchInlineSnapshot(`
@@ -82,8 +83,12 @@ describe('film look settings', () => {
     expect(filmLookSchema.safeParse({ grain: 1.5 }).success).toBe(false);
     expect(filmLookSchema.safeParse({ castColor: 'green' }).success).toBe(false);
     expect(filmLookSchema.safeParse({ preset: 'polaroid', grain: 0.5, grainColor: true }).success).toBe(true);
-    expect(filmLookSchema.safeParse({ version: 3 }).success).toBe(false);
-    expect(normalizeFilmLook({ version: 3, grain: 0.5 })).toBeNull();
+    expect(filmLookSchema.safeParse({ version: 3 }).success).toBe(true);
+    expect(filmLookSchema.safeParse({ version: 4 }).success).toBe(false);
+    expect(normalizeFilmLook({ version: 4, grain: 0.5 })).toBeNull();
+    expect(filmLookSchema.safeParse({ stockType: 'kodak-2383', gateFormat: 'super8' }).success).toBe(true);
+    expect(filmLookSchema.safeParse({ stockType: 'bogus-stock' }).success).toBe(false);
+    expect(filmLookSchema.safeParse({ gateFormat: '70mm' }).success).toBe(false);
   });
 
   it('scales a look toward clean: effects shrink, shaping values stay, and the amount is clamped', () => {
@@ -338,5 +343,74 @@ describe('continuous film motion speed', () => {
     // A wobbling frame reads as camera shake on footage, so picking a look must not add it.
     expect(FILM_LOOK_PRESETS.filter((preset) => filmLookPreset(preset.id).weave > 0).map((preset) => preset.id)).toEqual([]);
     expect(FILM_LOOK_CONTROLS.find((control) => control.id === 'weave')).toMatchObject({ label: 'Frame shake', def: 0 });
+  });
+});
+
+describe('version 3 photochemical film stocks and effects', () => {
+  it('promotes any version-3 control to version 3 and keeps modifiers neutral without their parent', () => {
+    expect(normalizeFilmLook({ bloom: 0.3 }).version).toBe(3);
+    expect(normalizeFilmLook({ filmStock: 0.8, stockType: 'vision3-500t' }).version).toBe(3);
+    expect(normalizeFilmLook({ colorDensity: 0.4 }).version).toBe(3);
+    expect(normalizeFilmLook({ dust: 0.25 }).version).toBe(3);
+    expect(normalizeFilmLook({ scratches: 0.2 }).version).toBe(3);
+    expect(normalizeFilmLook({ gateBorder: 0.8, gateFormat: '16mm' }).version).toBe(3);
+    expect(normalizeFilmLook({ breath: 0.3 }).version).toBe(3);
+    expect(normalizeFilmLook({ filmResolution: 0.4 }).version).toBe(3);
+    // Modifiers alone keep the look neutral.
+    expect(isFilmLookNeutral({ stockType: 'trix-bw', gateFormat: '35mm', bloomThreshold: 0.5, grainRoughness: 0.9 })).toBe(true);
+    expect(normalizeFilmLook({ stockType: 'nope', gateFormat: 'nope' })).toMatchObject({ stockType: 'vision3-250d', gateFormat: 'super8' });
+    expect(FILM_LOOK_PRESET_CATEGORIES.map((c) => c.id)).toEqual(['stock-35mm', 'camera-16mm', 'camera-super8', 'analog']);
+    expect(FILM_LOOK_STOCK_TYPES.length).toBeGreaterThanOrEqual(10);
+    expect(FILM_LOOK_GATE_FORMATS.map((f) => f.id)).toEqual(['super8', '16mm', '35mm']);
+  });
+
+  it('ships Kodak 35mm, 16mm and Super 8 presets that render self-contained filters and readable prompt words', () => {
+    const v3Presets = FILM_LOOK_PRESETS.filter((preset) => preset.values?.version === 3);
+    expect(v3Presets.length).toBeGreaterThanOrEqual(17);
+    const standalone = new Function(`return (${filmLookFilterMarkup.toString()});`)();
+    for (const preset of v3Presets) {
+      const look = filmLookPreset(preset.id);
+      expect(look.version).toBe(3);
+      expect(preset.category).toBeTruthy();
+      expect(standalone(look, { frame: 17, width: 640, height: 360 }).filter).toBe(
+        filmLookFilterMarkup(look, { frame: 17, width: 640, height: 360 }).filter,
+      );
+      expect(describeFilmLook(look).length).toBeGreaterThan(10);
+    }
+    expect(describeFilmLook(filmLookPreset('kodak-vision3-500t'))).toMatch(/Vision3 500T/);
+    expect(describeFilmLook(filmLookPreset('super8-trix'))).toMatch(/Tri-X/);
+    expect(describeFilmLook(filmLookPreset('super8-trix'))).toMatch(/Super 8/);
+  });
+
+  it('emits v3 bloom, dual-zone halation, subtractive density, tonal grain, dust, scratches and projector gate markup', () => {
+    const look = normalizeFilmLook({
+      version: 3, filmStock: 1, stockType: 'kodak-2383', colorDensity: 0.5, filmResolution: 0.3,
+      bloom: 0.5, bloomThreshold: 0.7, bloomSpread: 0.5,
+      halation: 0.5, halationThreshold: 0.6, halationSpread: 0.4,
+      grain: 0.4, grainSize: 0.5, grainRoughness: 0.6, grainHighlights: 0.4,
+      dust: 0.4, scratches: 0.6, gateBorder: 1, gateFormat: 'super8', breath: 0.3,
+    });
+    const filter = filmLookFilterMarkup(look, { frame: 17, width: 640, height: 360 }).filter;
+    expect(filter).toContain('mode="multiply"');
+    expect(filter).toContain('mode="screen"');
+    expect(filter).toContain('mode="overlay"');
+    expect(filter).toContain('type="table"');
+    expect(filter).toContain('#f2ebe0'); // Super 8 sprocket perforation
+    // 16mm gate emits aperture without Super 8 sprocket.
+    const gate16 = filmLookFilterMarkup(normalizeFilmLook({ gateBorder: 1, gateFormat: '16mm' }), { width: 640, height: 360 }).filter;
+    expect(gate16).not.toContain('#f2ebe0');
+    expect(gate16).toContain('slope="3.2"');
+  });
+
+  it('translates v3 effects into lightweight playback motion layers without SVG url filters', () => {
+    const look = filmLookPreset('super8-vision3-500t');
+    const motion = filmLookMotionLayers(look, { frame: 24, width: 640, height: 360 });
+    expect(motion).not.toBeNull();
+    expect(motion.filter).not.toContain('url(');
+    const keys = motion.overlays.map((layer) => layer.key);
+    expect(keys).toContain('grain');
+    expect(keys).toContain('dust');
+    expect(keys).toContain('gate');
+    expect(motion.overlays.find((layer) => layer.key === 'gate').gradient).toContain('242,235,224');
   });
 });

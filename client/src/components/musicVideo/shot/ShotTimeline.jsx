@@ -423,8 +423,12 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
           return libraryEl ? createPortal(panel, libraryEl) : panel;
         }
         return libraryEl && effectOptions ? createPortal(
-          <TimelineEffectLibrary onAdd={onEditShot && playheadShot ? (style) => addEffect(style) : null}
-            shotName={playheadShot ? nameOf(playheadShot) : null} picture={picture(playheadShot)} />,
+          <TimelineEffectLibrary
+            onAdd={onEditShot && playheadShot ? (style) => addEffect(style) : null}
+            onOpenCuts={playheadShot ? () => selectEffects(playheadShot.sceneId, false) : null}
+            shotName={playheadShot ? nameOf(playheadShot) : null}
+            picture={picture(playheadShot)}
+          />,
           libraryEl,
         ) : null;
       })()}

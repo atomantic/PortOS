@@ -1,0 +1,78 @@
+import { useCallback, useMemo, useRef } from 'react';
+import { sceneCutEffects } from '../../../../server/lib/musicVideo/musicVideoCutEffects.js';
+import { useSettledPaint, useSongFrames } from '../musicVideo/animaticTiming.js';
+
+/**
+ * Renders cut handover effects (`fade-black`, `dissolve`, `beat-toggle`) over a
+ * stage driven by `clock` (`{ read, playing }`), reusing `sceneCutEffects` so
+ * Film previews match Music Video's exact handover timings.
+ */
+export default function CutEffectOverlay({ scenes, posters = null, clock, time, endSec = null, fps = 24 }) {
+  const blackRef = useRef(null);
+  const incomingRef = useRef(null);
+  const effects = useMemo(() => sceneCutEffects(scenes, { fps, endSec }), [scenes, fps, endSec]);
+
+  const paint = useCallback((t) => {
+    const black = blackRef.current;
+    const incoming = incomingRef.current;
+    if (!black || !incoming) return;
+    let blackOpacity = 0;
+    let incomingOpacity = 0;
+    let incomingSrc = '';
+    for (const fx of effects) {
+      if (fx.style === 'fade-black') {
+        if (t >= fx.outStartSec && t < fx.cutSec && fx.cutSec > fx.outStartSec) {
+          blackOpacity = Math.max(blackOpacity, Math.min(1, (t - fx.outStartSec) / (fx.cutSec - fx.outStartSec)));
+        } else if (t >= fx.cutSec && t < fx.inEndSec && fx.inEndSec > fx.cutSec) {
+          blackOpacity = Math.max(blackOpacity, Math.min(1, 1 - (t - fx.cutSec) / (fx.inEndSec - fx.cutSec)));
+        }
+      } else if (fx.style === 'dissolve' && t >= fx.windowStartSec && t < fx.cutSec && fx.cutSec > fx.windowStartSec) {
+        const src = posters?.get?.(fx.toSceneId) || '';
+        if (src) {
+          incomingSrc = src;
+          incomingOpacity = Math.min(1, (t - fx.windowStartSec) / (fx.cutSec - fx.windowStartSec));
+        }
+      } else if (fx.style === 'beat-toggle' && fx.incoming?.some(([a, b]) => t >= a && t < b)) {
+        const src = posters?.get?.(fx.toSceneId) || '';
+        if (src) {
+          incomingSrc = src;
+          incomingOpacity = 1;
+        }
+      }
+    }
+    black.style.opacity = String(blackOpacity);
+    black.style.visibility = blackOpacity > 0.001 ? 'visible' : 'hidden';
+    if (incomingOpacity > 0.001 && incomingSrc) {
+      if (incoming.getAttribute('src') !== incomingSrc) incoming.setAttribute('src', incomingSrc);
+      incoming.style.opacity = String(incomingOpacity);
+      incoming.style.visibility = 'visible';
+    } else {
+      incoming.style.opacity = '0';
+      incoming.style.visibility = 'hidden';
+    }
+  }, [effects, posters]);
+
+  useSettledPaint(null, time, paint, clock);
+  useSongFrames(null, paint, effects.length > 0, clock);
+
+  if (!effects.length) return null;
+  return (
+    <>
+      <img
+        ref={incomingRef}
+        alt=""
+        aria-hidden="true"
+        data-testid="film-cut-incoming"
+        style={{ visibility: 'hidden', opacity: 0 }}
+        className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+      />
+      <div
+        ref={blackRef}
+        aria-hidden="true"
+        data-testid="film-cut-fade"
+        style={{ visibility: 'hidden', opacity: 0 }}
+        className="pointer-events-none absolute inset-0 bg-black"
+      />
+    </>
+  );
+}

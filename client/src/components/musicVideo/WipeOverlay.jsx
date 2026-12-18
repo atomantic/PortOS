@@ -36,7 +36,7 @@ function drawContained(ctx, img, width, height) {
  * just before the cut, or the outgoing still when playback jumped straight in.
  * Below the lyric layer, as the render keeps its typography clean.
  */
-export default function WipeOverlay({ scenes, figureRef, audioRef, time, endSec = null, planned = null, fps }) {
+export default function WipeOverlay({ scenes, figureRef, audioRef = null, clock = null, posters = null, time, endSec = null, planned = null, fps }) {
   const canvasRef = useRef(null);
   const heldRef = useRef({ key: null, canvas: null });
   const incomingRef = useRef(null);
@@ -46,14 +46,15 @@ export default function WipeOverlay({ scenes, figureRef, audioRef, time, endSec 
     const byId = new Map((scenes || []).map((scene) => [scene.sceneId, scene]));
     const map = new Map();
     for (const cut of cuts) {
-      const id = byId.get(cut.fromSceneId)?.referenceImageId;
-      if (!id || typeof Image === 'undefined') continue;
+      const scene = byId.get(cut.fromSceneId);
+      const src = posters?.get?.(cut.fromSceneId) || (scene?.referenceImageId ? `/data/images/${scene.referenceImageId}` : null);
+      if (!src || typeof Image === 'undefined') continue;
       const img = new Image();
-      img.src = `/data/images/${id}`;
+      img.src = src;
       map.set(cut.fromSceneId, img);
     }
     return map;
-  }, [scenes, cuts]);
+  }, [scenes, cuts, posters]);
 
   const paint = useCallback((t) => {
     const canvas = canvasRef.current;
@@ -102,8 +103,8 @@ export default function WipeOverlay({ scenes, figureRef, audioRef, time, endSec 
   }, [cuts, stills, fps, figureRef]);
 
   // A pause, a scrub or a frame step lands through `time`; playback runs on animation frames.
-  useSettledPaint(audioRef, time, paint);
-  useSongFrames(audioRef, paint, cuts.length > 0);
+  useSettledPaint(audioRef, time, paint, clock);
+  useSongFrames(audioRef, paint, cuts.length > 0, clock);
   if (!cuts.length) return null;
   return (
     <canvas

@@ -2,6 +2,7 @@ import { sortByLabel } from '../../../lib/sortByLabel.js';
 import { useState } from 'react';
 import { SlidersHorizontal } from '../../icons';
 import FilmLookControls from '../../media/FilmLookControls.jsx';
+import FilmLookPresetOptions from '../../media/FilmLookPresetOptions.jsx';
 import FilmLookPreview from '../../media/FilmLookPreview.jsx';
 import TemplateEffectsControls from '../TemplateEffectsControls.jsx';
 import useFilmLookPresets from '../../../hooks/useFilmLookPresets.js';
@@ -12,11 +13,15 @@ import { shotCamera } from '../../../../../server/lib/musicVideo/musicVideoFilmL
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border bg-port-bg px-2 py-1.5 text-xs hover:bg-port-border/40 pointer-fine:sm:min-h-0';
 const presetLabel = (look) => (isFilmLookNeutral(look) ? 'Clean' : FILM_LOOK_PRESETS.find((p) => p.id === look?.preset)?.label || 'Custom');
 
-/** Shot look controls shared by composed footage and composition documents. */
-export default function ShotFilmLook({ project, scene, onChange, fieldId }) {
+/**
+ * Shot look controls shared by Music Video (composed footage & composition documents)
+ * and Film projects (`scopeLabel="Film"` + `sampleSrc` from the shot's take still).
+ */
+export default function ShotFilmLook({ project, scene, onChange, fieldId, scopeLabel = 'Video', sampleSrc = null }) {
   const saved = useFilmLookPresets();
   const savedLooks = saved.presets;
   const [tuning, setTuning] = useState(null);
+  const [hovered, setHovered] = useState(null);
   const [shakeDraft, setShakeDraft] = useState(null);
   // Another shot closes Tune and drops a draft. Reset while rendering, not in an effect: a mount
   // effect that has not flushed yet runs after a first quick click and closes Tune again.
@@ -24,6 +29,7 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId }) {
   if (shownScene !== scene.sceneId) {
     setShownScene(scene.sceneId);
     setTuning(null);
+    setHovered(null);
     setShakeDraft(null);
   }
   const ownLook = scene.filmLook ? normalizeFilmLook(scene.filmLook) : null;
@@ -34,7 +40,7 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId }) {
   const savedMatch = ownLook && !FILM_LOOK_PRESETS.some((p) => p.id === ownLook.preset)
     ? savedLooks.find((preset) => sameFilmLook(preset.look, ownLook)) : null;
   // Frame shake is the look's gate weave, shown on its own so a shaking frame is never hidden behind Tune.
-  // Setting it on a shot that follows the video gives the shot its own copy of the look, as Tune does.
+  // Setting it on a shot that follows the project gives the shot its own copy of the look, as Tune does.
   const shownLook = ownLook || followLook;
   const shake = shownLook?.weave ?? 0;
   const shakeShown = shakeDraft ?? shake;
@@ -46,11 +52,14 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId }) {
     setTuning((open) => (open ? look : null));
     onChange({ filmLook: look });
   };
-  const shakeSource = ownLook ? 'This shot\'s look' : cameraLook != null ? 'From this camera\'s look' : 'From the video\'s look';
+  const scopeLower = scopeLabel.toLowerCase();
+  const shakeSource = ownLook ? 'This shot\'s look' : cameraLook != null ? 'From this camera\'s look' : `From the ${scopeLower}'s look`;
   const lookValue = ownLook ? (FILM_LOOK_PRESETS.some((p) => p.id === ownLook.preset) ? ownLook.preset : savedMatch ? `saved:${savedMatch.id}` : 'own') : 'video';
+  const resolvedSample = sampleSrc || (scene.referenceImageId ? `/data/images/${scene.referenceImageId}` : null);
 
   const pickLook = (value) => {
     setTuning(null);
+    setHovered(null);
     if (value === 'video') onChange({ filmLook: null });
     else if (value === 'keep') onChange({ filmLook: videoLook || filmLookPreset('none') });
     else if (value.startsWith('saved:')) {
@@ -64,10 +73,10 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId }) {
         <label htmlFor={fieldId('film-look')} className="text-[11px] text-port-text-muted">Film look</label>
         <select id={fieldId('film-look')} value={lookValue} onChange={(e) => pickLook(e.target.value)}
           className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1 text-xs pointer-fine:sm:min-h-0">
-          <option value="video">{cameraLook != null ? 'This camera\'s look' : 'Video\'s look'} ({presetLabel(followLook)})</option>
-          {!ownLook && <option value="keep">Keep the video&apos;s look on this shot</option>}
+          <option value="video">{cameraLook != null ? 'This camera\'s look' : `${scopeLabel}'s look`} ({presetLabel(followLook)})</option>
+          {!ownLook && <option value="keep">Keep the {scopeLower}&apos;s look on this shot</option>}
           {lookValue === 'own' && <option value="own">This shot&apos;s look ({presetLabel(ownLook)})</option>}
-          {FILM_LOOK_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+          <FilmLookPresetOptions />
           {savedLooks.length > 0 && (
             <optgroup label="Your looks">
               {sortByLabel(savedLooks, (preset) => preset.label).map((preset) => <option key={preset.id} value={`saved:${preset.id}`}>{preset.label}</option>)}
@@ -75,7 +84,10 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId }) {
           )}
         </select>
         <button type="button" className={BUTTON} aria-expanded={!!tuning}
-          onClick={() => setTuning((open) => (open ? null : ownLook || followLook || filmLookPreset('none')))}>
+          onClick={() => {
+            setHovered(null);
+            setTuning((open) => (open ? null : ownLook || followLook || filmLookPreset('none')));
+          }}>
           <SlidersHorizontal size={12} aria-hidden="true" /> {tuning ? 'Done' : 'Tune'}
         </button>
       </div>
@@ -96,13 +108,25 @@ export default function ShotFilmLook({ project, scene, onChange, fieldId }) {
         // This shot's own look, slider by slider, on its still: subtle fixes
         // (a little haze on one clean shot) without a whole preset.
         <div className="space-y-2" aria-label="Tune this shot's look" role="group">
-          {scene.referenceImageId && (
-            <FilmLookPreview src={`/data/images/${scene.referenceImageId}`} alt="This shot" look={tuning}
-              className="flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[30dvh]" />
+          {resolvedSample && (
+            <FilmLookPreview
+              src={resolvedSample}
+              alt="This shot"
+              look={hovered?.look || tuning}
+              previewLabel={hovered?.label || null}
+              showControls
+              className="flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[30dvh]"
+            />
           )}
-          <FilmLookControls look={tuning} compact saved={saved}
+          <FilmLookControls
+            look={tuning}
+            compact
+            saved={saved}
+            previewSrc={resolvedSample}
+            onPreview={(previewLook, label) => setHovered(previewLook ? { look: previewLook, label } : null)}
             onChange={setTuning}
-            onCommit={(look) => { setTuning(look); onChange({ filmLook: look }); }} />
+            onCommit={(look) => { setTuning(look); onChange({ filmLook: look }); }}
+          />
         </div>
       )}
     </div>

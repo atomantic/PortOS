@@ -174,12 +174,29 @@ export function withFilmGaps(scenes) {
   return gaps.length ? [...scenes, ...gaps] : scenes;
 }
 
-// Runs `apply(songTime)` on every animation frame while the song plays, and once more when it stops:
-// the song's timeupdate is far too coarse for a beat flip or a smooth fade. `enabled: false` idles it.
-export function useSongFrames(audioRef, apply, enabled = true) {
+// Runs `apply(songTime)` on every animation frame while playback runs, and once more when it stops:
+// timeupdate is far too coarse for a beat flip or a smooth fade. `clock` ({ read, playing }) serves
+// players without an `<audio>` master (such as the Film editor); `enabled: false` idles it.
+export function useSongFrames(audioRef, apply, enabled = true, clock = null) {
+  const clockRead = clock?.read ?? null;
+  const clockPlaying = Boolean(clock?.playing);
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !enabled) return undefined;
+    if (!enabled) return undefined;
+    if (clockRead) {
+      if (!clockPlaying) {
+        apply(clockRead().t || 0);
+        return undefined;
+      }
+      let handle = 0;
+      const tick = () => {
+        apply(clockRead().t || 0);
+        handle = requestAnimationFrame(tick);
+      };
+      handle = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(handle);
+    }
+    const audio = audioRef?.current;
+    if (!audio) return undefined;
     let handle = 0;
     const tick = () => {
       apply(audio.currentTime || 0);
@@ -197,7 +214,7 @@ export function useSongFrames(audioRef, apply, enabled = true) {
       audio.removeEventListener('pause', stop);
       audio.removeEventListener('ended', stop);
     };
-  }, [audioRef, apply, enabled]);
+  }, [audioRef, apply, enabled, clockRead, clockPlaying]);
 }
 
 // Animation frames a paused overlay keeps repainting while the figure decodes its new frame.
@@ -205,19 +222,21 @@ const SETTLE_FRAMES = 30;
 
 // A pause, a scrub or a frame step lands through `time`. Paused, `paint` repeats for
 // SETTLE_FRAMES animation frames, since the figure decodes its new frame after the step.
-export function useSettledPaint(audioRef, time, paint) {
+export function useSettledPaint(audioRef, time, paint, clock = null) {
+  const clockPlaying = clock ? Boolean(clock.playing) : null;
   useEffect(() => {
     paint(time);
     let handle = 0;
     let left = SETTLE_FRAMES;
     const settle = () => {
-      if (!audioRef.current?.paused || left-- <= 0) return;
+      const paused = clockPlaying !== null ? !clockPlaying : Boolean(audioRef?.current?.paused);
+      if (!paused || left-- <= 0) return;
       paint(time);
       handle = requestAnimationFrame(settle);
     };
     handle = requestAnimationFrame(settle);
     return () => cancelAnimationFrame(handle);
-  }, [time, paint, audioRef]);
+  }, [time, paint, audioRef, clockPlaying]);
 }
 
 // Keep shot selection on the same clock as its motion, without rendering the
