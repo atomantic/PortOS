@@ -76,7 +76,7 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ready)('Film bundle import against a clean destination and existing Catalog', () => {
-  it('streams a 65 MiB ZIP64 render through the endpoint and resumes after publication fails', async () => {
+  it('streams a large ZIP64 render through the endpoint and resumes after publication fails', async () => {
     const sourceRoot = createTempDataRoot('portos-film-large-source-');
     const destinationRoot = createTempDataRoot('portos-film-large-target-');
     roots.push(sourceRoot, destinationRoot);
@@ -93,7 +93,8 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     { idPrefix: 'wr-char-', preserveTimestamps: true });
     await writeFile(join(PATHS.data, 'writers-room', 'works', source.id, 'characters.json'), JSON.stringify({ characters: [character], updatedAt: character.updatedAt }));
     const file = await open(join(PATHS.videos, 'large.mp4'), 'wx');
-    try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
+    const fixtureMiB = Math.max(65, Math.min(Number(process.env.PORTOS_BUNDLE_TEST_MIB) || 65, 2048));
+    try { await file.truncate(fixtureMiB * 1024 * 1024); } finally { await file.close(); }
     await saveDraftBody(source.id, 'INT. FICTIONAL ROOM\n[[TAKE large.mp4]]');
     const app = express();
     app.use(express.json());
@@ -106,7 +107,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     let browser;
     try {
       const zipPath = join(sourceRoot, 'large.zip');
-      const chrome = resolveTestChrome();
+      const chrome = process.env.PORTOS_BUNDLE_TEST_NO_BROWSER === '1' ? null : resolveTestChrome();
       let page;
       if (chrome) {
         browser = await chromium.launch({ executablePath: chrome, headless: true, chromiumSandbox: true });
@@ -164,7 +165,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       await browser?.close();
       await closeLoopbackServer(server);
     }
-  }, 30000);
+  }, 180000);
 
   it('cleans up an interrupted multipart upload', async () => {
     const suffix = randomUUID().replaceAll('-', '');
@@ -237,6 +238,9 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       fixture.failWork = false;
       const worksDir = join(PATHS.data, 'writers-room', 'works');
       const [partialWork] = await readdir(worksDir);
+      const abandoned = join(worksDir, partialWork, '.film-stage-deadbe');
+      await mkdir(abandoned);
+      await writeFile(join(abandoned, 'partial'), 'fictional interrupted scratch');
       const draftsDir = join(worksDir, partialWork, 'drafts');
       const [draftFile] = await readdir(draftsDir);
       await writeFile(join(draftsDir, draftFile), 'unrelated content');
@@ -248,6 +252,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       const result = await response.json();
       expect(response.status, JSON.stringify(result)).toBe(201);
       expect(result.work.id).toBe(partialWork);
+      expect(await readFile(join(abandoned, 'partial'), 'utf8')).toBe('fictional interrupted scratch');
       const collection = await getCollection(result.work.mediaCollectionId);
       expect(collection.id).not.toBe(sourceCollection.id);
       expect(await readFile(join(PATHS.images, collection.items[0].ref), 'utf8')).toBe('fictional collection image');
