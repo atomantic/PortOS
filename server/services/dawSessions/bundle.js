@@ -18,9 +18,11 @@ import { createTrack, getTrack, updateTrack } from '../tracks/index.js';
 import { musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
 import { createDawSession, getDawSession, prepareDawSessionsBackend } from './index.js';
 
-const MANIFEST_MAX = 4 * 1024 * 1024;
+export const DAW_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
+const MANIFEST_MAX = DAW_MANIFEST_MAX_BYTES;
+const STAGED_MEDIA_MAX = 100 * 1024 ** 3;
 const HASH = /^[a-f0-9]{64}$/;
-const assetSchema = z.strictObject({ filename: z.string().max(256).refine(isDawAudioFilename), sha256: z.string().regex(HASH), size: z.number().int().min(0).max(DAW_BUNDLE_MAX_BYTES) });
+const assetSchema = z.strictObject({ filename: z.string().max(256).refine(isDawAudioFilename), sha256: z.string().regex(HASH), size: z.number().int().min(0).max(STAGED_MEDIA_MAX) });
 const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.literal(1), session: dawSessionSchema,
   tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096) });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
@@ -73,6 +75,28 @@ function validateReferences(session, tracks, assets) {
   if (declared.size !== assets.length || required.size !== declared.size || [...required].some(name => !declared.has(name))) throw bad('Bundle media references do not match its assets');
 }
 
+/** Validate records and references independently of the archive transport. */
+export function parseDawBundleManifest(raw) {
+  const pending = [{ value: raw, depth: 0 }];
+  let count = 0;
+  while (pending.length) {
+    const { value, depth } = pending.pop();
+    if (++count > 100_000 || depth > 64) throw bad('DAW manifest nesting exceeds its limits');
+    if (!value || typeof value !== 'object') continue;
+    const keys = Object.keys(value);
+    if (count + pending.length + keys.length > 100_000 || keys.includes('__proto__')) throw bad('Invalid DAW manifest structure');
+    for (const key of keys) pending.push({ value: value[key], depth: depth + 1 });
+  }
+  const parsed = manifestSchema.safeParse(raw);
+  if (!parsed.success) throw bad('Invalid or unsupported bundle manifest');
+  const { session, assets } = parsed.data;
+  const tracks = parsed.data.tracks.map(validateTrack);
+  validateReferences(session, tracks, assets);
+  const total = assets.reduce((sum, asset) => sum + asset.size, 0);
+  if (!Number.isSafeInteger(total) || total > STAGED_MEDIA_MAX) throw bad('Bundle audio exceeds the staged archive limit', 413);
+  return { session, tracks, assets };
+}
+
 export async function exportDawBundle(id) {
   const { id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted, ...fields } = await getDawSession(id);
   const session = validateRequest(dawSessionSchema, fields);
@@ -120,11 +144,7 @@ function parseBundle(bytes) {
   }
   let raw;
   try { raw = JSON.parse(members.get('manifest.json').read().toString('utf8')); } catch { throw bad('Invalid bundle manifest'); }
-  const parsed = manifestSchema.safeParse(raw);
-  if (!parsed.success) throw bad('Invalid or unsupported bundle manifest');
-  const { session, assets } = parsed.data;
-  const tracks = parsed.data.tracks.map(validateTrack);
-  validateReferences(session, tracks, assets);
+  const { session, tracks, assets } = parseDawBundleManifest(raw);
   const digests = new Set(assets.map(asset => asset.sha256));
   if (members.size !== digests.size + 1 || [...digests].some(digest => !members.has(`assets/${digest}`))) throw bad('Missing or unexpected bundle media');
   const contents = new Map();
