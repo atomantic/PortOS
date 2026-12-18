@@ -34,6 +34,13 @@ describe('dashboard Dock defaults', () => {
     expect(panes.flatMap(({ tabs }) => tabs)).toEqual(everything.map(({ id }) => id));
   });
 
+  it('preserves Grid height proportions without treating a fixed Grid card as a fixed Dock pane', () => {
+    const items = grid([['top', 0, 12, 4], ['bottom', 0, 12, 4]]);
+    const pinned = [{ ...items[0], fixedH: true }, items[1]];
+    const { panes } = computeDockRects(buildDashboardDockLayout(pinned, 620), { width: 1200, height: 620 });
+    expect(panes.get('widget-top').height).toBe(panes.get('widget-bottom').height);
+  });
+
   it('keeps every widget as a tab on short windows or returns no pane for an empty layout', () => {
     expect(buildDashboardDockLayout([], 200)).toBeNull();
     const short = grid([['a', 0, 12, 4], ['b', 0, 12, 4]]);

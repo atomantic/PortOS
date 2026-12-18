@@ -22,7 +22,11 @@ function bands(rects, start, end) {
 function buildArrangedTree(items) {
   const ordered = [...items].sort((a, b) => a.order - b.order || a.x - b.x);
   const pack = (grid) => {
-    const positions = packVertically(grid, Object.fromEntries(grid.map(({ id, h }) => [id, dockPanelHeight(h)])));
+    // A Grid pin sets the source height, not an unscaled Dock height.
+    const positions = packVertically(
+      grid.map((item) => item.fixedH ? { ...item, fixedH: false } : item),
+      Object.fromEntries(grid.map(({ id, h }) => [id, dockPanelHeight(h)])),
+    );
     return grid.map((item) => {
       const { top, height } = positions.get(item.id);
       return { ...item, right: item.x + item.w, top, bottom: top + height };
