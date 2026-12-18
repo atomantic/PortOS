@@ -31,7 +31,30 @@ describe('PublishPostingPanel (#9282)', () => {
     expandAll();
     expect(screen.getAllByRole('listitem')).toHaveLength(PUBLISH_TARGETS.length);
     expect(PUBLISH_TARGETS[0].target).toBe('youtube');
-    expect(within(row('YouTube')).getByRole('link')).toHaveAttribute('href', 'https://youtu.be/abc');
+    expect(within(row('YouTube')).getByRole('link', { name: /Posted.*youtu.be/ })).toHaveAttribute('href', 'https://youtu.be/abc');
+  });
+
+  it.each([['YouTube', 'youtube'], ['YouTube Shorts', 'shorts']])('saves and fills an explicit disclosure only for %s', (label, target) => {
+    const savePostOptions = vi.fn(async () => true);
+    const publishing = hook({ savePostOptions });
+    const { unmount } = render(<PublishPostingPanel project={project()} publishing={publishing} />);
+    expandAll();
+    const platform = within(row(label));
+    const choice = platform.getByLabelText('AI disclosure');
+    expect(choice).toHaveValue('studio');
+    fireEvent.click(platform.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith(target, {});
+    fireEvent.change(choice, { target: { value: 'yes' } });
+    fireEvent.click(platform.getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenLastCalledWith(target, { youtubeAiDisclosure: 'yes' });
+    unmount();
+    expect(savePostOptions).toHaveBeenCalledWith('mv-1', target, { youtubeAiDisclosure: 'yes' });
+
+    render(<PublishPostingPanel project={project({ postOptions: { [target]: { youtubeAiDisclosure: 'no' } } })} publishing={publishing} />);
+    expandAll();
+    const other = label === 'YouTube' ? 'YouTube Shorts' : 'YouTube';
+    expect(within(row(label)).getByLabelText('AI disclosure')).toHaveValue('no');
+    expect(within(row(other)).getByLabelText('AI disclosure')).toHaveValue('studio');
   });
 
   it('shows the Suno song page a pasted share link resolved to once the draft is filled', () => {

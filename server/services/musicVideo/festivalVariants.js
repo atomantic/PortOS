@@ -138,7 +138,9 @@ async function publishYoutubeUnlisted({ project, variant, videoPath }, deps) {
     import('./publish/payloads.js'), import('./publish/files.js'), import('./publish/youtube.js'), import('./publish/browser.js'),
   ]);
   // The kit's copy, thumbnail and captions; the festival's own render as the video.
-  const { video: _master, ...kit } = buildPublishPayload('youtube', project, {});
+  const { video: _master, ...kit } = buildPublishPayload('youtube', project, {
+    youtubeAiDisclosure: project.publishKit?.postOptions?.youtube?.youtubeAiDisclosure,
+  });
   const payload = {
     ...resolvePublishFiles(kit),
     video: { path: videoPath },

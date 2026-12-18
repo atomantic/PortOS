@@ -131,7 +131,7 @@ export default function FestivalVariantsPanel({ project }) {
 
   return <PublishCard projectId={project.id} cardId="festival-variants" label="Festival variants" icon={Trophy}
     summary={variants.length ? `${formatCount(published, { fallback: '0' })} of ${formatCount(variants.length)} published` : ''}>
-    <p>Make a copy of the film for each festival, with the festival&apos;s name on the opening title card and in the credits. Each renders from the approved edit and never replaces the final. Publishing to YouTube uploads it as Unlisted: only people with the link can watch it.</p>
+    <p>Make a copy of the film for each festival, with the festival&apos;s name on the opening title card and in the credits. Each renders from the approved edit and never replaces the final. Publishing to YouTube uploads it as Unlisted: only people with the link can watch it. It uses this project’s YouTube AI disclosure setting.</p>
     {error && <p role="alert" className="text-port-error">{error}</p>}
     {data?.blocker && <p role="status" className="text-port-warning">{data.blocker}</p>}
     {!data ? <p>Loading festival variants…</p> : <>
