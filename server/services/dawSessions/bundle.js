@@ -250,6 +250,7 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
     if (previous) return previous;
   }
   const existing = new Map();
+  const missingArtists = new Set();
   const missingAlbums = new Set();
   const trackIds = new Set(tracks.map(track => track.id));
   const checkLinked = async (client, restore = false) => {
@@ -257,13 +258,15 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
       for (const source of [...records].sort((a, b) => a.id.localeCompare(b.id))) {
         let local = await getter(source.id, { client, includeDeleted: true });
         if (!local && label === 'artist' && !fileBackend) {
-          if (!restore) continue;
+          if (!restore) { missingArtists.add(source.id); continue; }
+          if (!missingArtists.has(source.id)) throw new ServerError(`Artist disappeared during import: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
           const { insertBundleArtist } = await import('../artists/db.js');
           const inserted = await insertBundleArtist(client, source);
           local = await getter(source.id, { client, includeDeleted: true });
           if (inserted) afterMusicCommit(() => emitRecordInvalidated('artist', source.id));
         }
         if (!local && label === 'album' && !fileBackend) {
+          if (restore && !missingAlbums.has(source.id)) throw new ServerError(`Album disappeared during import: ${source.id}`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
           if (source.trackIds.some(id => !trackIds.has(id))) throw bad(`Album has tracks outside this bundle: ${source.id}`, 422);
           missingAlbums.add(source.id);
           continue;
