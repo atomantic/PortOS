@@ -62,6 +62,14 @@ Each draft version can store 3D blocking for its shots. Blocking plays through t
 - A shot can key its own camera position, aim and focal length. A shot with a camera holder rides that instance's eyes at seated or standing height, looks where their head turns and hides the holder.
 - **New version** copies the blocking. Switching versions restores that version's blocking. Film bundles carry it and remap linked Catalog IDs on import. Versions saved before this feature have no blocking.
 
+### Blocking in the workspace
+
+- **Stage → 3D** draws the shot at the playhead through its taking camera. **Take** returns to the selected take at the same playhead. Play, scrub and **Previous/Next shot** drive both views, from the first frame to the last cut. **Orbit** looks around the set and draws the taking camera without changing it.
+- The **Blocking** panel shows how many shots are blocked; the shot list marks each blocked shot. **Build all cuts** fills every unblocked shot from the linked cast and leaves blocked shots as they are. **Loop shot** replays the current shot while you adjust it.
+- The panel lists repairs: blocking for shots that left the script (with **Remove it**), provisional shot IDs, missing sets or saved cameras and instances that are not linked in Cast.
+- **Cast** adds instances from linked characters or as named stand-ins, and sets each one's color and scale. Repeated instances are numbered ("Mara 2").
+- For the shot at the playhead, pick its set, saved camera, point-of-view holder and who stays in frame. Each person's position, body facing, pose and head turn key at the playhead; **Eyeline** draws their gaze. **Key camera here** keys the camera's position, aim and focal length. **Reset shot** returns the shot to its default blocking. Every edit saves to the active draft version; while the screenplay has unsaved changes, blocking waits until they are saved.
+
 `PUT /api/writers-room/works/:id/versions/:draftId/previz` replaces one version's blocking. Send `{ baseRevision, baseContentHash, previz: { cast, shots } }`. `baseRevision` is the stored previz revision, or `null` when the version has none. `baseContentHash` is the version's saved screenplay hash. A stale revision returns `409 PREVIZ_CONFLICT`. Blocking edited against an older saved screenplay returns `409 PREVIZ_DRAFT_CONFLICT`. Out-of-range values, keys whose times do not increase and references to unknown cast instances return `400`. A refused write leaves the stored blocking unchanged.
 
 ## Shared editing boundaries

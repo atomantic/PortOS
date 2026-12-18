@@ -1,7 +1,8 @@
 /**
- * Film 3D previz: a draft version's blocking (`draft.previz`) played through the Music Video previz
- * evaluator (lib/musicVideo/musicVideoPreviz.js) on the Film clock. Browser-safe and pure; nothing
- * here needs a song, an analysis, a provider or a generated asset.
+ * Film 3D previz: a draft version's shot blocking (`draft.previz`) built, repaired and played through
+ * the Music Video previz evaluator on the Film clock.
+ *
+ * Browser-safe and pure; nothing here needs a song, an analysis, a provider or a generated asset.
  *
  * The stored document is keyed by stable shot ID (`[[SHOT id …]]`) and times every key as a
  * fraction of its shot (0 = first frame, 1 = the cut), so retiming or reordering shots carries the
@@ -73,14 +74,19 @@ export function filmPrevizSet(shot, catalog) {
   return { key: BUILTIN_KEY(id), greybox: FILM_PREVIZ_BUILTIN_SETS[id].greybox, label: FILM_PREVIZ_BUILTIN_SETS[id].label, status: 'ready', builtin: id };
 }
 
-// Instance names stay unique on the evaluator's side, which keeps one figure per character name.
-function castSubjects(cast) {
+/** Each instance's display name, `{ [id]: name }`: a repeated name gets its count ("Mara 2"), as the evaluator keeps one figure per name. */
+export function filmPrevizInstanceNames(cast) {
   const seen = new Map();
-  return cast.map((instance) => {
+  return Object.fromEntries(cast.map((instance) => {
     const count = (seen.get(instance.name) || 0) + 1;
     seen.set(instance.name, count);
-    return { id: instance.id, kind: 'character', name: count > 1 ? `${instance.name} ${count}` : instance.name };
-  });
+    return [instance.id, count > 1 ? `${instance.name} ${count}` : instance.name];
+  }));
+}
+
+function castSubjects(cast) {
+  const names = filmPrevizInstanceNames(cast);
+  return cast.map((instance) => ({ id: instance.id, kind: 'character', name: names[instance.id] }));
 }
 
 const toTime = (scene, at) => round(scene.startSec + at * (scene.endSec - scene.startSec));

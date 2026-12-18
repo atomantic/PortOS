@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
-import { Aperture, BookOpen, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users, Zap } from '../components/icons';
+import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
@@ -10,6 +10,7 @@ import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPers
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
+import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmWorkspace from '../components/film/FilmBoard';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
@@ -34,6 +35,7 @@ const FILM_PANEL_META = [
   { id: 'script', title: 'Script', icon: FileText },
   { id: 'timeline', title: 'Timeline', icon: FilmIcon },
   { id: 'takes', title: 'Takes & Prompt', icon: Sparkles },
+  { id: 'blocking', title: 'Blocking', icon: Box },
   { id: 'effects', title: 'Effects', icon: Zap },
   { id: 'look', title: 'Film Look', icon: Aperture },
   { id: 'cast', title: 'Cast', icon: Users },
@@ -188,6 +190,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
   const draft = useWorkDraftPersistence({ work: data, onChange, guardScopePath: base });
   const soundtrack = useFilmSoundtrack({ work: data, onChange, onConflict: onReload });
   const finishing = useFilmFinishing({ work: data, onChange, onConflict: onReload });
+  const previz = useFilmPreviz({ work: data, onChange, onConflict: onReload });
   const busy = draft.saving || draft.switchingDraft;
   // A refresh cannot move the text either side of an open shot editor.
   editing.current = script || draft.dirty || busy;
@@ -281,7 +284,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
               <button
                 type="button"
                 className="port-studio-btn"
-                disabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
+                disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy}
                 onClick={() => draft.handleSnapshot()}
               >
                 New version
@@ -305,8 +308,8 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
                 <summary className="port-studio-btn cursor-pointer">Export bundle</summary>
                 <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] rounded border border-port-border bg-port-card p-3 shadow-lg">
                   <p className="mb-2 text-xs text-port-text-muted">Preview, not a full backup. Voice assets are not included; verify bindings after import. External links and pending requests are kept as inactive references.</p>
-                  <a className="port-studio-btn aria-disabled:opacity-50" aria-disabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
-                    href={draft.dirty || busy || soundtrack.busy || finishing.busy ? undefined : `/api/writers-room/works/${encodeURIComponent(workId)}/film-bundle-stream`}
+                  <a className="port-studio-btn aria-disabled:opacity-50" aria-disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy}
+                    href={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy ? undefined : `/api/writers-room/works/${encodeURIComponent(workId)}/film-bundle-stream`}
                     download="portos-film.zip">Download bundle (preview)</a>
                 </div>
               </details>
@@ -363,6 +366,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
         workId={workId}
         soundtrack={soundtrack}
         finishing={finishing}
+        previz={previz}
         plan={plan}
         title={data.title}
         body={draft.body}

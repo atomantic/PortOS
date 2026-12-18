@@ -1,7 +1,8 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { createMesh, withProps } from '../../lib/three/assignProps.js';
 import { ThreeCanvas } from '../../lib/three/canvas.jsx';
+import { OrbitControls } from '../../lib/three/controls.jsx';
 import { Light, SceneBackground, SceneGroup } from '../../lib/three/primitives.jsx';
 import { SceneParent, useThree } from '../../lib/three/sceneContext.jsx';
 import { useObjectProps, useSceneObject } from '../../lib/three/sceneObject.js';
@@ -43,29 +44,82 @@ function Seat({ height }) {
   return null;
 }
 
-// The body capsule and the nose that shows which way the figure faces.
-function Figure({ body, color, position, rotation }) {
-  const figure = useSceneObject(() => new THREE.Group().add(
-    createMesh(new THREE.CapsuleGeometry(0.22, Math.max(body - 0.44, 0.01), 6, 16), paint(color), { position: [0, body / 2, 0] }),
-    createMesh(new THREE.ConeGeometry(0.07, 0.2, 12), new THREE.MeshStandardMaterial({ color: '#ffffff' }), { position: [0, body * 0.85, 0.28], rotation: [Math.PI / 2, 0, 0] }),
-  ), [body, color]);
-  useObjectProps(figure, { position, rotation });
+const HEAD_RADIUS = 0.12;
+const GAZE_LENGTH = 4;
+
+function HeadMesh({ color }) {
+  useSceneObject(() => new THREE.Group().add(
+    createMesh(new THREE.SphereGeometry(HEAD_RADIUS, 16, 12), paint(color)),
+    createMesh(new THREE.ConeGeometry(0.05, 0.14, 12), new THREE.MeshStandardMaterial({ color: '#ffffff' }), { position: [0, 0, HEAD_RADIUS + 0.05], rotation: [Math.PI / 2, 0, 0] }),
+  ), [color]);
   return null;
 }
 
-// A person at their mark in their pawn color; the nose shows which way they face. Riding a vehicle, a two-wheeled frame in the vehicle's pawn color sits under a seated figure; a sitter has a seat block, a runner leans forward.
+// The head on its neck pivot, turned relative to the body (yaw, then pitch, then roll; up is a positive pitch), with the nose and, when asked, the eyeline it looks along. A track saved before heads turned faces forward.
+function Head({ color, height, head, gaze }) {
+  return (
+    <SceneGroup position={[0, height, 0]} rotation={[0, rad(head?.yaw || 0), 0]}>
+      <SceneGroup rotation={[-rad(head?.pitch || 0), 0, rad(head?.roll || 0)]}>
+        <HeadMesh color={color} />
+        {gaze && <GazeRay />}
+      </SceneGroup>
+    </SceneGroup>
+  );
+}
+
+// A thin beam straight out of the eyes, so a glance reads apart from where the body faces.
+function GazeRay() {
+  useSceneObject(() => createMesh(
+    new THREE.CylinderGeometry(0.012, 0.012, GAZE_LENGTH, 6),
+    new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.85 }),
+    { position: [0, 0, GAZE_LENGTH / 2], rotation: [Math.PI / 2, 0, 0] },
+  ), []);
+  return null;
+}
+
+// The torso capsule (its shoulders hold the body facing) and the articulated head above it.
+function Figure({ body, color, position, rotation, head, gaze = false }) {
+  const torso = Math.max(body - 2 * HEAD_RADIUS - 0.04, 0.3);
+  const figure = useSceneObject(() => new THREE.Group().add(
+    createMesh(new THREE.CapsuleGeometry(0.22, Math.max(torso - 0.44, 0.01), 6, 16), paint(color), { position: [0, torso / 2, 0] }),
+  ), [torso, color]);
+  useObjectProps(figure, { position, rotation });
+  return <SceneParent object={figure}><Head color={color} height={body - HEAD_RADIUS} head={head} gaze={gaze} /></SceneParent>;
+}
+
+// A person at their mark in their pawn color, at their figure scale; the shoulders show which way the body faces and the nose where the head turns. Riding a vehicle, a two-wheeled frame in the vehicle's pawn color sits under a seated figure; a sitter has a seat block, a runner leans forward.
 function ActorProxy({ actor, labelPortal }) {
   const riding = actor.pose === 'ride';
   const sitting = actor.pose === 'sit';
   const { body, lift, lean = 0 } = POSE_BODY[actor.pose] || POSE_BODY.stand;
+  const scale = actor.scale || 1;
   return (
     <SceneGroup position={actor.position} rotation={[0, rad(actor.facingDegrees), 0]}>
-      {riding && <Vehicle color={actor.vehicleColor || actor.color} />}
-      {sitting && <Seat height={lift} />}
-      <Figure body={body} color={actor.color} position={[0, lift, riding ? -0.1 : 0]} rotation={[lean, 0, 0]} />
-      <SceneLabel portal={labelPortal} position={[0, lift + body + 0.25, 0]} text={actor.name} />
+      <SceneGroup scale={scale}>
+        {riding && <Vehicle color={actor.vehicleColor || actor.color} />}
+        {sitting && <Seat height={lift} />}
+        <Figure body={body} color={actor.color} position={[0, lift, riding ? -0.1 : 0]} rotation={[lean, 0, 0]} head={actor.head} gaze={!!actor.gaze} />
+      </SceneGroup>
+      <SceneLabel portal={labelPortal} position={[0, (lift + body) * scale + 0.25, 0]} text={actor.name} />
     </SceneGroup>
   );
+}
+
+// The taking camera as seen from the orbit view: a small body and a line to what it aims at.
+function TakingCamera({ camera }) {
+  const marker = useSceneObject(() => new THREE.Group().add(
+    createMesh(new THREE.BoxGeometry(0.3, 0.22, 0.4), new THREE.MeshBasicMaterial({ color: '#ff5577' })),
+    createMesh(new THREE.ConeGeometry(0.16, 0.3, 4), new THREE.MeshBasicMaterial({ color: '#ff5577', wireframe: true }), { position: [0, 0, 0.32], rotation: [-Math.PI / 2, Math.PI / 4, 0] }),
+  ), []);
+  const line = useSceneObject(() => new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ff5577' })), []);
+  const [px, py, pz] = camera.position;
+  const [tx, ty, tz] = camera.target;
+  useEffect(() => {
+    marker.position.set(px, py, pz);
+    marker.lookAt(tx, ty, tz);
+    line.geometry.setFromPoints([new THREE.Vector3(px, py, pz), new THREE.Vector3(tx, ty, tz)]);
+  }, [marker, line, px, py, pz, tx, ty, tz]);
+  return null;
 }
 
 const LAMP_COLOR = '#ffd58a';
@@ -171,13 +225,44 @@ function CameraRig({ camera: shot }) {
   return null;
 }
 
+// Where the orbit view opens: centered on the people in the shot (the holder too) at chest height, from
+// behind and above the taking camera and far enough back to see them all. Afterwards the orbit is the viewer's.
+function orbitStart(frame) {
+  const people = frame.actors.filter((actor) => actor.visible || actor.holder);
+  const pivot = people.length
+    ? new THREE.Vector3(...[0, 1, 2].map((i) => people.reduce((sum, actor) => sum + actor.position[i], 0) / people.length)).add(new THREE.Vector3(0, 1.1, 0))
+    : new THREE.Vector3(...frame.camera.target);
+  const spread = people.reduce((most, actor) => Math.max(most, Math.hypot(actor.position[0] - pivot.x, actor.position[2] - pivot.z)), 0);
+  const back = new THREE.Vector3(...frame.camera.position).sub(pivot);
+  back.y = 0;
+  if (back.lengthSq() < 1e-6) back.set(0, 0, 1);
+  const reach = Math.max(back.length(), spread * 2.5, 4) * 1.4;
+  back.normalize().multiplyScalar(reach);
+  return { pivot: pivot.toArray(), position: pivot.clone().add(back).add(new THREE.Vector3(0, reach * 0.35, 0)).toArray() };
+}
+
+function OrbitView({ frame }) {
+  const camera = useThree((state) => state.camera);
+  const invalidate = useThree((state) => state.invalidate);
+  const start = useRef(null);
+  start.current ??= orbitStart(frame);
+  useEffect(() => {
+    camera.position.set(...start.current.position);
+    camera.lookAt(...start.current.pivot);
+    invalidate();
+  }, [camera, invalidate]);
+  return <><OrbitControls makeDefault target={start.current.pivot} /><TakingCamera camera={frame.camera} /></>;
+}
+
 /**
  * One previz frame (lib/musicVideo/musicVideoPreviz.js `previzFrameAt`) drawn over its
  * set's greybox, or over the whole world when the cut plays on the timeline: the layout lit by the frame's
  * clock (its marked practicals on after dark), every visible person and named prop as a proxy, seen through the
- * cut's camera at its lens and aspect. `labelPortal` is the DOM overlay for names.
+ * cut's camera at its lens and aspect. `labelPortal` is the DOM overlay for names. With `orbit`, a free
+ * camera looks around the set instead and the taking camera is drawn where it stands; the cut's own
+ * camera is never changed.
  */
-export default function PrevizCanvas({ frame, modelSrc = null, labelPortal }) {
+export default function PrevizCanvas({ frame, modelSrc = null, labelPortal, orbit = false }) {
   const { greybox, camera } = frame;
   if (frame.world) {
     // A shot on the timeline: the whole world, lit by the story clock, from the cut's camera.
@@ -212,8 +297,8 @@ export default function PrevizCanvas({ frame, modelSrc = null, labelPortal }) {
         ))}
         {practicals.map((part) => <PracticalLight key={part.id} part={part} />)}
         {(frame.props || []).map((prop) => <PropProxy key={prop.subjectId} prop={prop} dark={dark} labelPortal={labelPortal} />)}
-        {frame.actors.filter((actor) => actor.visible).map((actor) => <ActorProxy key={actor.subjectId} actor={actor} labelPortal={labelPortal} />)}
-        <CameraRig camera={camera} />
+        {frame.actors.filter((actor) => actor.visible || (orbit && actor.holder)).map((actor) => <ActorProxy key={actor.subjectId} actor={actor} labelPortal={labelPortal} />)}
+        {orbit ? <OrbitView frame={frame} /> : <CameraRig camera={camera} />}
       </ThreeCanvas>
     </ErrorBoundary>
   );

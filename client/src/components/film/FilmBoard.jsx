@@ -9,9 +9,10 @@ import { findPaneForPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
-import { Aperture, BookOpen, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users, Zap } from '../icons';
+import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, List, Music, Orbit, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
+import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
 import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
@@ -25,6 +26,9 @@ import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
 import FilmScriptEditor, { ScriptLines } from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
+import FilmPrevizPanel from './FilmPrevizPanel.jsx';
+import FilmPrevizView from './FilmPrevizView.jsx';
+import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -40,6 +44,8 @@ const EMPTY_FINISHING = Object.freeze({
   saveFilmLook: () => {},
   patchShot: () => {},
 });
+const NO_SCENES = Object.freeze([]);
+const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
 
 function ShotPrompt({ shot, onGenerate }) {
   const [prompt, setPrompt] = useState([shot.heading, shot.direction, shot.action].filter(Boolean).join('\n'));
@@ -95,7 +101,7 @@ function FilmGuidePanel() {
 function FilmStagePanel({
   shot, take, src, scenes, duration, posters, position, read,
   activeLook, lookEnabled, onToggleLook,
-  videoRef, sync, error, setError, onTryFiles,
+  videoRef, sync, error, setError, onTryFiles, previz3d,
 }) {
   const figureRef = useRef(null);
   const [videoReady, setVideoReady] = useState(false);
@@ -116,14 +122,40 @@ function FilmStagePanel({
           </h3>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {hasAnyLook && <PreviewFilmLook enabled={lookEnabled} onToggle={onToggleLook} />}
+          <div role="group" aria-label="Stage view" className="inline-flex gap-0.5">
+            <button type="button" className={`port-studio-btn px-1.5 ${previz3d.on ? '' : 'port-studio-btn-primary'}`} aria-pressed={!previz3d.on} onClick={() => previz3d.setOn(false)}>Take</button>
+            <button type="button" className={`port-studio-btn px-1.5 ${previz3d.on ? 'port-studio-btn-primary' : ''}`} aria-pressed={previz3d.on} onClick={() => previz3d.setOn(true)}>
+              <Box size={12} aria-hidden="true" />3D
+            </button>
+            {previz3d.on && (
+              <button type="button" className={`port-studio-btn px-1.5 ${previz3d.orbit ? 'port-studio-btn-primary' : ''}`} aria-pressed={previz3d.orbit} title="Look around the set; the shot's camera stays as framed" onClick={() => previz3d.setOrbit(!previz3d.orbit)}>
+                <Orbit size={12} aria-hidden="true" />Orbit
+              </button>
+            )}
+          </div>
+          {hasAnyLook && !previz3d.on && <PreviewFilmLook enabled={lookEnabled} onToggle={onToggleLook} />}
           <span className="font-mono tabular-nums">
             {time(shot.startSec)} – {time(shot.endSec)}
           </span>
         </div>
       </div>
 
-      {src ? (
+      {previz3d.on ? (
+        <>
+          <FilmPrevizView
+            model={previz3d.model}
+            setNotes={previz3d.setNotes}
+            duration={duration}
+            position={position}
+            read={read}
+            orbit={previz3d.orbit}
+            onBuildShot={previz3d.onBuildShot}
+          />
+          <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
+            <ScriptLines shot={shot} compact />
+          </div>
+        </>
+      ) : src ? (
         <>
           <FilmLookFrame
             look={lookEnabled ? activeLook : null}
@@ -191,7 +223,7 @@ function FilmStagePanel({
   );
 }
 
-function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read }) {
+function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
@@ -242,6 +274,9 @@ function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording
                   )}
                   {hasOwnLook && (
                     <Aperture size={10} className="text-port-accent" title="Custom shot film look" aria-hidden="true" />
+                  )}
+                  {blockedShots.has(item.sceneId) && (
+                    <Box size={10} className="text-port-accent" title="Blocked in 3D" aria-label="Blocked in 3D" />
                   )}
                   {hasTakes && (
                     <span className="h-1.5 w-1.5 rounded-full bg-port-success" title="Has linked takes" aria-hidden="true" />
@@ -354,13 +389,16 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 
 export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, onChange, onView, onGenerate,
-  disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING,
+  disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
 }) {
   const [takes, setTakes] = useState({});
   const [recording, setRecording] = useState(null);
   const [effectsEl, setEffectsEl] = useState(null);
   const [stageLookOn, setStageLookOn] = useState(true);
+  const [stage3d, setStage3d] = useState(false);
+  const [orbit, setOrbit] = useState(false);
+  const [loopShot, setLoopShot] = useState(false);
   const internalPlayingShot = useRef(null);
   const playingShot = playingShotRef || internalPlayingShot;
   const ready = !plan.issues.length && !!plan.scenes.length;
@@ -412,7 +450,7 @@ export default function FilmWorkspace({
   }, [castTabActive, castLoaded, onLoadCast]);
 
   const audioUrl = useFileObjectUrl(recording);
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks, loopShot);
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [track.role, !!playback.trackErrors[track.filename]]));
   const rawShot = ready && !staleShot ? playback.shot : null;
   const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
@@ -469,6 +507,21 @@ export default function FilmWorkspace({
   const stageVisible = !reading && stagePane?.activeTab === 'stage';
   const effectsVisible = effectsPane?.activeTab === 'effects';
   const lookVisible = lookPane?.activeTab === 'look';
+  const blockingVisible = findPaneForPanel(dockLayout, 'blocking')?.activeTab === 'blocking';
+
+  // 3D blocking: the linked Catalog cast is read only once the 3D view or the Blocking panel opens.
+  const catalog = useFilmPrevizCatalog(workId, ready && (stage3d || blockingVisible));
+  const previzScenes = ready ? plan.scenes : NO_SCENES;
+  const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
+  const previzProblems = useMemo(() => filmPrevizProblems(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
+  const setNotes = useMemo(() => Object.fromEntries(Object.entries(previz.previz.shots).map(([id, entry]) => [id, filmPrevizSet(entry, catalog)])), [previz.previz, catalog]);
+  const blockedShots = useMemo(() => new Set(Object.keys(previz.previz.shots)), [previz.previz]);
+  const shotFraction = shot ? Math.min(1, Math.max(0, (playback.position.t - shot.startSec) / (shot.endSec - shot.startSec))) : 0;
+  const frameCamera = blockingVisible ? filmPrevizFrameAt(previzModel, playback.position.t, plan.duration)?.camera ?? null : null;
+  const buildShot = shot && previz.available && !dirty && !previz.previz.shots[shot.sceneId]
+    ? () => previz.commit((current) => ({ ...current, shots: { ...current.shots, [shot.sceneId]: defaultFilmPrevizShot(shot, current.cast) } }))
+    : null;
+  const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, model: previzModel, setNotes, onBuildShot: buildShot };
 
   // Ensure a blank or broken draft opens directly on the Script panel.
   useEffect(() => {
@@ -496,6 +549,7 @@ export default function FilmWorkspace({
           setRecording={setRecording}
           preview={playback.preview}
           read={playback.read}
+          blockedShots={blockedShots}
         />
       ) : (
         <div className="p-3 text-xs text-port-text-muted">
@@ -535,8 +589,35 @@ export default function FilmWorkspace({
           error={playback.error}
           setError={playback.setError}
           onTryFiles={onTryFiles}
+          previz3d={previz3d}
         />
       ),
+    },
+    {
+      id: 'blocking',
+      title: 'Blocking',
+      icon: Box,
+      badge: blockedShots.size || null,
+      content: blockingVisible ? (
+        ready && !staleShot ? (
+          <FilmPrevizPanel
+            scenes={plan.scenes}
+            scene={shot}
+            previz={previz.previz}
+            catalog={catalog}
+            problems={previzProblems}
+            at={shotFraction}
+            frameCamera={frameCamera}
+            commit={previz.commit}
+            available={previz.available && !dirty}
+            busy={previz.busy}
+            loop={loopShot}
+            onToggleLoop={() => setLoopShot((on) => !on)}
+          />
+        ) : (
+          <p className="text-xs text-port-text-muted">Add timed shots in Script to block them in 3D.</p>
+        )
+      ) : null,
     },
     {
       id: 'script',

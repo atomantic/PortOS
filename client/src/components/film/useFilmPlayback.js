@@ -5,7 +5,8 @@ import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 // Narration, the saved soundtrack and the current picture all follow that clock.
 const NO_TRACKS = [];
 
-export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS) {
+// With `loopShot`, playback reaching the current shot's cut starts that shot again.
+export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false) {
   const { scenes, duration } = plan;
   const start = scenes.find(scene => scene.sceneId === shotId)?.startSec ?? 0;
   const [position, setPosition] = useState({ t: start, playing: false });
@@ -38,7 +39,8 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS) {
     let frame;
     const tick = () => {
       const next = read();
-      if (!next.playing || !shot) preview(duration);
+      if (loopShot && shot && next.t >= shot.endSec - 1e-3) preview(shot.startSec, true);
+      else if (!next.playing || !shot) preview(duration);
       else if (next.t >= shot.endSec || Math.floor(next.t) !== Math.floor(position.t)
         // A track starting between whole seconds must start on time.
         || soundtrack.some(({ offsetSec }) => position.t < offsetSec && next.t >= offsetSec)) setPosition(next);
@@ -46,7 +48,7 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [position, read, preview, duration, shot, soundtrack]);
+  }, [position, read, preview, duration, shot, soundtrack, loopShot]);
 
   const sync = useCallback((media, offset, onFail) => {
     if (!media?.readyState) return;

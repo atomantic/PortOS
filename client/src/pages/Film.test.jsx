@@ -2,14 +2,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, saveWritersRoomFinishing, importFilmBundle } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { filmLookPreset } from '../lib/filmLook.js';
 
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(),
-  saveWritersRoomFinishing: vi.fn(),
+  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(),
+}));
+
+// The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
+vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
+  default: ({ frame, orbit }) => (
+    <output data-testid="previz-frame" data-orbit={String(Boolean(orbit))}>
+      {`${frame.cut.sceneId}: ${frame.actors.filter((actor) => actor.visible).map((actor) => actor.name).join(', ') || 'nobody'} at ${frame.camera.position.map((n) => n.toFixed(2)).join(' ')}`}
+    </output>
+  ),
 }));
 
 vi.mock('../services/apiSystem.js', () => ({
@@ -366,5 +375,86 @@ describe('Film look and start/mid/end shot effects', () => {
         }),
       }),
     }), { silent: true }));
+  });
+});
+
+describe('Film 3D blocking', () => {
+  const hash = 'a'.repeat(64);
+  const work = { ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: hash }] };
+  const saved = () => saveWritersRoomPreviz.mock.calls.at(-1)[2];
+
+  it('builds cuts for every shot, plays them in 3D at the Stage playhead and keys people, a point of view and a camera', async () => {
+    getWritersRoomWork.mockResolvedValue(work);
+    let rev = 0;
+    saveWritersRoomPreviz.mockImplementation(async (_id, _draftId, { previz }) => ({ revision: `p${++rev}`, ...previz }));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Blocking/ }));
+    expect(await screen.findByText('0 of 2 shots blocked')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Build all cuts' }));
+    await waitFor(() => expect(saveWritersRoomPreviz).toHaveBeenCalledWith('example', 'one', expect.objectContaining({ baseRevision: null, baseContentHash: hash }), { silent: true }));
+    const built = saved().previz;
+    expect(built.cast).toEqual([expect.objectContaining({ name: 'Captain', ingredientId: 'c-1' })]);
+    expect(Object.keys(built.shots)).toEqual(['pier', 'cabin']);
+    expect(await screen.findByText('2 of 2 shots blocked')).toBeInTheDocument();
+
+    // A second instance of the same Catalog character gets its own ID and figure scale.
+    fireEvent.change(screen.getByLabelText('Add from Cast'), { target: { value: 'c-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add instance' }));
+    await waitFor(() => expect(saved().previz.cast).toHaveLength(2));
+    expect(saved().baseRevision).toBe('p1');
+    const [first, extra] = saved().previz.cast;
+    expect(extra.id).not.toBe(first.id);
+    fireEvent.change(screen.getByLabelText('Scale', { selector: `#film-cast-scale-${extra.id}` }), { target: { value: '0.5' } });
+    fireEvent.blur(screen.getByLabelText('Scale', { selector: `#film-cast-scale-${extra.id}` }));
+    await waitFor(() => expect(saved().previz.cast[1].scale).toBe(0.5));
+
+    // The Stage switches to 3D at the same shot and steps with the shared transport.
+    fireEvent.click(screen.getByRole('button', { name: '3D' }));
+    expect(await screen.findByTestId('previz-frame')).toHaveTextContent(/^pier: Captain at /);
+    fireEvent.click(screen.getByRole('button', { name: 'Bring in Captain 2' }));
+    await waitFor(() => expect(saved().previz.shots.pier.blocking.map((track) => track.instanceId)).toEqual([first.id, extra.id]));
+    expect(screen.getByTestId('previz-frame')).toHaveTextContent(/^pier: Captain, Captain 2 at /);
+
+    // The first Captain holds the camera: a standing point of view at eye height, its holder hidden.
+    fireEvent.change(screen.getByLabelText('Point of view'), { target: { value: first.id } });
+    await waitFor(() => expect(saved().previz.shots.pier.holderId).toBe(first.id));
+    expect(screen.getByTestId('previz-frame')).toHaveTextContent(/^pier: Captain 2 at /);
+    expect(screen.getByText(/POV: Captain \(standing\)/)).toBeInTheDocument();
+
+    // A head-only glance keys at the playhead without turning the body.
+    const turn = screen.getByLabelText('Head turn°', { selector: `#film-person-${extra.id}-head-yaw` });
+    fireEvent.change(turn, { target: { value: '45' } });
+    fireEvent.blur(turn);
+    await waitFor(() => expect(saved().previz.shots.pier.blocking[1].keys[0]).toEqual(expect.objectContaining({ at: 0, facingDegrees: 0, head: { yaw: 45, pitch: 0, roll: 0 } })));
+
+    // Orbit looks around the set without changing the shot's camera; Take returns to the picture.
+    fireEvent.click(screen.getByRole('button', { name: 'Orbit' }));
+    expect(screen.getByTestId('previz-frame')).toHaveAttribute('data-orbit', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    await waitFor(() => expect(screen.getByTestId('previz-frame')).toHaveTextContent(/^cabin: /));
+    fireEvent.change(screen.getByLabelText('Point of view'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('z', { selector: '#film-camera-pos-z' }), { target: { value: '9' } });
+    fireEvent.blur(screen.getByLabelText('z', { selector: '#film-camera-pos-z' }));
+    await waitFor(() => expect(saved().previz.shots.cabin.camera).toEqual([expect.objectContaining({ at: 0 })]));
+    expect(saved().previz.shots.cabin.camera[0].position[2]).toBe(9);
+    expect(screen.getByTestId('previz-frame')).toHaveTextContent(/ 9\.00$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Take' }));
+    expect(screen.queryByTestId('previz-frame')).not.toBeInTheDocument();
+    expect(screen.getByText('A door opens.')).toBeInTheDocument();
+  });
+
+  it('reloads the draft when a blocking save is refused as stale and offers to remove blocking for shots that left the script', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...work, drafts: [{ id: 'one', contentHash: hash, previz: { revision: 'p9', cast: [], shots: { gone: { blocking: [] } } } }] });
+    saveWritersRoomPreviz.mockRejectedValueOnce(Object.assign(new Error('Blocking changed elsewhere'), { status: 409 }));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Blocking/ }));
+    expect(await screen.findByText(/Blocking for shots no longer in this draft: gone/)).toBeInTheDocument();
+    const reads = getWritersRoomWork.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Remove it' }));
+    await waitFor(() => expect(saveWritersRoomPreviz).toHaveBeenCalledWith('example', 'one', { previz: { cast: [], shots: {} }, baseRevision: 'p9', baseContentHash: hash }, { silent: true }));
+    await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(reads));
   });
 });
