@@ -19,8 +19,10 @@ vi.mock('../../services/apiCodeAnimation.js', async load => {
     },
     patchFilm: vi.fn(),
     promoteFilm: vi.fn(),
+    listProductionFilmHistory: vi.fn(),
   };
 });
+vi.mock('../../services/apiCatalog.js', () => ({ listCatalogIngredientsForRef: vi.fn() }));
 vi.mock('../../services/apiTracks.js', () => ({
   listTrackSummaries: vi.fn(),
 }));
@@ -33,6 +35,7 @@ import { getCodeAnimationProject } from '../../services/apiCodeAnimation';
 import * as filmApi from '../../services/apiCodeAnimation.js';
 import socket from '../../services/socket';
 import { listTrackSummaries } from '../../services/apiTracks.js';
+import { listCatalogIngredientsForRef } from '../../services/apiCatalog.js';
 
 const id = '00000000-0000-4000-8000-000000000001';
 const project = { id, kind: 'film', title: 'Silent example', film: {
@@ -42,6 +45,8 @@ const Location = () => <output aria-label="Location">{useLocation().pathname}</o
 beforeEach(() => {
   vi.clearAllMocks();
   getCodeAnimationProject.mockResolvedValue(project);
+  listCatalogIngredientsForRef.mockResolvedValue([]);
+  filmApi.listProductionFilmHistory.mockResolvedValue([]);
   filmApi.codeAnimationFilmApi.getMusicVideoBlender.mockResolvedValue(blenderFilmState({ timeline: project.film.timeline }));
   filmApi.codeAnimationFilmApi.listMusicVideoBlenderFiles.mockResolvedValue({ files: [{ path: 'film.py', text: true }] });
   filmApi.codeAnimationFilmApi.getMusicVideoBlenderFile.mockResolvedValue({ path: 'film.py', content: '# example' });
@@ -65,6 +70,8 @@ it('opens the URL-selected film shot, uses standalone media/files/cut APIs and p
   fireEvent.click(screen.getByRole('tab', { name: 'Cut', exact: true }));
   fireEvent.click(await screen.findByRole('button', { name: 'Assemble final cut' }));
   await waitFor(() => expect(filmApi.codeAnimationFilmApi.assembleMusicVideoBlenderCut).toHaveBeenCalledWith(id, { quality: 'final' }, { silent: true }));
+  expect(listCatalogIngredientsForRef).toHaveBeenCalledTimes(1);
+  expect(filmApi.listProductionFilmHistory).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Also publish as review draft')).toBeNull();
   expect(screen.queryByText('Open Film look')).toBeNull();
 });

@@ -28,6 +28,7 @@ import { buttonCls, inputCls } from '../musicVideo/blender/blenderStyles.js';
 const api = { ...codeAnimationFilmApi, promoteFilm, attachAudio, patchFilm };
 
 const EVENTS = ['code-animation:changed'];
+const NO_CATALOG_EVENTS = [];
 
 function FilmDetails({ project, onSave, onAudio, busy }) {
   const [draft, setDraft] = useState({});
@@ -51,7 +52,7 @@ export default function ProductionFilm() {
     namespace: 'code-animation', events: EVENTS, resourceKey: filmId, matchesEvent: payload => payload?.id === filmId,
   });
   const catalog = useSocketResource(({ signal }) => listCatalogIngredientsForRef('production-film', filmId, { signal, silent: true }), {
-    namespace: 'catalog', events: [], resourceKey: filmId,
+    namespace: 'catalog', events: NO_CATALOG_EVENTS, resourceKey: filmId,
   });
   const history = useSocketResource(({ signal }) => listProductionFilmHistory(filmId, { signal, silent: true }), {
     namespace: 'code-animation', events: EVENTS, resourceKey: `film-history-${filmId}`, matchesEvent: payload => payload?.id === filmId,

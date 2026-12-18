@@ -173,7 +173,7 @@ export default function CodeVideoPanel({ project, audioUrl, onProject, productio
   return (
     <section className="mt-3 space-y-2 rounded-lg border border-port-border bg-port-bg p-2" aria-label="Code-rendered preview">
       {project.importedCodeInert && <details open><summary>Imported source (inert)</summary>
-        {(project.composition?.codeVideo?.sections || []).map(item => <div key={item.id}><p>{item.id}</p><pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{item.source}</pre></div>)}
+        {(project.composition?.codeVideo?.sections || []).map(item => <div key={item.id}><p>{item.id}</p><pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{item.source}</pre></div>)}
       </details>}
       <div className="flex flex-wrap items-end gap-2">
         <DefaultModelRunsOn />
