@@ -2,9 +2,9 @@
 
 import { createDockPane, createDockSplit } from '../../lib/dockLayout.js';
 
-export const FILM_PANEL_IDS = ['shots', 'stage', 'script', 'timeline', 'takes', 'cast', 'guide', 'soundtrack'];
+export const FILM_PANEL_IDS = ['shots', 'stage', 'script', 'timeline', 'takes', 'effects', 'look', 'cast', 'guide', 'soundtrack'];
 
-/** Balanced 3-column production studio: Shots left, Stage + Timeline center, Takes/Prompt + Cast right. */
+/** Balanced 3-column production studio: Shots left, Stage + Timeline center, Takes/Effects/Film Look + Cast right. */
 export const FILM_STUDIO_LAYOUT = createDockSplit('root', 'row', [
   createDockPane('left-shots', ['shots', 'soundtrack'], 'shots'),
   createDockSplit('center-col', 'col', [
@@ -12,7 +12,7 @@ export const FILM_STUDIO_LAYOUT = createDockSplit('root', 'row', [
     createDockPane('center-timeline', ['timeline'], 'timeline'),
   ], [0.62, 0.38]),
   createDockSplit('right-col', 'col', [
-    createDockPane('right-takes', ['takes'], 'takes'),
+    createDockPane('right-takes', ['takes', 'effects', 'look'], 'takes'),
     createDockPane('right-cast', ['cast', 'guide'], 'cast'),
   ], [0.6, 0.4]),
 ], [0.21, 0.54, 0.25]);
@@ -21,7 +21,7 @@ export const FILM_STUDIO_LAYOUT = createDockSplit('root', 'row', [
 export const FILM_SCRIPT_LAYOUT = createDockSplit('root', 'row', [
   createDockPane('script-main', ['script', 'guide'], 'script'),
   createDockSplit('script-side', 'col', [
-    createDockPane('script-stage', ['stage', 'takes', 'cast'], 'stage'),
+    createDockPane('script-stage', ['stage', 'takes', 'effects', 'look', 'cast'], 'stage'),
     createDockPane('script-timeline', ['timeline', 'shots', 'soundtrack'], 'timeline'),
   ], [0.58, 0.42]),
 ], [0.56, 0.44]);
@@ -33,7 +33,7 @@ export const FILM_REVIEW_LAYOUT = createDockSplit('root', 'row', [
     createDockPane('review-stage', ['stage', 'script'], 'stage'),
     createDockPane('review-timeline', ['timeline'], 'timeline'),
   ], [0.68, 0.32]),
-  createDockPane('review-right', ['cast', 'guide'], 'cast', { collapsed: 'right' }),
+  createDockPane('review-right', ['look', 'effects', 'cast', 'guide'], 'look', { collapsed: 'right' }),
 ], [0.22, 0.56, 0.22]);
 
 export const FILM_LAYOUT_PRESETS = [

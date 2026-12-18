@@ -36,7 +36,7 @@ const picture = `<canvas id="src" width="${width}" height="${height}"></canvas><
 const page = (body) => `<!doctype html><html><head><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:#000}canvas{display:block;width:${width}px;height:${height}px}#out{position:fixed;left:0;top:0}</style></head><body>${body}</body></html>`;
 // Display effects use the browser compositor. Exercise every GPU control at its far end.
 const extreme = normalizeFilmLook(Object.fromEntries(FILM_LOOK_CONTROLS.filter(({ group }) => group !== 'display').map((control) => [control.id,
-  control.type === 'toggle' ? true : control.type === 'color' ? control.def : control.min < 0 ? control.min : control.max])));
+  control.type === 'toggle' ? true : (control.type === 'color' || control.type === 'select') ? control.def : control.min < 0 ? control.min : control.max])));
 const looks = [
   ...FILM_LOOK_PRESETS.filter(({ id }) => id !== 'none' && id !== 'crt').map(({ id }) => [id, filmLookPreset(id)]),
   ['every control at its extreme', extreme],

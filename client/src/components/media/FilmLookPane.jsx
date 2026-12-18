@@ -21,9 +21,10 @@ import { visualProfileLook } from '../../../../server/lib/universeVisualProfile.
 export function useFilmLookDraft(item, open, projectLook = null) {
   const start = () => normalizeFilmLook(projectLook?.look) || normalizeFilmLook(item?.filmLook) || visualProfileLook(item?.visualProfile) || filmLookPreset('none');
   const [look, setLook] = useState(start);
+  const [preview, setPreview] = useState(null);
   const [source, setSource] = useState(null);
   const [sourceError, setSourceError] = useState('');
-  useEffect(() => { if (open) setLook(start()); }, [open]); // Dependency list is intentionally partial.
+  useEffect(() => { if (open) { setLook(start()); setPreview(null); } }, [open]); // Dependency list is intentionally partial.
   useEffect(() => {
     let active = true;
     setSource(null);
@@ -36,7 +37,9 @@ export function useFilmLookDraft(item, open, projectLook = null) {
   }, [open, item?.filename, item?.filmLookFrom]);
   const waiting = !!item?.filmLookFrom && !source;
   return {
-    look, setLook, source, sourceError, waiting,
+    look, setLook, preview, setPreview, source, sourceError, waiting,
+    activeLook: preview?.look || look,
+    previewLabel: preview?.label || null,
     src: source?.path || item?.downloadUrl || item?.previewUrl,
   };
 }
@@ -54,7 +57,7 @@ export default function FilmLookPane({ item, draft, onBack, onComplete, projectL
   const [saving, setSaving] = useState(false);
   const [savingProject, setSavingProject] = useState(false);
   const saved = useFilmLookPresets();
-  const { look, setLook, source, waiting } = draft;
+  const { look, setLook, setPreview, source, src, waiting } = draft;
   const neutral = isFilmLookNeutral(look);
   const saveCopy = async () => {
     if (saving || neutral || waiting) return;
@@ -88,7 +91,13 @@ export default function FilmLookPane({ item, draft, onBack, onComplete, projectL
         <h2 id="film-look-title" className="truncate text-sm font-semibold text-port-text">Film look</h2>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        <FilmLookControls look={look} onChange={setLook} saved={saved} />
+        <FilmLookControls
+          look={look}
+          onChange={setLook}
+          saved={saved}
+          previewSrc={src}
+          onPreview={(previewLook, label) => setPreview(previewLook ? { look: previewLook, label } : null)}
+        />
       </div>
       <footer className="flex shrink-0 flex-wrap gap-2 border-t border-port-border p-2">
         <button type="button" onClick={saveCopy} disabled={saving || neutral || waiting} title={neutral ? 'Move a control first' : 'Render this look into a new image; the original stays as it is'}

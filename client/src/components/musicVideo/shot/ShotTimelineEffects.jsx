@@ -225,12 +225,23 @@ function EffectStyleGrid({ onPick, picture, selected = null, labelFor, dense = f
  * the playhead to the shot on screen (`onAdd(style)`, null when nothing can
  * take one), its picture that shot's (`picture`).
  */
-export function TimelineEffectLibrary({ onAdd, shotName, picture = null }) {
+export function TimelineEffectLibrary({ onAdd, shotName, picture = null, onOpenCuts = null }) {
   return (
     <div className="space-y-2 p-2">
-      <div className="px-1">
-        <h3 className="text-sm font-medium text-port-text">Effects</h3>
-        <p className="text-xs text-port-text-muted">{onAdd ? `Tap one to add it to ${shotName} at the playhead.` : 'Move the playhead onto a shot to add one.'}</p>
+      <div className="flex flex-wrap items-start justify-between gap-2 px-1">
+        <div className="min-w-0">
+          <h3 className="text-sm font-medium text-port-text">Effects</h3>
+          <p className="text-xs text-port-text-muted">{onAdd ? `Tap one to add it to ${shotName} at the playhead.` : 'Move the playhead onto a shot to add one.'}</p>
+        </div>
+        {onOpenCuts && shotName && (
+          <button
+            type="button"
+            onClick={onOpenCuts}
+            className="min-h-[44px] shrink-0 rounded border border-port-border bg-port-bg px-2 py-1 text-[11px] text-port-accent hover:border-port-accent pointer-fine:sm:min-h-0"
+          >
+            Start / End cuts
+          </button>
+        )}
       </div>
       <EffectStyleGrid onPick={onAdd} picture={picture} labelFor={(label) => `Add ${label} at the playhead`} />
     </div>

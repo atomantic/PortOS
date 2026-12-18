@@ -1,0 +1,55 @@
+// Shared Zod schemas for per-shot film look, cut transitions, wipes, cut handovers and in-shot glitches across Music Video and Film projects.
+
+import { z } from '../schema/index.js';
+import { filmLookSchema } from '../filmLookValidation.js';
+import {
+  MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC,
+  MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS,
+} from '../musicVideo/musicVideoTransitions.js';
+import { MUSIC_VIDEO_WIPE_SEC, MUSIC_VIDEO_WIPES } from '../musicVideo/musicVideoWipes.js';
+import { BEAT_TOGGLE_OVERLAP, BEAT_TOGGLE_RATES, MUSIC_VIDEO_CUT_EFFECTS } from '../musicVideo/musicVideoCutEffects.js';
+
+// One glitch inside a shot, or a camera's default glitch (musicVideoTransitions.js).
+export const shotGlitchSchema = z.object({
+  atSec: z.number().min(0).max(3600),
+  style: z.enum(MUSIC_VIDEO_TRANSITIONS),
+  lengthSec: z.number().positive().max(4).nullable().optional(),
+  strength: z.number().min(0).max(1).nullable().optional(),
+  count: z.number().int().min(1).max(MUSIC_VIDEO_GLITCH_REPEAT_LIMIT).nullable().optional(),
+  everySec: z.number().min(MUSIC_VIDEO_GLITCH_REPEAT_SEC.min).max(MUSIC_VIDEO_GLITCH_REPEAT_SEC.max).nullable().optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').nullable().optional(),
+  edge: z.enum(MUSIC_VIDEO_GLITCH_EDGES).nullable().optional(),
+});
+
+// A shot's wipe on one of its cuts (musicVideoWipes.js).
+export const shotWipeSchema = z.object({
+  style: z.enum(MUSIC_VIDEO_WIPES),
+  lengthSec: z.number().min(MUSIC_VIDEO_WIPE_SEC.min).max(MUSIC_VIDEO_WIPE_SEC.max).nullable().optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'color is #rrggbb').nullable().optional(),
+});
+
+// An effect across the cut out of a shot (musicVideoCutEffects.js), kept with its settings while switched off.
+export const shotCutEffectSchema = z.object({
+  style: z.enum(MUSIC_VIDEO_CUT_EFFECTS),
+  enabled: z.boolean().optional(),
+  overlapSec: z.number().min(BEAT_TOGGLE_OVERLAP.min).max(BEAT_TOGGLE_OVERLAP.max).optional(),
+  rate: z.enum(BEAT_TOGGLE_RATES).optional(),
+});
+
+// Per-shot finishing fields shared by Music Video scenes and Film draft shots.
+export const shotFinishingFields = {
+  // The shot's own film look (lib/filmLook.js); null follows the camera/project look.
+  filmLook: filmLookSchema.nullable().optional(),
+  // A glitch over the cut into / out of this shot (musicVideoTransitions.js); null clears it.
+  transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional(),
+  transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional(),
+  // An image-to-image wipe on the cut into / out of this shot (musicVideoWipes.js); null clears it.
+  wipeIn: shotWipeSchema.nullable().optional(),
+  wipeOut: shotWipeSchema.nullable().optional(),
+  // Glitches at moments inside the shot; null clears them.
+  glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).nullable().optional(),
+  // An effect across the cut out of this shot (musicVideoCutEffects.js); null clears it.
+  cutEffect: shotCutEffectSchema.nullable().optional(),
+};
+
+export const shotFinishingSchema = z.object(shotFinishingFields).strict();

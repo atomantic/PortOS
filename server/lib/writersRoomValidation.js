@@ -23,6 +23,8 @@ import {
   PSYCHOLOGY_DRIVE_AXES,
 } from './characterFramework.js';
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
+import { filmLookSchema } from './filmLookValidation.js';
+import { shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { nullishString } from './sharedSchemas.js';
 
 export const writersRoomWorkKindSchema = z.enum(WORK_KINDS);
@@ -190,6 +192,17 @@ export const writersRoomSoundtrackSchema = z.object({
       ctx.addIssue({ code: 'custom', message: 'A master track replaces the score and effects tracks' });
     }
   }),
+}).strict();
+
+// Film finishing state (project-wide film look + per-shot looks, cut transitions,
+// wipes, cut handovers and in-shot glitches) for one draft version, keyed by shot id.
+export const writersRoomFinishingSchema = z.object({
+  baseRevision: z.string().max(128).nullable(),
+  filmLook: filmLookSchema.nullable().optional(),
+  shots: z.record(z.string().trim().min(1).max(128), shotFinishingSchema)
+    .refine((shots) => Object.keys(shots).length <= 500, 'At most 500 shots')
+    .optional()
+    .default({}),
 }).strict();
 
 export const writersRoomExerciseCreateSchema = z.object({

@@ -24,12 +24,38 @@ export const FILM_LOOK_VERSION = 1;
 
 export const FILM_LOOK_GROUPS = Object.freeze([
   { id: 'focus', label: 'Focus & glow' },
-  { id: 'color', label: 'Color' },
-  { id: 'texture', label: 'Texture' },
-  { id: 'frame', label: 'Frame & leak' },
+  { id: 'color', label: 'Color & stock' },
+  { id: 'texture', label: 'Texture & damage' },
+  { id: 'frame', label: 'Frame & gate' },
   { id: 'display', label: 'Display' },
-  { id: 'motion', label: 'Shake & flicker',
+  { id: 'motion', label: 'Motion & breath',
     hint: 'Runs under every frame. Timed film events (gate jumps, shutter blinks, a leak at a moment) are set on each shot\'s Effects.' },
+]);
+
+export const FILM_LOOK_PRESET_CATEGORIES = Object.freeze([
+  { id: 'stock-35mm', label: '35mm Film Stocks' },
+  { id: 'camera-16mm', label: '16mm' },
+  { id: 'camera-super8', label: 'Super 8' },
+  { id: 'analog', label: 'Analog & Stylized' },
+]);
+
+export const FILM_LOOK_STOCK_TYPES = Object.freeze([
+  { id: 'vision3-50d', label: 'Kodak Vision3 50D (5203)' },
+  { id: 'vision3-250d', label: 'Kodak Vision3 250D (5207)' },
+  { id: 'vision3-500t', label: 'Kodak Vision3 500T (5219)' },
+  { id: 'kodak-2383', label: 'Kodak 2383 Cinema Print' },
+  { id: 'ektachrome-100d', label: 'Kodak Ektachrome 100D (7294)' },
+  { id: 'portra-400', label: 'Kodak Portra 400' },
+  { id: 'kodachrome-64', label: 'Kodachrome 64' },
+  { id: 'fuji-eterna', label: 'Fujifilm Eterna 250D' },
+  { id: 'trix-bw', label: 'Kodak Tri-X (B&W)' },
+  { id: 'double-x-bw', label: 'Eastman Double-X (B&W)' },
+]);
+
+export const FILM_LOOK_GATE_FORMATS = Object.freeze([
+  { id: 'super8', label: 'Super 8 + sprocket' },
+  { id: '16mm', label: '16mm gate' },
+  { id: '35mm', label: '35mm gate' },
 ]);
 
 // Controls are sliders (`min`/`max`/`step`, `def` default), colors, toggles or selects.
@@ -42,14 +68,26 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
   { id: 'diffusion', group: 'focus', label: 'Diffusion', term: 'Pro-Mist · glow filter', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'A glass diffusion filter: light spreads into a soft glow while edges stay readable.',
     words: (v) => (v > 0.5 ? 'heavy diffusion filter glow, blooming soft light' : 'subtle Pro-Mist diffusion, soft glowing light') },
+  { id: 'bloom', group: 'focus', label: 'Bloom', term: 'highlight bloom · optical glow', min: 0, max: 1, step: 0.01, def: 0, since: 3,
+    hint: 'Optical highlight bloom: bright light sources and speculars glow in their own color while shadows stay deep and clean.',
+    words: (v) => (v > 0.5 ? 'silky optical highlight bloom, glowing bright windows and practical lights' : 'gentle film highlight bloom') },
+  { id: 'bloomThreshold', group: 'focus', label: 'Bloom threshold', term: 'highlight cutoff', min: 0.2, max: 0.95, step: 0.01, def: 0.72, modifier: 'bloom', since: 3,
+    hint: 'How bright a tone must be before it blooms. High keeps bloom strictly on practicals, skies and speculars.' },
+  { id: 'bloomSpread', group: 'focus', label: 'Bloom spread', term: 'optical scatter reach', min: 0, max: 1, step: 0.01, def: 0.45, modifier: 'bloom', since: 3,
+    hint: 'How far the highlight bloom reaches across the frame. Low gives a tight silky sheen; high creates an atmospheric halo.' },
   { id: 'halation', group: 'focus', label: 'Halation', term: 'halation · highlight bloom', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'Film lets bright light bounce back through the emulsion: warm halos around lamps, signs and skin highlights.',
     words: (v) => (v > 0.5 ? 'strong red-orange halation around highlights, blooming neon' : 'soft halation around light sources') },
+  { id: 'halationThreshold', group: 'focus', label: 'Halation threshold', term: 'source limiter', min: 0.2, max: 0.95, step: 0.01, def: 0.62, modifier: 'halation', since: 3,
+    hint: 'Brightness cutoff for red-layer bounce. Higher values restrict halation to bright practicals and high-contrast edges.' },
   { id: 'halationSpread', group: 'focus', label: 'Halation spread', term: 'halation size · emulsion scatter', min: 0, max: 1, step: 0.01, def: 0, modifier: 'halation', since: 2,
     hint: 'How far the halo reaches past the highlight. Low hugs the edge like fine-grain stock; high blooms across the frame like a cine print.',
     words: (v) => (v > 0.5 ? 'wide blooming halation' : 'tight halation hugging bright edges') },
   { id: 'halationColor', group: 'focus', label: 'Halation color', term: 'halation tint', type: 'color', def: '#ff5a1f',
     hint: 'Film halation is red-orange (the anti-halation layer passes red). Change it for a stylized glow.' },
+  { id: 'filmResolution', group: 'focus', label: 'Gauge softness', term: 'film resolution · acutance', min: 0, max: 1, step: 0.01, def: 0, since: 3,
+    hint: 'Softens crisp digital micro-edges to match real 35mm, 16mm or Super 8 optical resolution without heavy defocus.',
+    words: (v) => (v > 0.5 ? 'soft Super 8 optical resolution, gentle vintage film acutance' : 'organic 16mm film acutance, subtly softened digital edges') },
   { id: 'chroma', group: 'focus', label: 'Color fringing', term: 'chromatic aberration', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'A cheap lens focuses red and blue at different points: colored fringes at edges, strongest off-center.',
     words: () => 'chromatic aberration, color fringing at edges, cheap lens' },
@@ -63,6 +101,15 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
     hint: 'Tape and broadcast carry color at lower resolution than brightness, so colors smear sideways past their edges.',
     words: (v) => (v > 0.5 ? 'heavy VHS color bleed, smeared chroma' : 'slight analog color bleed') },
 
+  { id: 'filmStock', group: 'color', label: 'Film stock', term: 'emulsion dye profile', min: 0, max: 1, step: 0.01, def: 0, since: 3,
+    hint: 'Photochemical dye matrix and tonal curve modeled after real motion picture and reversal film stocks.',
+    words: (v) => (v > 0.5 ? 'authentic photochemical cinema film stock color science' : 'subtle cinema film stock color response') },
+  { id: 'stockType', group: 'color', label: 'Emulsion stock', type: 'select', modifier: 'filmStock', def: 'vision3-250d', since: 3,
+    options: FILM_LOOK_STOCK_TYPES,
+    hint: 'The emulsion profile whose spectral sensitivity, dye matrix and print curve shape the frame.' },
+  { id: 'colorDensity', group: 'color', label: 'Color density', term: 'subtractive film density', min: 0, max: 1, step: 0.01, def: 0, since: 3,
+    hint: 'Real film deepens rich colors rather than glowing neon: darkens saturated hues proportionally while leaving grays and skin natural.',
+    words: (v) => (v > 0.5 ? 'deep rich subtractive film color density, photochemical print saturation' : 'rich photochemical color density') },
   { id: 'exposure', group: 'color', label: 'Exposure', term: 'exposure · stops', min: -1, max: 1, step: 0.01, def: 0,
     hint: 'Overall brightness, about one stop either way.',
     words: (v) => (v > 0 ? 'overexposed, bright' : 'underexposed, dim') },
@@ -110,8 +157,18 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
   { id: 'grainSize', group: 'texture', label: 'Grain size', term: 'grain structure · gauge', min: 0, max: 1, step: 0.01, def: 0.35, modifier: 'grain',
     hint: 'Fine grain reads as 35mm; coarse grain reads as Super 8 or a blown-up print.',
     words: (v) => (v > 0.6 ? 'coarse Super 8 grain' : v > 0.3 ? '16mm grain' : 'fine 35mm grain') },
+  { id: 'grainRoughness', group: 'texture', label: 'Grain clumping', term: 'silver halide clumps', min: 0, max: 1, step: 0.01, def: 0.45, modifier: 'grain', since: 3,
+    hint: 'Blends multi-scale organic dye clouds and emulsion softness over crisp micro-grain, strongest on 16mm and Super 8.' },
+  { id: 'grainHighlights', group: 'texture', label: 'Highlight & shadow restraint', term: 'emulsion grain curve', min: 0, max: 1, step: 0.01, def: 0.35, modifier: 'grain', since: 3,
+    hint: 'Concentrates grain in the midtones while letting deep shadows and specular highlights taper clean like real silver halide.' },
   { id: 'grainColor', group: 'texture', label: 'Color grain', term: 'chroma noise', type: 'toggle', def: false,
     hint: 'Monochrome grain is film. Colored speckle is a sensor at high ISO or a Polaroid emulsion.' },
+  { id: 'dust', group: 'texture', label: 'Film dust', term: 'dust specks · emulsion dirt', min: 0, max: 1, step: 0.01, def: 0, since: 3,
+    hint: 'Sparse positive white and dark emulsion dust flecks shifting frame to frame.',
+    words: (v) => (v > 0.4 ? 'visible archival film dust specks and emulsion flecks' : 'subtle organic film dust flecks') },
+  { id: 'scratches', group: 'texture', label: 'Film scratches', term: 'projector hairlines · damage', min: 0, max: 1, step: 0.01, def: 0, since: 3,
+    hint: 'Intermittent vertical transport scratches that weave gently across runs of frames like celluloid in a projector gate.',
+    words: (v) => (v > 0.4 ? 'worn celluloid vertical projector scratches and film damage' : 'faint vertical archival film scratches') },
   { id: 'tracking', group: 'texture', label: 'Tracking', term: 'head-switching noise · dropouts', min: 0, max: 1, step: 0.01, def: 0, since: 2,
     hint: 'The torn strip along the bottom of a VHS frame and the odd white dropout streak where the tape lost its oxide.',
     words: () => 'VHS head-switching noise at the bottom of frame, tape dropouts' },
@@ -122,6 +179,12 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
   { id: 'vignette', group: 'frame', label: 'Vignette', term: 'vignette · lens falloff', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'The corners darken, as a wide-open vintage lens or a lens hood does.',
     words: (v) => (v > 0.5 ? 'heavy vignette, dark corners' : 'soft vignette') },
+  { id: 'gateBorder', group: 'frame', label: 'Film gate', term: 'overscan · aperture matte', min: 0, max: 1, step: 0.01, def: 0, since: 3,
+    hint: 'Rounded projector gate matte around the frame (with a Super 8 left-edge sprocket window when Super 8 gate is selected).',
+    words: () => 'scanned film gate overscan border with rounded aperture corners' },
+  { id: 'gateFormat', group: 'frame', label: 'Gate gauge', type: 'select', modifier: 'gateBorder', def: 'super8', since: 3,
+    options: FILM_LOOK_GATE_FORMATS,
+    hint: 'Super 8 adds a wider left film margin with a sprocket perforation; 16mm and 35mm frame clean rounded projector apertures.' },
   { id: 'leak', group: 'frame', label: 'Light leak', term: 'light leak · fogging', min: 0, max: 1, step: 0.01, def: 0,
     hint: 'Light sneaking into the camera body fogs one side of the frame; on video it drifts slowly.',
     words: () => 'light leak, fogged edge of frame' },
@@ -156,44 +219,108 @@ export const FILM_LOOK_CONTROLS = Object.freeze([
     words: () => 'flickering projector exposure' },
   { id: 'flickerRate', group: 'motion', label: 'Flicker speed', term: 'flicker rate', min: 0.1, max: 1, step: 0.05, def: 1, modifier: 'flicker',
     hint: 'How often the exposure changes. Full speed changes every frame; lower glides between changes like a slow projector lamp.' },
+  { id: 'breath', group: 'motion', label: 'Film breath', term: 'emulsion drift · organic exposure & color', min: 0, max: 1, step: 0.01, def: 0, since: 3,
+    hint: 'Slow organic breathing in exposure, contrast and color balance across frames, like real photochemical bath variation.',
+    words: () => 'subtle organic film breath across frames' },
 ]);
 
 // Named starting points. Each lists only what differs from the defaults; the
 // first non-neutral one is the look Adam's 1980s reference reads as.
+// Existing v1/v2 presets stay byte-for-byte identical; v3 presets add Dehancer-grade
+// Kodak Super 8, 16mm and 35mm stocks, reversal stocks and cinema print profiles.
 export const FILM_LOOK_PRESETS = Object.freeze([
   { id: 'none', label: 'Clean', summary: 'No finishing; the picture as rendered.', values: {} },
-  { id: 'neon-rain', label: 'Neon rain 80s', summary: 'Yellow-green cast, red-orange halation, missed focus, heavy grain, crushed shadows, faded contrast.',
+
+  // ---- 35mm Film Stocks & Cinema Print (v3) ----
+  { id: 'kodak-vision3-50d', category: 'stock-35mm', gauge: '35mm', label: 'Kodak Vision3 50D',
+    summary: 'Fine daylight 35mm cinema negative (5203): clean neutral-warm skin, crisp skies, smooth highlight bloom and ultra-fine grain.',
+    values: { version: 3, filmStock: 0.9, stockType: 'vision3-50d', colorDensity: 0.28, shoulder: 0.22, toe: 0.08, highlightChroma: 0.25, bloom: 0.16, bloomThreshold: 0.78, bloomSpread: 0.35, halation: 0.14, halationThreshold: 0.78, halationSpread: 0.25, halationColor: '#ff4818', grain: 0.16, grainSize: 0.14, grainRoughness: 0.22, grainHighlights: 0.55, vignette: 0.08 } },
+  { id: 'kodak-vision3-250d', category: 'stock-35mm', gauge: '35mm', label: 'Kodak Vision3 250D',
+    summary: 'Cinema daylight workhorse (5207): warm golden midtones, rich subtractive color density, gentle highlight bloom, subtle halation and organic 35mm grain.',
+    values: { version: 3, filmStock: 0.95, stockType: 'vision3-250d', colorDensity: 0.36, shoulder: 0.25, toe: 0.12, highlightChroma: 0.28, bloom: 0.22, bloomThreshold: 0.74, bloomSpread: 0.42, halation: 0.24, halationThreshold: 0.74, halationSpread: 0.32, halationColor: '#ff4518', filmResolution: 0.12, grain: 0.24, grainSize: 0.22, grainRoughness: 0.35, grainHighlights: 0.5, vignette: 0.14, breath: 0.12 } },
+  { id: 'kodak-vision3-500t', category: 'stock-35mm', gauge: '35mm', label: 'Kodak Vision3 500T',
+    summary: 'Tungsten cinema negative (5219): cool cyan-leaning shadows, warm practical highlights, pronounced red-orange halation and tactile 35mm grain.',
+    values: { version: 3, filmStock: 0.95, stockType: 'vision3-500t', colorDensity: 0.38, shoulder: 0.28, toe: 0.14, highlightChroma: 0.22, warmth: -0.06, bloom: 0.28, bloomThreshold: 0.7, bloomSpread: 0.48, halation: 0.44, halationThreshold: 0.68, halationSpread: 0.44, halationColor: '#ff3b14', filmResolution: 0.16, grain: 0.32, grainSize: 0.28, grainRoughness: 0.42, grainHighlights: 0.45, vignette: 0.18, breath: 0.16 } },
+  { id: 'kodak-2383-print', category: 'stock-35mm', gauge: '35mm', label: 'Kodak 2383 Print',
+    summary: 'Theatrical cinema print stock: sculpted contrast, teal-cyan shadows, warm amber highlights, deep subtractive color density and restrained highlight bloom.',
+    values: { version: 3, filmStock: 1, stockType: 'kodak-2383', colorDensity: 0.48, contrast: 0.08, shoulder: 0.25, toe: 0.18, highlightChroma: 0.2, bloom: 0.22, bloomThreshold: 0.76, bloomSpread: 0.4, halation: 0.26, halationThreshold: 0.76, halationSpread: 0.35, halationColor: '#ff4214', grain: 0.2, grainSize: 0.18, grainRoughness: 0.3, grainHighlights: 0.55, vignette: 0.2 } },
+  { id: 'kodak-portra-400', category: 'stock-35mm', gauge: '35mm', label: 'Kodak Portra 400',
+    summary: 'Warm portrait negative: flattering golden skin tones, soft sage greens, creamy highlight bloom, pastel roll-off and fine grain.',
+    values: { version: 3, filmStock: 0.92, stockType: 'portra-400', colorDensity: 0.24, fade: 0.08, warmth: 0.08, shoulder: 0.35, highlightChroma: 0.36, bloom: 0.24, bloomThreshold: 0.72, bloomSpread: 0.45, halation: 0.15, halationThreshold: 0.76, halationSpread: 0.28, grain: 0.22, grainSize: 0.2, grainRoughness: 0.3, grainHighlights: 0.58, vignette: 0.12 } },
+  { id: 'kodak-kodachrome-64', category: 'stock-35mm', gauge: '35mm', label: 'Kodachrome 64',
+    summary: 'Archival color reversal slide: rich crimson reds, amber yellows, slate-cyan skies, dense contrast and subtle golden bloom.',
+    values: { version: 3, filmStock: 0.95, stockType: 'kodachrome-64', colorDensity: 0.52, contrast: 0.06, warmth: 0.06, shoulder: 0.18, toe: 0.16, bloom: 0.18, bloomThreshold: 0.76, bloomSpread: 0.35, halation: 0.18, halationThreshold: 0.74, halationSpread: 0.28, grain: 0.24, grainSize: 0.2, grainRoughness: 0.32, grainHighlights: 0.52, vignette: 0.22, dust: 0.12 } },
+  { id: 'cinestill-800t', category: 'stock-35mm', gauge: '35mm', label: 'CineStill 800T',
+    summary: 'Remjet-removed tungsten stock: signature intense crimson-orange halation around every light, dreamy bloom, cool shadows and night contrast.',
+    values: { version: 3, filmStock: 0.9, stockType: 'vision3-500t', colorDensity: 0.34, warmth: -0.1, contrast: 0.06, shoulder: 0.24, toe: 0.16, bloom: 0.34, bloomThreshold: 0.66, bloomSpread: 0.52, halation: 0.78, halationThreshold: 0.6, halationSpread: 0.62, halationColor: '#ff2e12', filmResolution: 0.16, grain: 0.36, grainSize: 0.3, grainRoughness: 0.44, grainHighlights: 0.42, vignette: 0.22 } },
+  { id: 'fuji-eterna-250d', category: 'stock-35mm', gauge: '35mm', label: 'Fujifilm Eterna 250D',
+    summary: 'Japanese cinema negative (8563): cool emerald-green shadows, delicate pastel skin tones, soft highlight bloom and silky low-contrast roll-off.',
+    values: { version: 3, filmStock: 0.95, stockType: 'fuji-eterna', colorDensity: 0.26, fade: 0.08, contrast: -0.04, tint: -0.04, shoulder: 0.32, highlightChroma: 0.32, bloom: 0.26, bloomThreshold: 0.72, bloomSpread: 0.46, halation: 0.18, halationThreshold: 0.74, halationSpread: 0.3, grain: 0.22, grainSize: 0.2, grainRoughness: 0.32, grainHighlights: 0.55, vignette: 0.14 } },
+  { id: 'kodak-double-x', category: 'stock-35mm', gauge: '35mm', label: 'Eastman Double-X',
+    summary: 'Classic 35mm cinema monochrome negative (5222): panchromatic tonal separation, velvety midtones, soft highlight bloom and classic silver grain.',
+    values: { version: 3, filmStock: 1, stockType: 'double-x-bw', contrast: 0.08, fade: 0.06, shoulder: 0.25, toe: 0.14, bloom: 0.26, bloomThreshold: 0.72, bloomSpread: 0.42, filmResolution: 0.14, grain: 0.36, grainSize: 0.28, grainRoughness: 0.42, grainHighlights: 0.48, vignette: 0.2 } },
+
+  // ---- 16mm Cameras & Stocks (v3) ----
+  { id: 'kodak-16mm-250d', category: 'camera-16mm', gauge: '16mm', label: '16mm Vision3 250D',
+    summary: 'Arriflex SR3 / Bolex 16mm daylight (7207): tactile clumped grain, soft 16mm optical resolution, warm bloom, halation, film breath and 16mm gate.',
+    values: { version: 3, filmStock: 0.92, stockType: 'vision3-250d', colorDensity: 0.36, shoulder: 0.24, toe: 0.14, highlightChroma: 0.24, filmResolution: 0.38, edgeSoftness: 0.24, bloom: 0.28, bloomThreshold: 0.7, bloomSpread: 0.48, halation: 0.34, halationThreshold: 0.68, halationSpread: 0.42, halationColor: '#ff4214', grain: 0.46, grainSize: 0.46, grainRoughness: 0.58, grainHighlights: 0.42, dust: 0.16, vignette: 0.26, gateBorder: 0.7, gateFormat: '16mm', breath: 0.28 } },
+  { id: 'kodak-16mm-500t', category: 'camera-16mm', gauge: '16mm', label: '16mm Vision3 500T',
+    summary: 'Indie night 16mm (7219): expressive coarse silver grain, strong red-orange halation around practicals, cool shadows, subtle dust and film breath.',
+    values: { version: 3, filmStock: 0.95, stockType: 'vision3-500t', colorDensity: 0.38, warmth: -0.05, fade: 0.08, filmResolution: 0.42, edgeSoftness: 0.3, bloom: 0.34, bloomThreshold: 0.66, bloomSpread: 0.54, halation: 0.56, halationThreshold: 0.62, halationSpread: 0.54, halationColor: '#ff3612', grain: 0.56, grainSize: 0.52, grainRoughness: 0.64, grainHighlights: 0.38, dust: 0.22, scratches: 0.12, vignette: 0.3, gateBorder: 0.75, gateFormat: '16mm', breath: 0.34 } },
+  { id: 'kodak-16mm-ektachrome', category: 'camera-16mm', gauge: '16mm', label: '16mm Ektachrome 100D',
+    summary: 'Vivid 16mm color reversal (7294): snappy slide contrast, vibrant blues and reds, crisp highlights, organic 16mm grain and subtle gate framing.',
+    values: { version: 3, filmStock: 0.95, stockType: 'ektachrome-100d', colorDensity: 0.44, saturation: 0.08, contrast: 0.06, filmResolution: 0.32, edgeSoftness: 0.2, bloom: 0.24, bloomThreshold: 0.74, bloomSpread: 0.4, halation: 0.26, halationThreshold: 0.72, halationSpread: 0.36, grain: 0.42, grainSize: 0.42, grainRoughness: 0.52, grainHighlights: 0.46, dust: 0.14, vignette: 0.24, gateBorder: 0.65, gateFormat: '16mm', breath: 0.24 } },
+  { id: 'kodak-16mm-double-x', category: 'camera-16mm', gauge: '16mm', label: '16mm Double-X B&W',
+    summary: 'Documentary 16mm monochrome (7222): expressive clumped silver grain, rich spectral contrast, soft highlight bloom, subtle dust and scratches.',
+    values: { version: 3, filmStock: 1, stockType: 'double-x-bw', contrast: 0.1, fade: 0.08, filmResolution: 0.36, edgeSoftness: 0.24, bloom: 0.3, bloomThreshold: 0.7, bloomSpread: 0.46, grain: 0.54, grainSize: 0.5, grainRoughness: 0.62, grainHighlights: 0.4, dust: 0.24, scratches: 0.16, vignette: 0.32, gateBorder: 0.75, gateFormat: '16mm', breath: 0.3 } },
+
+  // ---- Super 8 Cameras & Stocks (v3) ----
+  { id: 'super8-vision3-50d', category: 'camera-super8', gauge: 'Super 8', label: 'Super 8 Vision3 50D',
+    summary: 'Sunlit Kodak Super 8 (Canon 814): warm golden daylight negative, coarse clumped 8mm grain, soft vintage lens bloom, film breath and Super 8 sprocket gate.',
+    values: { version: 3, filmStock: 0.9, stockType: 'vision3-50d', colorDensity: 0.34, warmth: 0.14, fade: 0.12, filmResolution: 0.68, edgeSoftness: 0.48, chroma: 0.12, bloom: 0.34, bloomThreshold: 0.66, bloomSpread: 0.52, halation: 0.38, halationThreshold: 0.66, halationSpread: 0.48, halationColor: '#ff4a18', grain: 0.64, grainSize: 0.72, grainRoughness: 0.78, grainHighlights: 0.35, dust: 0.26, scratches: 0.14, vignette: 0.36, gateBorder: 0.9, gateFormat: 'super8', breath: 0.42, flicker: 0.14, flickerRate: 0.55 } },
+  { id: 'super8-vision3-500t', category: 'camera-super8', gauge: 'Super 8', label: 'Super 8 Vision3 500T',
+    summary: 'Moody handheld Super 8 night stock: heavy clumped 8mm grain, blazing crimson-orange halation, warm bloom, dust, scratches, breath and Super 8 sprocket gate.',
+    values: { version: 3, filmStock: 0.95, stockType: 'vision3-500t', colorDensity: 0.38, fade: 0.14, filmResolution: 0.76, edgeSoftness: 0.55, chroma: 0.15, bloom: 0.4, bloomThreshold: 0.62, bloomSpread: 0.58, halation: 0.62, halationThreshold: 0.58, halationSpread: 0.58, halationColor: '#ff3612', grain: 0.76, grainSize: 0.78, grainRoughness: 0.85, grainHighlights: 0.32, dust: 0.34, scratches: 0.24, vignette: 0.42, gateBorder: 0.95, gateFormat: 'super8', breath: 0.5, flicker: 0.18, flickerRate: 0.6 } },
+  { id: 'super8-ektachrome-100d', category: 'camera-super8', gauge: 'Super 8', label: 'Super 8 Ektachrome 100D',
+    summary: 'Nostalgic 70s Super 8 color reversal: vivid saturated slide color, punchy warm highlights, coarse 8mm grain, lens fall-off, dust and Super 8 sprocket gate.',
+    values: { version: 3, filmStock: 0.95, stockType: 'ektachrome-100d', colorDensity: 0.46, warmth: 0.12, saturation: 0.1, fade: 0.1, filmResolution: 0.64, edgeSoftness: 0.46, chroma: 0.12, bloom: 0.3, bloomThreshold: 0.68, bloomSpread: 0.48, halation: 0.32, halationThreshold: 0.68, halationSpread: 0.42, grain: 0.62, grainSize: 0.7, grainRoughness: 0.74, grainHighlights: 0.36, dust: 0.28, scratches: 0.16, vignette: 0.38, leak: 0.14, gateBorder: 0.9, gateFormat: 'super8', breath: 0.44, flicker: 0.16, flickerRate: 0.55 } },
+  { id: 'super8-trix', category: 'camera-super8', gauge: 'Super 8', label: 'Super 8 Tri-X B&W',
+    summary: 'High-contrast Kodak Tri-X 7266 Super 8 reversal: inky blacks, luminous skin, gritty coarse silver grain, archival dust & scratches, breath and Super 8 sprocket gate.',
+    values: { version: 3, filmStock: 1, stockType: 'trix-bw', contrast: 0.14, fade: 0.1, filmResolution: 0.7, edgeSoftness: 0.5, bloom: 0.36, bloomThreshold: 0.64, bloomSpread: 0.5, grain: 0.74, grainSize: 0.76, grainRoughness: 0.82, grainHighlights: 0.32, dust: 0.36, scratches: 0.28, vignette: 0.44, gateBorder: 0.95, gateFormat: 'super8', breath: 0.46, flicker: 0.18, flickerRate: 0.6 } },
+
+  // ---- Analog & Stylized (preserved legacy v1/v2 recipes) ----
+  { id: 'neon-rain', category: 'analog', label: 'Neon rain 80s', summary: 'Yellow-green cast, red-orange halation, missed focus, heavy grain, crushed shadows, faded contrast.',
     values: { defocus: 0.3, diffusion: 0.25, halation: 0.8, chroma: 0.25, bleed: 0.35, contrast: -0.2, fade: 0.3, saturation: 0.15, warmth: 0.2, tint: -0.15, cast: 0.2, castColor: '#b9c04a', splitTone: 0.35, shadowColor: '#163a2e', highlightColor: '#ffa060', grain: 0.6, grainSize: 0.45, vignette: 0.35 } },
-  { id: 'cinematic-analog', label: 'Cinematic analog', summary: 'Warm amber skin, teal-green shadows, wide halation round the lights, soft grain and a vintage lens falling off at the edges.',
+  { id: 'cinematic-analog', category: 'analog', label: 'Cinematic analog', summary: 'Warm amber skin, teal-green shadows, wide halation round the lights, soft grain and a vintage lens falling off at the edges.',
     values: { version: 2, defocus: 0.06, diffusion: 0.18, halation: 0.55, halationSpread: 0.55, edgeSoftness: 0.55, crossover: 0.85, toe: 0.35, shoulder: 0.6, highlightChroma: 0.2, fade: 0.12, contrast: 0.08, saturation: 0.12, warmth: 0.22, tint: -0.12, splitTone: 0.28, shadowColor: '#1d4a44', highlightColor: '#ffb067', grain: 0.38, grainSize: 0.3, vignette: 0.35 } },
-  { id: 'tungsten-night', label: 'Tungsten night', summary: 'Night film balanced for lamps: red halos round every light, cool shadows, visible grain.',
+  { id: 'tungsten-night', category: 'analog', label: 'Tungsten night', summary: 'Night film balanced for lamps: red halos round every light, cool shadows, visible grain.',
     values: { version: 2, diffusion: 0.1, halation: 0.75, halationSpread: 0.35, halationColor: '#ff3a1a', crossover: 0.5, toe: 0.3, shoulder: 0.5, fade: 0.08, saturation: 0.08, warmth: -0.12, tint: -0.04, splitTone: 0.2, shadowColor: '#12404a', highlightColor: '#ffb067', grain: 0.35, grainSize: 0.32, vignette: 0.2 } },
-  { id: 'pastel-portrait', label: 'Pastel portrait', summary: 'Portrait negative: soft highlights, gentle warm skin, quiet pastel color and fine grain.',
+  { id: 'pastel-portrait', category: 'analog', label: 'Pastel portrait', summary: 'Portrait negative: soft highlights, gentle warm skin, quiet pastel color and fine grain.',
     values: { version: 2, diffusion: 0.12, halation: 0.12, crossover: 0.25, shoulder: 0.7, toe: 0.1, highlightChroma: 0.35, fade: 0.15, contrast: -0.08, saturation: -0.08, warmth: 0.12, tint: 0.05, grain: 0.2, grainSize: 0.2, vignette: 0.12 } },
-  { id: 'polaroid', label: 'Polaroid', summary: 'Instant film: creamy highlights, cyan-leaning shadows, soft corners and a warm leak fogging the edge.',
+  { id: 'polaroid', category: 'analog', label: 'Polaroid', summary: 'Instant film: creamy highlights, cyan-leaning shadows, soft corners and a warm leak fogging the edge.',
     values: { version: 2, defocus: 0.12, diffusion: 0.2, halation: 0.2, halationSpread: 0.4, edgeSoftness: 0.3, crossover: 0.5, toe: 0.3, shoulder: 0.5, highlightChroma: 0.3, contrast: 0.12, fade: 0.15, warmth: 0.2, tint: 0.08, grain: 0.25, grainSize: 0.3, grainColor: true, vignette: 0.4, leak: 0.7 } },
-  { id: 'vhs', label: 'VHS', summary: 'Sideways smear and color bleed, a torn tracking strip along the bottom, dropouts and faint chroma noise.',
+  { id: 'vhs', category: 'analog', label: 'VHS', summary: 'Sideways smear and color bleed, a torn tracking strip along the bottom, dropouts and faint chroma noise.',
     values: { version: 2, smear: 0.6, bleed: 0.65, chroma: 0.15, diffusion: 0.15, contrast: -0.05, fade: 0.12, saturation: 0.05, tint: 0.06, grain: 0.12, grainSize: 0.15, grainColor: true, tracking: 0.3, tapeNoise: 0.08, vignette: 0.1 } },
-  { id: 'crt', label: 'CRT', summary: 'Curved tube display with an RGB dot mask, scanlines and phosphor bloom.',
+  { id: 'crt', category: 'analog', label: 'CRT', summary: 'Curved tube display with an RGB dot mask, scanlines and phosphor bloom.',
     values: { phosphorMask: 0.55, maskType: 'dot', maskScale: 12, scanlines: 0.3, glow: 0.65, curvature: 0.5, screenTint: '#eaf3ff' } },
-  { id: 'super8', label: 'Super 8', summary: 'Coarse grain, warm faded color and projector flicker.',
+  { id: 'super8', category: 'camera-super8', gauge: 'Super 8', label: 'Super 8', summary: 'Coarse grain, warm faded color and projector flicker.',
     values: { defocus: 0.15, halation: 0.35, contrast: -0.1, fade: 0.25, saturation: 0.1, warmth: 0.35, grain: 0.75, grainSize: 0.7, vignette: 0.5, leak: 0.2, flicker: 0.4 } },
   // Restrained on purpose: a breathing flicker, never a strobe.
-  { id: 'home-movie', label: 'Home movie', summary: 'Old family film, gently: a soft breathing flicker, warm faded color, coarse grain and a faint leak.',
+  { id: 'home-movie', category: 'camera-super8', gauge: 'Super 8', label: 'Home movie', summary: 'Old family film, gently: a soft breathing flicker, warm faded color, coarse grain and a faint leak.',
     values: { defocus: 0.08, halation: 0.15, contrast: -0.06, fade: 0.22, saturation: -0.05, warmth: 0.25, grain: 0.4, grainSize: 0.6, vignette: 0.3, leak: 0.12, flicker: 0.15, flickerRate: 0.5 } },
-  { id: '16mm', label: '16mm', summary: 'Documentary film: visible grain, honest color, a gentle vignette.',
+  { id: '16mm', category: 'camera-16mm', gauge: '16mm', label: '16mm', summary: 'Documentary film: visible grain, honest color, a gentle vignette.',
     values: { halation: 0.25, contrast: 0.05, fade: 0.1, saturation: -0.05, grain: 0.45, grainSize: 0.4, vignette: 0.25 } },
-  { id: 'soft-analog', label: 'Soft analog', summary: 'A light hand: a little diffusion, fine grain, a touch of warmth.',
+  { id: 'soft-analog', category: 'analog', label: 'Soft analog', summary: 'A light hand: a little diffusion, fine grain, a touch of warmth.',
     values: { defocus: 0.1, diffusion: 0.2, halation: 0.15, fade: 0.1, warmth: 0.1, grain: 0.25, grainSize: 0.3, vignette: 0.15 } },
-  { id: 'teal-orange', label: 'Teal & orange', summary: 'Modern cinema grade: teal shadows, orange skin, clean and contrasty.',
+  { id: 'teal-orange', category: 'analog', label: 'Teal & orange', summary: 'Modern cinema grade: teal shadows, orange skin, clean and contrasty.',
     values: { contrast: 0.15, saturation: 0.1, splitTone: 0.6, shadowColor: '#0f5a63', highlightColor: '#ff9a4a', grain: 0.12, grainSize: 0.2, vignette: 0.2 } },
-  { id: 'newsprint', label: 'Monochrome', summary: 'Black and white with grain and a fade, like pushed Tri-X.',
+  { id: 'newsprint', category: 'analog', label: 'Monochrome', summary: 'Black and white with grain and a fade, like pushed Tri-X.',
     values: { contrast: 0.2, fade: 0.15, saturation: -1, grain: 0.55, grainSize: 0.45, vignette: 0.3 } },
-  { id: 'natural-35mm', label: 'Natural 35mm', summary: 'Original photographic recipe: gentle highlights, grounded shadows, fine grain and restrained local glow.',
+  { id: 'natural-35mm', category: 'stock-35mm', gauge: '35mm', label: 'Natural 35mm', summary: 'Original photographic recipe: gentle highlights, grounded shadows, fine grain and restrained local glow.',
     values: { version: 2, shoulder: 0.5, toe: 0.2, highlightChroma: 0.35, saturation: -0.04, warmth: 0.03, halation: 0.1, grain: 0.18, grainSize: 0.15, vignette: 0.06 } },
-  { id: 'warm-negative', label: 'Warm consumer negative', summary: 'Original warm photographic recipe with soft highlights and a little more grain.',
+  { id: 'warm-negative', category: 'stock-35mm', gauge: '35mm', label: 'Warm consumer negative', summary: 'Original warm photographic recipe with soft highlights and a little more grain.',
     values: { version: 2, shoulder: 0.6, toe: 0.15, highlightChroma: 0.45, warmth: 0.18, saturation: -0.03, halation: 0.13, grain: 0.24, grainSize: 0.22, vignette: 0.1 } },
-  { id: 'cinema-negative', label: 'Restrained cinema negative', summary: 'Original cinema recipe: deeper shadows, controlled highlights and quiet color.',
+  { id: 'cinema-negative', category: 'stock-35mm', gauge: '35mm', label: 'Restrained cinema negative', summary: 'Original cinema recipe: deeper shadows, controlled highlights and quiet color.',
     values: { version: 2, shoulder: 0.65, toe: 0.45, highlightChroma: 0.4, saturation: -0.08, warmth: -0.02, halation: 0.08, grain: 0.15, grainSize: 0.13, vignette: 0.08 } },
 ]);
 
@@ -215,8 +342,14 @@ export function filmLookPreset(id) {
  */
 export function normalizeFilmLook(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
-  if (input.version !== undefined && input.version !== 1 && input.version !== 2) return null;
-  const version = input.version === 2 || FILM_LOOK_CONTROLS.some((c) => c.since === 2 && Math.abs(Number(input[c.id])) > 0) ? 2 : FILM_LOOK_VERSION;
+  if (input.version !== undefined && input.version !== 1 && input.version !== 2 && input.version !== 3) return null;
+  const hasSince = (ver) => FILM_LOOK_CONTROLS.some((c) => {
+    if (c.since !== ver || input[c.id] === undefined) return false;
+    if (c.type === 'select' || c.type === 'color' || c.type === 'toggle') return input[c.id] !== c.def;
+    return Number.isFinite(input[c.id]) && Math.abs(input[c.id] - c.def) > 1e-9;
+  });
+  const version = input.version === 3 || hasSince(3) ? 3
+    : input.version === 2 || hasSince(2) ? 2 : FILM_LOOK_VERSION;
   const look = { version, preset: FILM_LOOK_PRESET_IDS.includes(input.preset) ? input.preset : 'custom' };
   for (const control of FILM_LOOK_CONTROLS) {
     const value = input[control.id];
@@ -257,6 +390,14 @@ export function describeFilmLook(look) {
     .sort((a, b) => Math.abs(settings[b.id]) - Math.abs(settings[a.id]))
     .map((control) => control.words(settings[control.id]));
   if (settings.grainColor && settings.grain >= 0.08) phrases.splice(1, 0, 'colored noise speckle');
+  if (settings.filmStock >= 0.08) {
+    const stock = FILM_LOOK_STOCK_TYPES.find((entry) => entry.id === settings.stockType);
+    if (stock) phrases.unshift(`${stock.label} film stock`);
+  }
+  if (settings.gateBorder >= 0.08) {
+    const gate = settings.gateFormat === 'super8' ? 'Super 8 film gate with sprocket hole' : `${settings.gateFormat} rounded film gate`;
+    phrases.push(gate);
+  }
   // The strongest eight read as direction; a longer list reads as noise.
   return [...new Set(phrases)].slice(0, 8).join(', ');
 }
@@ -321,33 +462,73 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   const next = () => `s${step++}`;
   const emit = (markup, name = next()) => { parts.push(markup.replace('result=""', `result="${name}"`)); cur = name; return name; };
 
+  const ver = look?.version || 1;
   // Opaque base: letterbox and transparent areas blend as black, so every
   // arithmetic step below works on alpha 1 and the edges stay clean.
   emit('<feFlood flood-color="#000" result=""/>', 'bg');
-  if (look?.version === 2) emit('<feComponentTransfer in="SourceGraphic" result=""><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>');
+  if (ver >= 2) emit('<feComponentTransfer in="SourceGraphic" result=""><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>');
   else emit(`<feComposite in="SourceGraphic" in2="bg" operator="over" result=""/>`);
+
+  // Version 3 photochemical film stock emulsion profiles: 3x3 spectral dye matrix
+  // plus characteristic toe/shoulder/gamma/crossover curve parameters. Self-contained.
+  const STOCKS = {
+    'vision3-50d': { m: [1.04, -0.02, -0.02, -0.01, 1.02, -0.01, 0.01, 0.03, 0.96], toe: 0.16, shoulder: 0.48, gamma: 0.02, lean: [0.04, -0.01, -0.05] },
+    'vision3-250d': { m: [1.06, -0.04, -0.02, -0.02, 1.03, -0.01, 0.02, 0.06, 0.92], toe: 0.24, shoulder: 0.56, gamma: 0.03, lean: [0.08, -0.02, -0.09] },
+    'vision3-500t': { m: [1.07, -0.05, -0.02, -0.03, 1.01, 0.02, -0.04, 0.07, 0.97], toe: 0.3, shoulder: 0.58, gamma: 0.04, lean: [0.11, -0.03, -0.12] },
+    'kodak-2383': { m: [1.09, -0.06, -0.03, -0.04, 1.04, 0, -0.04, 0.09, 0.95], toe: 0.44, shoulder: 0.65, gamma: 0.07, lean: [0.14, -0.04, -0.16] },
+    'ektachrome-100d': { m: [1.08, -0.06, -0.02, -0.03, 1.05, -0.02, -0.03, -0.02, 1.05], toe: 0.42, shoulder: 0.35, gamma: 0.11, lean: [0.02, -0.01, 0.04] },
+    'portra-400': { m: [1.05, 0.01, -0.06, 0.02, 0.99, -0.01, 0.03, 0.05, 0.92], toe: 0.12, shoulder: 0.68, gamma: -0.02, lean: [0.06, 0.01, -0.07] },
+    'kodachrome-64': { m: [1.12, -0.06, -0.06, -0.02, 1, 0.02, -0.05, 0.1, 0.95], toe: 0.46, shoulder: 0.5, gamma: 0.1, lean: [0.11, -0.02, -0.1] },
+    'fuji-eterna': { m: [0.97, 0.03, 0, -0.02, 1.05, -0.03, 0.01, 0.05, 0.94], toe: 0.22, shoulder: 0.68, gamma: -0.03, lean: [-0.04, 0.04, -0.03] },
+    'trix-bw': { m: [0.34, 0.56, 0.1, 0.34, 0.56, 0.1, 0.34, 0.56, 0.1], toe: 0.55, shoulder: 0.45, gamma: 0.14, lean: [0.01, 0.004, -0.012] },
+    'double-x-bw': { m: [0.29, 0.59, 0.12, 0.29, 0.59, 0.12, 0.29, 0.59, 0.12], toe: 0.36, shoulder: 0.6, gamma: 0.06, lean: [0.006, 0.003, -0.008] },
+  };
+  const stockAmt = ver >= 3 ? v('filmStock') : 0;
+  const stock = stockAmt > 0 ? (STOCKS[look?.stockType] || STOCKS['vision3-250d']) : null;
+  if (stock) {
+    const id3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    const mix = (idx) => n(id3[idx] + (stock.m[idx] - id3[idx]) * stockAmt);
+    const mat = `${mix(0)} ${mix(1)} ${mix(2)} 0 0 ${mix(3)} ${mix(4)} ${mix(5)} 0 0 ${mix(6)} ${mix(7)} ${mix(8)} 0 0 0 0 0 1 0`;
+    emit(`<feColorMatrix in="${cur}" type="matrix" values="${mat}" result=""/>`);
+  }
 
   // Version 1 stays byte-for-byte identical. The new curve is evaluated before
   // glow so optical effects cannot clip the source before its shoulder acts.
-  if (look?.version === 2 && (v('shoulder') || v('toe') || v('crossover'))) {
+  if (ver >= 2 && (v('shoulder') || v('toe') || v('crossover') || stock)) {
+    const effToe = Math.min(1.25, v('toe') + (stock ? stock.toe * stockAmt : 0));
+    const effShoulder = Math.min(1.25, v('shoulder') + (stock ? stock.shoulder * stockAmt : 0));
+    const effGamma = stock ? stock.gamma * stockAmt : 0;
     const curve = (x) => {
-      if (x < 0.25) return x * (1 - v('toe') * 0.6 * (1 - x / 0.25) ** 2);
-      if (x <= 0.55) return x;
-      const t = (x - 0.55) / 0.45;
-      return 0.55 + 0.45 * t / (1 + v('shoulder') * 0.8 * t);
+      const shaped = effGamma ? Math.min(1, Math.max(0, x + effGamma * (2 * x - 1) * 2 * x * (1 - x))) : x;
+      if (shaped < 0.25) return shaped * (1 - effToe * 0.6 * (1 - shaped / 0.25) ** 2);
+      if (shaped <= 0.55) return shaped;
+      const t = (shaped - 0.55) / 0.45;
+      return 0.55 + 0.45 * t / (1 + effShoulder * 0.8 * t);
     };
     // Dye crossover: each channel bends away from the shared curve in opposite
     // directions below and above middle gray (zero at black, gray and white), so
     // shadows lean cyan-green and highlights amber without moving the end points.
     const lean = { R: 0.13, G: -0.045, B: -0.15 };
+    const sLean = stock ? { R: stock.lean[0] * stockAmt, G: stock.lean[1] * stockAmt, B: stock.lean[2] * stockAmt } : { R: 0, G: 0, B: 0 };
     const tables = ['R', 'G', 'B'].map((c) => Array.from({ length: 256 }, (_, i) => {
       const x = i / 255;
-      const y = curve(x) + v('crossover') * lean[c] * (2 * x - 1) * 4 * x * (1 - x);
+      const y = curve(x) + (v('crossover') * lean[c] + sLean[c]) * (2 * x - 1) * 4 * x * (1 - x);
       return n(Math.min(1, Math.max(0, y)));
     }).join(' '));
     emit(`<feComponentTransfer in="${cur}" result="">${['R', 'G', 'B'].map((c, i) => `<feFunc${c} type="table" tableValues="${tables[i]}"/>`).join('')}</feComponentTransfer>`);
   }
-  if (look?.version === 2 && v('highlightChroma')) {
+  const colorDensity = ver >= 3 ? v('colorDensity') : 0;
+  if (colorDensity > 0) {
+    // Subtractive CMY film density: deepens saturated hues proportionally to positive chroma
+    // excess max(0, C - L) while leaving neutral grays, blacks and whites completely untouched.
+    // Applied right after the emulsion curve (before lens/bloom/halation) as an emulsion dye property.
+    const pic = cur;
+    const k = n(0.62 * colorDensity);
+    const excess = emit(`<feColorMatrix in="${pic}" type="matrix" values="0.7874 -0.7152 -0.0722 0 0 -0.2126 0.2848 -0.0722 0 0 -0.2126 -0.7152 0.9278 0 0 0 0 0 1 0" result=""/>`);
+    const factor = emit(`<feColorMatrix in="${excess}" type="matrix" values="${-k} ${-k} ${-k} 0 1 ${-k} ${-k} ${-k} 0 1 ${-k} ${-k} ${-k} 0 1 0 0 0 1 0" result=""/>`);
+    emit(`<feBlend in="${pic}" in2="${factor}" mode="multiply" result=""/>`);
+  }
+  if (ver >= 2 && v('highlightChroma')) {
     const pic = cur;
     const mask = emit(`<feColorMatrix in="${pic}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${LUMA} 0 0" result=""/>`);
     const neutral = emit(`<feColorMatrix in="${pic}" type="saturate" values="${n(1 - 0.65 * v('highlightChroma'))}" result=""/>`);
@@ -364,7 +545,14 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     emit(`<feOffset in="${cur}" dx="${n(dx)}" dy="${n(dy)}" result=""/>`);
   }
   const defocus = v('defocus');
-  if (defocus > 0) emit(`<feGaussianBlur in="${cur}" stdDeviation="${n(Math.pow(defocus, 1.5) * 0.014 * w)}" edgeMode="duplicate" result=""/>`);
+  const filmRes = ver >= 3 ? v('filmResolution') : 0;
+  if (defocus > 0 || filmRes > 0) {
+    // Optical gauge softness (filmResolution) folds in quadrature with lens defocus so both stay a single pass.
+    const dSigma = defocus > 0 ? Math.pow(defocus, 1.5) * 0.014 * w : 0;
+    const rSigma = filmRes > 0 ? 0.0012 * filmRes * w : 0;
+    const sigma = dSigma > 0 && rSigma > 0 ? Math.hypot(dSigma, rSigma) : dSigma || rSigma;
+    emit(`<feGaussianBlur in="${cur}" stdDeviation="${n(sigma)}" edgeMode="duplicate" result=""/>`);
+  }
   const edgeSoftness = v('edgeSoftness');
   if (edgeSoftness > 0) {
     // Sharp center, blurred rim: picture × mask + blur × (1 − mask), the mask a soft-edged lit rectangle.
@@ -408,38 +596,88 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     const glow = emit(`<feGaussianBlur in="${pic}" stdDeviation="${n((0.01 + 0.02 * diffusion) * w)}" edgeMode="duplicate" result=""/>`);
     emit(`<feComposite in="${pic}" in2="${glow}" operator="arithmetic" k1="0" k2="${n(1 - 0.25 * diffusion)}" k3="${n(0.55 * diffusion)}" k4="0" result=""/>`);
   }
+  const bloom = ver >= 3 ? v('bloom') : 0;
   const halation = v('halation');
-  if (halation > 0) {
+  if (ver >= 3 && (bloom > 0 || halation > 0)) {
+    const pic = cur;
+    let glow = null;
+    if (bloom > 0) {
+      // Dehancer-style optical highlight bloom: per-channel highlight isolation preserves source highlight
+      // color (warm bulbs stay warm, neon stays neon) and spreads cleanly with one optical kernel.
+      const thresh = v('bloomThreshold', 0.72);
+      const reach = v('bloomSpread', 0.45);
+      const span = Math.max(0.05, 1 - thresh);
+      const bSlope = n(1 / span);
+      const bInt = n(-thresh / span);
+      const highlights = emit(`<feComponentTransfer in="${pic}" result=""><feFuncR type="linear" slope="${bSlope}" intercept="${bInt}"/><feFuncG type="linear" slope="${bSlope}" intercept="${bInt}"/><feFuncB type="linear" slope="${bSlope}" intercept="${bInt}"/></feComponentTransfer>`);
+      const blurred = emit(`<feGaussianBlur in="${highlights}" stdDeviation="${n((0.006 + 0.028 * reach) * w)}" edgeMode="duplicate" result=""/>`);
+      const bGain = n(bloom * (0.78 + 0.58 * reach));
+      glow = emit(`<feComponentTransfer in="${blurred}" result=""><feFuncR type="linear" slope="${bGain}" intercept="0"/><feFuncG type="linear" slope="${bGain}" intercept="0"/><feFuncB type="linear" slope="${bGain}" intercept="0"/></feComponentTransfer>`);
+    }
+    if (halation > 0) {
+      // Photochemical dual-zone halation: red-weighted highlight isolation above halationThreshold,
+      // blurred once and mapped through a nonlinear RGB response curve so the bright core glows
+      // warm amber-orange while the lower-intensity outer skirt falls off into deep crimson-red.
+      const [hr, hg, hb] = rgb(hex('halationColor', '#ff5a1f'));
+      const reach = v('halationSpread');
+      const redLuma = '0.55 0.35 0.10';
+      const redLumaRgb = `${redLuma} 0 0 ${redLuma} 0 0 ${redLuma} 0 0 0 0 0 1 0`;
+      const thresh = v('halationThreshold', 0.62);
+      const span = Math.max(0.05, 1 - thresh);
+      const hSlope = n(1 / span);
+      const hInt = n(-thresh / span);
+      const luma = emit(`<feColorMatrix in="${pic}" type="matrix" values="${redLumaRgb}" result=""/>`);
+      const bright = emit(`<feComponentTransfer in="${luma}" result=""><feFuncR type="linear" slope="${hSlope}" intercept="${hInt}"/><feFuncG type="linear" slope="${hSlope}" intercept="${hInt}"/><feFuncB type="linear" slope="${hSlope}" intercept="${hInt}"/></feComponentTransfer>`);
+      const spread = emit(`<feGaussianBlur in="${bright}" stdDeviation="${n((0.004 + 0.009 * halation + 0.028 * reach) * w)}" edgeMode="duplicate" result=""/>`);
+      const hGain = halation * (1.25 + 1.15 * reach);
+      const hTables = [0, 1, 2].map((ch) => Array.from({ length: 256 }, (_, i) => {
+        const t = i / 255;
+        const val = ch === 0 ? hr * hGain * t * (1.1 - 0.1 * t)
+          : ch === 1 ? (hg * 0.38 + (1 - hg) * 0.42 * t) * hGain * t
+            : hb * 0.45 * hGain * t * t;
+        return n(Math.min(1, Math.max(0, val)));
+      }).join(' '));
+      const halo = emit(`<feComponentTransfer in="${spread}" result="">${['R', 'G', 'B'].map((c, i) => `<feFunc${c} type="table" tableValues="${hTables[i]}"/>`).join('')}</feComponentTransfer>`);
+      glow = glow ? emit(`<feComposite in="${glow}" in2="${halo}" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result=""/>`) : halo;
+    }
+    emit(`<feBlend in="${glow}" in2="${pic}" mode="screen" result=""/>`);
+  } else if (halation > 0) {
     const pic = cur;
     const [hr, hg, hb] = rgb(hex('halationColor', '#ff5a1f'));
+    const reach = v('halationSpread');
     const luma = emit(`<feColorMatrix in="${pic}" type="matrix" values="${lumaRgb}" result=""/>`);
     const bright = emit(`<feComponentTransfer in="${luma}" result=""><feFuncR type="linear" slope="2.5" intercept="-1.5"/><feFuncG type="linear" slope="2.5" intercept="-1.5"/><feFuncB type="linear" slope="2.5" intercept="-1.5"/></feComponentTransfer>`);
-    const reach = v('halationSpread');
-    const spread = emit(`<feGaussianBlur in="${bright}" stdDeviation="${n((look?.version === 2 ? 0.001 + 0.006 * halation + 0.03 * reach : 0.008 + 0.03 * halation) * w)}" edgeMode="duplicate" result=""/>`);
+    const spread = emit(`<feGaussianBlur in="${bright}" stdDeviation="${n((ver === 2 ? 0.001 + 0.006 * halation + 0.03 * reach : 0.008 + 0.03 * halation) * w)}" edgeMode="duplicate" result=""/>`);
     const tinted = emit(`<feColorMatrix in="${spread}" type="matrix" values="${n(hr)} 0 0 0 0 0 ${n(hg)} 0 0 0 0 0 ${n(hb)} 0 0 0 0 0 1 0" result=""/>`);
     // A wider halo spreads the same light thinner; lift it so spread changes reach, not strength.
     emit(`<feComposite in="${pic}" in2="${tinted}" operator="arithmetic" k1="0" k2="1" k3="${n(1.3 * halation * (1 + 1.5 * reach))}" k4="0" result=""/>`);
   }
 
-  // Tone: exposure, contrast, fade, flicker, warmth and tint fold into one
+  // Tone: exposure, contrast, fade, flicker, breath, warmth and tint fold into one
   // linear transfer per channel (v' = slope·v + intercept).
   const exposure = v('exposure');
   const contrast = v('contrast');
   const fade = v('fade');
   const flicker = v('flicker');
+  const breath = ver >= 3 ? v('breath') : 0;
   const warmth = v('warmth');
   const tint = v('tint');
-  if (exposure || contrast || fade || flicker || warmth || tint) {
+  if (exposure || contrast || fade || flicker || breath || warmth || tint) {
     // Below full speed the exposure glides from one frame's random value to the next; at 1 it is the per-frame hash.
     const at = f * v('flickerRate', 1);
     const i = Math.floor(at);
     const wobble = hash(i) + (hash(i + 1) - hash(i)) * (at - i);
-    const e = Math.pow(2, exposure) * (1 + flicker * 0.12 * (wobble * 2 - 1));
-    const c = 1 + contrast * 0.8;
+    const bExp = breath > 0 ? (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath : 0;
+    const bCon = breath > 0 ? (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath : 0;
+    const bCol = breath > 0 ? (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath : 0;
+    const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * (wobble * 2 - 1));
+    const c = 1 + (contrast + 0.06 * bCon) * 0.8;
     const s = 1 - 0.28 * fade;
     const slope = e * c * s;
     const intercept = s * ((1 - c) / 2) + 0.2 * fade;
-    const channel = { r: (1 + 0.18 * warmth) * (1 + 0.07 * tint), g: 1 - 0.15 * tint, b: (1 - 0.18 * warmth) * (1 + 0.07 * tint) };
+    const effWarmth = warmth + 0.08 * bCol;
+    const effTint = tint + 0.04 * bCol;
+    const channel = { r: (1 + 0.18 * effWarmth) * (1 + 0.07 * effTint), g: 1 - 0.15 * effTint, b: (1 - 0.18 * effWarmth) * (1 + 0.07 * effTint) };
     const fn = (name, scale) => `<feFunc${name} type="linear" slope="${n(slope * scale)}" intercept="${n(intercept * scale)}"/>`;
     emit(`<feComponentTransfer in="${cur}" result="">${fn('R', channel.r)}${fn('G', channel.g)}${fn('B', channel.b)}</feComponentTransfer>`);
   }
@@ -448,44 +686,160 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
   const cast = v('cast');
   if (cast > 0) {
     const pic = cur;
-    const flood = emit(`<feFlood flood-color="${hex('castColor', '#b9c04a')}" result=""/>`);
-    const blended = emit(`<feBlend in="${flood}" in2="${pic}" mode="soft-light" result=""/>`);
-    emit(`<feComposite in="${pic}" in2="${blended}" operator="arithmetic" k1="0" k2="${n(1 - cast)}" k3="${n(cast)}" k4="0" result=""/>`);
+    if (ver >= 3) {
+      // Premultiplied flood-opacity blends at `cast` strength in one pass without duplicating the upstream chain.
+      const flood = emit(`<feFlood flood-color="${hex('castColor', '#b9c04a')}" flood-opacity="${n(cast)}" result=""/>`);
+      emit(`<feBlend in="${flood}" in2="${pic}" mode="soft-light" result=""/>`);
+    } else {
+      const flood = emit(`<feFlood flood-color="${hex('castColor', '#b9c04a')}" result=""/>`);
+      const blended = emit(`<feBlend in="${flood}" in2="${pic}" mode="soft-light" result=""/>`);
+      emit(`<feComposite in="${pic}" in2="${blended}" operator="arithmetic" k1="0" k2="${n(1 - cast)}" k3="${n(cast)}" k4="0" result=""/>`);
+    }
   }
   const split = v('splitTone');
   if (split > 0) {
     const pic = cur;
-    const hiMask = emit(`<feColorMatrix in="${pic}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${LUMA} 0 0" result=""/>`);
-    const loMask = emit(`<feColorMatrix in="${pic}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -0.2126 -0.7152 -0.0722 0 1" result=""/>`);
-    const hiFlood = emit(`<feFlood flood-color="${hex('highlightColor', '#ffb067')}" result=""/>`);
-    const loFlood = emit(`<feFlood flood-color="${hex('shadowColor', '#1f4a46')}" result=""/>`);
-    const hi = emit(`<feComposite in="${hiFlood}" in2="${hiMask}" operator="in" result=""/>`);
-    const lo = emit(`<feComposite in="${loFlood}" in2="${loMask}" operator="in" result=""/>`);
-    const withHi = emit(`<feBlend in="${hi}" in2="${pic}" mode="soft-light" result=""/>`);
-    const withLo = emit(`<feBlend in="${lo}" in2="${withHi}" mode="soft-light" result=""/>`);
-    emit(`<feComposite in="${pic}" in2="${withLo}" operator="arithmetic" k1="0" k2="${n(1 - split)}" k3="${n(split)}" k4="0" result=""/>`);
+    if (ver >= 3) {
+      const hiMask = emit(`<feColorMatrix in="${pic}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${n(0.2126 * split)} ${n(0.7152 * split)} ${n(0.0722 * split)} 0 0" result=""/>`);
+      const loMask = emit(`<feColorMatrix in="${pic}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${n(-0.2126 * split)} ${n(-0.7152 * split)} ${n(-0.0722 * split)} 0 ${n(split)}" result=""/>`);
+      const hiFlood = emit(`<feFlood flood-color="${hex('highlightColor', '#ffb067')}" result=""/>`);
+      const loFlood = emit(`<feFlood flood-color="${hex('shadowColor', '#1f4a46')}" result=""/>`);
+      const hi = emit(`<feComposite in="${hiFlood}" in2="${hiMask}" operator="in" result=""/>`);
+      const lo = emit(`<feComposite in="${loFlood}" in2="${loMask}" operator="in" result=""/>`);
+      const withHi = emit(`<feBlend in="${hi}" in2="${pic}" mode="soft-light" result=""/>`);
+      emit(`<feBlend in="${lo}" in2="${withHi}" mode="soft-light" result=""/>`);
+    } else {
+      const hiMask = emit(`<feColorMatrix in="${pic}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${LUMA} 0 0" result=""/>`);
+      const loMask = emit(`<feColorMatrix in="${pic}" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -0.2126 -0.7152 -0.0722 0 1" result=""/>`);
+      const hiFlood = emit(`<feFlood flood-color="${hex('highlightColor', '#ffb067')}" result=""/>`);
+      const loFlood = emit(`<feFlood flood-color="${hex('shadowColor', '#1f4a46')}" result=""/>`);
+      const hi = emit(`<feComposite in="${hiFlood}" in2="${hiMask}" operator="in" result=""/>`);
+      const lo = emit(`<feComposite in="${loFlood}" in2="${loMask}" operator="in" result=""/>`);
+      const withHi = emit(`<feBlend in="${hi}" in2="${pic}" mode="soft-light" result=""/>`);
+      const withLo = emit(`<feBlend in="${lo}" in2="${withHi}" mode="soft-light" result=""/>`);
+      emit(`<feComposite in="${pic}" in2="${withLo}" operator="arithmetic" k1="0" k2="${n(1 - split)}" k3="${n(split)}" k4="0" result=""/>`);
+    }
   }
 
   const grain = v('grain');
   if (grain > 0) {
     const pic = cur;
     const size = v('grainSize', 0.35);
-    // Grain features scale with the frame: the same look is as fine on a 4K still as in a phone preview.
-    const base = Math.min(1.5, (0.95 - 0.7 * size) * (1920 / w));
-    const noise = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(base)}" numOctaves="2" seed="${(f % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
-    const mono = look && look.grainColor === true
-      ? emit(`<feColorMatrix in="${noise}" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1" result=""/>`)
-      : emit(`<feColorMatrix in="${noise}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1" result=""/>`);
-    const blended = emit(`<feBlend in="${mono}" in2="${pic}" mode="overlay" result=""/>`);
-    emit(`<feComposite in="${pic}" in2="${blended}" operator="arithmetic" k1="0" k2="${n(1 - grain)}" k3="${n(grain)}" k4="0" result=""/>`);
+    if (ver >= 3) {
+      const rough = v('grainRoughness', 0.45);
+      const restraint = v('grainHighlights', 0.35);
+      const fineFreq = Math.min(1.5, (1.05 - 0.72 * size) * (1920 / w));
+      const fineRaw = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(fineFreq)}" numOctaves="3" seed="${(f % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+      const toTone = (src) => (look && look.grainColor === true
+        ? emit(`<feColorMatrix in="${src}" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1" result=""/>`)
+        : emit(`<feColorMatrix in="${src}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1" result=""/>`));
+      let grainTex = toTone(fineRaw);
+      if (rough > 0.05) {
+        const clumpFreq = Math.min(1.2, Math.max(0.06, fineFreq * (0.48 - 0.16 * rough)));
+        const clumpRaw = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(clumpFreq)}" numOctaves="2" seed="${((f * 3 + 17) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+        const clumpTone = toTone(clumpRaw);
+        const mix = n(0.42 * rough);
+        grainTex = emit(`<feComposite in="${grainTex}" in2="${clumpTone}" operator="arithmetic" k1="0" k2="${n(1 - mix)}" k3="${mix}" k4="0" result=""/>`);
+      }
+      if (size > 0.4 && rough > 0.2) {
+        const grainSigma = n(Math.max(0.35, (size - 0.35) * rough * 0.0014 * w));
+        grainTex = emit(`<feGaussianBlur in="${grainTex}" stdDeviation="${grainSigma}" edgeMode="duplicate" result=""/>`);
+      }
+      if (restraint > 0.01) {
+        // Silver-halide tonal weight curve: peaks in midtones, tapers cleanly in deep blacks and bright highlights.
+        // Because overlay(0.5 + w·(n - 0.5), pic) ≡ (1 - w)·pic + w·overlay(n, pic), modulating the grain
+        // before blending avoids duplicating the upstream picture chain.
+        const luma = emit(`<feColorMatrix in="${pic}" type="matrix" values="${lumaRgb}" result=""/>`);
+        const tbl = Array.from({ length: 256 }, (_, i) => {
+          const x = i / 255;
+          const bell = Math.pow(4 * x * (1 - x), 0.75) * (1 - 0.25 * x);
+          const weight = grain * ((1 - restraint) + restraint * Math.min(1, bell * 1.18));
+          return n(Math.min(1, Math.max(0, weight)));
+        }).join(' ');
+        const weightMap = emit(`<feComponentTransfer in="${luma}" result=""><feFuncR type="table" tableValues="${tbl}"/><feFuncG type="table" tableValues="${tbl}"/><feFuncB type="table" tableValues="${tbl}"/></feComponentTransfer>`);
+        const modGrain = emit(`<feComposite in="${grainTex}" in2="${weightMap}" operator="arithmetic" k1="1" k2="0" k3="-0.5" k4="0.5" result=""/>`);
+        emit(`<feBlend in="${modGrain}" in2="${pic}" mode="overlay" result=""/>`);
+      } else {
+        const gSlope = n(grain);
+        const gInt = n(0.5 * (1 - grain));
+        const modGrain = emit(`<feComponentTransfer in="${grainTex}" result=""><feFuncR type="linear" slope="${gSlope}" intercept="${gInt}"/><feFuncG type="linear" slope="${gSlope}" intercept="${gInt}"/><feFuncB type="linear" slope="${gSlope}" intercept="${gInt}"/></feComponentTransfer>`);
+        emit(`<feBlend in="${modGrain}" in2="${pic}" mode="overlay" result=""/>`);
+      }
+    } else {
+      // Grain features scale with the frame: the same look is as fine on a 4K still as in a phone preview.
+      const base = Math.min(1.5, (0.95 - 0.7 * size) * (1920 / w));
+      const noise = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(base)}" numOctaves="2" seed="${(f % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+      const mono = look && look.grainColor === true
+        ? emit(`<feColorMatrix in="${noise}" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1" result=""/>`)
+        : emit(`<feColorMatrix in="${noise}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1" result=""/>`);
+      const blended = emit(`<feBlend in="${mono}" in2="${pic}" mode="overlay" result=""/>`);
+      emit(`<feComposite in="${pic}" in2="${blended}" operator="arithmetic" k1="0" k2="${n(1 - grain)}" k3="${n(grain)}" k4="0" result=""/>`);
+    }
+  }
+  const dust = ver >= 3 ? v('dust') : 0;
+  if (dust > 0) {
+    // Sparse positive white dust specks and dark emulsion dirt flecks shifting per frame.
+    const pic = cur;
+    const dFreq = Math.min(0.45, Math.max(0.03, 0.14 * (1920 / w)));
+    const whiteNoise = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(dFreq)}" numOctaves="2" seed="${((f * 29 + 131) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+    const wCut = 0.855 - 0.065 * dust;
+    const wPeaks = emit(`<feComponentTransfer in="${whiteNoise}" result=""><feFuncR type="linear" slope="32" intercept="${n(-32 * wCut)}"/><feFuncG type="linear" slope="0" intercept="0"/><feFuncB type="linear" slope="0" intercept="0"/></feComponentTransfer>`);
+    const wGain = n(0.85 * dust);
+    const wSpecks = emit(`<feColorMatrix in="${wPeaks}" type="matrix" values="${wGain} 0 0 0 0 ${wGain} 0 0 0 0 ${wGain} 0 0 0 0 0 0 0 0 1" result=""/>`);
+    const withWhite = emit(`<feBlend in="${wSpecks}" in2="${pic}" mode="screen" result=""/>`);
+    const darkNoise = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(dFreq * 0.85)}" numOctaves="2" seed="${((f * 41 + 509) % 9973) + 1}" stitchTiles="noStitch" result=""/>`);
+    const dCut = 0.86 - 0.06 * dust;
+    const dPeaks = emit(`<feComponentTransfer in="${darkNoise}" result=""><feFuncR type="linear" slope="32" intercept="${n(-32 * dCut)}"/><feFuncG type="linear" slope="0" intercept="0"/><feFuncB type="linear" slope="0" intercept="0"/></feComponentTransfer>`);
+    const dGain = n(-0.78 * dust);
+    const dMask = emit(`<feColorMatrix in="${dPeaks}" type="matrix" values="${dGain} 0 0 0 1 ${dGain} 0 0 0 1 ${dGain} 0 0 0 1 0 0 0 0 1" result=""/>`);
+    emit(`<feBlend in="${withWhite}" in2="${dMask}" mode="multiply" result=""/>`);
+  }
+  const scratches = ver >= 3 ? v('scratches') : 0;
+  if (scratches > 0) {
+    // Persistent-run vertical transport scratches (integer bounds keep SVG and WebGL2 pixel-locked).
+    const slots = Math.min(5, Math.max(1, Math.ceil(scratches * 5)));
+    let acc = cur;
+    let blackBg = null;
+    let whiteBg = null;
+    for (let s = 0; s < slots; s++) {
+      const life = 7 + s * 4;
+      const runId = Math.floor(f / life);
+      if (hash(runId * 97 + s * 313 + 7) > 0.35 + 0.55 * scratches) continue;
+      const baseX = 0.07 + 0.86 * hash(runId * 193 + s * 521 + 19);
+      const jitter = (hash(f * 13 + s * 71) - 0.5) * 0.004;
+      const sx = Math.max(0, Math.min(w - 2, Math.round((baseX + jitter) * w)));
+      const sw = Math.max(1, Math.round((0.0008 + 0.0008 * hash(runId * 43 + s)) * w));
+      const partial = hash(runId * 67 + s * 11) > 0.55;
+      const sy = partial ? Math.round(hash(f * 17 + s * 89) * h * 0.55) : 0;
+      const sh = partial ? Math.min(h - sy, Math.max(Math.round(h * 0.25), Math.round((0.3 + 0.55 * hash(f * 23 + s * 47)) * h))) : h;
+      const strength = Math.min(0.85, (0.28 + 0.52 * hash(f * 5 + s * 29)) * scratches);
+      if (s % 2 === 0) {
+        if (!blackBg) blackBg = emit(`<feFlood flood-color="#000000" x="0" y="0" width="${w}" height="${h}" result=""/>`);
+        const hexL = Math.round(255 * strength).toString(16).padStart(2, '0');
+        const line = emit(`<feFlood flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
+        const flat = emit(`<feComposite in="${line}" in2="${blackBg}" operator="over" result=""/>`);
+        acc = emit(`<feBlend in="${flat}" in2="${acc}" mode="screen" result=""/>`);
+      } else {
+        if (!whiteBg) whiteBg = emit(`<feFlood flood-color="#ffffff" x="0" y="0" width="${w}" height="${h}" result=""/>`);
+        const hexL = Math.round(255 * (1 - strength * 0.85)).toString(16).padStart(2, '0');
+        const line = emit(`<feFlood flood-color="#${hexL}${hexL}${hexL}" x="${sx}" y="${sy}" width="${sw}" height="${sh}" result=""/>`);
+        const mask = emit(`<feComposite in="${line}" in2="${whiteBg}" operator="over" result=""/>`);
+        acc = emit(`<feBlend in="${acc}" in2="${mask}" mode="multiply" result=""/>`);
+      }
+    }
   }
   const tape = v('tapeNoise');
   if (tape > 0) {
     const pic = cur;
     const bands = emit(`<feTurbulence type="fractalNoise" baseFrequency="${n(0.0015 * (1920 / w))} ${n(0.45 * (1080 / h))}" numOctaves="1" seed="${((f * 7) % 9973) + 1}" result=""/>`);
-    const mono = emit(`<feColorMatrix in="${bands}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1" result=""/>`);
-    const blended = emit(`<feBlend in="${mono}" in2="${pic}" mode="soft-light" result=""/>`);
-    emit(`<feComposite in="${pic}" in2="${blended}" operator="arithmetic" k1="0" k2="${n(1 - 0.8 * tape)}" k3="${n(0.8 * tape)}" k4="0" result=""/>`);
+    if (ver >= 3) {
+      const mono = emit(`<feColorMatrix in="${bands}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 ${n(0.8 * tape)}" result=""/>`);
+      emit(`<feBlend in="${mono}" in2="${pic}" mode="soft-light" result=""/>`);
+    } else {
+      const mono = emit(`<feColorMatrix in="${bands}" type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1" result=""/>`);
+      const blended = emit(`<feBlend in="${mono}" in2="${pic}" mode="soft-light" result=""/>`);
+      emit(`<feComposite in="${pic}" in2="${blended}" operator="arithmetic" k1="0" k2="${n(1 - 0.8 * tape)}" k3="${n(0.8 * tape)}" k4="0" result=""/>`);
+    }
   }
   const tracking = v('tracking');
   if (tracking > 0) {
@@ -516,7 +870,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     const pic = cur;
     const drift = 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047);
     const breathe = 0.75 + 0.25 * Math.sin(f * 0.023 + 1);
-    if (look?.version === 2) {
+    if (ver >= 2) {
       // Fogged from the film edge: a wide glow and a hotter, paler core pressed against the right side,
       // sliding up and down the edge as the frames advance.
       const color = hex('leakColor', '#ff7a2a');
@@ -534,6 +888,38 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
       const soft = emit(`<feGaussianBlur in="${glow}" stdDeviation="${n(0.09 * w)}" x="0" y="0" width="${n(w)}" height="${n(h)}" result=""/>`);
       const faded = emit(`<feComponentTransfer in="${soft}" result=""><feFuncA type="linear" slope="${n(leak * breathe)}" intercept="0"/></feComponentTransfer>`);
       emit(`<feBlend in="${faded}" in2="${pic}" mode="screen" result=""/>`);
+    }
+  }
+  const gateBorder = ver >= 3 ? v('gateBorder') : 0;
+  if (gateBorder > 0) {
+    // Rounded projector gate matte: compositing over opaque black before blurring keeps alpha = 1
+    // through the blur and transfer so rounded corners stay smooth and identical in SVG and WebGL2.
+    const pic = cur;
+    const fmt = look?.gateFormat || 'super8';
+    const [mL, mR, mY, rFrac] = fmt === '35mm' ? [0.012, 0.012, 0.016, 0.008]
+      : fmt === '16mm' ? [0.024, 0.024, 0.026, 0.013]
+        : [0.068, 0.022, 0.032, 0.016];
+    const gx = Math.round(w * mL);
+    const gy = Math.round(h * mY);
+    const gw = Math.max(4, w - gx - Math.round(w * mR));
+    const gh = Math.max(4, h - 2 * gy);
+    const gateBg = emit(`<feFlood flood-color="#000000" x="0" y="0" width="${w}" height="${h}" result=""/>`);
+    const aperture = emit(`<feFlood flood-color="#ffffff" x="${gx}" y="${gy}" width="${gw}" height="${gh}" result=""/>`);
+    const opaqueAp = emit(`<feComposite in="${aperture}" in2="${gateBg}" operator="over" result=""/>`);
+    const rounded = emit(`<feGaussianBlur in="${opaqueAp}" stdDeviation="${n(Math.max(1.5, rFrac * w))}" x="0" y="0" width="${w}" height="${h}" result=""/>`);
+    const gateMask = emit(`<feComponentTransfer in="${rounded}" result=""><feFuncR type="linear" slope="3.2" intercept="-1.1"/><feFuncG type="linear" slope="3.2" intercept="-1.1"/><feFuncB type="linear" slope="3.2" intercept="-1.1"/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>`);
+    const masked = emit(`<feComposite in="${pic}" in2="${gateMask}" operator="arithmetic" k1="${n(gateBorder)}" k2="${n(1 - gateBorder)}" k3="0" k4="0" result=""/>`);
+    if (fmt === 'super8') {
+      // Classic Super 8 sprocket perforation window along the left film strip border.
+      const px = Math.round(w * 0.016);
+      const pw = Math.max(2, Math.round(w * 0.03));
+      const py = Math.round(h * 0.39);
+      const ph = Math.max(4, Math.round(h * 0.22));
+      const perf = emit(`<feFlood flood-color="#f2ebe0" x="${px}" y="${py}" width="${pw}" height="${ph}" result=""/>`);
+      const opaquePerf = emit(`<feComposite in="${perf}" in2="${gateBg}" operator="over" result=""/>`);
+      const perfBlur = emit(`<feGaussianBlur in="${opaquePerf}" stdDeviation="${n(Math.max(0.8, 0.0035 * w))}" x="0" y="0" width="${w}" height="${h}" result=""/>`);
+      const perfShade = emit(`<feComponentTransfer in="${perfBlur}" result=""><feFuncR type="linear" slope="${n(2.4 * gateBorder)}" intercept="${n(-0.8 * gateBorder)}"/><feFuncG type="linear" slope="${n(2.4 * gateBorder)}" intercept="${n(-0.8 * gateBorder)}"/><feFuncB type="linear" slope="${n(2.4 * gateBorder)}" intercept="${n(-0.8 * gateBorder)}"/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>`);
+      emit(`<feBlend in="${perfShade}" in2="${masked}" mode="screen" result=""/>`);
     }
   }
 
@@ -628,7 +1014,7 @@ export function filmLookFilterMarkup(look, { frame = 0, width = 1920, height = 1
     multiplyTile(pic, 1, pitch, [line, gap]);
   }
 
-  if (look?.version === 2 && parts.length > 2) emit(`<feComposite in="${cur}" in2="SourceGraphic" operator="in" result=""/>`);
+  if (ver >= 2 && parts.length > 2) emit(`<feComposite in="${cur}" in2="SourceGraphic" operator="in" result=""/>`);
   const filter = `<filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB" primitiveUnits="userSpaceOnUse">${parts.join('')}</filter>`;
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false"><defs>${filter}</defs></svg>`,
@@ -675,18 +1061,25 @@ function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080
   const f = Math.max(0, Math.floor(frame));
   const filter = [];
   const defocus = v('defocus');
-  // CSS blur is round; tape softness rides in it at half strength, a sideways smear's nearest stand-in.
-  const blur = Math.pow(defocus, 1.5) * 0.014 * w + v('smear') * 0.002 * w;
+  // CSS blur is round; tape softness and gauge softness ride in it lightly, their nearest compositor stand-ins.
+  const blur = Math.pow(defocus, 1.5) * 0.014 * w + v('smear') * 0.002 * w + v('filmResolution') * 0.0008 * w;
   if (blur > 0) filter.push(`blur(${n(blur)}px)`);
   // The render's per-channel transfer v' = slope·v + intercept, as brightness(b) then
   // contrast(k): k·b·v + (1 − k)/2, so k = 1 − 2·intercept and b = slope / k.
-  const exposure = v('exposure'); const contrast = v('contrast'); const fade = v('fade'); const flicker = v('flicker');
+  const exposure = v('exposure'); const contrast = v('contrast'); const fade = v('fade'); const flicker = v('flicker'); const breath = v('breath');
   const rate = (key) => (Number.isFinite(settings[key]) ? settings[key] : 1);
-  if (exposure || contrast || fade || flicker) {
+  const bExp = breath > 0 ? (Math.sin(f * 0.067) * 0.55 + Math.sin(f * 0.173 + 1.4) * 0.3 + Math.cos(f * 0.031 + 2.7) * 0.15) * breath : 0;
+  const bCon = breath > 0 ? (Math.cos(f * 0.041 + 1.9) * 0.65 + Math.sin(f * 0.119 + 0.3) * 0.35) * breath : 0;
+  const bCol = breath > 0 ? (Math.sin(f * 0.053 + 0.8) * 0.6 + Math.cos(f * 0.137 + 2.1) * 0.4) * breath : 0;
+  const filmStock = v('filmStock');
+  const stockType = settings.stockType || 'vision3-250d';
+  const stockBw = filmStock > 0 && (stockType === 'trix-bw' || stockType === 'double-x-bw');
+  const stockContrast = filmStock > 0 ? ({ 'kodak-2383': 0.12, 'ektachrome-100d': 0.16, 'kodachrome-64': 0.16, 'trix-bw': 0.22, 'double-x-bw': 0.1 }[stockType] || 0) * filmStock : 0;
+  if (exposure || contrast || fade || flicker || breath || stockContrast) {
     const at = f * rate('flickerRate');
     const i = Math.floor(at);
-    const e = Math.pow(2, exposure) * (1 + flicker * 0.12 * ((frameHash(i) + (frameHash(i + 1) - frameHash(i)) * (at - i)) * 2 - 1));
-    const c = 1 + contrast * 0.8;
+    const e = Math.pow(2, exposure + 0.09 * bExp) * (1 + flicker * 0.12 * ((frameHash(i) + (frameHash(i + 1) - frameHash(i)) * (at - i)) * 2 - 1));
+    const c = 1 + (contrast + 0.06 * bCon + stockContrast) * 0.8;
     const s = 1 - 0.28 * fade;
     const slope = e * c * s;
     const intercept = s * ((1 - c) / 2) + 0.2 * fade;
@@ -694,7 +1087,8 @@ function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080
     filter.push(`brightness(${n(slope / k)})`, `contrast(${n(k)})`);
   }
   const saturation = v('saturation');
-  if (saturation) filter.push(`saturate(${n(Math.max(0, 1 + saturation))})`);
+  const effSat = stockBw ? Math.max(0, (1 + saturation) * (1 - filmStock)) : Math.max(0, 1 + saturation);
+  if (saturation || stockBw) filter.push(`saturate(${n(effSat)})`);
   const weave = v('weave');
   const p = f * rate('weaveRate');
   const transform = weave > 0
@@ -704,12 +1098,16 @@ function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080
   const overlays = [];
   const flat = (key, color, opacity, blend) => overlays.push({ key, kind: 'flat', color, opacity: n(opacity), blend });
   // Warmth and tint are per-channel scales in the render; a soft-light wash leans the picture the same way.
-  const warmth = v('warmth');
+  const warmth = v('warmth') + 0.08 * bCol;
   if (warmth) flat('warmth', warmth > 0 ? '#ff9a3c' : '#3c9aff', Math.min(1, Math.abs(warmth) * 0.9), 'soft-light');
-  const tint = v('tint');
+  const tint = v('tint') + 0.04 * bCol;
   if (tint) flat('tint', tint > 0 ? '#ff3cff' : '#3cff3c', Math.min(1, Math.abs(tint) * 0.6), 'soft-light');
   const cast = v('cast');
   if (cast > 0) flat('cast', hexColor(settings.castColor, '#b9c04a'), cast, 'soft-light');
+  if (filmStock > 0 && !stockBw) {
+    const stockWash = { 'vision3-50d': ['#ffd9a8', 0.08], 'vision3-250d': ['#ffc884', 0.14], 'vision3-500t': ['#4e9ec4', 0.14], 'kodak-2383': ['#1d6b70', 0.18], 'ektachrome-100d': ['#62a0ff', 0.14], 'portra-400': ['#ffd2a6', 0.16], 'kodachrome-64': ['#e87a42', 0.16], 'fuji-eterna': ['#4fa382', 0.14] }[stockType];
+    if (stockWash) flat('stock', stockWash[0], stockWash[1] * filmStock, 'soft-light');
+  }
   const mono = '1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1';
   const color = '1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1';
   const grain = v('grain');
@@ -721,6 +1119,29 @@ function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080
       key: 'grain', kind: 'tile', size: [tile, tile], opacity: n(grain), blend: 'overlay', shift: [n(frameHash(f)), n(frameHash(f + 1))],
       image: svgDataUrl(`width="${tile}" height="${tile}"><filter id="g" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${n(baseFrequency)}" numOctaves="2" seed="7" stitchTiles="stitch"/><feColorMatrix type="matrix" values="${settings.grainColor === true ? color : mono}"/></filter><rect width="${tile}" height="${tile}" filter="url(#g)"/>`),
     });
+  }
+  const dust = v('dust');
+  if (dust > 0) {
+    const tile = FILM_LOOK_TILE_PX;
+    const dFreq = Math.min(0.45, Math.max(0.03, 0.14 * (1920 / w)));
+    const wCut = 0.855 - 0.065 * dust;
+    overlays.push({
+      key: 'dust', kind: 'tile', size: [tile, tile], opacity: n(0.75 * dust), blend: 'screen', shift: [n(frameHash(f * 29 + 131)), n(frameHash(f * 41 + 509))],
+      image: svgDataUrl(`width="${tile}" height="${tile}"><filter id="d" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${n(dFreq)}" numOctaves="2" seed="19" stitchTiles="stitch"/><feComponentTransfer><feFuncR type="linear" slope="32" intercept="${n(-32 * wCut)}"/><feFuncG type="linear" slope="0" intercept="0"/><feFuncB type="linear" slope="0" intercept="0"/></feComponentTransfer><feColorMatrix type="matrix" values="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1"/></filter><rect width="${tile}" height="${tile}" filter="url(#d)"/>`),
+    });
+  }
+  const scratches = v('scratches');
+  if (scratches > 0) {
+    const slots = Math.min(3, Math.max(1, Math.ceil(scratches * 3)));
+    const lines = [];
+    for (let s = 0; s < slots; s++) {
+      const runId = Math.floor(f / (7 + s * 4));
+      if (frameHash(runId * 97 + s * 313 + 7) > 0.35 + 0.55 * scratches) continue;
+      const pct = n((0.07 + 0.86 * frameHash(runId * 193 + s * 521 + 19) + (frameHash(f * 13 + s * 71) - 0.5) * 0.004) * 100);
+      const a = n(Math.min(0.75, (0.28 + 0.45 * frameHash(f * 5 + s * 29)) * scratches));
+      lines.push(`linear-gradient(to right, transparent ${pct}%, rgba(255,255,255,${a}) ${pct}%, rgba(255,255,255,${a}) calc(${pct}% + 1.5px), transparent calc(${pct}% + 1.5px))`);
+    }
+    if (lines.length) overlays.push({ key: 'scratches', kind: 'gradient', opacity: 1, blend: 'screen', gradient: lines.join(', ') });
   }
   const tape = v('tapeNoise');
   if (tape > 0) {
@@ -741,11 +1162,24 @@ function filmLookMotionMarkup(settings, { frame = 0, width = 1920, height = 1080
     const drift = 0.62 + 0.18 * Math.sin(f * 0.011) + 0.05 * Math.sin(f * 0.047);
     const breathe = 0.75 + 0.25 * Math.sin(f * 0.023 + 1);
     const color = hexColor(settings.leakColor, '#ff7a2a');
-    overlays.push(settings.version === 2
+    overlays.push(settings.version >= 2
       ? { key: 'leak', kind: 'gradient', opacity: n(Math.min(1, 1.2 * leak * breathe)), blend: 'screen',
         gradient: `radial-gradient(ellipse 35% 60% at 100% ${n((0.45 + 0.25 * (drift - 0.62) / 0.23) * 100)}%, ${color} 0%, rgba(0,0,0,0) 75%)` }
       : { key: 'leak', kind: 'gradient', opacity: n(Math.min(1, leak * breathe)), blend: 'screen',
         gradient: `radial-gradient(ellipse 40% 140% at ${n((drift + 0.15) * 100)}% 50%, ${color} 0%, rgba(0,0,0,0) 70%)` });
+  }
+  const gateBorder = v('gateBorder');
+  if (gateBorder > 0) {
+    const fmt = settings.gateFormat || 'super8';
+    const [mL, mR, mY] = fmt === '35mm' ? [1.2, 1.2, 1.6] : fmt === '16mm' ? [2.4, 2.4, 2.6] : [6.8, 2.2, 3.2];
+    const layers = [
+      `linear-gradient(to right, #000 0%, #000 ${mL}%, transparent ${mL + 1.2}%)`,
+      `linear-gradient(to left, #000 0%, #000 ${mR}%, transparent ${mR + 1.2}%)`,
+      `linear-gradient(to bottom, #000 0%, #000 ${mY}%, transparent ${mY + 1.4}%)`,
+      `linear-gradient(to top, #000 0%, #000 ${mY}%, transparent ${mY + 1.4}%)`,
+    ];
+    if (fmt === 'super8') layers.unshift('radial-gradient(ellipse 1.8% 11% at 2.8% 50%, rgba(242,235,224,0.92) 70%, transparent 100%)');
+    overlays.push({ key: 'gate', kind: 'gradient', opacity: n(gateBorder), blend: 'normal', gradient: layers.join(', ') });
   }
   return { filter: filter.join(' ') || null, transform, overlays };
 }
@@ -795,7 +1229,7 @@ export function filmLookRuntimeSource(look = null, { opaqueCanvas = false } = {}
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.style.cssText = 'position:absolute;width:0;height:0;pointer-events:none';
     svg.innerHTML = decodeURIComponent(layer.image.slice(layer.image.indexOf(',') + 1))
-      .replace(/id="[gt]"/g, 'id="' + id + '"').replace(/url\\(#(?:g|t)\\)/g, 'url(#' + id + ')');
+      .replace(/id="[gtd]"/g, 'id="' + id + '"').replace(/url\\(#(?:g|t|d)\\)/g, 'url(#' + id + ')');
     document.documentElement.appendChild(svg);
     const tile = document.createElement('canvas');
     [tile.width, tile.height] = layer.size;

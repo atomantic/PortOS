@@ -23,7 +23,7 @@ for (const control of FILM_LOOK_CONTROLS) {
 }
 
 export const filmLookSchema = z.object({
-  version: z.union([z.literal(1), z.literal(2)]).optional(),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   preset: z.enum([...FILM_LOOK_PRESET_IDS, 'custom']).optional(),
   ...controlShape,
 }).strict();

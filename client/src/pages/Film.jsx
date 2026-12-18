@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
-import { BookOpen, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users } from '../components/icons';
+import { Aperture, BookOpen, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
@@ -9,6 +9,7 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPersistence';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
+import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmWorkspace from '../components/film/FilmBoard';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
@@ -33,6 +34,8 @@ const FILM_PANEL_META = [
   { id: 'script', title: 'Script', icon: FileText },
   { id: 'timeline', title: 'Timeline', icon: FilmIcon },
   { id: 'takes', title: 'Takes & Prompt', icon: Sparkles },
+  { id: 'effects', title: 'Effects', icon: Zap },
+  { id: 'look', title: 'Film Look', icon: Aperture },
   { id: 'cast', title: 'Cast', icon: Users },
   { id: 'guide', title: 'Guide', icon: BookOpen },
   { id: 'soundtrack', title: 'Soundtrack', icon: Music },
@@ -184,6 +187,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
   const base = `/film/${encodeURIComponent(workId)}`;
   const draft = useWorkDraftPersistence({ work: data, onChange, guardScopePath: base });
   const soundtrack = useFilmSoundtrack({ work: data, onChange, onConflict: onReload });
+  const finishing = useFilmFinishing({ work: data, onChange, onConflict: onReload });
   const busy = draft.saving || draft.switchingDraft;
   // A refresh cannot move the text either side of an open shot editor.
   editing.current = script || draft.dirty || busy;
@@ -277,7 +281,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
               <button
                 type="button"
                 className="port-studio-btn"
-                disabled={draft.dirty || busy || soundtrack.busy}
+                disabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
                 onClick={() => draft.handleSnapshot()}
               >
                 New version
@@ -353,6 +357,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
       <FilmWorkspace
         workId={workId}
         soundtrack={soundtrack}
+        finishing={finishing}
         plan={plan}
         title={data.title}
         body={draft.body}

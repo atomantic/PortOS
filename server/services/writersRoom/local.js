@@ -33,6 +33,7 @@ import { countWords } from '../../lib/textUtils.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
 import { sanitizeVoiceExemplars, renderVoiceExemplars } from '../../lib/styleGuide.js';
+import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { emitRecordUpdated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import {
   nowIso, badRequest, notFound, wrWorkDir, wrDraftPath,
@@ -841,8 +842,9 @@ export function snapshotDraft(workId, { label, baseDraft } = {}) {
         contentFile: `drafts/${newDraftId}.md`,
         createdAt: nowIso(),
         createdFromVersionId: fromId,
-        // A new version starts with the same soundtrack; rebinding is per version.
+        // A new version starts with the same soundtrack and finishing; rebinding is per version.
         ...(fromDraft?.soundtrack ? { soundtrack: fromDraft.soundtrack } : {}),
+        ...(fromDraft?.finishing ? { finishing: fromDraft.finishing } : {}),
         ...(Array.isArray(fromDraft?.referencedIngredientIds)
           ? { referencedIngredientIds: fromDraft.referencedIngredientIds }
           : {}),
@@ -893,6 +895,52 @@ export function saveDraftSoundtrack(workId, draftId, { tracks, baseRevision }) {
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
     return draft.soundtrack;
+  });
+}
+
+function cleanShotFinishing(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const cleaned = {};
+  // Explicit Clean (`filmLookPreset('none')`) is kept so a shot can opt out of the film's look.
+  if (entry.filmLook != null) {
+    const normalized = normalizeFilmLook(entry.filmLook);
+    if (normalized) cleaned.filmLook = normalized;
+  }
+  if (entry.transitionIn) cleaned.transitionIn = entry.transitionIn;
+  if (entry.transitionOut) cleaned.transitionOut = entry.transitionOut;
+  if (entry.wipeIn) cleaned.wipeIn = entry.wipeIn;
+  if (entry.wipeOut) cleaned.wipeOut = entry.wipeOut;
+  if (entry.cutEffect) cleaned.cutEffect = entry.cutEffect;
+  if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
+  return Object.keys(cleaned).length > 0 ? cleaned : null;
+}
+
+/**
+ * Replace one draft version's Film finishing state (project-wide film look plus per-shot
+ * film looks, cut transitions, wipes, cut handovers and in-shot glitches). Carries its own
+ * revision so finishing edits never conflict with prose or soundtrack saves.
+ */
+export function saveDraftFinishing(workId, draftId, { filmLook = null, shots = {}, baseRevision }) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft) throw notFound('Draft version');
+    if ((draft.finishing?.revision ?? null) !== baseRevision) {
+      throw new ServerError('This film finishing changed elsewhere. Reload the draft to get the latest look and effects.', {
+        status: 409, code: 'FINISHING_CONFLICT',
+      });
+    }
+    const normalized = filmLook ? normalizeFilmLook(filmLook) : null;
+    const cleanedLook = normalized && !isFilmLookNeutral(normalized) ? normalized : null;
+    const cleanedShots = {};
+    for (const [shotId, entry] of Object.entries(shots || {})) {
+      const cleaned = cleanShotFinishing(entry);
+      if (cleaned) cleanedShots[shotId] = cleaned;
+    }
+    draft.finishing = { revision: randomUUID(), filmLook: cleanedLook, shots: cleanedShots };
+    manifest.updatedAt = nowIso();
+    await saveManifest(workId, manifest);
+    return draft.finishing;
   });
 }
 
