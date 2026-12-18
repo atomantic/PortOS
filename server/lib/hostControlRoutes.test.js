@@ -5,6 +5,7 @@ describe('isHostControlRoute (#16018)', () => {
   it.each([
     '/api/daw/sessions/example/bundle', '/api/daw/sessions/example/bundle-stream',
     '/api/writers-room/works/example/film-bundle', '/api/writers-room/works/example/film-bundle-stream',
+    '/api/code-animation/films/example/bundle-stream', '/api/code-animation/films/example/video-history',
   ])('gates the private bundle download %s', path => {
     expect(isHostControlRoute('GET', path)).toBe(true);
     expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);

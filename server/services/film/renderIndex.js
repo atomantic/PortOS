@@ -235,9 +235,9 @@ export const blenderFilmOptions = (manifest, settings) => blenderEffectiveOption
  * `hashBlenderSources()`'s result when the caller already has it. `finalsOnly`
  * reads just each shot's final render (the Shots step on a project read).
  */
-export async function readBlenderRenders(owner, manifest, { settings, sources = null, shots = manifest.shots, finalsOnly = false }) {
+export async function readBlenderRenders(owner, manifest, { settings, sources = null, shots = manifest.shots, finalsOnly = false, skipCodeClosures = false }) {
   const { files } = sources || await hashBlenderSources(owner);
-  const closures = await codeModuleClosures(owner, shots);
+  const closures = skipCodeClosures ? new Map() : await codeModuleClosures(owner, shots);
   const qualities = finalsOnly ? ['final'] : BLENDER_RENDER_QUALITIES;
   const settingsHashes = Object.fromEntries(qualities.map((quality) => [quality, blenderSettingsHash(settings, quality)]));
   const optionsHash = blenderOptionsHash(blenderFilmOptions(manifest, settings));

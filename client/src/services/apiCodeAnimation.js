@@ -9,7 +9,7 @@
  * resume).
  */
 
-import { request } from './apiCore.js';
+import { request, uploadBody } from './apiCore.js';
 import { createBlenderFilmApi } from './apiBlenderFilm.js';
 
 export const listCodeAnimationProjects = ({ cursor, signal, limit = 50 } = {}) =>
@@ -157,3 +157,7 @@ export const createFilm = (input, options) => request('/code-animation/films', {
 export const patchFilm = (id, input, options) => request(`/code-animation/films/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input), ...options });
 export const attachAudio = (id, input, options) => request(`/code-animation/films/${encodeURIComponent(id)}/audio`, { method: 'POST', body: JSON.stringify(input), ...options });
 export const promoteFilm = (id, input, options = {}) => request(`/code-animation/films/${encodeURIComponent(id)}/promote`, { method: 'POST', body: JSON.stringify(input), ...options });
+
+export const importProductionFilmBundle = (file, options = {}) => request('/code-animation/films/import-bundle', { ...options, method: 'POST', body: uploadBody(file, file.name) });
+export const trustImportedFilmSource = (id, options = {}) => request(`/code-animation/films/${encodeURIComponent(id)}/trust-imported-source`, { ...options, method: 'POST', body: JSON.stringify({ acknowledgeLocalExecution: true }) });
+export const listProductionFilmHistory = (id, options = {}) => request(`/code-animation/films/${encodeURIComponent(id)}/video-history`, options);

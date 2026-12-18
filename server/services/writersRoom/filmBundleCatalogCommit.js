@@ -12,9 +12,12 @@ import { planFilmBundleCatalog } from './filmBundleCatalog.js';
 import { assertValidWorkId } from './_shared.js';
 
 /** Source reference bytes stay with the Film bundle; no existing Catalog media is changed. */
-export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new Map(), mediaBySource = new Map(), dryRun = false, client: transactionClient } = {}) {
+export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new Map(), mediaBySource = new Map(), dryRun = false, client: transactionClient, refKind = 'work' } = {}) {
   const { items } = validateRequest(filmBundleCatalogSchema, { workId, items: rawItems });
-  assertValidWorkId(workId);
+  if (refKind === 'work') assertValidWorkId(workId);
+  else if (refKind !== 'production-film' || !/^[A-Za-z0-9_-]{1,100}$/.test(workId)) {
+    throw new ServerError('Invalid Film Catalog target', { status: 400, code: 'FILM_BUNDLE_CATALOG_INVALID' });
+  }
   const apply = async client => {
     // Match the lock order of Catalog identity merge before resolving IDs or adding refs.
     await lockCatalog(client);
@@ -46,7 +49,7 @@ export async function linkFilmBundleCatalog(workId, rawItems, { mediaById = new 
         for (const value of media) await attachMedia(id, value.mediaKey, value.kind, { client, role: value.role, caption: value.caption,
           metadata: value.metadata, library: value.library, preserveExistingOnConflict: true });
       }
-      for (const role of new Set(entry.item.roles)) await linkIngredientToRef(entry.targetId, 'work', workId, role, { client });
+      for (const role of new Set(entry.item.roles)) await linkIngredientToRef(entry.targetId, refKind, workId, role, { client });
     }
     return plan.map(({ sourceId, targetId, action, metadataMismatch, referenceMismatch }) => ({
       sourceId, targetId, action, metadataMismatch, referenceMismatch,

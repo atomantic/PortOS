@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 vi.mock('../../hooks/useProviderModels', () => ({ default: () => ({ providers: [{ id: 'example-provider', name: 'Example agent', type: 'cli', command: 'claude', models: ['example-model'] }] }) }));
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../../services/apiCodeAnimation', () => ({
-  preflightCodeAnimationProject: vi.fn(), getCodeAnimationBlenderStarter: vi.fn(),
+  preflightCodeAnimationProject: vi.fn(), getCodeAnimationBlenderStarter: vi.fn(), importProductionFilmBundle: vi.fn(),
   findCodeAnimationBlender: vi.fn(), getCodeAnimationExecution: vi.fn(), updateCodeAnimationExecutionTools: vi.fn(), probeCodeAnimationExecution: vi.fn(),
   listCodeAnimationProjects: vi.fn(), createCodeAnimationProject: vi.fn(), getCodeAnimationProject: vi.fn(),
   updateCodeAnimationProject: vi.fn(), importCodeAnimationPackage: vi.fn(), acceptCodeAnimationSource: vi.fn(),
@@ -43,6 +43,7 @@ const renderPage = (entry = '/code-animation/production/' + project.id) => rende
   <MemoryRouter initialEntries={[entry]}><Routes>
     <Route path="/code-animation/production" element={<ProductionProjects />} />
     <Route path="/code-animation/production/:projectId" element={<ProductionProjects />} />
+    <Route path="/code-animation/production/films/:filmId/shots" element={<p>Imported Film opened</p>} />
   </Routes></MemoryRouter>
 );
 beforeEach(() => {
@@ -56,6 +57,15 @@ beforeEach(() => {
 });
 
 describe('Production project rendered interactions', () => {
+  it('imports a Production Film bundle and opens the restored workspace', async () => {
+    const user = userEvent.setup();
+    api.importProductionFilmBundle.mockResolvedValue({ project: { id: 'imported-film' } });
+    renderPage('/code-animation/production');
+    const file = new File(['fictional bundle'], 'film.zip', { type: 'application/zip' });
+    await user.upload(await screen.findByLabelText('Import Production Film bundle'), file);
+    expect(await screen.findByText('Imported Film opened')).toBeInTheDocument();
+    expect(api.importProductionFilmBundle).toHaveBeenCalledWith(file, { silent: true });
+  });
   it('starts from saved settings, immediately displays revision-bound audio, and keeps older evidence visibly stale', async () => {
     const user = userEvent.setup();
     api.listCodeAnimationProjectHistory.mockResolvedValue(page([{ id: 'example-sound-run', status: 'completed', data: {

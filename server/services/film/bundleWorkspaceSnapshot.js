@@ -10,6 +10,14 @@ import { ServerError } from '../../lib/errorHandler.js';
 const MAX_DEPTH = 16;
 const MAX_ENTRIES = 4095; // one ZIP entry is reserved for the manifest
 const MAX_PATH_BYTES = 1024;
+export function isPortableFilmWorkspacePath(path) {
+  if (typeof path !== 'string' || !path || Buffer.byteLength(path) > MAX_PATH_BYTES) return false;
+  const parts = path.split('/');
+  return parts.length <= MAX_DEPTH + 1 && parts.every(name => name && name !== '.' && name !== '..'
+    && !/[\\/<>:"|?*\x00-\x1f\x7f]/.test(name) && !/[. ]$/.test(name)
+    && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) && Buffer.byteLength(name) <= 255);
+}
+
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'FILM_WORKSPACE_BUNDLE_EXPORT' });
 const sameDirectory = (a, b) => a.isDirectory() && b.isDirectory() && a.dev === b.dev && a.ino === b.ino
   && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
@@ -31,9 +39,7 @@ export async function snapshotFilmWorkspace(root, snapshot, { signal } = {}) {
       signal?.throwIfAborted();
       const name = entry.name;
       const path = relative ? `${relative}/${name}` : name;
-      if (!name || name === '.' || name === '..' || /[\\/<>:"|?*\x00-\x1f\x7f]/.test(name) || /[. ]$/.test(name)
-        || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)
-        || Buffer.byteLength(name) > 255 || Buffer.byteLength(path) > MAX_PATH_BYTES) throw fail('A Film workspace path cannot be represented');
+      if (!isPortableFilmWorkspacePath(path)) throw fail('A Film workspace path cannot be represented');
       // Case-folding and Unicode normalization prevent distinct source names
       // from clobbering each other on common destination filesystems.
       const key = path.normalize('NFC').toLowerCase();

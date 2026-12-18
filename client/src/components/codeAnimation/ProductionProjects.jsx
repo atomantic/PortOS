@@ -118,6 +118,11 @@ function PackageProjects() {
       const film = await filmApi.createFilm({ title: 'Untitled film', timeline: { durationSec: 60, fps: 24 } }, { silent: true });
       navigate(`/code-animation/production/films/${film.id}/shots`);
     })}>Create Film project</button>
+    <label className="block text-sm">Import Production Film bundle<input aria-label="Import Production Film bundle" type="file" accept=".zip,application/zip" disabled={busy} className="block max-w-full text-xs" onChange={event => {
+      const file = event.target.files?.[0]; event.target.value = '';
+      if (file) act(async () => { const result = await filmApi.importProductionFilmBundle(file, { silent: true }); navigate(`/code-animation/production/films/${result.project.id}/shots`); });
+    }} /></label>
+    <p className="text-xs text-gray-400">Imported Film source remains inert until explicitly trusted. Existing Catalog records are preserved.</p>
     <p className="text-xs text-gray-400">Film: multi-shot Blender projects up to one hour, optional soundtrack, Trusted local execution. Package: portable shorts up to 180 seconds with contained execution.</p>
     <button type="button" className={buttonClass} disabled={busy} onClick={createBlenderStarter}>Create painterly Blender starter</button>
     <p className="text-xs text-gray-400">Creates a 10-second 1080p24 Blender scene; no render or AI call starts.</p>

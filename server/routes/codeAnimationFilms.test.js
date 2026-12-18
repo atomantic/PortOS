@@ -191,6 +191,10 @@ it('preserves host-control refusal and the same contained-Blender explanation', 
     expect([remote.status, remote.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
   }
   expect(state.blender.control.jobs).toEqual([]);
+  const remoteTrust = await request(appFor('192.0.2.10')).post(`${base()}/trust-imported-source`).send({ acknowledgeLocalExecution: true });
+  expect([remoteTrust.status, remoteTrust.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
+  const remoteBundle = await request(appFor('192.0.2.10')).get(`${base()}/bundle-stream`);
+  expect([remoteBundle.status, remoteBundle.body.code]).toEqual([403, 'HOST_CONTROL_FORBIDDEN']);
   state.blender.control.executionMode = 'contained';
   for (const [suffix, body] of [['/sync', {}], ['/render', { quality: 'still' }]]) {
     const response = await post(api(suffix), body);

@@ -88,7 +88,7 @@ async function buildBlenderState(owner) {
   const [sources, tool, manifest] = await Promise.all([hashBlenderSources(owner), blenderToolState(), readBlenderManifest(owner)]);
   const exists = (await lstat(blenderWorkspaceDir(owner)).catch(() => null))?.isDirectory() === true;
   // The stored shots (with their `deps`) decide staleness, not the presented ones.
-  const renders = manifest ? await readBlenderRenders(owner, manifest, { settings: record.settings, sources }) : {};
+  const renders = manifest ? await readBlenderRenders(owner, manifest, { settings: record.settings, sources, skipCodeClosures: record.importedCodeInert === true }) : {};
   return {
     ...(record.importedCodeInert === true ? { importedCodeInert: true } : {}),
     settings: record.settings,

@@ -50,7 +50,7 @@ function workStyle(work) {
   return validateRequest(writersRoomWorkUpdateSchema, patch);
 }
 
-function catalogMediaPlan(catalog, assets) {
+export function catalogMediaPlan(catalog, assets) {
   const bySource = new Map();
   for (const item of catalog.ingredients) {
     if (!bySource.has(item.id)) bySource.set(item.id, new Map());

@@ -60,6 +60,7 @@ export const REF_KINDS = Object.freeze([
   'creative-director',
   'music-video',
   'storyboard',
+  'production-film',
 ]);
 
 // Media-attachment kinds derived from the shared registry — same pattern.
