@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { afterAll, expect, it, vi } from 'vitest';
+import { chromium } from 'playwright-core';
+import { resolveTestChrome } from '../../scripts/lib/testChrome.js';
 import express from '../lib/http/index.js';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -62,21 +64,43 @@ it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an inject
   app.use(express.json());
   app.use('/api/daw', routes);
   app.use('/data', express.static(PATHS.data));
+  app.get('/fixture/:id', (req, res) => res.type('html').send(`<a id="download" href="/api/daw/sessions/${req.params.id}/bundle-stream" download="portos-daw.zip">Export bundle</a><input id="bundle" type="file">`));
   app.use(errorMiddleware);
   const server = await startLoopbackServer(app);
   const base = `http://127.0.0.1:${server.address().port}`;
+  let browser;
   try {
     const sourceResponse = await fetch(`${base}/api/daw/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ title: largeTitle, lanes: [{ id: 'lane', name: 'Fixture', kind: 'audio', clips: [{ id: 'clip', label: 'Fixture',
         audioFilename: 'large-source.wav', sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
     expect(sourceResponse.status).toBe(201);
     const source = await sourceResponse.json();
-    const exported = await fetch(`${base}/api/daw/sessions/${source.id}/bundle-stream`);
-    expect(exported.status).toBe(200);
     const zip = join(PATHS.data, 'large-daw.zip');
-    await pipeline(Readable.fromWeb(exported.body), createWriteStream(zip));
+    const chrome = resolveTestChrome();
+    let page;
+    if (chrome) {
+      browser = await chromium.launch({ executablePath: chrome, headless: true, chromiumSandbox: true });
+      page = await browser.newPage({ acceptDownloads: true });
+      await page.goto(`${base}/fixture/${source.id}`);
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
+      await download.saveAs(zip);
+      await page.setInputFiles('#bundle', zip);
+    } else {
+      const exported = await fetch(`${base}/api/daw/sessions/${source.id}/bundle-stream`);
+      expect(exported.status).toBe(200);
+      await pipeline(Readable.fromWeb(exported.body), createWriteStream(zip));
+    }
     await query('DELETE FROM tracks WHERE id = $1', [track.id]);
     const upload = async () => {
+      if (page) {
+        const result = await page.evaluate(async () => {
+          const form = new FormData();
+          form.append('file', document.querySelector('#bundle').files[0]);
+          const response = await fetch('/api/daw/sessions/import-bundle', { method: 'POST', body: form });
+          return { status: response.status, body: await response.json() };
+        });
+        return { status: result.status, json: async () => result.body };
+      }
       const form = new FormData();
       form.append('file', await openAsBlob(zip, { type: 'application/zip' }), 'daw.zip');
       return fetch(`${base}/api/daw/sessions/import-bundle`, { method: 'POST', body: form });
@@ -100,6 +124,7 @@ it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an inject
     expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [largeTitle])).rows).toHaveLength(2);
   } finally {
     fixture.failSession = false;
+    await browser?.close();
     await closeLoopbackServer(server);
   }
 }, 30000);

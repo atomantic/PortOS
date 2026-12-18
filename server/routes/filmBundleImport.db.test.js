@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { chromium } from 'playwright-core';
+import { resolveTestChrome } from '../../scripts/lib/testChrome.js';
 import express from '../lib/http/index.js';
 import sharp from 'sharp';
 import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
@@ -87,17 +89,39 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     app.use(express.json());
     app.use('/api/writers-room', routes);
     app.use('/data', express.static(destinationRoot));
+    app.get('/fixture', (_req, res) => res.type('html').send(`<a id="download" href="/api/writers-room/works/${source.id}/film-bundle-stream" download="portos-film.zip">Export bundle</a><input id="bundle" type="file">`));
     app.use(errorMiddleware);
     const server = await startLoopbackServer(app);
     const base = `http://127.0.0.1:${server.address().port}`;
+    let browser;
     try {
-      const exported = await fetch(`${base}/api/writers-room/works/${source.id}/film-bundle-stream`);
-      expect(exported.status).toBe(200);
       const zipPath = join(sourceRoot, 'large.zip');
-      await pipeline(Readable.fromWeb(exported.body), createWriteStream(zipPath));
+      const chrome = resolveTestChrome();
+      let page;
+      if (chrome) {
+        browser = await chromium.launch({ executablePath: chrome, headless: true, chromiumSandbox: true });
+        page = await browser.newPage({ acceptDownloads: true });
+        await page.goto(`${base}/fixture`);
+        const [download] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
+        await download.saveAs(zipPath);
+      } else {
+        const exported = await fetch(`${base}/api/writers-room/works/${source.id}/film-bundle-stream`);
+        expect(exported.status).toBe(200);
+        await pipeline(Readable.fromWeb(exported.body), createWriteStream(zipPath));
+      }
       fixture.root = destinationRoot;
       fixture.importPg = true;
+      if (page) await page.setInputFiles('#bundle', zipPath);
       const upload = async () => {
+        if (page) {
+          const result = await page.evaluate(async () => {
+            const form = new FormData();
+            form.append('file', document.querySelector('#bundle').files[0]);
+            const response = await fetch('/api/writers-room/works/import-film-bundle', { method: 'POST', body: form });
+            return { status: response.status, body: await response.json() };
+          });
+          return { status: result.status, json: async () => result.body };
+        }
         const form = new FormData();
         form.append('file', await openAsBlob(zipPath, { type: 'application/zip' }), 'film.zip');
         return fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
@@ -123,6 +147,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     } finally {
       fixture.importPg = false;
       fixture.failWork = false;
+      await browser?.close();
       await closeLoopbackServer(server);
     }
   }, 30000);
