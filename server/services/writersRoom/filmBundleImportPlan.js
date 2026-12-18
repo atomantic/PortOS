@@ -7,6 +7,7 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
 import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
+import { filmPrevizStoredSchema } from '../../lib/film/filmPrevizValidation.js';
 import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
 import { isFilmBundleAssetName, readFilmBundleArchive } from './filmBundleArchive.js';
 import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
@@ -18,6 +19,7 @@ const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().mi
   referencedIngredientIds: z.array(z.string().min(1).max(120)).max(500).optional(),
   soundtrack: z.object({ revision: z.string().max(128), tracks: writersRoomSoundtrackSchema.shape.tracks }).passthrough().optional(),
   finishing: writersRoomFinishingSchema.omit({ baseRevision: true }).extend({ revision: z.string().min(1).max(128) }).optional(),
+  previz: filmPrevizStoredSchema.optional(),
 }).passthrough();
 const retainedMedia = z.object({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   localFilename: z.string().min(1).max(255), sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0) }).passthrough();

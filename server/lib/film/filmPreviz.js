@@ -1,0 +1,287 @@
+/**
+ * Film 3D previz: a draft version's blocking (`draft.previz`) played through the Music Video previz
+ * evaluator (lib/musicVideo/musicVideoPreviz.js) on the Film clock. Browser-safe and pure; nothing
+ * here needs a song, an analysis, a provider or a generated asset.
+ *
+ * The stored document is keyed by stable shot ID (`[[SHOT id …]]`) and times every key as a
+ * fraction of its shot (0 = first frame, 1 = the cut), so retiming or reordering shots carries the
+ * blocking along. `cast` lists instances: several may stand in for one Catalog character, and
+ * each carries its own figure scale and pawn color. A shot picks a set (a built-in floor, room or
+ * plaza, or a linked Catalog place's greybox and one of its saved cameras), keys its people
+ * (position, facing, pose and a head turn relative to the body), optionally keys its own camera,
+ * and may ride one instance's eyes as a point-of-view.
+ *
+ * At the boundary each shot becomes one previz cut on its own synthetic set, so no shot's
+ * blocking can leak into another's even when they share a place.
+ */
+import { GREYBOX_STARTERS } from '../greyboxStarters.js';
+import { previzFrameAt, sampleCameraKeys, samplePrevizTrack } from '../musicVideo/musicVideoPreviz.js';
+import { escapeRegExp } from '../textUtils.js';
+import { FILM_PREVIZ_DEFAULT_SET, FILM_PREVIZ_LIMITS, FILM_PREVIZ_SETS } from './filmPrevizVocabulary.js';
+
+const round = (n) => Math.round(n * 1000) / 1000;
+const BUILTIN_KEY = (id) => `film-builtin:${id}`;
+const SET_SUBJECT = (shotId) => `film-set:${shotId}`;
+// Two keys closer than this on the shot's own 0-1 scale are the same key.
+const KEY_EPSILON = 0.002;
+const FIGURE_SPACING = 0.9;
+
+const NEUTRAL_FLOOR = Object.freeze({
+  version: 1,
+  source: 'spec',
+  parts: [{ id: 'floor', label: 'Floor', type: 'box', size: [40, 0.1, 40], position: [0, -0.05, 0], rotationDegrees: [0, 0, 0], zone: 'floor' }],
+  zones: [{ id: 'floor', label: 'Floor', color: '#8d939b' }],
+  landmarks: [],
+  anchors: [],
+  shots: [
+    { id: 'floor-medium', label: 'Medium', position: [0, 1.6, 5], target: [0, 1.3, 0], focalLengthMm: 35, aspect: '16:9', figures: [] },
+    { id: 'floor-wide', label: 'Wide', position: [0, 3, 11], target: [0, 1, 0], focalLengthMm: 28, aspect: '16:9', figures: [] },
+  ],
+});
+const starter = (id) => GREYBOX_STARTERS.find((entry) => entry.id === id)?.scene;
+
+/** The built-in sets: a neutral floor and two simple starters, each with saved cameras. */
+export const FILM_PREVIZ_BUILTIN_SETS = Object.freeze({
+  floor: { label: 'Neutral floor', greybox: NEUTRAL_FLOOR, view: 'floor-medium' },
+  room: { label: 'Plain room', greybox: starter('plain-room'), view: 'room-medium' },
+  plaza: { label: 'Outdoor plaza', greybox: starter('outdoor-plaza'), view: 'fountain-view' },
+});
+
+// Versions saved before previz have none.
+const EMPTY = Object.freeze({ cast: [], shots: {} });
+const catalogGreybox = (entry) => (entry?.ingredient?.type === 'place' && entry.ingredient.payload?.greybox && typeof entry.ingredient.payload.greybox === 'object'
+  ? entry.ingredient.payload.greybox : null);
+
+/**
+ * Where a shot is blocked: `{ key, greybox, label, status }`. `status` is 'ready', 'loading' (a Catalog
+ * place still being read), or why a Catalog place cannot be drawn ('unlinked', 'missing', 'no-greybox'),
+ * in which case the neutral floor stands in so rehearsal never stops.
+ */
+export function filmPrevizSet(shot, catalog) {
+  const set = shot?.set;
+  if (set?.kind === 'catalog') {
+    const linked = (catalog?.placeIds || []).includes(set.ingredientId);
+    const entry = catalog?.places?.[set.ingredientId];
+    const label = entry?.ingredient?.name || catalog?.placeNames?.[set.ingredientId] || 'Catalog place';
+    if (entry === undefined && linked) return { key: set.ingredientId, greybox: null, label, status: 'loading' };
+    const greybox = catalogGreybox(entry);
+    if (greybox && linked) return { key: set.ingredientId, greybox, label, status: 'ready', catalog: true };
+    const status = !linked ? 'unlinked' : entry === null ? 'missing' : 'no-greybox';
+    return { key: BUILTIN_KEY(FILM_PREVIZ_DEFAULT_SET), greybox: NEUTRAL_FLOOR, label, status, fallback: true };
+  }
+  const id = set?.kind === 'builtin' && FILM_PREVIZ_SETS.includes(set.id) ? set.id : FILM_PREVIZ_DEFAULT_SET;
+  return { key: BUILTIN_KEY(id), greybox: FILM_PREVIZ_BUILTIN_SETS[id].greybox, label: FILM_PREVIZ_BUILTIN_SETS[id].label, status: 'ready', builtin: id };
+}
+
+// Instance names stay unique on the evaluator's side, which keeps one figure per character name.
+function castSubjects(cast) {
+  const seen = new Map();
+  return cast.map((instance) => {
+    const count = (seen.get(instance.name) || 0) + 1;
+    seen.set(instance.name, count);
+    return { id: instance.id, kind: 'character', name: count > 1 ? `${instance.name} ${count}` : instance.name };
+  });
+}
+
+const toTime = (scene, at) => round(scene.startSec + at * (scene.endSec - scene.startSec));
+
+/**
+ * The Film draft as the previz evaluator reads it: `{ project, places }`, one cut per blocked,
+ * timed shot on its own set, with shot-fraction keys turned into Film seconds. `scenes` are the
+ * timed shots (client/src/lib/filmScript.js); `catalog` is `{ placeIds, places }`, the work's
+ * linked Catalog places and their loaded records by ingredient id.
+ */
+export function filmPrevizProject(previz, scenes, catalog = {}) {
+  const doc = previz || EMPTY;
+  const cast = doc.cast || [];
+  const byId = new Map(cast.map((instance) => [instance.id, instance]));
+  const subjects = castSubjects(cast);
+  const places = Object.fromEntries(FILM_PREVIZ_SETS.map((id) => [BUILTIN_KEY(id),
+    { ingredient: { type: 'place', name: FILM_PREVIZ_BUILTIN_SETS[id].label, payload: { greybox: FILM_PREVIZ_BUILTIN_SETS[id].greybox } }, media: [] }]));
+  const cuts = [];
+  const tracks = [];
+  for (const scene of scenes || []) {
+    const shot = doc.shots?.[scene.sceneId];
+    if (!shot || !(scene.endSec > scene.startSec)) continue;
+    const set = filmPrevizSet(shot, catalog);
+    const placeSubjectId = SET_SUBJECT(scene.sceneId);
+    subjects.push({ id: placeSubjectId, kind: 'place', name: set.label, ingredientId: set.key });
+    if (set.catalog) places[set.key] = catalog.places[set.key];
+    const known = (id) => (id && byId.has(id) ? id : null);
+    const holderSubjectId = known(shot.holderId);
+    const builtinView = set.builtin && !shot.camera?.length ? FILM_PREVIZ_BUILTIN_SETS[set.builtin].view : null;
+    cuts.push({
+      id: `cut-${scene.sceneId}`.slice(0, 64), sceneId: scene.sceneId, startSec: scene.startSec, endSec: scene.endSec, placeSubjectId,
+      // A point-of-view sits at the holder's eyes (seated or standing), not at a saved camera's height.
+      viewShotId: holderSubjectId ? null : set.fallback ? FILM_PREVIZ_BUILTIN_SETS[FILM_PREVIZ_DEFAULT_SET].view : shot.viewShotId || builtinView,
+      holderSubjectId,
+      visibleSubjectIds: Array.isArray(shot.visibleIds) ? shot.visibleIds.filter((id) => byId.has(id)) : null,
+      aimSubjectId: known(shot.aimId),
+      ...(shot.camera?.length ? { cameraKeys: shot.camera.map(({ at, ...key }) => ({ ...key, timeSec: toTime(scene, at) })) } : {}),
+    });
+    for (const track of shot.blocking || []) {
+      const instance = byId.get(track.instanceId);
+      if (!instance) continue;
+      tracks.push({
+        subjectId: instance.id, placeSubjectId, scale: instance.scale ?? 1, gaze: !!track.gaze,
+        keys: track.keys.map(({ at, ...key }) => ({ ...key, timeSec: toTime(scene, at) })),
+      });
+    }
+  }
+  const pawnColors = Object.fromEntries(cast.filter((instance) => instance.color).map((instance) => [instance.id, { figure: instance.color }]));
+  return { project: { concept: { subjects }, scenes: scenes || [], previz: { cuts, tracks, pawnColors } }, places };
+}
+
+/**
+ * The previz frame at Film time `t` (lib/musicVideo/musicVideoPreviz.js `previzFrameAt`), with the
+ * shot's set status. The playhead parked at the end of the film shows the last cut's final frame.
+ */
+export function filmPrevizFrameAt(model, t, duration) {
+  const end = Number.isFinite(duration) && duration > 0 ? duration : Infinity;
+  const at = Math.max(0, Math.min(t, end - 1e-4));
+  return previzFrameAt(model.project, model.places, at);
+}
+
+const nameMatcher = (name) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'iu');
+
+/** The instances a shot names on screen (its speakers and action), else the whole cast. */
+function shotCastIds(scene, cast) {
+  const speakers = (scene.dialogue || []).map((line) => line.name.replace(/\(.*?\)/g, '').trim());
+  const text = [scene.action || '', ...speakers].join('\n');
+  const named = cast.filter((instance) => instance.name && nameMatcher(instance.name).test(text)).map((instance) => instance.id);
+  return named.length ? named : cast.map((instance) => instance.id);
+}
+
+/** A fresh shot: the neutral floor, its people in a row facing the camera, held for the whole shot. */
+export function defaultFilmPrevizShot(scene, cast) {
+  const ids = shotCastIds(scene, cast).slice(0, FILM_PREVIZ_LIMITS.blocking);
+  return {
+    set: { kind: 'builtin', id: FILM_PREVIZ_DEFAULT_SET },
+    viewShotId: null, holderId: null, visibleIds: null, aimId: null,
+    blocking: ids.map((instanceId, i) => ({
+      instanceId,
+      keys: [{ at: 0, position: [round((i - (ids.length - 1) / 2) * FIGURE_SPACING), 0, 0], facingDegrees: 0, pose: 'stand' }],
+    })),
+  };
+}
+
+const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'cast';
+
+/** A new cast instance id not already in `cast` (`ana`, `ana-2`, …). */
+export function newFilmPrevizInstanceId(cast, name) {
+  const base = `i-${slug(name)}`;
+  const taken = new Set(cast.map((instance) => instance.id));
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n += 1) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/**
+ * Build cuts for every timed shot that has none: shots already blocked keep every manual
+ * pick, key and camera; shots that left the draft keep their blocking until repaired. An
+ * empty cast is filled with one instance per linked Catalog character
+ * (`catalog.characters`, `[{ id, name }]`). Returns `{ previz, added }` (the shot IDs filled).
+ */
+export function buildFilmPreviz(previz, scenes, catalog = {}) {
+  const doc = previz || EMPTY;
+  let cast = [...(doc.cast || [])];
+  if (!cast.length) {
+    for (const character of (catalog.characters || []).slice(0, FILM_PREVIZ_LIMITS.cast)) {
+      cast.push({ id: newFilmPrevizInstanceId(cast, character.name), name: character.name, ingredientId: character.id });
+    }
+  }
+  const shots = { ...(doc.shots || {}) };
+  const added = [];
+  for (const scene of scenes || []) {
+    if (shots[scene.sceneId] || Object.keys(shots).length >= FILM_PREVIZ_LIMITS.shots) continue;
+    shots[scene.sceneId] = defaultFilmPrevizShot(scene, cast);
+    added.push(scene.sceneId);
+  }
+  cast = cast.slice(0, FILM_PREVIZ_LIMITS.cast);
+  return { previz: { ...doc, cast, shots }, added };
+}
+
+/**
+ * What needs repair before the blocking reads true, as lists: blocking for shot IDs the draft
+ * no longer has, provisional (unnoted) shot IDs that move when the script changes, shots with no
+ * blocking yet, sets that are not drawn as picked, missing saved cameras, and cast instances
+ * whose Catalog character is no longer linked.
+ */
+export function filmPrevizProblems(previz, scenes, catalog = {}) {
+  const doc = previz || EMPTY;
+  const ids = new Set((scenes || []).map((scene) => scene.sceneId));
+  const characterIds = new Set((catalog.characters || []).map((character) => character.id));
+  const missingSets = [];
+  const missingViews = [];
+  for (const scene of scenes || []) {
+    const shot = doc.shots?.[scene.sceneId];
+    if (!shot) continue;
+    const set = filmPrevizSet(shot, catalog);
+    if (set.fallback) missingSets.push({ shotId: scene.sceneId, name: set.label, status: set.status });
+    else if (shot.viewShotId && set.greybox && !(set.greybox.shots || []).some((view) => view.id === shot.viewShotId)) {
+      missingViews.push({ shotId: scene.sceneId, viewShotId: shot.viewShotId });
+    }
+  }
+  return {
+    removedShotIds: Object.keys(doc.shots || {}).filter((id) => !ids.has(id)),
+    provisionalShotIds: (scenes || []).filter((scene) => scene.estimated).map((scene) => scene.sceneId),
+    unblockedShotIds: (scenes || []).filter((scene) => !doc.shots?.[scene.sceneId]).map((scene) => scene.sceneId),
+    missingSets,
+    missingViews,
+    unresolvedCast: (doc.cast || []).filter((instance) => instance.ingredientId && !characterIds.has(instance.ingredientId))
+      .map((instance) => ({ id: instance.id, name: instance.name })),
+  };
+}
+
+/** The previz with blocking for shots the draft no longer has removed. */
+export function pruneFilmPrevizShots(previz, scenes) {
+  const ids = new Set((scenes || []).map((scene) => scene.sceneId));
+  return { ...previz, shots: Object.fromEntries(Object.entries(previz.shots || {}).filter(([id]) => ids.has(id))) };
+}
+
+/** An instance's sampled blocking at shot fraction `at` (`{ position, facingDegrees, head, pose }`), or null. */
+export function sampleFilmBlocking(track, at) {
+  const sample = samplePrevizTrack({ keys: (track?.keys || []).map((key) => ({ ...key, timeSec: key.at })) }, at);
+  return sample && { position: sample.position.map(round), facingDegrees: round(sample.facingDegrees), head: sample.head, pose: sample.pose || 'stand' };
+}
+
+/** Keys with `patch` merged into the key at `at`, inserting one (from `base`) when none is that close. */
+function upsertKey(keys, at, patch, base) {
+  const index = keys.findIndex((key) => Math.abs(key.at - at) < KEY_EPSILON);
+  if (index >= 0) return keys.map((key, i) => (i === index ? { ...key, ...patch } : key));
+  if (keys.length >= FILM_PREVIZ_LIMITS.keys) return keys;
+  return [...keys, { ...base, ...patch, at: round(at) }].sort((a, b) => a.at - b.at);
+}
+
+const clampAt = (at) => Math.max(0, Math.min(1, Number.isFinite(at) ? at : 0));
+
+/**
+ * Key one instance's blocking in a shot at fraction `at`: merge `patch` (position, facingDegrees,
+ * pose, head) into the key there, or add a key holding where they are at that moment.
+ */
+export function keyFilmBlocking(shot, instanceId, at, patch) {
+  const when = clampAt(at);
+  const blocking = shot.blocking || [];
+  const track = blocking.find((entry) => entry.instanceId === instanceId);
+  if (!track) {
+    if (blocking.length >= FILM_PREVIZ_LIMITS.blocking) return shot;
+    const first = { at: 0, position: [0, 0, 0], facingDegrees: 0, pose: 'stand', ...patch };
+    const keys = when > KEY_EPSILON ? [first, { ...first, at: round(when) }] : [first];
+    return { ...shot, blocking: [...blocking, { instanceId, keys }] };
+  }
+  const base = sampleFilmBlocking(track, when);
+  return { ...shot, blocking: blocking.map((entry) => (entry === track ? { ...entry, keys: upsertKey(entry.keys, when, patch, base) } : entry)) };
+}
+
+/** A shot's camera at fraction `at` from its keys (`{ position, target, focalLengthMm }`), else null. */
+export function sampleFilmCamera(shot, at) {
+  return sampleCameraKeys({ cameraKeys: (shot?.camera || []).map((key) => ({ ...key, timeSec: key.at })) }, at);
+}
+
+/** Key the shot's camera at fraction `at` from `camera` (`{ position, target, focalLengthMm }`). */
+export function keyFilmCamera(shot, at, camera) {
+  const when = clampAt(at);
+  const value = { position: camera.position.map(round), target: camera.target.map(round), focalLengthMm: round(camera.focalLengthMm) };
+  const keys = shot.camera || [];
+  if (keys.length >= FILM_PREVIZ_LIMITS.cameraKeys && !keys.some((key) => Math.abs(key.at - when) < KEY_EPSILON)) return shot;
+  return { ...shot, camera: upsertKey(keys, when, value, value) };
+}

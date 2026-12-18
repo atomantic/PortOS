@@ -25,7 +25,10 @@
  * - a track is where one character is in one place over time:
  *   `{ subjectId, placeSubjectId, keys: [{ timeSec, position, facingDegrees, pose, vehicleSubjectId }] }`,
  *   absolute song seconds, linearly interpolated, held before the first and after
- *   the last key. `pose` is stand, walk, run, crouch, sit or 'ride'; 'ride' draws the figure on a proxy of the vehicle `vehicleSubjectId`
+ *   the last key. A key may carry `head: { yaw, pitch, roll }` (degrees, relative to the
+ *   body facing; missing = neutral), interpolated by the shortest arc, so a glance turns the
+ *   head while the shoulders hold. A track may carry `scale` (figure size, 1 = adult) and
+ *   `gaze` (draw the eyeline). `pose` is stand, walk, run, crouch, sit or 'ride'; 'ride' draws the figure on a proxy of the vehicle `vehicleSubjectId`
  *   names (a catalog object listed in `previz.vehicles`).
  *   A track may also be a cast object's (a prop): it is drawn as a simple proxy
  *   (car, bike lying on its side, or a small box) in each cut whose shot names it,
@@ -33,6 +36,11 @@
  *
  * A cut on its set is lit by the story clock: the timeline's clock at the cut's
  * `storyMin`, else the time of day its shot sheet states; neither = daylight.
+ *
+ * A cut may carry `cameraKeys: [{ timeSec, position, target, focalLengthMm }]`: an unheld
+ * camera then moves along them instead of standing on its saved greybox camera
+ * (lib/film/filmPreviz.js keys Film shots this way). A held camera looks where its holder's
+ * head turns.
  *
  * Units are the greybox's: meters, Y up, floor y=0; facing 0 looks along +Z.
  * Browser-safe and pure.
@@ -58,6 +66,14 @@ const round = (n) => Math.round(n * 1000) / 1000;
 const rad = (deg) => (deg * Math.PI) / 180;
 const facingDir = (deg) => [Math.sin(rad(deg)), 0, Math.cos(rad(deg))];
 const facingToward = (from, to) => round((Math.atan2(to[0] - from[0], to[2] - from[2]) * 180) / Math.PI);
+const NEUTRAL_HEAD = Object.freeze({ yaw: 0, pitch: 0, roll: 0 });
+const headOf = (key) => (key?.head ? { yaw: key.head.yaw || 0, pitch: key.head.pitch || 0, roll: key.head.roll || 0 } : NEUTRAL_HEAD);
+// From angle a toward b by fraction f the short way round, so 170° to -170° turns 20°, not 340°.
+const arcMix = (a, b, f) => {
+  const turn = ((b - a) % 360 + 540) % 360 - 180;
+  return a + (Number.isFinite(turn) ? turn : 0) * f;
+};
+const lerp = (a, b, f) => a + (b - a) * f;
 
 /** The project's previz as the active cast sees it (alternates read as the chosen entry), or null when it has none. */
 export function projectPreviz(project) {
@@ -881,20 +897,41 @@ export function applyPrevizGreybox(project, placeSubjectId, greybox, loadedPlace
   return { previz, loadedPlaces: nextPlaces };
 }
 
-/** A track's pose at `t`: interpolated position and facing, the earlier key's pose. */
-function samplePrevizTrack(track, t) {
-  const keys = track?.keys || [];
-  if (!keys.length) return null;
+/** The keyed sample of a list sorted by `timeSec` at `t`: `[a, b, f]`, held at either end (b null). */
+function keyedSpan(keys, t) {
   const right = keys.findIndex((key) => key.timeSec > t);
-  if (right === 0) return keys[0];
-  if (right === -1) return keys.at(-1);
+  if (right === 0) return [keys[0], null, 0];
+  if (right === -1) return [keys.at(-1), null, 0];
   const a = keys[right - 1];
   const b = keys[right];
-  const f = (t - a.timeSec) / (b.timeSec - a.timeSec);
-  const mix = (x, y) => x + (y - x) * f;
-  let turn = ((b.facingDegrees - a.facingDegrees) % 360 + 540) % 360 - 180;
-  if (!Number.isFinite(turn)) turn = 0;
-  return { timeSec: t, position: a.position.map((v, i) => mix(v, b.position[i])), facingDegrees: a.facingDegrees + turn * f, pose: a.pose, vehicleSubjectId: a.vehicleSubjectId };
+  return [a, b, (t - a.timeSec) / (b.timeSec - a.timeSec)];
+}
+
+/** A track's pose at `t`: interpolated position, facing and head turn, the earlier key's pose. */
+export function samplePrevizTrack(track, t) {
+  const keys = track?.keys || [];
+  if (!keys.length) return null;
+  const [a, b, f] = keyedSpan(keys, t);
+  if (!b) return { ...a, head: headOf(a) };
+  const [ha, hb] = [headOf(a), headOf(b)];
+  return {
+    timeSec: t, position: a.position.map((v, i) => lerp(v, b.position[i], f)), facingDegrees: arcMix(a.facingDegrees, b.facingDegrees, f),
+    head: { yaw: arcMix(ha.yaw, hb.yaw, f), pitch: arcMix(ha.pitch, hb.pitch, f), roll: arcMix(ha.roll, hb.roll, f) },
+    pose: a.pose, vehicleSubjectId: a.vehicleSubjectId,
+  };
+}
+
+/** A cut's keyed camera at `t` (`cameraKeys`), or null when it has none. */
+export function sampleCameraKeys(cut, t) {
+  const keys = Array.isArray(cut?.cameraKeys) ? cut.cameraKeys : [];
+  if (!keys.length) return null;
+  const [a, b, f] = keyedSpan(keys, t);
+  if (!b) return { position: a.position, target: a.target, focalLengthMm: a.focalLengthMm };
+  return {
+    position: a.position.map((v, i) => lerp(v, b.position[i], f)),
+    target: a.target.map((v, i) => lerp(v, b.target[i], f)),
+    focalLengthMm: lerp(a.focalLengthMm, b.focalLengthMm, f),
+  };
 }
 
 /** Whom a cut shows: its picks, else everyone on its set but the holder. */
@@ -966,6 +1003,7 @@ function timelineFrame(project, cut, timing, songTime, t, style, storyCamera, ti
   const colors = previzPawnColors(project);
   const actors = timelineActorsAt(project, timelineWorld.world, timelineWorld.places, storyMin).map((actor) => ({
     subjectId: actor.subjectId, name: actor.name, position: actor.position, facingDegrees: actor.facingDegrees, pose: actor.pose,
+    head: NEUTRAL_HEAD, scale: 1, gaze: false, eyeHeight: EYE_HEIGHT[actor.pose] || EYE_HEIGHT.stand,
     color: colors[actor.subjectId].figure.hex, ...vehicleOf(project, colors, actor.vehicleSubjectId),
     holder: actor.subjectId === cut.holderSubjectId,
     visible: actor.subjectId === cut.holderSubjectId ? !!cut.selfie : (!visibleIds || visibleIds.has(actor.subjectId)),
@@ -1067,25 +1105,33 @@ export function previzFrameAt(project, loadedPlaces, songTime, timelineWorld = n
     .filter((track) => track.placeSubjectId === cut.placeSubjectId && names.has(track.subjectId))
     .map((track) => {
       const pose = samplePrevizTrack(track, t);
+      const scale = Number.isFinite(track.scale) && track.scale > 0 ? track.scale : 1;
+      const stance = pose?.pose || 'stand';
       return pose && {
         subjectId: track.subjectId, name: names.get(track.subjectId), position: pose.position, facingDegrees: pose.facingDegrees,
-        pose: pose.pose || 'stand', color: colors[track.subjectId].figure.hex, ...vehicleOf(project, colors, pose.vehicleSubjectId), visible: track.subjectId === cut.holderSubjectId ? !!cut.selfie : visible.has(track.subjectId), holder: track.subjectId === cut.holderSubjectId,
+        pose: stance, head: pose.head, scale, gaze: !!track.gaze, eyeHeight: round((EYE_HEIGHT[stance] || EYE_HEIGHT.stand) * scale),
+        color: colors[track.subjectId].figure.hex, ...vehicleOf(project, colors, pose.vehicleSubjectId), visible: track.subjectId === cut.holderSubjectId ? !!cut.selfie : visible.has(track.subjectId), holder: track.subjectId === cut.holderSubjectId,
       };
     })
     .filter(Boolean);
   const aimActor = cut.aimSubjectId ? actors.find((actor) => actor.subjectId === cut.aimSubjectId) : null;
-  const aim = aimActor ? [aimActor.position[0], aimActor.position[1] + CHEST_HEIGHT[aimActor.pose], aimActor.position[2]] : null;
+  const aim = aimActor ? [aimActor.position[0], aimActor.position[1] + (CHEST_HEIGHT[aimActor.pose] || CHEST_HEIGHT.stand) * aimActor.scale, aimActor.position[2]] : null;
   const holder = cut.holderSubjectId ? actors.find((actor) => actor.holder) : null;
+  const keyed = holder ? null : sampleCameraKeys(cut, t);
   let camera;
   if (holder) {
     // The view's y values are absolute; measure them from the ground under the view so the holder's feet set the height.
     const viewGround = view ? groundHeightAt(greybox, view.position[0], view.position[2]) : 0;
-    const height = view ? view.position[1] - viewGround : EYE_HEIGHT[holder.pose];
+    const height = view ? view.position[1] - viewGround : holder.eyeHeight;
     const position = [holder.position[0], holder.position[1] + height, holder.position[2]];
     const reach = view ? Math.hypot(view.target[0] - view.position[0], view.target[2] - view.position[2]) || 5 : 5;
-    const dir = facingDir(holder.facingDegrees);
-    const ahead = [position[0] + dir[0] * reach, view ? view.target[1] - viewGround + holder.position[1] : position[1], position[2] + dir[2] * reach];
+    // A point-of-view looks where the holder's head turns, not only where their body faces.
+    const dir = facingDir(holder.facingDegrees + holder.head.yaw);
+    const rise = Math.tan(rad(Math.max(-85, Math.min(85, holder.head.pitch)))) * reach;
+    const ahead = [position[0] + dir[0] * reach, (view ? view.target[1] - viewGround + holder.position[1] : position[1]) + rise, position[2] + dir[2] * reach];
     camera = cut.selfie ? selfieCamera(holder, height) : { position, target: aimedTarget(cut, timing, t, ahead, aim) };
+  } else if (keyed) {
+    camera = { position: keyed.position, target: aimedTarget(cut, timing, t, keyed.target, aim) };
   } else if (view) {
     camera = { position: view.position, target: aimedTarget(cut, timing, t, view.target, aim) };
   } else {
@@ -1099,7 +1145,7 @@ export function previzFrameAt(project, loadedPlaces, songTime, timelineWorld = n
   if (camera.position.every((v, i) => Math.abs(v - camera.target[i]) < 1e-6)) camera.target = [camera.target[0], camera.target[1], camera.target[2] + 1];
   return {
     cut, timing, greybox, actors, props: cutProps(project, cut, t, colors), clockMinutes: cutClockMinutes(project, cut, timing, t), style, storyCamera,
-    camera: { ...camera, focalLengthMm: view?.focalLengthMm || 35, aspect: view?.aspect || '16:9' },
+    camera: { ...camera, focalLengthMm: keyed?.focalLengthMm || view?.focalLengthMm || 35, aspect: view?.aspect || '16:9' },
   };
 }
 

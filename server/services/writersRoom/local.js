@@ -842,9 +842,10 @@ export function snapshotDraft(workId, { label, baseDraft } = {}) {
         contentFile: `drafts/${newDraftId}.md`,
         createdAt: nowIso(),
         createdFromVersionId: fromId,
-        // A new version starts with the same soundtrack and finishing; rebinding is per version.
+        // A new version starts with the same soundtrack, finishing and previz; rebinding is per version.
         ...(fromDraft?.soundtrack ? { soundtrack: fromDraft.soundtrack } : {}),
         ...(fromDraft?.finishing ? { finishing: fromDraft.finishing } : {}),
+        ...(fromDraft?.previz ? { previz: fromDraft.previz } : {}),
         ...(Array.isArray(fromDraft?.referencedIngredientIds)
           ? { referencedIngredientIds: fromDraft.referencedIngredientIds }
           : {}),
@@ -941,6 +942,34 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, shots = {
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
     return draft.finishing;
+  });
+}
+
+/**
+ * Replace one draft version's Film previz (3D blocking, sets and cameras keyed by shot ID).
+ * Its own revision keeps blocking edits independent of prose, soundtrack and finishing saves,
+ * but blocking edited against an older saved screenplay, or over another editor's blocking,
+ * is refused whole.
+ */
+export function saveDraftPreviz(workId, draftId, { previz, baseRevision, baseContentHash }) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft) throw notFound('Draft version');
+    if (draft.contentHash !== baseContentHash) {
+      throw new ServerError('The screenplay changed since this blocking was edited. Reload the draft to get the latest shots.', {
+        status: 409, code: 'PREVIZ_DRAFT_CONFLICT',
+      });
+    }
+    if ((draft.previz?.revision ?? null) !== baseRevision) {
+      throw new ServerError('This previz changed elsewhere. Reload the draft to get the latest blocking.', {
+        status: 409, code: 'PREVIZ_CONFLICT',
+      });
+    }
+    draft.previz = { revision: randomUUID(), cast: previz.cast, shots: previz.shots };
+    manifest.updatedAt = nowIso();
+    await saveManifest(workId, manifest);
+    return draft.previz;
   });
 }
 

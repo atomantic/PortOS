@@ -51,6 +51,19 @@ The **Soundtrack** panel saves audio with the active draft version. Upload WAV, 
 - A file that is missing on this machine is reported on its track. Full-sync peers copy the audio library; other peers receive the bindings without the audio.
 - **Try narration** remains a temporary local audition.
 
+## 3D previz
+
+Each draft version can store 3D blocking for its shots. Blocking plays through the Music Video greybox previz evaluator on the Film clock. It needs no song, analysis, provider call or generated asset.
+
+- Blocking is keyed by stable shot ID. Every key time is a fraction of its shot, from 0 (first frame) to 1 (the cut). Retiming or reordering shots therefore carries movement along. Give a provisional shot a `[[SHOT]]` note before blocking it, because its `auto-N` ID changes when the script changes.
+- The cast lists instances. Several instances can stand in for one Catalog character, for example background extras. Each instance has its own pawn color and figure scale, so a small companion stays small.
+- A shot uses a built-in set (a neutral floor, a plain room or an outdoor plaza) or a linked Catalog place's greybox and one of its saved cameras. A place that is unlinked, missing or has no greybox is replaced by the neutral floor and reported for repair.
+- A key holds position, body facing, pose and a head turn (yaw, pitch and roll relative to the body). Head turns interpolate by the shortest arc, so a glance can turn the head while the shoulders hold. A track can draw its eyeline.
+- A shot can key its own camera position, aim and focal length. A shot with a camera holder rides that instance's eyes at seated or standing height, looks where their head turns and hides the holder.
+- **New version** copies the blocking. Switching versions restores that version's blocking. Film bundles carry it and remap linked Catalog IDs on import. Versions saved before this feature have no blocking.
+
+`PUT /api/writers-room/works/:id/versions/:draftId/previz` replaces one version's blocking. Send `{ baseRevision, baseContentHash, previz: { cast, shots } }`. `baseRevision` is the stored previz revision, or `null` when the version has none. `baseContentHash` is the version's saved screenplay hash. A stale revision returns `409 PREVIZ_CONFLICT`. Blocking edited against an older saved screenplay returns `409 PREVIZ_DRAFT_CONFLICT`. Out-of-range values, keys whose times do not increase and references to unknown cast instances return `400`. A refused write leaves the stored blocking unchanged.
+
 ## Shared editing boundaries
 
 Writers Room owns the text, versions and story links. Film derives a seconds-based shot list without writing a second script. The Music Video shot timeline, ruler, zoom, transport and text tracks accept that projection. Music Video continues to own beats, lyrics and master-track analysis. Neither path needs to pretend a timed screenplay is a song.
