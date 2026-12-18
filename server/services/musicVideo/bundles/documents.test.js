@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { documentDirectories, remapDocumentDirectories, validateDocuments, validateGeneratedIndexes } from './documents.js';
+import { documentDirectories, pruneDocumentAliases, remapDocumentDirectories, validateDocuments, validateGeneratedIndexes } from './documents.js';
 
 const active = 'music-video/mv-source/composition/doc-active';
 const draft = 'music-video/mv-source/composition/doc-draft';
@@ -35,5 +35,24 @@ it('checks generated indexes and refuses an unresolved source base without execu
     await expect(validateGeneratedIndexes(project(), docs, new Map([[sha, file]]))).resolves.toEqual(expect.arrayContaining([expect.objectContaining({ basis: 'example' })]));
     await writeFile(file, JSON.stringify({ version: 1, basis: 'example', sections: [], baseDocumentDirectory: 'music-video/mv-other/composition/doc-missing' }));
     await expect(validateGeneratedIndexes(project(), docs, new Map([[sha, file]]))).rejects.toThrow(/base is missing/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+
+it('prunes only aliases for unreferenced versions and still refuses a missing generated base', async () => {
+  const source = project();
+  source.composition.document.revisionNotes = [];
+  source.bundleImport = { documentAliases: { [active]: active, [draft]: draft, [historical]: historical } };
+  const exported = pruneDocumentAliases(source);
+  expect(exported.bundleImport.documentAliases).toEqual({ [active]: active, [draft]: draft });
+  expect(source.bundleImport.documentAliases[historical]).toBe(historical);
+  const root = await mkdtemp(join(tmpdir(), 'mv-doc-prune-test-'));
+  try {
+    const file = join(root, 'index.json');
+    const body = JSON.stringify({ version: 1, basis: 'example', sections: [], baseDocumentDirectory: historical });
+    await writeFile(file, body);
+    const docs = [doc(active), doc(draft)].map(value => ({ ...value, files: value.files.map(item => ({ ...item, size: Buffer.byteLength(body) })) }));
+    await expect(validateGeneratedIndexes(exported, docs, new Map([[sha, file]]))).rejects.toThrow(/base is missing/);
+    expect(() => pruneDocumentAliases({ ...source, bundleImport: { documentAliases: { [active]: '../unsafe' } } })).toThrow(/provenance/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -131,6 +131,11 @@ it.skipIf(!ready)('preserves active, draft, revision files and saved playback; r
       finally { await browser.close(); }
     }
     expect((await (await upload()).json()).project.id).toBe(imported.project.id);
+    // Prune a historical version while leaving its old import alias in provenance.
+    await projects.mutateProjectRecord(imported.project.id, current => ({ project: { ...current, composition: { ...current.composition,
+      document: { ...current.composition.document, revisionNotes: [] }, documentDraft: { ...current.composition.documentDraft, revisionNotes: [] } } } }));
+    await rm(join(PATHS.data, ...note.directory.split('/')), { recursive: true });
+    expect((await projects.getProject(imported.project.id)).bundleImport.documentAliases[old]).toBe(note.directory);
     const reexport = await fetch(`${base}/${imported.project.id}/bundle-stream`); expect(reexport.status, await reexport.clone().text()).toBe(200);
     const rezip = Buffer.from(await reexport.arrayBuffer());
     const cleanRoot = createTempDataRoot('mv-doc-reimport-'); roots.push(cleanRoot); fixture.root = cleanRoot; fixture.instance = 'fictional-document-reimport';
@@ -138,6 +143,8 @@ it.skipIf(!ready)('preserves active, draft, revision files and saved playback; r
     const reResponse = await fetch(`${base}/import-bundle`, { method: 'POST', body: form }), reimported = await reResponse.json();
     expect(reResponse.status, JSON.stringify(reimported)).toBe(201); projectIds.push(reimported.project.id);
     expect(reimported.project.importedCodeInert).toBe(true);
+    expect(reimported.project.composition.document.revisionNotes).toEqual([]);
+    expect(reimported.project.bundleImport.documentAliases[old]).toBeUndefined();
     const reCandidate = await fetch(`${base}/${reimported.project.id}/composition/document/candidate`);
     expect(reCandidate.status, await reCandidate.clone().text()).toBe(200);
     expect((await reCandidate.json()).stale).toBe(false);

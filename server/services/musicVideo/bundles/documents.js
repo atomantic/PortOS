@@ -34,6 +34,16 @@ export function documentDirectories(project) {
   return { directories, generated };
 }
 
+/** Exclude aliases to pruned versions from the exported copy, not the stored project. */
+export function pruneDocumentAliases(project) {
+  const aliases = project.bundleImport?.documentAliases;
+  if (aliases === undefined) return project;
+  if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases) || Object.keys(aliases).length > 4096
+    || Object.entries(aliases).some(([source, destination]) => !MUSIC_VIDEO_DOCUMENT_DIRECTORY.test(source) || typeof destination !== 'string' || !MUSIC_VIDEO_DOCUMENT_DIRECTORY.test(destination))) throw fail('Invalid Music Video document provenance');
+  const { directories } = documentDirectories(project);
+  return { ...project, bundleImport: { ...project.bundleImport, documentAliases: Object.fromEntries(Object.entries(aliases).filter(([, destination]) => directories.has(destination))) } };
+}
+
 /** Reject unsafe names, missing parents, duplicate identities and incomplete version trees. */
 export function validateDocuments(project, documents) {
   const { directories: expected, generated } = documentDirectories(project);

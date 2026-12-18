@@ -1,6 +1,6 @@
 /** Kills a disposable Music Video import at its PostgreSQL publication boundary. */
 import { existsSync, writeFileSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { afterAll, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -11,8 +11,9 @@ import { requireDbOrSkip } from '../lib/dbTestGate.js';
 
 const phase = process.env.PORTOS_BUNDLE_CRASH_PHASE, root = process.env.PORTOS_BUNDLE_CRASH_ROOT, title = process.env.PORTOS_BUNDLE_CRASH_TITLE;
 const boundary = process.env.PORTOS_BUNDLE_CRASH_BOUNDARY || 'before-commit';
+const variant = process.env.PORTOS_BUNDLE_CRASH_VARIANT || 'code';
 if (phase && (!root || !basename(root).startsWith('portos-music-video-crash-') || !/^Fictional music video crash [a-f0-9-]{36}$/.test(title || '')
-  || !['kill', 'retry'].includes(phase) || !['before-commit', 'after-commit'].includes(boundary) || !existsSync(join(root, '.portos-bundle-crash-fixture')) || process.env.PGDATABASE !== 'portos_test')) {
+  || !['kill', 'retry'].includes(phase) || !['before-commit', 'after-commit'].includes(boundary) || !['code', 'document'].includes(variant) || !existsSync(join(root, '.portos-bundle-crash-fixture')) || process.env.PGDATABASE !== 'portos_test')) {
   throw new Error('Crash fixture requires its disposable marker and portos_test');
 }
 const fixture = vi.hoisted(() => ({ root: '', kill: false, inserted: false }));
@@ -71,8 +72,18 @@ it.skipIf(!ready || !phase)('recovers a Music Video import after an actual worke
       const project = await projects.createProject({ name: title });
       await mkdir(PATHS.videos, { recursive: true }); await writeFile(join(PATHS.videos, 'source.mp4'), video);
       await mutateVideoHistory(rows => [...rows, { id: 'crash-source', filename: 'source.mp4', createdAt: '2026-01-01T00:00:00.000Z', musicVideoProjectId: project.id }], { stampOrigin: false });
-      await projects.mutateProjectRecord(project.id, current => ({ project: { ...current, status: 'ready', renderHistoryId: 'crash-source',
-        composition: { mode: 'code', codeVideo: { sections: [{ id: 's1', source: 'function render(ctx) { ctx.fillRect(0, 0, 1, 1); }' }] } } } }));
+      let composition = { mode: 'code', codeVideo: { sections: [{ id: 's1', source: 'function render(ctx) { ctx.fillRect(0, 0, 1, 1); }' }] } };
+      if (variant === 'document') {
+        const active = `music-video/${project.id}/composition/doc-active`, draft = `music-video/${project.id}/composition/doc-draft`;
+        for (const directory of [active, draft]) {
+          const path = join(PATHS.data, ...directory.split('/')); await mkdir(path, { recursive: true });
+          await writeFile(join(path, 'index.html'), `<script>globalThis.mustStayInert = '${directory.split('/').at(-1)}'</script>`);
+          await writeFile(join(path, 'manifest.json'), JSON.stringify({ version: 1, basis: 'fictional', sections: [], baseDocumentDirectory: active }));
+        }
+        const pointer = directory => ({ directory, entry: 'index.html', source: { kind: 'generated', name: null }, revisionNotes: [] });
+        composition = { mode: 'document', document: pointer(active), documentDraft: pointer(draft) };
+      }
+      await projects.mutateProjectRecord(project.id, current => ({ project: { ...current, status: 'ready', renderHistoryId: 'crash-source', composition } }));
       const exported = await fetch(`${base}/${project.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
       await writeFile(join(root, 'fixture.zip'), Buffer.from(await exported.arrayBuffer()));
       await writeFile(join(root, 'source-id'), project.id); fixture.kill = true;
@@ -87,11 +98,24 @@ it.skipIf(!ready || !phase)('recovers a Music Video import after an actual worke
     expect(rows).toContainEqual({ id: await readFile(join(root, 'source-id'), 'utf8') });
     const history = await readHistorySnapshot(); expect(history).toHaveLength(1);
     expect(await readFile(join(PATHS.videos, history[0].filename))).toEqual(video);
+    if (variant === 'document') {
+      const [id] = await readdir(join(PATHS.data, 'music-video'));
+      const directory = join(PATHS.data, 'music-video', id, 'composition');
+      const versions = await readdir(directory); expect(versions).toHaveLength(2);
+      const contents = await Promise.all(versions.map(version => readFile(join(directory, version, 'index.html'), 'utf8')));
+      expect(contents.sort()).toEqual(["<script>globalThis.mustStayInert = 'doc-active'</script>", "<script>globalThis.mustStayInert = 'doc-draft'</script>"]);
+    }
     const response = await upload(), result = await response.json();
     expect(response.status, JSON.stringify(result)).toBe(201);
     expect(result.project.id).toBe(history[0].musicVideo.projectId);
     expect(result.project.importedCodeInert).toBe(true);
     if (boundary === 'after-commit') expect(result.report.reusedImport).toBe(true);
+    if (variant === 'document') {
+      expect(await readFile(join(PATHS.data, ...result.project.composition.document.directory.split('/'), 'index.html'), 'utf8')).toContain('doc-active');
+      expect(await readFile(join(PATHS.data, ...result.project.composition.documentDraft.directory.split('/'), 'index.html'), 'utf8')).toContain('doc-draft');
+      expect((await fetch(`${base}/${result.project.id}/composition/document/playback`)).status).toBe(200);
+      expect(await (await fetch(`${base}/${result.project.id}/composition/document/playback`)).json()).toEqual({ native: false, reason: 'imported-source-inert' });
+    }
     const collection = await getCollection(musicVideoCollectionId(result.project.id));
     expect(collection.items).toHaveLength(1);
     expect((await (await upload()).json()).project.id).toBe(result.project.id);

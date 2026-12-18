@@ -31,7 +31,7 @@ import { projectTakeAssets } from './mediaPool.js';
 import * as projectLogic from './projectsLogic.js';
 import { collectMusicVideoReferences, remapMusicVideoReferences } from './bundleReferences.js';
 import { validateMusicVideoBundle } from './bundleManifest.js';
-import { remapDocumentDirectories, snapshotDocuments, validateGeneratedIndexes } from './bundles/documents.js';
+import { pruneDocumentAliases, remapDocumentDirectories, snapshotDocuments, validateGeneratedIndexes } from './bundles/documents.js';
 import { publishWorkspace } from '../film/bundleWorkspace.js';
 
 const bad = message => new ServerError(message, { status: 400, code: 'MUSIC_VIDEO_BUNDLE_INVALID' });
@@ -105,10 +105,11 @@ export async function streamMusicVideoBundle(id, res, { signal } = {}) {
       assets.push(asset); byName.set(key, asset); contents.set(staged.sha256, staged.path);
     }
     const hasDocuments = project.composition?.mode === 'document' || project.composition?.document || project.composition?.documentDraft;
-    const docSnapshot = hasDocuments ? await snapshotDocuments(project, snapshot, { signal }) : null;
+    const exportedProject = hasDocuments ? pruneDocumentAliases(project) : project;
+    const docSnapshot = hasDocuments ? await snapshotDocuments(exportedProject, snapshot, { signal }) : null;
     if (docSnapshot) for (const [digest, path] of docSnapshot.contents) contents.set(digest, path);
     const manifest = { format: 'portos.music-video.bundle', version: docSnapshot ? 2 : 1, ...(docSnapshot ? { documents: docSnapshot.documents } : {}),
-      project: JSON.parse(JSON.stringify(project)), collection, catalog, history, audio, assets };
+      project: JSON.parse(JSON.stringify(exportedProject)), collection, catalog, history, audio, assets };
     const plan = validateMusicVideoBundle(manifest);
     catalogMediaPlan(catalog, plan.assets, { preserveIdentity: true });
     if (!isDeepStrictEqual(await requireSource(id), project)) throw conflict('Music Video changed during export');

@@ -12,6 +12,9 @@ const mode = process.argv[2] || 'daw';
 if (!['daw', 'film', 'production', 'music-video'].includes(mode)) throw new Error('Choose daw, film, production or music-video');
 const boundary = process.argv[3] || 'before-commit';
 if (!['before-commit', 'after-commit'].includes(boundary)) throw new Error('Choose before-commit or after-commit');
+const variant = process.argv[4] || 'code';
+if (mode !== 'music-video' && process.argv[4]) throw new Error('A variant applies only to music-video');
+if (!['code', 'document'].includes(variant)) throw new Error('Choose code or document');
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = await mkdtemp(join(tmpdir(), `portos-${mode}-crash-`));
 const title = mode === 'daw' ? `Fictional crash bundle ${randomUUID()}` : mode === 'film' ? `Fictional film crash ${randomUUID()}` : mode === 'music-video' ? `Fictional music video crash ${randomUUID()}` : `Fictional production crash ${randomUUID()}`;
@@ -22,7 +25,7 @@ const run = phase => new Promise((resolve, reject) => {
   const child = spawn('npm', ['run', 'test:db', '--prefix', 'server', '--', `routes/${testFile}BundleCrash.db.test.js`], {
     cwd: repo, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PGTESTDATABASE: 'portos_test', PORTOS_REQUIRE_DB: '1',
       PORTOS_BUNDLE_CRASH_ROOT: root, PORTOS_BUNDLE_CRASH_TITLE: title, PORTOS_BUNDLE_CRASH_PHASE: phase,
-      PORTOS_BUNDLE_CRASH_BOUNDARY: boundary },
+      PORTOS_BUNDLE_CRASH_BOUNDARY: boundary, PORTOS_BUNDLE_CRASH_VARIANT: variant },
   });
   let output = '';
   for (const [stream, target] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) stream.on('data', chunk => {
@@ -41,7 +44,7 @@ try {
   }
   const retried = await run('retry');
   if (retried.code !== 0) throw new Error('The restarted import failed its recovery assertions');
-  console.log(`Disposable ${mode} ${boundary} process-kill recovery passed`);
+  console.log(`Disposable ${mode}${mode === 'music-video' ? ` ${variant}` : ''} ${boundary} process-kill recovery passed`);
 } catch (error) {
   failure = error;
 } finally {
