@@ -4,8 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { saveWritersRoomPreviz } from '../../services/apiWritersRoom';
 import toast from '../ui/Toast';
-
-const EMPTY = Object.freeze({ cast: [], shots: {} });
+import { EMPTY_FILM_PREVIZ as EMPTY } from '../../../../server/lib/film/filmPreviz.js';
 
 export default function useFilmPreviz({ work, onChange, onConflict }) {
   const draftId = work.activeDraftVersionId;

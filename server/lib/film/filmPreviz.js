@@ -49,7 +49,8 @@ export const FILM_PREVIZ_BUILTIN_SETS = Object.freeze({
 });
 
 // Versions saved before previz have none.
-const EMPTY = Object.freeze({ cast: [], shots: {} });
+/** A version with no blocking yet. */
+export const EMPTY_FILM_PREVIZ = Object.freeze({ cast: [], shots: {} });
 const catalogGreybox = (entry) => (entry?.ingredient?.type === 'place' && entry.ingredient.payload?.greybox && typeof entry.ingredient.payload.greybox === 'object'
   ? entry.ingredient.payload.greybox : null);
 
@@ -98,7 +99,7 @@ const toTime = (scene, at) => round(scene.startSec + at * (scene.endSec - scene.
  * linked Catalog places and their loaded records by ingredient id.
  */
 export function filmPrevizProject(previz, scenes, catalog = {}) {
-  const doc = previz || EMPTY;
+  const doc = previz || EMPTY_FILM_PREVIZ;
   const cast = doc.cast || [];
   const byId = new Map(cast.map((instance) => [instance.id, instance]));
   const subjects = castSubjects(cast);
@@ -188,7 +189,7 @@ export function newFilmPrevizInstanceId(cast, name) {
  * (`catalog.characters`, `[{ id, name }]`). Returns `{ previz, added }` (the shot IDs filled).
  */
 export function buildFilmPreviz(previz, scenes, catalog = {}) {
-  const doc = previz || EMPTY;
+  const doc = previz || EMPTY_FILM_PREVIZ;
   let cast = [...(doc.cast || [])];
   if (!cast.length) {
     for (const character of (catalog.characters || []).slice(0, FILM_PREVIZ_LIMITS.cast)) {
@@ -213,7 +214,7 @@ export function buildFilmPreviz(previz, scenes, catalog = {}) {
  * whose Catalog character is no longer linked.
  */
 export function filmPrevizProblems(previz, scenes, catalog = {}) {
-  const doc = previz || EMPTY;
+  const doc = previz || EMPTY_FILM_PREVIZ;
   const ids = new Set((scenes || []).map((scene) => scene.sceneId));
   const characterIds = new Set((catalog.characters || []).map((character) => character.id));
   const missingSets = [];

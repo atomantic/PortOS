@@ -14,6 +14,15 @@ const label = 'text-[11px] text-port-text-muted';
 const POSE_LABELS = { stand: 'Standing', walk: 'Walking', run: 'Running', crouch: 'Crouching', sit: 'Seated' };
 const fixed = (value, digits = 2) => (Number.isFinite(value) ? Number(value.toFixed(digits)) : 0);
 
+// A shot without one instance: their blocking and every pick that named them (point of view, aim, in frame).
+const withoutInstance = (shot, id) => ({
+  ...shot,
+  holderId: shot.holderId === id ? null : shot.holderId ?? null,
+  aimId: shot.aimId === id ? null : shot.aimId ?? null,
+  visibleIds: Array.isArray(shot.visibleIds) ? shot.visibleIds.filter((item) => item !== id) : shot.visibleIds ?? null,
+  blocking: (shot.blocking || []).filter((track) => track.instanceId !== id),
+});
+
 /** A number that commits on blur or Enter, so typing never saves half a value. */
 function NumberField({ id, value, onCommit, min, max, step = 0.1, title }) {
   const [text, setText] = useState(String(value));
@@ -91,13 +100,7 @@ function CastList({ cast, names, catalog, commit }) {
   const patch = (id, change) => commit((previz) => ({ ...previz, cast: previz.cast.map((item) => (item.id === id ? { ...item, ...change } : item)) }));
   const remove = (id) => commit((previz) => ({
     cast: previz.cast.filter((item) => item.id !== id),
-    shots: Object.fromEntries(Object.entries(previz.shots).map(([shotId, shot]) => [shotId, {
-      ...shot,
-      holderId: shot.holderId === id ? null : shot.holderId ?? null,
-      aimId: shot.aimId === id ? null : shot.aimId ?? null,
-      visibleIds: Array.isArray(shot.visibleIds) ? shot.visibleIds.filter((item) => item !== id) : shot.visibleIds ?? null,
-      blocking: (shot.blocking || []).filter((track) => track.instanceId !== id),
-    }])),
+    shots: Object.fromEntries(Object.entries(previz.shots).map(([shotId, shot]) => [shotId, withoutInstance(shot, id)])),
   }));
   return (
     <section aria-label="Cast instances" className="space-y-1.5">
@@ -170,7 +173,7 @@ function PersonEditor({ instance, name, track, at, shot, patchShot }) {
           }))} />
           Eyeline
         </label>
-        <button type="button" className="port-studio-btn" onClick={() => patchShot((current) => ({ ...current, blocking: current.blocking.filter((entry) => entry.instanceId !== instance.id) }))}>
+        <button type="button" className="port-studio-btn" onClick={() => patchShot((current) => withoutInstance(current, instance.id))}>
           {`Leave ${name} out`}
         </button>
       </div>

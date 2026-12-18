@@ -422,12 +422,18 @@ describe('Film 3D blocking', () => {
     await waitFor(() => expect(saved().previz.shots.pier.holderId).toBe(first.id));
     expect(screen.getByTestId('previz-frame')).toHaveTextContent(/^pier: Captain 2 at /);
     expect(screen.getByText(/POV: Captain \(standing\)/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Key camera here' })).toBeDisabled();
 
     // A head-only glance keys at the playhead without turning the body.
     const turn = screen.getByLabelText('Head turn°', { selector: `#film-person-${extra.id}-head-yaw` });
     fireEvent.change(turn, { target: { value: '45' } });
     fireEvent.blur(turn);
     await waitFor(() => expect(saved().previz.shots.pier.blocking[1].keys[0]).toEqual(expect.objectContaining({ at: 0, facingDegrees: 0, head: { yaw: 45, pitch: 0, roll: 0 } })));
+
+    // Leaving the holder out of the shot also ends their point of view, so the camera can be keyed again.
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Captain out' }));
+    await waitFor(() => expect(saved().previz.shots.pier).toEqual(expect.objectContaining({ holderId: null, blocking: [expect.objectContaining({ instanceId: extra.id })] })));
+    expect(screen.getByRole('button', { name: 'Key camera here' })).toBeEnabled();
 
     // Orbit looks around the set without changing the shot's camera; Take returns to the picture.
     fireEvent.click(screen.getByRole('button', { name: 'Orbit' }));
