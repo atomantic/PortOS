@@ -97,7 +97,7 @@ router.post('/sessions/:id/import-track', asyncHandler(async (req, res) => {
 router.post('/sessions/:id/bounce', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const bounceOptions = validateRequest(dawBounceSchema, req.body ?? {});
-  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, deleted: _deleted, ...arrangement } =
+  const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, deleted: _deleted, bundleImport: _bundleImport, ...arrangement } =
     await getDawSession(validateRequest(dawSessionId, req.params.id));
   if (bounceOptions.laneIds?.some((id) => !arrangement.lanes.some((lane) => lane.id === id))) {
     throw new ServerError('Requested lane is missing from the session', { status: 400, code: 'VALIDATION_ERROR' });
