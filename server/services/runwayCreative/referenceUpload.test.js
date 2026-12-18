@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { uploadCreativeReference } from './referenceUpload.js';
+import { uploadCreativeImages, uploadCreativeReference } from './referenceUpload.js';
 
 const mocks = vi.hoisted(() => ({ duration: vi.fn(), put: vi.fn(), resolve: vi.fn() }));
 vi.mock('../../lib/ffmpeg.js', () => ({ probeVideoDuration: mocks.duration, probeVideoStreamInfo: async () => ({ width: 128 }) }));
@@ -66,4 +66,23 @@ it('checks clip duration before asking Runway for storage', async () => {
   mocks.duration.mockResolvedValueOnce(361);
   await expect(uploadCreativeReference(client, file, limits, x => x)).rejects.toThrow('Split longer cuts into scenes');
   expect(client.call).not.toHaveBeenCalled();
+});
+
+it('stages gallery stills in order under generic names and their own image types', async () => {
+  const single = { ...init, numberOfParts: 1, partSizeBytes: 9, uploadUrls: [url(1)] };
+  const client = { call: vi.fn()
+    .mockResolvedValueOnce(single).mockResolvedValueOnce({ kind: 'upload_complete', assetUrl: 'https://assets.runwayml.com/a.png' })
+    .mockResolvedValueOnce(single).mockResolvedValueOnce({ kind: 'upload_complete', assetUrl: 'https://assets.runwayml.com/b.jpg' }) };
+  const stills = [{ ...file, filename: 'previz.png', mimeType: 'image/png' }, { ...file, filename: 'cast.jpg', mimeType: 'image/jpeg' }];
+  expect(await uploadCreativeImages(client, stills, x => x)).toEqual(['https://assets.runwayml.com/a.png', 'https://assets.runwayml.com/b.jpg']);
+  expect(client.call.mock.calls.filter(([name]) => name === 'init_upload').map(([, args]) => [args.filename, args.mimeType]))
+    .toEqual([['portos-reference.png', 'image/png'], ['portos-reference.jpg', 'image/jpeg']]);
+  expect(mocks.put.mock.calls.map(([, { headers }]) => headers['Content-Type'])).toEqual(['image/png', 'image/jpeg']);
+  expect(mocks.duration).not.toHaveBeenCalled();
+});
+
+it('stops before storing a still if Runway initializes a different file type', async () => {
+  const client = mockClient({ ...init, mimeType: 'video/mp4' });
+  await expect(uploadCreativeImages(client, [{ ...file, mimeType: 'image/png' }], x => x)).rejects.toThrow('did not initialize');
+  expect(mocks.put).not.toHaveBeenCalled();
 });

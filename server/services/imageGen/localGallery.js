@@ -51,7 +51,11 @@ const MAX_GALLERY_UPLOAD_PIXELS = 96 * 1000 * 1000;
  * @param {string} [generationPrompt] - Original prompt from the generation service
  * @returns {Promise<{ filename: string, path: string, metadata: object }>}
  */
-export async function saveUploadedGalleryImage(base64Data, tempPath, generationPrompt) {
+/**
+ * `generation` records a provider import's model and inputs in the sidecar along with
+ * the saved pixel size; plain uploads omit it and keep their metadata as before.
+ */
+export async function saveUploadedGalleryImage(base64Data, tempPath, generationPrompt, generation) {
   const input = tempPath || Buffer.from(base64Data, 'base64');
   let header = input;
   if (tempPath) {
@@ -82,11 +86,13 @@ export async function saveUploadedGalleryImage(base64Data, tempPath, generationP
   const staging = `${output}.tmp`;
   try {
     const { default: sharp } = await import('sharp');
+    let size;
     try {
-      await sharp(input, { limitInputPixels: MAX_GALLERY_UPLOAD_PIXELS }).rotate().png().toFile(staging);
+      size = await sharp(input, { limitInputPixels: MAX_GALLERY_UPLOAD_PIXELS }).rotate().png().toFile(staging);
     } catch {
       throw new ServerError('That file could not be read as an image', { status: 400, code: 'UNSUPPORTED_IMAGE' });
     }
+    if (generation) Object.assign(metadata, generation, { width: size.width, height: size.height });
     // Encoding stays outside admission. Publish the final file, metadata, and
     // derived database row together so a backup cannot split those writes.
     return await withBackupAssetPublication(async () => {
@@ -104,7 +110,7 @@ export async function saveUploadedGalleryImage(base64Data, tempPath, generationP
         }
       }).catch(() => {});
       console.log(`📥 Saved uploaded gallery image: ${filename} (PNG from ${detected.mime})`);
-      return { filename, path: `/data/images/${filename}`, metadata };
+      return { filename, path: `/data/images/${filename}`, metadata, width: size.width, height: size.height };
     });
   } finally {
     await unlinkGuarded(staging).catch(() => {});

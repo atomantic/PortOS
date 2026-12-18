@@ -1,6 +1,9 @@
 /** Validate Creative workspace model capabilities against the single-output Media Gen request. */
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { RUNWAY_SEED_AUDIO_MODELS, RUNWAY_VIDEO_AUDIO_SECONDS, runwayCreativeModelIdSchema } from '../../lib/runwayCreativeValidation.js';
+import {
+  RUNWAY_CREATIVE_UPLOAD_FILENAMES, RUNWAY_IMAGE_REFERENCE_MAX_COUNT, RUNWAY_IMAGE_REFERENCE_MIME_TYPES, RUNWAY_SEED_AUDIO_MODELS,
+  RUNWAY_VIDEO_AUDIO_SECONDS, runwayCreativeModelIdSchema, runwayCreativeRatioSchema,
+} from '../../lib/runwayCreativeValidation.js';
 import { z } from '../../lib/schema/index.js';
 import { creativeError } from './client.js';
 
@@ -28,6 +31,7 @@ const numberLimit = z.union([z.literal(true), numericRange]);
 const stringLimit = z.union([z.literal(true), z.object({
   values: z.array(z.string()).optional(), textToVideo: z.array(z.string()).optional(),
 })]);
+const countRange = z.object({ min: z.number().int().min(0).optional(), max: z.number().int().min(0).optional() });
 const settings = z.object({
   promptText: z.union([z.literal(true), z.object({ maxLength: z.number().int().positive() })]).optional(),
   text: z.union([z.literal(true), z.object({ maxLength: z.number().int().positive() })]).optional(),
@@ -36,6 +40,7 @@ const settings = z.object({
   duration: z.union([z.literal(true), numericRange.extend({ byResolution: z.record(z.string(), numericRange).optional() })]).optional(),
   ratio: stringLimit.optional(),
   resolution: stringLimit.optional(),
+  referenceImages: z.union([z.literal(true), countRange]).optional(),
 });
 const detailSchema = z.object({ ...availability, model: modelRow.extend({ settings: settings.default({}) }) });
 
@@ -117,7 +122,8 @@ function acceptsSettings(row, args) {
     return args.text.length <= max && (!args.seedAudio || acceptsVideoReference(row));
   }
   if (args.promptText.length > (limits.promptText?.maxLength ?? Infinity)) return false;
-  if (row.modality === 'image') return limits.count === undefined || acceptsNumber(limits.count, args.count);
+  if (row.modality === 'image') return (limits.count === undefined || acceptsNumber(limits.count, args.count))
+    && (args.ratio === undefined || acceptsString(limits.ratio, args.ratio));
   return acceptsDuration(limits.duration, args.duration, args.resolution) && acceptsString(limits.ratio, args.ratio)
     && (args.resolution === undefined || acceptsString(limits.resolution, args.resolution));
 }
@@ -134,15 +140,49 @@ function referenceLimits(speechTool) {
 }
 
 const uploadReference = { url: 'https://media.runwayml.com/reference.mp4', durationSeconds: RUNWAY_VIDEO_AUDIO_SECONDS.min };
-const canUpload = (tools, speech, row) => {
+// Stands in for a provider asset URL until the operator's still is uploaded; never sent to a paid tool.
+const imagePlaceholder = 'https://media.runwayml.com/reference.png';
+function canUploadFile(tools, mimeType) {
   const find = name => tools.find(tool => tool.name === name);
-  return supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', uploadReference))
-    && supportsCall(find('init_upload'), { filename: 'portos-reference.mp4', fileSize: 1, mimeType: 'video/mp4', rationale })
+  const filename = RUNWAY_CREATIVE_UPLOAD_FILENAMES[mimeType];
+  return supportsCall(find('init_upload'), { filename, fileSize: 1, mimeType, rationale })
     && supportsCall(find('complete_upload'), {
-      uploadId: 'discovery-only', filename: 'portos-reference.mp4', mimeType: 'video/mp4', rationale,
-      parts: [{ partNumber: 1, etag: 'discovery-only' }],
+      uploadId: 'discovery-only', filename, mimeType, rationale, parts: [{ partNumber: 1, etag: 'discovery-only' }],
     });
-};
+}
+const canUpload = (tools, speech, row) => supportsCall(speech, generationArgs('audio', row.id, 'PortOS model discovery', uploadReference))
+  && canUploadFile(tools, 'video/mp4');
+
+/** The advertised reference item key: the tool takes `referenceImages: [{ uri }]` or `[{ url }]`, nothing else. */
+function referenceKey(tool) {
+  const field = tool?.inputSchema?.properties?.referenceImages;
+  const item = field?.type === 'array' && field.items?.type === 'object' ? field.items.properties : null;
+  return item ? ['uri', 'url'].find(key => item[key]?.type === 'string') ?? null : null;
+}
+const referenceArgs = (key, urls) => urls.map(url => ({ [key]: url }));
+
+/**
+ * Still controls come from both the live tool schema and the model detail: a ratio is
+ * offered only when the model lists it and the shared tool accepts it, and references
+ * only when the model takes image input and Runway can stage each supported file type.
+ */
+function stillControls(tools, tool, model) {
+  const base = generationArgs('image', model.id, 'PortOS model discovery');
+  const advertised = model.settings.ratio;
+  const listed = advertised === true ? tool?.inputSchema?.properties?.ratio?.enum : advertised?.values;
+  const ratios = [...new Set(Array.isArray(listed) ? listed : [])].filter(ratio => runwayCreativeRatioSchema.safeParse(ratio).success
+    && acceptsString(advertised, ratio) && supportsCall(tool, { ...base, ratio }));
+  const key = model.inputs?.includes('image') ? referenceKey(tool) : null;
+  const field = tool?.inputSchema?.properties?.referenceImages;
+  const limit = model.settings.referenceImages === true ? {} : model.settings.referenceImages;
+  const min = Math.max(1, field?.minItems ?? 1, limit?.min ?? 1);
+  const max = Math.min(RUNWAY_IMAGE_REFERENCE_MAX_COUNT, field?.maxItems ?? Infinity, limit?.max ?? Infinity);
+  const mimeTypes = key && min <= max ? RUNWAY_IMAGE_REFERENCE_MIME_TYPES.filter(type => canUploadFile(tools, type)) : [];
+  const references = mimeTypes.length && supportsCall(tool, { ...base, referenceImages: referenceArgs(key, Array(min).fill(imagePlaceholder)) })
+    && supportsCall(tool, { ...base, referenceImages: referenceArgs(key, Array(max).fill(imagePlaceholder)) })
+    ? { min, max, mimeTypes, key } : null;
+  return { ...(ratios.length ? { ratios } : {}), ...(references ? { references } : {}) };
+}
 
 function generationArgs(kind, model, promptText, reference) {
   if (kind === 'audio') return { model, text: promptText, rationale,
@@ -197,7 +237,10 @@ export async function discoverCreativeModels(client) {
       const localUpload = limits && canUpload(tools, speech, row);
       const videoReference = taskReference || localUpload ? { ...limits, ...(localUpload ? { localUpload: true } : {}),
         ...(!taskReference ? { taskUnavailable: true } : {}) } : null;
-      models[row.modality].push({ id: row.id, label: row.name, ...(row.modality === 'audio' ? {
+      const still = row.modality === 'image' ? stillControls(tools, tools.find(tool => tool.name === row.tool), detail) : {};
+      models[row.modality].push({ id: row.id, label: row.name, ...(still.ratios ? { ratios: still.ratios } : {}),
+        ...(still.references ? { references: { min: still.references.min, max: still.references.max, mimeTypes: still.references.mimeTypes } } : {}),
+        ...(row.modality === 'audio' ? {
         promptLimit: Math.min(row.id === 'seed-audio-1.0' ? 2048 : 8000, detail.settings.text?.maxLength ?? Infinity),
         ...(videoReference ? { videoReference } : {}),
       } : {}) });
@@ -207,7 +250,12 @@ export async function discoverCreativeModels(client) {
   return { models, catalog: { status, entries } };
 }
 
-export async function verifyCreativeSubmission(client, { kind, model, prompt, referenceTaskId, referenceFile }) {
+const STILL_MISMATCH = 'This model does not accept that aspect ratio or reference set. Refresh models to see its current controls.';
+const incompatible = (message = 'This model cannot run the current PortOS request. Refresh models or choose another model.') => creativeError(
+  message, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE', 400,
+);
+
+export async function verifyCreativeSubmission(client, { kind, model, prompt, referenceTaskId, referenceFile, ratio, referenceImages = [] }) {
   const tools = await client.listTools();
   requireTool(tools, 'get_task', { id: 'discovery-only' });
   const result = await listModels(client, tools, { modality: kind, query: model });
@@ -218,13 +266,29 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, re
   const tool = tools.find(item => item.name === row?.tool);
   const wantsVideo = referenceFile || referenceTaskId;
   const videoReference = wantsVideo ? referenceLimits(tool) : null;
-  const args = generationArgs(kind, model, prompt, referenceFile && videoReference
-    ? { ...uploadReference, durationSeconds: videoReference.min }
-    : referenceTaskId ? { taskId: referenceTaskId } : null);
-  if (!row || !eligible(row, kind) || !supportsCall(tool, args) || (wantsVideo && !videoReference)
-    || (referenceFile && !canUpload(tools, tool, row))
-    || !await verifyModel(client, tools, row, args)) {
-    throw creativeError('This model cannot run the current PortOS request. Refresh models or choose another model.', 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE', 400);
+  const key = referenceImages.length ? referenceKey(tool) : null;
+  const args = {
+    ...generationArgs(kind, model, prompt, referenceFile && videoReference
+      ? { ...uploadReference, durationSeconds: videoReference.min }
+      : referenceTaskId ? { taskId: referenceTaskId } : null),
+    ...(ratio ? { ratio } : {}),
+    ...(key ? { referenceImages: referenceArgs(key, referenceImages.map(() => imagePlaceholder)) } : {}),
+  };
+  const stills = ratio || referenceImages.length;
+  if (!row || !eligible(row, kind) || (stills && kind !== 'image') || (wantsVideo && !videoReference)
+    || (referenceFile && !canUpload(tools, tool, row))) throw incompatible();
+  if (!supportsCall(tool, args)) {
+    throw stills ? incompatible(STILL_MISMATCH) : incompatible();
   }
-  return { tool: generationTools[kind], args, videoReference, acceptsArgs: value => supportsCall(tool, value) };
+  const detail = await verifyModel(client, tools, row, args);
+  if (!detail) throw incompatible();
+  const { ratios = [], references } = kind === 'image' ? stillControls(tools, tool, detail) : {};
+  if ((ratio && !ratios.includes(ratio)) || (referenceImages.length && (!references
+    || referenceImages.length < references.min || referenceImages.length > references.max))) {
+    throw incompatible(STILL_MISMATCH);
+  }
+  return {
+    tool: generationTools[kind], args, videoReference, imageReference: referenceImages.length ? references : null,
+    acceptsArgs: value => supportsCall(tool, value),
+  };
 }

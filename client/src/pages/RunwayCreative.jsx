@@ -1,5 +1,6 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
+import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
 import { Link } from '../lib/router/index.js';
 import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
 import {
@@ -8,6 +9,9 @@ import {
 } from '../services/apiRunwayCreative.js';
 
 const PROMPT_LIMIT = 1000;
+// Mirrors the server's gallery-filename and 16 MiB checks; the server re-reads each file's bytes.
+const REFERENCE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:png|jpe?g|webp)$/i;
+const REFERENCE_MAX_BYTES = 16 * 1024 * 1024;
 
 const OPTIONS = { silent: true };
 const TASK_KEY = 'portos-runway-creative-task';
@@ -23,6 +27,10 @@ export default function RunwayCreative() {
   const [prompt, setPrompt] = useState('');
   const [referenceTaskId, setReferenceTaskId] = useState('');
   const [referenceFile, setReferenceFile] = useState(null);
+  const [ratio, setRatio] = useState('');
+  const [stills, setStills] = useState([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [stillError, setStillError] = useState(null);
   const [task, setTask] = useState(() => safeReadJsonSession(TASK_KEY));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -76,7 +84,26 @@ export default function RunwayCreative() {
   const referenceId = reference && !reference.taskUnavailable && !videoFile ? referenceTaskId.trim() : '';
   const soundtrack = !!(referenceId || videoFile);
   const invalidFile = videoFile && (!/\.mp4$/i.test(videoFile.name) || videoFile.size === 0 || videoFile.size > 128 * 1024 * 1024);
-  const canGenerate = !!connected && !!selected && !!prompt.trim() && task?.status !== 'running'
+  // Derived from the current model so a stale choice is never submitted after switching models.
+  const ratios = kind === 'image' ? choice?.ratios ?? [] : [];
+  const sentRatio = ratios.includes(ratio) ? ratio : '';
+  const stillLimits = kind === 'image' ? choice?.references : null;
+  const sentStills = stillLimits ? stills.slice(0, stillLimits.max) : [];
+  const tooFewStills = sentStills.length > 0 && sentStills.length < stillLimits.min;
+  const addStill = (item) => {
+    setStillError(null);
+    if (!REFERENCE_NAME.test(item.filename ?? '') || (item.fileSizeBytes ?? 0) > REFERENCE_MAX_BYTES) {
+      setStillError('Choose a PNG, JPEG or WebP gallery still up to 16 MiB.');
+    } else if (stills.some(still => still.filename === item.filename)) {
+      setStillError('That still is already a reference.');
+    } else setStills([...sentStills, { filename: item.filename, thumbnailUrl: item.thumbnailUrl }]);
+  };
+  const moveStill = (index, offset) => {
+    const next = [...sentStills];
+    [next[index], next[index + offset]] = [next[index + offset], next[index]];
+    setStills(next);
+  };
+  const canGenerate = !!connected && !!selected && !!prompt.trim() && task?.status !== 'running' && !tooFewStills
     && !invalidFile && !isTextOverLimit(prompt, promptLimit) && (!referenceId || /^[A-Za-z0-9_-]{8,120}$/.test(referenceId));
   const connect = () => act(async () => {
     const { authorizationUrl } = await runwayCreativeConnect({ origin: window.location.origin }, OPTIONS);
@@ -95,7 +122,10 @@ export default function RunwayCreative() {
     event.preventDefault();
     if (!canGenerate) return;
     void act(async () => {
-      const input = { kind, model: selected, prompt: prompt.trim(), ...(referenceId ? { referenceTaskId: referenceId } : {}) };
+      const input = {
+        kind, model: selected, prompt: prompt.trim(), ...(referenceId ? { referenceTaskId: referenceId } : {}),
+        ...(sentRatio ? { ratio: sentRatio } : {}), ...(sentStills.length ? { referenceImages: sentStills.map(still => still.filename) } : {}),
+      };
       let body = input;
       if (videoFile) {
         body = new FormData();
@@ -140,6 +170,41 @@ export default function RunwayCreative() {
                 </select>
               </label>
               {kind === 'audio' && !choices.length && <p role="status">This Runway workspace did not advertise a compatible Seed Audio model.</p>}
+              {kind === 'image' && choice && (
+                <>
+                  {ratios.length > 0 ? (
+                    <label className="space-y-1" htmlFor="runway-creative-ratio">Aspect ratio
+                      <select id="runway-creative-ratio" className={field} value={sentRatio} onChange={(event) => setRatio(event.target.value)}>
+                        <option value="">Model default</option>
+                        {ratios.map(value => <option key={value} value={value}>{value}</option>)}
+                      </select>
+                    </label>
+                  ) : <p className="text-sm text-port-muted">{choice.label} does not advertise an aspect ratio setting. Runway uses its default framing.</p>}
+                  {stillLimits ? (
+                    <fieldset className="space-y-2">
+                      <legend>Gallery references (optional, in order)</legend>
+                      {sentStills.length > 0 && (
+                        <ol className="space-y-2">
+                          {sentStills.map((still, index) => (
+                            <li key={still.filename} className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm text-port-muted">{index + 1}.</span>
+                              {still.thumbnailUrl && <img src={still.thumbnailUrl} alt="" className="h-10 w-10 rounded object-cover" />}
+                              <span className="min-w-0 flex-1 truncate text-sm">{still.filename}</span>
+                              <button type="button" className={button} disabled={index === 0} onClick={() => moveStill(index, -1)}>Move {still.filename} up</button>
+                              <button type="button" className={button} disabled={index === sentStills.length - 1} onClick={() => moveStill(index, 1)}>Move {still.filename} down</button>
+                              <button type="button" className={button} onClick={() => setStills(sentStills.filter((_, i) => i !== index))}>Remove {still.filename}</button>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                      <button type="button" className={button} disabled={sentStills.length >= stillLimits.max} onClick={() => setPickerOpen(true)}>Add gallery still</button>
+                      <p className="text-sm text-port-muted">Use up to {stillLimits.max} PNG, JPEG or WebP stills, such as a previz capture or a cast sheet. PortOS uploads each one to your Runway workspace before generating.</p>
+                      {tooFewStills && <p role="alert" className="text-sm text-port-error">{choice.label} needs at least {stillLimits.min} references, or none.</p>}
+                      {stillError && <p role="alert" className="text-sm text-port-error">{stillError}</p>}
+                    </fieldset>
+                  ) : <p className="text-sm text-port-muted">{choice.label} does not accept gallery references here. It generates from the prompt only.</p>}
+                </>
+              )}
               {reference && (
                 <fieldset className="space-y-2">
                   <legend>Video reference (optional)</legend>
@@ -159,6 +224,7 @@ export default function RunwayCreative() {
               <div><button type="submit" className={button} disabled={busy || !canGenerate}>Generate with Runway credits</button></div>
             </form>
           )}
+          <GalleryImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addStill} />
           {task && (
             <div className="flex flex-wrap items-center gap-2" aria-live="polite">
               <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.status === 'imported' ? task.kind === 'audio' ? 'Saved to Music Tracks.' : 'Saved to Media History.' : 'Runway reported a failed generation.'}</p>
@@ -183,9 +249,14 @@ export default function RunwayCreative() {
               {task.status === 'ready' && task.kind === 'audio' && Object.keys(task.savedAudio ?? {}).length > 0 &&
                 <Link className="underline" to="/music/daw">Open Music DAW</Link>}
               {task.status === 'ready' && task.kind !== 'audio' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                const { key } = await runwayCreativeImport({ id: task.id, kind: task.kind, prompt: task.prompt }, OPTIONS);
-                applyTask({ id: task.id, kind: task.kind, key, status: 'imported' });
+                const { id, kind: taskKind, prompt: sentPrompt, model: sentModel, ratio: sentTaskRatio, referenceImages } = task;
+                const { key, width, height } = await runwayCreativeImport({
+                  id, kind: taskKind, prompt: sentPrompt,
+                  ...(taskKind === 'image' ? { model: sentModel, ...(sentTaskRatio ? { ratio: sentTaskRatio } : {}), ...(referenceImages ? { referenceImages } : {}) } : {}),
+                }, OPTIONS);
+                applyTask({ id, kind: taskKind, key, status: 'imported', ...(width && height ? { width, height } : {}) });
               })}>Save to Media History</button>}
+              {task.status === 'imported' && task.width && <p>Saved at {task.width} × {task.height} pixels.</p>}
               {task.status === 'imported' && <Link className="underline" to={`/media/history?preview=${encodeURIComponent(task.key)}`}>Open result</Link>}
               {task.status === 'running' && <a className="underline" href="https://app.runwayml.com/" target="_blank" rel="noreferrer">Open Runway</a>}
               {task.status !== 'running' && <button type="button" className={button} disabled={busy} onClick={() => applyTask(null)}>Clear result</button>}

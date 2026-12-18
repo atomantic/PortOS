@@ -111,7 +111,7 @@ Disconnect removes the local credential; revoke the PortOS connection in Runway
 if you want to revoke it remotely as well.
 
 Check the connection to load the workspace's current Runway Creative model
-catalog. PortOS offers compatible prompt-only images, five-second 16:9 videos,
+catalog. PortOS offers compatible images, five-second 16:9 videos,
 and Seed Audio models that are available to the connected workspace. Seedream variants can
 appear when the catalog reports access. PortOS verifies the model's operation and
 settings again before submitting. If Runway returns stale or unknown availability,
@@ -134,6 +134,21 @@ original submission, even after a reload or an edit to the next prompt.
 API clients can supply that same optional `prompt` alongside `id` and `kind`
 when posting to `/api/video-gen/runway-creative/import`. If neither source
 provides it, the importer still looks for prompt metadata in the media file.
+
+For **Image**, PortOS reads each model's still controls from the live
+`generate_image` schema and the model detail. **Aspect ratio** lists only the
+ratios both advertise, such as 16:9. **Model default** sends no ratio, and
+Runway then frames the still itself. **Gallery references** let you add an ordered list of
+local PNG, JPEG or WebP stills, such as a previz capture or a cast sheet, up to
+the model's advertised count and 16 MiB each. PortOS checks each file's type, size and count,
+and the model's current support, before the paid call. It then uploads each still to
+your Runway workspace under a generic name and sends only Runway's asset handles.
+Local paths, credentials and signed URLs never enter the prompt or saved
+metadata. A model with no advertised ratio or reference input says so and
+generates from the prompt alone. In `/models`, an image entry carries `ratios`
+and `references` (`min`, `max`, `mimeTypes`) only when it supports them.
+**Save to Media History** records the model, ratio and reference filenames
+with the still, and shows the saved pixel size so you can check the framing.
 
 Choose **Audio (voice or soundtrack)** to send a script or sound direction to
 Seed Audio 1.0 or 1.5. If Runway advertises the compatible video reference
