@@ -4,6 +4,9 @@ import { BROWSER_SUITES, HARDWARE_BROWSER_SUITES } from '../../../../scripts/lib
 import { BROWSER_FIDELITY_ONLY_FILES, BROWSER_FIDELITY_TESTS, localPerformanceTagViolations } from '../../../../scripts/lib/browserTestProfiles.js';
 import { readText, REPO_ROOT as root, workingTreeFiles } from '../../../../scripts/lib/guardCorpus.js';
 
+const isBrowserSuite = (file, source) => !file.endsWith('.db.test.js')
+  && (source.includes('browserSuiteCanRun(') || source.includes('resolveTestChrome('));
+
 // Scans the working tree, so it is derived into the always-run set (#10312).
 describe('cross-workspace browser suite registry', () => {
   it('lists exactly the suites that gate on real Chrome (browserSuiteCanRun or resolveTestChrome)', () => {
@@ -15,8 +18,14 @@ describe('cross-workspace browser suite registry', () => {
     const paths = workingTreeFiles(root, ['server/**/*.test.js', ':!server/lib/browserSuiteGate*.test.js', ':!server/test/guards']);
     // A bare resolveTestChrome( with skipIf runs unguarded in the unit job (#16799).
     // `.db.test.js` suites are owned by the DB job (scripts/lib/dbTestFiles.js), not this registry.
-    const gated = paths.filter((file) => { const source = readText(join(root, file)); return source.includes('browserSuiteCanRun(') || (!file.endsWith('.db.test.js') && source.includes('resolveTestChrome(')); }).sort();
+    const gated = paths.filter((file) => isBrowserSuite(file, readText(join(root, file)))).sort();
     expect(gated).toEqual([...BROWSER_SUITES, ...HARDWARE_BROWSER_SUITES].sort());
+  });
+
+  it('leaves gated DB fixtures to the DB job', () => {
+    expect(isBrowserSuite('server/routes/example.db.test.js', 'browserSuiteCanRun(')).toBe(false);
+    expect(isBrowserSuite('server/routes/example.db.test.js', 'resolveTestChrome(')).toBe(false);
+    expect(isBrowserSuite('server/routes/example.browser.test.js', 'browserSuiteCanRun(')).toBe(true);
   });
 
   it('keeps the source tags bound to the manifest and the short render/export/cancel cases untagged', () => {
