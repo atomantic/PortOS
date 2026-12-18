@@ -107,7 +107,7 @@ function FilmLibrary() {
           <FilePickerButton className="port-studio-btn" accept=".zip,application/zip" disabled={importing} onChange={importBundle}>
             {importing ? 'Importing…' : 'Import Film bundle'}
           </FilePickerButton>
-          <span className="text-xs text-port-text-muted">ZIP64 bundles require PostgreSQL and available disk space.</span>
+          <span className="text-xs text-port-text-muted">Bundles cover Writers Room Film drafts. Production films and Music Video projects are not yet included. ZIP64 imports require PostgreSQL and available disk space.</span>
           {importError && <p role="alert" className="basis-full text-xs text-port-error">{importError}</p>}
         </div>
 
