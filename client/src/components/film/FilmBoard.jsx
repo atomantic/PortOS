@@ -389,7 +389,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 }
 
 export default function FilmWorkspace({
-  workId, title, body, plan, shotId, reading, onChange, onView, onGenerate,
+  workId, title, body, plan, shotId, reading, onChange, onSave, saving, onView, onGenerate,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
 }) {
@@ -630,6 +630,8 @@ export default function FilmWorkspace({
         <FilmScriptEditor
           body={body}
           onChange={onChange}
+          onSave={onSave}
+          saving={saving}
           plan={plan}
           shotId={shotId}
           onSelect={script}

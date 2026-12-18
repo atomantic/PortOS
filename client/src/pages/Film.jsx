@@ -373,6 +373,8 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
         shotId={shotId}
         reading={script}
         disabled={draft.switchingDraft}
+        saving={draft.saving}
+        onSave={draft.handleSave}
         dirty={draft.dirty}
         onChange={draft.setBody}
         onView={onView}

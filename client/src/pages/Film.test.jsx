@@ -174,8 +174,13 @@ describe('Film', () => {
     const text = screen.getByLabelText('Shot pier text');
     expect(text.value).toBe('A boat drifts.\n\nME (V.O.)\nMy return.\n[[SOUND A gull.]]');
     fireEvent.change(text, { target: { value: text.value.replace('My return.', 'We came back.') } });
+    const body = draft.activeDraftBody.replace('My return.', 'We came back.');
+    saveWritersRoomDraft.mockRejectedValueOnce(new Error('Draft changed'));
     fireEvent.click(button('Done editing'));
-    fireEvent.click(button('Rehearse shot pier'));
+    expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', body, { silent: true, baseDraft });
+    await waitFor(() => expect(button('Done editing')).toBeEnabled());
+    expect(screen.getByLabelText('Shot pier text').value).toContain('We came back.');
+    fireEvent.click(button('Rehearse'));
     expect(screen.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
     expect(screen.getByText('We came back.', { selector: 'blockquote' })).toBeInTheDocument();
     expect(screen.queryByText('Prepare a frame or clip')).not.toBeInTheDocument();
@@ -185,7 +190,6 @@ describe('Film', () => {
     saveWritersRoomDraft.mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(button('Save script'));
     await waitFor(() => expect(button('Save script')).toBeEnabled());
-    const body = draft.activeDraftBody.replace('My return.', 'We came back.');
     const next = { ...baseDraft, contentHash: 'b'.repeat(64) };
     saveWritersRoomDraft.mockResolvedValueOnce({ ...work, drafts: [next], activeDraftBody: body });
     fireEvent.keyDown(window, { key: 's', metaKey: true });
@@ -199,7 +203,7 @@ describe('Film', () => {
     expect(screen.getByText('We came back.', { selector: 'blockquote' })).toBeInTheDocument();
   });
 
-  it('starts a blank screenplay in Film and rehearses corrected timing from the full text', async () => {
+  it('saves corrected full text on Done editing before showing the formatted screenplay', async () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
     createWritersRoomWork.mockResolvedValueOnce({ id: draft.id });
     getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody: '' });
@@ -210,11 +214,51 @@ describe('Film', () => {
     fireEvent.change(input, { target: { value: draft.activeDraftBody.replace('4s', '0s') } });
     expect(screen.getByText(/needs a duration/)).toBeInTheDocument();
     expect(screen.getByText('Rehearse')).toBeDisabled();
-    fireEvent.change(input, { target: { value: draft.activeDraftBody.replace('4s', '9s') } });
+    expect(screen.getByText('Done editing')).toBeDisabled();
+    const body = draft.activeDraftBody.replace('4s', '9s');
+    fireEvent.change(input, { target: { value: body } });
+    const save = Promise.withResolvers();
+    saveWritersRoomDraft.mockReturnValueOnce(save.promise);
     fireEvent.click(screen.getByText('Done editing'));
+    expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', body, { silent: true });
+    expect(screen.getByLabelText('Full screenplay')).toHaveValue(body);
+    expect(screen.getByText('Done editing')).toBeDisabled();
+    fireEvent.keyDown(window, { key: 's', metaKey: true });
+    save.resolve({ ...draft, activeDraftBody: body });
+    await screen.findByText('Saved in Writers Room');
+    fireEvent.click(screen.getByText('Edit full text'));
+    fireEvent.click(screen.getByText('Done editing'));
+    expect(saveWritersRoomDraft).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Rehearse shot cabin' }));
     expect(screen.getByText('/ 0:15.00')).toBeInTheDocument();
     expect(screen.getByText('Come in.', { selector: 'blockquote' })).toBeInTheDocument();
+  });
+
+  it('keeps typing during a save in the editor and saves the latest text against the updated revision', async () => {
+    const first = { id: 'one', contentHash: 'a'.repeat(64) };
+    const next = { ...first, contentHash: 'b'.repeat(64) };
+    const work = { ...draft, activeDraftVersionId: first.id, drafts: [first] };
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Edit full text'));
+    const input = screen.getByLabelText('Full screenplay');
+    const body = draft.activeDraftBody.replace('My return.', 'I came back.');
+    const revised = body.replace('I came back.', 'I came back alone.');
+    const save = Promise.withResolvers();
+    saveWritersRoomDraft.mockReturnValueOnce(save.promise);
+    fireEvent.change(input, { target: { value: body } });
+    fireEvent.click(screen.getByText('Done editing'));
+    expect(saveWritersRoomDraft).toHaveBeenCalledWith(work.id, body, { silent: true, baseDraft: first });
+    fireEvent.change(input, { target: { value: revised } });
+    save.resolve({ ...work, activeDraftBody: body, drafts: [next] });
+    await waitFor(() => expect(screen.getByText('Done editing')).toBeEnabled());
+    expect(screen.getByLabelText('Full screenplay')).toHaveValue(revised);
+    expect(screen.getByText('Save script')).toBeEnabled();
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: revised, drafts: [next] });
+    fireEvent.click(screen.getByText('Done editing'));
+    expect(saveWritersRoomDraft).toHaveBeenLastCalledWith(work.id, revised, { silent: true, baseDraft: next });
+    expect(await screen.findByText('I came back alone.', { selector: 'blockquote' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Full screenplay')).not.toBeInTheDocument();
   });
 
   it('loads a local file for review and ignores a late import once the writer starts typing', async () => {
