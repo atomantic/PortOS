@@ -125,7 +125,7 @@ describe('cross-links to other music records (#4103)', () => {
 
   it('builds the in-app detail route for each known type', () => {
     expect(songLinkHref({ type: 'round', id: 'r1' })).toBe('/rounds/r1');
-    expect(songLinkHref({ type: 'track', id: 't1' })).toBe('/music/tracks/t1');
+    expect(songLinkHref({ type: 'track', id: 't1' })).toBe('/music/daw/library/t1');
     expect(songLinkHref({ type: 'round', id: 'a/b' })).toBe('/rounds/a%2Fb');
   });
 

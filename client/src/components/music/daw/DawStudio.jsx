@@ -23,6 +23,7 @@ import DawProjectLoader from './DawProjectLoader';
 import { dawSessionPath, useDawSessionList } from './useDawSessionList.js';
 
 const MusicCodeStudio = lazyWithReload(() => import('../MusicCodeStudio'));
+const TracksManager = lazyWithReload(() => import('../TracksManager'));
 const DawWorkspace = lazyWithReload(() => import('./DawWorkspace'));
 
 function NewSessionForm({ defaultTitle = 'Untitled project', busyLabel = 'Creating…', submitLabel = 'New project', onCreate }) {
@@ -89,7 +90,10 @@ function SessionList() {
         <h2 className="mb-1 text-sm font-semibold text-white">Music workspace</h2>
         <p className="mb-3 text-xs text-gray-400">Open an existing music project, or write, revise and render a track with PortOS Synth, SuperCollider, Tone.js or Strudel.</p>
         <DawTrackPicker />
-        <div className="mt-2"><DawProjectLoader showManage={false} /></div>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <DawProjectLoader showManage={false} />
+          <Link to="/music/daw/library" className={GHOST_BTN}>Manage track library</Link>
+        </div>
       </section>
       <section className="rounded-lg border border-port-border bg-port-card p-4">
         <h2 className="mb-1 flex items-center gap-2 text-sm font-semibold text-white"><AudioWaveform className="h-4 w-4" /> DAW projects</h2>
@@ -235,8 +239,14 @@ function TrackProject({ trackId }) {
     : <p role="status" className="p-4 text-sm text-port-text-muted">Opening music project…</p>;
 }
 
-export default function DawStudio() {
+export default function DawStudio({ library = false }) {
   const { id, language, trackId } = useParams();
+  if (library) return (
+    <div className="min-h-0 flex-1 overflow-auto p-4">
+      <Link to="/music/daw" className={GHOST_BTN}>DAW projects</Link>
+      <TracksManager />
+    </div>
+  );
   if (id === 'code' || language) return <div className="min-h-0 flex-1 overflow-auto"><MusicCodeStudio /></div>;
   if (trackId) return <TrackProject key={trackId} trackId={trackId} />;
   if (!id) return <div className="min-h-0 flex-1 overflow-auto p-4"><SessionList /></div>;

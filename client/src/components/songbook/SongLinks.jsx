@@ -1,6 +1,6 @@
 /**
  * SongBook cross-links to the other music record kinds in PortOS (#4103) —
- * Rounds (`/rounds/:id`) and music Tracks (`/music/tracks/:id`).
+ * Rounds (`/rounds/:id`) and music Tracks (`/music/daw/library/:id`).
  *
  * Two surfaces over the same `links: [{ type, id, label }]` array stored on the
  * song record (schema: `songLinkSchema` in server/lib/brainValidation.js):

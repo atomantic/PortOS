@@ -120,7 +120,7 @@ describe('GameBindings', () => {
       'The rendered audio path for "Example Theme" is invalid',
     )).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open in Music' }))
-      .toHaveAttribute('href', '/music/tracks/theme%2Fone');
+      .toHaveAttribute('href', '/music/daw/library/theme%2Fone');
   });
 
   it('previews role-specific artwork and keeps publishing behind saved details', () => {

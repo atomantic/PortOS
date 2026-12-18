@@ -55,7 +55,7 @@ const manageSource = (issue, spriteIds, trackIds) => {
   if (issue.assetType === 'music' && trackIds.has(issue.assetId)) {
     return {
       label: 'Open in Music',
-      to: `/music/tracks/${encodeURIComponent(issue.assetId)}`,
+      to: `/music/daw/library/${encodeURIComponent(issue.assetId)}`,
     };
   }
   if (issue.assetType === 'artwork') {

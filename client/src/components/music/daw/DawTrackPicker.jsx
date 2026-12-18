@@ -119,7 +119,10 @@ function TrackTakes({ selected, onImport, busy, onClose }) {
       <div className="mb-1 flex items-center justify-between gap-2">
         <h3 className="truncate text-sm font-medium text-white">{selected.title}</h3>
         <div className="flex flex-wrap justify-end gap-1">
-          {!onImport && <Link className={GHOST_BTN} to={dawTrackProjectPath(selected.trackId)}>Open project</Link>}
+          {!onImport && <>
+            <Link className={GHOST_BTN} to={dawTrackProjectPath(selected.trackId)}>Open project</Link>
+            <Link className={GHOST_BTN} to={`/music/daw/library/${encodeURIComponent(selected.trackId)}`}>Track details</Link>
+          </>}
           <button type="button" className={GHOST_BTN} onClick={onClose}>Close takes</button>
         </div>
       </div>

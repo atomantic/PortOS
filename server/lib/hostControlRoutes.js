@@ -356,7 +356,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/music/supercollider/status',
   // Unpublished DAW arrangements, embedded source and bounce results.
   'GET /api/daw/projects',
-  'POST /api/daw/projects/open-track',
   'GET /api/daw/sessions',
   'GET /api/daw/sessions/:id',
   'GET /api/daw/sessions/:id/bundle',

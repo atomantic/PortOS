@@ -3,8 +3,8 @@
  *
  * A hub for the music feature: the stepped **Generate** designer, **DAW** (code editing, multi-track
  * arrangement, mixing and bounce), **Artists** (reusable
- * musical personas, like Authors), **Albums** (ordered track collections with
- * cover art), and **Tracks** (singles or album members, with audio).
+ * musical personas, like Authors), and **Albums** (ordered track collections
+ * with cover art). Track details are managed inside the DAW.
  *
  * Tabbed via URL param (`/music/:tab`) per the linkable-routes convention, so a
  * tab is deep-linkable and survives reload. `tab` defaults to `generate`.
@@ -12,7 +12,7 @@
 
 import { Suspense } from 'react';
 import { useParams, useNavigate, Navigate } from '../lib/router/index.js';
-import { Mic, Disc3, AudioLines, AudioWaveform, Wand2 } from '../components/icons';
+import { Mic, Disc3, AudioWaveform, Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -22,7 +22,6 @@ import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 
 const ArtistsManager = lazyWithReload(() => import('../components/music/ArtistsManager'));
 const AlbumsManager = lazyWithReload(() => import('../components/music/AlbumsManager'));
-const TracksManager = lazyWithReload(() => import('../components/music/TracksManager'));
 const MusicDesigner = lazyWithReload(() => import('../components/music/MusicDesigner'));
 const DawStudio = lazyWithReload(() => import('../components/music/daw/DawStudio'));
 
@@ -36,14 +35,13 @@ const TAB_PRESENTATION = {
   daw: { icon: AudioWaveform },
   artists: { icon: Mic },
   albums: { icon: Disc3 },
-  tracks: { icon: AudioLines },
 };
 
 export const TABS = buildPageNavTabs(getPageNavTabs('music'), TAB_PRESENTATION, 'Music');
 
 const VALID = new Set(TABS.map((t) => t.id));
 
-export default function Music({ daw = false }) {
+export default function Music({ daw = false, library = false }) {
   const { tab } = useParams();
   const navigate = useNavigate();
   const active = daw ? 'daw' : tab || 'generate';
@@ -78,10 +76,9 @@ export default function Music({ daw = false }) {
       >
         <Suspense fallback={<PageSkeleton header="none" label="Loading music section" cards={3} sidebar={false} />}>
           {active === 'generate' && <MusicDesigner />}
-          {active === 'daw' && <DawStudio />}
+          {active === 'daw' && <DawStudio library={library} />}
           {active === 'artists' && <ArtistsManager />}
           {active === 'albums' && <AlbumsManager />}
-          {active === 'tracks' && <TracksManager />}
         </Suspense>
       </TabPanel>
     </div>

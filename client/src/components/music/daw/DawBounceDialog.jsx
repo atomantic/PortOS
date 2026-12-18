@@ -168,7 +168,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
         <div className="mt-3 space-y-2 rounded border border-port-success/40 p-2 text-sm" role="status">
           <p className="text-port-success">
             Bounced {formatTimecode(result.durationSec)}{result.loudness ? ` · ${formatLoudness(result.loudness)}` : ''}.
-            {result.trackId && <> Saved to <Link className="text-port-accent hover:underline" to={`/music/tracks/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>}
+            {result.trackId && <> Saved to <Link className="text-port-accent hover:underline" to={`/music/daw/library/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>}
           </p>
           <ul className="space-y-1">
             {files.map((file) => (

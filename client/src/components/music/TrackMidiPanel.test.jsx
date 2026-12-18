@@ -28,9 +28,9 @@ function Where() {
 }
 
 const renderPanel = () => render(
-  <MemoryRouter initialEntries={['/music/tracks/track-1']}>
+  <MemoryRouter initialEntries={['/music/daw/library/track-1']}>
     <Routes>
-      <Route path="/music/tracks/:id" element={<TrackMidiPanel trackId="track-1" title="Example Song" />} />
+      <Route path="/music/daw/library/:id" element={<TrackMidiPanel trackId="track-1" title="Example Song" />} />
       <Route path="/music/daw/code/synth" element={<Where />} />
     </Routes>
   </MemoryRouter>,

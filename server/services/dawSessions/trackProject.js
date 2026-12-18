@@ -19,8 +19,11 @@ export async function listDawProjects() {
   const [tracks, projects] = await Promise.all([listTracks(), store.list({ includeDeleted: true })]);
   const known = new Set(projects.map(({ id }) => id));
   const sessions = projects.filter(({ deleted }) => !deleted).map(sessionSummary);
-  const library = listCodeSongs(tracks).flatMap(({ trackId, title, language }) =>
-    known.has(stableProjectId(trackId)) ? [] : [{ trackId, title, language }]);
+  const codeByTrack = new Map(listCodeSongs(tracks).map(({ trackId, language }) => [trackId, language]));
+  const library = tracks.flatMap(({ id: trackId, title, audioFilename }) => {
+    const language = codeByTrack.get(trackId);
+    return (!audioFilename && !language) || known.has(stableProjectId(trackId)) ? [] : [{ trackId, title, language }];
+  });
   return { sessions, library };
 }
 
@@ -39,7 +42,7 @@ export async function openTrackProject(trackId) {
 
   const track = await requireTrack(trackId);
   const active = track.audioFilename && track.renders.findLast((take) => take.audioFilename === track.audioFilename);
-  const take = active?.codeProvenance?.source ? active : newestCodeTake(track) || active;
+  const take = track.audioFilename ? active : newestCodeTake(track);
   const { language, source, settings } = take?.codeProvenance ?? {};
   // Keep the original render on the timeline. Opening a project must not run its source.
   const [lane] = await buildTrackLanes({ trackId, ...(take?.id && { renderId: take.id }) });

@@ -438,7 +438,7 @@ describe('<DawStudio>', () => {
     }, { silent: true }));
     expect(useSseProgress).toHaveBeenCalledWith('/api/daw/bounces/job-1/events', { enabled: true });
     const done = await within(dialog).findByText(/Bounced 0:04/);
-    expect(within(done.closest('div')).getByRole('link', { name: 'the track' })).toHaveAttribute('href', '/music/tracks/track-9');
+    expect(within(done.closest('div')).getByRole('link', { name: 'the track' })).toHaveAttribute('href', '/music/daw/library/track-9');
     const downloads = within(dialog).getAllByRole('link', { name: /Download/ }).map((link) => link.getAttribute('href'));
     expect(downloads).toEqual(['/data/music/mix.flac', '/data/music/vox.flac']);
     expect(within(dialog).getByText('Lane Vocal')).toBeInTheDocument();
@@ -575,7 +575,7 @@ describe('<DawStudio>', () => {
     expect(createTrack).toHaveBeenCalledWith({ title: 'Night drive · SuperCollider' }, { silent: true });
     expect(saveSuperColliderTake).toHaveBeenCalledWith('track-sc', { jobId: 'sc-job-1', title: 'SuperCollider' }, { silent: true });
     expect(await within(inspector).findByText('On the lane')).toBeInTheDocument();
-    expect(within(inspector).getByRole('link', { name: 'Open track' })).toHaveAttribute('href', '/music/tracks/track-sc');
+    expect(within(inspector).getByRole('link', { name: 'Open track' })).toHaveAttribute('href', '/music/daw/library/track-sc');
   });
 
   it('places each AI generation on its lane and swaps an earlier take back in', async () => {

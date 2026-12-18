@@ -18,4 +18,3 @@ export function useDawSessionList({ includeLibrary = false } = {}) {
   }, [attempt, includeLibrary]);
   return { ...state, reload: () => setAttempt((n) => n + 1), dropSession: (id) => setState((prev) => ({ ...prev, sessions: prev.sessions.filter((session) => session.id !== id) })) };
 }
-

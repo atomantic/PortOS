@@ -340,6 +340,7 @@ const routeContent = (
           <Route path="music" element={<Music />} />
           <Route path="music/:tab" element={<Music />} />
           <Route path="music/:tab/:id" element={<Music />} />
+          <Route path="music/daw/library/:id?" element={<Music daw library />} />
           <Route path="music/daw/track/:trackId" element={<Music daw />} />
           <Route path="music/daw/code/:language" element={<Music daw />} />
           <Route path="music/daw/code/:language/:trackId/:renderId" element={<Music daw />} />

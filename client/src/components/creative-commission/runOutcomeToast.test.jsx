@@ -84,7 +84,7 @@ describe('toastRunOutcome', () => {
     renderWarningToast();
     expect(toastMock.error).not.toHaveBeenCalled();
     expect(screen.getByText(/sketch was saved to music/iu)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /open the synth sketch/iu })).toHaveAttribute('href', '/music/tracks/track-example');
+    expect(screen.getByRole('link', { name: /open the synth sketch/iu })).toHaveAttribute('href', '/music/daw/library/track-example');
   });
 
   it('reports a skip reason and a failure error unchanged', () => {

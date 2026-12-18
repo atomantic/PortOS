@@ -63,7 +63,7 @@ function JobRow({ job, onCancel, canceling, now }) {
   const kind = job.kind;
   const label = tag?.title || job.params?.characterName || job.params?.prompt || `${kind} render`;
   const target = tag?.trackId
-    ? `/music/tracks/${encodeURIComponent(tag.trackId)}`
+    ? `/music/daw/library/${encodeURIComponent(tag.trackId)}`
     : kind === 'video' ? '/media/video'
       : kind === 'image' ? '/media/image'
         : kind === 'audio' ? '/media/history?type=audio'

@@ -3,14 +3,13 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from '../lib/router/index.js';
 import { afterEach } from 'vitest';
 
-// Stub the three manager panels — this suite pins the tab/route wiring
+// Stub the manager panels — this suite pins the tab/route wiring
 // (URL param → active tab, redirect on an unknown tab, TabPills → navigate),
 // not the managers' own internals.
 vi.mock('../components/music/ArtistsManager', () => ({ default: () => <div data-testid="artists-manager" /> }));
 vi.mock('../components/music/AlbumsManager', () => ({ default: () => <div data-testid="albums-manager" /> }));
-vi.mock('../components/music/TracksManager', () => ({ default: () => <div data-testid="tracks-manager" /> }));
 vi.mock('../components/music/MusicDesigner', () => ({ default: () => <div data-testid="music-designer" /> }));
-vi.mock('../components/music/daw/DawStudio', () => ({ default: () => <div data-testid="daw-studio" /> }));
+vi.mock('../components/music/daw/DawStudio', () => ({ default: ({ library }) => <div data-testid={library ? 'daw-library' : 'daw-studio'} /> }));
 
 import Music, { TABS } from './Music.jsx';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
@@ -28,6 +27,7 @@ const renderAt = (path) => render(
     <Routes>
       <Route path="/music" element={<><LocationDisplay /><Music /></>} />
       <Route path="/music/:tab" element={<><LocationDisplay /><Music /></>} />
+      <Route path="/music/daw/library/:id?" element={<><LocationDisplay /><Music daw library /></>} />
       <Route path="/music/daw/code/:language" element={<><LocationDisplay /><Music daw /></>} />
       <Route path="/music/:tab/:id" element={<><LocationDisplay /><Music /></>} />
     </Routes>
@@ -65,7 +65,7 @@ describe('<Music>', () => {
     expect(await screen.findByTestId('albums-manager')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Music' })).toBeTruthy();
     expect(screen.queryByTestId('artists-manager')).toBeNull();
-    expect(screen.queryByTestId('tracks-manager')).toBeNull();
+    expect(screen.queryByTestId('daw-library')).toBeNull();
   });
 
   it('keeps code editing under the active DAW section', async () => {
@@ -82,6 +82,13 @@ describe('<Music>', () => {
     expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Music' })).toBeNull();
     expect(screen.getByRole('tab', { name: /DAW/ })).toBeTruthy();
+  });
+
+  it('keeps track details in the DAW with no separate Tracks tab', async () => {
+    renderAt('/music/daw/library/track-example');
+    expect(await screen.findByTestId('daw-library')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'DAW' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: 'Tracks' })).not.toBeInTheDocument();
   });
 
   it('defaults bare /music to the stepped designer', async () => {
@@ -101,10 +108,10 @@ describe('<Music>', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/music/artists');
     expect(await screen.findByTestId('artists-manager')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /tracks/i }));
+    fireEvent.click(screen.getByRole('tab', { name: 'DAW' }));
 
-    expect(await screen.findByTestId('tracks-manager')).toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('/music/tracks');
+    expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/daw');
     expect(screen.queryByTestId('artists-manager')).toBeNull();
   });
 });
@@ -118,7 +125,7 @@ describe('<Music>', () => {
 describe('Music TABS ↔ nav manifest', () => {
   it('renders the music tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'generate:Generate', 'daw:DAW', 'artists:Artists', 'albums:Albums', 'tracks:Tracks',
+      'generate:Generate', 'daw:DAW', 'artists:Artists', 'albums:Albums',
     ]);
   });
 });

@@ -20,8 +20,8 @@ export default function DawProjectLoader({ sessionId, showManage = true }) {
     >
       <option value="" disabled>{prompt}</option>
       {sessions.filter(({ id }) => id !== sessionId).map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
-      {library.length > 0 && <optgroup label="Existing code tracks">
-        {library.map(({ trackId, title, language }) => <option key={trackId} value={trackId}>{title} · {LANGUAGE_LABELS[language] || language}</option>)}
+      {library.length > 0 && <optgroup label="Existing tracks">
+        {library.map(({ trackId, title, language }) => <option key={trackId} value={trackId}>{title}{language ? ` · ${LANGUAGE_LABELS[language] || language}` : ''}</option>)}
       </optgroup>}
       {showManage && <option value="manage">Manage projects…</option>}
     </select>

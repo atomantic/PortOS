@@ -19,7 +19,7 @@ export default function VideoCutPanel({ project }) {
     <div className="flex flex-wrap gap-3 text-sm">
       {project.timelineProjectId && <Link className="underline" to={`/media/timeline/${project.timelineProjectId}`}>Open in Timeline</Link>}
       {project.collectionId && <Link className="underline" to={`/media/collections/${project.collectionId}`}>Open collection</Link>}
-      {trackId && <Link className="underline" to={`/music/tracks/${encodeURIComponent(trackId)}`}>Open soundtrack</Link>}
+      {trackId && <Link className="underline" to={`/music/daw/library/${encodeURIComponent(trackId)}`}>Open soundtrack</Link>}
     </div>
     {project.videoCutHistory?.length > 0 && <details><summary>Previous cuts</summary><ul className="space-y-2">{project.videoCutHistory.map((previous, index) => <li key={`${previous.videoId}-${index}`}><a className="underline" href={`/data/videos/${encodeURIComponent(previous.filename)}`} target="_blank" rel="noreferrer">Cut {index + 1} · {previous.durationSeconds?.toFixed(2)} seconds</a></li>)}</ul></details>}
   </section>;

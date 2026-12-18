@@ -228,7 +228,7 @@ export const NAV_PRESENTATION = {
   '/music/artists': { icon: Users },
   '/music/albums': { icon: Music },
   '/music/daw': { icon: AudioWaveform },
-  '/music/tracks': { icon: ListMusic },
+  '/music/daw/library': { icon: ListMusic },
   '/music-video': { icon: Music, dynamic: 'musicVideos' },
   '/rounds': { icon: Music },
   '/pipeline': { icon: WorkflowIcon, dynamic: 'pipelineSeries' },

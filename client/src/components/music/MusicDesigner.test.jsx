@@ -81,8 +81,8 @@ const renderAt = (path, switchTo) => render(
     <Routes>
       <Route path="/music/:tab" element={<><LocationDisplay /><MusicDesigner /></>} />
       <Route path="/music/:tab/:id" element={<><LocationDisplay /><MusicDesigner /></>} />
-      <Route path="/music/tracks/:id" element={<LocationDisplay />} />
-      <Route path="/music/daw/new" element={<LocationDisplay />} />
+      <Route path="/music/daw/library/:id" element={<LocationDisplay />} />
+      <Route path="/music/daw/track/:trackId" element={<LocationDisplay />} />
     </Routes>
   </MemoryRouter>,
 );
@@ -385,13 +385,13 @@ describe('<MusicDesigner>', () => {
     it('opens a finished take in its track, or in the DAW when asked', async () => {
       const first = renderAt('/music/generate/render?trackId=track-draft');
       fireEvent.click(await screen.findByRole('button', { name: 'Finish generation' }));
-      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/tracks\/track-draft$/));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/library/track-draft'));
       first.unmount();
 
       renderAt('/music/generate/render?trackId=track-draft');
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Open the take in the DAW when it is ready' }));
       fireEvent.click(screen.getByRole('button', { name: 'Finish generation' }));
-      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/new?trackId=track-draft&renderId=render-2'));
+      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/track/track-draft'));
     });
 
     it('swaps to the drawn-waveform engine and keeps it across step navigation', async () => {
