@@ -5,7 +5,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../lib/schemaVersions/music.js';
 import { dawIngredientPrepareSchema, dawSunoSubmitSchema } from '../lib/daw/dawSunoValidation.js';
-import { dawBounceSchema, dawCreateSchema, dawImportSchema, dawPatchSchema, dawSessionId } from '../lib/daw/dawValidation.js';
+import { dawBounceSchema, dawCreateSchema, dawImportSchema, dawOpenTrackSchema, dawPatchSchema, dawSessionId } from '../lib/daw/dawValidation.js';
 import { createDawSession, deleteDawSession, getDawSession, listDawSessions, patchDawSession } from '../services/dawSessions/index.js';
 import { buildTrackLanes, importDawTrack } from '../services/dawSessions/importTrack.js';
 import { dawSunoSources, prepareDawIngredient, submitDawSuno } from '../services/dawSessions/suno.js';
@@ -71,6 +71,19 @@ router.post('/sessions', asyncHandler(async (req, res) => {
   const initialAudio = source ?? (input.trackId ? { trackId: input.trackId } : null);
   if (initialAudio) input.lanes = [...input.lanes, ...await buildTrackLanes(initialAudio)];
   res.status(201).json(await createDawSession(input));
+}));
+
+router.get('/projects', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listDawProjects } = await import('../services/dawSessions/trackProject.js');
+  res.json(await listDawProjects());
+}));
+
+router.post('/projects/open-track', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { trackId } = validateRequest(dawOpenTrackSchema, req.body);
+  const { openTrackProject } = await import('../services/dawSessions/trackProject.js');
+  res.json(await openTrackProject(trackId));
 }));
 
 router.get('/sessions/:id', asyncHandler(async (req, res) => {

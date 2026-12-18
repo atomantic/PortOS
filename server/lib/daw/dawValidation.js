@@ -109,7 +109,8 @@ export function hasValidDawRouting({ lanes, groups }) {
 
 export const dawSessionSchema = createFields.refine(hasValidDawRouting, 'Invalid mix group or circular or missing sidechain source');
 const librarySource = z.strictObject({ libraryFilename: filename });
-const takeSource = z.strictObject({ trackId, renderId: id.optional() });
+export const dawOpenTrackSchema = z.strictObject({ trackId });
+const takeSource = dawOpenTrackSchema.extend({ renderId: id.optional() });
 export const dawCreateSchema = createFields.extend({ source: z.union([takeSource, librarySource]).optional() })
   .refine(({ trackId: outputTrackId, source }) => !outputTrackId || !source, 'Choose one initial audio source');
 export const dawPatchSchema = sessionFields.omit({ bounces: true }).partial().refine((patch) => Object.keys(patch).length > 0, 'Provide a session field to update');

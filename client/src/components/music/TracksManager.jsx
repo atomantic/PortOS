@@ -56,7 +56,7 @@ import {
   TRACK_PROMPT_MAX,
 } from '../../services/apiTracks.js';
 import { listAlbums } from '../../services/apiAlbums.js';
-import { dawTakePath } from './daw/dawArrangement.js';
+import { activeRenderId, dawTakePath, dawTrackProjectPath } from './daw/dawArrangement.js';
 
 // Cap audio uploads to match the server's MUSIC_UPLOAD_MAX_BYTES (50MB).
 const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
@@ -110,7 +110,7 @@ const trackEngine = (track) => {
 
 export default function TracksManager() {
   const navigate = useNavigate();
-  // Selection lives in the URL (`/music/tracks/:id`, `/music/tracks/new`) so it's
+  // Selection lives in the URL (`/music/daw/library/:id`, `/music/daw/library/new`) so it's
   // deep-linkable and reload-safe. `id === 'new'` = create; a real id = edit.
   const { id } = useParams();
   const [tracks, setTracks] = useState([]);
@@ -228,8 +228,8 @@ export default function TracksManager() {
     setChiptuneRemix(null);
   };
 
-  const selectTrack = (t) => navigate(`/music/tracks/${encodeURIComponent(t.id)}`);
-  const startCreate = () => navigate('/music/tracks/new');
+  const selectTrack = (t) => navigate(`/music/daw/library/${encodeURIComponent(t.id)}`);
+  const startCreate = () => navigate('/music/daw/library/new');
 
   // Hydrate the editor form from the URL-selected track. Keyed on the id so a
   // list refresh (audio upload, generate, upsertLocal) doesn't clobber the open
@@ -239,7 +239,7 @@ export default function TracksManager() {
   // open can't drive the previous track (see Authors.jsx for the base pattern).
   const hydratedRef = useRef(null);
   // Set by `persistForm` to the id it just created. The create flow navigates
-  // /music/tracks/new → /music/tracks/<id>, which re-runs this effect; without
+  // /music/daw/library/new → /music/daw/library/<id>, which re-runs this effect; without
   // the marker the derivation below would snap a "Chiptune score" chosen BEFORE
   // saving back to "Audio model" the moment the track came into existence
   // (#3264). Consumed once — a later re-selection of the same track hydrates
@@ -327,7 +327,7 @@ export default function TracksManager() {
     const saved = await persistForm();
     if (!saved) return;
     if (isCreate) {
-      navigate(`/music/tracks/${encodeURIComponent(saved.id)}`);
+      navigate(`/music/daw/library/${encodeURIComponent(saved.id)}`);
       toast.success(`Created "${saved.title}"`);
     } else {
       toast.success('Saved');
@@ -350,7 +350,7 @@ export default function TracksManager() {
     const prior = tracks;
     setTracks((prev) => prev.filter((t) => t.id !== selected.id));
     resetTrackViewState();
-    navigate('/music/tracks');
+    navigate('/music/daw/library');
     await deleteTrack(selected.id, { silent: true }).catch((err) => { toast.error(err.message || 'Delete failed'); setTracks(prior); });
   };
 
@@ -471,7 +471,8 @@ export default function TracksManager() {
 
   const openRenderInDaw = (render) => {
     if (!persisted?.id || !render?.id) return;
-    navigate(dawTakePath(persisted.id, render.id));
+    navigate(activeRenderId(persisted) === render.id
+      ? dawTrackProjectPath(persisted.id) : dawTakePath(persisted.id, render.id));
   };
 
   const deleteRender = async (render) => {
@@ -614,7 +615,7 @@ export default function TracksManager() {
           {notFound ? (
             <div className="text-gray-500 text-sm">
               That track could not be found — it may have been deleted.{' '}
-              <button type="button" onClick={() => navigate('/music/tracks')} className="text-port-accent hover:underline">
+              <button type="button" onClick={() => navigate('/music/daw/library')} className="text-port-accent hover:underline">
                 Back to tracks
               </button>
             </div>
@@ -752,7 +753,7 @@ export default function TracksManager() {
                       if (!persisted) {
                         justCreatedIdRef.current = updated.id;
                         setForm((f) => ({ ...f, audioFilename: updated.audioFilename || '' }));
-                        navigate(`/music/tracks/${encodeURIComponent(updated.id)}`);
+                        navigate(`/music/daw/library/${encodeURIComponent(updated.id)}`);
                         return;
                       }
                       // Merge ONLY the server-set generation fields into the open

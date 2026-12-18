@@ -78,10 +78,10 @@ function LocationDisplay() {
 }
 
 const renderAt = (id, { observeSelection = false } = {}) => render(
-  <MemoryRouter initialEntries={[`/music/tracks/${id}`]}>
+  <MemoryRouter initialEntries={[`/music/daw/library/${id}`]}>
     <Routes>
-      <Route path="/music/tracks" element={<LocationDisplay />} />
-      <Route path="/music/tracks/:id" element={<>{observeSelection && <LocationDisplay />}<TracksManager /></>} />
+      <Route path="/music/daw/library" element={<LocationDisplay />} />
+      <Route path="/music/daw/library/:id" element={<>{observeSelection && <LocationDisplay />}<TracksManager /></>} />
       <Route path="/music/daw/code/:language?" element={<LocationDisplay />} />
       <Route path="/music/daw/code/:language/:trackId/:renderId" element={<LocationDisplay />} />
       <Route path="/music/generate/:step" element={<LocationDisplay />} />
@@ -124,7 +124,7 @@ describe('<TracksManager> track engine groups', () => {
     fireEvent.change(filter, { target: { value: 'tonejs' } });
     expect(screen.queryByRole('button', { name: 'Harbor Lights' })).not.toBeInTheDocument();
     expect(title).toHaveValue('Unsaved Harbor');
-    expect(screen.getByTestId('location')).toHaveTextContent('/music/tracks/sc');
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/library/sc');
 
     const search = screen.getByRole('searchbox', { name: 'Search tracks' });
     fireEvent.change(search, { target: { value: 'night owl' } });
@@ -135,7 +135,7 @@ describe('<TracksManager> track engine groups', () => {
     fireEvent.change(search, { target: { value: 'keys' } });
     fireEvent.click(group('Tone.js').getByRole('button', { name: 'Keys at Dawn' }));
     expect(await screen.findByDisplayValue('Keys at Dawn')).toBeVisible();
-    expect(screen.getByTestId('location')).toHaveTextContent('/music/tracks/tone');
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/library/tone');
   });
 });
 
@@ -490,7 +490,7 @@ describe('<TracksManager> delete confirm + save wiring', () => {
 
     expect(deleteTrack).toHaveBeenCalledTimes(1);
     expect(deleteTrack).toHaveBeenCalledWith('track-1', { silent: true });
-    expect(await screen.findByTestId('location')).toHaveTextContent(/^\/music\/tracks$/);
+    expect(await screen.findByTestId('location')).toHaveTextContent(/^\/music\/daw\/library$/);
   });
 
   it('disarms on Cancel without ever calling deleteTrack', async () => {

@@ -24,6 +24,7 @@ export const newDawId = (prefix) => `${prefix}-${uuidv4()}`;
 export const activeRenderId = (track) => track?.renders?.findLast((render) => render.audioFilename === track.audioFilename)?.id ?? null;
 
 /** The DAW's handoff address for one track take. */
+export const dawTrackProjectPath = (trackId) => `/music/daw/track/${encodeURIComponent(trackId)}`;
 export const dawTakePath = (trackId, renderId) => `/music/daw/new?${new URLSearchParams({ trackId, ...(renderId ? { renderId } : {}) })}`;
 export const dbToGain = (db) => 10 ** (db / 20);
 const round = (seconds) => Math.round(seconds * DAW_SAMPLE_RATE) / DAW_SAMPLE_RATE;

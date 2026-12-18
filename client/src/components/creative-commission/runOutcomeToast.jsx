@@ -32,7 +32,7 @@ function failureSummary(result) {
 }
 
 function HistoryWarningToast({ t, projectId, trackId, outcome }) {
-  const link = trackId ? `/music/tracks/${encodeURIComponent(trackId)}`
+  const link = trackId ? `/music/daw/library/${encodeURIComponent(trackId)}`
     : projectId ? `/creative-director/${encodeURIComponent(projectId)}` : null;
   const description = outcome === 'started'
     ? 'Generation started, but this run could not be written to the commission’s history, so it will not show up in the render history.'

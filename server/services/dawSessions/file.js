@@ -13,5 +13,6 @@ const write = createFileWriteQueue();
 
 export const { list, get } = store;
 export const create = (input) => write(() => store.create(input));
+export const createIfAbsent = (record) => write(() => store.createIfAbsent(record));
 export const update = (id, patch) => write(() => store.update(id, patch));
 export const remove = (id) => write(() => store.remove(id));

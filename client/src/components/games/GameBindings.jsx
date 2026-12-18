@@ -212,7 +212,7 @@ function MusicBindingRow({
           ) : null}
           {needsAttention && track && !sourceIsMissing(issue) ? (
             <Link
-              to={`/music/tracks/${encodeURIComponent(binding.trackId)}`}
+              to={`/music/daw/library/${encodeURIComponent(binding.trackId)}`}
               className="mt-1 inline-flex min-h-[32px] items-center gap-1 text-xs font-medium text-port-accent hover:underline"
             >
               Open in Music

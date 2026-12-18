@@ -21,8 +21,9 @@ import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS } from './designerStyles';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack } from '../../services/apiTracks.js';
 import { loadSavedCodeSong, savedCodeSongPath } from './studio/savedCodeSong.js';
-import { activeRenderId, dawTakePath } from './daw/dawArrangement.js';
+import { activeRenderId, dawTrackProjectPath } from './daw/dawArrangement.js';
 import DawTrackPicker from './daw/DawTrackPicker';
+import DawProjectLoader from './daw/DawProjectLoader';
 import OpenCodeInDaw, { DAW_CODE_LANGUAGES } from './daw/OpenCodeInDaw';
 
 const DRAFT_KEY = 'music-code-studio';
@@ -120,7 +121,7 @@ export default function MusicCodeStudio() {
 
   return (
     <section className="w-full p-2">
-      <Link to="/music/daw" className={GHOST_BTN}>Sessions</Link>
+      <DawProjectLoader />
       {loadingTake && <p role="status" className="mb-2 text-sm">Loading take…</p>}
       {currentRemix?.notice && <p role="status" className="mb-2 text-sm">{currentRemix.notice}{' '}
         <Link to="/music/daw/code" replace className="text-port-accent underline">Start a new track</Link>
@@ -135,10 +136,10 @@ export default function MusicCodeStudio() {
             <button type="button" className={GHOST_BTN} onClick={() => copyToClipboard(new URL(songPath, window.location.origin).href, 'Track link copied')}>
               Copy track link
             </button>
-            <Link className={GHOST_BTN} to={dawTakePath(linkedTrackId, linkedRenderId)}>Arrange saved take</Link>
+            <Link className={GHOST_BTN} to={dawTrackProjectPath(linkedTrackId)}>Open project</Link>
           </>
         )}
-        codeActions={({ code, language: editorLanguage, hasCode, locked }) => DAW_CODE_LANGUAGES.includes(editorLanguage) && hasCode && (
+        codeActions={({ code, language: editorLanguage, hasCode, locked }) => !alreadyOpen && DAW_CODE_LANGUAGES.includes(editorLanguage) && hasCode && (
           <OpenCodeInDaw code={code} language={editorLanguage} title={songTitle.trim() || codeSongTitle(brief)} disabled={locked} />
         )}
         starter={scoreStarter(state?.synthStarter)}

@@ -157,6 +157,18 @@ export function createLwwRecordDbBackend(config) {
       logCreation(record);
       return record;
     },
+    // Stable owners can initialize once without ever replacing a live row or tombstone.
+    async createIfAbsent(record) {
+      const createdAt = mirrorTimestamp(record.createdAt, new Date().toISOString());
+      const { rowCount } = await query(
+        `INSERT INTO ${table} (id, ${labelColumn}, data, created_at, updated_at, deleted, deleted_at)
+         VALUES ($1, $2, $3::jsonb, $4, $4, FALSE, NULL) ON CONFLICT (id) DO NOTHING`,
+        [record.id, record[labelColumn], toPgJson(record), createdAt],
+      );
+      if (rowCount === 1) { logCreation(record); return record; }
+      const { rows } = await query(selectById, [record.id]);
+      return fromRow(rows[0]);
+    },
     async update(id, patch, options = {}) {
       return mutate(id, options, (record) => patchRecord(record, patch));
     },
@@ -241,6 +253,15 @@ export function createLwwRecordFileBackend(config) {
       const all = await loadAll();
       all.push(record);
       await saveAll(all);
+      logCreation(record);
+      return record;
+    },
+    // The caller serializes file mutations through its existing write queue.
+    async createIfAbsent(record) {
+      const all = await loadAll();
+      const current = all.find(({ id }) => id === record.id);
+      if (current) return current;
+      await saveAll([...all, record]);
       logCreation(record);
       return record;
     },

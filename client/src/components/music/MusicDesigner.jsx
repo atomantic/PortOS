@@ -48,7 +48,7 @@ import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultMo
 import { safeReadStorage, safeRemoveStorage, safeWriteStorage } from '../../lib/safeStorage.js';
 import { createTrack, getTrack, updateTrack } from '../../services/apiTracks.js';
 import { describeMusic, generateLyrics } from '../../services/apiMusic.js';
-import { activeRenderId, dawTakePath } from './daw/dawArrangement.js';
+import { dawTrackProjectPath } from './daw/dawArrangement.js';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 
 const STEPS = [
@@ -383,7 +383,7 @@ export default function MusicDesigner() {
   };
 
   // A finished take opens its track, or the DAW with it when the user chose that.
-  const openTrack = (track) => navigate(openInDaw ? dawTakePath(track.id, activeRenderId(track)) : `/music/tracks/${encodeURIComponent(track.id)}`);
+  const openTrack = (track) => navigate(openInDaw ? dawTrackProjectPath(track.id) : `/music/daw/library/${encodeURIComponent(track.id)}`);
 
   const busy = describing || writing;
   const draftReady = !draftLoading && !loadError;

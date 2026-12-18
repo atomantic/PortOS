@@ -4,7 +4,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { applySessionPatch, buildSession } from './logic.js';
 
-export const { list, get, create, update, remove } = createLwwRecordDbBackend({
+export const { list, get, create, createIfAbsent, update, remove } = createLwwRecordDbBackend({
   kind: 'DAW session', table: 'daw_sessions', idPrefix: 'daw-', labelColumn: 'title',
   orderBy: 'created_at', emoji: '🎛️', build: buildSession, applyPatch: applySessionPatch,
   acceptsTransactionClient: true,

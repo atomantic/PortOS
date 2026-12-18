@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import DawStudio from './DawStudio';
 import {
-  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack, listDawSessions, patchDawSession,
+  bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack, listDawSessions, openDawTrackProject, patchDawSession,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
 import { createTrack, getTrack, listMusicLibrary, searchTrackSummaries, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
@@ -13,7 +13,9 @@ import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthL
 import { validateSynthScore } from '../synthPlayer';
 
 vi.mock('../../../services/apiDaw.js', () => ({
-  listDawSessions: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
+  listDawSessions: vi.fn(async () => []),
+  listDawProjects: vi.fn(async () => ({ sessions: await listDawSessions(), library: [] })),
+  openDawTrackProject: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
   deleteDawSession: vi.fn(), exportDawBundle: vi.fn(), importDawBundle: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
   dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
 }));
@@ -93,6 +95,7 @@ const renderAt = (path) => render(
     <Suspense fallback={<p>loading</p>}>
       <Routes>
         <Route path="/music/:tab" element={<><LocationDisplay /><DawStudio /></>} />
+        <Route path="/music/daw/track/:trackId" element={<><LocationDisplay /><DawStudio /></>} />
         <Route path="/music/:tab/:id" element={<><LocationDisplay /><DawStudio /></>} />
       </Routes>
     </Suspense>
@@ -166,7 +169,7 @@ describe('<DawStudio>', () => {
 
     expect(await screen.findByRole('link', { name: /Night drive/ })).toHaveAttribute('href', `/music/daw/${SESSION_ID}`);
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Sketch' } });
-    fireEvent.click(screen.getByRole('button', { name: 'New session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/music/daw/daw-99999999'));
     expect(createDawSession).toHaveBeenCalledWith({ title: 'Sketch', bpm: 120 }, { silent: true });
   });
@@ -251,7 +254,7 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(true);
 
-    fireEvent.click(screen.getByRole('link', { name: 'Sessions' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Open DAW project' }), { target: { value: 'manage' } });
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`);
 
@@ -259,6 +262,29 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(patchDawSession).toHaveBeenCalledTimes(2);
     expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true });
+  });
+
+  it('opens a library track as a project without a creation form', async () => {
+    openDawTrackProject.mockResolvedValue(session());
+    getDawSession.mockResolvedValue(session());
+    renderAt('/music/daw/track/track-fixture');
+    expect(await screen.findByDisplayValue('Night drive')).toBeInTheDocument();
+    expect(openDawTrackProject).toHaveBeenCalledWith('track-fixture', { silent: true });
+    expect(createDawSession).not.toHaveBeenCalled();
+    expect(screen.queryByRole('form', { name: 'New DAW project' })).not.toBeInTheDocument();
+  });
+
+  it('opens another saved project directly from the editor', async () => {
+    const nextId = 'daw-99999999-2222-4333-8444-555555555555';
+    listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive' }, { id: nextId, title: 'Morning edit' }]);
+    getDawSession.mockImplementation(async (id) => id === nextId ? { ...session(), id, title: 'Morning edit' } : session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const loader = await screen.findByRole('combobox', { name: 'Open DAW project' });
+    expect(await screen.findByRole('option', { name: 'Morning edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Night drive' })).not.toBeInTheDocument();
+    fireEvent.change(loader, { target: { value: nextId } });
+    expect(await screen.findByDisplayValue('Morning edit')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${nextId}`);
   });
 
   it('sends a failed pending edit when the session unmounts without a running autosave timer', async () => {
@@ -289,7 +315,7 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(saved);
     expect(saved.defaultPrevented).toBe(false);
 
-    fireEvent.click(screen.getByRole('link', { name: 'Sessions' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Open DAW project' }), { target: { value: 'manage' } });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
   });
@@ -412,7 +438,7 @@ describe('<DawStudio>', () => {
     }, { silent: true }));
     expect(useSseProgress).toHaveBeenCalledWith('/api/daw/bounces/job-1/events', { enabled: true });
     const done = await within(dialog).findByText(/Bounced 0:04/);
-    expect(within(done.closest('div')).getByRole('link', { name: 'the track' })).toHaveAttribute('href', '/music/tracks/track-9');
+    expect(within(done.closest('div')).getByRole('link', { name: 'the track' })).toHaveAttribute('href', '/music/daw/library/track-9');
     const downloads = within(dialog).getAllByRole('link', { name: /Download/ }).map((link) => link.getAttribute('href'));
     expect(downloads).toEqual(['/data/music/mix.flac', '/data/music/vox.flac']);
     expect(within(dialog).getByText('Lane Vocal')).toBeInTheDocument();
@@ -549,7 +575,7 @@ describe('<DawStudio>', () => {
     expect(createTrack).toHaveBeenCalledWith({ title: 'Night drive · SuperCollider' }, { silent: true });
     expect(saveSuperColliderTake).toHaveBeenCalledWith('track-sc', { jobId: 'sc-job-1', title: 'SuperCollider' }, { silent: true });
     expect(await within(inspector).findByText('On the lane')).toBeInTheDocument();
-    expect(within(inspector).getByRole('link', { name: 'Open track' })).toHaveAttribute('href', '/music/tracks/track-sc');
+    expect(within(inspector).getByRole('link', { name: 'Open track' })).toHaveAttribute('href', '/music/daw/library/track-sc');
   });
 
   it('places each AI generation on its lane and swaps an earlier take back in', async () => {

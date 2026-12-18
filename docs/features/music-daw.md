@@ -29,14 +29,23 @@ PortOS Synth and SuperCollider can be arranged as editable source lanes with
 save a take to arrange their audio. Those two engines are not live timeline
 lanes.
 
-## Sessions
+## Music projects
+
+Track metadata, engine filters, uploads, and take management live under **Manage track library** in the DAW. Old Tracks links still open the same track.
+
+Saved audio and code tracks, including PortOS Synth (Walzer), SuperCollider,
+Tone.js and Strudel, are already available under **Open DAW project**. The first open prepares
+one arrangement from the saved take. Later opens reuse it, including edits; the
+upgrade does not bulk-import, duplicate takes, or run a render. Existing
+hand-built arrangements are kept separately. Synth and SuperCollider projects
+keep the source and saved audio in the lane. Tone.js and Strudel use the saved
+audio on the timeline; their exact source still opens in the DAW source editor.
 
 - `/music/daw` lists sessions and creates one with a title and tempo.
 - `/music/daw/:sessionId` opens the workstation. The session ID is in the URL,
-  so a session is linkable and survives a reload.
-- **Open in DAW** on a track take (Music › Tracks) goes to `/music/daw/new`
-  with that take. From there, create a session around it or add it as a lane
-  of an existing session.
+  so a session is linkable and survives a reload. Use **Open DAW project** in
+  the editor to switch sessions or choose **Manage projects** for the full list.
+- **Open in DAW** on a current take opens its music project. Historical take handoffs can still add that exact take to any arrangement.
 - **Arrange source** in the DAW code editor (PortOS Synth or SuperCollider) creates a
   session whose first lane holds the editor's code. A Synth session uses the
   tempo its `song({ bpm })` header names.

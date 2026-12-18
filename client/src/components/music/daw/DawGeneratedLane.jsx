@@ -81,7 +81,7 @@ function TakeHistory({ trackId, currentRenderId, refreshKey, onUse }) {
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2">
         <span className={LABEL_CLASS}>Takes</span>
-        <Link className="text-xs text-port-accent hover:underline" to={`/music/tracks/${encodeURIComponent(trackId)}`}>Open track</Link>
+        <Link className="text-xs text-port-accent hover:underline" to={`/music/daw/library/${encodeURIComponent(trackId)}`}>Open track</Link>
       </div>
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
       {takes === null && !error && <p className="text-xs text-gray-500">Loading takes…</p>}

@@ -95,7 +95,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
         root,
         cacheDir: join(temp, 'vite-cache'),
         optimizeDeps: {
-          entries: ['src/pages/Film.jsx', 'src/components/music/daw/DawWorkspace.jsx'],
+          entries: ['src/pages/Film.jsx', 'src/components/music/daw/DawStudio.jsx'],
           include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'],
         },
         plugins: [react(), {
@@ -114,7 +114,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
               import { MemoryRouter, Routes, Route } from '/src/lib/router/index.js';
               import { getTheme } from '/src/themes/portosThemes.js';
               import Film from '/src/pages/Film.jsx';
-              import DawWorkspace from '/src/components/music/daw/DawWorkspace.jsx';
+              import DawStudio from '/src/components/music/daw/DawStudio.jsx';
               import DashboardDockView from '/src/components/dashboard/DashboardDockView.jsx';
               import '/src/index.css';
               import '/src/styles/themes/day.css';
@@ -143,7 +143,8 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
                       h(Route, { path: '/film/:workId', element: h(Film) }),
                       h(Route, { path: '/film/:workId/shot/:shotId', element: h(Film) }),
                       h(Route, { path: '/film/:workId/script/:shotId?', element: h(Film, { script: true }) }),
-                      h(Route, { path: '/music/daw/:id', element: h(DawWorkspace, { sessionId: 'daw-demo' }) }),
+                      h(Route, { path: '/music/daw/:id?', element: h(DawStudio) }),
+                      h(Route, { path: '/music/daw/track/:trackId', element: h(DawStudio) }),
                       h(Route, {
                         path: '/dashboard-dock',
                         element: h('div', { className: 'flex h-full flex-col p-2' },
@@ -186,7 +187,23 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     await page.route('**/api/**', (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname.startsWith('/api/writers-room/works/')) return route.fulfill({ json: SYNTHETIC_WORK });
+      if (pathname === '/api/daw/projects') return route.fulfill({ json: { sessions: [
+        { id: 'daw-demo', title: SYNTHETIC_DAW.title, bpm: 120, timeSignature: [4, 4], laneCount: 1 },
+        { id: 'daw-next', title: 'Second session', bpm: 120, timeSignature: [4, 4], laneCount: 1 },
+      ], library: [{ trackId: 'track-example', title: 'Existing coded song', language: 'synth' }] } });
+      if (pathname === '/api/daw/sessions') return route.fulfill({ json: [] });
+      if (pathname === '/api/daw/projects/open-track') return route.fulfill({ json: { id: 'daw-library' } });
+      if (pathname === '/api/daw/sessions/daw-library') return route.fulfill({ json: { ...SYNTHETIC_DAW, id: 'daw-library', title: 'Existing coded song' } });
+      if (pathname === '/api/daw/sessions/daw-next') return route.fulfill({ json: { ...SYNTHETIC_DAW, id: 'daw-next', title: 'Second session' } });
       if (pathname.startsWith('/api/daw/sessions/')) return route.fulfill({ json: SYNTHETIC_DAW });
+      if (pathname === '/api/tracks') {
+        const items = Array.from({ length: 12 }, (_, i) => ({ id: 'tape-' + i, title: 'Fictional tape ' + i }));
+        return route.fulfill({ json: { items, total: items.length } });
+      }
+      if (pathname.startsWith('/api/tracks/tape-')) {
+        const id = pathname.split('/').at(-1);
+        return route.fulfill({ json: { id, title: 'Fictional tape ' + id.slice(5), audioFilename: 'fixture.wav', renders: [] } });
+      }
       return route.fulfill({ json: [] });
     });
   }
@@ -295,6 +312,38 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
         await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
         await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, 'film-mobile-390.png') });
       }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  it.each([390, 1440])('keeps the DAW picker clickable above the session form at %dpx', async (width) => {
+    const page = await fixture.browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/music/daw&theme=lumen-glass-day`);
+      await page.getByRole('combobox', { name: 'Search tracks' }).fill('Fictional tape');
+      const form = await page.getByRole('form', { name: 'New DAW project' }).boundingBox();
+      const options = page.getByRole('option', { name: /^Fictional tape/ });
+      await options.first().waitFor();
+      let chosen;
+      for (const option of await options.all()) {
+        const box = await option.boundingBox();
+        if (box && box.y + box.height / 2 > form.y && box.y + box.height / 2 < form.y + form.height) {
+          chosen = option;
+          break;
+        }
+      }
+      expect(chosen).toBeDefined();
+      const title = (await chosen.innerText()).trim();
+      await chosen.click({ timeout: 2500 });
+      await page.getByRole('region', { name: `Takes for ${title}` }).waitFor();
+      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=lumen-glass-day`);
+      await page.getByRole('combobox', { name: 'Open DAW project' }).selectOption('daw-next');
+      await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue()).toBe('Second session');
+      await page.getByRole('combobox', { name: 'Open DAW project' }).selectOption('track-example');
+      await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue()).toBe('Existing coded song');
+      expect(await page.getByRole('form', { name: 'New DAW project' }).count()).toBe(0);
     } finally {
       await page.close();
     }
