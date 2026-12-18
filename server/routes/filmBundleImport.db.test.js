@@ -38,6 +38,23 @@ vi.mock('../services/writersRoom/db.js', async original => {
     return result;
   } };
 });
+vi.mock('../services/writersRoom/local.js', async original => {
+  const actual = await original();
+  return { ...actual, getWork: async id => {
+    if (!fixture.importPg) return actual.getWork(id);
+    const work = await (await import('../services/writersRoom/db.js')).readWork(id);
+    if (!work) throw Object.assign(new Error('Work not found'), { status: 404, code: 'NOT_FOUND' });
+    return work;
+  }, getWorkWithBody: async id => {
+    if (!fixture.importPg) return actual.getWorkWithBody(id);
+    const manifest = await (await import('../services/writersRoom/db.js')).readWork(id);
+    if (!manifest) throw Object.assign(new Error('Work not found'), { status: 404, code: 'NOT_FOUND' });
+    const { readFile: read } = await import('node:fs/promises');
+    const { join: pathJoin } = await import('node:path');
+    const body = await read(pathJoin(fixture.root, 'writers-room', 'works', id, 'drafts', `${manifest.activeDraftVersionId}.md`), 'utf8');
+    return { manifest, body };
+  } };
+});
 const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('Film bundle import API', health.connected, health.error);
 if (ready) await ensureSchema();
@@ -49,18 +66,24 @@ const workIds = [];
 const { PATHS } = await import('../lib/fileUtils.js');
 const { sanitizeCharacter } = await import('../lib/storyBible.js');
 const { createWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft } = await import('../services/writersRoom/local.js');
-const { addItem, getCollection } = await import('../services/mediaCollections.js');
+const { addItem, getCollection, updateCollection } = await import('../services/mediaCollections.js');
 const { createCharacter } = await import('../services/writersRoom/characters.js');
 const { createPlace } = await import('../services/writersRoom/places.js');
 const { createObject } = await import('../services/writersRoom/objects.js');
 const { createIngredient } = await import('../services/catalogDB/ingredients.js');
 const { linkIngredientToRef } = await import('../services/catalogDB/refs.js');
 const { attachMedia } = await import('../services/catalogDB/media.js');
-const { readFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
+const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
+const { mutateVideoHistory, readHistorySnapshot } = await import('../services/videoGen/history.js');
+const { findFfmpegWithLimiterLatency } = await import('../lib/ffmpeg/discovery.js');
+const { runFfmpegProcess } = await import('../lib/ffmpeg/process.js');
+const { probeVideoDuration } = await import('../lib/ffmpeg/probe.js');
 const { default: routes } = await import('./writersRoom.js');
+const { createImageGalleryHandlers } = await import('./imageGalleryRead.js');
 
 afterAll(async () => {
   if (ready) {
+    await query("DELETE FROM media_assets WHERE data->>'filmImportWorkId' = ANY($1)", [workIds]);
     await query('DELETE FROM writers_room_draft_versions WHERE work_id = ANY($1)', [workIds]);
     await query('DELETE FROM writers_room_works WHERE id = ANY($1)', [workIds]);
     await query('DELETE FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = ANY($2)', ['work', workIds]);
@@ -76,6 +99,97 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ready)('Film bundle import against a clean destination and existing Catalog', () => {
+  it('restores collection video history and playable media without replacing existing history', async () => {
+    const bin = await findFfmpegWithLimiterLatency();
+    if (!bin) return;
+    const sourceRoot = createTempDataRoot('portos-film-video-source-');
+    const destinationRoot = createTempDataRoot('portos-film-video-target-');
+    roots.push(sourceRoot, destinationRoot);
+    fixture.root = sourceRoot;
+    await Promise.all([PATHS.videos, PATHS.videoThumbnails].map(path => mkdir(path, { recursive: true })));
+    const filename = 'fictional-collection.mp4';
+    expect((await runFfmpegProcess({ bin, args: ['-f', 'lavfi', '-i', 'color=c=blue:s=16x16:r=2', '-t', '1', '-c:v', 'mpeg4', join(PATHS.videos, filename)] })).ok).toBe(true);
+    const sourceBytes = await readFile(join(PATHS.videos, filename));
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    await writeFile(join(PATHS.videoThumbnails, 'fictional.png'), png);
+    const sourceRow = { id: 'fictional-video', filename, thumbnail: 'fictional.png', prompt: 'A fictional blue frame',
+      createdAt: '2026-01-01T00:00:00.000Z', durationSec: 1, externalProjectId: 'unresolved-source-project' };
+    await mutateVideoHistory(rows => [...rows, sourceRow], { stampOrigin: false });
+    const work = await createWork({ title: `Fictional collection video ${randomUUID()}`, kind: 'screenplay' });
+    workIds.push(work.id);
+    const collection = await ensureWorkMediaCollection(work.id);
+    await addItem(collection.id, { kind: 'video', ref: sourceRow.id });
+    await updateCollection(collection.id, { coverKey: `video:${sourceRow.id}` });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/writers-room', routes);
+    app.get('/api/image-gen/gallery', createImageGalleryHandlers(async () => []).list);
+    app.use('/data', express.static(destinationRoot));
+    app.use(errorMiddleware);
+    const server = await startLoopbackServer(app);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle-stream`);
+      expect(exported.status).toBe(200);
+      const zip = Buffer.from(await exported.arrayBuffer());
+      const legacy = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+      const unpacked = readFilmBundleArchive(Buffer.from(await legacy.arrayBuffer()));
+      const invalidManifest = structuredClone(unpacked.manifest);
+      invalidManifest.project.videoHistory[0].filename = '../private.mp4';
+      const invalidZip = writeFilmBundleArchive(invalidManifest, unpacked.bytesByHash);
+      fixture.root = destinationRoot;
+      const existing = { id: sourceRow.id, filename: 'unrelated.mp4', prompt: 'Different existing video', createdAt: '2026-02-01T00:00:00.000Z' };
+      fixture.importPg = true;
+      const upload = (bytes = zip) => { const form = new FormData(); form.append('file', new Blob([bytes]), 'film.zip'); return fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form }); };
+      const historyFile = join(PATHS.data, 'video-history.json');
+      await writeFile(historyFile, JSON.stringify([existing]));
+      expect((await upload(invalidZip)).status).toBe(400);
+      expect(JSON.parse(await readFile(historyFile, 'utf8'))).toEqual([existing]);
+      expect(existsSync(PATHS.videos)).toBe(false);
+      await writeFile(historyFile, '{"unexpected":"existing data"}');
+      expect((await upload()).status).toBe(500);
+      expect(await readFile(historyFile, 'utf8')).toBe('{"unexpected":"existing data"}');
+      await writeFile(historyFile, JSON.stringify([existing]));
+      fixture.failWork = true;
+      expect((await upload()).status).toBe(500);
+      const partial = await readHistorySnapshot();
+      expect(partial).toHaveLength(2);
+      expect(partial.find(row => row.id === existing.id)).toEqual(existing);
+      fixture.failWork = false;
+      const partialVideo = partial.find(row => row.id !== existing.id);
+      await mutateVideoHistory(rows => rows.map(row => row.id === partialVideo.id ? { ...row, prompt: 'Unrelated changed record' } : row), { stampOrigin: false });
+      expect((await upload()).status).toBe(409);
+      expect((await readHistorySnapshot()).find(row => row.id === partialVideo.id).prompt).toBe('Unrelated changed record');
+      await mutateVideoHistory(rows => rows.map(row => row.id === partialVideo.id ? partialVideo : row), { stampOrigin: false });
+      const imported = await upload();
+      const result = await imported.json();
+      expect(imported.status, JSON.stringify(result)).toBe(201);
+      workIds.push(result.work.id);
+      const restored = await getCollection(result.work.mediaCollectionId);
+      expect(restored.items).toHaveLength(1);
+      expect(restored.items[0].ref).not.toBe(sourceRow.id);
+      expect(restored.coverKey).toBe(`video:${restored.items[0].ref}`);
+      const rows = await readHistorySnapshot();
+      expect(rows).toHaveLength(2);
+      expect(rows.find(row => row.id === existing.id)).toEqual(existing);
+      const playback = rows.find(row => row.id === restored.items[0].ref);
+      const gallery = await (await fetch(`${base}/api/image-gen/gallery?limit=20&media=true&kind=all&collectionId=${restored.id}`)).json();
+      expect(gallery.items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'video', data: expect.objectContaining({ id: playback.id }) })]));
+      expect(playback).toMatchObject({ modelId: 'film-bundle', prompt: sourceRow.prompt });
+      expect(playback.externalProjectId).toBeUndefined();
+      expect(result.work.filmBundle.sourceVideoHistory).toEqual([sourceRow]);
+      const media = await fetch(`${base}/data/videos/${playback.filename}`);
+      expect(media.status).toBe(200);
+      expect(Buffer.from(await media.arrayBuffer())).toEqual(sourceBytes);
+      expect(await probeVideoDuration(join(PATHS.videos, playback.filename))).toBeCloseTo(1, 1);
+      expect(await sharp(await readFile(join(PATHS.videoThumbnails, playback.thumbnail))).metadata()).toMatchObject({ width: 1, height: 1 });
+      const retry = await upload();
+      expect((await retry.json()).work.id).toBe(result.work.id);
+      expect(await readHistorySnapshot()).toHaveLength(2);
+      expect((await fetch(`${base}/api/writers-room/works/${result.work.id}/film-bundle-stream`)).status).toBe(200);
+    } finally { fixture.failWork = false; fixture.importPg = false; await closeLoopbackServer(server); }
+  }, 30000);
+
   it('streams a large ZIP64 render through the endpoint and resumes after publication fails', async () => {
     const sourceRoot = createTempDataRoot('portos-film-large-source-');
     const destinationRoot = createTempDataRoot('portos-film-large-target-');
@@ -364,9 +478,17 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     await writeFile(join(PATHS.images, 'reference.png'), image);
     await writeFile(join(PATHS.images, 'reference.metadata.json'), JSON.stringify({ prompt: 'fictional older reference' }));
     const source = await createWork({ title: 'Fictional film', kind: 'screenplay' });
-    await writeFile(join(PATHS.images, 'gallery.png'), 'fictional collection media');
+    const galleryBytes = `fictional collection media ${randomUUID()}`;
+    await writeFile(join(PATHS.images, 'gallery.png'), galleryBytes);
+    await Promise.all([PATHS.videos, PATHS.videoThumbnails].map(path => mkdir(path, { recursive: true })));
+    await writeFile(join(PATHS.videos, 'canonical-video.mp4'), 'fictional collection video');
+    await writeFile(join(PATHS.videoThumbnails, 'canonical-thumb.png'), image);
+    const originalVideo = { id: 'canonical-fixture-video', filename: 'canonical-video.mp4', thumbnail: 'canonical-thumb.png',
+      prompt: 'Fictional clip', createdAt: '2026-01-01T00:00:00.000Z' };
+    await mutateVideoHistory(rows => [...rows, originalVideo], { stampOrigin: false });
     const collection = await ensureWorkMediaCollection(source.id);
     await addItem(collection.id, { kind: 'image', ref: 'gallery.png' });
+    await addItem(collection.id, { kind: 'video', ref: originalVideo.id });
     await createCharacter(source.id, { name: 'Fictional Pilot', personality: 'Curious' });
     const charactersPath = join(PATHS.data, 'writers-room', 'works', source.id, 'characters.json');
     const characters = JSON.parse(await readFile(charactersPath, 'utf8'));
@@ -391,6 +513,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     const app = express();
     app.use(express.json());
     app.use('/api/writers-room', routes);
+    app.get('/api/image-gen/gallery', createImageGalleryHandlers(async () => []).list);
     app.use('/data', express.static(destinationRoot));
     app.use(errorMiddleware);
     const server = await startLoopbackServer(app);
@@ -400,6 +523,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       expect(exported.status).toBe(200);
       const zip = Buffer.from(await exported.arrayBuffer());
       fixture.root = destinationRoot;
+      fixture.importPg = true;
       await mkdir(PATHS.images, { recursive: true });
       await writeFile(join(PATHS.images, 'new-reference.png'), Buffer.from('fictional newer reference'));
       for (const [id, name, description] of [[canonicalId, 'Fictional Renamed', 'Newer look'], [otherId, 'Fictional Original', 'Different person']]) {
@@ -410,12 +534,15 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       await query('INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, metadata) VALUES ($1,$2,$3,$4::jsonb)',
         [canonicalId, 'new-reference.png', 'reference', JSON.stringify({ prompt: 'fictional newer reference' })]);
       const before = (await query('SELECT id, name, payload, updated_at FROM catalog_ingredients WHERE id = ANY($1) ORDER BY id', [ids])).rows;
+      let importedId;
       for (let attempt = 0; attempt < 2; attempt++) {
         const form = new FormData();
         form.append('file', new Blob([zip], { type: 'application/zip' }), 'film.zip');
         const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
         const result = await imported.json();
         expect(imported.status, JSON.stringify(result)).toBe(201);
+        if (attempt) expect(result.work.id).toBe(importedId);
+        else importedId = result.work.id;
         workIds.push(result.work.id);
         expect(result.report.catalog).toEqual(expect.arrayContaining([
           expect.objectContaining({ sourceId: oldId, targetId: canonicalId, action: 'reuse', referenceMismatch: true }),
@@ -425,7 +552,15 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
         const opened = await (await fetch(`${base}/api/writers-room/works/${result.work.id}`)).json();
         const restoredCollection = await getCollection(opened.mediaCollectionId);
         expect(restoredCollection.id).not.toBe(collection.id);
-        expect(await readFile(join(PATHS.images, restoredCollection.items[0].ref), 'utf8')).toBe('fictional collection media');
+        expect(await readFile(join(PATHS.images, restoredCollection.items[0].ref), 'utf8')).toBe(galleryBytes);
+        const restoredVideo = (await readHistorySnapshot()).find(row => row.id === restoredCollection.items[1].ref);
+        expect(restoredVideo).toMatchObject({ prompt: originalVideo.prompt });
+        expect(await readFile(join(PATHS.videos, restoredVideo.filename), 'utf8')).toBe('fictional collection video');
+        const gallery = await (await fetch(`${base}/api/image-gen/gallery?limit=20&media=true&kind=all&collectionId=${restoredCollection.id}`)).json();
+        expect(gallery.items).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: 'video', data: expect.objectContaining({ id: restoredVideo.id }) }),
+          expect.objectContaining({ kind: 'image', data: expect.objectContaining({ filename: restoredCollection.items[0].ref }) }),
+        ]));
         expect(opened.drafts).toHaveLength(2);
         expect(opened.drafts[1].createdFromVersionId).toBe(opened.drafts[0].id);
         expect(opened.drafts[1].referencedIngredientIds).toEqual([canonicalId]);
@@ -445,7 +580,7 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
         const reexported = await fetch(`${base}/api/writers-room/works/${result.work.id}/film-bundle`);
         expect(reexported.status).toBe(200);
         const repackage = readFilmBundleArchive(Buffer.from(await reexported.arrayBuffer()));
-        expect(repackage.manifest.assets.find(item => item.filename === reference.localFilename))
+        expect(repackage.manifest.assets.find(item => item.area === reference.area && item.filename === reference.localFilename))
           .toMatchObject({ sha256: reference.sha256, provenance: { prompt: 'fictional older reference' } });
         expect((await query('SELECT ingredient_id, role FROM catalog_ingredient_refs WHERE ref_kind = $1 AND ref_id = $2 AND deleted = false ORDER BY role', ['work', result.work.id])).rows)
           .toEqual([{ ingredient_id: canonicalId, role: 'cast' }, { ingredient_id: placeId, role: 'environment' }, { ingredient_id: objectId, role: 'object' }]);
@@ -453,6 +588,6 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       expect((await query('SELECT id, name, payload, updated_at FROM catalog_ingredients WHERE id = ANY($1) ORDER BY id', [ids])).rows).toEqual(before);
       expect((await query('SELECT media_key FROM catalog_ingredient_media WHERE ingredient_id = $1 AND deleted = false', [canonicalId])).rows)
         .toEqual([{ media_key: 'new-reference.png' }]);
-    } finally { await closeLoopbackServer(server); }
+    } finally { fixture.importPg = false; await closeLoopbackServer(server); }
   });
 });

@@ -13,14 +13,15 @@ const MANIFEST_MAX = FILM_MANIFEST_MAX_BYTES;
 const MAX_STAGED_MEDIA_BYTES = 100 * 1024 ** 3;
 const extensions = Object.freeze({
   images: ['.png', '.jpg', '.jpeg', '.webp', '.gif'], imageRefs: ['.png', '.jpg', '.jpeg', '.webp', '.gif'], videos: ['.mp4', '.mov', '.m4v', '.webm'],
+  videoThumbnails: ['.png', '.jpg', '.jpeg', '.webp'],
   music: ['.wav', '.mp3', '.m4a', '.ogg', '.flac'], audio: ['.wav', '.mp3', '.m4a', '.ogg', '.webm', '.aac'], models: ['.glb'],
 });
 export const isFilmBundleAssetName = (area, filename) => Object.hasOwn(extensions, area) && isSafeFilename(filename, extensions[area])
   && !/[\x00-\x1f\x7f:<>"|?*]/.test(filename) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename);
-const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
+const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0).max(MAX_STAGED_MEDIA_BYTES), provenance: z.unknown().optional() })
   .refine(value => isFilmBundleAssetName(value.area, value.filename), 'Unsafe media filename');
-const envelope = z.strictObject({ format: z.literal('portos.film.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+const envelope = z.strictObject({ format: z.literal('portos.film.bundle'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   project: z.unknown(), catalog: z.unknown(), assets: z.array(asset).max(4096) });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'FILM_BUNDLE_INVALID' });
 const digest = value => createHash('sha256').update(value).digest('hex');

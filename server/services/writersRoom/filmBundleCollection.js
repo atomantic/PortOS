@@ -1,4 +1,4 @@
-/** Publish an image-only imported Film collection without replacing a record. */
+/** Publish an imported Film collection without replacing a record. */
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
 import { link, lstat, mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
@@ -7,9 +7,10 @@ import { afterTransactionCommit } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
-import { announceNewCollection, mediaCollectionStore, sanitizeCollection } from '../mediaCollections/collectionStore.js';
+import { mediaCollectionStore, sanitizeCollection } from '../mediaCollections/collectionStore.js';
+import { emitRecordInvalidated } from '../sharing/recordEvents.js';
 
-export async function publishFilmCollection(source, id, published, client) {
+export async function publishFilmCollection(source, id, published, client, videos = new Map()) {
   if (!source) return null;
   const map = ref => {
     const value = published.get(`images\u0000${ref}`);
@@ -19,6 +20,12 @@ export async function publishFilmCollection(source, id, published, client) {
   const mapped = new Map();
   const used = new Set();
   for (const item of source.items) {
+    if (item.kind === 'video') {
+      const videoId = videos.get(item.ref);
+      if (!videoId) throw new ServerError('A Film collection video is missing', { status: 422, code: 'FILM_BUNDLE_UNSUPPORTED' });
+      mapped.set(`video\u0000${item.ref}`, videoId);
+      continue;
+    }
     const value = published.get(`images\u0000${item.ref}`);
     const filename = map(item.ref);
     let target = filename;
@@ -36,10 +43,11 @@ export async function publishFilmCollection(source, id, published, client) {
       await syncDirectory(PATHS.images);
     }
     used.add(target);
-    mapped.set(item.ref, target);
+    mapped.set(`image\u0000${item.ref}`, target);
   }
-  const items = source.items.map(item => ({ ...item, ref: mapped.get(item.ref) }));
-  const coverKey = source.coverKey ? `image:${mapped.get(source.coverKey.slice('image:'.length))}` : null;
+  const items = source.items.map(item => ({ ...item, ref: mapped.get(`${item.kind}\u0000${item.ref}`) }));
+  const cover = source.coverKey?.match(/^(image|video):(.*)$/);
+  const coverKey = cover ? `${cover[1]}:${mapped.get(`${cover[1]}\u0000${cover[2]}`)}` : null;
   const candidate = sanitizeCollection({ id, name: source.name, description: source.description, source: source.source,
     items, coverKey, createdAt: source.createdAt, updatedAt: source.updatedAt });
   const store = mediaCollectionStore();
@@ -76,7 +84,7 @@ export async function publishFilmCollection(source, id, published, client) {
       } finally { await rm(scratch, { recursive: true, force: true }); }
     }
   });
-  if (client) afterTransactionCommit(client, () => announceNewCollection(id));
-  else announceNewCollection(id);
-  return id;
+  if (client) afterTransactionCommit(client, () => emitRecordInvalidated('mediaCollection', id));
+  else emitRecordInvalidated('mediaCollection', id);
+  return candidate;
 }

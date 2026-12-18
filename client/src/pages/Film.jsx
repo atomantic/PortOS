@@ -332,6 +332,11 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
           }).join(', ')}.
         </p>
       )}
+      {data.filmBundle?.sourceVideoHistory?.length > 0 && (
+        <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
+          Collection videos have new local playback entries. Their original history and external links are retained as source metadata.
+        </p>
+      )}
       {(data.filmBundle?.sourceCollection?.universeId || data.filmBundle?.sourceCollection?.seriesId || data.filmBundle?.sourceCollection?.primaryInstanceId) && (
         <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
           The source collection’s external owner or machine link was retained as metadata and needs review.

@@ -57,12 +57,25 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       if (error.code === collections.ERR_NOT_FOUND) throw fail('The Film work collection is missing');
       throw error;
     }) : null;
-    if (collection?.items.some(item => item.kind !== 'image')) throw fail('Film collections containing video history items are not yet supported', 422);
+    const videoHistory = [];
+    if (collection?.items.some(item => item.kind === 'video')) {
+      const { getHistoryItem } = await import('../videoGen/history.js');
+      for (const item of collection.items.filter(item => item.kind === 'video')) {
+        const row = await getHistoryItem(item.ref);
+        if (!row || !isFilmBundleAssetName('videos', row.filename)
+          || (row.thumbnail != null && row.thumbnail !== '' && !isFilmBundleAssetName('videoThumbnails', row.thumbnail))) throw fail('A Film collection video history record is missing or unsafe', 422);
+        videoHistory.push(row);
+      }
+    }
     const catalog = await exportSliceForRef('work', workId);
     const bibles = { characters: await listCharacters(workId), places: await listPlaces(workId), objects: await listObjects(workId) };
     const drafts = [];
     const references = [];
-    for (const item of collection?.items ?? []) references.push({ area: 'images', filename: item.ref });
+    for (const item of collection?.items ?? []) if (item.kind === 'image') references.push({ area: 'images', filename: item.ref });
+    for (const row of videoHistory) {
+      references.push({ area: 'videos', filename: row.filename });
+      if (row.thumbnail) references.push({ area: 'videoThumbnails', filename: row.thumbnail });
+    }
     filmBibleMedia(bibles, filename => { references.push({ area: 'imageRefs', filename }); return filename; });
     for (const draft of work.drafts) {
       const bytes = await readFileSnapshot(wrDraftPath(workId, draft.id), 5_000_000);
@@ -114,7 +127,7 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       assets.push(asset);
       contents.set(sha256, staged.value);
     }
-    return { manifest: { format: 'portos.film.bundle', version: 3, project: { work, drafts, bibles, ...(collection ? { collection } : {}) }, catalog, assets }, contents };
+    return { manifest: { format: 'portos.film.bundle', version: 4, project: { work, drafts, bibles, ...(collection ? { collection } : {}), ...(videoHistory.length ? { videoHistory } : {}) }, catalog, assets }, contents };
   });
 }
 

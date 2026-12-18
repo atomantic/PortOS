@@ -12,6 +12,7 @@ vi.mock('../sharing/peerSync.js', async original => mockNoPeerSync(await origina
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { sanitizeCollection } = await import('../mediaCollections/collectionStore.js');
 const { publishFilmCollection } = await import('./filmBundleCollection.js');
+const { recordEvents, registerSubscriptionAdapter, __resetSubscriptionAdapter } = await import('../sharing/recordEvents.js');
 afterAll(cleanup);
 
 it('refuses a corrupt pre-existing collection without replacing its bytes', async () => {
@@ -29,11 +30,26 @@ it('resumes an empty claimed directory and reuses the complete record on retry',
   const directory = join(PATHS.data, 'media-collections', id);
   await mkdir(directory, { recursive: true });
   const source = sanitizeCollection({ id: 'source', name: 'Fictional', items: [], createdAt: '2026-01-01T00:00:00.000Z' });
-  expect(await publishFilmCollection(source, id, new Map())).toBe(id);
-  const bytes = await readFile(join(directory, 'index.json'), 'utf8');
-  expect(JSON.parse(bytes)).toMatchObject({ id, name: 'Fictional' });
-  expect(await publishFilmCollection(source, id, new Map())).toBe(id);
-  expect(await readFile(join(directory, 'index.json'), 'utf8')).toBe(bytes);
+  const subscribed = vi.fn();
+  const updated = vi.fn();
+  const invalidated = vi.fn();
+  registerSubscriptionAdapter({ autoSubscribeRecordToAllPeers: subscribed });
+  recordEvents.on('updated', updated);
+  recordEvents.on('invalidated', invalidated);
+  try {
+    expect(await publishFilmCollection(source, id, new Map())).toMatchObject({ id });
+    const bytes = await readFile(join(directory, 'index.json'), 'utf8');
+    expect(JSON.parse(bytes)).toMatchObject({ id, name: 'Fictional' });
+    expect(await publishFilmCollection(source, id, new Map())).toMatchObject({ id });
+    expect(await readFile(join(directory, 'index.json'), 'utf8')).toBe(bytes);
+    expect(subscribed).not.toHaveBeenCalled();
+    expect(updated).not.toHaveBeenCalled();
+    expect(invalidated).toHaveBeenCalledWith({ recordKind: 'mediaCollection', recordId: id });
+  } finally {
+    recordEvents.off('updated', updated);
+    recordEvents.off('invalidated', invalidated);
+    __resetSubscriptionAdapter();
+  }
 });
 
 it('refuses a conflicting destination for a duplicate-content image identity', async () => {

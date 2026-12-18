@@ -64,7 +64,7 @@ describe('Film', () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [], nextCursor: null, total: 0 });
     importFilmBundle.mockResolvedValueOnce({ work: { id: 'example' } });
     getWritersRoomWork.mockResolvedValueOnce({ ...draft, filmBundle: { catalogReport: [{ referenceMismatch: true }],
-      voiceBindings: [{ characterId: 'character-1', voiceId: 'kokoro:af_heart' }], sourceBibles: { characters: [{ id: 'character-1', name: 'Fictional captain' }] } } });
+      voiceBindings: [{ characterId: 'character-1', voiceId: 'kokoro:af_heart' }], sourceBibles: { characters: [{ id: 'character-1', name: 'Fictional captain' }] }, sourceVideoHistory: [{ id: 'fictional-video' }] } });
     open('/film');
     const file = new File(['fictional'], 'film.zip', { type: 'application/zip' });
     fireEvent.change(screen.getByLabelText('Import Film bundle'), { target: { files: [file] } });
@@ -73,6 +73,7 @@ describe('Film', () => {
     expect(screen.getByText(/reference media is retained/i)).toBeInTheDocument();
     expect(screen.getByText(/voice bindings have not been verified/i)).toBeInTheDocument();
     expect(screen.getByText(/Fictional captain: kokoro:af_heart/)).toHaveTextContent('Voice models and recordings are not included');
+    expect(screen.getByText(/Collection videos have new local playback entries/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Export bundle' })).toHaveAttribute('href', '/api/writers-room/works/example/film-bundle-stream');
   });
 

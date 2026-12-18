@@ -8,16 +8,17 @@ import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
 import { filmBundleCatalogSchema } from '../../lib/filmBundleCatalogValidation.js';
 import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
-import { readFilmBundleArchive } from './filmBundleArchive.js';
+import { isFilmBundleAssetName, readFilmBundleArchive } from './filmBundleArchive.js';
 import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
 import { sanitizeCollection } from '../mediaCollections/collectionStore.js';
+import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
 
 const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().min(1).max(100),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), createdFromVersionId: z.string().regex(DRAFT_ID_RE).nullable().optional(),
   referencedIngredientIds: z.array(z.string().min(1).max(120)).max(500).optional(),
   soundtrack: z.object({ revision: z.string().max(128), tracks: writersRoomSoundtrackSchema.shape.tracks }).passthrough().optional(),
 }).passthrough();
-const retainedMedia = z.object({ area: z.enum(['images', 'imageRefs', 'videos', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
+const retainedMedia = z.object({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   localFilename: z.string().min(1).max(255), sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0) }).passthrough();
 const work = z.object({ id: z.string().regex(WORK_ID_RE), title: z.string().trim().min(1).max(300),
   kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
@@ -25,7 +26,7 @@ const work = z.object({ id: z.string().regex(WORK_ID_RE), title: z.string().trim
 }).passthrough();
 const projectSchema = z.strictObject({ work, drafts: z.array(z.strictObject({ id: z.string().regex(DRAFT_ID_RE), body: z.string().max(5_000_000) })).min(1).max(200),
   bibles: z.strictObject({ characters: z.array(z.unknown()).max(1000), places: z.array(z.unknown()).max(1000), objects: z.array(z.unknown()).max(1000) }),
-  collection: z.unknown().optional() });
+  collection: z.unknown().optional(), videoHistory: z.array(z.unknown()).max(1000).optional() });
 const catalogMedia = z.object({ kind: z.string().min(1).max(32), mediaKey: z.string().min(1).max(255) }).passthrough();
 const catalogItem = z.object({ id: z.string().min(1).max(120), type: z.string().min(1).max(32), name: z.string().min(1).max(300),
   payload: z.record(z.string(), z.unknown()), tags: z.array(z.string()).max(100), roleForExportedRef: z.string().min(1).max(64),
@@ -65,8 +66,16 @@ export function planFilmBundleManifest(manifest, bytesByHash) {
   if (project.work.mediaCollectionId && !project.collection) throw fail('Film collection data is missing from this bundle');
   if (project.collection) {
     const normalized = sanitizeCollection(project.collection);
-    if (!normalized || !isDeepStrictEqual(normalized, project.collection) || normalized.deleted || normalized.id !== project.work.mediaCollectionId
-      || normalized.items.some(item => item.kind !== 'image')) throw fail('Unsupported or invalid Film collection');
+    if (!normalized || !isDeepStrictEqual(normalized, project.collection) || normalized.deleted || normalized.id !== project.work.mediaCollectionId) throw fail('Unsupported or invalid Film collection');
+  }
+  const videoIds = new Set((project.collection?.items ?? []).filter(item => item.kind === 'video').map(item => item.ref));
+  const videoHistory = project.videoHistory ?? [];
+  if (videoHistory.length !== videoIds.size || (videoIds.size && manifest.version < 4)) throw fail('Film collection video history is missing');
+  const seenVideos = new Set();
+  for (const row of videoHistory) {
+    if (!row || typeof row !== 'object' || Array.isArray(row) || !isValidVideoHistoryId(row.id) || !videoIds.has(row.id) || seenVideos.has(row.id)
+      || !isFilmBundleAssetName('videos', row.filename) || (row.thumbnail != null && row.thumbnail !== '' && !isFilmBundleAssetName('videoThumbnails', row.thumbnail))) throw fail('Invalid Film collection video history');
+    seenVideos.add(row.id);
   }
   const catalog = validateRequest(catalogSchema, manifest.catalog);
   if (catalog.ref.id !== project.work.id) throw fail('Catalog slice does not belong to this work');
@@ -97,7 +106,8 @@ export function planFilmBundleManifest(manifest, bytesByHash) {
     return asset;
   };
   for (const body of draftById.values()) for (const ref of filmTakeReferences(body)) need(ref.area, ref.filename);
-  for (const item of project.collection?.items ?? []) need('images', item.ref);
+  for (const item of project.collection?.items ?? []) if (item.kind === 'image') need('images', item.ref);
+  for (const row of videoHistory) { need('videos', row.filename); if (row.thumbnail) need('videoThumbnails', row.thumbnail); }
   filmBibleMedia(project.bibles, filename => { need('imageRefs', filename); return filename; });
   for (const value of project.work.drafts) for (const track of value.soundtrack?.tracks ?? []) need('music', track.filename);
   for (const retained of project.work.filmBundle?.media ?? []) {
