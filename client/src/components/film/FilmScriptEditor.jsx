@@ -79,7 +79,7 @@ function ScriptImport({ onChange }) {
   );
 }
 
-export default function FilmScriptEditor({ body, plan, shotId, onChange, onSelect, onRehearse, disabled, dirty }) {
+export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave, onSelect, onRehearse, disabled, dirty, saving }) {
   const [editing, setEditing] = useState(() => (!plan.scenes.length || plan.issues.length ? {} : null));
   const current = useRef(null);
   const selected = plan.scenes.find((shot) => shot.sceneId === shotId) || plan.scenes[0];
@@ -90,6 +90,10 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSelec
 
   const shot = editing?.shot;
   const label = shot ? `Shot ${shot.sceneId} text` : 'Full screenplay';
+  async function finishEditing() {
+    if (!dirty || await onSave()) setEditing(null);
+  }
+
   return (
     <section aria-label="Screenplay" className="@container flex h-full min-h-0 flex-col gap-2">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 pb-1.5">
@@ -99,11 +103,17 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSelec
         {editing ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {shot && (
-              <button type="button" className="port-studio-btn" onClick={() => setEditing({})}>
+              <button type="button" className="port-studio-btn" disabled={disabled || saving} onClick={() => setEditing({})}>
                 Edit full text
               </button>
             )}
-            <button type="button" className="port-studio-btn port-studio-btn-primary" onClick={() => setEditing(null)} disabled={!ready}>
+            <button
+              type="button"
+              className="port-studio-btn port-studio-btn-primary"
+              onClick={finishEditing}
+              disabled={!ready || disabled || saving}
+              title={dirty ? 'Save to Writers Room and return to the script' : 'Return to the script'}
+            >
               Done editing
             </button>
           </div>

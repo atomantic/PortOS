@@ -66,11 +66,12 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   // re-renders, so rapid Cmd+S key-repeats can slip past it otherwise.
   const savingRef = useRef(false);
   const handleSaveRef = useRef(null);
+  // Return true only if the editor still shows the text that just landed.
   handleSaveRef.current = async () => {
-    if (savingRef.current || draftTransitionRef.current || polishBusy || exercisePending) return;
+    if (savingRef.current || draftTransitionRef.current || polishBusy || exercisePending) return false;
     const startOwner = ownerKeyRef.current;
     const transaction = beginDraftMutation?.(startOwner, 'save');
-    if (beginDraftMutation && !transaction) return;
+    if (beginDraftMutation && !transaction) return false;
     savingRef.current = true;
     setSaving(true);
     const updated = await saveWritersRoomDraft(work.id, body, writeOptions()).catch((err) => {
@@ -79,12 +80,17 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     });
     endDraftMutation?.(transaction);
     savingRef.current = false;
-    if (!mountedRef.current) return;
+    if (!mountedRef.current) return false;
     setSaving(false);
-    if (!updated || ownerKeyRef.current !== startOwner) return;
+    if (!updated || ownerKeyRef.current !== startOwner) return false;
     setSavedBody(body);
     onChange?.(updated);
+    if (bodyRef.current !== body) {
+      toast('Earlier changes saved. New edits are still unsaved.');
+      return false;
+    }
     toast.success('Saved');
+    return true;
   };
   const handleSave = useCallback(() => handleSaveRef.current?.(), []);
 

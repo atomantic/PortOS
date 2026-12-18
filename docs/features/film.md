@@ -8,8 +8,9 @@ Choose **Write screenplay** for a new project. For an existing film, **Read & ed
 
 - Use **Edit** beside a shot for action, dialogue, narration and sound notes. The camera direction, timing and leading take notes stay outside the passage.
 - Choose **Edit full text** for headings, shot order, camera notes, timing and takes. On a saved draft, **Import .fountain** loads a local screenplay for review. Use **Export .fountain** to keep a text copy with gallery filenames. Media files travel separately.
-- **Done editing** returns to the formatted read. **Rehearse** previews the changes immediately. Fix invalid notes before rehearsal. Local audition files remain available while switching between script and rehearsal.
-- **Save script** or ⌘S / Ctrl+S updates the active Writers Room version. **New version** copies the saved text and makes that copy active. Use it before beginning a rewrite if you want to preserve an earlier cut. Save changes before preparing new media.
+- **Done editing** saves changes to the active Writers Room version and returns to the formatted script. This works for both a single shot and the full text. If the save fails or you keep typing during the save, the editor stays open with your latest text.
+- **Save script** or ⌘S / Ctrl+S saves without leaving the editor. **Rehearse** previews changes even before you save. Fix invalid notes before rehearsal. Local audition files remain available while switching between script and rehearsal.
+- **New version** copies the saved text and makes that copy active. Use it before beginning a rewrite if you want to preserve an earlier cut. Save changes before preparing new media.
 - If another editor changed the version or text, save and snapshot requests with the original draft ID and content hash return a conflict. Export the unsaved text before reloading to reconcile changes.
 
 ## Time a scene
