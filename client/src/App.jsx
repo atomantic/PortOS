@@ -12,7 +12,8 @@ import useFeatureUsageBeacon from './components/featureUsage/useFeatureUsageBeac
 import { readShellBootstrap } from './services/shellBootstrap.js';
 import { lazyWithReload } from './lib/lazyWithReload';
 import lazyDomainRoutes from './routes/lazyDomainRoutes';
-import { RedirectWithSearch, UniverseRouteRedirect } from './routes/redirects';
+import RedirectWithSearch from './routes/RedirectWithSearch';
+import UniverseRouteRedirect from './routes/UniverseRouteRedirect';
 import useDocumentTitle from './hooks/useDocumentTitle.js';
 
 // Direct links to other pages should not download the dashboard's grid/editor.

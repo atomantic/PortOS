@@ -1,7 +1,8 @@
 import { Routes, Route } from '../lib/router/index.js';
 import { FullWidthMain, PaddedMain } from '../components/PageShell';
 import { lazyWithReload } from '../lib/lazyWithReload';
-import { RedirectWithSearch, UniverseRouteRedirect } from './redirects';
+import RedirectWithSearch from './RedirectWithSearch';
+import UniverseRouteRedirect from './UniverseRouteRedirect';
 
 const NotFound = lazyWithReload(() => import('../pages/NotFound'));
 const MediaGen = lazyWithReload(() => import('../pages/MediaGen'));

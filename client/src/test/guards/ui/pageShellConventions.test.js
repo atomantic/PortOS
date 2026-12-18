@@ -16,7 +16,11 @@ const root = join(REPO_ROOT, 'client/src');
 function pageRoutes(app) {
   const modules = new Map([...app.matchAll(/const\s+(\w+)\s*=\s*lazyWithReload\(\(\)\s*=>\s*import\(['"]([^'"]+)['"]\)/g)]
     .map((match) => [match[1], match[2]]));
-  for (const match of app.matchAll(/import\s+(\w+)\s+from\s+['"]([^'"]+)['"]/g)) modules.set(match[1], match[2]);
+  // Static imports from ./routes are redirect helpers, not pages; the domain route
+  // modules there are folded into `app` by readExpandedApp.
+  for (const match of app.matchAll(/import\s+(\w+)\s+from\s+['"]([^'"]+)['"]/g)) {
+    if (!match[2].startsWith('./routes/')) modules.set(match[1], match[2]);
+  }
   const layoutAt = app.search(/<Route\s+path="\/"\s+element=\{<Layout(?=\s|\/>)/);
   expect(layoutAt, 'App.jsx no longer declares the Layout parent route').toBeGreaterThan(0);
   const lines = app.slice(layoutAt).split('\n');
