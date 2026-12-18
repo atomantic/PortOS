@@ -114,14 +114,6 @@ async function collectFilmBundle(workId, readMedia, maxMediaBytes) {
       assets.push(asset);
       contents.set(sha256, staged.value);
     }
-    if (collection) {
-      const byFilename = new Map(assets.filter(asset => asset.area === 'images').map(asset => [asset.filename, asset]));
-      const localNames = collection.items.map(item => {
-        const asset = byFilename.get(item.ref);
-        return `film-${asset.sha256}${extname(item.ref).toLowerCase()}`;
-      });
-      if (new Set(localNames).size !== localNames.length) throw fail('Distinct Film collection images resolve to the same destination', 422);
-    }
     return { manifest: { format: 'portos.film.bundle', version: 3, project: { work, drafts, bibles, ...(collection ? { collection } : {}) }, catalog, assets }, contents };
   });
 }

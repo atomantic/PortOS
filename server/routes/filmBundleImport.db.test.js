@@ -208,8 +208,10 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
     workIds.push(source.id);
     await mkdir(PATHS.images, { recursive: true });
     await writeFile(join(PATHS.images, 'collection.png'), 'fictional collection image');
+    await writeFile(join(PATHS.images, 'collection-copy.png'), 'fictional collection image');
     const sourceCollection = await ensureWorkMediaCollection(source.id);
     await addItem(sourceCollection.id, { kind: 'image', ref: 'collection.png' });
+    await addItem(sourceCollection.id, { kind: 'image', ref: 'collection-copy.png' });
     const originalCollection = await getCollection(sourceCollection.id);
     const item = await createIngredient({ type: 'character', name: `Fictional tx ${randomUUID()}`, payload: {}, tags: [] });
     ids.push(item.id);
@@ -255,7 +257,8 @@ describe.skipIf(!ready)('Film bundle import against a clean destination and exis
       expect(await readFile(join(abandoned, 'partial'), 'utf8')).toBe('fictional interrupted scratch');
       const collection = await getCollection(result.work.mediaCollectionId);
       expect(collection.id).not.toBe(sourceCollection.id);
-      expect(await readFile(join(PATHS.images, collection.items[0].ref), 'utf8')).toBe('fictional collection image');
+      expect(new Set(collection.items.map(item => item.ref)).size).toBe(2);
+      for (const entry of collection.items) expect(await readFile(join(PATHS.images, entry.ref), 'utf8')).toBe('fictional collection image');
       expect(result.work.filmBundle.sourceCollection).toEqual(originalCollection);
       workIds.push(result.work.id);
       expect((await query('SELECT id FROM writers_room_works WHERE id = $1', [result.work.id])).rows).toEqual([{ id: result.work.id }]);

@@ -1,10 +1,12 @@
 /** Publish an image-only imported Film collection without replacing a record. */
 import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
 import { link, lstat, mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { afterTransactionCommit } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { syncDirectory } from '../../lib/fileUtils.js';
+import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
+import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
 import { announceNewCollection, mediaCollectionStore, sanitizeCollection } from '../mediaCollections/collectionStore.js';
 
 export async function publishFilmCollection(source, id, published, client) {
@@ -14,11 +16,30 @@ export async function publishFilmCollection(source, id, published, client) {
     if (!value) throw new ServerError('A Film collection image is missing', { status: 422, code: 'FILM_BUNDLE_UNSUPPORTED' });
     return value.filename;
   };
-  const items = source.items.map(item => ({ ...item, ref: map(item.ref) }));
-  if (new Set(items.map(item => item.ref)).size !== items.length) {
-    throw new ServerError('Distinct Film collection images resolve to the same destination', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+  const mapped = new Map();
+  const used = new Set();
+  for (const item of source.items) {
+    const value = published.get(`images\u0000${item.ref}`);
+    const filename = map(item.ref);
+    let target = filename;
+    if (used.has(target)) {
+      const suffix = createHash('sha256').update(item.ref).digest('hex');
+      target = `film-${value.sha256}-${suffix}${extname(item.ref).toLowerCase()}`;
+      const path = join(PATHS.images, target);
+      try { await link(join(PATHS.images, filename), path); }
+      catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+      if (!await copyCheckedFile(path, value.sha256, value.size, undefined, { error: message => new ServerError(message, { status: 409, code: 'FILM_BUNDLE_CONFLICT' }) })) {
+        throw new ServerError('Film collection image destination changed', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
+      }
+      await syncDirectory(PATHS.images);
+    }
+    used.add(target);
+    mapped.set(item.ref, target);
   }
-  const coverKey = source.coverKey ? `image:${map(source.coverKey.slice('image:'.length))}` : null;
+  const items = source.items.map(item => ({ ...item, ref: mapped.get(item.ref) }));
+  const coverKey = source.coverKey ? `image:${mapped.get(source.coverKey.slice('image:'.length))}` : null;
   const candidate = sanitizeCollection({ id, name: source.name, description: source.description, source: source.source,
     items, coverKey, createdAt: source.createdAt, updatedAt: source.updatedAt });
   const store = mediaCollectionStore();

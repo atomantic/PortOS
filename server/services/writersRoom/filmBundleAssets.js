@@ -61,7 +61,7 @@ export async function publishFilmBundleAssets(assets, bytesByHash) {
             if (!await matchesExisting(asset.path, asset.sha256, asset.size)) throw fail('Film media destination changed');
           }
         }
-        published.set(asset.key, { area: asset.area, filename: asset.localFilename, sha256: asset.sha256,
+        published.set(asset.key, { area: asset.area, filename: asset.localFilename, sha256: asset.sha256, size: asset.size,
           ...(Object.hasOwn(asset, 'provenance') ? { provenance: asset.provenance } : {}) });
       }
       for (const area of new Set(planned.map(asset => asset.area))) await syncDirectory(PATHS[area]);
