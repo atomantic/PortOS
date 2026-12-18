@@ -27,8 +27,13 @@ export function intelTargetOf(session, selection) {
   const picked = selected?.clips.find((clip) => clip.id === selection?.clipId && clip.sourceTrackId);
   const lane = picked ? selected : (sourceClip(selected) ? selected : lanes.find((candidate) => sourceClip(candidate)));
   const clip = picked ?? sourceClip(lane);
-  if (!lane || !clip) return null;
-  return { trackId: clip.sourceTrackId, renderId: clip.sourceRenderId ?? null, laneId: lane.id, clipId: clip.id, laneName: lane.name, clip };
+  if (lane && clip) {
+    return { trackId: clip.sourceTrackId, renderId: clip.sourceRenderId ?? null, laneId: lane.id, clipId: clip.id, laneName: lane.name, clip };
+  }
+  if (session?.trackId) {
+    return { trackId: session.trackId, renderId: null, laneId: null, clipId: null, laneName: session.title, clip: null };
+  }
+  return null;
 }
 
 export const intelTargetKey = (target) => (target ? `${target.trackId}:${target.renderId ?? ''}` : '');

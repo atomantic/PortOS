@@ -36,5 +36,7 @@ export function applySessionPatch(current, change) {
 }
 
 export const sessionSummary = ({ id, title, trackId, bpm, bars, timeSignature, lanes, createdAt, updatedAt }) => ({
-  id, title, trackId, bpm, bars, timeSignature, laneCount: lanes.length, createdAt, updatedAt,
+  id, title, trackId, bpm, bars, timeSignature, laneCount: lanes.length,
+  kinds: [...new Set(lanes.map((lane) => lane.kind))],
+  createdAt, updatedAt,
 });

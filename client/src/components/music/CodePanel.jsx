@@ -20,8 +20,8 @@
  * heard without an AI provider.
  *
  * `initialLanguage` follows its host: a change switches the panel, and
- * `onLanguageChange` reports the buttons back so the host can keep the
- * language in the URL (`MusicCodeStudio`).
+ * `onLanguageChange` reports the buttons back so the host can sync the active
+ * language.
  *
  * The LLM call fires only from the Write/Revise buttons (no cold-bootstrap LLM
  * calls). The latest code is remembered per viewer in localStorage, tagged

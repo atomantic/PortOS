@@ -11,7 +11,7 @@ import { compileRestrictedSongSynth, LOCAL_SYNTH_MAX_SECONDS, LOCAL_SYNTH_SAMPLE
 // A sketch is `{ source }`: restricted source the server compiles, returned as WAV bytes.
 // A DAW lane is `{ score, source, maxSeconds, outputPath }`: the browser's compile result,
 // streamed to a new WAV file so no length is held in memory.
-const { source, score, maxSeconds, outputPath } = workerData;
+const { source, score, maxSeconds, outputPath, levels = null, intensity = 1 } = workerData;
 
 function check() {
   if (score !== undefined) return checkDawSynthScore(score, source);
@@ -25,7 +25,7 @@ function renderToFile(validated) {
   const file = openSync(outputPath, 'wx');
   try {
     const frames = streamSongSynthWav(validated, {
-      sampleRate, seconds, fadeOut: 0.03,
+      sampleRate, seconds, intensity, levels, fadeOut: 0.03,
       onProgress: (done) => parentPort.postMessage({ progress: done }),
       write: (bytes) => {
         for (let offset = 0; offset < bytes.length;) offset += writeSync(file, bytes, offset);

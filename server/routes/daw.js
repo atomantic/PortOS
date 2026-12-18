@@ -81,9 +81,9 @@ router.get('/projects', asyncHandler(async (req, res) => {
 
 router.post('/projects/open-track', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
-  const { trackId } = validateRequest(dawOpenTrackSchema, req.body);
+  const { trackId, renderId } = validateRequest(dawOpenTrackSchema, req.body);
   const { openTrackProject } = await import('../services/dawSessions/trackProject.js');
-  res.json(await openTrackProject(trackId));
+  res.json(await openTrackProject(trackId, { renderId }));
 }));
 
 router.get('/sessions/:id', asyncHandler(async (req, res) => {

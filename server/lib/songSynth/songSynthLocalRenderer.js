@@ -133,8 +133,8 @@ export async function renderLocalSongSynth(source, { signal } = {}) {
  * `maxSeconds` when given, as a new 16-bit WAV at `outputPath`.
  * `onProgress(seconds)` reports the audio rendered so far.
  */
-export async function renderDawSynthScore({ score, source, maxSeconds, outputPath }, { signal, onProgress } = {}) {
-  return queued(signal, () => runWorker({ score, source, maxSeconds, outputPath }, {
+export async function renderDawSynthScore({ score, source, maxSeconds, outputPath, levels = null, intensity = 1 }, { signal, onProgress } = {}) {
+  return queued(signal, () => runWorker({ score, source, maxSeconds, outputPath, levels, intensity }, {
     signal,
     onProgress,
     accept: async ({ durationSeconds }) => {

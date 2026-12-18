@@ -9,7 +9,9 @@ import { afterEach } from 'vitest';
 vi.mock('../components/music/ArtistsManager', () => ({ default: () => <div data-testid="artists-manager" /> }));
 vi.mock('../components/music/AlbumsManager', () => ({ default: () => <div data-testid="albums-manager" /> }));
 vi.mock('../components/music/MusicDesigner', () => ({ default: () => <div data-testid="music-designer" /> }));
-vi.mock('../components/music/daw/DawStudio', () => ({ default: ({ library }) => <div data-testid={library ? 'daw-library' : 'daw-studio'} /> }));
+vi.mock('../components/music/daw/DawStudio', () => ({
+  default: ({ initialPanel }) => <div data-testid="daw-studio" data-initial-panel={initialPanel || ''} />,
+}));
 
 import Music, { TABS } from './Music.jsx';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
@@ -27,7 +29,8 @@ const renderAt = (path) => render(
     <Routes>
       <Route path="/music" element={<><LocationDisplay /><Music /></>} />
       <Route path="/music/:tab" element={<><LocationDisplay /><Music /></>} />
-      <Route path="/music/daw/library/:id?" element={<><LocationDisplay /><Music daw library /></>} />
+      <Route path="/music/daw/library/:trackId" element={<><LocationDisplay /><Music daw initialPanel="track" /></>} />
+      <Route path="/music/tracks/:trackId" element={<><LocationDisplay /><Music daw initialPanel="track" /></>} />
       <Route path="/music/daw/code/:language" element={<><LocationDisplay /><Music daw /></>} />
       <Route path="/music/:tab/:id" element={<><LocationDisplay /><Music /></>} />
     </Routes>
@@ -65,7 +68,7 @@ describe('<Music>', () => {
     expect(await screen.findByTestId('albums-manager')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Music' })).toBeTruthy();
     expect(screen.queryByTestId('artists-manager')).toBeNull();
-    expect(screen.queryByTestId('daw-library')).toBeNull();
+    expect(screen.queryByTestId('daw-studio')).toBeNull();
   });
 
   it('keeps code editing under the active DAW section', async () => {
@@ -84,23 +87,25 @@ describe('<Music>', () => {
     expect(screen.getByRole('tab', { name: /DAW/ })).toBeTruthy();
   });
 
-  it('keeps track details in the DAW with no separate Tracks tab', async () => {
+  it('opens legacy track links inside the DAW with the Track panel focused and no separate Tracks tab', async () => {
     renderAt('/music/daw/library/track-example');
-    expect(await screen.findByTestId('daw-library')).toBeInTheDocument();
+    const studio = await screen.findByTestId('daw-studio');
+    expect(studio).toHaveAttribute('data-initial-panel', 'track');
     expect(screen.getByRole('tab', { name: 'DAW' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('tab', { name: 'Tracks' })).not.toBeInTheDocument();
   });
 
-  it('defaults bare /music to the stepped designer', async () => {
+  it('defaults bare /music directly into the full-screen DAW', async () => {
     renderAt('/music');
-    expect(await screen.findByTestId('music-designer')).toBeInTheDocument();
-    expect(screen.queryByTestId('albums-manager')).toBeNull();
+    expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'DAW' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByTestId('music-designer')).toBeNull();
   });
 
-  it('redirects an unknown tab param to /music/artists', async () => {
+  it('redirects an unknown tab param to /music/daw', async () => {
     renderAt('/music/bogus');
-    expect(screen.getByTestId('location')).toHaveTextContent('/music/generate');
-    expect(await screen.findByTestId('music-designer')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('/music/daw');
+    expect(await screen.findByTestId('daw-studio')).toBeInTheDocument();
   });
 
   it('clicking a TabPill navigates the URL to the matching tab route', async () => {
@@ -125,7 +130,7 @@ describe('<Music>', () => {
 describe('Music TABS ↔ nav manifest', () => {
   it('renders the music tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(TABS, [
-      'generate:Generate', 'daw:DAW', 'artists:Artists', 'albums:Albums',
+      'daw:DAW', 'generate:Generate', 'artists:Artists', 'albums:Albums',
     ]);
   });
 });

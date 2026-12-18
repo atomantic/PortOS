@@ -6,9 +6,12 @@ export const listDawSessions = (options) => request('/daw/sessions', options);
 export const exportDawBundle = (id, options) => request(`/daw/sessions/${encodeURIComponent(id)}/bundle`, { ...options, responseType: 'blob' });
 export const importDawBundle = (file, options) => request('/daw/sessions/import-bundle', { ...options, method: 'POST', body: uploadBody(file, file.name) });
 export const getDawSession = (id, options) => request(`/daw/sessions/${encodeURIComponent(id)}`, options);
-export const openDawTrackProject = (trackId, options = {}) => request('/daw/projects/open-track', {
-  ...options, method: 'POST', body: JSON.stringify({ trackId }),
-});
+export const openDawTrackProject = (trackId, options = {}) => {
+  const { renderId, ...requestOptions } = options;
+  return request('/daw/projects/open-track', {
+    ...requestOptions, method: 'POST', body: JSON.stringify({ trackId, ...(renderId ? { renderId } : {}) }),
+  });
+};
 export const createDawSession = (body, options) => request('/daw/sessions', {
   ...options, method: 'POST', body: JSON.stringify(body),
 });

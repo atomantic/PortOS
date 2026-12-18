@@ -250,15 +250,17 @@ function timelinePreview(timeline) {
   const seconds = Number(timeline?.seconds);
   const lanes = Array.isArray(timeline?.lanes) ? timeline.lanes : [];
   if (!(seconds > 0)) return null;
+  const bpm = Number.isFinite(timeline?.bpm) && timeline.bpm > 0 ? timeline.bpm : null;
+  const bars = Number.isFinite(timeline?.bars) && timeline.bars > 0 ? Math.round(timeline.bars) : null;
   return {
     readable: true,
-    timed: true,
+    timed: !bars,
     hasIntensity: false,
-    bpm: null,
-    bars: null,
-    barCount: Math.max(1, Math.ceil(seconds)),
+    bpm,
+    bars,
+    barCount: bars ?? Math.max(1, Math.ceil(seconds)),
     seconds,
-    barSeconds: 1,
+    barSeconds: bars ? seconds / bars : 1,
     lanes: lanes.map((lane, trackIndex) => ({ name: String(lane?.name || `lane ${trackIndex + 1}`), trackIndex, intensity: null })),
   };
 }
@@ -288,6 +290,7 @@ export default function StudioDeck({
   visual = false,
   onLoop = null,
   compact = false,
+  hideLanes = false,
 }) {
   const preview = useMemo(() => {
     const read = readScorePreview(score);
@@ -568,7 +571,7 @@ export default function StudioDeck({
         </button>
         {spectrum && <Spectrum analyser={analyser} active={playing} />}
       </section>
-      <section data-deck="lanes" className={`${sectionCard} @container order-3 @4xl:order-none`}>
+      {!hideLanes && <section data-deck="lanes" className={`${sectionCard} @container order-3 @4xl:order-none`}>
         {preview.readable ? (
           <div ref={lanesRef} className="space-y-1">
             {score?.sections && (
@@ -734,7 +737,7 @@ export default function StudioDeck({
         ) : (
           <p className="text-xs text-gray-500">Play the song to see its tracks.</p>
         )}
-      </section>
+      </section>}
 
     </div>
   );

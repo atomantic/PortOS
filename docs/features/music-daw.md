@@ -1,57 +1,37 @@
 # Music DAW
 
-The **DAW** tab of Music (`/music/daw`) opens saved music, edits and renders
-code, and arranges audio takes and generated parts on a multi-track timeline. Sessions are machine-local and save as you edit;
-the [DAW API](../API.md#local-daw-sessions) stores them.
+Going to **Create › Music** (`/music` or `/music/daw`) drops directly into the
+full-screen dockable **DAW** workstation. You can open saved projects, library
+tracks, built-in demos, or audio files, write and audition code, inspect track
+details and takes, and arrange multi-track mixes without leaving the DAW.
+Sessions are machine-local and save as you edit; the
+[DAW API](../API.md#local-daw-sessions) stores them.
 
-## Open existing music or write code
+## Selecting and opening projects in the DAW
 
-**Search tracks** searches the music library by title, artist or engine. Use
-**Edit code** on any take with supported saved source, or **Arrange audio**
-on any saved audio take. Tracks with only a current audio file are also
-available. **Browse audio files** selects files directly from the shared music
-library, even when they are not attached to a track. Opening code reads the original track and take rather than creating
-a session or copying the track. **Save as take** keeps the edited version on
-the same track; **Arrange saved take** hands that exact recording to the
-arrangement workspace.
+When no project is loaded, the Arrangement pane shows the **DAW Project
+Browser**. With a project open, click the project title button in the DAW
+header to open the same browser as a modal and switch projects, create a new
+project, or import/export project bundles.
 
-The DAW timeline already had live PortOS Synth lanes and contained SuperCollider
-renders. The former Code page also had Tone.js and Strudel, provider-assisted
-creation and revision, prompt preview, code recovery, reference audio and MIDI
-inputs, source-specific playback tools, and a saved-take editor. Use **Search tracks**
-in the DAW to find a track by title or artist, then choose the exact take and
-**Edit code** or **Arrange audio**. Choose **New track** in the search menu to enter
-the source editor without creating a session. Links to the former Code page still
-open the same take or demo.
-
-PortOS Synth and SuperCollider can be arranged as editable source lanes with
-**Arrange source**. Tone.js and Strudel run in their existing browser editors;
-save a take to arrange their audio. Those two engines are not live timeline
-lanes.
-
-## Music projects
-
-Track metadata, engine filters, uploads, and take management live under **Manage track library** in the DAW. Old Tracks links still open the same track.
-
-Saved audio and code tracks, including PortOS Synth (Walzer), SuperCollider,
-Tone.js and Strudel, are already available under **Open DAW project**. The first open prepares
-one arrangement from the saved take. Later opens reuse it, including edits; the
-upgrade does not bulk-import, duplicate takes, or run a render. Existing
-hand-built arrangements are kept separately. Synth and SuperCollider projects
-keep the source and saved audio in the lane. Tone.js and Strudel use the saved
-audio on the timeline; their exact source still opens in the DAW source editor.
-
-- `/music/daw` lists sessions and creates one with a title and tempo.
-- `/music/daw/:sessionId` opens the workstation. The session ID is in the URL,
-  so a session is linkable and survives a reload. Use **Open DAW project** in
-  the editor to switch sessions or choose **Manage projects** for the full list.
-- **Open in DAW** on a current take opens its music project. Historical take handoffs can still add that exact take to any arrangement.
-- **Arrange source** in the DAW code editor (PortOS Synth or SuperCollider) creates a
-  session whose first lane holds the editor's code. A Synth session uses the
-  tempo its `song({ bpm })` header names.
-- In Music › Generate, check **Open the take in the DAW when it is ready** on
-  the Render step to go to `/music/daw/new` with the finished take instead of
-  its track.
+- **Search & engine filters** filter DAW projects, Music Library tracks,
+  built-in PortOS Synth demos, and raw audio files by title, artist, or engine
+  (All, DAW, PortOS Synth, SuperCollider, Tone.js, Strudel, Audio).
+- **Opening any track** creates or reopens a linked DAW project without
+  duplicating audio or running a render:
+  - **PortOS Synth** tracks open live (not as a single baked audio clip) so
+    the browser compiles the score and expands every named track in `song(...)`
+    onto the DAW timeline with per-track waveforms, live peak meters, mute/solo,
+    level faders, and draggable bar windows.
+  - **SuperCollider**, **Tone.js**, and **Strudel** tracks open with their
+    source code loaded into the DAW **Code** panel alongside any rendered audio
+    take on the timeline.
+  - **Audio** and draft tracks open with their saved take (or ready for lanes)
+    and full metadata/takes in the DAW **Track** panel.
+- Legacy `/music/tracks`, `/music/tracks/:id`, `/music/daw/library/:id`, and
+  `/music/daw/code/...` links open the same project directly in the DAW with
+  the relevant panel focused.
+- In **Music › Generate**, a finished take opens straight in the DAW.
 
 ## Arranging
 
@@ -61,31 +41,34 @@ audio on the timeline; their exact source still opens in the DAW source editor.
   upload starts at bar 1. A recording starts where the playhead was when
   recording began. Formats the library does not store, such as a browser
   recording, are saved as WAV.
-- **Add lane › PortOS Synth** adds a lane of Synth code, starting with a short
-  part at the session tempo. Edit it in the lane inspector. A change applies
-  when you leave the editor or press ⌘/Ctrl+Enter. The inspector's **Synth
-  studio** drawer opens the code editor's live remix, section, piano-roll and
-  automation editors on the lane. Their edits rewrite the lane's code, and
-  each one is one undo step.
-- **Add lane › SuperCollider** adds a lane of SuperCollider code. In the lane
-  inspector, set a length and choose **Render**. The contained SuperCollider
-  runtime renders it at the session tempo (40–240 BPM). Set up the runtime once
-  from the DAW source editor with **SuperCollider** selected.
-- **AI code editor** in a Synth or SuperCollider lane writes or revises its
-  source through the same model writer as the DAW Code editor. Review the
+- **Add lane › PortOS Synth** adds a live Synth lane whose compiled tracks
+  expand into individual rows on the timeline (each with mute, solo, level,
+  peak meter, waveform, and draggable `.during(...)` bar windows). Edit the
+  score in the **Code** dock panel (commit on blur or ⌘/Ctrl+Enter) or open the
+  **Synth studio** drawer in the Inspector for live remix, section, piano-roll,
+  and automation editors.
+- **Add lane › SuperCollider** adds a SuperCollider lane with syntax-highlighted
+  code in the **Code** panel. Set a length and choose **Render** to render in
+  the contained SuperCollider runtime at the session tempo (40–240 BPM), or set
+  up the runtime inline.
+- **Add lane › Tone.js** or **Strudel** adds a coded lane edited in the **Code**
+  panel, auditioned in a sandboxed zero-network browser frame on click, and
+  recorded directly onto the timeline as a WAV take.
+- **Track dock panel** provides full track metadata, artist/album links,
+  prompts/lyrics, audio/chiptune/drawn generators, upload/Suno/library imports,
+  take history (switch, load code, arrange on timeline, remix, send to Music
+  Video), stems, synced lyrics, and MIDI transcription right inside the DAW.
+- **AI code editor** in a PortOS Synth, SuperCollider, Tone.js, or Strudel lane
+  writes or revises its source through the selected model writer. Review the
   proposed source and choose **Apply to lane** to replace it in one undoable
-  edit. If you changed the lane in the meantime, the proposal remains
-  downloadable but cannot overwrite the new source. Apply updates a Synth
-  lane through its normal live compiler; a SuperCollider lane still renders
-  only when you press **Render**.
+  edit. Imported bundles (`importedCodeInert`) stay read-only so untrusted code
+  never executes.
 - **Add lane › AI generator** adds a lane filled by a local music generator
-  (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3 and the other engines the
-  Tracks generator offers). Write a prompt in the lane inspector and generate.
-  For Chiptune or a drawn waveform, make the take in Music › Tracks and add it
-  with **From Tracks**.
-- A SuperCollider or AI lane keeps its takes on its own track, named after the
-  session and lane. Each new take replaces the lane's clip at bar 1. **Takes**
-  in the lane inspector swaps an earlier take back in.
+  (MusicGen, AudioLDM2, ACE-Step, MiniMax Music 3, and the other diffusion
+  engines). Write a prompt in the lane inspector and generate.
+- A SuperCollider, Tone.js, Strudel, or AI lane keeps its takes on its linked
+  track. **Takes** in the Code/Inspector/Track panels swaps an earlier take back
+  in.
 - Drag a clip to move it and drag its edges to trim it. The small handles at
   its top corners set the fade-in and fade-out. Moves and trims snap to the
   grid chosen in **Snap** (bar, beat, 1/4 beat, or off). Fades do not snap.

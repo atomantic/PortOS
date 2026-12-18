@@ -735,7 +735,7 @@ export function encodeSongSynthWav(left, right, sampleRate) {
  * whole file. `write` must consume the bytes before it returns, because the
  * segment buffer is reused. Returns the number of frames written.
  */
-export function streamSongSynthWav(score, { sampleRate, seconds = score.seconds, fadeOut = 0, onProgress = null, write }) {
+export function streamSongSynthWav(score, { sampleRate, seconds = score.seconds, intensity = 1, levels = null, fadeOut = 0, onProgress = null, write }) {
   const frames = Math.max(1, Math.round(seconds * sampleRate));
   checkWavFrames(frames);
   const header = new DataView(new ArrayBuffer(WAV_HEADER_BYTES));
@@ -748,7 +748,7 @@ export function streamSongSynthWav(score, { sampleRate, seconds = score.seconds,
     filled = 0;
   };
   renderSongSynth(score, {
-    output: 'none', sampleRate, seconds, fadeOut, onProgress,
+    output: 'none', sampleRate, seconds, intensity, levels, fadeOut, onProgress,
     onBlock: (left, right, count) => {
       if (filled + count > STREAM_SEGMENT_FRAMES) flush();
       writeSamples(segment, left, right, count, filled * 4);

@@ -188,7 +188,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, r
       <div className="max-w-[220px] mx-auto">
         {r.synthTrackId ? (
           <Link
-            to={`/music/daw/library/${encodeURIComponent(r.synthTrackId)}`}
+            to={`/music/daw/track/${encodeURIComponent(r.synthTrackId)}`}
             className="my-4 inline-flex rounded border border-port-border px-3 py-2 text-sm text-port-accent hover:bg-port-bg"
           >
             Open Synth draft

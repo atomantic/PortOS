@@ -8,11 +8,14 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { X } from '../../icons';
+import { Code2, Trash2, X } from '../../icons';
+import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { studioColor } from '../studio/studioCode';
-import { barSeconds, snapSeconds } from './dawArrangement.js';
+import { barSeconds, mapLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
+import { synthBufferKey } from './dawAudioEngine.js';
 import DawClipTrack from './DawClipTrack';
 import DawLaneHeader from './DawLaneHeader';
+import DawSynthTrackRow from './DawSynthTrackRow';
 
 export const HEADER_WIDTH_REM = 14;
 const DRAG_SLOP_PX = 3;
@@ -99,9 +102,77 @@ function Playhead({ engine, playing, pxPerSec, revision }) {
   return <span ref={ref} aria-hidden="true" data-playhead className="pointer-events-none absolute inset-y-0 left-0 z-20 w-0.5 bg-port-accent" />;
 }
 
+function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selected, onSelect, onOpenCode, onEdit }) {
+  const [confirming, setConfirming] = useState(false);
+  const mix = synthTrackMixOf(lane);
+  const hasIntensity = score.tracks.some((track) => typeof track.intensity === 'number');
+  const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
+  return (
+    <div className="flex border-b border-port-border bg-port-card/70" data-lane-id={lane.id}>
+      <div className={`sticky left-0 z-10 flex shrink-0 items-center gap-1.5 border-r border-port-border px-2 py-1 ${selected ? 'bg-port-accent/15' : 'bg-port-card/90'}`}
+        style={{ width: `${headerWidthRem}rem` }}>
+        <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-white hover:text-port-accent"
+          title={`Select ${lane.name} Synth group`} onClick={onSelect}>
+          {lane.name}
+        </button>
+        <span className="shrink-0 font-mono text-[10px] text-port-text-muted">{score.tracks.length} tracks</span>
+        {onOpenCode && (
+          <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            aria-label={`View code for ${lane.name}`} title="View PortOS Synth code" onClick={onOpenCode}>
+            <Code2 className="h-3 w-3" />
+          </button>
+        )}
+        {session.lanes.length > 1 && (confirming ? (
+          <ConfirmButtonPair prompt="" confirmText="Remove" tone="error" ariaLabel={`Confirm remove ${lane.name}`}
+            onConfirm={() => {
+              setConfirming(false);
+              onEdit((current) => ({
+                ...current,
+                lanes: current.lanes.filter((other) => other.id !== lane.id)
+                  .map((other) => (other.duckByLaneId === lane.id ? { ...other, duckByLaneId: null, duckAmount: 0 } : other)),
+              }));
+            }}
+            onCancel={() => setConfirming(false)} />
+        ) : (
+          <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+            aria-label={`Remove ${lane.name}`} onClick={() => setConfirming(true)}>
+            <Trash2 className="h-3 w-3" />
+          </button>
+        ))}
+      </div>
+      <div className="flex shrink-0 items-center gap-3 px-2 py-1 text-[11px] text-port-text-muted" style={{ width }}>
+        <span>PortOS Synth · {Math.round(score.bpm)} BPM · {score.bars} bars</span>
+        {hasIntensity && (
+          <label className="inline-flex items-center gap-1.5">
+            <span className="text-[10px] uppercase tracking-wider">Intensity</span>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={Math.round(mix.intensity * 100) / 100}
+              aria-label={`${lane.name} intensity`}
+              onChange={(event) => {
+                const intensity = Math.min(1, Math.max(0, Number(event.target.value)));
+                onEdit((current) => updateSynthTrackMix(current, lane.id, (prev) => ({ ...prev, intensity })));
+              }}
+              className="h-4 w-24 accent-port-accent"
+            />
+            <span className="font-mono text-[10px] tabular-nums">{Math.round(mix.intensity * 100)}%</span>
+          </label>
+        )}
+        <button type="button" className="rounded border border-port-border px-1.5 py-0.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          aria-label={`Mute ${lane.name}`} aria-pressed={lane.muted} onClick={() => change({ muted: !lane.muted })}>M</button>
+        <button type="button" className="rounded border border-port-border px-1.5 py-0.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          aria-label={`Solo ${lane.name}`} aria-pressed={lane.solo} onClick={() => change({ solo: !lane.solo })}>S</button>
+      </div>
+    </div>
+  );
+}
+
 export default function DawTimeline({
-  session, seconds, sources, engine, playing, positionRevision, pxPerSec, snap,
-  selection, onSelect, onEdit, onSeek, footer = null, flush = false,
+  session, seconds, sources, live = null, engine, playing, positionRevision, pxPerSec, snap,
+  selection, onSelect, onOpenCode = null, onEdit, onSeek, footer = null, flush = false,
 }) {
   const width = seconds * pxPerSec;
   return (
@@ -125,20 +196,62 @@ export default function DawTimeline({
             onLoop={(loopRange) => onEdit((current) => ({ ...current, loopRange }))} />
         </div>
         {session.lanes.length === 0 ? (
-          <p className="p-4 text-xs text-gray-500">No lanes yet. Add a track take, a PortOS Synth part or a SuperCollider part to start arranging.</p>
-        ) : session.lanes.map((lane, index) => (
-          <div key={lane.id} className="flex border-b border-port-border last:border-b-0" data-lane-id={lane.id}>
-            <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
-              <DawLaneHeader lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
-                selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null })} onEdit={onEdit} />
+          <p className="p-4 text-xs text-gray-500">No lanes yet. Add a track take, a PortOS Synth part, Tone.js, SuperCollider, or AI part to start arranging.</p>
+        ) : session.lanes.map((lane, index) => {
+          const synthScore = lane.kind === 'synth' ? live?.[lane.id]?.validated?.engineScore : null;
+          if (synthScore?.tracks?.length) {
+            const synthSource = sources[synthBufferKey(lane.id)];
+            const allTrackNames = synthScore.tracks.map((track) => track.name);
+            return (
+              <div key={lane.id} data-synth-group={lane.id}>
+                <SynthGroupHeader
+                  lane={lane}
+                  score={synthScore}
+                  session={session}
+                  width={width}
+                  headerWidthRem={HEADER_WIDTH_REM}
+                  selected={selection?.laneId === lane.id && !selection?.synthTrack}
+                  onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })}
+                  onOpenCode={onOpenCode ? () => onOpenCode(lane.id, null) : null}
+                  onEdit={onEdit}
+                />
+                {synthScore.tracks.map((track, trackIndex) => (
+                  <DawSynthTrackRow
+                    key={track.name}
+                    lane={lane}
+                    track={track}
+                    trackIndex={trackIndex}
+                    allTrackNames={allTrackNames}
+                    score={synthScore}
+                    peaks={synthSource?.trackPeaks?.[trackIndex] ?? null}
+                    width={width}
+                    pxPerSec={pxPerSec}
+                    headerWidthRem={HEADER_WIDTH_REM}
+                    engine={engine}
+                    playing={playing}
+                    selected={selection?.laneId === lane.id && selection?.synthTrack === track.name}
+                    onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: track.name })}
+                    onEdit={onEdit}
+                    onSeek={onSeek}
+                  />
+                ))}
+              </div>
+            );
+          }
+          return (
+            <div key={lane.id} className="flex border-b border-port-border last:border-b-0" data-lane-id={lane.id}>
+              <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
+                <DawLaneHeader lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
+                  selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit} />
+              </div>
+              <DawClipTrack
+                lane={lane} color={lane.color || studioColor(index)} session={session} sources={sources} width={width}
+                pxPerSec={pxPerSec} snap={snap} selectedClipId={selection?.laneId === lane.id ? selection.clipId : null}
+                onSelect={(clipId) => onSelect({ laneId: lane.id, clipId, synthTrack: null })} onEdit={onEdit} onSeek={onSeek}
+              />
             </div>
-            <DawClipTrack
-              lane={lane} color={lane.color || studioColor(index)} session={session} sources={sources} width={width}
-              pxPerSec={pxPerSec} snap={snap} selectedClipId={selection?.laneId === lane.id ? selection.clipId : null}
-              onSelect={(clipId) => onSelect({ laneId: lane.id, clipId })} onEdit={onEdit} onSeek={onSeek}
-            />
-          </div>
-        ))}
+          );
+        })}
         {footer}
         <div className="pointer-events-none absolute inset-y-0 right-0" style={{ left: `${HEADER_WIDTH_REM}rem` }}>
           <Playhead engine={engine} playing={playing} pxPerSec={pxPerSec} revision={positionRevision} />

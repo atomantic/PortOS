@@ -114,7 +114,7 @@ describe('Runway Seed Audio', () => {
     await screen.findByText('Submitted to Runway.');
     fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save Dialogue to Music Tracks' }));
-    expect(await screen.findByRole('link', { name: 'Open DAW track library' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open Music DAW' })).toHaveAttribute('href', '/music/daw');
     expect(screen.getByLabelText('Dialogue')).toHaveAttribute('src', '/data/music/dialogue.wav');
     expect(screen.getByRole('button', { name: 'Save Sound bed to Music Tracks' })).toBeEnabled();
     const submits = api.mock.calls.filter(([path]) => path.endsWith('/generate'));

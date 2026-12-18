@@ -4,7 +4,7 @@ import { LOCAL_MUSIC_SCHEMA_VERSIONS } from '../schemaVersions/music.js';
 import { extname } from 'node:path';
 import { isSafeMusicFilename } from '../musicFilename.js';
 import { AUDIO_FILENAME_MAX, TITLE_MAX, TRACK_ID_RE } from '../trackLimits.js';
-import { DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
+import { DAW_CODE_SOURCE_MAX, DAW_MAX_SECONDS, DAW_SAMPLE_RATE, DAW_SYNTH_SOURCE_MAX, DAW_SUPERCOLLIDER_SOURCE_MAX } from './dawLimits.js';
 
 export const dawSessionId = z.string().regex(/^daw-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 const id = z.string().min(1).max(100).regex(/^[a-zA-Z0-9_-]+$/);
@@ -47,13 +47,23 @@ const records = (schema, max) => z.array(schema).max(max).refine((items) => uniq
 const laneIds = z.array(id).max(32).refine(unique, 'Lane IDs must be unique');
 const group = z.strictObject({ ...strip, gainDb: level });
 const synthSource = z.string().max(DAW_SYNTH_SOURCE_MAX);
+const synthTrackName = z.string().min(1).max(60);
+const synthMix = z.strictObject({
+  intensity: z.number().min(0).max(1).optional(),
+  levels: z.record(synthTrackName, z.number().min(0).max(2))
+    .refine((levels) => Object.keys(levels).length <= 64, 'At most 64 Synth track levels').optional(),
+  muted: z.array(synthTrackName).max(64).refine(unique, 'Synth muted track names must be unique').optional(),
+  solo: z.array(synthTrackName).max(64).refine(unique, 'Synth solo track names must be unique').optional(),
+});
 const lane = z.strictObject({
-  ...strip, kind: z.enum(['audio', 'synth', 'supercollider', 'ai', 'midi', 'lyrics']), color: color.optional(),
+  ...strip, kind: z.enum(['audio', 'synth', 'supercollider', 'tonejs', 'strudel', 'ai', 'midi', 'lyrics']), color: color.optional(),
   groupId: id.nullish(), gainDb: z.number().min(-60).max(12).default(0),
   duckByLaneId: id.nullish(), duckAmount: z.number().min(0).max(1).default(0),
   clips: records(clip, 128).default([]),
   synthSource: synthSource.optional(),
+  synthMix: synthMix.optional(),
   scSource: z.string().max(DAW_SUPERCOLLIDER_SOURCE_MAX).optional(),
+  codeSource: z.string().max(DAW_CODE_SOURCE_MAX).optional(),
   midiFilename: z.string().max(AUDIO_FILENAME_MAX).regex(/^[a-zA-Z0-9_-][a-zA-Z0-9_. -]*\.midi?$/i).optional(),
 });
 const section = z.strictObject({ id, label: title, ...rangeFields, color: color.optional() }).refine(hasRange, 'Invalid section range');
@@ -109,8 +119,8 @@ export function hasValidDawRouting({ lanes, groups }) {
 
 export const dawSessionSchema = createFields.refine(hasValidDawRouting, 'Invalid mix group or circular or missing sidechain source');
 const librarySource = z.strictObject({ libraryFilename: filename });
-export const dawOpenTrackSchema = z.strictObject({ trackId });
-const takeSource = dawOpenTrackSchema.extend({ renderId: id.optional() });
+export const dawOpenTrackSchema = z.strictObject({ trackId, renderId: id.optional() });
+const takeSource = dawOpenTrackSchema;
 export const dawCreateSchema = createFields.extend({ source: z.union([takeSource, librarySource]).optional() })
   .refine(({ trackId: outputTrackId, source }) => !outputTrackId || !source, 'Choose one initial audio source');
 export const dawPatchSchema = sessionFields.omit({ bounces: true }).partial().refine((patch) => Object.keys(patch).length > 0, 'Provide a session field to update');

@@ -27,10 +27,10 @@ function Where() {
   return <div data-testid="where">{pathname} {JSON.stringify(state)}</div>;
 }
 
-const renderPanel = () => render(
-  <MemoryRouter initialEntries={['/music/daw/library/track-1']}>
+const renderPanel = (props = {}) => render(
+  <MemoryRouter initialEntries={['/music/daw/track/track-1']}>
     <Routes>
-      <Route path="/music/daw/library/:id" element={<TrackMidiPanel trackId="track-1" title="Example Song" />} />
+      <Route path="/music/daw/track/:id" element={<TrackMidiPanel trackId="track-1" title="Example Song" {...props} />} />
       <Route path="/music/daw/code/synth" element={<Where />} />
     </Routes>
   </MemoryRouter>,
@@ -61,5 +61,17 @@ describe('<TrackMidiPanel>', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open MIDI in PortOS Synth' }));
     expect(slot.attach).toHaveBeenCalledWith('job-7', 'track-1');
     expect(screen.getByTestId('where')).toHaveTextContent('/music/daw/code/synth {"midiTrack":{"trackId":"track-1","title":"Example Song"}}');
+  });
+
+  it('calls onOpenInSynth in-DAW when provided instead of navigating away', async () => {
+    const onOpenInSynth = vi.fn();
+    getTrackMidi.mockResolvedValue({ midiTranscription: { filename: 'take-midi.mid', model: 'small' }, jobId: null });
+    renderPanel({ onOpenInSynth });
+    fireEvent.click(await screen.findByRole('button', { name: 'Open MIDI in PortOS Synth' }));
+    expect(onOpenInSynth).toHaveBeenCalledWith({
+      trackId: 'track-1',
+      title: 'Example Song',
+      midi: { filename: 'take-midi.mid', model: 'small' },
+    });
   });
 });

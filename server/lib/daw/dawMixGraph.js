@@ -21,15 +21,16 @@ const stripFilters = ({ gainDb, pan, eq }) => [
 
 // The solo decision belongs to the session, even when exporting a subset. A
 // muted bus silences its members and a solo bus makes its unmuted members audible.
-export function selectDawLanes({ lanes, groups }, laneIds) {
+export function selectDawLanes({ lanes, groups, importedCodeInert = false }, laneIds) {
   const byId = new Map(groups.map((group) => [group.id, group]));
-  const anySolo = lanes.some((lane) => lane.solo) || groups.some((group) => group.solo);
+  const anySolo = lanes.some((lane) => lane.solo || lane.synthMix?.solo?.length > 0) || groups.some((group) => group.solo);
   const selected = laneIds && new Set(laneIds);
   return lanes.filter((lane) => {
     const group = byId.get(lane.groupId);
+    const laneSolo = lane.solo || lane.synthMix?.solo?.length > 0;
     return (!selected || selected.has(lane.id)) && !lane.muted && !group?.muted
-      && (!anySolo || lane.solo || group?.solo)
-      && (lane.clips.length || (lane.kind === 'synth' && lane.synthSource?.trim()));
+      && (!anySolo || laneSolo || group?.solo)
+      && (lane.clips.length || (!importedCodeInert && lane.kind === 'synth' && lane.synthSource?.trim()));
   });
 }
 

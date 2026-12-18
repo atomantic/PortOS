@@ -17,9 +17,10 @@ import LiveRemix from '../studio/LiveRemix';
 import SectionEditor from '../studio/SectionEditor';
 import StudioRoll from '../studio/StudioRoll';
 
-export default function DawSynthStudio({ lane, live, engine, playing, maxLength, onSeek, onChange }) {
-  const [open, setOpen] = useState(false);
-  const [focus, setFocus] = useState(null); // { name, part }
+export default function DawSynthStudio({ lane, live, engine, playing, maxLength, focusTrack = null, onSeek, onChange }) {
+  const [open, setOpen] = useState(Boolean(focusTrack));
+  const [focus, setFocus] = useState(focusTrack ? { name: focusTrack, part: 0 } : null); // { name, part }
+  const activeFocus = focus?.name ? focus : (focusTrack ? { name: focusTrack, part: 0 } : null);
   const source = lane.synthSource ?? '';
   const validated = live?.status === 'live' && live.source === source ? live.validated : null;
   const score = validated?.engineScore;
@@ -39,15 +40,15 @@ export default function DawSynthStudio({ lane, live, engine, playing, maxLength,
     <section aria-label="Synth studio" className="rounded border border-port-border">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex min-h-10 w-full items-center justify-between px-2 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 hover:text-white">
-        Synth studio <span aria-hidden="true">{open ? '−' : '+'}</span>
+        Synth studio{activeFocus?.name ? ` · ${activeFocus.name}` : ''} <span aria-hidden="true">{open ? '−' : '+'}</span>
       </button>
       {open && (
         <div className="space-y-2 border-t border-port-border p-2">
           {score ? (
             <>
-              <LiveRemix key={source} loop={null} score={score} source={source} onChange={apply} controls={controls} playing={playing} />
-              <SectionEditor key={source} original={validated.original ?? score} score={score} loop={null} source={source} onChange={apply} />
-              <StudioRoll key={focus?.name} focusLane={focus?.name} focusPart={focus?.part}
+              <LiveRemix key={`remix:${source}`} loop={null} score={score} source={source} onChange={apply} controls={controls} playing={playing} />
+              <SectionEditor key={`sections:${source}`} original={validated.original ?? score} score={score} loop={null} source={source} onChange={apply} />
+              <StudioRoll key={activeFocus?.name} focusLane={activeFocus?.name} focusPart={activeFocus?.part}
                 performed={score} controls={controls} playing={playing}
                 score={validated.original ?? score} source={source}
                 onChange={(next, name, part) => { setFocus({ name, part }); apply(next); }} />

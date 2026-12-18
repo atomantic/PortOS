@@ -374,33 +374,25 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     }
   }, 30000);
 
-  it.each([390, 1440])('keeps the DAW picker clickable above the session form at %dpx', async (width) => {
+  it.each([390, 1440])('loads and switches DAW projects directly inside the full-screen DAW at %dpx', async (width) => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
     try {
       await wireRoutes(page);
       await page.goto(`${fixture.origin}dock-test?route=/music/daw&theme=lumen-glass-day`);
-      await page.getByRole('combobox', { name: 'Search tracks' }).fill('Fictional tape');
-      const form = await page.getByRole('form', { name: 'New DAW project' }).boundingBox();
-      const options = page.getByRole('option', { name: /^Fictional tape/ });
-      await options.first().waitFor();
-      let chosen;
-      for (const option of await options.all()) {
-        const box = await option.boundingBox();
-        if (box && box.y + box.height / 2 > form.y && box.y + box.height / 2 < form.y + form.height) {
-          chosen = option;
-          break;
-        }
-      }
-      expect(chosen).toBeDefined();
-      const title = (await chosen.innerText()).trim();
-      await chosen.click({ timeout: 2500 });
-      await page.getByRole('region', { name: `Takes for ${title}` }).waitFor();
-      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=lumen-glass-day`);
-      await page.getByRole('combobox', { name: 'Open DAW project' }).selectOption('daw-next');
-      await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue()).toBe('Second session');
-      await page.getByRole('combobox', { name: 'Open DAW project' }).selectOption('track-example');
+      const search = page.getByRole('searchbox', { name: 'Search DAW projects and tracks' });
+      await search.waitFor();
+      await search.fill('Existing coded song');
+      await page.getByRole('button', { name: /^Existing coded song/ }).click();
       await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue()).toBe('Existing coded song');
       expect(await page.getByRole('form', { name: 'New DAW project' }).count()).toBe(0);
+
+      await page.getByRole('button', { name: 'Open DAW project' }).click();
+      const dialog = page.getByRole('dialog', { name: 'DAW projects and tracks' });
+      await dialog.waitFor();
+      await dialog.getByRole('button', { name: /^Second session/ }).click();
+      await expect.poll(() => page.getByRole('textbox', { name: 'Project', exact: true }).inputValue()).toBe('Second session');
+      const overflowX = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflowX).toBeLessThanOrEqual(1);
     } finally {
       await page.close();
     }

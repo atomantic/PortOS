@@ -748,7 +748,7 @@ K:  o - - - - - o -`;
       renderPage();
       const round = await screen.findByRole('link', { name: /Example Round/ });
       expect(round.getAttribute('href')).toBe('/rounds/r1');
-      expect(screen.getByRole('link', { name: /Example Track/ }).getAttribute('href')).toBe('/music/daw/library/t1');
+      expect(screen.getByRole('link', { name: /Example Track/ }).getAttribute('href')).toBe('/music/daw/track/t1');
     });
 
     // A song synced from a NEWER peer can carry a link type this client has no

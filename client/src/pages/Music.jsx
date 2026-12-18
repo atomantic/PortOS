@@ -1,13 +1,14 @@
 /**
  * Music studio — generate and organize music with local OSS tools.
  *
- * A hub for the music feature: the stepped **Generate** designer, **DAW** (code editing, multi-track
- * arrangement, mixing and bounce), **Artists** (reusable
- * musical personas, like Authors), and **Albums** (ordered track collections
- * with cover art). Track details are managed inside the DAW.
+ * A hub for the music feature: the full-screen **DAW** (project browser,
+ * multi-track PortOS Synth expansion, Tone.js/SuperCollider/Strudel code studio,
+ * track details, arrangement, mixing and bounce), the stepped **Generate** designer,
+ * **Artists** (reusable musical personas, like Authors), and **Albums** (ordered
+ * track collections with cover art).
  *
  * Tabbed via URL param (`/music/:tab`) per the linkable-routes convention, so a
- * tab is deep-linkable and survives reload. `tab` defaults to `generate`.
+ * tab is deep-linkable and survives reload. Bare `/music` opens directly in the DAW.
  */
 
 import { Suspense } from 'react';
@@ -31,8 +32,8 @@ const DawStudio = lazyWithReload(() => import('../components/music/daw/DawStudio
 // qualifier to be unambiguous in ⌘K) come from the manifest's `tabLabel`.
 // Throws at import time on drift.
 const TAB_PRESENTATION = {
-  generate: { icon: Wand2 },
   daw: { icon: AudioWaveform },
+  generate: { icon: Wand2 },
   artists: { icon: Mic },
   albums: { icon: Disc3 },
 };
@@ -41,14 +42,14 @@ export const TABS = buildPageNavTabs(getPageNavTabs('music'), TAB_PRESENTATION, 
 
 const VALID = new Set(TABS.map((t) => t.id));
 
-export default function Music({ daw = false, library = false }) {
+export default function Music({ daw = false, initialPanel = null }) {
   const { tab } = useParams();
   const navigate = useNavigate();
-  const active = daw ? 'daw' : tab || 'generate';
-  // The DAW is a full-screen studio: no title bar, no padding around them.
+  const active = daw ? 'daw' : tab || 'daw';
+  // The DAW is a full-screen studio: no title bar, no padding around it.
   const studio = active === 'daw';
-  // Unknown tab → redirect to the default rather than render an empty shell.
-  if (!VALID.has(active)) return <Navigate to="/music/generate" replace />;
+  // Unknown tab → redirect to the DAW rather than render an empty shell.
+  if (!VALID.has(active)) return <Navigate to="/music/daw" replace />;
 
   return (
     <div className="flex h-full flex-col">
@@ -75,8 +76,8 @@ export default function Music({ daw = false, library = false }) {
         className={`flex-1 min-h-0 ${studio ? 'flex flex-col overflow-hidden' : 'overflow-auto p-4'}`}
       >
         <Suspense fallback={<PageSkeleton header="none" label="Loading music section" cards={3} sidebar={false} />}>
+          {active === 'daw' && <DawStudio initialPanel={initialPanel} />}
           {active === 'generate' && <MusicDesigner />}
-          {active === 'daw' && <DawStudio library={library} />}
           {active === 'artists' && <ArtistsManager />}
           {active === 'albums' && <AlbumsManager />}
         </Suspense>
