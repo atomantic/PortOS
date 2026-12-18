@@ -11,8 +11,10 @@
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive, LayoutGrid } from '../components/icons';
+import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
+import FilePickerButton from '../components/ui/FilePickerButton';
+import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../lib/fileUpload';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import MediaLibraryGrid from '../components/media/MediaLibraryGrid';
@@ -37,7 +39,7 @@ import { useGalleryPage } from '../hooks/useGalleryPage';
 import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
 import { getMediaJob } from '../services/apiMediaJobs';
-import { stitchVideos, listMediaCollectionSummaries } from '../services/apiImageVideo.js';
+import { stitchVideos, listMediaCollectionSummaries, uploadGalleryImage } from '../services/apiImageVideo.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 const HISTORY_GALLERY_KEY = 'portos:mediaHistoryGalleryView';
@@ -103,6 +105,7 @@ export default function MediaHistory({ galleryRoute = false }) {
   const filtersAndToolsId = useId();
   const [selected, setSelected] = useState([]); // video ids
   const [stitching, setStitching] = useState(false);
+  const [galleryUploading, setGalleryUploading] = useState(false);
   // Stitch job ids still running server-side; the toast waits for the job's own
   // terminal event rather than the enqueue response (#13000). The button frees
   // at enqueue: a repeat POST of the same ids returns the live job server-side.
@@ -236,6 +239,37 @@ export default function MediaHistory({ galleryRoute = false }) {
     }
   };
 
+  const handleGalleryUpload = async (event) => {
+    const picked = Array.from(event.target.files || []);
+    if (!picked.length || galleryUploading) return;
+    setGalleryUploading(true);
+    let uploadedCount = 0;
+    let lastError = null;
+    for (const file of picked) {
+      const invalid = validateImageFile(file);
+      if (invalid) { lastError = invalid; continue; }
+      const saved = await uploadGalleryImage(file, { silent: true }).catch((err) => {
+        lastError = err?.message || 'Upload failed';
+        return null;
+      });
+      if (!mounted.current) return;
+      if (saved?.filename) {
+        uploadedCount += 1;
+        const row = { kind: 'image', data: { ...saved, filename: saved.filename, path: saved.path } };
+        if ((filter === 'all' || filter === 'image') && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
+          page.setItems((previous) => [row, ...previous.filter((it) => !(it.kind === 'image' && it.data.filename === saved.filename))]);
+        }
+      }
+    }
+    if (!mounted.current) return;
+    setGalleryUploading(false);
+    if (uploadedCount > 0) {
+      refresh();
+      toast.success(uploadedCount === 1 ? 'Uploaded image to gallery' : `Uploaded ${uploadedCount} images to gallery`);
+    }
+    if (lastError) toast.error(lastError);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -358,6 +392,20 @@ export default function MediaHistory({ galleryRoute = false }) {
                 </button>
               ))}
             </div>
+          )}
+          {!showTools && (
+            <FilePickerButton
+              multiple
+              accept={UPLOAD_IMAGE_ACCEPT}
+              disabled={galleryUploading}
+              onChange={handleGalleryUpload}
+              title="Upload images to your gallery"
+              className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50 disabled:opacity-50"
+            >
+              {galleryUploading
+                ? <><RefreshCw className="w-3.5 h-3.5 animate-spin" /> Uploading…</>
+                : <><Upload className="w-3.5 h-3.5" /> Upload</>}
+            </FilePickerButton>
           )}
           <Link to="/media/image" className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50">
             <ImageIcon className="w-3.5 h-3.5" /> Image

@@ -5,13 +5,15 @@ import { useState } from 'react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { verifyImageNow } from '../../services/apiMedia';
+import { uploadGalleryImage } from '../../services/apiImageVideo';
 import toast from '../ui/Toast';
 import ImageGenGallerySections from './ImageGenGallerySections';
 
 vi.mock('../../services/apiMedia', () => ({ verifyImageNow: vi.fn() }));
+vi.mock('../../services/apiImageVideo', () => ({ uploadGalleryImage: vi.fn() }));
 vi.mock('../media/MediaCard', () => ({ default: () => null }));
 vi.mock('../ui/Toast', () => ({
-  default: { warning: vi.fn(), success: vi.fn() },
+  default: { warning: vi.fn(), success: vi.fn(), error: vi.fn() },
 }));
 
 const items = [
@@ -119,4 +121,23 @@ it('keeps the hidden gallery disclosure associated with its panel across toggles
   fireEvent.click(trigger);
   expect(panel).toHaveAttribute('hidden');
   expect(screen.queryByRole('button', { name: 'Show more hidden' })).toBeNull();
+});
+
+it('uploads images to the gallery from the Recent renders header and refreshes', async () => {
+  uploadGalleryImage.mockResolvedValue({ filename: 'uploaded.png', path: '/data/images/uploaded.png' });
+  const refreshGallery = vi.fn();
+  const { container } = render(
+    <MemoryRouter>
+      <ImageGenGallerySections
+        gallery={{ galleryTotal: items.length, visibleGallery: items, visibleGalleryItems: items, refreshGallery }}
+        cards={{ getCardProps: () => ({}) }}
+      />
+    </MemoryRouter>,
+  );
+  const input = container.querySelector('input[type="file"]');
+  const file = new File(['png'], 'cast.png', { type: 'image/png' });
+  await act(async () => { fireEvent.change(input, { target: { files: [file] } }); });
+  expect(uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true });
+  expect(refreshGallery).toHaveBeenCalledTimes(1);
+  expect(toast.success).toHaveBeenCalledWith('Uploaded image to gallery');
 });

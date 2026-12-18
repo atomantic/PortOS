@@ -704,6 +704,24 @@ describe('videoGen routes', () => {
       expect(JSON.stringify(r.body)).not.toContain('/mock/');
     });
 
+    it('restores gallery-backed castReferences for Gemini and Grok renders on /active', async () => {
+      mediaJobQueue.listJobs.mockImplementation(listJobsByFilter([{
+        id: 'running-gemini-refs', kind: 'video', status: 'running', params: {
+          mode: 'gemini',
+          videoMode: 'image',
+          castReferences: [
+            { path: '/mock/images/characters.png', label: 'what it shows', role: 'visual' },
+            { path: '/mock/uploads/video-reference-1.png', label: 'uploaded ref' },
+          ],
+        },
+      }]));
+      const r = await request(app).get('/api/video-gen/active');
+      expect(r.status).toBe(200);
+      expect(r.body.activeJob.params.referenceImageFiles).toEqual(['characters.png']);
+      expect(r.body.activeJob.params.unavailableReferenceImageNames).toEqual(['video-reference-1.png']);
+      expect(JSON.stringify(r.body)).not.toContain('/mock/');
+    });
+
     it('does not restore any IC stills as gallery picks if a cast guide is outside the gallery', async () => {
       mediaJobQueue.listJobs.mockImplementation(listJobsByFilter([{
         id: 'running-ic', kind: 'video', status: 'running', params: {

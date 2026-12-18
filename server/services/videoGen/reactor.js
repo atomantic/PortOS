@@ -257,6 +257,7 @@ async function generateVideoPrepared({
     filename,
     createdAt: new Date().toISOString(),
     mode: sourceImagePath ? 'image' : 'text',
+    ...(sourceImagePath ? { sourceImageFile: basename(sourceImagePath) } : {}),
   };
   const job = { ...meta, clients: [], status: 'running', renderStartedAtMs };
   jobs.set(jobId, job);

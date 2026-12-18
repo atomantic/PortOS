@@ -99,8 +99,14 @@ describe('Gemini web video lane', () => {
     expect(uploadedFiles.map((p) => basename(p))).toEqual(['input-1.png', 'input-2.png', 'input-3.png']);
     await expect(access(dirname(uploadedFiles[0]))).rejects.toThrow();
     const record = (await loadHistory()).find((item) => item.id === 'job-1');
-    expect(record).toMatchObject({ modelId: 'gemini:gemini-omni-1.2-flash', sentPrompt: 'she rides past',
-      geminiChatUrl: 'https://gemini.google.com/app/example', durationSec: 10 });
+    expect(record).toMatchObject({
+      modelId: 'gemini:gemini-omni-1.2-flash',
+      sentPrompt: 'she rides past',
+      geminiChatUrl: 'https://gemini.google.com/app/example',
+      durationSec: 10,
+      sourceImageFile: 'frame.png',
+      castReferenceFiles: ['sheet.png', 'bikes.png'],
+    });
     // The queue's meter only moves forward, and the staged copy is gone.
     expect(progress).toEqual([...progress].sort((a, b) => a - b));
     expect(progress.at(-1)).toBeGreaterThan(0.9);

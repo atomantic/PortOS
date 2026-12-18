@@ -15,7 +15,7 @@ import { VIDEO_GEN_MODE, isVideoModeUsable } from './modes.js';
 import { getRunwaySpecialVideoModel, buildRunwaySpecialVideoRequest } from '../../lib/runwaySpecialVideoModels.js';
 import { validateRunwayVideoInput } from './runwayVideoInputs.js';
 import { storyboardGuidanceJobParams } from './storyboardGuidance.js';
-import { videoReferenceImageSlots } from './requestFields.js';
+import { referenceImageUploadFiles, videoReferenceImageSlots } from './requestFields.js';
 import { GEMINI_OMNI_WEB_MODEL } from '../../lib/geminiWebVideo.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, buildHiggsfieldVideoRequest } from '../../lib/higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, buildGoogleVideoRequest } from '../../lib/googleVideoModels.js';
@@ -42,15 +42,52 @@ const assertAnchoredReference = (backend, params) => {
 // Reactor takes no staged inputs beyond the source frame the caller already owns.
 const NO_STAGED_INPUTS = async () => ({});
 
-// Grok's and Gemini's extra reference images (referenceImage1..3): staged durably in
-// slot order, each paired with its label. The queue owns the copies (uploadedTempPaths)
-// and the worker removes them on every terminal path.
+// Resolve gallery reference picks and durably stage any one-off uploaded
+// reference images (`referenceImageUpload0..7`), keeping only staged uploads in
+// `uploadedTempPaths` so the worker deletes temps without touching gallery files.
+async function stageHostedReferenceImages({ galleryFiles, uploads, stageUploadDurable, onMissing }) {
+  const paths = [];
+  const uploadedTempPaths = [];
+  for (const file of galleryFiles) {
+    const path = resolveGalleryImage(file);
+    if (!path) onMissing(file);
+    paths.push(path);
+  }
+  for (const file of referenceImageUploadFiles(uploads)) {
+    const path = await stageUploadDurable(file, 'reference');
+    paths.push(path);
+    uploadedTempPaths.push(path);
+  }
+  return { paths, uploadedTempPaths };
+}
+
+// Grok's and Gemini's supporting reference images: gallery picks (`referenceImageFiles`,
+// unless owned by storyboard guidance or a Music Video shot), one-off uploads
+// (`referenceImageUpload0..7`), and legacy labeled uploads (`referenceImage1..3`).
 async function stageCastReferenceImages({ body, uploads, stageUploadDurable }) {
   const castReferences = [];
-  for (const { file, label } of videoReferenceImageSlots(uploads, body)) {
-    castReferences.push({ path: await stageUploadDurable(file, 'reference'), label });
+  const ownedExternally = Boolean(body.guidanceImageFile || body.musicVideo);
+  const galleryFiles = ownedExternally ? [] : body.referenceImageFiles || [];
+  const staged = await stageHostedReferenceImages({
+    galleryFiles,
+    uploads: ownedExternally ? {} : uploads,
+    stageUploadDurable,
+    onMissing: (file) => {
+      throw new ServerError(`The reference image ${file} could not be found in the gallery.`, { status: 400, code: 'VALIDATION_ERROR' });
+    },
+  });
+  for (const path of staged.paths) {
+    castReferences.push({ path, label: RUNWAY_FORM_REFERENCE_LABEL, role: 'visual' });
   }
-  return castReferences.length ? { castReferences, uploadedTempPaths: castReferences.map((ref) => ref.path) } : {};
+  const uploadedTempPaths = [...staged.uploadedTempPaths];
+  for (const { file, label } of videoReferenceImageSlots(uploads, body)) {
+    const path = await stageUploadDurable(file, 'reference');
+    castReferences.push({ path, label });
+    uploadedTempPaths.push(path);
+  }
+  return castReferences.length
+    ? { castReferences, ...(uploadedTempPaths.length ? { uploadedTempPaths } : {}) }
+    : {};
 }
 
 // Gemini web renders from a prompt, a start frame (optionally paired with an
@@ -138,26 +175,29 @@ async function stageRunwayInputs(ctx) {
   if (hasEndFrame && !model.endImage) refuse(`${model.label} takes no end frame`);
   // A Music Video clip resolves its shot's references when it is queued (submitJob.js).
   const pickedReferences = body.musicVideo ? [] : body.referenceImageFiles || [];
-  if (pickedReferences.length) {
+  const uploadedReferences = body.musicVideo ? [] : referenceImageUploadFiles(uploads);
+  const totalReferences = pickedReferences.length + uploadedReferences.length;
+  if (totalReferences) {
     if (!model.referenceImages) refuse(`${model.label} takes no reference images.`);
     if (!sourceImagePath) refuse('Reference images need a start frame — supply a source image.');
     if (hasEndFrame && !model.referenceImages.keepsFrames) refuse(`${model.label} cannot combine an end frame with reference images. Turn one of them off.`);
-    if (pickedReferences.length + (hasEndFrame ? 2 : 1) > model.referenceImages.max) refuse(`${model.label} takes at most ${model.referenceImages.max} images, its frames included.`);
+    if (totalReferences + (hasEndFrame ? 2 : 1) > model.referenceImages.max) refuse(`${model.label} takes at most ${model.referenceImages.max} images, its frames included.`);
   }
-  const referenceImagePaths = [];
-  for (const file of pickedReferences) {
-    const path = resolveGalleryImage(file);
-    if (!path) refuse(`The reference image ${file} could not be found in the gallery.`);
-    referenceImagePaths.push(path);
-  }
+  const { paths: referenceImagePaths, uploadedTempPaths: refTempPaths } = await stageHostedReferenceImages({
+    galleryFiles: pickedReferences,
+    uploads: body.musicVideo ? {} : uploads,
+    stageUploadDurable: ctx.stageUploadDurable,
+    onMissing: (file) => refuse(`The reference image ${file} could not be found in the gallery.`),
+  });
   const references = referenceImagePaths.length ? { referenceImagePaths } : {};
-  if (!hasEndFrame) return references;
+  if (!hasEndFrame) return { ...references, ...(refTempPaths.length ? { uploadedTempPaths: refTempPaths } : {}) };
   const endFrame = await stageEndFrame(ctx);
-  return { ...references, lastImagePath: endFrame.path, ...(endFrame.owned ? { uploadedTempPaths: [endFrame.path] } : {}) };
+  const uploadedTempPaths = [...refTempPaths, ...(endFrame.owned ? [endFrame.path] : [])];
+  return { ...references, lastImagePath: endFrame.path, ...(uploadedTempPaths.length ? { uploadedTempPaths } : {}) };
 }
 
 // Higgsfield renders a cutaway from a prompt, a start frame (optionally with an
-// end frame) or gallery reference images. The catalog dry run refuses a
+// end frame) or reference images. The catalog dry run refuses a
 // combination the chosen family cannot take before anything is staged.
 async function stageHiggsfieldInputs(ctx) {
   const { body, uploads, sourceImagePath } = ctx;
@@ -167,25 +207,27 @@ async function stageHiggsfieldInputs(ctx) {
   if (uploads.audioFile) refuse('Use the shot’s Song audio control for a Higgsfield song reference.');
   const hasEndFrame = !!uploads.lastImage || !!body.lastImageFile;
   const pickedReferences = body.referenceImageFiles || [];
+  const totalReferences = pickedReferences.length + referenceImageUploadFiles(uploads).length;
   try {
     buildHiggsfieldVideoRequest({
       modelId: body.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL, prompt: body.prompt, negativePrompt: body.negativePrompt,
       imageUrl: sourceImagePath ? 'pending:image' : null, endImageUrl: hasEndFrame ? 'pending:end-image' : null,
-      referenceImageUrls: pickedReferences.map((_, i) => `pending:reference-${i + 1}`),
+      referenceImageUrls: Array.from({ length: totalReferences }, (_, i) => `pending:reference-${i + 1}`),
     });
   } catch (err) {
     refuse(err.message, err.code);
   }
-  const referenceImagePaths = [];
-  for (const file of pickedReferences) {
-    const path = resolveGalleryImage(file);
-    if (!path) refuse(`The reference image ${file} could not be found in the gallery.`);
-    referenceImagePaths.push(path);
-  }
+  const { paths: referenceImagePaths, uploadedTempPaths: refTempPaths } = await stageHostedReferenceImages({
+    galleryFiles: pickedReferences,
+    uploads,
+    stageUploadDurable: ctx.stageUploadDurable,
+    onMissing: (file) => refuse(`The reference image ${file} could not be found in the gallery.`),
+  });
   const references = referenceImagePaths.length ? { referenceImagePaths } : {};
-  if (!hasEndFrame) return references;
+  if (!hasEndFrame) return { ...references, ...(refTempPaths.length ? { uploadedTempPaths: refTempPaths } : {}) };
   const endFrame = await stageEndFrame(ctx);
-  return { ...references, lastImagePath: endFrame.path, ...(endFrame.owned ? { uploadedTempPaths: [endFrame.path] } : {}) };
+  const uploadedTempPaths = [...refTempPaths, ...(endFrame.owned ? [endFrame.path] : [])];
+  return { ...references, lastImagePath: endFrame.path, ...(uploadedTempPaths.length ? { uploadedTempPaths } : {}) };
 }
 
 export function googleVideoProjectError(settings, modelId) {
@@ -196,7 +238,7 @@ export function googleVideoProjectError(settings, modelId) {
 }
 
 // Veo renders from a prompt, a start frame (optionally with an end frame) or,
-// on Veo 3.1, gallery asset reference images. The catalog dry run refuses a
+// on Veo 3.1, asset reference images. The catalog dry run refuses a
 // combination the chosen model cannot take before anything is staged.
 async function stageGoogleInputs(ctx) {
   const { body, uploads, sourceImagePath } = ctx;
@@ -211,27 +253,29 @@ async function stageGoogleInputs(ctx) {
   if (uploads.audioFile) refuse('Google Veo takes no source audio; turn on Provider audio instead.');
   const hasEndFrame = !!uploads.lastImage || !!body.lastImageFile;
   const pickedReferences = body.musicVideo ? [] : body.referenceImageFiles || [];
+  const totalReferences = pickedReferences.length + (body.musicVideo ? 0 : referenceImageUploadFiles(uploads).length);
   const placeholder = { mimeType: 'image/png', data: '' };
   try {
     buildGoogleVideoRequest({
       modelId: clip.modelId || GOOGLE_DEFAULT_VIDEO_MODEL, prompt: body.prompt, negativePrompt: body.negativePrompt,
       seconds: clip.duration,
       image: sourceImagePath ? placeholder : null, lastImage: hasEndFrame ? placeholder : null,
-      referenceImages: pickedReferences.map(() => placeholder),
+      referenceImages: Array.from({ length: totalReferences }, () => placeholder),
     });
   } catch (err) {
     refuse(err.message, err.code || 'VALIDATION_ERROR');
   }
-  const referenceImagePaths = [];
-  for (const file of pickedReferences) {
-    const path = resolveGalleryImage(file);
-    if (!path) refuse(`The reference image ${file} could not be found in the gallery.`);
-    referenceImagePaths.push(path);
-  }
+  const { paths: referenceImagePaths, uploadedTempPaths: refTempPaths } = await stageHostedReferenceImages({
+    galleryFiles: pickedReferences,
+    uploads: body.musicVideo ? {} : uploads,
+    stageUploadDurable: ctx.stageUploadDurable,
+    onMissing: (file) => refuse(`The reference image ${file} could not be found in the gallery.`),
+  });
   const references = referenceImagePaths.length ? { referenceImagePaths } : {};
-  if (!hasEndFrame) return references;
+  if (!hasEndFrame) return { ...references, ...(refTempPaths.length ? { uploadedTempPaths: refTempPaths } : {}) };
   const endFrame = await stageEndFrame(ctx);
-  return { ...references, lastImagePath: endFrame.path, ...(endFrame.owned ? { uploadedTempPaths: [endFrame.path] } : {}) };
+  const uploadedTempPaths = [...refTempPaths, ...(endFrame.owned ? [endFrame.path] : [])];
+  return { ...references, lastImagePath: endFrame.path, ...(uploadedTempPaths.length ? { uploadedTempPaths } : {}) };
 }
 
 // A standalone fal source-audio take: stage the audio clip durably like the frame. The queue removes
@@ -262,9 +306,11 @@ async function stageFalSourceAudio({ body, uploads, sourceImagePath, stageUpload
 // (@Image1..N). A storyboard-guided render owns its references (storyboardGuidance.js) and a Music
 // Video clip resolves its own at queue time, so neither passes through here. The dry run refuses a
 // count over the model's cap (its start frame included) before anything is staged or paid for.
-function resolveFalReferenceImages({ body, sourceImagePath }) {
-  const picks = body.guidanceImageFile || body.musicVideo ? [] : body.referenceImageFiles || [];
-  if (!picks.length) return [];
+async function stageFalReferenceImages({ body, uploads, sourceImagePath, stageUploadDurable }) {
+  const ownedExternally = Boolean(body.guidanceImageFile || body.musicVideo);
+  const picks = ownedExternally ? [] : body.referenceImageFiles || [];
+  const totalReferences = picks.length + (ownedExternally ? 0 : referenceImageUploadFiles(uploads).length);
+  if (!totalReferences) return { paths: [], uploadedTempPaths: [] };
   const refuse = (message) => {
     throw new ServerError(message, { status: 400, code: 'VALIDATION_ERROR' });
   };
@@ -272,27 +318,26 @@ function resolveFalReferenceImages({ body, sourceImagePath }) {
     buildFalVideoRequest({
       modelId: body.falModelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
       imageUrl: sourceImagePath ? 'pending:image' : null,
-      referenceImageUrls: picks.map((_, i) => `pending:reference-${i + 1}`),
+      referenceImageUrls: Array.from({ length: totalReferences }, (_, i) => `pending:reference-${i + 1}`),
     });
   } catch (err) {
     refuse(err.message);
   }
-  const paths = [];
-  for (const file of picks) {
-    const path = resolveGalleryImage(file);
-    if (!path) refuse(`The reference image ${file} could not be found in the gallery.`);
-    paths.push(path);
-  }
-  return paths;
+  return stageHostedReferenceImages({
+    galleryFiles: picks,
+    uploads: ownedExternally ? {} : uploads,
+    stageUploadDurable,
+    onMissing: (file) => refuse(`The reference image ${file} could not be found in the gallery.`),
+  });
 }
 
-// Stage fal's extra inputs (end frame, then source audio — the order matters
+// Stage fal's extra inputs (references, end frame, then source audio — the order matters
 // for rollback). Returns the provider fields plus every queue-owned path.
 async function stageFalInputs(ctx) {
-  const referenceImagePaths = resolveFalReferenceImages(ctx);
+  const { paths: referenceImagePaths, uploadedTempPaths: refTempPaths } = await stageFalReferenceImages(ctx);
   const endFrame = await stageFalEndFrame(ctx);
   const audioFilePath = ctx.falSourceAudio ? await stageFalSourceAudio(ctx) : null;
-  const uploadedTempPaths = [...(endFrame?.owned ? [endFrame.path] : []), ...(audioFilePath ? [audioFilePath] : [])];
+  const uploadedTempPaths = [...refTempPaths, ...(endFrame?.owned ? [endFrame.path] : []), ...(audioFilePath ? [audioFilePath] : [])];
   return {
     ...(referenceImagePaths.length ? { referenceImagePaths } : {}),
     ...(endFrame ? { lastImagePath: endFrame.path } : {}),

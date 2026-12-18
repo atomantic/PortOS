@@ -306,7 +306,7 @@ function falOutputMeta(planned, duration, effectiveAspectRatio) {
 }
 
 function buildFalVideoMeta({
-  jobId, prompt, negativePrompt, duration, sourceImagePath, referenceImagePaths = [], extendedFrom, extendSourceSec,
+  jobId, prompt, negativePrompt, duration, sourceImagePath, lastImagePath, referenceImagePaths = [], extendedFrom, extendSourceSec,
   extension, refinement, lookAround, guidanceImagePath, clipReferenceLabels, audioFilePath, shotInstruction,
 }, { modelId, catalogModel, editing, editReferencePaths }, { planned, effectiveAspectRatio, audioAsReference, sentRecord }) {
   return {
@@ -324,6 +324,8 @@ function buildFalVideoMeta({
     filename: `${jobId}.mp4`,
     createdAt: new Date().toISOString(),
     mode: sourceImagePath ? 'image' : 'text',
+    ...(sourceImagePath ? { sourceImageFile: basename(sourceImagePath) } : {}),
+    ...(lastImagePath ? { lastImageFile: basename(lastImagePath) } : {}),
     // #16150: the clip this render continues.
     ...(extendedFrom ? { extendedFrom, ...(extendSourceSec ? { extendSourceSec } : {}) } : {}),
     ...(extension ? { extensionDirection: extension.direction } : {}),

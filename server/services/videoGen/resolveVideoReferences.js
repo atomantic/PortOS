@@ -3,7 +3,7 @@
 import { existsSync } from 'fs';
 import { basename } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { REFERENCE_AUDIO_FIELDS } from './requestFields.js';
+import { REFERENCE_AUDIO_FIELDS, referenceImageUploadFiles } from './requestFields.js';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import { loadHistory } from './history.js';
@@ -69,14 +69,17 @@ function resolveKeyframeAnchors({ body, sourceImagePath, lastImagePath }) {
 }
 
 async function prepareVideoReferences({
-  body, uploads, effectiveModel, sourceImagePath, getHistory,
+  body, uploads, effectiveModel, icSpec, sourceImagePath, getHistory,
   stageUploadDurable, extraUploadedTempPaths,
 }) {
   // The backend and capability-dependent model are already resolved here, and
   // hosted/peer submissions have taken their own lanes. Add cast sheets only
   // when they cannot displace caller-provided references or break a chain.
   const audioUploads = REFERENCE_AUDIO_FIELDS.map((field) => uploads[field]).filter(Boolean);
-  const images = body.referenceImageFiles?.length;
+  // Image-kind IC modes (LTX 2.5 Ingredients) consume referenceImageUpload0..7
+  // in resolveIcReferencePaths, so don't double-count them here.
+  const imageUploads = icSpec?.referenceKind === 'image' ? [] : referenceImageUploadFiles(uploads);
+  const images = (body.referenceImageFiles?.length || 0) + imageUploads.length;
   const videos = body.referenceVideoIds?.length;
   validateReferenceLimits(effectiveModel, { images, videos, audios: audioUploads.length });
   const hasRequestedReferences = images || videos || audioUploads.length;
@@ -94,9 +97,9 @@ async function prepareVideoReferences({
   // a model that declares no `maxReferenceImages` (a silently dropped reference
   // would render a clip that ignores what the user supplied) and past the
   // model's ceiling, which counts the source still as the first image.
-  if (body.referenceImageFiles?.length) {
+  if (images > 0) {
     referenceImagePaths = [];
-    for (let i = 0; i < body.referenceImageFiles.length; i++) {
+    for (let i = 0; i < (body.referenceImageFiles?.length || 0); i++) {
       const file = body.referenceImageFiles[i];
       const path = resolveGalleryImage(file);
       if (!path) {
@@ -105,6 +108,11 @@ async function prepareVideoReferences({
           { status: 400, code: 'VIDEO_REFERENCE_IMAGE_GALLERY_MISS' },
         );
       }
+      referenceImagePaths.push(path);
+    }
+    for (const upload of imageUploads) {
+      const path = await stageUploadDurable(upload, 'ref-image');
+      extraUploadedTempPaths.push(path);
       referenceImagePaths.push(path);
     }
   }
@@ -149,7 +157,7 @@ async function prepareVideoReferences({
  * exactly one branch contributes and each entry resolves 1:1 or throws.
  */
 async function resolveIcReferencePaths({
-  icSpec, body, icReferenceUploadPath, getHistory,
+  icSpec, body, uploads, icReferenceUploadPath, getHistory, stageUploadDurable, extraUploadedTempPaths,
 }) {
   if (icSpec.referenceKind === 'image') {
     if (icSpec.mode === 'ic-ingredients-25' && body.musicVideo?.sceneId) {
@@ -164,12 +172,12 @@ async function resolveIcReferencePaths({
       }
       return refs.map((ref) => ref.path);
     }
-    // Gallery-only, exactly like `keyframes` — same path-traversal guard, same
-    // "reject up-front so the queue never accepts a doomed job" contract. The
-    // service materializes each still into a VAE-compatible clip at render
-    // resolution (the IC reference channel is a video encoder end-to-end).
+    // Gallery stills plus any one-off uploaded reference images attached to
+    // this render. Uploaded copies are staged durably and registered on
+    // extraUploadedTempPaths so the worker removes them on completion without
+    // touching gallery files.
     const paths = [];
-    for (let i = 0; i < body.icReferenceImageFiles.length; i++) {
+    for (let i = 0; i < (body.icReferenceImageFiles?.length || 0); i++) {
       const file = body.icReferenceImageFiles[i];
       const path = resolveGalleryImage(file);
       if (!path) {
@@ -178,6 +186,11 @@ async function resolveIcReferencePaths({
           { status: 400, code: 'IC_LORA_REFERENCE_GALLERY_MISS' },
         );
       }
+      paths.push(path);
+    }
+    for (const upload of referenceImageUploadFiles(uploads)) {
+      const path = await stageUploadDurable(upload, 'ic-ref');
+      extraUploadedTempPaths.push(path);
       paths.push(path);
     }
     return paths;
@@ -237,12 +250,12 @@ export async function resolveReferenceInputs({
 
   const icReferencePaths = icSpec
     ? await resolveIcReferencePaths({
-      icSpec, body, icReferenceUploadPath, getHistory,
+      icSpec, body, uploads, icReferenceUploadPath, getHistory, stageUploadDurable, extraUploadedTempPaths,
     })
     : null;
 
   const { referenceImagePaths, referenceVideoPaths, referenceAudioPaths } = await prepareVideoReferences({
-    body, uploads, effectiveModel, sourceImagePath, getHistory,
+    body, uploads, effectiveModel, icSpec, sourceImagePath, getHistory,
     stageUploadDurable, extraUploadedTempPaths,
   });
 

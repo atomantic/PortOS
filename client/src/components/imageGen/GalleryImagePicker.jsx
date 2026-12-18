@@ -182,7 +182,8 @@ export default function GalleryImagePicker({
       query={query}
       onQueryChange={setQuery}
       upload={allowUpload ? {
-        accept: UPLOAD_IMAGE_ACCEPT, onChange: handleUpload, uploading, title: 'Upload an image from your device',
+        accept: UPLOAD_IMAGE_ACCEPT, onChange: handleUpload, uploading,
+        label: 'Upload to gallery', title: 'Upload an image to your gallery and select it',
       } : null}
       filters={filters}
       items={items}

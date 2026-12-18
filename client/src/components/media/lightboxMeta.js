@@ -138,3 +138,58 @@ export function buildLightboxMeta(item, isVideo) {
     ['Render time', item.renderMs != null ? formatDurationMs(item.renderMs) : null],
   ].filter(([, v]) => v != null && v !== '');
 }
+
+const IMAGE_FILE_RE = /\.(png|jpe?g|webp|gif|bmp|avif|tiff?)$/i;
+// Basenames created by `stageVideoInputs.js#stageDurableCopy` for one-off
+// uploads that are deleted after the render completes (never saved to gallery).
+const EPHEMERAL_UPLOAD_RE = /^video-(?:source|last|reference|ic-ref|ref-image)-[0-9a-f-]+\.[^.]+$/i;
+
+/**
+ * Source frame, end frame, guidance image, and supporting reference images
+ * recorded on a generated video's history metadata.
+ */
+export function extractVideoSourceImages(item) {
+  if (!item || item.kind !== 'video') return [];
+  const raw = item.raw || {};
+  const entries = [];
+  const seen = new Set();
+  const push = (filename, role) => {
+    if (typeof filename !== 'string' || !filename.trim()) return;
+    const clean = filename.trim();
+    if (!IMAGE_FILE_RE.test(clean)) return;
+    const key = `${role}:${clean}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    entries.push({
+      filename: clean,
+      role,
+      ephemeralUpload: EPHEMERAL_UPLOAD_RE.test(clean),
+    });
+  };
+
+  push(raw.sourceImageFile, 'Start frame');
+  push(raw.lastImageFile, 'End frame');
+  push(raw.storyboardGuidance?.guidanceImageFile, 'Guidance');
+
+  const refLists = [
+    raw.icReferenceNames,
+    raw.referenceImageNames,
+    raw.castReferenceFiles,
+    raw.clipReferenceFiles,
+    raw.storyboardGuidance?.referenceImageFiles,
+  ];
+  const refSeen = new Set();
+  let refIndex = 0;
+  for (const list of refLists) {
+    if (!Array.isArray(list)) continue;
+    for (const file of list) {
+      if (typeof file !== 'string' || !file.trim() || !IMAGE_FILE_RE.test(file.trim())) continue;
+      const clean = file.trim();
+      if (refSeen.has(clean)) continue;
+      refSeen.add(clean);
+      refIndex += 1;
+      push(clean, `Reference ${refIndex}`);
+    }
+  }
+  return entries;
+}

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useCallback, useRef } from 'react';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { useLocation, useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
-import { icLoraFrameIssue, LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegistry.js';
+import { IC_LORA_MODES, icLoraFrameIssue, LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegistry.js';
 import { extractLastFrame } from '../../services/apiImageVideo.js';
 import { videoLoraFamily, isVideoLoraFamily, loraFamilyOf, VIDEO_LORA_FAMILIES, isLtx2FamilyRuntime } from '../../lib/runnerFamilies';
 import {
@@ -25,6 +25,8 @@ import {
   normalizeSpeedProfileForModel,
 } from '../../lib/videoGenParams.js';
 import { falExtraReferenceLimit } from '../../lib/falVideoModels.js';
+import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../../../../server/lib/geminiWebVideo.js';
+import { GROK_CLIP_REFERENCE_LIMIT } from '../../lib/grokVideoClip.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { RUNWAY_SPECIAL_VIDEO_MODELS, getRunwaySpecialVideoModel, RUNWAY_SPECIAL_VIDEO_MODES } from '../../../../server/lib/runwaySpecialVideoModels.js';
 import { HOSTED_VIDEO_BACKENDS, useVideoGenBackendCaps } from './useVideoGenBackendCaps.js';
@@ -378,7 +380,8 @@ export function useVideoGenForm({
   // The grok lane (like every hosted lane, `hostedLane` from
   // useVideoGenBackendCaps) reads only prompt/dims/source-image/duration, so its
   // image_to_video always anchors and the promise collapses to the default there.
-  const referenceModeApplies = mode === 'image' && !hostedLane;
+  const ltx25ImageSupporting = !hostedLane && !remoteSubmissionFields && mode === 'image' && currentModel?.runtime === 'ltx25';
+  const referenceModeApplies = mode === 'image' && !hostedLane && !(ltx25ImageSupporting && referenceImageFiles.some(Boolean));
   // The strength the render will actually use, for the slider readout — an
   // untouched slider under Inspire still resolves to the contract's low default
   // rather than the pipeline's 1.0, and the panel must say so.
@@ -499,6 +502,7 @@ export function useVideoGenForm({
     extendingFrame,
     fps,
     height,
+    hostedLane,
     icImageKind,
     icModeActive,
     icReferenceFile,
@@ -510,6 +514,7 @@ export function useVideoGenForm({
     mode,
     numFrames,
     pixelBudget: modelContext?.fflfLtx2PixelBudget,
+    referenceImageFiles,
     sourceImageFile,
     sourceImageUpload,
     unavailableSourceImageName,
@@ -567,15 +572,51 @@ export function useVideoGenForm({
   // Extra reference rows for a reference-to-video model. The model's
   // `maxReferenceImages` counts the first-frame input, so rows cap one lower.
   // A Higgsfield reference render has no start frame, so every row is a reference.
-  const maxExtraReferenceImages = isFal ? falExtraReferenceLimit(falModel, mode) : isHiggsfield ? higgsfieldModel.maxReferenceImages : isGoogle ? googleModel.maxReferenceImages : Math.max(0, (Number(isRunway
-    ? getRunwayVideoModel(runwayModelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL)?.referenceImages?.max
-    : currentModel?.maxReferenceImages) || 0) - 1);
-  const addReferenceImage = () => setReferenceImageFiles((prev) => (
-    prev.length >= maxExtraReferenceImages ? prev : [...prev, '']
-  ));
-  const updateReferenceImage = (i, file) => setReferenceImageFiles((prev) => (
-    prev.map((f, idx) => (idx === i ? file : f))
-  ));
+  // Grok, Gemini, and local LTX-2.5 (via the Ingredients adapter) attach supporting
+  // references beside the starting frame in Image mode.
+  const maxExtraReferenceImages = isGemini ? (mode === 'image' ? GEMINI_WEB_CLIP_REFERENCE_LIMIT : 0)
+    : isGrok ? (mode === 'image' ? GROK_CLIP_REFERENCE_LIMIT : 0)
+      : isFal ? falExtraReferenceLimit(falModel, mode)
+        : isHiggsfield ? higgsfieldModel.maxReferenceImages
+          : isGoogle ? googleModel.maxReferenceImages
+            : ltx25ImageSupporting ? IC_LORA_MODES['ingredients-25'].maxReferences
+              : Math.max(0, (Number(isRunway
+                ? getRunwayVideoModel(runwayModelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL)?.referenceImages?.max
+                : currentModel?.maxReferenceImages) || 0) - 1);
+  const snapLtx25ReferenceCanvas = () => {
+    // Local LTX-2.5 Ingredients requires 121+ frames on the 8n+1 grid and a
+    // single clip; snap up when the user adds a supporting image on Image mode.
+    if (!ltx25ImageSupporting) return;
+    setChunks(1);
+    setNumFrames((current) => Math.max(LTX25_INGREDIENTS_MIN_FRAMES, 1 + 8 * Math.ceil(((Number(current) || 1) - 1) / 8)));
+  };
+  const addReferenceImage = () => {
+    setReferenceImageFiles((prev) => (
+      prev.length >= maxExtraReferenceImages ? prev : [...prev, '']
+    ));
+    snapLtx25ReferenceCanvas();
+  };
+  const updateReferenceImage = (i, file) => {
+    setReferenceImageFiles((prev) => prev.map((f, idx) => (idx === i ? file : f)));
+    if (file) snapLtx25ReferenceCanvas();
+  };
+  const addReferenceImageFiles = (picked) => {
+    const incomingFiles = Array.from(picked || []).filter(Boolean);
+    if (!incomingFiles.length || maxExtraReferenceImages <= 0) return;
+    setReferenceImageFiles((prev) => {
+      const next = prev.slice();
+      let cursor = 0;
+      // Fill any open empty slots first, then append up to the backend limit.
+      for (let i = 0; i < next.length && cursor < incomingFiles.length; i += 1) {
+        if (!next[i]) next[i] = incomingFiles[cursor++];
+      }
+      while (cursor < incomingFiles.length && next.length < maxExtraReferenceImages) {
+        next.push(incomingFiles[cursor++]);
+      }
+      return next;
+    });
+    snapLtx25ReferenceCanvas();
+  };
   const removeReferenceImage = (i) => setReferenceImageFiles((prev) => prev.filter((_, idx) => idx !== i));
   const maxReferenceVideos = Number(currentModel?.maxReferenceVideos) || 0;
   const maxReferenceAudios = Number(currentModel?.maxReferenceAudios) || 0;
@@ -896,7 +937,7 @@ export function useVideoGenForm({
       icSkipStage2, setIcSkipStage2,
     },
     references: {
-      referenceImageFiles, unavailableReferenceImageNames, addReferenceImage, updateReferenceImage, removeReferenceImage,
+      referenceImageFiles, unavailableReferenceImageNames, addReferenceImage, addReferenceImageFiles, updateReferenceImage, removeReferenceImage,
       referenceVideoIds, maxReferenceVideos, addReferenceVideo, pickReferenceVideo, removeReferenceVideo,
       referenceAudioFiles, maxReferenceAudios, addReferenceAudio, removeReferenceAudio,
     },

@@ -19,7 +19,7 @@ import { extendHistoryClip } from '../services/videoGen/extendHosted.js';
 import { cleanupMultipartTemp } from '../services/videoGen/prepareParams.js';
 import { submitVideoGenJob } from '../services/videoGen/submitJob.js';
 import { previewVideoPrompt } from '../services/videoGen/promptPreview.js';
-import { REFERENCE_AUDIO_FIELDS, VIDEO_REFERENCE_IMAGE_FIELDS } from '../services/videoGen/requestFields.js';
+import { REFERENCE_AUDIO_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, VIDEO_REFERENCE_IMAGE_FIELDS } from '../services/videoGen/requestFields.js';
 import { attachSseClient, cancelJob, listJobs, laneConcurrencyFor } from '../services/mediaJobQueue/index.js';
 import { mediaJobExecutionLane } from '../lib/generationModes.js';
 import { getVideoModels } from '../lib/mediaModels.js';
@@ -57,9 +57,11 @@ export const isAudioMime = (mime, filename) => {
 // slots (REFERENCE_AUDIO_FIELDS). Files stream to disk without a file-size cap.
 // Per-fieldname mime filtering rejects mismatched parts
 // up-front so a stray .mp4 drag-drop can't get staged under these fields.
-const frameImageUpload = optionalUploadFields(['sourceImage', 'lastImage', 'audioFile', ...REFERENCE_AUDIO_FIELDS, ...VIDEO_REFERENCE_IMAGE_FIELDS, 'icReference', 'runwayVideo', 'runwayCharacterVideo'], {
+const frameImageUpload = optionalUploadFields(['sourceImage', 'lastImage', 'audioFile', ...REFERENCE_AUDIO_FIELDS, ...VIDEO_REFERENCE_IMAGE_FIELDS, ...REFERENCE_IMAGE_UPLOAD_FIELDS, 'icReference', 'runwayVideo', 'runwayCharacterVideo'], {
   fileFilter: (_req, file, cb) => {
-    const isImageField = file.fieldname === 'sourceImage' || file.fieldname === 'lastImage' || VIDEO_REFERENCE_IMAGE_FIELDS.includes(file.fieldname);
+    const isImageField = file.fieldname === 'sourceImage' || file.fieldname === 'lastImage'
+      || VIDEO_REFERENCE_IMAGE_FIELDS.includes(file.fieldname)
+      || REFERENCE_IMAGE_UPLOAD_FIELDS.includes(file.fieldname);
     const isAudioField = file.fieldname === 'audioFile' || REFERENCE_AUDIO_FIELDS.includes(file.fieldname);
     const isVideoField = ['icReference', 'runwayVideo', 'runwayCharacterVideo'].includes(file.fieldname);
     const okImage = isImageField && file.mimetype.startsWith('image/');
@@ -264,10 +266,15 @@ const pickJobParams = (job) => {
   if (Array.isArray(params.referenceVideoPaths) && params.referenceVideoPaths.length) {
     out.referenceVideoNames = params.referenceVideoPaths.filter((p) => typeof p === 'string' && p).map((p) => basename(p));
   }
-  if (Array.isArray(params.referenceImagePaths) && params.referenceImagePaths.length) {
+  const rawReferencePaths = Array.isArray(params.referenceImagePaths) && params.referenceImagePaths.length
+    ? params.referenceImagePaths
+    : Array.isArray(params.castReferences) && params.castReferences.length
+      ? params.castReferences.map((ref) => ref?.path)
+      : [];
+  if (rawReferencePaths.length) {
     // Only gallery-backed paths can be submitted again by filename. Internal
-    // cast guides may live in another image-input root with the same basename.
-    const references = params.referenceImagePaths.filter((p) => typeof p === 'string' && p)
+    // cast guides or staged uploads may live outside the gallery with the same basename.
+    const references = rawReferencePaths.filter((p) => typeof p === 'string' && p)
       .map((path) => ({ path, name: basename(path) }))
       .map(({ path, name }) => ({ name, gallery: resolveGalleryImage(name, { mustExist: false }) === path }));
     const files = references.filter((ref) => ref.gallery).map((ref) => ref.name);

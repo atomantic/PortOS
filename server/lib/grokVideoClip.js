@@ -18,6 +18,9 @@ export const GROK_VIDEO_DURATIONS = Object.freeze([6, 10, 15]);
 /** Fallback when a caller omits (or requests an undeliverable) clip length. */
 export const GROK_VIDEO_DEFAULT_DURATION = 6;
 
+/** Supporting reference images beside the start frame for Grok `reference_to_video`. */
+export const GROK_CLIP_REFERENCE_LIMIT = 7;
+
 /** The requested length grok honors, or the default; type-checked first since `Number()` coerces `[10]`, `true` and `""`. */
 export const resolveGrokDuration = (requested) => {
   if (typeof requested !== 'number' && typeof requested !== 'string') return GROK_VIDEO_DEFAULT_DURATION;

@@ -156,6 +156,8 @@ async function generateVideoPrepared({
     filename,
     createdAt: new Date().toISOString(),
     mode: special?.mode || (sourceImagePath ? 'image' : 'text'),
+    ...(sourceImagePath ? { sourceImageFile: basename(sourceImagePath) } : {}),
+    ...(lastImagePath ? { lastImageFile: basename(lastImagePath) } : {}),
     ...(shotInstruction?.audioWindow ? { audioWindow: shotInstruction.audioWindow } : {}),
   };
   const costNote = meta.estimatedCostUsd != null ? ` ~$${meta.estimatedCostUsd.toFixed(2)}` : ' cost unknown';

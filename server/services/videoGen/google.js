@@ -113,6 +113,8 @@ async function generateVideoPrepared({
     filename,
     createdAt: new Date().toISOString(),
     mode: sourceImagePath ? 'image' : 'text',
+    ...(sourceImagePath ? { sourceImageFile: basename(sourceImagePath) } : {}),
+    ...(lastImagePath ? { lastImageFile: basename(lastImagePath) } : {}),
     ...(referenceImagePaths.length ? { clipReferenceFiles: referenceImagePaths.map((path) => basename(path)) } : {}),
   };
   return runner.start({

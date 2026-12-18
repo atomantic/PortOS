@@ -7,7 +7,7 @@
  */
 
 import { useMemo } from 'react';
-import { icLoraFrameIssue } from '../../../../server/lib/icLoraRegistry.js';
+import { IC_LORA_MODES, icLoraFrameIssue } from '../../../../server/lib/icLoraRegistry.js';
 import { isAudioToVideoRuntime, isLtx2FamilyRuntime } from '../../lib/runnerFamilies.js';
 import {
   computeFflfSafeFrames,
@@ -51,6 +51,7 @@ export function useVideoGenValidation({
   extendingFrame,
   fps,
   height,
+  hostedLane = null,
   icImageKind,
   icModeActive,
   icReferenceFile,
@@ -62,6 +63,7 @@ export function useVideoGenValidation({
   mode,
   numFrames,
   pixelBudget,
+  referenceImageFiles = [],
   sourceImageFile,
   sourceImageUpload,
   unavailableSourceImageName,
@@ -107,7 +109,10 @@ export function useVideoGenValidation({
     || !!a2vDurationError
   );
   const filledImageRefs = icReferenceImageFiles.filter(Boolean).length;
-  const icLoraModeBlocked = icModeActive && (
+  const ltx25SupportingSpec = !hostedLane && mode === 'image' && currentModel?.runtime === 'ltx25' && referenceImageFiles.some(Boolean)
+    ? IC_LORA_MODES['ingredients-25']
+    : null;
+  const icLoraModeBlocked = (icModeActive && (
     (icImageKind
       ? (filledImageRefs < icSpec.minReferences || filledImageRefs > icSpec.maxReferences)
       : (!icReferenceFile && !icReferenceVideoId))
@@ -115,8 +120,11 @@ export function useVideoGenValidation({
     || (mode === 'ic-ingredients-25' && !!unavailableSourceImageName)
     || !!icLoraFrameIssue(icSpec, numFrames)
     || !!icResolutionIssue(icSpec, width, height)
-  );
-  const chainingActive = mode !== 'a2v' && !keyframesActive && !icModeActive
+  )) || (!!ltx25SupportingSpec && (
+    !!icLoraFrameIssue(ltx25SupportingSpec, numFrames)
+    || !!icResolutionIssue(ltx25SupportingSpec, width, height)
+  ));
+  const chainingActive = mode !== 'a2v' && !keyframesActive && !icModeActive && !ltx25SupportingSpec
     && isModelAllowedForMode(currentModel, 'image') && chunks > 1;
 
   return {

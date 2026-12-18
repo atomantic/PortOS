@@ -1,6 +1,9 @@
-import { Star, Copy } from '../icons';
+import { useEffect, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { Star, Copy, Image as ImageIcon } from '../icons';
 import MediaUsageList from './MediaUsageList';
 import { formatDateNumeric } from '../../lib/formatters';
+import { extractVideoSourceImages } from './lightboxMeta.js';
 
 const COPYABLE_META = ['Codex session'];
 
@@ -88,6 +91,76 @@ export function VariantSwitch({ item, variantGroup, onSelectVariant }) {
         })}
       </div>
     </div>
+  );
+}
+
+function VideoSourceImageCard({ filename, role, ephemeralUpload, unavailable, onBroken, onClose }) {
+  const card = (
+    <div className="rounded border border-port-border bg-port-bg/60 overflow-hidden flex flex-col">
+      {unavailable ? (
+        <div className="aspect-square flex flex-col items-center justify-center gap-1 p-1.5 text-center text-[10px] text-gray-500">
+          <ImageIcon className="w-4 h-4 text-gray-500 shrink-0" />
+          <span className="leading-tight">
+            {ephemeralUpload ? 'Uploaded for render' : 'Not in gallery'}
+          </span>
+        </div>
+      ) : (
+        <img
+          src={`/data/images/${encodeURIComponent(filename)}`}
+          alt={`${role}: ${filename}`}
+          loading="lazy"
+          onError={() => onBroken(filename)}
+          className="aspect-square w-full object-cover"
+        />
+      )}
+      <div className="px-1.5 py-1 border-t border-port-border/50">
+        <span className="block text-[10px] font-medium text-gray-300 truncate">{role}</span>
+        <span className="block text-[9px] text-gray-500 truncate" title={filename}>
+          {ephemeralUpload ? 'One-off upload' : filename}
+        </span>
+      </div>
+    </div>
+  );
+  if (unavailable) {
+    return <div title={`${role}: ${filename}`}>{card}</div>;
+  }
+  return (
+    <Link
+      to={`/media/history?preview=${encodeURIComponent(`image:${filename}`)}`}
+      onClick={onClose}
+      title={`Open ${role.toLowerCase()} (${filename})`}
+      className="block rounded focus:outline-none focus:ring-2 focus:ring-port-accent hover:opacity-90 transition-opacity"
+    >
+      {card}
+    </Link>
+  );
+}
+
+export function VideoSourceImages({ item, onClose }) {
+  const images = extractVideoSourceImages(item);
+  const [broken, setBroken] = useState(() => new Set());
+  useEffect(() => {
+    setBroken(new Set());
+  }, [item?.key]);
+  if (!images.length) return null;
+  const markBroken = (filename) => setBroken((prev) => new Set(prev).add(filename));
+  return (
+    <section aria-label="Source and reference images" className="space-y-1.5">
+      <span className="block text-gray-500 uppercase tracking-wide text-xs">Source &amp; reference images</span>
+      <div className="grid grid-cols-3 gap-2">
+        {images.map(({ filename, role, ephemeralUpload }) => (
+          <VideoSourceImageCard
+            key={`${role}:${filename}`}
+            filename={filename}
+            role={role}
+            ephemeralUpload={ephemeralUpload}
+            unavailable={ephemeralUpload || broken.has(filename)}
+            onBroken={markBroken}
+            onClose={onClose}
+          />
+        ))}
+      </div>
+    </section>
   );
 }
 

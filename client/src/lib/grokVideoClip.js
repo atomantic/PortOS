@@ -9,4 +9,4 @@
  * imported rather than copied so the two runtimes cannot drift. The file stays
  * so every `lib/grokVideoClip` import path in the client is unchanged.
  */
-export { GROK_VIDEO_DEFAULT_DURATION, GROK_VIDEO_DURATIONS, GROK_VIDEO_LENGTHS, planGrokClipDurations } from '../../../server/lib/grokVideoClip.js';
+export { GROK_CLIP_REFERENCE_LIMIT, GROK_VIDEO_DEFAULT_DURATION, GROK_VIDEO_DURATIONS, GROK_VIDEO_LENGTHS, planGrokClipDurations } from '../../../server/lib/grokVideoClip.js';

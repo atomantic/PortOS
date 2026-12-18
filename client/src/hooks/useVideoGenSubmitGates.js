@@ -50,6 +50,7 @@ export function useVideoGenSubmitGates({
   const { extendFromVideoId } = extend;
   const { audioFile } = audio;
   const { icReferenceFile, icReferenceVideoId, icReferenceImageFiles } = ic;
+  const referenceImageFiles = form.references?.referenceImageFiles || [];
   const { chunks } = sampler;
   const remoteUnsupportedInputs = useMemo(() => {
     if (!remoteTarget.isRemote) return null;
@@ -73,6 +74,7 @@ export function useVideoGenSubmitGates({
       ['a source clip to extend', !!extendFromVideoId],
       ['an audio track', !!audioFile],
       ['IC-LoRA references', !!icReferenceFile || !!icReferenceVideoId || icReferenceImageFiles.length > 0],
+      ['supporting reference images', referenceImageFiles.some(Boolean)],
       ['LoRA weights', selectedLoras.length > 0],
       ['chained chunks', chunks > 1],
     ].filter(([, set]) => set).map(([label]) => label);
@@ -90,7 +92,7 @@ export function useVideoGenSubmitGates({
     return null;
   }, [remoteTarget.isRemote, remoteTarget.model, remoteTarget.acceptsInput, isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle, mode, sourceImageFile, sourceImageUpload,
     lastImageFile, lastImageUpload, keyframesActive, extendFromVideoId, audioFile, icReferenceFile,
-    icReferenceVideoId, icReferenceImageFiles, selectedLoras, chunks]);
+    icReferenceVideoId, icReferenceImageFiles, referenceImageFiles, selectedLoras, chunks]);
   // One reading for the Generate button, the enqueue guard and the caption.
   const remoteBlocked = remoteTarget.isRemote
     ? (remoteTarget.blockedReason || remoteUnsupportedInputs)

@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
-const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
+const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
 const primaryApi = vi.hoisted(() => ({ listMediaCollectionSummaries: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
 const deleteApi = vi.hoisted(() => ({ deleteVideoHistoryItem: vi.fn(), cancelVideoPendingDelete: vi.fn(), cancelImagePendingDelete: vi.fn(), getInstances: vi.fn() }));
 vi.mock('../services/apiImageVideo', () => ({
@@ -26,6 +26,7 @@ vi.mock('../services/apiImageVideo', () => ({
   listImageVariants,
   deleteImage,
   stitchVideos,
+  uploadGalleryImage,
   deleteVideoHistoryItem: deleteApi.deleteVideoHistoryItem,
   cancelVideoPendingDelete: deleteApi.cancelVideoPendingDelete,
   cancelImagePendingDelete: deleteApi.cancelImagePendingDelete,
@@ -637,5 +638,17 @@ describe('gallery route and view', () => {
 
     fireEvent.change(await screen.findByRole('combobox', { name: 'Filter by collection' }), { target: { value: 'col-1' } });
     await waitFor(() => expect(fetchPage).toHaveBeenCalledWith(expect.objectContaining({ collectionId: 'col-1' }), expect.any(Object)));
+  });
+
+  it('uploads images to the gallery from the /media/gallery toolbar', async () => {
+    rows = rows.slice(0, 1);
+    uploadGalleryImage.mockResolvedValue({ filename: 'uploaded-char.png', path: '/data/images/uploaded-char.png' });
+    const { container } = open(GALLERY_ROUTE, { galleryRoute: true });
+    await screen.findByRole('button', { name: 'Picture 0' });
+    const input = container.querySelector('input[type="file"]');
+    const file = new File(['png'], 'hero.png', { type: 'image/png' });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect(uploadGalleryImage).toHaveBeenCalledWith(file, { silent: true }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Uploaded image to gallery'));
   });
 });

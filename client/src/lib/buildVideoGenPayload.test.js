@@ -299,6 +299,16 @@ describe('buildVideoGenPayload — prompt additions (#11317)', () => {
     expect(buildVideoGenPayload(baseArgs({ ...args, mode: 'text' }))).not.toHaveProperty('referenceImageFiles');
   });
 
+  it('sends supporting reference images on Gemini and Grok image renders only, capped at 7', () => {
+    const many = Array.from({ length: 10 }, (_, i) => `char-${i}.png`);
+    for (const hostedLane of ['gemini', 'grok']) {
+      const base = { hostedLane, sourceImageFile: 'start.png', referenceImageFiles: ['chars.png', ''] };
+      expect(buildVideoGenPayload(baseArgs({ ...base, mode: 'image' })).referenceImageFiles).toEqual(['chars.png']);
+      expect(buildVideoGenPayload(baseArgs({ ...base, mode: 'text' }))).not.toHaveProperty('referenceImageFiles');
+      expect(buildVideoGenPayload(baseArgs({ hostedLane, mode: 'image', sourceImageFile: 'start.png', referenceImageFiles: many })).referenceImageFiles).toHaveLength(7);
+    }
+  });
+
   it('sends fal reference images only for a reference model, leaving one slot for a start frame', () => {
     const files = Array.from({ length: 31 }, (_, i) => `r${i}.png`);
     const args = { hostedLane: 'fal', mode: 'text', referenceImageFiles: ['one.png', ''] };
@@ -376,6 +386,69 @@ describe('buildVideoGenPayload — extra reference images', () => {
       referenceImageFiles: ['a.png'],
     }));
     expect(payload.referenceImageFiles).toBeUndefined();
+  });
+
+  it('routes local LTX-2.5 Image mode with supporting reference images through ic-ingredients-25 while keeping the opening frame', () => {
+    const payload = buildVideoGenPayload(baseArgs({
+      currentModel: { runtime: 'ltx25' },
+      mode: 'image',
+      sourceImageFile: 'start.png',
+      referenceImageFiles: ['hero.png', '', 'sidekick.png'],
+      i2vReferenceMode: 'inspire',
+      chainingActive: true,
+      chunks: 2,
+    }));
+    expect(payload.mode).toBe('ic-ingredients-25');
+    expect(payload.sourceImageFile).toBe('start.png');
+    expect(payload.icReferenceImageFiles).toEqual(['hero.png', 'sidekick.png']);
+    expect(payload.referenceImageFiles).toBeUndefined();
+    expect(payload.i2vReferenceMode).toBe('');
+    expect(payload.chunks).toBe('');
+
+    const plain = buildVideoGenPayload(baseArgs({
+      currentModel: { runtime: 'ltx25' },
+      mode: 'image',
+      sourceImageFile: 'start.png',
+      referenceImageFiles: [],
+    }));
+    expect(plain.mode).toBe('image');
+    expect(plain.icReferenceImageFiles).toBeUndefined();
+  });
+
+  it('splits one-off uploaded reference Files into referenceImageUpload0..N across local LTX-2.5, Gemini, and Grok', () => {
+    const uploadA = new File(['a'], 'party.png', { type: 'image/png' });
+    const uploadB = new File(['b'], 'villain.png', { type: 'image/png' });
+
+    const ltxOnlyUpload = buildVideoGenPayload(baseArgs({
+      currentModel: { runtime: 'ltx25' },
+      mode: 'image',
+      sourceImageFile: 'start.png',
+      referenceImageFiles: [uploadA, uploadB],
+    }));
+    expect(ltxOnlyUpload.mode).toBe('ic-ingredients-25');
+    expect(ltxOnlyUpload.icReferenceImageFiles).toBeUndefined();
+    expect(ltxOnlyUpload.referenceImageUpload0).toBe(uploadA);
+    expect(ltxOnlyUpload.referenceImageUpload1).toBe(uploadB);
+
+    const ltxMixed = buildVideoGenPayload(baseArgs({
+      currentModel: { runtime: 'ltx25' },
+      mode: 'image',
+      sourceImageFile: 'start.png',
+      referenceImageFiles: ['gallery.png', uploadA],
+    }));
+    expect(ltxMixed.icReferenceImageFiles).toEqual(['gallery.png']);
+    expect(ltxMixed.referenceImageUpload0).toBe(uploadA);
+
+    for (const hostedLane of ['gemini', 'grok']) {
+      const hosted = buildVideoGenPayload(baseArgs({
+        hostedLane,
+        mode: 'image',
+        sourceImageFile: 'start.png',
+        referenceImageFiles: ['gallery.png', uploadA],
+      }));
+      expect(hosted.referenceImageFiles).toEqual(['gallery.png']);
+      expect(hosted.referenceImageUpload0).toBe(uploadA);
+    }
   });
 });
 

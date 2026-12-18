@@ -309,6 +309,7 @@ async function generateVideoPrepared({
     filename,
     createdAt: new Date().toISOString(),
     mode: sourceImagePath ? 'image' : 'text',
+    ...(sourceImagePath ? { sourceImageFile: basename(sourceImagePath) } : {}),
     ...(hidden ? { hidden: true } : {}),
     ...storyboardGuidanceMeta(guidanceImagePath, referenceImagePaths),
     ...(sourceImagePath && !guidanceImagePath && castReferences.length

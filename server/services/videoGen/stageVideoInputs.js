@@ -4,7 +4,7 @@ import { existsSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { join, extname } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { REFERENCE_AUDIO_FIELDS, VIDEO_REFERENCE_IMAGE_FIELDS } from './requestFields.js';
+import { REFERENCE_AUDIO_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, VIDEO_REFERENCE_IMAGE_FIELDS } from './requestFields.js';
 import { PATHS, ensureDir, resolveGalleryImage, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
 import { probeFirstAudioStream, probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
@@ -83,7 +83,7 @@ export function createVideoInputStaging(uploads) {
 }
 
 async function ensureUploadsDir(uploads) {
-  if (!(uploads.sourceImage || uploads.lastImage || uploads.audioFile || REFERENCE_AUDIO_FIELDS.some((field) => uploads[field]) || VIDEO_REFERENCE_IMAGE_FIELDS.some((field) => uploads[field]) || uploads.icReference || uploads.runwayVideo || uploads.runwayCharacterVideo)) return;
+  if (!(uploads.sourceImage || uploads.lastImage || uploads.audioFile || REFERENCE_AUDIO_FIELDS.some((field) => uploads[field]) || VIDEO_REFERENCE_IMAGE_FIELDS.some((field) => uploads[field]) || REFERENCE_IMAGE_UPLOAD_FIELDS.some((field) => uploads[field]) || uploads.icReference || uploads.runwayVideo || uploads.runwayCharacterVideo)) return;
   try {
     await ensureDir(PATHS.uploads);
   } catch (err) {

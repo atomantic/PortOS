@@ -17,6 +17,7 @@ import { localImageInputLimits } from '../localImageInputRules.js';
 import { escapeRegExp } from '../textUtils.js';
 import { musicVideoCameoReferences } from './musicVideoCameos.js';
 import { GEMINI_WEB_CLIP_REFERENCE_LIMIT } from '../geminiWebVideo.js';
+import { GROK_CLIP_REFERENCE_LIMIT } from '../grokVideoClip.js';
 import { isMusicVideoSetOmitted, musicVideoGreyboxReferences } from './musicVideoGreybox.js';
 
 /**
@@ -31,7 +32,7 @@ export { MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT, MUSIC_VIDEO_CLIP_REFERENCE_REQUES
 
 // The Grok CLI does not expose its underlying video-model id. Seven references
 // is supported by both the older Imagine model and the newer 1.5 model.
-export const MUSIC_VIDEO_GROK_CLIP_REFERENCE_LIMIT = 7;
+export const MUSIC_VIDEO_GROK_CLIP_REFERENCE_LIMIT = GROK_CLIP_REFERENCE_LIMIT;
 
 /**
  * Extra image slots beside the selected source frame for a video render. A Grok

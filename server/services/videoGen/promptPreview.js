@@ -16,7 +16,7 @@ import { assertReactorNegativePromptSupported } from './negativePrompt.js';
 import { googleVideoProjectError, HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { RUNWAY_FORM_REFERENCE_LABEL } from '../../lib/runwayVideoModels.js';
 import { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend, selectPreparationModel } from './prepareParams.js';
-import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES, PREVIEW_UPLOAD_FIELDS, videoReferenceImageSlots } from './requestFields.js';
+import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES, PREVIEW_UPLOAD_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, videoReferenceImageSlots } from './requestFields.js';
 import { grokVideoSentPrompt } from './grok.js';
 import { grokVideoClipParams } from '../../lib/grokVideoClip.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
@@ -103,9 +103,23 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       promptAdditions = [...promptAdditions, ...additions];
       if (!guidance.guidanceImagePath) castReferences = await musicVideoClipCastReferences(body.musicVideo, { startFrameLayout });
     }
-    // Uploaded reference images follow, named in place of their staged paths.
-    castReferences = [...castReferences, ...videoReferenceImageSlots(uploads, body)
-      .map(({ field, label }) => ({ path: `(uploaded ${field})`, label }))];
+    if (!body.musicVideo) {
+      const referenceError = hostedReferenceInputsError({ backend, body, uploads });
+      if (referenceError) throw referenceError;
+    }
+    const uploadedRefFields = !guidance.guidanceImagePath && !body.musicVideo && sourceImagePath
+      ? REFERENCE_IMAGE_UPLOAD_FIELDS.filter((field) => uploads[field])
+      : [];
+    const galleryReferences = !guidance.guidanceImagePath && !body.musicVideo && sourceImagePath
+      ? (body.referenceImageFiles || []).map((file) => ({ path: file, label: RUNWAY_FORM_REFERENCE_LABEL, role: 'visual' }))
+      : [];
+    // Gallery supporting images and uploaded reference images follow, named in place of their staged paths.
+    castReferences = [
+      ...castReferences,
+      ...galleryReferences,
+      ...uploadedRefFields.map((field) => ({ path: `(uploaded ${field})`, label: RUNWAY_FORM_REFERENCE_LABEL, role: 'visual' })),
+      ...videoReferenceImageSlots(uploads, body).map(({ field, label }) => ({ path: `(uploaded ${field})`, label })),
+    ];
     const castReferenceLimit = musicVideoClipReferenceCapacity('grok', null, { startFrameLayout });
     if (castReferences.length > castReferenceLimit) {
       throw new ServerError(`Grok can send at most ${castReferenceLimit} combined clip references.`,
@@ -131,6 +145,8 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   body = applyContinuity(body);
   promptAdditions = carriedPromptAdditions(body);
   const clip = hostedClipRequest(backend, body);
+  const uploadedRefFields = REFERENCE_IMAGE_UPLOAD_FIELDS.filter((field) => uploads[field]);
+  const totalFormRefCount = (body.referenceImageFiles || []).length + uploadedRefFields.length;
   if (backend === VIDEO_GEN_MODE.FAL) {
     return { backend, ...falVideoSentPrompt({
       modelId: clip.modelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
@@ -139,9 +155,12 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile, hasAudio: !!uploads.audioFile,
       guidanceReferences: body.guidanceImageFile ? (body.referenceImageFiles || []).length : null,
       // Plain references are named @ImageN in the order given (hostedSubmission.js).
-      ...(!body.guidanceImageFile && !body.musicVideo && body.referenceImageFiles?.length ? {
-        referenceCount: body.referenceImageFiles.length,
-        clipReferenceLabels: body.referenceImageFiles.map((file) => ({ label: basename(file) })),
+      ...(!body.guidanceImageFile && !body.musicVideo && totalFormRefCount ? {
+        referenceCount: totalFormRefCount,
+        clipReferenceLabels: [
+          ...(body.referenceImageFiles || []).map((file) => ({ label: basename(file) })),
+          ...uploadedRefFields.map(() => ({ label: UPLOADED_SOURCE_IMAGE })),
+        ],
       } : {}),
     }).record };
   }
@@ -154,7 +173,7 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       bodyControl: body.runwayBodyControl, expressionIntensity: body.runwayExpressionIntensity, seed: clip.seed,
       seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution, promptAdditions,
       hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile,
-      clipReferenceLabels: (body.referenceImageFiles || []).map(() => ({ label: RUNWAY_FORM_REFERENCE_LABEL })),
+      clipReferenceLabels: Array.from({ length: totalFormRefCount }, () => ({ label: RUNWAY_FORM_REFERENCE_LABEL })),
     }).record };
   }
   if (backend === VIDEO_GEN_MODE.HIGGSFIELD) {
@@ -164,7 +183,7 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution,
       generateAudio: clip.generateAudio === true, promptAdditions,
       hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile,
-      referenceCount: (body.referenceImageFiles || []).length,
+      referenceCount: totalFormRefCount,
     }).record };
   }
   if (backend === VIDEO_GEN_MODE.GOOGLE) {
@@ -176,18 +195,33 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution,
       generateAudio: clip.generateAudio === true, promptAdditions,
       hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile,
-      referenceCount: (body.referenceImageFiles || []).length,
+      referenceCount: totalFormRefCount,
     }).record };
   }
   // Gemini's composer takes the prompt as written unless an end frame adds its image-order guide.
   if (backend === VIDEO_GEN_MODE.GEMINI) {
+    const referenceError = hostedReferenceInputsError({ backend, body, uploads });
+    if (referenceError) throw referenceError;
     const hasEndImage = !!uploads.lastImage || !!body.lastImageFile;
     if (hasEndImage && !hasSourceImage) {
       throw new ServerError('An end frame needs a start frame — supply a source image.', { status: 400, code: 'VALIDATION_ERROR' });
     }
     const { geminiWebVideoSentPrompt } = await import('./geminiWeb.js');
+    const galleryReferences = hasSourceImage && !body.musicVideo
+      ? (body.referenceImageFiles || []).map(() => ({ label: RUNWAY_FORM_REFERENCE_LABEL, role: 'visual' }))
+      : [];
+    const uploadedRefs = hasSourceImage && !body.musicVideo
+      ? uploadedRefFields.map(() => ({ label: RUNWAY_FORM_REFERENCE_LABEL, role: 'visual' }))
+      : [];
     const castReferences = hasSourceImage
-      ? videoReferenceImageSlots(uploads, body).map(({ label }) => ({ label })) : [];
+      ? [...galleryReferences, ...uploadedRefs, ...videoReferenceImageSlots(uploads, body).map(({ label }) => ({ label }))]
+      : [];
+    const castReferenceLimit = musicVideoClipReferenceCapacity('gemini', null, { endFrame: hasEndImage });
+    if (castReferences.length > castReferenceLimit) {
+      throw new ServerError(`Gemini can send at most ${castReferenceLimit} combined clip references.`, {
+        status: 400, code: 'VIDEO_REFERENCE_IMAGES_TOO_MANY',
+      });
+    }
     return { backend, ...geminiWebVideoSentPrompt({
       prompt: body.prompt, hasImage: hasSourceImage, hasEndImage, castReferences, promptAdditions,
     }).record };

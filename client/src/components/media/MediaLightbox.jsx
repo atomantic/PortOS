@@ -23,7 +23,7 @@ import LightboxNoteEditor from './LightboxNoteEditor.jsx';
 import LightboxPromptSection from './LightboxPromptSection.jsx';
 import LightboxFooter from './LightboxFooter.jsx';
 import LightboxPaneHeader from './LightboxPaneHeader.jsx';
-import { PeerNotes, UsedIn, NegativePrompt, VariantSwitch, MetaList } from './LightboxDetails.jsx';
+import { PeerNotes, UsedIn, NegativePrompt, VariantSwitch, VideoSourceImages, MetaList } from './LightboxDetails.jsx';
 
 // Viewport-edge navigation sits outside the card, so the lightbox owns its
 // dialog semantics and uses the shared focus trap and Escape stack directly.
@@ -460,6 +460,7 @@ function SettingsPane({
         <NegativePrompt item={item} copy={copy} />
         <VariantSwitch item={item} variantGroup={variantGroup} onSelectVariant={onSelectVariant} />
 
+        {isVideo && <VideoSourceImages item={item} onClose={onClose} />}
         {isVideo && <ContinuationDetails continuation={item.raw?.continuation || item.continuation} />}
 
         <MetaList item={item} meta={meta} copy={copy} />

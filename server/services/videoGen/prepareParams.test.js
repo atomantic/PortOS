@@ -987,9 +987,34 @@ describe('prepareVideoGenParams — Omni reference inputs', () => {
       .rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_CHUNKS_CONFLICT' });
   });
 
-  it('refuses references on a hosted backend instead of silently dropping them', async () => {
-    await expect(prepare(omniBody({ backend: 'grok', referenceImageFiles: ['a.png'] })))
+  it('refuses references on a hosted backend that takes none instead of silently dropping them', async () => {
+    getSettings.mockResolvedValueOnce({ imageGen: { local: { pythonPath: '/usr/bin/python3' } }, videoGen: { reactor: { apiKey: 'test-key' } } });
+    await expect(prepare(omniBody({ backend: 'reactor', referenceImageFiles: ['a.png'] })))
       .rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_INPUTS_LOCAL_ONLY' });
+  });
+
+  it('stages gallery supporting images alongside a start frame on Grok and Gemini without marking them temp uploads', async () => {
+    const grokPrepared = await prepare({ backend: 'grok', mode: 'image', sourceImageFile: 'first.png', referenceImageFiles: ['chars.png', 'prop.png'] });
+    expect(grokPrepared.castReferences).toEqual([
+      { path: '/mock/images/chars.png', label: 'what it shows', role: 'visual' },
+      { path: '/mock/images/prop.png', label: 'what it shows', role: 'visual' },
+    ]);
+    expect(grokPrepared.uploadedTempPaths).toBeUndefined();
+
+    getSettings.mockResolvedValueOnce({ imageGen: { local: { pythonPath: '/usr/bin/python3' } }, videoGen: { gemini: { enabled: true } } });
+    const geminiPrepared = await prepare({ backend: 'gemini', mode: 'image', sourceImageFile: 'first.png', referenceImageFiles: ['chars.png'] });
+    expect(geminiPrepared.castReferences).toEqual([
+      { path: '/mock/images/chars.png', label: 'what it shows', role: 'visual' },
+    ]);
+    expect(geminiPrepared.uploadedTempPaths).toBeUndefined();
+  });
+
+  it('refuses gallery supporting images on Grok or Gemini without a source image', async () => {
+    await expect(prepare({ backend: 'grok', mode: 'text', referenceImageFiles: ['chars.png'] }))
+      .rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_IMAGES_NEED_SOURCE' });
+    getSettings.mockResolvedValueOnce({ imageGen: { local: { pythonPath: '/usr/bin/python3' } }, videoGen: { gemini: { enabled: true } } });
+    await expect(prepare({ backend: 'gemini', mode: 'text', referenceImageFiles: ['chars.png'] }))
+      .rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_IMAGES_NEED_SOURCE' });
   });
 
   it('refuses references on a model that declares no ceilings', async () => {
@@ -1160,6 +1185,40 @@ describe('LTX 2.5 reference sheet admission', () => {
   it('rejects a 2.3 model for the 2.5 adapter', async () => {
     listVideoModels.mockReturnValue([{ id: 'ltx2_unified', name: 'LTX 2.3', runtime: 'ltx2' }]);
     await expect(prepare({ ...request, modelId: 'ltx2_unified' })).rejects.toMatchObject({ code: 'IC_LORA_REQUIRES_LTX2' });
+  });
+
+  it('stages one-off uploaded reference images on ic-ingredients-25 and tracks only uploads for temp cleanup', async () => {
+    const upload = { path: '/tmp/party.png', originalname: 'party.png' };
+    const onlyUpload = await prepare(
+      { ...request, icReferenceImageFiles: undefined },
+      { referenceImageUpload0: upload },
+    );
+    expect(onlyUpload.icReferencePaths).toHaveLength(1);
+    expect(onlyUpload.icReferencePaths[0]).toMatch(/video-ic-ref-.*\.png$/);
+    expect(onlyUpload.uploadedTempPaths).toEqual(onlyUpload.icReferencePaths);
+
+    const mixed = await prepare(request, { referenceImageUpload0: upload });
+    expect(mixed.icReferencePaths).toEqual(['/mock/images/ada.png', expect.stringMatching(/video-ic-ref-.*\.png$/)]);
+    expect(mixed.uploadedTempPaths).toHaveLength(1);
+    expect(mixed.uploadedTempPaths[0]).not.toBe('/mock/images/ada.png');
+  });
+
+  it('stages one-off uploaded reference images on Gemini and Grok, requiring a source image and refusing Reactor', async () => {
+    const upload = { path: '/tmp/hero.png', originalname: 'hero.png' };
+    for (const backend of ['gemini', 'grok']) {
+      const result = await prepare(
+        { backend, mode: 'image', sourceImageFile: 'start.png' },
+        { referenceImageUpload0: upload },
+      );
+      expect(result.castReferences).toHaveLength(1);
+      expect(result.castReferences[0].path).toMatch(/video-reference-.*\.png$/);
+      expect(result.uploadedTempPaths).toEqual([result.castReferences[0].path]);
+
+      await expect(prepare({ backend, mode: 'text' }, { referenceImageUpload0: upload }))
+        .rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_IMAGES_NEED_SOURCE' });
+    }
+    await expect(prepare({ backend: 'reactor', mode: 'image', sourceImageFile: 'start.png' }, { referenceImageUpload0: upload }))
+      .rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_INPUTS_LOCAL_ONLY' });
   });
 });
 

@@ -204,7 +204,7 @@ export default function VideoGen() {
     },
   });
   const byov = useVideoGenByovRuntime({ currentModel, byovRuntimes });
-  const weights = useVideoGenWeightAssets({ model, ic, catalogLoading: modelContextRequest.state === 'loading', rendersOffMachine });
+  const weights = useVideoGenWeightAssets({ lane, model, ic, references, catalogLoading: modelContextRequest.state === 'loading', rendersOffMachine });
 
   // The form's request plus the music video it is filed under, if one is picked.
   const continuity = continuityFields(searchParams);
@@ -433,6 +433,7 @@ export default function VideoGen() {
 
       <GalleryImagePicker
         open={!!galleryPicker}
+        allowUpload
         onClose={() => setGalleryPicker(null)}
         onSelect={handleGalleryPick}
       />
