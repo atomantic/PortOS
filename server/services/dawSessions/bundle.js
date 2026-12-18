@@ -10,6 +10,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
 import { sendStagedBundle, withStagedBundleExport } from '../../lib/stagedBundleExport.js';
+import { isSafeFilename } from '../../lib/pathSafety.js';
 import { z } from '../../lib/schema/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { createZip } from '../../lib/zipWriter.js';
@@ -26,12 +27,15 @@ export const DAW_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
 const MANIFEST_MAX = DAW_MANIFEST_MAX_BYTES;
 const STAGED_MEDIA_MAX = 100 * 1024 ** 3;
 const HASH = /^[a-f0-9]{64}$/;
-const assetSchema = z.strictObject({ filename: z.string().max(256).refine(isDawAudioFilename), sha256: z.string().regex(HASH), size: z.number().int().min(0).max(STAGED_MEDIA_MAX) });
+const isMidiFilename = filename => typeof filename === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9_. -]*\.midi?$/i.test(filename)
+  && isSafeFilename(filename, ['.mid', '.midi']) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(filename);
+const isBundleFilename = filename => isDawAudioFilename(filename) || isMidiFilename(filename);
+const assetSchema = z.strictObject({ filename: z.string().max(256).refine(isBundleFilename), sha256: z.string().regex(HASH), size: z.number().int().min(0).max(STAGED_MEDIA_MAX) });
 const manifestSchema = z.strictObject({ format: z.literal('portos.daw.bundle'), version: z.literal(1), session: dawSessionSchema,
   tracks: z.array(z.unknown()).max(129), assets: z.array(assetSchema).max(4096) });
 const bad = (message, status = 400) => new ServerError(message, { status, code: 'DAW_BUNDLE_INVALID' });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-const namesOf = session => [...session.lanes.flatMap(lane => lane.clips.map(clip => clip.audioFilename)), ...session.ingredients.map(item => item.audioFilename)];
+const namesOf = session => [...session.lanes.flatMap(lane => [...lane.clips.map(clip => clip.audioFilename), ...(lane.midiFilename ? [lane.midiFilename] : [])]), ...session.ingredients.map(item => item.audioFilename)];
 const trackIdsOf = session => [...new Set([session.trackId, ...session.lanes.flatMap(lane => lane.clips.map(clip => clip.sourceTrackId))].filter(Boolean))];
 const trackNames = track => [track.audioFilename, ...track.renders.map(render => render.audioFilename)].filter(Boolean);
 const jsonEqual = (a, b) => isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
@@ -65,7 +69,6 @@ function validateTrack(raw) {
   return track;
 }
 function validateReferences(session, tracks, assets) {
-  if (session.lanes.some(lane => lane.midiFilename)) throw bad('MIDI file bundles are not supported yet', 422);
   const byId = new Map(tracks.map(track => [track.id, track]));
   const trackIds = trackIdsOf(session);
   if (byId.size !== tracks.length || byId.size !== trackIds.length || trackIds.some(id => !byId.has(id))) throw bad('Missing, extra or duplicate source track');
@@ -117,7 +120,7 @@ async function collectDawBundle(id, readMedia, maxMediaBytes) {
   const assets = [], contents = new Map();
   let total = 0;
   for (const filename of filenames) {
-    if (!isDawAudioFilename(filename)) throw bad('Invalid audio filename');
+    if (!isBundleFilename(filename)) throw bad('Invalid media filename');
     const staged = await readMedia(join(PATHS.music, filename), filename, maxMediaBytes - total);
     total += staged.size;
     const { sha256 } = staged;
@@ -277,7 +280,7 @@ export async function importDawBundlePlan({ session, tracks, assets, contents },
         existing.set(track.id, created.id);
       }
       restored = { ...session, importedCodeInert: true, trackId: session.trackId ? existing.get(session.trackId) : session.trackId,
-      lanes: session.lanes.map(lane => ({ ...lane, clips: lane.clips.map(clip => ({ ...clip, audioFilename: remap(clip.audioFilename),
+      lanes: session.lanes.map(lane => ({ ...lane, ...(lane.midiFilename ? { midiFilename: remap(lane.midiFilename) } : {}), clips: lane.clips.map(clip => ({ ...clip, audioFilename: remap(clip.audioFilename),
         ...(clip.sourceTrackId ? { sourceTrackId: existing.get(clip.sourceTrackId) } : {}) })) })),
       ingredients: session.ingredients.map(item => ({ ...item, audioFilename: remap(item.audioFilename) })) };
       if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId });

@@ -7,6 +7,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { createZip } from '../lib/zipWriter.js';
 import { readZipArchive } from '../lib/zipArchive.js';
+import { encodeMidiFile, parseMidiFile } from '../lib/midiFile.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-' });
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
@@ -25,6 +26,8 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
   await mkdir(PATHS.music, { recursive: true });
   const audio = Buffer.from('fictional audio bytes');
   await writeFile(join(PATHS.music, 'example.wav'), audio);
+  const midi = encodeMidiFile({ tracks: [{ name: 'Fictional keys' }], notes: [{ midi: 60, startSec: 0, durationSec: 0.5 }] });
+  await writeFile(join(PATHS.music, 'part.mid'), midi);
   const track = await createTrack({ title: 'Fictional source', audioFilename: 'example.wav', renders: [{
     id: 'take-one', audioFilename: 'example.wav', source: 'upload', createdAt: '2026-01-01T00:00:00.000Z',
   }] });
@@ -34,7 +37,7 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     const created = await fetch(`${base}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       title: 'Fictional mix', lanes: [{ id: 'lane', name: 'Lead', kind: 'synth', synthSource: 'export default 42;', clips: [{
         id: 'clip', label: 'Take', audioFilename: 'example.wav', sourceTrackId: track.id, sourceRenderId: 'take-one', startSec: 1, durationSec: 2, outSec: 2,
-      }] }],
+      }] }, { id: 'midi', name: 'Keys', kind: 'midi', midiFilename: 'part.mid' }],
     }) });
     expect(created.status).toBe(201);
     const session = await created.json();
@@ -59,6 +62,9 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     expect((await (await fetch(`${base}/sessions/${result.id}`)).json()).importedCodeInert).toBe(true);
     expect(result.lanes[0]).toMatchObject({ synthSource: 'export default 42;', clips: [{ sourceTrackId: track.id, sourceRenderId: 'take-one', startSec: 1, durationSec: 2 }] });
     expect(await readFile(join(PATHS.music, result.lanes[0].clips[0].audioFilename))).toEqual(audio);
+    const importedMidi = await readFile(join(PATHS.music, result.lanes[1].midiFilename));
+    expect(importedMidi).toEqual(Buffer.from(midi));
+    expect(parseMidiFile(importedMidi).notes).toEqual(expect.arrayContaining([expect.objectContaining({ midi: 60 })]));
     const newId = 'track-00000000-0000-4000-8000-000000000001';
     const other = structuredClone(manifest);
     other.tracks[0].id = newId;
@@ -79,7 +85,7 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     await writeFile(join(PATHS.music, 'example.wav'), Buffer.from('different bytes here'));
     expect((await upload(zip)).status).toBe(409);
     await writeFile(join(PATHS.music, 'example.wav'), audio);
-    const badZip = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, { name: `assets/${manifest.assets[0].sha256}`, data: 'tampered' }]);
+    const badZip = createZip([{ name: 'manifest.json', data: JSON.stringify(manifest) }, ...entries.filter(entry => entry.name !== 'manifest.json').map((entry, index) => ({ name: entry.name, data: index ? entry.read() : 'tampered' }))]);
     expect((await upload(badZip)).status).toBe(400);
     expect((await upload(createZip([{ name: '../escape', data: 'bad' }]))).status).toBe(400);
   } finally { await closeLoopbackServer(server); }

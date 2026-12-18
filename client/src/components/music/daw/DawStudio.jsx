@@ -120,7 +120,7 @@ function SessionList() {
         <NewSessionForm onCreate={create} />
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <FilePickerButton className={GHOST_BTN} accept=".zip,application/zip" disabled={bundleBusy} onChange={importBundle}>Import DAW bundle</FilePickerButton>
-          <span className="text-xs text-gray-400">ZIP64 bundles require PostgreSQL and available disk space; MIDI files are not yet supported.</span>
+          <span className="text-xs text-gray-400">ZIP64 bundles require PostgreSQL and available disk space.</span>
         </div>
         {bundleError && <p role="alert" className="mt-2 text-xs text-port-error">{bundleError}</p>}
       </section>

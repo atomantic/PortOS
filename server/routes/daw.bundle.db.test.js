@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createWriteStream, openAsBlob } from 'node:fs';
-import { mkdir, open, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { encodeMidiFile, parseMidiFile } from '../lib/midiFile.js';
 
 const fixture = vi.hoisted(() => ({ failSession: false }));
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-db-' });
@@ -59,6 +60,8 @@ it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an inject
   await mkdir(PATHS.music, { recursive: true });
   const file = await open(join(PATHS.music, 'large-source.wav'), 'wx');
   try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
+  const midi = encodeMidiFile({ tracks: [{ name: 'Fictional keys' }], notes: [{ midi: 64, startSec: 0, durationSec: 0.5 }] });
+  await writeFile(join(PATHS.music, 'large-part.mid'), midi);
   const track = await createTrack({ title: largeTitle, audioFilename: 'large-source.wav' });
   const app = express();
   app.use(express.json());
@@ -72,7 +75,8 @@ it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an inject
   try {
     const sourceResponse = await fetch(`${base}/api/daw/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ title: largeTitle, lanes: [{ id: 'lane', name: 'Fixture', kind: 'audio', clips: [{ id: 'clip', label: 'Fixture',
-        audioFilename: 'large-source.wav', sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
+        audioFilename: 'large-source.wav', sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] },
+      { id: 'midi', name: 'Keys', kind: 'midi', midiFilename: 'large-part.mid' }] }) });
     expect(sourceResponse.status).toBe(201);
     const source = await sourceResponse.json();
     const zip = join(PATHS.data, 'large-daw.zip');
@@ -117,6 +121,9 @@ it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an inject
     const opened = await fetch(`${base}/data/music/${audio}`, { headers: { range: 'bytes=0-31' } });
     expect(opened.status).toBe(206);
     expect(Buffer.from(await opened.arrayBuffer())).toEqual(Buffer.alloc(32));
+    const restoredMidi = await readFile(join(PATHS.music, result.lanes[1].midiFilename));
+    expect(restoredMidi).toEqual(Buffer.from(midi));
+    expect(parseMidiFile(restoredMidi).notes).toEqual(expect.arrayContaining([expect.objectContaining({ midi: 64 })]));
     const retry = await upload();
     expect(retry.status).toBe(201);
     expect((await retry.json()).id).toBe(result.id);
