@@ -94,3 +94,7 @@ describe('seekable STORE ZIP64', () => {
     await expect(withSeekableStoredZip64(zip, async () => {}, { maxCentralBytes: 17 * 1024 * 1024 })).rejects.toMatchObject({ code: 'INVALID_STORED_ZIP64' });
   });
 });
+
+it('refuses a requested ZIP entry limit above the bounded Production maximum', async () => {
+  await expect(withSeekableStoredZip64('unused.zip', async () => {}, { maxEntries: 16386 })).rejects.toMatchObject({ code: 'INVALID_STORED_ZIP64' });
+});

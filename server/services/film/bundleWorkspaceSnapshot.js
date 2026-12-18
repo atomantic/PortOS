@@ -6,9 +6,9 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
+import { PRODUCTION_FILM_MAX_ITEMS } from '../../lib/productionFilmBundleLimits.js';
 
 const MAX_DEPTH = 16;
-const MAX_ENTRIES = 4095; // one ZIP entry is reserved for the manifest
 const MAX_PATH_BYTES = 1024;
 export function isPortableFilmWorkspacePath(path) {
   if (typeof path !== 'string' || !path || Buffer.byteLength(path) > MAX_PATH_BYTES) return false;
@@ -23,7 +23,8 @@ const sameEntry = (a, b) => a.dev === b.dev && a.ino === b.ino && a.size === b.s
 const sameDirectory = (a, b) => a.isDirectory() && b.isDirectory() && sameEntry(a, b);
 
 /** Return relative file paths and staged content, including explicit empty directories. */
-export async function snapshotFilmWorkspace(root, snapshot, { signal } = {}) {
+export async function snapshotFilmWorkspace(root, snapshot, { signal, maxEntries = 4095 } = {}) {
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > PRODUCTION_FILM_MAX_ITEMS) throw fail('Invalid Film workspace entry limit', 413);
   const files = [], directories = [], names = new Set(), observed = [];
   let count = 0;
   async function visit(directory, relative, depth) {
@@ -45,7 +46,7 @@ export async function snapshotFilmWorkspace(root, snapshot, { signal } = {}) {
       const key = path.normalize('NFC').toLowerCase();
       if (names.has(key)) throw fail('Film workspace paths collide on a destination filesystem');
       names.add(key);
-      if (++count > MAX_ENTRIES) throw fail('Film workspace has too many entries', 413);
+      if (++count > maxEntries) throw fail('Film workspace has too many entries', 413);
       const absolute = join(directory, name);
       if (entry.isDirectory()) {
         if (depth >= MAX_DEPTH) throw fail('Film workspace nesting exceeds the bundle limit', 413);

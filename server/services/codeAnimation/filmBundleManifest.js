@@ -1,5 +1,6 @@
 /** Nonexecuting validation of the standalone Production Film bundle manifest. */
 import { z } from '../../lib/schema/index.js';
+import { PRODUCTION_FILM_MAX_ITEMS } from '../../lib/productionFilmBundleLimits.js';
 import { isDeepStrictEqual } from 'node:util';
 import { normalizeBlenderMotionReferences } from '../../lib/musicVideo/musicVideoBlender.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -16,8 +17,8 @@ const size = z.number().int().min(0).max(50 * 1024 ** 3);
 const file = z.strictObject({ path: z.string(), size, sha256: hash });
 const asset = z.strictObject({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string(), size, sha256: hash });
 const envelope = z.strictObject({ format: z.literal('portos.production-film.bundle'), version: z.literal(1),
-  project: z.unknown(), catalog: z.unknown(), workspace: z.strictObject({ exists: z.boolean(), directories: z.array(z.string()).max(4095), files: z.array(file).max(4095) }),
-  assets: z.array(asset).max(4095), videoHistory: z.array(z.unknown()).max(1000) });
+  project: z.unknown(), catalog: z.unknown(), workspace: z.strictObject({ exists: z.boolean(), directories: z.array(z.string()).max(PRODUCTION_FILM_MAX_ITEMS), files: z.array(file).max(PRODUCTION_FILM_MAX_ITEMS) }),
+  assets: z.array(asset).max(PRODUCTION_FILM_MAX_ITEMS), videoHistory: z.array(z.unknown()).max(1000) });
 const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
 const fail = message => new ServerError(message, { status: 400, code: 'PRODUCTION_FILM_BUNDLE_INVALID' });
 const keyOf = (area, filename) => `${area}\u0000${filename}`;
@@ -47,7 +48,7 @@ export function validateProductionFilmBundle(raw) {
   if (!record(audio) || (audio.filename != null && (!['track', 'upload'].includes(audio.source) || !isFilmBundleAssetName('music', audio.filename)))) throw fail('Unsupported Film soundtrack');
   const workspace = manifest.workspace;
   if (workspace.files.some(file => file.path.toLowerCase() === 'renders/pending.json')) throw fail('Pending Film renders cannot be transferred; finish or cancel them first');
-  if ((!workspace.exists && (workspace.files.length || workspace.directories.length)) || workspace.files.length + workspace.directories.length > 4095) throw fail('Invalid Film workspace');
+  if ((!workspace.exists && (workspace.files.length || workspace.directories.length)) || workspace.files.length + workspace.directories.length > PRODUCTION_FILM_MAX_ITEMS) throw fail('Invalid Film workspace');
   const names = new Map();
   for (const [kind, paths] of [['directory', workspace.directories], ['file', workspace.files.map(value => value.path)]]) for (const path of paths) {
     if (!isPortableFilmWorkspacePath(path)) throw fail('Unsafe Film workspace path');
@@ -72,7 +73,7 @@ export function validateProductionFilmBundle(raw) {
   const need = (area, filename) => { const key = keyOf(area, filename), value = assets.get(key); if (!value) throw fail('Referenced Film media is missing'); used.add(key); return value; };
   if (audio.filename) need('music', audio.filename);
   if (project.bundleImport !== undefined) {
-    if (!record(project.bundleImport) || !Array.isArray(project.bundleImport.media) || project.bundleImport.media.length > 4095) throw fail('Invalid retained Film media');
+    if (!record(project.bundleImport) || !Array.isArray(project.bundleImport.media) || project.bundleImport.media.length > PRODUCTION_FILM_MAX_ITEMS) throw fail('Invalid retained Film media');
     for (const retained of project.bundleImport.media) {
       if (!record(retained) || !isFilmBundleAssetName(retained.area, retained.localFilename)) throw fail('Invalid retained Film media');
       const found = need(retained.area, retained.localFilename);
@@ -129,6 +130,6 @@ export function validateProductionFilmBundle(raw) {
     if (previous !== undefined && previous !== entry.size) throw fail('Conflicting asset sizes');
     if (previous === undefined) { digests.set(entry.sha256, entry.size); total += entry.size; }
   }
-  if (digests.size > 4095 || !Number.isSafeInteger(total) || total > 100 * 1024 ** 3) throw fail('Film assets exceed bundle limits');
+  if (digests.size > PRODUCTION_FILM_MAX_ITEMS || !Number.isSafeInteger(total) || total > 100 * 1024 ** 3) throw fail('Film assets exceed bundle limits');
   return { manifest, project, assets, items, digests, videos };
 }

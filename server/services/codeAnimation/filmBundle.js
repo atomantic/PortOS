@@ -11,6 +11,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { sendStagedBundle, withStagedBundleExport } from '../../lib/stagedBundleExport.js';
 import { withTemporaryStoredZip64 } from '../../lib/seekableStoredZip64.js';
+import { PRODUCTION_FILM_MAX_ITEMS, PRODUCTION_FILM_MAX_ZIP_ENTRIES } from '../../lib/productionFilmBundleLimits.js';
 import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
 import { snapshotFilmWorkspace } from '../film/bundleWorkspaceSnapshot.js';
 import { activeBlenderJobs, hasBlenderSync } from '../film/jobs.js';
@@ -70,7 +71,7 @@ export async function streamProductionFilmBundle(id, res, { signal } = {}) {
     if (activeBlenderJobs(owner).length || hasBlenderSync(owner)) throw conflict('Finish or cancel Film jobs before exporting');
     await assertInsideWithoutSymlinks(PATHS.data, owner.workspaceDir);
     const info = await lstat(owner.workspaceDir).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-    const workspace = info ? await snapshotFilmWorkspace(owner.workspaceDir, snapshot, { signal }) : { directories: [], files: [] };
+    const workspace = info ? await snapshotFilmWorkspace(owner.workspaceDir, snapshot, { signal, maxEntries: PRODUCTION_FILM_MAX_ITEMS }) : { directories: [], files: [] };
     const contents = new Map(workspace.files.map(file => [file.sha256, file.stagedPath]));
     const files = workspace.files.map(({ path, size, sha256 }) => ({ path, size, sha256 }));
     const catalog = await exportSliceForRef('production-film', id);
@@ -123,7 +124,7 @@ export async function streamProductionFilmBundle(id, res, { signal } = {}) {
     if (!isDeepStrictEqual(afterCatalog.ingredients, catalog.ingredients)) throw conflict('Film Catalog links changed during export');
     const afterHistory = (await readHistorySnapshot()).filter(row => row?.codeAnimation?.kind === 'film' && row.codeAnimation.projectId === id);
     if (!isDeepStrictEqual(afterHistory, videoHistory)) throw conflict('Film video history changed during export');
-    await sendStagedBundle(res, { manifest, contents, filename: 'portos-production-film.zip', signal });
+    await sendStagedBundle(res, { manifest, contents, filename: 'portos-production-film.zip', signal, maxEntries: PRODUCTION_FILM_MAX_ZIP_ENTRIES });
   }, { signal });
 }
 
@@ -268,6 +269,6 @@ export async function importProductionFilmBundle(path, { signal } = {}) {
       }));
       emitCodeAnimationChanged(id);
       return result;
-    }, { signal });
+    }, { signal, maxEntries: PRODUCTION_FILM_MAX_ZIP_ENTRIES });
   } catch (error) { if (error.code === 'INVALID_STORED_ZIP64') throw bad('Malformed or unsupported Film ZIP64'); throw error; }
 }

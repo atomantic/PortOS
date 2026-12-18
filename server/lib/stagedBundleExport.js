@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ServerError } from './errorHandler.js';
 import { streamStoredZip } from './streamingZip.js';
+import { PRODUCTION_FILM_MAX_ZIP_ENTRIES } from './productionFilmBundleLimits.js';
 
 const CHUNK = 64 * 1024;
 const ENTRY_LIMIT = 50 * 1024 ** 3;
@@ -63,11 +64,12 @@ export async function withStagedBundleExport(operation, { signal } = {}) {
 }
 
 /** Stream only after staging and validation have completed; abort on disconnect. */
-export async function sendStagedBundle(res, { manifest, contents, filename, signal }) {
+export async function sendStagedBundle(res, { manifest, contents, filename, signal, maxEntries = 4096 }) {
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 1 || maxEntries > PRODUCTION_FILM_MAX_ZIP_ENTRIES) throw fail('Invalid bundle entry limit', 413);
   const manifestBytes = Buffer.from(JSON.stringify(manifest));
   if (manifestBytes.length > 4 * 1024 * 1024) throw fail('Bundle manifest exceeds 4 MiB', 413);
   const entries = [{ name: 'manifest.json', data: manifestBytes }, ...[...contents].map(([digest, path]) => ({ name: `assets/${digest}`, path }))];
-  if (entries.length > 4096) throw fail('Bundle has too many media files', 413);
+  if (entries.length > maxEntries) throw fail('Bundle has too many media files', 413);
   res.set('Content-Type', 'application/zip');
   res.set('Content-Disposition', `attachment; filename="${filename}"`);
   await pipeline(Readable.from(streamStoredZip(entries, { signal })), res, { signal });

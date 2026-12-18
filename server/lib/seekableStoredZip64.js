@@ -1,4 +1,5 @@
 /** Bounded, seekable reader for the STORE-only ZIP64 archives emitted by streamingZip.js. */
+import { PRODUCTION_FILM_MAX_ZIP_ENTRIES } from './productionFilmBundleLimits.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, mkdtemp, open, rm } from 'node:fs/promises';
@@ -103,7 +104,7 @@ export async function withSeekableStoredZip64(path, callback, options = {}) {
     maxTotalBytes: 100 * 1024 ** 3, maxArchiveBytes: 101 * 1024 ** 3, ...bounds };
   for (const value of Object.values(limits)) if (!Number.isSafeInteger(value) || value < 0) throw invalid('Invalid ZIP64 limit');
   if (Object.keys(bounds).some(key => !['maxEntries', 'maxCentralBytes', 'maxEntryBytes', 'maxTotalBytes', 'maxArchiveBytes'].includes(key))
-    || limits.maxEntries > 4096 || limits.maxCentralBytes > 16 * 1024 * 1024 || limits.maxEntryBytes > 50 * 1024 ** 3
+    || limits.maxEntries > PRODUCTION_FILM_MAX_ZIP_ENTRIES || limits.maxCentralBytes > 16 * 1024 * 1024 || limits.maxEntryBytes > 50 * 1024 ** 3
     || limits.maxTotalBytes > 100 * 1024 ** 3 || limits.maxArchiveBytes > 101 * 1024 ** 3) throw invalid('ZIP64 limit exceeds the supported maximum');
   limits.signal = signal;
   signal?.throwIfAborted();

@@ -73,3 +73,8 @@ it('refuses a file changed after its snapshot while another file is staged', asy
     })).rejects.toMatchObject({ code: 'FILM_WORKSPACE_BUNDLE_EXPORT' });
   });
 });
+
+it('bounds the requested workspace entry limit before walking the filesystem', async () => {
+  const root = await tree();
+  await expect(snapshotFilmWorkspace(root, async () => {}, { maxEntries: 16385 })).rejects.toMatchObject({ code: 'FILM_WORKSPACE_BUNDLE_EXPORT' });
+});

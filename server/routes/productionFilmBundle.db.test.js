@@ -310,3 +310,35 @@ it.skipIf(!ready)('streams a Production Film archive larger than 64 MiB through 
     expect(retry.project.id).toBe(result.project.id); expect(retry.report.reusedImport).toBe(true);
   } finally { await browser?.close(); await closeLoopbackServer(server); }
 }, 180000);
+
+it.skipIf(!ready)('round trips a frame-heavy Production workspace beyond 4095 distinct entries', async () => {
+  const sourceRoot = createTempDataRoot('production-film-frames-source-'), targetRoot = createTempDataRoot('production-film-frames-target-');
+  roots.push(sourceRoot, targetRoot); fixture.root = sourceRoot; fixture.instance = 'production-film-frames-source';
+  const source = await createFilmProject({ title: `Fictional frame sequence ${randomUUID()}`, timeline: { durationSec: 6, fps: 24 } });
+  projectIds.push(source.id);
+  const frameDir = join(PATHS.data, 'code-animation', 'films', source.id, 'renders', 's010', 'frames');
+  await mkdir(frameDir, { recursive: true });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const count = 4100, name = index => `frame-${String(index).padStart(5, '0')}.png`;
+  const contents = index => Buffer.concat([png, Buffer.from(String(index))]);
+  for (let base = 0; base < count; base += 100) await Promise.all(Array.from({ length: Math.min(100, count - base) }, (_, offset) => {
+    const index = base + offset; return writeFile(join(frameDir, name(index)), contents(index));
+  }));
+  const app = express(); app.use('/api/code-animation/films', routes); app.use(errorMiddleware);
+  const server = await startLoopbackServer(app), base = `http://127.0.0.1:${server.address().port}/api/code-animation/films`;
+  const start = performance.now();
+  try {
+    const exported = await fetch(`${base}/${source.id}/bundle-stream`); expect(exported.status, await exported.clone().text()).toBe(200);
+    const zip = Buffer.from(await exported.arrayBuffer());
+    fixture.root = targetRoot; fixture.instance = 'production-film-frames-target';
+    const form = new FormData(); form.append('file', new Blob([zip]), 'frames.zip');
+    const response = await fetch(`${base}/import-bundle`, { method: 'POST', body: form }), body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(201); projectIds.push(body.project.id);
+    const restored = join(PATHS.data, 'code-animation', 'films', body.project.id, 'renders', 's010', 'frames');
+    expect((await readdir(restored)).sort()).toEqual(Array.from({ length: count }, (_, index) => name(index)));
+    for (let index = 0; index < count; index++) expect(await readFile(join(restored, name(index)))).toEqual(contents(index));
+    expect(body.project.film.importedCodeInert).toBe(true);
+    expect((await fetch(`${base}/${body.project.id}/blender`)).status).toBe(200);
+    process.stdout.write(`Frame-heavy fixture: ${count} unique files, ${zip.length} archive bytes, ${Math.round(performance.now() - start)} ms\n`);
+  } finally { await closeLoopbackServer(server); }
+}, 180000);
