@@ -19,6 +19,7 @@ export async function withStagedDawBundleZip64(path, operation, { signal } = {})
         raw = JSON.parse(bytes.toString('utf8'));
       } catch { throw bad('Invalid DAW manifest'); }
       const plan = parseDawBundleManifest(raw);
+      const archiveHash = await archive.sha256();
       const expected = new Map();
       for (const asset of plan.assets) {
         const size = expected.get(asset.sha256);
@@ -36,7 +37,7 @@ export async function withStagedDawBundleZip64(path, operation, { signal } = {})
       if (required > free - reserve) throw new ServerError('Insufficient space to stage DAW media', { status: 507, code: 'DAW_BUNDLE_NO_SPACE' });
       const contents = new Map();
       for (const digest of expected.keys()) contents.set(digest, await archive.extract(`assets/${digest}`, digest));
-      return operation({ ...plan, contents });
+      return operation({ ...plan, contents }, archiveHash);
     }, { signal });
   } catch (error) {
     if (error.code === 'INVALID_STORED_ZIP64') throw bad('Malformed or unsupported DAW ZIP64');

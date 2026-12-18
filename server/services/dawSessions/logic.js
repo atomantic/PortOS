@@ -28,10 +28,11 @@ function keepSubmissionRecords(patch, current) {
 }
 
 export function applySessionPatch(current, change) {
-  const { id, createdAt, updatedAt: _updatedAt, deleted, ...fields } = current;
+  const { id, createdAt, updatedAt: _updatedAt, deleted, bundleImport, ...fields } = current;
   // A function change is server-side (recordSubmission) and keeps full control of its ingredients.
   const patch = typeof change === 'function' ? change(current) : keepSubmissionRecords(change, current);
-  return { ...validateRequest(dawSessionSchema, { ...fields, ...patch }), id, createdAt, updatedAt: new Date().toISOString(), deleted };
+  return { ...validateRequest(dawSessionSchema, { ...fields, ...patch }), id, createdAt, updatedAt: new Date().toISOString(), deleted,
+    ...(bundleImport ? { bundleImport } : {}) };
 }
 
 export const sessionSummary = ({ id, title, trackId, bpm, bars, timeSignature, lanes, createdAt, updatedAt }) => ({

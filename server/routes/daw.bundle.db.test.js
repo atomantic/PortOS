@@ -14,6 +14,7 @@ vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../lib/paths.js', async original => makeProxy(await original()));
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
 vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../services/instanceIdentity.js', () => ({ getInstanceId: async () => 'daw-bundle-test', UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../lib/pgFileFacade.js', async original => {
   const actual = await original();
   return { ...actual, isFileBackend: () => false,
@@ -21,8 +22,8 @@ vi.mock('../lib/pgFileFacade.js', async original => {
 });
 vi.mock('../services/dawSessions/db.js', async original => {
   const actual = await original();
-  return { ...actual, create: async (...args) => {
-    const result = await actual.create(...args);
+  return { ...actual, createImported: async (...args) => {
+    const result = await actual.createImported(...args);
     if (fixture.failSession) throw new Error('injected failure after session insert');
     return result;
   } };
@@ -83,6 +84,14 @@ it.skipIf(!ready)('rolls back tracks and session together and imports on retry',
     expect(result.importedCodeInert).toBe(true);
     expect((await query('SELECT id FROM tracks WHERE title = $1', [title])).rows).toEqual([{ id: result.lanes[0].clips[0].sourceTrackId }]);
     expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [title])).rows).toHaveLength(2);
+    const again = await upload();
+    expect(again.status).toBe(201);
+    expect((await again.json()).id).toBe(result.id);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [title])).rows).toHaveLength(1);
+    expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [title])).rows).toHaveLength(2);
+    const updated = await fetch(`${base}/sessions/${result.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bpm: 123 }) });
+    expect(updated.status).toBe(200);
+    expect((await (await fetch(`${base}/sessions/${result.id}/bundle`)).arrayBuffer()).byteLength).toBeGreaterThan(0);
   } finally {
     fixture.failSession = false;
     await closeLoopbackServer(server);

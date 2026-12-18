@@ -1,12 +1,14 @@
 /** Portable, bounded DAW session bundles. Imported source is stored as data, never run. */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, rm, statfs } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { isFileBackend } from '../../lib/pgFileFacade.js';
+import { copyCheckedFile } from '../../lib/verifiedStagedFile.js';
 import { z } from '../../lib/schema/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { createZip } from '../../lib/zipWriter.js';
@@ -16,7 +18,8 @@ import { DAW_BUNDLE_MAX_BYTES } from '../../lib/daw/dawLimits.js';
 import { sanitizeTrack } from '../tracks/logic.js';
 import { createTrack, getTrack, updateTrack } from '../tracks/index.js';
 import { musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
-import { createDawSession, getDawSession, prepareDawSessionsBackend } from './index.js';
+import { createDawImport, createDawSession, getDawImport, getDawSession, prepareDawSessionsBackend } from './index.js';
+import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 
 export const DAW_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
 const MANIFEST_MAX = DAW_MANIFEST_MAX_BYTES;
@@ -98,7 +101,7 @@ export function parseDawBundleManifest(raw) {
 }
 
 export async function exportDawBundle(id) {
-  const { id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted, ...fields } = await getDawSession(id);
+  const { id: _id, createdAt: _created, updatedAt: _updated, deleted: _deleted, bundleImport: _bundleImport, ...fields } = await getDawSession(id);
   const session = validateRequest(dawSessionSchema, fields);
   const tracks = [];
   const trackIds = trackIdsOf(session);
@@ -158,7 +161,29 @@ function parseBundle(bytes) {
 }
 
 export async function importDawBundle(bytes) {
-  const { session, tracks, assets, contents } = parseBundle(bytes);
+  return importDawBundlePlan(parseBundle(bytes), hash(bytes));
+}
+
+/** `plan` and the archive digest must have been fully verified before calling. */
+export async function importDawBundlePlan({ session, tracks, assets, contents }, archiveHash) {
+  if (!HASH.test(archiveHash ?? '')) throw bad('DAW archive identity is missing');
+  const fileBackend = isFileBackend();
+  const instanceId = fileBackend ? null : await getInstanceId();
+  if (!fileBackend && (!instanceId || instanceId === UNKNOWN_INSTANCE_ID)) throw bad('This installation needs an identity before importing a DAW bundle', 422);
+  const rawId = createHash('sha256').update(JSON.stringify(['portos-daw-import-v1', instanceId, archiveHash])).digest('hex').slice(0, 32);
+  const importId = `daw-${rawId.slice(0, 8)}-${rawId.slice(8, 12)}-${rawId.slice(12, 16)}-${rawId.slice(16, 20)}-${rawId.slice(20)}`;
+  const checkedImport = record => {
+    if (!record) return null;
+    if (record.deleted || record.bundleImport?.archiveSha256 !== archiveHash || record.bundleImport?.instanceId !== instanceId) {
+      throw new ServerError('DAW import identity conflicts with an existing session', { status: 409, code: 'DAW_BUNDLE_CONFLICT' });
+    }
+    return record;
+  };
+  await prepareDawSessionsBackend();
+  if (!fileBackend) {
+    const previous = checkedImport(await getDawImport(importId));
+    if (previous) return previous;
+  }
   const existing = new Map();
   const byFilename = new Map(assets.map(asset => [asset.filename, asset]));
   for (const track of tracks) {
@@ -168,13 +193,20 @@ export async function importDawBundle(bytes) {
     if (local) {
       for (const filename of trackNames(track)) {
         const expected = byFilename.get(filename);
-        if (hash(await readLocalAudio(filename, expected.size)) !== expected.sha256) throw new ServerError(`Track audio conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        const conflict = () => new ServerError(`Track audio conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
+        if (!await copyCheckedFile(join(PATHS.music, filename), expected.sha256, expected.size, undefined, { error: conflict })) throw conflict();
       }
       existing.set(track.id, local.id);
     }
   }
   const filenameMap = new Map(assets.map(asset => [asset.filename, `bundle-${asset.sha256}${extname(asset.filename).toLowerCase()}`]));
   const remap = filename => filenameMap.get(filename) ?? filename;
+  for (const asset of assets) {
+    const source = contents.get(asset.sha256);
+    if (Buffer.isBuffer(source)) {
+      if (source.length !== asset.size || hash(source) !== asset.sha256) throw bad('Bundle media checksum or size mismatch');
+    } else if (typeof source !== 'string' || !await copyCheckedFile(source, asset.sha256, asset.size, undefined, { error: bad })) throw bad('Bundle media checksum or size mismatch');
+  }
   return withBackupAssetPublication(async () => {
     await mkdir(PATHS.music, { recursive: true });
     const scratch = await mkdtemp(join(PATHS.music, '.daw-bundle-'));
@@ -182,22 +214,37 @@ export async function importDawBundle(bytes) {
       for (const [index, asset] of assets.entries()) {
         const path = join(PATHS.music, remap(asset.filename));
         const staged = join(scratch, String(index));
+        if (await copyCheckedFile(path, asset.sha256, asset.size, undefined, { error: message => bad(message, 409) })) continue;
+        const space = await statfs(PATHS.music);
+        const free = space.bavail * space.bsize;
+        const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
+        if (asset.size > free - reserve) throw new ServerError('Insufficient space to stage DAW media', { status: 507, code: 'DAW_BUNDLE_NO_SPACE' });
         const file = await open(staged, 'wx');
-        try { await file.writeFile(contents.get(asset.sha256)); await file.sync(); } finally { await file.close(); }
+        try {
+          const source = contents.get(asset.sha256);
+          if (Buffer.isBuffer(source)) await file.writeFile(source);
+          else if (!await copyCheckedFile(source, asset.sha256, asset.size, file, { error: bad })) throw bad('DAW media source disappeared');
+          await file.sync();
+        } finally { await file.close(); }
         try { await link(staged, path); }
         catch (error) {
           if (error.code !== 'EEXIST') throw error;
-          if (hash(await readLocalAudio(remap(asset.filename), asset.size)) !== asset.sha256) throw bad('Conflicting destination audio', 409);
+          if (!await copyCheckedFile(path, asset.sha256, asset.size, undefined, { error: message => bad(message, 409) })) throw bad('Conflicting destination audio', 409);
         }
       }
       await syncDirectory(PATHS.music);
     } finally { await rm(scratch, { recursive: true, force: true }); }
     // Resolve the backend before the music transaction checks out a client.
     // A cold backend may need pool connections for schema/health initialization.
-    await prepareDawSessionsBackend();
     let committedSession;
     let restored;
     await withMusicMutation(async () => {
+      const client = musicMutationClient();
+      if (client) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`portos:daw-import:${importId}`]);
+        const previous = checkedImport(await getDawImport(importId, { client }));
+        if (previous) { committedSession = previous; return; }
+      }
       for (const track of tracks) {
         const current = await getTrack(track.id);
         if (current && !jsonEqual(current, track)) throw new ServerError(`Track conflict: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
@@ -213,8 +260,7 @@ export async function importDawBundle(bytes) {
       lanes: session.lanes.map(lane => ({ ...lane, clips: lane.clips.map(clip => ({ ...clip, audioFilename: remap(clip.audioFilename),
         ...(clip.sourceTrackId ? { sourceTrackId: existing.get(clip.sourceTrackId) } : {}) })) })),
       ingredients: session.ingredients.map(item => ({ ...item, audioFilename: remap(item.audioFilename) })) };
-      const client = musicMutationClient();
-      if (client) committedSession = await createDawSession(restored, { client });
+      if (client) committedSession = await createDawImport(restored, { client, id: importId, archiveSha256: archiveHash, instanceId });
     });
     // The unsupported file backend has no shared crash-atomic transaction.
     return committedSession ?? createDawSession(restored);
