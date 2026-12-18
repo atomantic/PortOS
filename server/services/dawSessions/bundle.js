@@ -421,8 +421,8 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
         if (current) throw new ServerError(`Track appeared during import: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
         if (existing.has(track.id)) throw new ServerError(`Track disappeared during import: ${track.title} (${track.id})`, { status: 409, code: 'DAW_BUNDLE_TRACK_CONFLICT' });
         const input = { ...track, audioFilename: remap(track.audioFilename), renders: track.renders.map(render => ({ ...render, audioFilename: remap(render.audioFilename) })) };
-        const created = await createTrack(input);
-        await updateTrack(created.id, { chiptuneScore: track.chiptuneScore, chiptunePrompt: track.chiptunePrompt, waveSketch: track.waveSketch, waveSketchPrompt: track.waveSketchPrompt });
+        const created = await createTrack(input, { localOnly: true });
+        await updateTrack(created.id, { chiptuneScore: track.chiptuneScore, chiptunePrompt: track.chiptunePrompt, waveSketch: track.waveSketch, waveSketchPrompt: track.waveSketchPrompt }, { localOnly: true });
         existing.set(track.id, created.id);
       }
       for (const source of albums.filter(album => missingAlbums.has(album.id))) {

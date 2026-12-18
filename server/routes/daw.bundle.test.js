@@ -18,6 +18,7 @@ const { createTrack, getTrack } = await import('../services/tracks/index.js');
 const { createArtist, getArtist } = await import('../services/artists/index.js');
 const { createAlbum, getAlbum, updateAlbum } = await import('../services/albums/index.js');
 const { default: routes } = await import('./daw.js');
+const { recordEvents, registerSubscriptionAdapter, __resetSubscriptionAdapter } = await import('../services/sharing/recordEvents.js');
 const app = express();
 app.use(express.json());
 app.use('/api/daw', routes);
@@ -126,7 +127,23 @@ it('exports and imports an arrangement, source take and audio through the DAW AP
     other.tracks[0].id = newId;
     other.session.lanes[0].clips[0].sourceTrackId = newId;
     const packageWith = value => createZip([{ name: 'manifest.json', data: JSON.stringify(value) }, ...entries.filter(entry => entry.name !== 'manifest.json').map(entry => ({ name: entry.name, data: entry.read() }))]);
-    const importedElsewhere = await upload(packageWith(other));
+    const subscribed = vi.fn();
+    const updated = vi.fn();
+    const invalidated = vi.fn();
+    registerSubscriptionAdapter({ autoSubscribeRecordToAllPeers: subscribed });
+    recordEvents.on('updated', updated);
+    recordEvents.on('invalidated', invalidated);
+    let importedElsewhere;
+    try {
+      importedElsewhere = await upload(packageWith(other));
+      expect(subscribed).not.toHaveBeenCalled();
+      expect(updated.mock.calls.some(([event]) => event.recordKind === 'track')).toBe(false);
+      expect(invalidated.mock.calls.some(([event]) => event.recordKind === 'track')).toBe(true);
+    } finally {
+      recordEvents.off('updated', updated);
+      recordEvents.off('invalidated', invalidated);
+      __resetSubscriptionAdapter();
+    }
     expect(importedElsewhere.status).toBe(201);
     const copied = await importedElsewhere.json();
     const copiedTrack = await getTrack(copied.lanes[0].clips[0].sourceTrackId);
