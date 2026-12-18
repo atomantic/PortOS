@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdir, truncate, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { PATHS } from '../../lib/paths.js';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
@@ -6,15 +10,17 @@ import runwayCreative from '../../routes/runwayCreative.js';
 import { getRunwayCreativeTask, importRunwayCreativeTask, inspectRunwayCreative, submitRunwayCreative } from './media.js';
 
 const mocks = vi.hoisted(() => ({
-  listTools: vi.fn(), call: vi.fn(), close: vi.fn(), download: vi.fn(), saveVideo: vi.fn(), saveImage: vi.fn(), saveAudio: vi.fn(), upload: vi.fn(),
+  listTools: vi.fn(), call: vi.fn(), close: vi.fn(), download: vi.fn(), saveVideo: vi.fn(), saveImage: vi.fn(), saveAudio: vi.fn(), upload: vi.fn(), uploadImages: vi.fn(),
 }));
+vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-runway-stills-') }));
+afterAll(() => cleanupTempDataRoots());
 vi.mock('./auth.js', () => ({ getRunwayCreativeAccessToken: async () => 'test-creative-token' }));
 vi.mock('./client.js', async (original) => ({ ...await original(), openCreativeMcp: async () => mocks }));
 vi.mock('../../lib/safeUrlFetch.js', () => ({ fetchPublicBinary: mocks.download }));
 vi.mock('../videoUpload.js', () => ({ saveUploadedGalleryVideoBuffer: mocks.saveVideo }));
 vi.mock('../imageGen/localGallery.js', () => ({ saveUploadedGalleryImage: mocks.saveImage }));
 
-vi.mock('./referenceUpload.js', () => ({ uploadCreativeReference: mocks.upload }));
+vi.mock('./referenceUpload.js', () => ({ uploadCreativeReference: mocks.upload, uploadCreativeImages: mocks.uploadImages }));
 vi.mock('./audioImport.js', () => ({ saveCreativeAudio: mocks.saveAudio }));
 
 const tool = (name, properties) => ({ name, inputSchema: {
@@ -226,9 +232,9 @@ describe('Runway Creative Media Gen', () => {
     const image = { id: 'test-image-task', kind: 'image' };
     mocks.call.mockResolvedValue({ structuredContent: { kind: image.kind, taskId: image.id, prompt: 'Morning sun', url: 'https://media.runwayml.com/image.png' } });
     mocks.download.mockResolvedValue({ buffer: Buffer.from('synthetic') });
-    mocks.saveImage.mockResolvedValue({ filename: 'saved.png' });
-    expect(await importRunwayCreativeTask(image)).toEqual({ key: 'image:saved.png' });
-    expect(mocks.saveImage).toHaveBeenCalledExactlyOnceWith(Buffer.from('synthetic').toString('base64'), null, 'Morning sun');
+    mocks.saveImage.mockResolvedValue({ filename: 'saved.png', width: 2048, height: 2048 });
+    expect(await importRunwayCreativeTask(image)).toEqual({ key: 'image:saved.png', width: 2048, height: 2048 });
+    expect(mocks.saveImage).toHaveBeenCalledExactlyOnceWith(Buffer.from('synthetic').toString('base64'), null, 'Morning sun', {});
   });
 
   it.each([
@@ -373,5 +379,118 @@ describe('Runway Creative Seed Audio', () => {
     mocks.call.mockResolvedValue({ structuredContent: { taskId: audioId, kind: 'audio', url: 'https://example.com/audio.mp3' } });
     expect((await post('import', { id: audioId, ...script })).status).toBe(502);
     expect(mocks.download).not.toHaveBeenCalled();
+  });
+});
+
+describe('Runway Creative stills with aspect ratio and gallery references', () => {
+  const post = (action, body = {}) => request(creativeApp()).post(`/api/video-gen/runway-creative/${action}`).send(body);
+  const textOnly = { ...imageModel, id: 'seedream-text', name: 'Seedream text only', inputs: ['text'] };
+  const stillSettings = { promptText: { maxLength: 1000 }, ratio: { values: ['1:1', '16:9', '21:9'] }, referenceImages: { max: 4 } };
+  const still = { kind: 'image', model: imageModel.id, prompt: 'Widescreen platform at dawn' };
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const GIF = Buffer.from('GIF89a000000');
+  const staged = ['https://media.runwayml.com/staged-1.png', 'https://media.runwayml.com/staged-2.jpg'];
+  const stillTools = () => {
+    const generateImage = tool('generate_image', ['promptText', 'model', 'rationale', 'count']);
+    Object.assign(generateImage.inputSchema.properties, {
+      ratio: { type: 'string', enum: ['1:1', '16:9', '9:16'] },
+      referenceImages: { type: 'array', maxItems: 3, items: { type: 'object', additionalProperties: false, properties: { uri: { type: 'string' } } } },
+    });
+    const complete = tool('complete_upload', ['filename', 'mimeType', 'uploadId', 'rationale']);
+    complete.inputSchema.properties.parts = { type: 'array', items: { type: 'object', properties: { partNumber: { type: 'number' }, etag: { type: 'string' } } } };
+    return [generateImage, tool('init_upload', ['filename', 'mimeType', 'fileSize', 'rationale']), complete,
+      tool('get_task', ['id']), tool('list_models', ['modality', 'query']), tool('get_model', ['model'])];
+  };
+
+  beforeEach(async () => {
+    mocks.listTools.mockResolvedValue(stillTools());
+    advertise([imageModel, textOnly], { details: { [imageModel.id]: { settings: stillSettings } } });
+    mocks.uploadImages.mockResolvedValue(staged);
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'previz.png'), PNG);
+    await writeFile(join(PATHS.images, 'cast.jpg'), JPEG);
+    await writeFile(join(PATHS.images, 'loop.png'), GIF);
+  });
+
+  it('exposes only the ratios and reference limits both the tool and model advertise, without charging', async () => {
+    const { body } = await post('models');
+    expect(body.models.image).toEqual([
+      { id: imageModel.id, label: imageModel.name, ratios: ['1:1', '16:9'],
+        references: { min: 1, max: 3, mimeTypes: ['image/png', 'image/jpeg', 'image/webp'] } },
+      { id: textOnly.id, label: textOnly.name },
+    ]);
+    expect(paidCalls()).toEqual([]);
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+  });
+
+  it('stages the ordered gallery stills and submits one 16:9 generation with only provider handles', async () => {
+    const response = await post('generate', { ...still, ratio: '16:9', referenceImages: ['previz.png', 'cast.jpg'] });
+    expect(response).toMatchObject({ status: 202, body: { id: task.id, kind: 'image' } });
+    expect(mocks.uploadImages).toHaveBeenCalledExactlyOnceWith(mocks, [
+      expect.objectContaining({ filename: 'previz.png', mimeType: 'image/png', size: PNG.length }),
+      expect.objectContaining({ filename: 'cast.jpg', mimeType: 'image/jpeg', size: JPEG.length }),
+    ], expect.any(Function));
+    expect(paidCalls()).toEqual([['generate_image', {
+      promptText: still.prompt, model: imageModel.id, rationale: expect.any(String), count: 1, ratio: '16:9',
+      referenceImages: staged.map(uri => ({ uri })),
+    }]]);
+    expect(JSON.stringify(paidCalls())).not.toContain(PATHS.images);
+  });
+
+  it('keeps the model default when no ratio or references are chosen', async () => {
+    expect((await post('generate', still)).status).toBe(202);
+    expect(paidCalls()).toEqual([['generate_image', { promptText: still.prompt, model: imageModel.id, rationale: expect.any(String), count: 1 }]]);
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a ratio the tool does not accept', { ratio: '21:9' }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['more references than advertised', { referenceImages: ['previz.png', 'cast.jpg', 'a.png', 'b.png'] }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['a ratio on a model without ratio settings', { model: textOnly.id, ratio: '16:9' }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['references on a text-only model', { model: textOnly.id, referenceImages: ['previz.png'] }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
+    ['a missing gallery still', { referenceImages: ['removed.png'] }, 'RUNWAY_CREATIVE_REFERENCE'],
+    ['a still whose bytes are not PNG, JPEG or WebP', { referenceImages: ['loop.png'] }, 'RUNWAY_CREATIVE_REFERENCE'],
+    ['a path instead of a gallery filename', { referenceImages: ['../settings/runway.png'] }, 'VALIDATION_ERROR'],
+    ['a repeated still', { referenceImages: ['previz.png', 'previz.png'] }, 'VALIDATION_ERROR'],
+    ['a ratio on video', { kind: 'video', model: videoModel.id, ratio: '16:9' }, 'VALIDATION_ERROR'],
+  ])('refuses %s before uploading or generating', async (_name, change, code) => {
+    for (const name of ['a.png', 'b.png']) await writeFile(join(PATHS.images, name), PNG);
+    const response = await post('generate', { ...still, ...change });
+    expect(response).toMatchObject({ status: 400, body: { code } });
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('refuses a still type Runway does not advertise for staging before uploading', async () => {
+    const tools = stillTools();
+    tools.find(item => item.name === 'init_upload').inputSchema.properties.mimeType = { type: 'string', enum: ['image/png'] };
+    mocks.listTools.mockResolvedValue(tools);
+    expect((await post('models')).body.models.image[0].references.mimeTypes).toEqual(['image/png']);
+    expect(await post('generate', { ...still, referenceImages: ['previz.png', 'cast.jpg'] }))
+      .toMatchObject({ status: 400, body: { code: 'RUNWAY_CREATIVE_REFERENCE', error: expect.stringContaining('Choose a PNG still') } });
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it('refuses an oversized still before opening a Runway session', async () => {
+    const path = join(PATHS.images, 'huge.png');
+    await writeFile(path, PNG);
+    await truncate(path, 16 * 1024 * 1024 + 1);
+    expect(await post('generate', { ...still, referenceImages: ['huge.png'] })).toMatchObject({ status: 400, body: { code: 'RUNWAY_CREATIVE_REFERENCE' } });
+    expect(mocks.listTools).not.toHaveBeenCalled();
+  });
+
+  it('records the selected model, ratio and references on import and returns the saved size', async () => {
+    const image = { id: 'test-image-task', kind: 'image' };
+    mocks.call.mockResolvedValue({ structuredContent: { kind: 'image', taskId: image.id, url: 'https://media.runwayml.com/image.png' } });
+    mocks.download.mockResolvedValue({ buffer: Buffer.from('synthetic') });
+    mocks.saveImage.mockResolvedValue({ filename: 'saved.png', width: 2752, height: 1536 });
+    const selections = { model: imageModel.id, ratio: '16:9', referenceImages: ['previz.png', 'cast.jpg'] };
+    expect(await post('import', { ...image, prompt: still.prompt, ...selections }))
+      .toMatchObject({ status: 200, body: { key: 'image:saved.png', width: 2752, height: 1536 } });
+    expect(mocks.saveImage).toHaveBeenCalledExactlyOnceWith(Buffer.from('synthetic').toString('base64'), null, still.prompt, {
+      model: imageModel.id, aspectRatio: '16:9', referenceImageFilenames: ['previz.png', 'cast.jpg'],
+    });
   });
 });

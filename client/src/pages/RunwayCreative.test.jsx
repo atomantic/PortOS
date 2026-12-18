@@ -5,6 +5,19 @@ import RunwayCreative from './RunwayCreative.jsx';
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock('../services/apiCore.js', () => ({ request: api }));
+// The picker has its own suite; this stand-in offers fixed gallery records.
+const gallery = [
+  { filename: 'previz.png', thumbnailUrl: '/data/image-thumbnails/previz.webp', fileSizeBytes: 1024 },
+  { filename: 'cast.png', thumbnailUrl: '/data/image-thumbnails/cast.webp', fileSizeBytes: 2048 },
+  { filename: 'loop.gif', thumbnailUrl: '/data/images/loop.gif', fileSizeBytes: 512 },
+];
+vi.mock('../components/imageGen/GalleryImagePicker.jsx', () => ({
+  default: ({ open, onSelect, onClose }) => open ? (
+    <div role="dialog" aria-label="Gallery">
+      {gallery.map(item => <button key={item.filename} type="button" onClick={() => { onSelect(item); onClose(); }}>Pick {item.filename}</button>)}
+    </div>
+  ) : null,
+}));
 const root = '/video-gen/runway-creative';
 const task = { id: 'synthetic-task', kind: 'video' };
 const page = () => render(<MemoryRouter><RunwayCreative /></MemoryRouter>);
@@ -122,5 +135,71 @@ describe('Runway Seed Audio', () => {
     expect(Object.fromEntries(submits[0][1].body)).toEqual({ kind: 'audio', model: model.id, prompt: 'Quiet background.', video: file });
     const [, options] = api.mock.calls.find(([path]) => path.endsWith('/import'));
     expect(JSON.parse(options.body)).toMatchObject({ kind: 'audio', model: model.id, prompt: 'Quiet background.', outputIndex: 1, uploadedReference: true });
+  });
+});
+
+describe('Runway Creative still framing and references', () => {
+  const seedream = { id: 'seedream-5-pro', label: 'Seedream 5.0 Pro', ratios: ['1:1', '16:9'], references: { min: 1, max: 2, mimeTypes: ['image/png'] } };
+  const plain = { id: 'gen-4-image', label: 'Gen-4 Image' };
+  const mockApi = (imported = { key: 'image:saved.png', width: 2752, height: 1536 }) => api.mockImplementation(async (path) => ({
+    status: { connected: true },
+    models: { catalog: { status: 'ready' }, models: { image: [seedream, plain], video: [] } },
+    generate: { id: 'synthetic-still', kind: 'image' }, task: { status: 'ready' }, import: imported,
+  })[path.split('/').at(-1)]);
+  const openStills = async () => {
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'image' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Wide platform at dawn' } });
+  };
+  const pick = (name) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Add gallery still' }));
+    fireEvent.click(screen.getByRole('button', { name: `Pick ${name}` }));
+  };
+  const bodies = (endpoint) => api.mock.calls.filter(([path]) => path.endsWith(endpoint)).map(([, options]) => JSON.parse(options.body));
+
+  it('submits an explicit 16:9 still with ordered gallery references and records them on import', async () => {
+    mockApi();
+    await openStills();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Aspect ratio' }), { target: { value: '16:9' } });
+    pick('previz.png');
+    pick('cast.png');
+    expect(screen.getByRole('button', { name: 'Add gallery still' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move cast.png up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    fireEvent.click(screen.getByRole('button', { name: 'Check status' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Media History' }));
+    expect(await screen.findByText('Saved at 2752 × 1536 pixels.')).toBeInTheDocument();
+    const sent = { kind: 'image', model: seedream.id, prompt: 'Wide platform at dawn', ratio: '16:9', referenceImages: ['cast.png', 'previz.png'] };
+    expect(bodies('/generate')).toEqual([sent]);
+    expect(bodies('/import')).toEqual([{ id: 'synthetic-still', kind: 'image', prompt: sent.prompt, model: sent.model, ratio: '16:9', referenceImages: sent.referenceImages }]);
+  });
+
+  it('keeps an unchanged default text-only still and labels a model without these controls', async () => {
+    mockApi({ key: 'image:saved.png' });
+    await openStills();
+    expect(screen.getByRole('combobox', { name: 'Aspect ratio' })).toHaveValue('');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: plain.id } });
+    expect(screen.queryByRole('combobox', { name: 'Aspect ratio' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add gallery still' })).toBeNull();
+    expect(screen.getByText(/does not advertise an aspect ratio setting/)).toBeInTheDocument();
+    expect(screen.getByText(/does not accept gallery references here/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    expect(bodies('/generate')).toEqual([{ kind: 'image', model: plain.id, prompt: 'Wide platform at dawn' }]);
+  });
+
+  it('drops a stale ratio and references after switching models and refuses an unsupported still', async () => {
+    mockApi();
+    await openStills();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Aspect ratio' }), { target: { value: '16:9' } });
+    pick('loop.gif');
+    expect(screen.getByRole('alert')).toHaveTextContent('PNG, JPEG or WebP');
+    pick('previz.png');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: plain.id } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await screen.findByText('Submitted to Runway.');
+    expect(bodies('/generate')).toEqual([{ kind: 'image', model: plain.id, prompt: 'Wide platform at dawn' }]);
   });
 });

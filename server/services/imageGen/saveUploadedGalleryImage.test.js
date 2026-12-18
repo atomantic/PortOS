@@ -211,6 +211,17 @@ describe('saveUploadedGalleryImage', () => {
     expect(JSON.parse(readFileSync(sidecar, 'utf8'))).toMatchObject({ prompt, sentPrompt: prompt });
   }));
 
+  it('records a provider import\'s selections and saved pixel size for framing checks', () => fixture.run(async () => {
+    const generation = { model: 'synthetic-still', aspectRatio: '16:9', referenceImageFilenames: ['cast.png', 'previz.png'] };
+    const saved = await saveUploadedGalleryImage(realJpeg.toString('base64'), null, 'Wide platform', generation);
+    expect(saved).toMatchObject({ width: 2, height: 2 });
+    const sidecar = JSON.parse(readFileSync(join(imagesDir, saved.filename.replace('.png', '.metadata.json')), 'utf8'));
+    expect(sidecar).toMatchObject({ ...generation, prompt: 'Wide platform', width: 2, height: 2 });
+    const plain = await saveUploadedGalleryImage(realJpeg.toString('base64'), null, 'Plain upload');
+    const plainSidecar = JSON.parse(readFileSync(join(imagesDir, plain.filename.replace('.png', '.metadata.json')), 'utf8'));
+    expect(plainSidecar).not.toHaveProperty('width');
+  }));
+
   it('extracts Stable Diffusion parameters before normalization and writes a sidecar', () => fixture.run(async () => {
     const source = addPngText(realPng, 'parameters', [
       'a paper boat on a moonlit lake',
