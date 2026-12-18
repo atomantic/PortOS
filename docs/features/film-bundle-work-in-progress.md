@@ -22,6 +22,8 @@ DAW imports commit newly created track records and the session together on Postg
 
 New DAW bounces are recorded against their session with the mix, stems, range, lane IDs and any saved output track/take. Bundles carry those files and remap the output track on import. A disposable PostgreSQL test injects a failure while writing bounce history, verifies that the output track and history roll back together, then retries, removes the source output track, and imports the bundle with a recreated track and playable mix and stem. Historical bounces created before this association existed cannot be attributed reliably.
 
+OpenTimelineIO is appropriate as a separate editorial timeline interchange, not as the native project format. The existing Music Video OTIO exporter packages a rough cut and media, and its documentation identifies the effects and project data it omits. It has been tested with Blender/SPArk on macOS; other editors remain unverified. The native Film and DAW bundles therefore retain their own versioned manifests and do not embed or claim an OTIO representation. Dedicated Film and DAW OTIO interchange remains future work.
+
 PostgreSQL-backed disposable fixtures exercise the mounted export and import API against an empty media target and against a renamed canonical Catalog identity with an unrelated old-name collision and newer reference image. They verify retry, destination render decoding, unchanged existing Catalog rows, retained source reference media, and refusal before writes for a malformed draft and a name-only identity conflict. The Film page tests exercise the import and export controls.
 
 Remaining work:
