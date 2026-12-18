@@ -15,8 +15,8 @@ import { dawSessionSchema, isDawAudioFilename } from '../../lib/daw/dawValidatio
 import { DAW_BUNDLE_MAX_BYTES } from '../../lib/daw/dawLimits.js';
 import { sanitizeTrack } from '../tracks/logic.js';
 import { createTrack, getTrack, updateTrack } from '../tracks/index.js';
-import { withMusicMutation } from '../musicMembershipMutation.js';
-import { createDawSession, getDawSession } from './index.js';
+import { musicMutationClient, withMusicMutation } from '../musicMembershipMutation.js';
+import { createDawSession, getDawSession, prepareDawSessionsBackend } from './index.js';
 
 const MANIFEST_MAX = 4 * 1024 * 1024;
 const HASH = /^[a-f0-9]{64}$/;
@@ -172,6 +172,11 @@ export async function importDawBundle(bytes) {
       }
       await syncDirectory(PATHS.music);
     } finally { await rm(scratch, { recursive: true, force: true }); }
+    // Resolve the backend before the music transaction checks out a client.
+    // A cold backend may need pool connections for schema/health initialization.
+    await prepareDawSessionsBackend();
+    let committedSession;
+    let restored;
     await withMusicMutation(async () => {
       for (const track of tracks) {
         const current = await getTrack(track.id);
@@ -184,11 +189,14 @@ export async function importDawBundle(bytes) {
         await updateTrack(created.id, { chiptuneScore: track.chiptuneScore, chiptunePrompt: track.chiptunePrompt, waveSketch: track.waveSketch, waveSketchPrompt: track.waveSketchPrompt });
         existing.set(track.id, created.id);
       }
-    });
-    const restored = { ...session, importedCodeInert: true, trackId: session.trackId ? existing.get(session.trackId) : session.trackId,
+      restored = { ...session, importedCodeInert: true, trackId: session.trackId ? existing.get(session.trackId) : session.trackId,
       lanes: session.lanes.map(lane => ({ ...lane, clips: lane.clips.map(clip => ({ ...clip, audioFilename: remap(clip.audioFilename),
         ...(clip.sourceTrackId ? { sourceTrackId: existing.get(clip.sourceTrackId) } : {}) })) })),
       ingredients: session.ingredients.map(item => ({ ...item, audioFilename: remap(item.audioFilename) })) };
-    return createDawSession(restored);
+      const client = musicMutationClient();
+      if (client) committedSession = await createDawSession(restored, { client });
+    });
+    // The unsupported file backend has no shared crash-atomic transaction.
+    return committedSession ?? createDawSession(restored);
   });
 }

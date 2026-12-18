@@ -1,0 +1,90 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { requireDbOrSkip } from '../lib/dbTestGate.js';
+
+const fixture = vi.hoisted(() => ({ failSession: false }));
+const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-db-' });
+vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
+vi.mock('../lib/paths.js', async original => makeProxy(await original()));
+vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
+vi.mock('../services/sharing/peerSync.js', async original => mockNoPeerSync(await original()));
+vi.mock('../lib/pgFileFacade.js', async original => {
+  const actual = await original();
+  return { ...actual, isFileBackend: () => false,
+    createRecordStoreBackendSelector: options => actual.createRecordStoreBackendSelector({ ...options, isTestMode: () => false }) };
+});
+vi.mock('../services/dawSessions/db.js', async original => {
+  const actual = await original();
+  return { ...actual, create: async (...args) => {
+    const result = await actual.create(...args);
+    if (fixture.failSession) throw new Error('injected failure after session insert');
+    return result;
+  } };
+});
+
+const { checkHealth, close, ensureSchema, query } = await import('../lib/db.js');
+const health = await checkHealth().catch(error => ({ connected: false, error: error.message }));
+const ready = requireDbOrSkip('DAW bundle transaction API', health.connected, health.error);
+if (ready) await ensureSchema();
+const title = `Fictional DAW transaction ${randomUUID()}`;
+const { PATHS } = await import('../lib/fileUtils.js');
+const { createTrack } = await import('../services/tracks/index.js');
+const { default: routes } = await import('./daw.js');
+
+afterAll(async () => {
+  if (ready) {
+    await query('DELETE FROM daw_sessions WHERE title = $1', [title]);
+    await query('DELETE FROM tracks WHERE title = $1', [title]);
+    await close();
+  }
+  cleanup();
+});
+
+it.skipIf(!ready)('rolls back tracks and session together and imports on retry', async () => {
+  expect((await query('SELECT current_database() AS name')).rows[0].name).toBe('portos_test');
+  await mkdir(PATHS.music, { recursive: true });
+  await writeFile(join(PATHS.music, 'fictional.wav'), 'fictional audio');
+  const track = await createTrack({ title, audioFilename: 'fictional.wav' });
+  const app = express();
+  app.use(express.json());
+  app.use('/api/daw', routes);
+  app.use(errorMiddleware);
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}/api/daw`;
+  try {
+    const sourceResponse = await fetch(`${base}/sessions`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title, lanes: [{ id: 'lane', name: 'Fixture', kind: 'audio', clips: [{ id: 'clip', label: 'Fixture',
+        audioFilename: 'fictional.wav', sourceTrackId: track.id, startSec: 0, durationSec: 1, outSec: 1 }] }] }) });
+    expect(sourceResponse.status).toBe(201);
+    const source = await sourceResponse.json();
+    const response = await fetch(`${base}/sessions/${source.id}/bundle`);
+    expect(response.status).toBe(200);
+    const zip = Buffer.from(await response.arrayBuffer());
+    await query('DELETE FROM tracks WHERE id = $1', [track.id]);
+    const upload = () => {
+      const form = new FormData();
+      form.append('file', new Blob([zip]), 'daw.zip');
+      return fetch(`${base}/sessions/import-bundle`, { method: 'POST', body: form });
+    };
+    fixture.failSession = true;
+    expect((await upload()).status).toBe(500);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [title])).rows).toEqual([]);
+    expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [title])).rows).toEqual([{ id: source.id }]);
+    fixture.failSession = false;
+    const imported = await upload();
+    const result = await imported.json();
+    expect(imported.status, JSON.stringify(result)).toBe(201);
+    expect(result.importedCodeInert).toBe(true);
+    expect((await query('SELECT id FROM tracks WHERE title = $1', [title])).rows).toEqual([{ id: result.lanes[0].clips[0].sourceTrackId }]);
+    expect((await query('SELECT id FROM daw_sessions WHERE title = $1', [title])).rows).toHaveLength(2);
+  } finally {
+    fixture.failSession = false;
+    await closeLoopbackServer(server);
+  }
+});
