@@ -192,10 +192,11 @@ it.skipIf(!ready)('commits a new bounce and its output track together and bundle
   }
 }, 30000);
 
-it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an injected failure', async () => {
+it.skipIf(!ready)('streams a large ZIP64 DAW import and resumes after an injected failure', async () => {
   await mkdir(PATHS.music, { recursive: true });
   const file = await open(join(PATHS.music, 'large-source.wav'), 'wx');
-  try { await file.truncate(65 * 1024 * 1024); } finally { await file.close(); }
+  const fixtureMiB = Math.max(65, Math.min(Number(process.env.PORTOS_BUNDLE_TEST_MIB) || 65, 2048));
+  try { await file.truncate(fixtureMiB * 1024 * 1024); } finally { await file.close(); }
   const midi = encodeMidiFile({ tracks: [{ name: 'Fictional keys' }], notes: [{ midi: 64, startSec: 0, durationSec: 0.5 }] });
   await writeFile(join(PATHS.music, 'large-part.mid'), midi);
   const track = await createTrack({ title: largeTitle, audioFilename: 'large-source.wav' });
@@ -216,7 +217,7 @@ it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an inject
     expect(sourceResponse.status).toBe(201);
     const source = await sourceResponse.json();
     const zip = join(PATHS.data, 'large-daw.zip');
-    const chrome = resolveTestChrome();
+    const chrome = process.env.PORTOS_BUNDLE_TEST_NO_BROWSER === '1' ? null : resolveTestChrome();
     let page;
     if (chrome) {
       browser = await chromium.launch({ executablePath: chrome, headless: true, chromiumSandbox: true });
@@ -270,7 +271,7 @@ it.skipIf(!ready)('streams a 65 MiB ZIP64 DAW import and resumes after an inject
     await browser?.close();
     await closeLoopbackServer(server);
   }
-}, 30000);
+}, 180000);
 
 it.skipIf(!ready)('removes a cancelled DAW multipart upload', async () => {
   const suffix = randomUUID().replaceAll('-', '');
