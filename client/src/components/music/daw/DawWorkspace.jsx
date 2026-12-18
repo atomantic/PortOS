@@ -12,7 +12,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import {
-  AudioLines, AudioWaveform, ChevronLeft, Copy, Disc3, Loader2, Play, Plus, Repeat, Scissors, Sliders, SlidersHorizontal, Sparkles, Trash2, Undo2,
+  AudioLines, AudioWaveform, Copy, Disc3, Loader2, Play, Plus, Repeat, Scissors, Sliders, SlidersHorizontal, Sparkles, Trash2, Undo2,
 } from '../../icons';
 import useKeyCapture from '../../../hooks/useKeyCapture';
 import useDockLayout from '../../../hooks/useDockLayout.js';
@@ -38,6 +38,7 @@ import DawBounceDialog from './DawBounceDialog';
 import DawMixerDrawer from './DawMixerDrawer';
 import DawSunoDrawer from './DawSunoDrawer';
 import DawTrackPicker from './DawTrackPicker';
+import DawProjectLoader from './DawProjectLoader';
 import DawAddLaneModal from './DawAddLaneModal';
 import DawIntelPanel from './DawIntelPanel';
 import { DawIntelScope } from './DawIntelProvider';
@@ -495,10 +496,7 @@ export default function DawWorkspace({ sessionId }) {
 
       {/* Compact single-row DAW studio bar */}
       <header className="port-studio-bar flex shrink-0 flex-wrap items-end gap-x-2 gap-y-1 border-b border-port-border bg-port-card/70 px-2.5 py-1.5">
-        <Link to="/music/daw" className="port-studio-btn self-center px-1.5" title="Back to DAW sessions">
-          <ChevronLeft size={14} aria-hidden="true" />
-          <span>Sessions</span>
-        </Link>
+        <DawProjectLoader sessionId={session.id} />
         <CommitText id={`${prefix}-title`} label="Session" value={session.title} maxLength={200} onCommit={(title) => setField({ title })} className="min-w-36 flex-1 max-w-xs" />
         <CommitNumber id={`${prefix}-bpm`} label="BPM" value={session.bpm} min={30} max={300} onCommit={(bpm) => setField({ bpm })} className="w-16" />
         <div className="flex items-end gap-0.5">

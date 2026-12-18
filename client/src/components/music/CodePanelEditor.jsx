@@ -127,7 +127,7 @@ function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLi
 
 export function CodeLanguagePicker({ studio, language, locked, switchLanguage, loadLibrarySong, startNewTrack, loadedTitle, songLink, renderTrackPicker }) {
   return studio ? (
-    <div className="relative flex flex-wrap items-start gap-2">
+    <div className="relative focus-within:z-30 flex flex-wrap items-start gap-2">
       <select
         aria-label="Code language"
         value={language}

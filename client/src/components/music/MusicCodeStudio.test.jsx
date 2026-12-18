@@ -31,7 +31,7 @@ vi.mock('../../hooks/useDefaultModel', () => ({
   defaultModelSelection: () => ({ providerId: 'provider-1', model: 'model-1', effort: 'medium' }),
 }));
 vi.mock('../../services/apiTracks.js', () => ({ createTrack: vi.fn(), getTrack: vi.fn() }));
-vi.mock('../../services/apiDaw.js', () => ({ createDawSession: vi.fn() }));
+vi.mock('../../services/apiDaw.js', () => ({ createDawSession: vi.fn(), listDawSessions: vi.fn(async () => []) }));
 
 function LocationDisplay() {
   const location = useLocation();
@@ -58,8 +58,8 @@ describe('<MusicCodeStudio>', () => {
     panel.language = 'synth';
   });
 
-  it('passes the URL language and demo flag to the panel, on the default model', () => {
-    renderAt('/music/daw/code/synth?demo=1');
+  it('passes the URL language and demo flag to the panel, on the default model', async () => {
+    await act(async () => { renderAt('/music/daw/code/synth?demo=1'); });
     expect(screen.getByTestId('language')).toHaveTextContent('synth');
     expect(screen.getByTestId('demo')).toHaveTextContent('true');
     expect(panel.props).toMatchObject({ providerId: 'provider-1', model: 'model-1', effort: 'medium' });
@@ -221,10 +221,10 @@ describe('<MusicCodeStudio>', () => {
     });
   });
 
-  it('offers no DAW handoff for code the DAW cannot render', () => {
+  it('offers no DAW handoff for code the DAW cannot render', async () => {
     panel.code = 'play(60)';
     panel.language = 'tonejs';
-    renderAt('/music/daw/code/tonejs');
+    await act(async () => { renderAt('/music/daw/code/tonejs'); });
     expect(screen.queryByRole('button', { name: 'Arrange source' })).not.toBeInTheDocument();
   });
 

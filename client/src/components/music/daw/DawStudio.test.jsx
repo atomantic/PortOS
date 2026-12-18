@@ -251,7 +251,7 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(closing);
     expect(closing.defaultPrevented).toBe(true);
 
-    fireEvent.click(screen.getByRole('link', { name: 'Sessions' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Open DAW project' }), { target: { value: 'manage' } });
     expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`);
 
@@ -259,6 +259,19 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(patchDawSession).toHaveBeenCalledTimes(2);
     expect(patchDawSession).toHaveBeenLastCalledWith(SESSION_ID, expect.objectContaining({ bpm: 96 }), { silent: true });
+  });
+
+  it('opens another saved project directly from the editor', async () => {
+    const nextId = 'daw-99999999-2222-4333-8444-555555555555';
+    listDawSessions.mockResolvedValue([{ id: SESSION_ID, title: 'Night drive' }, { id: nextId, title: 'Morning edit' }]);
+    getDawSession.mockImplementation(async (id) => id === nextId ? { ...session(), id, title: 'Morning edit' } : session());
+    renderAt(`/music/daw/${SESSION_ID}`);
+    const loader = await screen.findByRole('combobox', { name: 'Open DAW project' });
+    expect(await screen.findByRole('option', { name: 'Morning edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Night drive' })).not.toBeInTheDocument();
+    fireEvent.change(loader, { target: { value: nextId } });
+    expect(await screen.findByDisplayValue('Morning edit')).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${nextId}`);
   });
 
   it('sends a failed pending edit when the session unmounts without a running autosave timer', async () => {
@@ -289,7 +302,7 @@ describe('<DawStudio>', () => {
     window.dispatchEvent(saved);
     expect(saved.defaultPrevented).toBe(false);
 
-    fireEvent.click(screen.getByRole('link', { name: 'Sessions' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Open DAW project' }), { target: { value: 'manage' } });
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/daw$/));
     expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
   });

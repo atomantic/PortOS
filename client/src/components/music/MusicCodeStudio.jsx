@@ -23,6 +23,7 @@ import { createTrack } from '../../services/apiTracks.js';
 import { loadSavedCodeSong, savedCodeSongPath } from './studio/savedCodeSong.js';
 import { activeRenderId, dawTakePath } from './daw/dawArrangement.js';
 import DawTrackPicker from './daw/DawTrackPicker';
+import DawProjectLoader from './daw/DawProjectLoader';
 import OpenCodeInDaw, { DAW_CODE_LANGUAGES } from './daw/OpenCodeInDaw';
 
 const DRAFT_KEY = 'music-code-studio';
@@ -120,7 +121,7 @@ export default function MusicCodeStudio() {
 
   return (
     <section className="w-full p-2">
-      <Link to="/music/daw" className={GHOST_BTN}>Sessions</Link>
+      <DawProjectLoader />
       {loadingTake && <p role="status" className="mb-2 text-sm">Loading take…</p>}
       {currentRemix?.notice && <p role="status" className="mb-2 text-sm">{currentRemix.notice}{' '}
         <Link to="/music/daw/code" replace className="text-port-accent underline">Start a new track</Link>

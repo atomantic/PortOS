@@ -7,35 +7,22 @@
  * workstation. The selected session lives in the URL so it is deep-linkable.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../../../lib/router/index.js';
 import { AudioWaveform, Loader2, Plus, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { timeAgo } from '../../../lib/formatters';
-import { createDawSession, deleteDawSession, importDawBundle, importDawTrack, listDawSessions } from '../../../services/apiDaw.js';
+import { createDawSession, deleteDawSession, importDawBundle, importDawTrack } from '../../../services/apiDaw.js';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { getTrack } from '../../../services/apiTracks.js';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import DawTrackPicker from './DawTrackPicker';
+import { dawSessionPath, useDawSessionList } from './useDawSessionList.js';
 
 const MusicCodeStudio = lazyWithReload(() => import('../MusicCodeStudio'));
 const DawWorkspace = lazyWithReload(() => import('./DawWorkspace'));
-
-export const dawSessionPath = (id) => `/music/daw/${encodeURIComponent(id)}`;
-
-function useSessionList() {
-  const [state, setState] = useState({ status: 'loading', sessions: [], error: '' });
-  const reload = useCallback(() => {
-    setState((prev) => ({ ...prev, status: 'loading', error: '' }));
-    listDawSessions({ silent: true })
-      .then((sessions) => setState({ status: 'ready', sessions, error: '' }))
-      .catch((err) => setState({ status: 'error', sessions: [], error: err?.message || 'Could not load DAW sessions' }));
-  }, []);
-  useEffect(reload, [reload]);
-  return { ...state, reload, dropSession: (id) => setState((prev) => ({ ...prev, sessions: prev.sessions.filter((session) => session.id !== id) })) };
-}
 
 function NewSessionForm({ defaultTitle = 'Untitled session', busyLabel = 'Creating…', submitLabel = 'New session', onCreate }) {
   const [title, setTitle] = useState(defaultTitle);
@@ -72,7 +59,7 @@ function NewSessionForm({ defaultTitle = 'Untitled session', busyLabel = 'Creati
 
 function SessionList() {
   const navigate = useNavigate();
-  const list = useSessionList();
+  const list = useDawSessionList();
   const [confirming, setConfirming] = useState(null);
   const [bundleBusy, setBundleBusy] = useState(false);
   const [bundleError, setBundleError] = useState('');
@@ -96,7 +83,8 @@ function SessionList() {
   };
   return (
     <div className="mx-auto max-w-4xl space-y-4">
-      <section className="rounded-lg border border-port-border bg-port-card p-4">
+      {/* Glass cards create stacking contexts; raise the search card, not just its dropdown. */}
+      <section className="relative focus-within:z-30 rounded-lg border border-port-border bg-port-card p-4">
         <h2 className="mb-1 text-sm font-semibold text-white">Music workspace</h2>
         <p className="mb-3 text-xs text-gray-400">Open an existing take, or write, revise and render a track with PortOS Synth, SuperCollider, Tone.js or Strudel.</p>
         <DawTrackPicker />
@@ -163,7 +151,7 @@ function NewSession() {
   const renderId = params.get('renderId') || undefined;
   const libraryFilename = params.get('libraryFilename') || '';
   const libraryLabel = libraryFilename.slice(0, 200);
-  const list = useSessionList();
+  const list = useDawSessionList();
   const [track, setTrack] = useState({ status: trackId ? 'loading' : 'none', title: '', error: '' });
   const [appending, setAppending] = useState(null);
   const [error, setError] = useState('');

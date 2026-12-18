@@ -33,7 +33,8 @@ lanes.
 
 - `/music/daw` lists sessions and creates one with a title and tempo.
 - `/music/daw/:sessionId` opens the workstation. The session ID is in the URL,
-  so a session is linkable and survives a reload.
+  so a session is linkable and survives a reload. Use **Open DAW project** in
+  the editor to switch sessions or choose **Manage projects** for the full list.
 - **Open in DAW** on a track take (Music › Tracks) goes to `/music/daw/new`
   with that take. From there, create a session around it or add it as a lane
   of an existing session.
