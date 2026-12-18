@@ -480,10 +480,14 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       const tabs = overflow.getByRole('tab');
       expect(await tabs.count()).toBeGreaterThan(1);
       const moved = await tabs.last().textContent();
+      // The pane keeps reflowing for a few frames after the divider nudge, so boxes read earlier
+      // go stale. hover() waits for a stable, unobscured tab, so mouse.down() lands on it; the drop
+      // point is then re-read once the drag is armed.
+      await tabs.last().hover();
       const start = await tabs.last().boundingBox();
-      const target = await tabs.first().boundingBox();
-      await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
       await page.mouse.down();
+      await page.mouse.move(start.x + start.width / 2 - 12, start.y + start.height / 2, { steps: 3 });
+      const target = await tabs.first().boundingBox();
       await page.mouse.move(target.x + target.width * 0.3, target.y + target.height / 2, { steps: 10 });
       await page.mouse.up();
       await expect.poll(() => tabs.first().textContent()).toBe(moved);
