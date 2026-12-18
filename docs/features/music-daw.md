@@ -6,7 +6,7 @@ the [DAW API](../API.md#local-daw-sessions) stores them.
 
 ## Open existing music or write code
 
-**Open track** searches the music library by title, artist or engine. Use
+**Search tracks** searches the music library by title, artist or engine. Use
 **Edit code** on any take with supported saved source, or **Arrange audio**
 on any saved audio take. Tracks with only a current audio file are also
 available. **Browse audio files** selects files directly from the shared music
@@ -18,9 +18,11 @@ arrangement workspace.
 The DAW timeline already had live PortOS Synth lanes and contained SuperCollider
 renders. The former Code page also had Tone.js and Strudel, provider-assisted
 creation and revision, prompt preview, code recovery, reference audio and MIDI
-inputs, source-specific playback tools, and a saved-take editor. **Code editor**
-in DAW reuses that workflow, including its drafts and tools. Links to the former
-Code page still open the same take or demo.
+inputs, source-specific playback tools, and a saved-take editor. Use **Search tracks**
+in the DAW to find a track by title or artist, then choose the exact take and
+**Edit code** or **Arrange audio**. Choose **New track** in the search menu to enter
+the source editor without creating a session. Links to the former Code page still
+open the same take or demo.
 
 PortOS Synth and SuperCollider can be arranged as editable source lanes with
 **Arrange source**. Tone.js and Strudel run in their existing browser editors;
@@ -59,7 +61,7 @@ lanes.
 - **Add lane › SuperCollider** adds a lane of SuperCollider code. In the lane
   inspector, set a length and choose **Render**. The contained SuperCollider
   runtime renders it at the session tempo (40–240 BPM). Set up the runtime once
-  from Music › DAW › Code editor › SuperCollider.
+  from the DAW source editor with **SuperCollider** selected.
 - **AI code editor** in a Synth or SuperCollider lane writes or revises its
   source through the same model writer as the DAW Code editor. Review the
   proposed source and choose **Apply to lane** to replace it in one undoable

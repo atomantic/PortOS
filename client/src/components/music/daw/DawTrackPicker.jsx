@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from '../../../lib/router/index.js';
-import { listMusicLibrary, listTracks } from '../../../services/apiTracks.js';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from '../../../lib/router/index.js';
+import { getTrack, listMusicLibrary, searchTrackSummaries } from '../../../services/apiTracks.js';
 import { formatTimecode } from '../../../lib/formatters';
 import { Plus } from '../../icons';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
+import CodeSongLibrary from '../studio/CodeSongLibrary';
 import { LANGUAGE_LABELS } from '../codePanelLanguages.js';
 import { savedCodeSongPath } from '../studio/savedCodeSong.js';
 import { dawTakePath } from './dawArrangement.js';
@@ -60,75 +61,91 @@ function LibraryFiles({ onImport, busy }) {
   );
 }
 
-export default function DawTrackPicker({ onImport, busy = false }) {
+const searchSavedTracks = async (page, options) => {
+  const result = await searchTrackSummaries(page, options);
+  return { ...result, items: result.items.map((row) => ({ ...row, trackId: row.id })) };
+};
+
+export default function DawTrackPicker({ onImport, busy = false, demos, onPickDemo, onNew, current }) {
   const [files, setFiles] = useState(false);
+  const [selected, select] = useState(null);
+  const navigate = useNavigate();
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState('');
+  const add = onImport && (async (take) => {
+    if (adding || busy) return;
+    setAdding(true);
+    setError('');
+    await onImport(take).catch((err) => setError(err?.message || 'Could not add the track'));
+    setAdding(false);
+  });
+  const locked = busy || adding;
   return (
-    <div className="space-y-2">
-      <button type="button" className={GHOST_BTN} disabled={busy} onClick={() => setFiles((current) => !current)}>
-        {files ? 'Browse tracks and takes' : 'Browse audio files'}
-      </button>
-      {files ? <LibraryFiles onImport={onImport} busy={busy} /> : <TrackTakes onImport={onImport} busy={busy} />}
+    <div className="min-w-0 space-y-2">
+      <div className="relative flex flex-wrap items-center gap-2 [&>div:first-child]:basis-40">
+        {!files && (
+          <CodeSongLibrary searchSaved={searchSavedTracks} onSavedPick={select}
+            onNew={onNew || (() => navigate('/music/daw/code/synth', { state: { newTrack: true } }))} newTrackHint="Write or generate music in the DAW"
+            demos={demos} languages={LANGUAGE_LABELS} onPick={onPickDemo}
+            disabled={locked} current={selected?.title || current} />
+        )}
+        <button type="button" className={GHOST_BTN} disabled={locked} onClick={() => setFiles((current) => !current)}>
+          {files ? 'Browse tracks and takes' : 'Browse audio files'}
+        </button>
+      </div>
+      {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
+      {files ? <LibraryFiles onImport={add} busy={locked} />
+        : selected && <TrackTakes key={selected.trackId} selected={selected} onImport={add} busy={locked} onClose={() => select(null)} />}
     </div>
   );
 }
 
-function TrackTakes({ onImport, busy }) {
-  const [state, setState] = useState({ status: 'loading', tracks: [], error: '' });
-  const [query, setQuery] = useState('');
+function TrackTakes({ selected, onImport, busy, onClose }) {
+  const [state, setState] = useState({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    setState((prev) => ({ ...prev, status: 'loading', error: '' }));
-    listTracks({ silent: true })
-      .then((tracks) => live && setState({ status: 'ready', tracks: Array.isArray(tracks) ? tracks : [], error: '' }))
-      .catch((err) => live && setState({ status: 'error', tracks: [], error: err?.message || 'Could not load tracks' }));
+    setState({ status: 'loading' });
+    getTrack(selected.trackId, { silent: true })
+      .then((track) => live && setState({ status: 'ready', track }))
+      .catch((err) => live && setState({ status: 'error', error: err?.message || 'Could not load takes' }));
     return () => { live = false; };
-  }, [attempt]);
-  const shown = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return state.tracks
-      .filter((track) => track.audioFilename || track.renders?.some((take) => take.audioFilename || take.codeProvenance?.source))
-      .filter((track) => !needle || [track.title, track.artist, ...(track.renders ?? []).map((take) => LANGUAGE_LABELS[take.codeProvenance?.language] || take.engine)].join(' ').toLowerCase().includes(needle));
-  }, [state.tracks, query]);
+  }, [selected.trackId, attempt]);
 
-  if (state.status === 'error') return <LoadFailedState title="Could not load tracks" hint={state.error} onRetry={() => setAttempt((n) => n + 1)} />;
+  const track = state.track;
+  const playable = track?.renders?.filter((take) => take.audioFilename || LANGUAGE_LABELS[take.codeProvenance?.language] && take.codeProvenance?.source) ?? [];
   return (
-    <div className="space-y-2">
-      <label htmlFor="daw-track-search" className="sr-only">Search tracks</label>
-      <input id="daw-track-search" className={FIELD_CLASS} placeholder="Search by track, artist or engine" value={query} onChange={(event) => setQuery(event.target.value)} />
-      {state.status === 'loading' ? <p className="text-xs text-gray-500">Loading tracks…</p>
-        : !shown.length ? <p className="text-xs text-gray-500">{state.tracks.length ? 'No track matches.' : 'No audio or code tracks yet.'}</p> : (
-          <ul className="max-h-80 space-y-2 overflow-y-auto">
-            {shown.map((track) => (
-              <li key={track.id} className="rounded border border-port-border p-2">
-                <div className="mb-1 truncate text-sm font-medium text-white">{track.title}</div>
-                <ul className="space-y-1">
-                  {track.audioFilename && !track.renders?.some((take) => take.audioFilename === track.audioFilename) && (
-                    <li className="flex items-center justify-between gap-2 text-xs text-gray-300">
-                      <span>Current audio</span>
-                      <TakeAction track={track} onImport={onImport} busy={busy} />
-                    </li>
+    <section className="rounded border border-port-border p-2" aria-label={`Takes for ${selected.title}`}>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 className="truncate text-sm font-medium text-white">{selected.title}</h3>
+        <button type="button" className={GHOST_BTN} onClick={onClose}>Close takes</button>
+      </div>
+      {state.status === 'error' ? <LoadFailedState title="Could not load takes" hint={state.error} onRetry={() => setAttempt((n) => n + 1)} />
+        : state.status === 'loading' ? <p role="status" className="text-xs text-gray-500">Loading takes…</p>
+        : !playable.length && !track.audioFilename ? <p className="text-xs text-gray-500">This track has no saved audio or code takes.</p>
+        : <ul className="max-h-64 space-y-1 overflow-y-auto">
+          {track.audioFilename && !track.renders?.some((take) => take.audioFilename === track.audioFilename) && (
+              <li className="flex items-center justify-between gap-2 text-xs text-gray-300">
+                <span>Current audio</span>
+                <TakeAction track={track} onImport={onImport} busy={busy} />
+              </li>
+            )}
+            {playable.toReversed().map((render) => (
+              <li key={render.id} className="flex items-center justify-between gap-2 text-xs text-gray-300">
+                <span className="min-w-0 truncate">
+                  {LANGUAGE_LABELS[render.codeProvenance?.language] || render.engine || render.source || 'upload'}{render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}
+                  {render.audioFilename && render.audioFilename === track.audioFilename ? ' · active' : ''}
+                </span>
+                <span className="flex flex-wrap justify-end gap-1">
+                  {render.codeProvenance?.source && LANGUAGE_LABELS[render.codeProvenance.language] && (
+                    <Link className={GHOST_BTN} aria-label={`Edit code for ${track.title} take ${render.id}`}
+                      to={savedCodeSongPath(render.codeProvenance.language, track.id, render.id)}>Edit code</Link>
                   )}
-                  {(track.renders ?? []).filter((take) => take.audioFilename || take.codeProvenance?.source).toReversed().map((render) => (
-                    <li key={render.id} className="flex items-center justify-between gap-2 text-xs text-gray-300">
-                      <span className="min-w-0 truncate">
-                        {LANGUAGE_LABELS[render.codeProvenance?.language] || render.engine || render.source || 'upload'}{render.durationSec ? ` · ${formatTimecode(render.durationSec)}` : ''}
-                        {render.audioFilename === track.audioFilename ? ' · active' : ''}
-                      </span>
-                      <span className="flex shrink-0 flex-wrap gap-1">
-                        {render.codeProvenance?.source && LANGUAGE_LABELS[render.codeProvenance.language] && (
-                          <Link className={GHOST_BTN} aria-label={`Edit code for ${track.title} take ${render.id}`}
-                            to={savedCodeSongPath(render.codeProvenance.language, track.id, render.id)}>Edit code</Link>
-                        )}
-                        {render.audioFilename && <TakeAction track={track} renderId={render.id} onImport={onImport} busy={busy} />}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                  {render.audioFilename && <TakeAction track={track} renderId={render.id} onImport={onImport} busy={busy} />}
+                </span>
               </li>
             ))}
-          </ul>
-        )}
-    </div>
+          </ul>}
+    </section>
   );
 }

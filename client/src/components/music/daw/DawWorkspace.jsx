@@ -37,6 +37,7 @@ import DawRecordUpload from './DawRecordUpload';
 import DawBounceDialog from './DawBounceDialog';
 import DawMixerDrawer from './DawMixerDrawer';
 import DawSunoDrawer from './DawSunoDrawer';
+import DawTrackPicker from './DawTrackPicker';
 import DawAddLaneModal from './DawAddLaneModal';
 import DawIntelPanel from './DawIntelPanel';
 import { DawIntelScope } from './DawIntelProvider';
@@ -555,6 +556,10 @@ export default function DawWorkspace({ sessionId }) {
           />
         </div>
       </header>
+
+      <div className="z-20 shrink-0 border-b border-port-border px-2.5 py-1.5">
+        <DawTrackPicker />
+      </div>
 
       <DawIntelScope target={intelTarget} session={session} edit={edit} importTake={importTake} sources={sources}>
         <DockWorkspace

@@ -169,6 +169,19 @@ describe('tracks routes', () => {
     expect(r.body.total).toBe(4);
   });
 
+  it('searches the entire summary library by title and artist before paging', async () => {
+    tracks.listTrackSummaries.mockResolvedValueOnce([
+      { id: 'wrong', title: 'River', artist: 'Other' },
+      { id: 'head', title: 'River Walk', artist: 'Fictional Band' },
+      { id: 'tail', title: 'River Run', artist: 'Fictional Band' },
+    ]);
+    const r = await request(app).get('/api/tracks?view=summary&q=FICTIONAL%20river&limit=1&offset=1');
+    expect(r.status).toBe(200);
+    expect(r.body.total).toBe(2);
+    expect(r.body.items).toEqual([{ id: 'tail', title: 'River Run', artist: 'Fictional Band' }]);
+    expect(tracks.listTracks).not.toHaveBeenCalled();
+  });
+
   it('GET / returns a bounded envelope when pagination is requested', async () => {
     tracks.listTracks.mockResolvedValueOnce(
       Array.from({ length: 5 }, (_, i) => ({ id: `track-${i}`, title: `T${i}` }))

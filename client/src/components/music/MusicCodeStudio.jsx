@@ -22,6 +22,7 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 import { createTrack } from '../../services/apiTracks.js';
 import { loadSavedCodeSong, savedCodeSongPath } from './studio/savedCodeSong.js';
 import { activeRenderId, dawTakePath } from './daw/dawArrangement.js';
+import DawTrackPicker from './daw/DawTrackPicker';
 import OpenCodeInDaw, { DAW_CODE_LANGUAGES } from './daw/OpenCodeInDaw';
 
 const DRAFT_KEY = 'music-code-studio';
@@ -102,7 +103,7 @@ export default function MusicCodeStudio() {
     appliedPathRef.current = path;
     setSongPath(path);
     const next = path || (editorLanguage && `/music/daw/code/${editorLanguage}`);
-    if (next && (next !== pathname || (remixRequested && !linkedTrackId))) navigate(next, { replace: true });
+    if (next && (next !== pathname || (remixRequested && !linkedTrackId) || state?.newTrack)) navigate(next, { replace: true });
   };
   const changeLanguage = (next) => {
     appliedPathRef.current = null;
@@ -119,13 +120,15 @@ export default function MusicCodeStudio() {
 
   return (
     <section className="w-full p-2">
-      <Link to="/music/daw" className={GHOST_BTN}>Back to DAW workspace</Link>
+      <Link to="/music/daw" className={GHOST_BTN}>Sessions</Link>
       {loadingTake && <p role="status" className="mb-2 text-sm">Loading take…</p>}
       {currentRemix?.notice && <p role="status" className="mb-2 text-sm">{currentRemix.notice}{' '}
-        <Link to="/music/daw/code" replace className="text-port-accent underline">Back to code editor</Link>
+        <Link to="/music/daw/code" replace className="text-port-accent underline">Start a new track</Link>
       </p>}
       <CodePanel
         layout="studio"
+        newTrackRequest={state?.newTrack && !remixRequested ? locationKey : null}
+        renderTrackPicker={(options) => <DawTrackPicker {...options} />}
         disabled={loadingTake || Boolean(currentRemix?.notice)}
         songLink={alreadyOpen && (
           <>

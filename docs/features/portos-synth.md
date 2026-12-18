@@ -1,6 +1,6 @@
 # PortOS Synth
 
-Open **Music → DAW → Code editor → PortOS Synth** (`/music/daw/code/synth`). Search for the **Neon Arcade** demo, choose **New track**, or try **New ambient sketch**. Press Play. All three work locally without a model. A library song saves its next take on the same track. A new sketch creates a track on first save.
+In **Music → DAW**, open **Search tracks → New track** and select **PortOS Synth** (`/music/daw/code/synth`). Search for the **Neon Arcade** demo, choose **New track**, or try **New ambient sketch**. Press Play. All three work locally without a model. A library song saves its next take on the same track. A new sketch creates a track on first save.
 
 Three more built-in songs demonstrate the sound controls. Search for **Relay Choir** and turn up the tongue lane to hear the vocoder input. In **Glass Orchard**, change the fruit lane from glass to metal while keeping its five-beat pattern. Use **Fault Current** to try a live mid-drive pass over the bass and inspect the room automation on the arch lane. Each opens as editable source and has no sample dependencies.
 

@@ -186,10 +186,15 @@ router.patch('/:id/analyze/sections', asyncHandler(async (req, res) => {
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
-  const { view, ...page } = validateRequest(trackListQuerySchema, req.query);
+  const { view, q, ...page } = validateRequest(trackListQuerySchema, req.query);
   const list = view === 'summary' ? await tracks.listTrackSummaries() : await tracks.listTracks();
-  if (!isPaginationRequested(page)) return res.json(list);
-  res.json(paginateArray(list, page, { defaultLimit: 50, maxLimit: 500 }));
+  const words = q?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  const matches = words.length ? list.filter(({ title, artist }) => {
+    const name = `${title} ${artist || ''}`.toLowerCase();
+    return words.every((word) => name.includes(word));
+  }) : list;
+  if (!isPaginationRequested(page)) return res.json(matches);
+  res.json(paginateArray(matches, page, { defaultLimit: 50, maxLimit: 500 }));
 }));
 
 // Shared music library — every uploaded/generated track sits here. The studio

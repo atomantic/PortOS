@@ -125,9 +125,9 @@ function ScoreTools({ score, focus, onFocusLane, code, starter, disabled, loadLi
   );
 }
 
-export function CodeLanguagePicker({ studio, language, locked, switchLanguage, loadLibrarySong, startNewTrack, loadedTitle, songLink }) {
+export function CodeLanguagePicker({ studio, language, locked, switchLanguage, loadLibrarySong, startNewTrack, loadedTitle, songLink, renderTrackPicker }) {
   return studio ? (
-    <div className="relative flex items-center gap-2">
+    <div className="relative flex flex-wrap items-start gap-2">
       <select
         aria-label="Code language"
         value={language}
@@ -137,14 +137,18 @@ export function CodeLanguagePicker({ studio, language, locked, switchLanguage, l
       >
         {Object.entries(LANGUAGES).map(([id, { label }]) => <option key={id} value={id}>{label}</option>)}
       </select>
-      <CodeSongLibrary
+      {renderTrackPicker ? (
+        <div className="min-w-0 flex-1 basis-64">{renderTrackPicker({
+          demos: LIBRARY_DEMOS, onPickDemo: loadLibrarySong, onNew: startNewTrack, current: loadedTitle, busy: locked,
+        })}</div>
+      ) : <CodeSongLibrary
         demos={LIBRARY_DEMOS}
         languages={LANGUAGE_LABELS}
         onPick={loadLibrarySong}
         onNew={startNewTrack}
         current={loadedTitle}
         disabled={locked}
-      />
+      />}
       {songLink}
     </div>
   ) : (

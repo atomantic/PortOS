@@ -7,7 +7,7 @@ import {
   bounceDawSession, createDawSession, getDawSession, importDawBundle, importDawTrack, listDawSessions, patchDawSession,
 } from '../../../services/apiDaw.js';
 import { useSseProgress } from '../../../hooks/useSseProgress';
-import { createTrack, getTrack, listMusicLibrary, listTracks, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
+import { createTrack, getTrack, listMusicLibrary, searchTrackSummaries, saveSuperColliderTake, uploadTrackAudio } from '../../../services/apiTracks.js';
 import { previewMusicCode, renderSuperCollider, writeMusicCode } from '../../../services/apiMusic.js';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { validateSynthScore } from '../synthPlayer';
@@ -25,7 +25,7 @@ vi.mock('../../../hooks/useSseProgress', () => ({
 vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   // The audio-intelligence panel reads the rest of the module only for a clip from a library track.
   ...(await importOriginal()),
-  getTrack: vi.fn(), listTracks: vi.fn(async () => []), listTrackSummaries: vi.fn(async () => []), listMusicLibrary: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
+  getTrack: vi.fn(), searchTrackSummaries: vi.fn(async () => ({ items: [], total: 0 })), listTrackSummaries: vi.fn(async () => []), listMusicLibrary: vi.fn(async () => []), trackAudioUrl: (name) => `/data/music/${name}`,
   createTrack: vi.fn(), uploadTrackAudio: vi.fn(), saveSuperColliderTake: vi.fn(), TRACK_PROMPT_MAX: 8000,
 }));
 vi.mock('../../../hooks/useDefaultModel', () => ({
@@ -101,6 +101,7 @@ const renderAt = (path) => render(
 
 describe('<DawStudio>', () => {
   beforeEach(() => {
+    searchTrackSummaries.mockResolvedValue({ items: [], total: 0 });
     compiler.compile = vi.fn(() => new Promise(() => {}));
     globalThis.fetch = vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
     patchDawSession.mockImplementation(async (_id, body) => ({ ...session(), ...body }));
@@ -116,9 +117,10 @@ describe('<DawStudio>', () => {
     importDawBundle.mockResolvedValue(session());
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
-    expect(await screen.findByRole('link', { name: 'Export bundle (preview)' })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
-    expect(screen.getByText(/historical bounces without a session association/)).toBeInTheDocument();
-    expect(screen.getByText(/External artist portraits and album covers/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByText('Export bundle', { selector: 'summary' }));
+    expect(screen.getByRole('link', { name: 'Download bundle (preview)' })).toHaveAttribute('href', `/api/daw/sessions/${SESSION_ID}/bundle-stream`);
+    fireEvent.click(screen.getByText('Project bundles (preview)', { selector: 'summary' }));
+    expect(screen.getByText(/External artist portraits and album covers/)).toBeVisible();
     const file = new File(['bundle'], 'test.zip', { type: 'application/zip' });
     fireEvent.change(screen.getByLabelText('Import DAW bundle'), { target: { files: [file] } });
     await waitFor(() => expect(importDawBundle).toHaveBeenCalledWith(file, { silent: true }));
@@ -171,21 +173,29 @@ describe('<DawStudio>', () => {
 
   it('finds older exact code takes and legacy audio directly from the DAW', async () => {
     listDawSessions.mockResolvedValue([]);
-    listTracks.mockResolvedValueOnce([
+    const tracks = [
       { id: 'song', title: 'Tape score', audioFilename: 'new.wav', renders: [
         { id: 'old', audioFilename: 'old.wav', codeProvenance: { language: 'walzer', source: 'score' } },
         ...Array.from({ length: 7 }, (_, i) => ({ id: `new-${i}`, audioFilename: 'new.wav' })),
       ] },
       { id: 'field', title: 'Field recording', audioFilename: 'field.wav', renders: [] },
-    ]);
+    ];
+    searchTrackSummaries.mockResolvedValue({ items: tracks.map(({ id, title }) => ({ id, title })), total: 2 });
+    getTrack.mockImplementation(async (id) => tracks.find((row) => row.id === id));
     renderAt('/music/daw');
-    expect(screen.getByRole('link', { name: 'Code editor' })).toHaveAttribute('href', '/music/daw/code');
-    expect(listTracks).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Open track' }));
+    const search = screen.getByRole('combobox', { name: 'Search tracks' });
+    expect(searchTrackSummaries).not.toHaveBeenCalled();
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: 'Tape score' } });
+    await waitFor(() => expect(searchTrackSummaries).toHaveBeenCalledWith({ q: 'Tape score', limit: 30 }, { silent: true }));
+    fireEvent.keyDown(search, { key: 'Enter' });
     const codeLink = await screen.findByRole('link', { name: 'Edit code for Tape score take old' });
     expect(codeLink).toHaveAttribute('href', '/music/daw/code/synth/song/old');
-    expect(screen.getByRole('link', { name: 'Arrange audio for Field recording' })).toHaveAttribute('href', '/music/daw/new?trackId=field');
     expect(screen.getByRole('link', { name: 'Arrange audio for Tape score take old' })).toHaveAttribute('href', '/music/daw/new?trackId=song&renderId=old');
+    fireEvent.focus(search);
+    fireEvent.click(await screen.findByRole('option', { name: 'Field recording' }));
+    expect(await screen.findByRole('link', { name: 'Arrange audio for Field recording' })).toHaveAttribute('href', '/music/daw/new?trackId=field');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(createDawSession).not.toHaveBeenCalled();
   });
 
@@ -195,7 +205,6 @@ describe('<DawStudio>', () => {
     createDawSession.mockResolvedValue(session());
     getDawSession.mockResolvedValue(session());
     renderAt('/music/daw');
-    fireEvent.click(screen.getByRole('button', { name: 'Open track' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Browse audio files' }));
     fireEvent.click(await screen.findByRole('link', { name: 'Arrange audio file room tone.wav' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Create with this take' }));
@@ -229,12 +238,13 @@ describe('<DawStudio>', () => {
     getDawSession.mockResolvedValue(session());
     listDawSessions.mockResolvedValue([]);
     patchDawSession.mockRejectedValueOnce(new Error('Server unavailable'));
-    renderAt(`/music/daw/${SESSION_ID}`);
+    await act(async () => { renderAt(`/music/daw/${SESSION_ID}`); });
     expect(await screen.findByRole('button', { name: 'Clip Verse' })).toBeInTheDocument();
 
     const bpm = screen.getByLabelText('BPM');
     fireEvent.change(bpm, { target: { value: '96' } });
     fireEvent.blur(bpm);
+    expect(bpm).toHaveValue(96);
     expect(await screen.findByText('Save failed', {}, { timeout: 2000 })).toBeInTheDocument();
     expect(patchDawSession).toHaveBeenCalledTimes(1);
     const closing = new Event('beforeunload', { cancelable: true });
