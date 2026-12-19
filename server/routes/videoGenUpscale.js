@@ -11,7 +11,7 @@ import { streamRealesrganInstall } from '../services/videoGen/realesrganRuntime.
 import { openSseStream, onClientDisconnect } from '../lib/sseDownload.js';
 import { quoteTopaz } from '../services/videoGen/topazQuote.js';
 import { assertNoPendingTopaz, enqueueTopazUpscale, reconcileTopazStatus, recoverTopazResult } from '../services/videoGen/topazJob.js';
-import { historyIdSchema, topazJobParamsSchema, topazQuoteBodySchema, topazTokenBodySchema, upscaleMethodSchema } from '../lib/videoGenValidation.js';
+import { historyIdSchema, topazJobParamsSchema, topazQuoteBodySchema, topazTokenBodySchema, upscaleMethodSchema } from '../lib/video/videoGenValidation.js';
 
 const router = Router();
 

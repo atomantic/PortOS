@@ -64,7 +64,7 @@
  * Reachable only once a matrix proves BOTH benign structural coherence and a repeatable improvement.
  */
 
-import { ServerError } from './errorHandler.js';
+import { ServerError } from '../errorHandler.js';
 import { APACHE_2, GEMMA_TERMS } from './videoDisclosure.js';
 import { STOCK_TEXT_ENCODER_ID, isStockTextEncoder } from './videoRequestDefaults.js';
 

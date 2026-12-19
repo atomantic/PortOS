@@ -10,7 +10,7 @@ import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCata
 import { isFilmBundleAssetName } from '../writersRoom/filmBundleArchive.js';
 import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';
 import { isPortableFilmWorkspacePath } from '../film/bundleWorkspaceSnapshot.js';
-import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
+import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const size = z.number().int().min(0).max(50 * 1024 ** 3);

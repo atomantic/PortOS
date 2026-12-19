@@ -11,7 +11,7 @@ import {
 } from './requestFields.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { videoLoraFamily, isMiniMaxH3Runtime, isLtx2FamilyRuntime, isAudioToVideoRuntime } from '../../lib/runners.js';
-import { isStockTextEncoder, supportsVideoTextEncoder, videoTextEncoderUnsupportedError } from '../../lib/videoTextEncoders.js';
+import { isStockTextEncoder, supportsVideoTextEncoder, videoTextEncoderUnsupportedError } from '../../lib/video/videoTextEncoders.js';
 import { minimaxH3ControlError } from './minimaxH3Controls.js';
 import { wan22FrameCountError } from './wan22Controls.js';
 import {
@@ -30,7 +30,7 @@ import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE, resolveVideoMode } from './modes
 import { getFalVideoModel } from '../../lib/falVideoModels.js';
 import { assertReactorNegativePromptSupported } from './negativePrompt.js';
 import { storyboardGuidanceRequestError } from './storyboardGuidance.js';
-import { isDefaultI2vReferenceMode } from '../../lib/videoReferenceModes.js';
+import { isDefaultI2vReferenceMode } from '../../lib/video/videoReferenceModes.js';
 import { listVideoModels, defaultVideoModelId } from './modelCatalog.js';
 import { resolveVideoModelSelection } from './modelSelection.js';
 import { DEFAULT_NUM_FRAMES, resolveVideoLoras } from './renderArgs.js';

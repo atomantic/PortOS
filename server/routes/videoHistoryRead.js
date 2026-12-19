@@ -1,7 +1,7 @@
 // One-record video-history read, shared by the video-gen router and the
 // isolated collection-audit fixture so both exercise the same production
 // handler without importing the generation stack.
-import { historyRecordIdSchema, historyReadQuerySchema } from '../lib/videoHistoryReadValidation.js';
+import { historyRecordIdSchema, historyReadQuerySchema } from '../lib/video/videoHistoryReadValidation.js';
 import { withMediaFileSize } from '../lib/mediaFileInfo.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
 
@@ -32,4 +32,4 @@ export function createVideoHistoryItemRead(getHistoryItem = async (id) => (await
   });
 }
 
-export { historyRecordIdSchema } from "../lib/videoHistoryReadValidation.js";
+export { historyRecordIdSchema } from "../lib/video/videoHistoryReadValidation.js";

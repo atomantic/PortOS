@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fitFades as sharedFitFades } from '../../lib/videoTimelineFades.js';
+import { fitFades as sharedFitFades } from '../../lib/video/videoTimelineFades.js';
 import {
   TIMELINE_SCHEMA_VERSION,
   normalizeProject,

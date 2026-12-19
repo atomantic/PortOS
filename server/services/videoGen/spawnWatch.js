@@ -4,7 +4,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { spawnDetached } from '../../lib/detachedSpawn.js';
-import { normalizeVideoFailure } from '../../lib/videoFailure.js';
+import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 import { prepareLocalMemory, gpuBlockersMessage } from '../localMemory.js';
 import { miniMaxH3LiveMemoryAdmission } from '../../lib/minimaxH3Memory.js';
 import { recordVideoExecutionDiagnostics } from './executionRecorder.js';

@@ -1,4 +1,4 @@
-import { isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
+import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 /**
  * Video Gen — creative-surface backend pin → job params (#3135 / #3231 Phase 4).
  *

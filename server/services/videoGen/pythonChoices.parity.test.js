@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { VIDEO_STREAMING_MODES } from '../../lib/videoStreamingMode.js';
+import { VIDEO_STREAMING_MODES } from '../../lib/video/videoStreamingMode.js';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
 import { FASTVIDEO_FAMILIES } from './renderArgs.js';
 

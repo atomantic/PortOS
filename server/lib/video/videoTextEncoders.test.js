@@ -10,7 +10,7 @@ import {
   downloadableVideoTextEncoder,
   publicTextEncoderOption,
 } from './videoTextEncoders.js';
-import { isSafeHfRepoRelativePath } from './hfCache.js';
+import { isSafeHfRepoRelativePath } from '../hfCache.js';
 
 const H3 = { id: 'minimax_h3_8bit', runtime: 'minimax_h3' };
 const LTX = { id: 'ltx2_unified', runtime: 'ltx2' };
@@ -216,7 +216,7 @@ describe('videoTextEncoders', () => {
   });
 
   // Size is declared ONCE, as bytes, and the UI formats it. A second GB literal
-  // (the shape lib/videoDisclosure.js uses for its own entries) would be a
+  // (the shape lib/video/videoDisclosure.js uses for its own entries) would be a
   // driftable restatement of the same fact.
   it('declares size only as bytes', () => {
     for (const entry of downloadableVideoTextEncoders()) {
@@ -225,7 +225,7 @@ describe('videoTextEncoders', () => {
     }
   });
 
-  // The licence descriptor is the SHARED one from lib/videoDisclosure.js, not a
+  // The licence descriptor is the SHARED one from lib/video/videoDisclosure.js, not a
   // local restatement — a correction to the licence text URL has to reach both
   // tables from one edit.
   it('reuses the shared license descriptors', async () => {

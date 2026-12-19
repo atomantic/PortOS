@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { VIDEO_TILING_OPTIONS, normalizeVideoTiling } from './videoTilingOptions';
-import { VIDEO_TILING_MODES } from '../../../server/lib/videoTiling.js';
+import { VIDEO_TILING_MODES } from '../../../server/lib/video/videoTiling.js';
 
 describe('video tiling options', () => {
   // Guards the labels map: a mode added to the server list without a label

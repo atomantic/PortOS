@@ -49,7 +49,7 @@ import {
   fitFades,
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
-import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan } from '../../lib/videoTimelineSourceSpans.js';
+import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan } from '../../lib/video/videoTimelineSourceSpans.js';
 import { trackedRenderMap } from '../renderActivity.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
@@ -288,7 +288,7 @@ export async function resolveTimeline(rawProject) {
     if (!entry) { missing.push(seg.clipId); continue; }
     const videoPath = safeUnder(PATHS.videos, entry.filename);
     if (!videoPath || !existsSync(videoPath)) { missing.push(seg.clipId); continue; }
-    // Shared with the editor preview (lib/videoTimelineSourceSpans.js): the
+    // Shared with the editor preview (lib/video/videoTimelineSourceSpans.js): the
     // trim is clamped to the history entry's real length and the fades refit
     // against what is left, so a fade authored for the stored trim cannot
     // outlast a clip that has since been shortened (a negative fade start

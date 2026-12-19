@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   HOSTED_CLIP_BACKENDS, HOSTED_CLIP_FIELDS, hostedClipBodyFields, hostedClipField, hostedClipFieldSchemas, hostedClipRequest, hostedClipSetFields,
 } from './hostedVideoClipFields.js';
-import { generateBodySchema } from './videoGenValidation.js';
+import { generateBodySchema } from './video/videoGenValidation.js';
 
 describe('HOSTED_CLIP_FIELDS', () => {
   it('names exactly the clip fields the video request schema accepts', () => {

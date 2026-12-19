@@ -11,7 +11,7 @@ vi.mock('../../lib/mediaModels.js', () => ({
   isHfRepoId: vi.fn(() => true),
 }));
 
-vi.mock('../../lib/videoTextEncoders.js', () => ({
+vi.mock('../../lib/video/videoTextEncoders.js', () => ({
   downloadableVideoTextEncoders: vi.fn(() => []),
   downloadableVideoTextEncoder: vi.fn(() => null),
 }));

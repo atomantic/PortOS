@@ -1,5 +1,5 @@
 import { assertVideoDecoderSupported } from './videoDecoderContract.js';
-import { isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
+import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 /**
  * Submit a validated video-generation request to its federated, hosted, or local
  * dispatch lane. HTTP parsing and validation stay in the route; this service
@@ -13,10 +13,10 @@ import { discardSourceAudioWindow, prepareSourceAudioWindow, sourceAudioVideoReq
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildFederatedMediaRequest } from '../../lib/federatedMediaRequest.js';
 import { asFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
-import { isDefaultVideoStreamingMode } from '../../lib/videoStreamingMode.js';
-import { isDefaultI2vReferenceMode } from '../../lib/videoReferenceModes.js';
-import { isDefaultSpeedProfile } from '../../lib/videoSpeedProfiles.js';
-import { isStockTextEncoder } from '../../lib/videoTextEncoders.js';
+import { isDefaultVideoStreamingMode } from '../../lib/video/videoStreamingMode.js';
+import { isDefaultI2vReferenceMode } from '../../lib/video/videoReferenceModes.js';
+import { isDefaultSpeedProfile } from '../../lib/video/videoSpeedProfiles.js';
+import { isStockTextEncoder } from '../../lib/video/videoTextEncoders.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, buildHiggsfieldVideoRequest } from '../../lib/higgsfieldVideoModels.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';

@@ -11,7 +11,7 @@ import { Router } from '../lib/http/index.js';
 import { randomUUID } from 'crypto';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
 import { getSettings } from '../services/settings.js';
-import { lintClips } from '../lib/videoPromptLinter.js';
+import { lintClips } from '../lib/video/videoPromptLinter.js';
 import {
   generateContinuousVideoEpisode,
   composeEpisodeClips,

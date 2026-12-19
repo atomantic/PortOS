@@ -1,11 +1,11 @@
 /** Download a silent loop from an on-disk Video History record. */
 import { Router } from '../lib/http/index.js';
 import { ServerError, asyncHandler } from '../lib/errorHandler.js';
-import { gifExportSchema } from '../lib/videoGenGifValidation.js';
+import { gifExportSchema } from '../lib/video/videoGenGifValidation.js';
 import { resolveGalleryVideo } from '../lib/pathSafety.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { historyRecordIdSchema } from '../lib/videoHistoryReadValidation.js';
+import { historyRecordIdSchema } from '../lib/video/videoHistoryReadValidation.js';
 import { createTemporaryVideoGif } from '../services/videoGen/gifExport.js';
 import { getHistoryItem } from '../services/videoGen/history.js';
 

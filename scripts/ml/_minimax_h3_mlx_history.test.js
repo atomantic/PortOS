@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { continuationContract } from '../../server/lib/videoContinuity.js';
+import { continuationContract } from '../../server/lib/video/videoContinuity.js';
 import { resolveTestPython } from '../../server/lib/testHelper.js';
 
 const pyBin = resolveTestPython();

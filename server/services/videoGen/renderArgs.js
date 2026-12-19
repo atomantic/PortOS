@@ -1,11 +1,11 @@
 /** Dispatch local video renders and preserve the argument helpers used by callers. */
 import { assertVideoDecoderSupported } from './videoDecoderContract.js';
-import { assertA2vLoraStageRequest } from '../../lib/videoLoraStageValidation.js';
+import { assertA2vLoraStageRequest } from '../../lib/video/videoLoraStageValidation.js';
 import { existsSync } from 'fs';
 import { ServerError } from '../../lib/errorHandler.js';
 import { videoLoraFamily, isLtx2FamilyRuntime } from '../../lib/runners.js';
 import { isIcLoraMode } from '../../lib/icLoraWeights.js';
-import { continuationContract } from '../../lib/videoContinuity.js';
+import { continuationContract } from '../../lib/video/videoContinuity.js';
 import { videoReferenceModeError, videoContinuityContractError } from './modeContract.js';
 import { videoLoraUnsupportedError, routesToWindowsHelper } from './runtimes.js';
 import { buildLtx2Args, buildLtx25CudaArgs, buildLtxUpscaleArgs } from './renderArgs/ltx.js';

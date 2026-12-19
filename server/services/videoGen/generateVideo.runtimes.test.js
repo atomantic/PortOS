@@ -637,7 +637,7 @@ describe('generateVideo — MiniMax H3 MLX contract', () => {
   // just the first would load a module tree with most of its layers missing.
   it('forwards every shard of a multi-shard text encoder', async () => {
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');
-    const { downloadableVideoTextEncoder } = await import('../../lib/videoTextEncoders.js');
+    const { downloadableVideoTextEncoder } = await import('../../lib/video/videoTextEncoders.js');
     const spawnMock = vi.mocked(spawnDetached);
     spawnMock.mockClear();
 

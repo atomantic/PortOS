@@ -3,7 +3,7 @@ import { extname } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveContainedRegularFile, resolveGalleryVideo } from '../../lib/pathSafety.js';
 import { PATHS } from '../../lib/paths.js';
-import { MAX_VIDEO_SCENE_CUTS } from '../../lib/videoSceneCuts.js';
+import { MAX_VIDEO_SCENE_CUTS } from '../../lib/video/videoSceneCuts.js';
 import { inspectDownloadedVideo } from '../videoInspection.js';
 
 const NEAR_BEAT_MS = 120;

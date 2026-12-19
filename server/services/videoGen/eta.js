@@ -52,7 +52,7 @@ const entryTime = (entry) => {
 
 /**
  * Normalize a record's / request's speed profile to a single comparable key. Absence and
- * the default profile are the same bucket (lib/videoSpeedProfiles.js). Kept local so
+ * the default profile are the same bucket (lib/video/videoSpeedProfiles.js). Kept local so
  * this module stays free of registry dependencies.
  */
 const DEFAULT_SPEED_BUCKET = 'quality';

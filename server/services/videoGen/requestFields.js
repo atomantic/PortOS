@@ -7,7 +7,7 @@ import {
   MAX_REFERENCE_IMAGE_UPLOADS,
   REFERENCE_IMAGE_UPLOAD_FIELDS,
   PREVIEW_UPLOAD_FIELDS,
-} from '../../lib/videoGenRequestFields.js';
+} from '../../lib/video/videoGenRequestFields.js';
 
 export {
   VIDEO_GEN_LOCAL_ONLY_FIELDS,

@@ -6,7 +6,7 @@ import {
   sanitizeFinishProfiles,
   finishTargetForModel,
 } from './videoFinishProfiles.js';
-import { VIDEO_BUCKET_MLX, VIDEO_BUCKET_CUDA } from './mediaModelBuckets.js';
+import { VIDEO_BUCKET_MLX, VIDEO_BUCKET_CUDA } from '../mediaModelBuckets.js';
 
 // The shipped registry is loaded via the runtime DEFAULT_REGISTRY, which is
 // applied on fresh installs via seedIfMissing(). mediaModels.test.js already
@@ -101,7 +101,7 @@ describe('validateFinishProfileGraph', () => {
   });
 
   it('passes for every shipped platform list — a typo in the registry fails here', async () => {
-    const { loadMediaModels } = await import('./mediaModels.js');
+    const { loadMediaModels } = await import('../mediaModels.js');
     const registry = loadMediaModels();
     for (const platform of [VIDEO_BUCKET_MLX, VIDEO_BUCKET_CUDA]) {
       const entries = registry.video[platform];

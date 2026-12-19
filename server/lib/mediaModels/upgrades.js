@@ -13,11 +13,11 @@ import {
   readVideoDefault,
 } from '../mediaModelBuckets.js';
 import { RUNNER_FAMILIES, flux2RepoRevision, diffusersRepoRevision } from '../runners.js';
-import { applyVideoDisclosures } from '../videoDisclosure.js';
-import { applyVideoFinishProfiles, sanitizeFinishProfiles } from '../videoFinishProfiles.js';
-import { applyVideoSpeedProfiles, sanitizeSpeedProfiles } from '../videoSpeedProfiles.js';
+import { applyVideoDisclosures } from '../video/videoDisclosure.js';
+import { applyVideoFinishProfiles, sanitizeFinishProfiles } from '../video/videoFinishProfiles.js';
+import { applyVideoSpeedProfiles, sanitizeSpeedProfiles } from '../video/videoSpeedProfiles.js';
 import { applyMiniMaxH3MemoryProfiles, sanitizeMiniMaxH3MemoryProfiles } from '../minimaxH3Memory.js';
-import { LTX25_AUDIO_PROFILE } from '../videoDurationProfiles.js';
+import { LTX25_AUDIO_PROFILE } from '../video/videoDurationProfiles.js';
 import {
   LTX25_FAST_PROFILE_DESCRIPTION, LTX25_MLX_Q8_ID, LTX25_MLX_Q8_RETIRED_WEIGHTS, LTX25_MLX_Q8_WEIGHTS,
   LTX25_RETIRED_FAST_PROFILE_DESCRIPTIONS,
@@ -635,7 +635,7 @@ const resolveRetiredDefault = (configuredId, entries) => {
 // the successor entry; any other default is the user's pick and stays.
 export const SUPERSEDED_VIDEO_DEFAULTS = Object.freeze({
   // FastMetal is text-to-video only and is now offered only when installed
-  // (lib/videoModelOffer.js), so it can no longer be the shipped default.
+  // (lib/video/videoModelOffer.js), so it can no longer be the shipped default.
   fastmetal_5b_qad: 'ltx25_mlx_q8',
 });
 

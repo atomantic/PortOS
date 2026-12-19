@@ -1,4 +1,4 @@
-import { isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
+import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 /**
  * Hosted preparation policy and provider-specific queue fields. Configuration
  * is read from this submission's live settings; fal/Reactor credentials never
@@ -10,7 +10,7 @@ import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, buildFalVideoRequest, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, RUNWAY_FORM_REFERENCE_LABEL, getRunwayVideoModel, runwayModelTakesText } from '../../lib/runwayVideoModels.js';
-import { isDefaultI2vReferenceMode } from '../../lib/videoReferenceModes.js';
+import { isDefaultI2vReferenceMode } from '../../lib/video/videoReferenceModes.js';
 import { VIDEO_GEN_MODE, isVideoModeUsable } from './modes.js';
 import { getRunwaySpecialVideoModel, buildRunwaySpecialVideoRequest } from '../../lib/runwaySpecialVideoModels.js';
 import { validateRunwayVideoInput } from './runwayVideoInputs.js';

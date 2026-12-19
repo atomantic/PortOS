@@ -14,7 +14,7 @@
  * checks, so the picker never offers a model the render refuses.
  */
 import { MINIMAX_H3_REF2VA_RUNTIME, isLtx2FamilyRuntime } from '../runners.js';
-import { resolveVideoSupportedModes } from '../videoModeProfiles.js';
+import { resolveVideoSupportedModes } from '../video/videoModeProfiles.js';
 
 /** Whether `model` can animate a cutaway's still. */
 export const localModelRendersCutaway = (model) => !!model && resolveVideoSupportedModes(model).includes('image');

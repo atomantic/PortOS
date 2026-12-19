@@ -10,8 +10,8 @@
 import { getVideoModels, getDefaultVideoModelId } from '../../lib/mediaModels.js';
 import { supportsWarmVideoBatch } from './batch.js';
 import { a2vLoraStageCapable, byovRuntimeLoraCapable, modelAnchorsLastFrame, runtimeUsesMlx } from './runtimes.js';
-import { publicVideoTextEncoderOptions } from '../../lib/videoTextEncoders.js';
-import { publicContinuationCapability } from '../../lib/videoContinuity.js';
+import { publicVideoTextEncoderOptions } from '../../lib/video/videoTextEncoders.js';
+import { publicContinuationCapability } from '../../lib/video/videoContinuity.js';
 
 // Attach the runtime capabilities a model entry can't express on its own:
 // whether an FFLF last frame is a real anchor, and whether the *installed* BYOV
@@ -23,7 +23,7 @@ import { publicContinuationCapability } from '../../lib/videoContinuity.js';
 // resolvers, so the render path and the API payload can never disagree about
 // what a model supports.
 // Also attached: the substitutable prompt conditioners the model's runtime can
-// load (lib/videoTextEncoders.js). Decorated rather than declared on the
+// load (lib/video/videoTextEncoders.js). Decorated rather than declared on the
 // registry entry so the picker can never offer an option this build's runner
 // has no key-remap for — and empty for every runtime without substitutions, so
 // the client renders no picker instead of a one-entry select.

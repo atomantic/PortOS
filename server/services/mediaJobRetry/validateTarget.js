@@ -8,7 +8,7 @@ import { refineImagePixelCap, PIXEL_CAP_MESSAGE } from '../../lib/sharedSchemas.
 import { mediaJobExecutionLane } from '../../lib/generationModes.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../../lib/imageGenCapabilities.js';
 import { assertLocalImageModelInputs } from '../../lib/localImageModelInputs.js';
-import { resolveContinuityRequest } from '../../lib/videoContinuity.js';
+import { resolveContinuityRequest } from '../../lib/video/videoContinuity.js';
 
 function validateRetryBounds(job, params, rawOverrides) {
   if (job.kind === 'video') {

@@ -3,7 +3,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, failValidation, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { eraseBodySchema, erasePlanQuerySchema, historyIdSchema } from '../lib/videoGenValidation.js';
+import { eraseBodySchema, erasePlanQuerySchema, historyIdSchema } from '../lib/video/videoGenValidation.js';
 import { enqueueFalVideoErase, planEraseHistoryItem } from '../services/videoGen/falEraseJob.js';
 
 const router = Router();

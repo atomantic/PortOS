@@ -17,8 +17,8 @@
  * how to surface a failing lint (block submission, warn, retry the prompt).
  */
 
-import { resolveBibleDescriptor } from './scriptVideoCompiler.js';
-import { escapeRegExp } from './textUtils.js';
+import { resolveBibleDescriptor } from '../scriptVideoCompiler.js';
+import { escapeRegExp } from '../textUtils.js';
 
 export const MAX_CLIP_PROMPT_LENGTH = 800;
 const HARD_CUT_PREFIX = 'Hard cut to';

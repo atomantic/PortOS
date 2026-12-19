@@ -2,7 +2,7 @@
 
 import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
-import { createVideoDiagnosticTail } from '../../lib/videoFailure.js';
+import { createVideoDiagnosticTail } from '../../lib/video/videoFailure.js';
 import { createLineReader } from '../../lib/streamLines.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { videoGenEvents } from './events.js';

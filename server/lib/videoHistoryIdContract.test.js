@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { isValidVideoHistoryId, historyRecordIdSchema } from './videoHistoryReadValidation.js';
-import { historyIdSchema, stitchBodySchema } from './videoGenValidation.js';
+import { isValidVideoHistoryId, historyRecordIdSchema } from './video/videoHistoryReadValidation.js';
+import { historyIdSchema, stitchBodySchema } from './video/videoGenValidation.js';
 import { promptFromMediaSchema } from './mediaJobsValidation.js';
 
 const UUID = '123e4567-e89b-42d3-a456-426614174000';

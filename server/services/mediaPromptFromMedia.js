@@ -1,6 +1,6 @@
 import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
-import { isValidVideoHistoryId } from '../lib/videoHistoryReadValidation.js';
+import { isValidVideoHistoryId } from '../lib/video/videoHistoryReadValidation.js';
 /**
  * Reverse-engineer an image-gen and/or video-gen prompt from a still or clip.
  *

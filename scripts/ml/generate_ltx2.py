@@ -1520,7 +1520,7 @@ def _apply_legacy_image_strength(image_strength: float) -> bool:
 
 # Conditioning strength applied to a loose ("inspire") reference when the caller
 # passes no --image-strength. PortOS resolves the same default server-side and
-# always sends an explicit value (see lib/videoReferenceModes.js —
+# always sends an explicit value (see lib/video/videoReferenceModes.js —
 # INSPIRE_DEFAULT_IMAGE_STRENGTH is authoritative), so this only covers a direct
 # CLI invocation of this script.
 INSPIRE_DEFAULT_IMAGE_STRENGTH = 0.35
@@ -1609,7 +1609,7 @@ def _image_conditioning_kwargs(generate_and_save, image: str | None,
 #      the alternative is silently shipping an unanchored clip.
 #
 # Scoped to `--mode image`: that is the only mode whose whole promise is "the
-# reference IS frame one" (lib/videoReferenceModes.js). T2V has a uniform mask
+# reference IS frame one" (lib/video/videoReferenceModes.js). T2V has a uniform mask
 # and nothing to preserve, and the FFLF/extend/a2v pipelines are left byte-
 # identical — this seam is not on their path unless they route through the same
 # ancestral loop, which they do not on any pin PortOS ships.

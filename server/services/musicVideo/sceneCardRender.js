@@ -101,7 +101,7 @@ async function buildSceneClipSubmission(project, scene, input = {}) {
 export async function renderSceneClips(project, { sceneId, ...input } = {}, options = {}) {
   const scene = sceneOrThrow(project, sceneId);
   const body = await buildSceneClipSubmission(project, scene, input);
-  const { generateBodySchema } = await import('../../lib/videoGenValidation.js');
+  const { generateBodySchema } = await import('../../lib/video/videoGenValidation.js');
   const { submitVideoGenJob } = await import('../videoGen/submitJob.js');
   const parsed = generateBodySchema.safeParse(body);
   if (!parsed.success) failValidation(parsed);

@@ -9,7 +9,7 @@ import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { VIDEO_BUCKET_MLX, readVideoBucket } from '../../server/lib/mediaModelBuckets.js';
-import { LTX25_AUDIO_PROFILE } from '../../server/lib/videoDurationProfiles.js';
+import { LTX25_AUDIO_PROFILE } from '../../server/lib/video/videoDurationProfiles.js';
 
 const REL_PATH = 'data/media-models.json';
 const PROFILE_KEYS = Object.freeze(['audioDurationDriven', 'frameStride', 'maxNumFrames']);

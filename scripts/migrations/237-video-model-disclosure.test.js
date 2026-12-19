@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import migration from './237-video-model-disclosure.js';
-import { VIDEO_MODEL_DISCLOSURES } from '../../server/lib/videoDisclosure.js';
+import { VIDEO_MODEL_DISCLOSURES } from '../../server/lib/video/videoDisclosure.js';
 
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));

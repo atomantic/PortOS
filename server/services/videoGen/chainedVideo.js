@@ -1,4 +1,4 @@
-import { normalizeVideoFailure } from '../../lib/videoFailure.js';
+import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 /** Multi-chunk local-video orchestration. */
 
 import { join } from 'path';
@@ -10,7 +10,7 @@ import { probeFrameCount, trimVideoFromFrame } from '../../lib/ffmpeg.js';
 import {
   resolveContinuityRequest, extendLatentFrames,
   contextPrefixFrames, tailWindowStartFrame, continuationContract,
-} from '../../lib/videoContinuity.js';
+} from '../../lib/video/videoContinuity.js';
 import { broadcastSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { videoGenEvents } from './events.js';
 import { loadHistory, mutateVideoHistory } from './history.js';
@@ -19,7 +19,7 @@ import { estimateRenderMs } from './eta.js';
 import {
   resolveVideoSpeedProfileForModes, speedProfileDeclineReasonForModes,
   resolveVideoSampler, inferEffectiveVideoMode,
-} from '../../lib/videoSpeedProfiles.js';
+} from '../../lib/video/videoSpeedProfiles.js';
 import { videoJobState } from './jobState.js';
 import { DEFAULT_NUM_FRAMES, resolveVideoDimensions } from './renderArgs.js';
 import { extractLastFrame } from './frameExtraction.js';
@@ -32,7 +32,7 @@ import { generateVideo, resolveVideoModel, defaultVideoModelId } from './generat
 // logical job through the chain) while each inner chunk runs as a normal
 // generateVideo() with its own inner jobId, file, and history entry.
 //
-// Continuation strategy (`lib/videoContinuity.js`, tunable via
+// Continuation strategy (`lib/video/videoContinuity.js`, tunable via
 // `contextFrames`):
 //
 //   'window' — chunk N+1 is an `extend` render conditioned on a clip cut from

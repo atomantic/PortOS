@@ -21,7 +21,7 @@ export {
   UPSCALE_METHODS, DEFAULT_UPSCALE_METHOD,
   FAL_SEEDVR2_TARGET_RESOLUTIONS, DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION,
   REALESRGAN_MODEL_IDS, DEFAULT_REALESRGAN_MODEL,
-} from '../../lib/videoGenRequestFields.js';
+} from '../../lib/video/videoGenRequestFields.js';
 
 // Real-ESRGAN (#19985) runs the official ncnn-Vulkan build frame by frame on
 // the local GPU lane. Each selectable weight names the network file the binary

@@ -10,7 +10,7 @@ import { enqueueJob } from '../mediaJobQueue/index.js';
 import { updateStageWithLatest, assertStageUnlocked } from './issues.js';
 import { buildStoryboardsSceneOwner, buildStoryboardsShotOwner } from './owners.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { VIDEO_PROMPT_MAX } from '../../lib/videoGenValidation.js';
+import { VIDEO_PROMPT_MAX } from '../../lib/video/videoGenValidation.js';
 import { resolveStoryboardTarget } from '../../lib/storyboardScenes.js';
 import { matchCharactersInText } from '../../lib/scenePrompt.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../lib/mediaModels.js';

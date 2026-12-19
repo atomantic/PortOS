@@ -1,5 +1,5 @@
 import { MUSIC_VIDEO_UPSCALERS, musicVideoUpscaleSettings } from '../../../../server/lib/musicVideo/musicVideoUpscale.js';
-import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../../../../server/lib/videoGenRequestFields.js';
+import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../../../../server/lib/video/videoGenRequestFields.js';
 import { HIGGSFIELD_VIDEO_MODELS, HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../../../../server/lib/higgsfieldVideoModels.js';
 import { GOOGLE_VIDEO_MODELS, GOOGLE_DEFAULT_VIDEO_MODEL } from '../../../../server/lib/googleVideoModels.js';
 import { useRunwayCatalog } from '../../hooks/useRunwayCatalog.js';

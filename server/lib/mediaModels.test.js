@@ -402,7 +402,7 @@ describe('mediaModels registry', () => {
     // PortOS actually downloads, not the 200 GB repo total. The review DATE is
     // read from the module so a routine re-check of the disclosure facts
     // doesn't turn this assertion red.
-    const { VIDEO_DISCLOSURE_REVIEWED_AT } = await import('./videoDisclosure.js');
+    const { VIDEO_DISCLOSURE_REVIEWED_AT } = await import('./video/videoDisclosure.js');
     expect(ltx25.disclosure).toMatchObject({
       estimatedDownloadGb: 71.1,
       reviewedAt: VIDEO_DISCLOSURE_REVIEWED_AT,
@@ -639,7 +639,7 @@ describe('mediaModels registry', () => {
     });
 
     it('ships a runtime table row for every runtime in the seed, on both platforms', async () => {
-      const { VIDEO_RUNTIME_MODES } = await import('./videoModeProfiles.js');
+      const { VIDEO_RUNTIME_MODES } = await import('./video/videoModeProfiles.js');
       const { loadMediaModels } = await import('./mediaModels.js');
       const { video } = loadMediaModels();
       for (const entry of [...video.mlx, ...video.cuda]) {

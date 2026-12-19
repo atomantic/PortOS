@@ -4,7 +4,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { filmScript } from '../../lib/film/filmScript.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
-import { historySourceDuration } from '../../lib/videoTimelineSourceSpans.js';
+import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
 import { validateSegments, validateAudio } from '../videoTimeline/segments.js';
 
 const invalid = (message, status = 422) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT' });

@@ -6,7 +6,7 @@ import { discardUnpublishedVideo } from './generateVideoHelpers.js';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
-import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
+import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 import { PATHS, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {

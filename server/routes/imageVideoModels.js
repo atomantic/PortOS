@@ -23,7 +23,7 @@ import {
   patchUserModelEntry,
   removeUserModelEntry,
 } from '../lib/mediaModels.js';
-import { publicTextEncoderOption, videoTextEncoderOptions } from '../lib/videoTextEncoders.js';
+import { publicTextEncoderOption, videoTextEncoderOptions } from '../lib/video/videoTextEncoders.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { addModelFromHuggingface } from '../services/mediaModelInstall.js';
 import { getMediaModelStorage } from '../services/mediaModelStorage.js';

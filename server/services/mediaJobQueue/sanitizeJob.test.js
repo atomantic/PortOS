@@ -1,4 +1,4 @@
-import { resolveContinuityRequest } from '../../lib/videoContinuity.js';
+import { resolveContinuityRequest } from '../../lib/video/videoContinuity.js';
 import { describe, expect, it } from 'vitest';
 import { sanitizeJob } from './sanitizeJob.js';
 

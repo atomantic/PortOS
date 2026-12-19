@@ -2,7 +2,7 @@
 
 import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
-import { sanitizeContinuation } from '../lib/videoContinuationProvenance.js';
+import { sanitizeContinuation } from '../lib/video/videoContinuationProvenance.js';
 import { Router } from '../lib/http/index.js';
 import { basename } from 'path';
 import { randomUUID } from 'crypto';
@@ -28,7 +28,7 @@ import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
 import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
 import { getProject } from '../services/musicVideo/projects.js';
 import { videoCancelBodySchema, videoExtendBodySchema } from '../lib/mediaGenerationValidation.js';
-import { batchIdParamsSchema, generateBodySchema, handheldBodySchema, historyIdSchema, overnightBodySchema, overnightQuerySchema, promptPreviewBodySchema, stitchBodySchema, trimBodySchema, verticalBodySchema } from '../lib/videoGenValidation.js';
+import { batchIdParamsSchema, generateBodySchema, handheldBodySchema, historyIdSchema, overnightBodySchema, overnightQuerySchema, promptPreviewBodySchema, stitchBodySchema, trimBodySchema, verticalBodySchema } from '../lib/video/videoGenValidation.js';
 
 const router = Router();
 

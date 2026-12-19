@@ -3,7 +3,7 @@
  * site that persists a remote-job marker projects local params onto the wire identically.
  */
 
-import { isDefaultA2vLoraStages } from './videoLoraStageValidation.js';
+import { isDefaultA2vLoraStages } from './video/videoLoraStageValidation.js';
 /**
  * One builder for the versioned federated-media submission body.
  *

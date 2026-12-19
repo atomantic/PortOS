@@ -6,7 +6,7 @@
  * the worker offset for pre-sliced audio on the supplied request body.
  */
 
-import { resolveContextFrames, resolveContinuityRequest } from '../../lib/videoContinuity.js';
+import { resolveContextFrames, resolveContinuityRequest } from '../../lib/video/videoContinuity.js';
 import { getSettings } from '../settings.js';
 import { resolveStoryboardGuidanceInputs } from './storyboardGuidance.js';
 import { resolveRequestedVideoBackend, resolveVideoRequestModel, validateDeclaredInputs, validateVideoLorasAndSpeed } from './validateVideoContract.js';

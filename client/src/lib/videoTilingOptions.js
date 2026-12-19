@@ -4,10 +4,10 @@
 // Single source consumed by `VideoGen.jsx`, saved-video normalization, and Remix/requeue callers.
 // Mirrors the server's `z.enum` in `server/routes/videoGen.js`.
 //
-// Video tiling options. The mode list is the server's (server/lib/videoTiling.js,
+// Video tiling options. The mode list is the server's (server/lib/video/videoTiling.js,
 // also the video-gen route enums); this file only attaches labels. A new mode
 // needs a label here — the labels test fails until it has one.
-import { VIDEO_TILING_MODES } from '../../../server/lib/videoTiling.js';
+import { VIDEO_TILING_MODES } from '../../../server/lib/video/videoTiling.js';
 
 const TILING_LABELS = {
   auto: 'Auto (recommended)',

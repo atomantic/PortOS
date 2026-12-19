@@ -18,7 +18,7 @@ import { musicVideoEvents } from './musicVideo/events.js';
 import { getHistoryItem } from './videoGen/history.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { probeVideoDuration, safeUnder } from '../lib/ffmpeg.js';
-import { detectVideoSceneCuts } from '../lib/videoSceneCuts.js';
+import { detectVideoSceneCuts } from '../lib/video/videoSceneCuts.js';
 import { proposeSequenceTakeOffsets } from '../lib/musicVideo/musicVideoSequenceTake.js';
 import { round3 } from '../lib/primitives/roundNumber.js';
 

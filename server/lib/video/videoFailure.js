@@ -5,7 +5,7 @@
  * retains bounded stdout/stderr diagnostics without grouping bare exit codes.
  */
 import { createHash } from 'crypto';
-import { scrubSecretTokens } from './secretText.js';
+import { scrubSecretTokens } from '../secretText.js';
 
 const MAX_TAIL_BYTES = 8192;
 const MAX_CAUSE_LENGTH = 240;

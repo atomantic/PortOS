@@ -2,8 +2,8 @@
  * Shared finite motion/refine multiplier schema and legacy-default predicate for A2V user LoRAs.
  */
 
-import { z } from './schema/index.js';
-import { ServerError } from './errorHandler.js';
+import { z } from '../schema/index.js';
+import { ServerError } from '../errorHandler.js';
 
 export const a2vLoraStageStrengthsSchema = z.tuple([
   z.number().finite().min(0).max(1), z.number().finite().min(0).max(1),

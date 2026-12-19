@@ -7,7 +7,7 @@ import {
   miniMaxH3SpeedProfileDeclineReason,
 } from './minimaxH3SpeedProfiles.js';
 import { getShippedMediaRegistry } from './mediaModels.js';
-import { applyVideoSpeedProfiles, resolveVideoSpeedProfile, validateSpeedProfileTable } from './videoSpeedProfiles.js';
+import { applyVideoSpeedProfiles, resolveVideoSpeedProfile, validateSpeedProfileTable } from './video/videoSpeedProfiles.js';
 
 const model = (profile) => ({ ...profile.model, ...(profile.checkpoint ? { requiredWeights: [profile.checkpoint] } : {}), samplerLocked: true, steps: 9, guidance: 0, speedProfiles: [structuredClone(profile)] });
 

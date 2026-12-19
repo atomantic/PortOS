@@ -4,7 +4,7 @@
  * Video Eraser without modifying the original clip.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DEFAULT_ERASE_METHOD } from '../../../../server/lib/videoGenRequestFields.js';
+import { DEFAULT_ERASE_METHOD } from '../../../../server/lib/video/videoGenRequestFields.js';
 import { formatUsd } from '../../lib/formatters';
 import { Link } from '../../lib/router/index.js';
 import { eraseVideo, getVideoErasePlan } from '../../services/apiImageVideo';

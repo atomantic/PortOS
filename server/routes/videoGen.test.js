@@ -15,7 +15,7 @@ import {
 import { describe, it, expect, vi } from 'vitest';
 import { join, resolve } from 'path';
 import { request } from '../lib/testHelper.js';
-import { DEFAULT_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES } from '../lib/videoContinuity.js';
+import { DEFAULT_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES } from '../lib/video/videoContinuity.js';
 import { copyFile } from 'fs/promises';
 import * as videoGenService from '../services/videoGen/local.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
@@ -24,7 +24,7 @@ import { getTrack } from '../services/tracks/index.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
 import { listIcLoraWeights } from '../lib/icLoraWeights.js';
 import { isAudioMime } from './videoGen.js';
-import { LOCAL_ONLY_VIDEO_PARAMS } from '../lib/videoGenValidation.js';
+import { LOCAL_ONLY_VIDEO_PARAMS } from '../lib/video/videoGenValidation.js';
 
 // isAudioMime is the gating function inside the fileFilter callback. The
 // multipart mock in these route tests bypasses fileFilter entirely, so we

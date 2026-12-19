@@ -1,10 +1,10 @@
-import { isDefaultA2vLoraStages } from '../../../lib/videoLoraStageValidation.js';
+import { isDefaultA2vLoraStages } from '../../../lib/video/videoLoraStageValidation.js';
 import { existsSync } from 'fs';
 import { totalmem } from 'os';
 import { ServerError } from '../../../lib/errorHandler.js';
-import { isDefaultI2vReferenceMode, normalizeI2vReferenceMode } from '../../../lib/videoReferenceModes.js';
-import { isDefaultVideoStreamingMode } from '../../../lib/videoStreamingMode.js';
-import { extendLatentFrames } from '../../../lib/videoContinuity.js';
+import { isDefaultI2vReferenceMode, normalizeI2vReferenceMode } from '../../../lib/video/videoReferenceModes.js';
+import { isDefaultVideoStreamingMode } from '../../../lib/video/videoStreamingMode.js';
+import { extendLatentFrames } from '../../../lib/video/videoContinuity.js';
 import { isLtx2FamilyRuntime } from '../../../lib/runners.js';
 import { isIcLoraMode, icLoraSpecForMode, icLoraSupportsRuntime, icLoraFrameIssue } from '../../../lib/icLoraWeights.js';
 import {
@@ -369,7 +369,7 @@ export const buildLtx2Args = async ({ model, ltxModelPath, prompt, negativePromp
     // Translate the user's requested numFrames into a latent-frame count for
     // ExtendPipeline. Shared with the chain orchestrator, which needs the same
     // number to work out how much of the render is echoed source (see
-    // `lib/videoContinuity.js`) — the two MUST agree or the trim is wrong.
+    // `lib/video/videoContinuity.js`) — the two MUST agree or the trim is wrong.
     args.push('--extend-frames', String(extendLatentFrames(numFrames, model.runtime)));
     args.push('--extend-direction', 'after');
   }

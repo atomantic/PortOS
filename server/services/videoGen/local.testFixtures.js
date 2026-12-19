@@ -193,7 +193,7 @@ export const settingsFactory = () => ({
 });
 
 export const mediaModelsFactory = async () => {
-  const { applyVideoSpeedProfiles } = await import('../../lib/videoSpeedProfiles.js');
+  const { applyVideoSpeedProfiles } = await import('../../lib/video/videoSpeedProfiles.js');
   return ({
   getVideoModels: vi.fn(() => applyVideoSpeedProfiles([
     { id: 'ltx2_unified', name: 'LTX-2 Unified', runtime: 'ltx2', repo: 'Lightricks/LTX-Video', steps: 30, guidance: 3.5 },

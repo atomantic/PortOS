@@ -3,7 +3,7 @@
  *
  * A draft is finishable only when the record alone reproduces the same composition at higher quality: written by the finish-aware writer (`renderInputsVersion`; legacy records degrade to "not finishable", absent must never read as "empty"),
  * NO conditioning inputs and a plain text-to-video render (image / FFLF / extend / a2v / IC drafts have no durable reference; deliberate first slice), a single render (not stitched/chained/upscaled), the resolved seed it rendered with, and a model
- * declaring a `finishModelId` that is present in the runnable model list. Mirrors `finishTargetForModel` in `server/lib/videoFinishProfiles.js`; registry edges are server-declared and ride on the `/api/video-gen/status` model entries, so there is no client pair table to drift.
+ * declaring a `finishModelId` that is present in the runnable model list. Mirrors `finishTargetForModel` in `server/lib/video/videoFinishProfiles.js`; registry edges are server-declared and ride on the `/api/video-gen/status` model entries, so there is no client pair table to drift.
  */
 
 // Mirror of RENDER_INPUTS_VERSION in server/services/videoGen/generateVideoHelpers.js.

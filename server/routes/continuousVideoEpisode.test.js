@@ -17,10 +17,10 @@ vi.mock('../services/videoGen/continuousVideo.js', () => ({
   cancelContinuousVideoEpisode: vi.fn(async () => ({ ok: false, code: 'NOT_FOUND', error: 'Episode job not found' })),
   CONTINUOUS_VIDEO_BACKENDS: ['local', 'reactor', 'fal'],
 }));
-vi.mock('../lib/videoPromptLinter.js', () => ({ lintClips: vi.fn() }));
+vi.mock('../lib/video/videoPromptLinter.js', () => ({ lintClips: vi.fn() }));
 
 import * as continuousVideo from '../services/videoGen/continuousVideo.js';
-import { lintClips } from '../lib/videoPromptLinter.js';
+import { lintClips } from '../lib/video/videoPromptLinter.js';
 import continuousVideoEpisodeRoutes from './continuousVideoEpisode.js';
 
 const scenes = [{ sceneId: 's1', location: 'loc1', lines: [{ type: 'action', text: 'A quiet street.' }] }];
@@ -174,7 +174,7 @@ describe('continuousVideoEpisode routes', () => {
     it('attaches SSE immediately after POST while cold module import is still pending and streams setup rejection', async () => {
       vi.resetModules();
       vi.doUnmock('../services/videoGen/continuousVideo.js');
-      vi.doUnmock('../lib/videoPromptLinter.js');
+      vi.doUnmock('../lib/video/videoPromptLinter.js');
       vi.doMock('../services/mediaJobQueue/index.js', async () => {
         await new Promise((resolve) => setTimeout(resolve, 30));
         return {
@@ -222,7 +222,7 @@ describe('continuousVideoEpisode routes', () => {
     it('discovers a running episode via GET /active and cancels it via POST /:jobId/cancel with a canceled SSE frame', async () => {
       vi.resetModules();
       vi.doUnmock('../services/videoGen/continuousVideo.js');
-      vi.doUnmock('../lib/videoPromptLinter.js');
+      vi.doUnmock('../lib/video/videoPromptLinter.js');
       let capturedInnerId = null;
       const falCancelMock = vi.fn(() => true);
       vi.doMock('../services/videoGen/fal.js', () => ({

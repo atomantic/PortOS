@@ -147,7 +147,7 @@ import {
 } from '../lib/hfCache.js';
 import { isHfRepoId } from '../lib/mediaModels.js';
 import { verifyPinnedHfCache, repairPinnedHfCache } from '../services/hfPinnedCache.js';
-import { downloadableVideoTextEncoders } from '../lib/videoTextEncoders.js';
+import { downloadableVideoTextEncoders } from '../lib/video/videoTextEncoders.js';
 
 describe('Video Gen integrity routes', () => {
   let app;

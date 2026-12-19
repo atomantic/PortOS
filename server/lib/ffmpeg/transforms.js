@@ -139,7 +139,7 @@ const appendFilter = (chain, filter) => {
 // tail window handed to LTX-2's extend pipeline is "keep the last N frames"
 // (startFrame = total - N), and trimming the echoed context back off an extend
 // render is "keep everything after the echo" (startFrame = prefix length). See
-// `lib/videoContinuity.js` for how those indices are derived.
+// `lib/video/videoContinuity.js` for how those indices are derived.
 //
 // Frame-exact by construction: the `trim` filter cuts on a frame INDEX rather
 // than a timestamp, so the seam can't drift by a frame the way an `-ss` seek
@@ -451,7 +451,7 @@ const extendOutputs = ({ audio, videoLabel, videoCodecArgs, outPath, masterOutPa
 // model's new frames: input 0 is the source clip (kept for frames
 // `[0, keepFrames)`), input 1 is the render (kept from `newStartFrame` on).
 // Lets a plain Extend deliver the source as shot instead of the model's VAE
-// decode of it; `lib/videoContinuity.js#planExtendSplice` supplies the indices.
+// decode of it; `lib/video/videoContinuity.js#planExtendSplice` supplies the indices.
 //
 // Video is one single encode of source + new — never a per-round compounding of
 // the model's own decode. Geometry and rate normalize to the RENDER's, which is

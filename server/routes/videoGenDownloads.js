@@ -8,7 +8,7 @@ import { registerArtifactRoutes } from '../lib/modelArtifactRoutes.js';
 import { listVideoModels, BYOV_RUNTIME_INFO, isByovRuntimeReady } from '../services/videoGen/local.js';
 import { getTextEncoderSpec, isHfRepoId } from '../lib/mediaModels.js';
 import { listIcLoraWeights, icLoraWeightCandidates, findCachedIcLoraWeight, icLoraWeightKey, icLoraProbesExactFile } from '../lib/icLoraWeights.js';
-import { publicTextEncoderOption } from '../lib/videoTextEncoders.js';
+import { publicTextEncoderOption } from '../lib/video/videoTextEncoders.js';
 import { repairModelCache, repairCachedFile, summarizeVerify } from '../lib/hfCache.js';
 import {
   modelDownloadTargets, textEncoderDownloadTarget, textEncoderDownloadTargets,
@@ -23,7 +23,7 @@ import {
   streamVideoRuntimeInstall,
 } from '../services/videoGen/runtimeInstaller.js';
 import { modelDownloadParamsSchema, icLoraDownloadParamsSchema, textEncoderDownloadParamsSchema } from '../lib/mediaGenerationValidation.js';
-import { speedProfileDownloadQuerySchema } from '../lib/videoGenValidation.js';
+import { speedProfileDownloadQuerySchema } from '../lib/video/videoGenValidation.js';
 
 const router = Router();
 
@@ -122,7 +122,7 @@ router.get('/models/status', asyncHandler(async (_req, res) => {
       return { id: m.id, ...await modelCacheStatus(m, verifyCache) };
     })),
     sharedTextEncoderCacheStatus(),
-    // Substitutable prompt conditioners (lib/videoTextEncoders.js) — the same
+    // Substitutable prompt conditioners (lib/video/videoTextEncoders.js) — the same
     // `{ id, repo, cached, sizeBytes, integrity }` badge shape as the models and
     // the IC weights, so the video form renders their Download button and
     // Repair banner with the existing components. Scoped to the ONE pinned file

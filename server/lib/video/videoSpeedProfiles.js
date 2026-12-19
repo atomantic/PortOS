@@ -17,8 +17,8 @@
  * The relationship between a model and its profiles is DECLARED here — not
  * inferred from a runtime name — and attached to registry entries as
  * `speedProfiles` by `applyVideoSpeedProfiles`, the same load-time backfill
- * pattern `applyVideoDisclosures` (lib/videoDisclosure.js) and
- * `applyVideoFinishProfiles` (lib/videoFinishProfiles.js) use. Migration 295
+ * pattern `applyVideoDisclosures` (lib/video/videoDisclosure.js) and
+ * `applyVideoFinishProfiles` (lib/video/videoFinishProfiles.js) use. Migration 295
  * makes it durable on disk for installs that already persisted
  * `data/media-models.json`.
  *
@@ -56,12 +56,12 @@
  */
 
 import { isDeepStrictEqual } from 'node:util';
-import { LTX2_FAMILY_RUNTIMES } from './runners.js';
-import { LTX25_FAST_PROFILE_DESCRIPTION, LTX25_MLX_Q8_WEIGHTS } from './ltx25MlxWeights.js';
+import { LTX2_FAMILY_RUNTIMES } from '../runners.js';
+import { LTX25_FAST_PROFILE_DESCRIPTION, LTX25_MLX_Q8_WEIGHTS } from '../ltx25MlxWeights.js';
 import {
   MINIMAX_H3_LIGHTX2V_PROFILE, MINIMAX_H3_LIGHTX2V_MLX_PROFILE, MINIMAX_H3_FLEX_MLX_PROFILE, isMiniMaxH3SpeedProfile, isMiniMaxH3SpeedProfileRequest,
   isPinnedMiniMaxH3SpeedProfile, miniMaxH3SpeedProfileDeclineReason,
-} from './minimaxH3SpeedProfiles.js';
+} from '../minimaxH3SpeedProfiles.js';
 import {
   SPEED_PROFILE_DEFAULT_ID, TWO_STAGE_SPEED_PROFILE_MODES, effectiveSpeedProfileMode, isDefaultSpeedProfile,
   speedProfileAcceptsMode, speedProfileModes, videoSpeedProfiles,
