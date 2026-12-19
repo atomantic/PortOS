@@ -43,9 +43,10 @@ const domFacts = () => {
   };
 };
 
-async function visitOnce({ context, origin, path, redact, tailMs }) {
+async function visitOnce({ context, origin, path, redact, tailMs, blocked }) {
   const traffic = createTrafficAccumulator({ label: redact });
   const timings = createTimingTracker({ label: redact });
+  const blockedIds = new Set();
   const page = await context.newPage();
   let consoleErrors = 0;
   // A write the transport blocked logs its own console error; that is the audit, not the page.
@@ -54,7 +55,18 @@ async function visitOnce({ context, origin, path, redact, tailMs }) {
   try {
     page.setDefaultTimeout(STAGE_TIMEOUT_MS);
     const cdp = await context.newCDPSession(page);
-    for (const name of CDP_EVENTS) cdp.on('Network.' + name, event => { traffic.event(name, event); timings.event(name, event); });
+    for (const name of CDP_EVENTS) {
+      cdp.on('Network.' + name, event => {
+        if (name === 'loadingFailed' && /ERR_BLOCKED_BY_CLIENT/.test(event.errorText || '')) {
+          blockedIds.add(event.requestId);
+        }
+        const forwarded = name === 'loadingFailed' && blockedIds.has(event.requestId)
+          ? { ...event, canceled: true }
+          : event;
+        traffic.event(name, forwarded);
+        timings.event(name, forwarded);
+      });
+    }
     await cdp.send('Network.enable');
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
     const started = performance.now();
@@ -71,6 +83,7 @@ async function visitOnce({ context, origin, path, redact, tailMs }) {
     dom.unnamedControls = countUnnamedControls(await page.locator('body').ariaSnapshot());
     const result = summarizePage({
       path, status, settleMs, rows: traffic.snapshot().cold ?? {}, timings: timings.endpoints(), dom, consoleErrors,
+      byKind: timings.byKind(), blocked: blocked.byEndpoint, blockedWrites: blocked.writes,
     });
     return { result, readUrls: timings.readUrls() };
   } finally {
@@ -90,6 +103,7 @@ async function visitOnce({ context, origin, path, redact, tailMs }) {
 export async function walkPages({ browser, origin, token, pages, width, signal, request = requestApi, onPage = () => {}, tailMs = DEFAULT_TAIL_MS }) {
   const redact = createEndpointRedactor({ origin, pages: pages.map(path => path.split('?')[0]) });
   const blocked = new Map();
+  let pageBlocked = { byEndpoint: new Map(), writes: new Map() };
   const visited = [];
   const readUrls = new Set();
   const context = await browser.newContext({ viewport: { width, height: 800 }, serviceWorkers: 'block' });
@@ -97,15 +111,21 @@ export async function walkPages({ browser, origin, token, pages, width, signal, 
     await installLiveTransport(context, {
       origin, token,
       onBlocked: (reason, url, method) => {
-        const key = [reason, redact(url, method)].join('\0');
+        const endpoint = redact(url, method);
+        const key = [reason, endpoint].join('\0');
         blocked.set(key, (blocked.get(key) || 0) + 1);
+        pageBlocked.byEndpoint.set(endpoint, (pageBlocked.byEndpoint.get(endpoint) || 0) + 1);
+        if (reason === 'mutation') {
+          pageBlocked.writes.set(endpoint, (pageBlocked.writes.get(endpoint) || 0) + 1);
+        }
       },
     });
     for (const path of pages) {
       if (signal?.aborted) break;
       for (let attempt = 1; attempt <= VISIT_ATTEMPTS && !signal?.aborted; attempt++) {
+        pageBlocked = { byEndpoint: new Map(), writes: new Map() };
         try {
-          const visit = await visitOnce({ context, origin, path, redact, tailMs });
+          const visit = await visitOnce({ context, origin, path, redact, tailMs, blocked: pageBlocked });
           if (visit.loginRedirect) return { visited, blocked, readUrls, unverified: 'login-redirect' };
           visited.push(visit.result);
           for (const url of visit.readUrls) readUrls.add(url);

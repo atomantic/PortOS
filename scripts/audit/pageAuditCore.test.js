@@ -4,7 +4,7 @@ import { createEndpointRedactor } from '../perf/liveTraffic.js';
 import { runEndpointsAudit, runPagesAudit } from './liveAudits.js';
 import { walkPages } from '../perf/livePageVisit.js';
 import {
-  THRESHOLDS, buildPagesReport, countUnnamedControls, createTimingTracker, flagsFor, isConnectionRefused, largestFields,
+  RELATIVE_MIN_PAGES, REPORT_ROW_CAP, THRESHOLDS, buildPagesReport, classifyRequestKind, countUnnamedControls, createTimingTracker, flagsFor, isConnectionRefused, largestFields,
   overflowPx, parseAuditCliArgs, planPages, rankEndpoints, rankPages, renderEndpointsReport, renderPagesReport, safeFieldName, summarizePage,
 } from './pageAuditCore.js';
 
@@ -127,13 +127,107 @@ describe('buildPagesReport', () => {
     const visited = [page('/a'), page('/b', { settleMs: 99999 })];
     const report = buildPagesReport({ width: 1280, planned: ['/a', '/b', '/c', '/d'], skipped: [{ path: '/shell', reason: 'host-shell-session' }],
       visited, blocked: new Map([['mutation\0/api/stats', 2]]), interrupted: true });
-    expect(report).toMatchObject({ interrupted: true, visitedCount: 2, unreached: ['/c', '/d'], blocked: [{ reason: 'mutation', endpoint: '/api/stats', count: 2 }] });
+    expect(report).toMatchObject({ interrupted: true, visitedCount: 2, unreached: ['/c', '/d'], thresholdMode: 'absolute',
+      blocked: [{ reason: 'mutation', endpoint: '/api/stats', count: 2 }] });
     expect(report.flagged.map(({ path }) => path)).toEqual(['/b']);
     const text = renderPagesReport(report);
+    expect(text).toContain('Thresholds (absolute, fewer than 20 pages measured)');
+    expect(text).toContain('Median requests by kind:');
     expect(text).toContain('Never reached (2): /c, /d');
     expect(text).toContain('/shell (host-shell-session)');
     expect(text).toContain('| /b |');
     expect(text).not.toContain('| /a |');
+  });
+
+  it('excludes blocked writes from failed-requests, keeps genuine GET failures flagged, and lists writes separately', () => {
+    const blockedOnly = page('/blocked', {
+      rows: { '/api/items/:id': { requests: 1, encodedBytes: 0, duplicates: 0, httpErrors: 0, failed: 1, canceled: 0 } },
+      blocked: new Map([['/api/items/:id', 1]]),
+      blockedWrites: new Map([['/api/items/:id', 1]]),
+    });
+    const genuineFail = page('/broken', {
+      rows: { '/api/stats': { requests: 1, encodedBytes: 0, duplicates: 0, httpErrors: 0, failed: 1, canceled: 0 } },
+    });
+    expect(blockedOnly).toMatchObject({ failedRequests: 0, blockedWrites: 1, blockedWriteEndpoints: [{ endpoint: '/api/items/:id', count: 1 }] });
+    expect(flagsFor(blockedOnly)).toEqual([]);
+    expect(genuineFail.failedRequests).toBe(1);
+    expect(flagsFor(genuineFail).map(({ kind }) => kind)).toContain('failed-requests');
+    const report = buildPagesReport({ width: 1280, planned: ['/blocked', '/broken'], skipped: [], visited: [blockedOnly, genuineFail],
+      blocked: new Map([['mutation\0/api/items/:id', 1]]) });
+    expect(report.flagged.map(({ path }) => path)).toEqual(['/broken']);
+    const text = renderPagesReport(report);
+    expect(text).toContain('## Pages that write on load');
+    expect(text).toContain('| /blocked | 1 | /api/items/:id |');
+    expect(text).toContain('## Console and HTTP errors');
+    expect(text).toContain('| /broken | 0 | 0 | 1 |');
+  });
+
+  it('uses 1.5x median thresholds once at least 20 pages are measured and prints kind medians', () => {
+    const makeKind = (scriptCount, scriptBytes) => ({
+      script: { count: scriptCount, bytes: scriptBytes }, stylesheet: { count: 1, bytes: 100 }, font: { count: 2, bytes: 200 },
+      image: { count: 0, bytes: 0 }, media: { count: 0, bytes: 0 }, api: { count: 4, bytes: 400 }, other: { count: 1, bytes: 50 },
+    });
+    const visited = Array.from({ length: RELATIVE_MIN_PAGES }, (_, index) => page(`/p${index}`, {
+      rows: { '/api/stats': { requests: index === 0 ? 300 : 180, encodedBytes: index === 0 ? 300000 : 100000, duplicates: 0, httpErrors: 0, failed: 0, canceled: 0 } },
+      byKind: makeKind(index === 0 ? 200 : 140, 2000),
+    }));
+    const report = buildPagesReport({ width: 1280, planned: visited.map(p => p.path), skipped: [], visited, blocked: new Map() });
+    expect(report.thresholdMode).toBe('relative');
+    expect(report.medians.requests).toBe(180);
+    expect(report.thresholds.requests).toBe(270);
+    expect(report.medians.bytes).toBe(100000);
+    expect(report.thresholds.pageBytes).toBe(150000);
+    expect(report.medians.byKind.script).toEqual({ count: 140, bytes: 2000 });
+    expect(report.flagged.map(({ path }) => path)).toEqual(['/p0']);
+    const text = renderPagesReport(report);
+    expect(text).toContain('Thresholds (relative, 1.5x run median): requests > 270 (median 180)');
+    expect(text).toContain('script 140 (2 KiB)');
+  });
+
+  it('groups text tables by finding kind, aggregates duplicate GETs by endpoint, and caps rows at 20', () => {
+    const visited = Array.from({ length: REPORT_ROW_CAP + 3 }, (_, index) => page(`/page-${index}`, {
+      dom: dom({ elements: THRESHOLDS.elements + index + 1, unnamedControls: 1 }),
+      consoleErrors: index === 0 ? 2 : 0,
+      timings: index === 0 ? [{ endpoint: '/api/stats', ms: 1500, bytes: 100 }] : [],
+      rows: index < 2 ? { '/api/stats': { requests: 3, encodedBytes: 10, duplicates: index + 1, httpErrors: 0, failed: 0, canceled: 0 } } : {},
+    }));
+    const report = buildPagesReport({ width: 1280, planned: visited.map(p => p.path), skipped: [], visited, blocked: new Map() });
+    const text = renderPagesReport(report);
+    expect(text).toContain('## Slow first reads');
+    expect(text).toContain('## Large DOM');
+    expect(text).toContain('## Duplicate GETs');
+    expect(text).toContain('| /api/stats | 2 | 2 | 3 |');
+    expect(text).toContain('## Unnamed controls');
+    expect(text).toContain('## Console and HTTP errors');
+    expect(text).toContain('… and 3 more (see --json).');
+  });
+});
+
+describe('classifyRequestKind and byKind tracking', () => {
+  it('splits requests by CDP resourceType with /api/ mapped to api and skips socket.io', () => {
+    expect(classifyRequestKind('/api/stats', 'Fetch')).toBe('api');
+    expect(classifyRequestKind('/assets/:asset', 'Script')).toBe('script');
+    expect(classifyRequestKind('/assets/:asset', 'Stylesheet')).toBe('stylesheet');
+    expect(classifyRequestKind('/assets/:asset', 'Font')).toBe('font');
+    expect(classifyRequestKind('/assets/:asset', 'Image')).toBe('image');
+    expect(classifyRequestKind('/assets/:asset', 'Media')).toBe('media');
+    expect(classifyRequestKind('/assets/:asset', 'Document')).toBe('other');
+
+    const tracker = createTimingTracker({ label: redact });
+    const send = (id, url, type, bytes, responseType = type) => {
+      tracker.event('requestWillBeSent', { requestId: id, timestamp: 1, type, request: { url: ORIGIN + url, method: 'GET' } });
+      tracker.event('responseReceived', { requestId: id, type: responseType, response: { status: 200 } });
+      tracker.event('loadingFinished', { requestId: id, timestamp: 1.1, encodedDataLength: bytes });
+    };
+    send('1', '/api/stats', 'XHR', 300);
+    send('2', '/assets/app.js', 'Script', 5000);
+    send('3', '/assets/font.woff2', undefined, 800, 'Font');
+    send('4', '/socket.io/?EIO=4', 'XHR', 999);
+    const byKind = tracker.byKind();
+    expect(byKind.api).toEqual({ count: 1, bytes: 300 });
+    expect(byKind.script).toEqual({ count: 1, bytes: 5000 });
+    expect(byKind.font).toEqual({ count: 1, bytes: 800 });
+    expect(byKind.other).toEqual({ count: 0, bytes: 0 });
   });
 });
 
