@@ -579,3 +579,17 @@ describe('excerpt render of a deleted project', () => {
     expect(watch.events).toEqual([]);
   });
 });
+
+describe('footage excerpt frame grid (#24254)', () => {
+  it('uses the cumulative frame grid for both the footage excerpt probe and encode', async () => {
+    const id = 'excerpt-footage-frame-grid';
+    prime(id);
+    const { jobId } = await startExcerptRender(id, { startSec: 1, endSec: 3 });
+    lastProc().emit('spawn');
+    lastProc().emit('close', 0, null);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    expect(buildMusicVideoFfmpegArgs).toHaveBeenCalledTimes(2);
+    expect(buildMusicVideoFfmpegArgs.mock.calls[0][3]).toMatchObject({ frameGrid: true });
+    expect(buildMusicVideoFfmpegArgs.mock.calls[1][3]).toMatchObject({ frameGrid: true, excerpt: { startSec: 1, endSec: 3 } });
+  });
+});
