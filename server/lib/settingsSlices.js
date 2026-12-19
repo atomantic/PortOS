@@ -14,7 +14,7 @@ import {
   localLlmSettingsSchema, autoUpdateSettingsSchema, softwareAutoMaintenanceSettingsSchema, autofixerSettingsSchema, creativeDirectorSettingsSchema, creativeProvidersSettingsSchema, musicSettingsSchema,
   seriesAutopilotSettingsSchema, imageGenGrokSettingsSchema, imageGenAgySettingsSchema, imageGenFalSettingsSchema, imageGenRunwaySettingsSchema,
   imageGenHiggsfieldSettingsSchema, imageGenGoogleSettingsSchema, imageGenGeminiSettingsSchema, renderDefaultsSettingsSchema, videoGenSettingsSchema,
-  onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
+  onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, themeModeSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
   googlePlacementFields, renderFormSettingsSchema,
 } from './settingsValidation.js';
 import { voiceConfigPatchSchema } from './voice/voiceValidation.js';
@@ -103,6 +103,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   // Plain settings that had no validator while the PUT stored unknown keys unchecked.
   ['timezone', timezoneSettingSchema],
   ['theme', themeSettingSchema],
+  ['themeMode', themeModeSettingSchema],
   ['instanceAppIcon', z.enum(instanceAppIconIds)],
   ['mortalloom', mortalloomSettingsSchema],
   ['messages', messagesSettingsSchema],

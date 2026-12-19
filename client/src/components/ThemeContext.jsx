@@ -8,7 +8,10 @@ const FALLBACK_CONTEXT = {
   themeId: DEFAULT_THEME_ID,
   theme: THEME_METADATA[DEFAULT_THEME_ID],
   themeList: THEME_LIST,
+  themeMode: 'manual',
+  setThemeMode: () => {},
   setTheme: () => {},
+  selectFamily: () => {},
   toggleMode: () => {},
 };
 
