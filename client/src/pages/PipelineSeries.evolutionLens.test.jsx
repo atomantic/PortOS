@@ -27,6 +27,7 @@ vi.mock('../services/apiPipeline.js', () => ({
   discoverSeriesVoice: vi.fn(),
   SERIES_TITLE_LOGO_MAX: 1_000,
 }));
+import { invalidateReads } from '../services/apiCore.js';
 vi.mock('../services/apiCore.js', async (importOriginal) => ({
   ...(await importOriginal()),
   request: (...args) => request(...args),
@@ -90,6 +91,7 @@ const openLens = async (user) => {
 describe('Pipeline series — character-arc evolution lens', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    invalidateReads('/universe-builder/names');
     listPipelineIssues.mockResolvedValue([]);
     request.mockImplementation(async (path) => {
       if (path === '/universe-builder/names') return [

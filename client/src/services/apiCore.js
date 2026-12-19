@@ -94,17 +94,58 @@ export function request(endpoint, options = {}) {
 const inflightReads = new Map();
 // Options that change error handling are part of the key, so a silent caller never
 // joins (or starts) a flight whose failure toasts, and vice versa.
-export function singleFlightRead(endpoint, start, options = {}) {
-  // A caller owns its signal's lifetime; aborting it must not cancel another
-  // consumer's read or make a remount join the request its cleanup just aborted.
-  if (options.signal) return start();
+//
+// With `signalSafe`, `start` is shared by every joiner, so it must NOT capture any
+// one caller's `options.signal`. A caller's signal only rejects that caller's own wait: it never
+// aborts the shared request that peers (or a remount) are still reading.
+// `ttlMs` keeps a successful result for later sequential callers (e.g. a lazy route
+// chunk mounting just after the sidebar read settled); `invalidateReads` drops it.
+export function singleFlightRead(endpoint, start, options = {}, { ttlMs = 0, signalSafe = false } = {}) {
+  // Default: a caller-owned signal bypasses sharing, because most `start` closures
+  // forward `options.signal` into the request. `signalSafe` callers guarantee theirs doesn't.
+  if (options.signal && !signalSafe) return start();
   const key = `${endpoint}|silent:${!!options.silent}|hco:${!!options.hostControlOptional}`;
-  let pending = inflightReads.get(key);
-  if (!pending) {
-    pending = start().finally(() => inflightReads.delete(key));
-    inflightReads.set(key, pending);
+  let entry = inflightReads.get(key);
+  if (entry?.expiresAt && entry.expiresAt <= Date.now()) {
+    inflightReads.delete(key);
+    entry = undefined;
   }
-  return pending.then((value) => (value && typeof value === 'object' ? structuredClone(value) : value));
+  if (!entry) {
+    const created = { expiresAt: 0 };
+    created.promise = start().then(
+      (value) => {
+        if (inflightReads.get(key) !== created) return value;
+        if (ttlMs > 0) created.expiresAt = Date.now() + ttlMs;
+        else inflightReads.delete(key);
+        return value;
+      },
+      (error) => {
+        if (inflightReads.get(key) === created) inflightReads.delete(key);
+        throw error;
+      }
+    );
+    inflightReads.set(key, created);
+    entry = created;
+  }
+  const { signal } = options;
+  const shared = signal
+    ? Promise.race([
+        entry.promise,
+        new Promise((_, reject) => {
+          const abort = () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+          if (signal.aborted) abort();
+          else signal.addEventListener('abort', abort, { once: true });
+        }),
+      ])
+    : entry.promise;
+  return shared.then((value) => (value && typeof value === 'object' ? structuredClone(value) : value));
+}
+
+/** Drop cached and in-flight shared reads whose endpoint starts with `prefix`. */
+export function invalidateReads(prefix) {
+  for (const key of [...inflightReads.keys()]) {
+    if (key.startsWith(prefix)) inflightReads.delete(key);
+  }
 }
 
 export function createServerUnreachableError(cause) {
