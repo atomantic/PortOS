@@ -522,7 +522,7 @@ export function staleApprovalText(stale) {
   return stale.changedFields.length ? `Approved earlier — changed since: ${changedFieldsText(stale.changedFields)}.` : 'Approved earlier — its inputs changed since.';
 }
 const SCENE_FIELD = /^scene \d+ (.+)$/;
-const SCENE_FIELD_PLURALS = { prompt: 'prompts', timing: 'timings', lyrics: 'lyrics', camera: 'cameras' };
+const SCENE_FIELD_PLURALS = { prompt: 'prompts', timing: 'timings', 'clip timing': 'clip timings', lyrics: 'lyrics', camera: 'cameras' };
 /**
  * "concept, 26 scene prompts +2 more": the first `limit` changed inputs of a
  * stale approval, with each per-scene kind (prompt, timing, …) folded into one count.

@@ -37,9 +37,15 @@ vi.mock('../services/musicVideo/excerptRender.js', async original => ({ ...await
     const store = await import('../services/musicVideo/projects.js');
     const project = await store.getProject(id);
     options.verifyCurrent(project);
-    await store.mutateProjectRecord(id, current => ({ project: { ...current,
-      excerpts: [...(current.excerpts || []), { id: 'proof-fixture', ...window, status: 'complete', filename: 'synthetic-proof.mp4' }] } }));
-    return { jobId: 'proof-job', excerptId: 'proof-fixture' };
+    let excerptId;
+    await store.mutateProjectRecord(id, current => {
+      const n = (current.excerpts || []).length;
+      excerptId = n ? `proof-fixture-${n + 1}` : 'proof-fixture';
+      const filename = n ? `synthetic-proof-${n + 1}.mp4` : 'synthetic-proof.mp4';
+      return { project: { ...current,
+        excerpts: [...(current.excerpts || []), { id: excerptId, ...window, status: 'complete', filename }] } };
+    });
+    return { jobId: `proof-job-${excerptId}`, excerptId };
   }),
 }));
 
@@ -431,6 +437,120 @@ describe('human-reviewed Music Video workflow', () => {
     const retained = (await read()).body.readiness;
     expect(retained.basis).toEqual(acceptedStatus.basis);
     expect(retained.readyForProduction).toBe(true);
+  });
+
+  it('invalidates the animated proof when clip playback timing changes inside the proof window, not outside or on neutral defaults', async () => {
+    await store.updateProject(project.id, { composition: { mode: 'composed' } });
+    await store.setProjectAnalysis(project.id, { durationSec: 25, bpm: 120, beats: [0, 1], downbeats: [0], sections: [{ startSec: 0, endSec: 25, label: 'Chorus' }] });
+    await store.mutateProjectRecord(project.id, current => ({ project: { ...current, scenes: [] } }));
+    const { scenes } = await store.addProjectScenes(project.id, [
+      { label: 'Intro', startSec: 0, endSec: 1, prompt: 'Opening beat.' },
+      { label: 'Move', startSec: 1, endSec: 4, prompt: 'Moving six-second clip.' },
+      { label: 'Hold', startSec: 4, endSec: 20, prompt: 'Painted doorway still.', visualLayer: 'still' },
+      { label: 'Outro', startSec: 20, endSec: 25, prompt: 'After the proof window.' },
+    ]);
+    const [intro, moving, still, outro] = scenes;
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const { saveHistory } = await import('../services/videoGen/history.js');
+    mkdirSync(`${ROOT()}/images`, { recursive: true });
+    writeFileSync(`${ROOT()}/images/frame-still.png`, 'synthetic image');
+    await saveHistory([
+      { id: 'clip-intro', filename: 'clip-intro.mp4', durationSec: 6 },
+      { id: 'clip-moving', filename: 'clip-moving.mp4', durationSec: 6 },
+      { id: 'clip-outro', filename: 'clip-outro.mp4', durationSec: 6 },
+    ]);
+    const takeByScene = new Map([
+      [intro.sceneId, { videoHistoryId: 'clip-intro' }],
+      [moving.sceneId, { videoHistoryId: 'clip-moving' }],
+      [still.sceneId, { referenceImageId: 'frame-still.png' }],
+      [outro.sceneId, { videoHistoryId: 'clip-outro' }],
+    ]);
+    await store.mutateProjectRecord(project.id, current => ({ project: { ...current,
+      scenes: current.scenes.map(s => ({ ...s, ...(takeByScene.get(s.sceneId) || {}) })) } }));
+    const storyboard = scenes.map((s, i) => ({
+      sceneId: s.sceneId, lyricCueIds: i === 1 ? ['line-a'] : [], action: s.prompt, staging: 'Stage', camera: 'Dolly', transition: 'Cut',
+    }));
+    await save({ ...draft, timingStatus: 'provisional', storyboard });
+    expect((await save({ ...draft, storyboard })).status).toBe(200);
+    expect((await approve('art')).status).toBe(200);
+    expect((await approve('storyboard')).status).toBe(200);
+    expect((await request(app).post(`${base}/production-review/proof`).send({ startSec: 0, endSec: 20 })).status).toBe(202);
+    expect((await approve('proof')).status).toBe(200);
+
+    const readiness = async () => {
+      const reply = await request(app).get(`${base}/production-review/readiness`);
+      expect(reply.status).toBe(200);
+      return reply.body.readiness;
+    };
+    const baselineProject = await store.getProject(project.id);
+    const baseline = await readiness();
+    expect(baseline.art.approved).toBe(true);
+    expect(baseline.storyboard.approved).toBe(true);
+    expect(baseline.proof.approved).toBe(true);
+    expect(baseline.proof.problems).toEqual([]);
+    const restoreBaseline = () => store.mutateProjectRecord(project.id, () => ({ project: structuredClone(baselineProject) }));
+    const patchScene = (sceneId, body) => request(app).patch(`${base}/scenes/${sceneId}`).send(body);
+
+    for (const patch of [{ offsetFrames: 12 }, { speedFps: 6 }, { reverse: true }, { holdLastFrame: true }]) {
+      await restoreBaseline();
+      expect((await patchScene(moving.sceneId, patch)).status).toBe(200);
+      const after = await readiness();
+      expect(after.art.approved, JSON.stringify(patch)).toBe(true);
+      expect(after.storyboard.approved, JSON.stringify(patch)).toBe(true);
+      expect(after.basis.proof, JSON.stringify(patch)).not.toBe(baseline.basis.proof);
+      expect(after.proof.approved, JSON.stringify(patch)).toBe(false);
+      expect(after.proof.problemItems, JSON.stringify(patch)).toContainEqual(expect.objectContaining({ code: 'proof-needed' }));
+      expect(after.proof.stale.changedFields, JSON.stringify(patch)).toEqual(['scene 2 clip timing']);
+      expect((await approve('proof')).body.code, JSON.stringify(patch)).toBe('MUSIC_VIDEO_REVIEW_INCOMPLETE');
+      expect((await approve('proof', { basis: baseline.basis.proof })).body.code, JSON.stringify(patch)).toBe('MUSIC_VIDEO_REVIEW_STALE');
+    }
+
+    // Equivalent neutral defaults, a performance shot's ignored reverse, a non-footage layer, and a shot outside 0–20 s leave the proof current.
+    for (const [sceneId, patch] of [
+      [moving.sceneId, { offsetFrames: 0 }],
+      [moving.sceneId, { offsetFrames: null }],
+      [moving.sceneId, { speedFps: 0 }],
+      [moving.sceneId, { reverse: false }],
+      [moving.sceneId, { holdLastFrame: false }],
+      [still.sceneId, { offsetFrames: 12, speedFps: 6 }],
+      [outro.sceneId, { offsetFrames: 12, speedFps: 6, reverse: true, holdLastFrame: true }],
+    ]) {
+      await restoreBaseline();
+      expect((await patchScene(sceneId, patch)).status).toBe(200);
+      const after = await readiness();
+      expect(after.basis.proof, `${sceneId}:${JSON.stringify(patch)}`).toBe(baseline.basis.proof);
+      expect(after.proof.approved, `${sceneId}:${JSON.stringify(patch)}`).toBe(true);
+      expect(after.proof.problems, `${sceneId}:${JSON.stringify(patch)}`).toEqual([]);
+      expect(after.proof.stale, `${sceneId}:${JSON.stringify(patch)}`).toBeNull();
+    }
+
+    // A lip-sync performance shot never reverses, so setting reverse on it leaves playback and the proof current.
+    await restoreBaseline();
+    await store.mutateProjectRecord(project.id, current => ({ project: { ...current,
+      scenes: current.scenes.map(s => (s.sceneId === intro.sceneId ? { ...s, shotMode: 'performance' } : s)) } }));
+    const perfBaseline = await readiness();
+    expect((await patchScene(intro.sceneId, { reverse: true })).status).toBe(200);
+    expect((await readiness()).basis.proof).toBe(perfBaseline.basis.proof);
+    expect((await readiness()).proof.approved).toBe(true);
+
+    // After a timing edit inside the proof, rendering a refreshed excerpt clears proof-needed and allows normal inspection approval.
+    await restoreBaseline();
+    expect((await patchScene(moving.sceneId, { offsetFrames: 12 })).status).toBe(200);
+    const rerendered = await request(app).post(`${base}/production-review/proof`).send({ startSec: 0, endSec: 20 });
+    expect(rerendered.status).toBe(202);
+    expect(rerendered.body.excerptId).toBe('proof-fixture-2');
+    const awaitingInspection = await readiness();
+    expect(awaitingInspection.proof.problems).toEqual([]);
+    expect(awaitingInspection.proof.approved).toBe(false);
+    // Old excerpt evidence cannot approve the refreshed proof.
+    expect((await approve('proof', { proofReview: { watchedWithAudio: true, excerptId: 'proof-fixture', filename: 'synthetic-proof.mp4' } })).body.code)
+      .toBe('MUSIC_VIDEO_REVIEW_STALE');
+    expect((await approve('proof')).status).toBe(200);
+    const refreshed = await readiness();
+    expect(refreshed.proof.approved).toBe(true);
+    expect(refreshed.proof.problems).toEqual([]);
+    expect(refreshed.proof.stale).toBeNull();
+    expect(refreshed.proof.excerptId).toBe('proof-fixture-2');
   });
 
   it('imports unbound planning without authorizing it, preserves source and binds only on explicit request', async () => {
