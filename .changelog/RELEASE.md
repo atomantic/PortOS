@@ -1,53 +1,68 @@
-# Release v7.1.0 - Dockside Studio
+# Release v8.0.0 - Stage and Spotlight
 
-Released: 2026-12-18
+Released: 2026-12-19
+
+## ⚠️ Before you update
+
+- **Node.js 22 support is retired.** PortOS requires Node.js 24.15.0 or later in the 24.x line (24.22.1 or later for the security baseline), or Node.js 26.0.0 or later. Node 26 is preferred. Upgrade Node before updating PortOS. This change leaves your projects and stored data intact.
+- To keep running on Node 22, stay on v7.1.0, fork PortOS, and use **Update from Fork As-Is**. Automatic updates stop at this major release.
 
 ## Highlights
 
-- Make Film, the Music DAW, and Dashboard your own with dockable panels, saved layouts, compact controls, and workspace presets.
-- Open a saved music project, library track, demo, or audio file directly in the DAW, then arrange multiple tracks and edit their code and takes in the same studio.
-- Give Film and Music Video a photochemical finish with new film stocks, live preset previews, and a before-and-after comparison slider.
-- Try native project bundle exports and imports for Film, Production, DAW, and supported Music Video projects. This is a portability preview with documented asset and project-mode limits.
+- Block Film shots on a 3D Stage with cast positions, head turns, eyelines, saved cameras, and shot-linked playback. Organize longer productions into chapters and keep development materials close to the screenplay.
+- Grade the live frame at the playhead in Film and Music Video, including a full Film Look studio in the Music Video editor.
+- Create Runway Creative stills, videos, and audio with request previews, model-specific settings, gallery references, and credit estimates where available. Return to unsaved generation results in a persistent task list.
+- Find creative projects and saved records from the command palette, keep named records in Recent, and attach them to conversations with fewer steps.
+- Load pages faster through parallel navigation preloads, smaller image thumbnails, deferred panels, and leaner startup work.
 
 ## Added
 
-- Audition soundtrack tracks against your screenplay timeline and apply per-shot film looks and start, middle, and end effects in the Film editor.
-- Write or revise Synth and SuperCollider lane code with AI, inspect the proposal, and apply or undo it in the DAW; also edit and record Tone.js and Strudel lanes.
-- Attach supporting reference images to image-to-video jobs, upload temporary references for a single generation, and upload multiple images directly to the gallery.
-- Inspect starting frames, ending frames, guidance, and reference images associated with generated videos in the media lightbox.
-- Access Seed Audio and the advertised Seedream models in Runway Creative, with the available model settings discovered from Runway.
-- Choose the applicable YouTube AI disclosure when preparing a Music Video upload.
-- Browse tabletop component art in a dedicated gallery with density controls, type filters, and a direct shortcut to editing each component.
-- Select all current repositories for Persistent Mind access or grant permissions individually.
-- See additional live telemetry instruments for agent activity, peer health, processing capacity, queues, and provider quotas in the selected theme.
+- Build and repair Film 3D blocking across shots, arrange repeated cast instances with individual scale and color, set shot cameras and points of view, and loop a shot while staging it.
+- Use the Film Development panel to keep version-linked maps, plans, diagrams, comparison clips, references, and offline interactive viewers for review on the local machine.
+- Organize Film drafts into chapters and prepare scoped cuts.
+- See live Film Look previews and effects on the current frame in Film and Music Video, and open the complete grading controls directly in the Music Video editor.
+- Choose advertised aspect ratios and ordered gallery image references for Runway Creative stills, and use gallery start and end frames and shot durations for video generation.
+- Preview exact Runway Creative image, video, and audio requests before generation, including model defaults and available credit estimates.
+- Attach, preview, and edit images and videos in X drafts.
+- Search and filter Saved X posts with the view preserved in the URL, record notes when processing posts, save repositories to Brain, and continue inspecting baseline saved posts when check budget remains.
+- Log body weight and workouts inline in MeatSpace.
+- Search creative libraries from the command palette, open matching apps and records directly or by voice, and see named record pages in Recent, Pinned, and browser tab titles.
+- Add records to a conversation from their own pages, make a goal from a project, and search five more lists with a shared search field.
+- Resend denied Persistent Mind messages and see failed wake attempts.
+- See completed and in-progress Music Video projects at a glance in the sidebar.
+- Compare Gemini Helium and Hydrogen in the model comparison evidence, including Helium pricing.
 
 ## Changed
 
-- Open Music directly into the DAW, with track management, take history, search, and the Code panel integrated into its project browser and workspace.
-- Fit docked Dashboard widgets into the desktop viewport with grouped tabs and saved arrangements, retaining the Grid view option.
-- Choose film looks by visual preview or compact preset selector, with new 35mm, 16mm, and Super 8 looks and more control over bloom, halation, film grain, color density, dust, scratches, and gate effects.
-- Keep voice calls live when navigating between pages, with floating controls available away from the call console.
-- Load more page code on demand and defer nonessential server startup work.
-- Expand the API reference with validated responses and realtime message contracts.
+- Install Telegram, WhatsApp, Signal snapshot, and Remote Desktop feature-only dependencies when needed. Signal can run its bridge in a private Docker sidecar without host Java.
+- Show optional runtime installation progress and failure causes, prune obsolete runtime copies, and keep local AI lifecycle controls together on Runtimes.
+- Start loading route and tab code in parallel, preload links on hover or focus, mount hidden panels when first shown, and serve smaller images in gallery and card layouts.
+- Reduce startup socket refetches, repeated host-access lookups, and synchronous archive work.
+- Move secondary media card actions into overflow menus and use more consistent button styling.
+- Improve API Explorer navigation and paginate its Events tab, and avoid mounting reference repositories until needed.
+- Improve CoS audit recommendations, recover stale agent markers, surface disabled maintenance jobs, and distinguish recovered work time from downtime.
+- Refresh bundled Vite, Biome, Babel parser, and WhatsApp bridge dependencies. Add controlled dependency-update admission and release cooldowns.
+- Improve developer diagnostics for module moves, library exports, documentation paths, feature ownership, and CI shard timing.
 
 ## Fixed
 
-- Preserve words from an interrupted spoken question when a hands-free turn splits before the assistant has answered.
-- Import uploaded and Runway clips into the Video Timeline, distinguish clockwise and counterclockwise Film camera paths, and handle missing narration and invalid media durations.
-- Resume Music Video preview playback reliably, preserve even export dimensions, refresh cleanup inventories as projects change, and stop production runs when an automatic advance fails.
-- Keep finished generated images completed when verification stops, remove unfinished local image files, and make local GPU upscaling respect the heavy-job queue.
-- Stop canceled fal.ai submissions promptly, restore controls when Topaz refuses cancellation, and clear stale download progress after local model download errors or reconnects.
-- Honor the selected Splash model in local setup and runtime status, serialize overlapping Ollama context changes, and show the correct launch model and reasoning output.
-- Protect local model checkpoints in use and retain progress when speculative-decoding operations fail.
-- Keep review actions, task settings, autobiography drafts, app settings, and templates recoverable during edits, navigation, and asynchronous refreshes.
-- Preserve the selected component in Tabletop editor links, show matching Spotify tracks when searching playlists, and retain completed Digital Twin results across selection changes.
-- Keep focus on Actions queue changes, improve keyboard focus in dialogs, label audio and video playback controls, and restore take playback on phones.
-- Show loading, error, and retry states for Dashboard backup and auto-fix widgets and the Persistent Mind setup card.
-- Keep Brain Memory forms scoped to the selected tab, retain enrichment questions during submission, and refresh the Care Queue after identity repair.
-- Protect private operator records, host probes, and instance details from callers without operator authority, and verify peer credentials before accepting peer pulls.
-- Preserve restored data and invalidate stale caches during live restores, refuse corrupt record replacement, and re-verify downloaded agent archives before publishing them locally.
-- Improve CoS admission, claim ownership, task duration learning, stopped-job recovery, and repository-specific forge reconciliation.
+- Save the active screenplay on Done editing, retain failed soundtrack, finishing, and blocking edits for retry, and preserve Film blocking across shot changes using stable shot identities.
+- Clear obsolete character POV and camera aiming when a person leaves a Film shot.
+- Keep animated Music Video approval evidence tied to current clip timing, and render footage against a cumulative frame grid.
+- Preserve unsaved Runway Creative results while navigating away from the page and make the displayed request defaults match the selected model.
+- Validate video reference images before submission, and identify restricted Grok video outputs on affected macOS versions before repeating failed saves.
+- Verify the selected Suno model and Max Mode controls before creating music.
+- Recover public X post media and saved-post enrichment when the X syndication endpoint denies access, and label clipped saved-post text.
+- Keep Saved X post operations scoped to individual posts and update their state when posts change.
+- Keep Persistent Mind editor drafts intact across context switches, warn about unsaved edits, and keep the provider selection synchronized with the draft.
+- Refresh Digital Twin tabs when records change, protect unsaved drafts and completed results, and explain when action inputs need to be shortened.
+- Update the Quota Burn log and completion state live, and stop host camera and microphone capture when no viewer remains.
+- Reduce repeated base Python and optional runtime probes during status reads.
+
+## Removed
+
+- Node.js 22 support. Upgrade to the supported Node.js 24 or 26 release line before installing this version.
 
 ## Full Changelog
 
-**Full Diff**: https://github.com/atomantic/PortOS/compare/v7.0.0...v7.1.0
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v7.1.0...v8.0.0
