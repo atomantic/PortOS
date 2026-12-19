@@ -101,12 +101,17 @@ describe('SectionNav', () => {
     render(<SectionNav activeSection="overview" onChange={() => {}} />);
     expect(screen.queryByRole('combobox')).toBeNull();
 
-    // Compact mode hides each label visually below `sm` but keeps it in the
-    // accessible name, so the icon row is still one tablist of named tabs.
+    // Compact mode hides inactive labels visually below `sm` while keeping the
+    // active tab's label visible beside its icon, and keeps every label in the
+    // accessible name.
     for (const row of ['Digital Twin groups', 'Profile sections']) {
       for (const tab of within(screen.getByRole('tablist', { name: row })).getAllByRole('tab')) {
         expect(tab.querySelector('svg')).toBeTruthy();
-        expect(tab.querySelector('.max-sm\\:sr-only')).toBeTruthy();
+        if (tab.getAttribute('aria-selected') === 'true') {
+          expect(tab.querySelector('.max-sm\\:sr-only')).toBeNull();
+        } else {
+          expect(tab.querySelector('.max-sm\\:sr-only')).toBeTruthy();
+        }
       }
     }
     expect(groupTab('Profile')).toHaveAccessibleName('Profile');

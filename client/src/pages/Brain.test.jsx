@@ -70,7 +70,8 @@ describe('Brain mobile tab navigation', () => {
     const linksTab = screen.getByRole('tab', { name: 'Links' });
     expect(linksTab).toHaveAttribute('aria-selected', 'true');
     expect(linksTab.querySelector('svg')).toBeTruthy();
-    expect(linksTab.querySelector('.max-sm\\:sr-only')).toBeTruthy();
+    expect(linksTab.querySelector('.max-sm\\:sr-only')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Memory' }).querySelector('.max-sm\\:sr-only')).toBeTruthy();
   });
 
   it('navigates to the tab route when an icon is clicked', async () => {

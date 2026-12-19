@@ -1,6 +1,7 @@
 import { Link, useNavigate } from '../../lib/router/index.js';
-import { Terminal } from '../icons';
+import { Pencil, Power, RefreshCw, Terminal, Trash2 } from '../icons';
 import AppContextPicker from '../AppContextPicker';
+import OverflowMenu from '../ui/OverflowMenu';
 import { isApiProvider, isLaunchableTuiProvider, isTuiProvider } from '../../lib/providers/providerTypes';
 import { supportsModelRefresh } from '../../lib/providers/providerReadiness';
 import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS, localRuntimeKind } from '../../../../server/lib/modelPinMembership.js';
@@ -32,6 +33,55 @@ export default function ProviderCardActions({
   const navigate = useNavigate();
   const shellProvider = unified ? modes.find(isTuiProvider) : provider;
   const subscriptionReady = codexModeReady(provider);
+  const menuItems = [];
+
+  if (supportsModelRefresh(provider)) {
+    menuItems.push({
+      id: 'refresh-models',
+      label: refreshing ? 'Refreshing...' : 'Refresh Models',
+      icon: RefreshCw,
+      disabled: refreshing,
+      title: 'Refresh available models',
+      onSelect: () => onRefreshModels(provider.id),
+    });
+  }
+
+  if (unified) {
+    for (const mode of modes) {
+      menuItems.push({
+        id: `edit-${mode.id}`,
+        label: `Edit ${mode.type.toUpperCase()}`,
+        icon: Pencil,
+        onSelect: () => onEdit(mode),
+      });
+    }
+  } else {
+    menuItems.push({
+      id: 'edit',
+      label: 'Edit',
+      icon: Pencil,
+      onSelect: () => onEdit(provider),
+    });
+  }
+
+  menuItems.push({
+    id: 'toggle-enabled',
+    label: provider.enabled ? 'Disable' : 'Enable',
+    icon: Power,
+    disabled: !provider.enabled && !subscriptionAccountReady,
+    onSelect: () => onToggleEnabled(provider),
+  });
+
+  if (!confirmingDelete) {
+    menuItems.push({
+      id: 'delete',
+      label: 'Delete',
+      icon: Trash2,
+      tone: 'danger',
+      onSelect: onConfirmDelete,
+    });
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-2 @2xl:justify-end">
       {/* Keep the command and its environment server-side. The Shell route
@@ -54,32 +104,9 @@ export default function ProviderCardActions({
 
       {isApiProvider(provider) && <ProviderVisionTest provider={provider} />}
 
-      {supportsModelRefresh(provider) && (
-        <>
-          <button
-            onClick={() => onRefreshModels(provider.id)}
-            disabled={refreshing}
-            className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            title="Refresh available models"
-          >
-            {refreshing ? 'Refreshing...' : 'Refresh Models'}
-          </button>
-          {refreshNotice && <ModelRefreshNotice provider={provider} notice={refreshNotice} />}
-        </>
+      {supportsModelRefresh(provider) && refreshNotice && (
+        <ModelRefreshNotice provider={provider} notice={refreshNotice} />
       )}
-
-      <button
-        type="button"
-        onClick={() => onToggleEnabled(provider)}
-        disabled={!provider.enabled && !subscriptionAccountReady}
-        className={`px-3 py-1.5 pointer-coarse:min-h-11 text-sm rounded transition-colors ${
-          provider.enabled
-            ? 'bg-port-warning/20 text-port-warning hover:bg-port-warning/30'
-            : 'bg-port-success/20 text-port-success hover:bg-port-success/30'
-        }`}
-      >
-        {provider.enabled ? 'Disable' : 'Enable'}
-      </button>
 
       <ProviderModeActions
         provider={provider}
@@ -90,7 +117,6 @@ export default function ProviderCardActions({
         subscriptionReady={subscriptionReady}
         codexModeReady={codexModeReady}
         onSetActive={onSetActive}
-        onEdit={onEdit}
       />
 
       {/* The server checks whether this harness supports a TUI and its sibling ID is free. */}
@@ -107,15 +133,7 @@ export default function ProviderCardActions({
         </button>
       )}
 
-      {!confirmingDelete && (
-        <button
-          type="button"
-          onClick={onConfirmDelete}
-          className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-error/20 text-port-error hover:bg-port-error/30 rounded transition-colors"
-        >
-          Delete
-        </button>
-      )}
+      <OverflowMenu label={`More actions for ${displayName}`} items={menuItems} />
     </div>
   );
 }
@@ -129,7 +147,6 @@ function ProviderModeActions({
   subscriptionReady,
   codexModeReady,
   onSetActive,
-  onEdit,
 }) {
   return (
     <>
@@ -156,19 +173,8 @@ function ProviderModeActions({
               {mode.id === activeProviderId ? `${mode.type.toUpperCase()} default` : `Set ${mode.type.toUpperCase()} default`}
             </button>
           )}
-          <button onClick={() => onEdit(mode)} className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-border text-white rounded">
-            Edit {mode.type.toUpperCase()}
-          </button>
         </span>
       ))}
-      {!unified && (
-        <button
-          onClick={() => onEdit(provider)}
-          className="px-3 py-1.5 pointer-coarse:min-h-11 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors"
-        >
-          Edit
-        </button>
-      )}
     </>
   );
 }

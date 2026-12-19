@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
-import { History, Trash2 } from '../components/icons';
+import { History, ScrollText, Terminal, Trash2 } from '../components/icons';
 import {
   getHistoryActions,
   getHistory,
@@ -12,6 +12,7 @@ import {
 } from '../services/apiRuns.js';
 import { formatTime, formatRuntime, formatDateTime } from '../lib/formatters';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import Banner from '../components/ui/Banner';
@@ -21,7 +22,12 @@ import useListResource from '../hooks/useListResource.js';
 import { usePagedCollection } from '../hooks/usePagedCollection.js';
 import OperatorLedger from './OperatorLedger.jsx';
 
-export const HISTORY_TABS = Object.freeze(getPageNavTabs('devtools-history'));
+const HISTORY_TAB_PRESENTATION = {
+  'operator-ledger': { icon: ScrollText },
+  'process-history': { icon: Terminal },
+};
+
+export const HISTORY_TABS = Object.freeze(buildPageNavTabs(getPageNavTabs('devtools-history'), HISTORY_TAB_PRESENTATION, 'History'));
 const VALID_TAB_IDS = new Set(HISTORY_TABS.map((entry) => entry.id));
 const PAGE_SIZE = 100;
 

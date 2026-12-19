@@ -181,11 +181,11 @@ export default function ShareToButton({ kind, ids, items, label = 'Share', compa
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={compact ? label : undefined}
-        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-2.5 py-1.5 rounded text-xs border border-port-border hover:border-port-accent/40 text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 ${compact ? 'p-1.5' : ''}`}
+        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 px-2.5 py-1.5 rounded text-xs border border-port-border hover:border-port-accent/40 text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 ${compact ? 'p-1.5 sm:px-2.5' : ''}`}
         title={nothingToShare ? 'Nothing selected to share' : 'Share to a bucket'}
       >
         <Share2 size={12} aria-hidden="true" />
-        {!compact && <span>{label}</span>}
+        <span className={compact ? 'hidden sm:inline' : undefined}>{label}</span>
       </button>
 
       {open && createPortal(

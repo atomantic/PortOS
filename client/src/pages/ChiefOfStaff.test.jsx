@@ -169,7 +169,8 @@ describe('ChiefOfStaff mobile tab navigation', () => {
     const tasksTab = screen.getByRole('tab', { name: 'Tasks' });
     expect(tasksTab).toHaveAttribute('aria-selected', 'true');
     expect(tasksTab.querySelector('svg')).toBeTruthy();
-    expect(tasksTab.querySelector('.max-sm\\:sr-only')).toBeTruthy();
+    expect(tasksTab.querySelector('.max-sm\\:sr-only')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Config' }).querySelector('.max-sm\\:sr-only')).toBeTruthy();
   });
 
   it.each(['tasks', 'config'])('shows every available section while visiting %s', async (page) => {

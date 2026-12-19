@@ -341,7 +341,8 @@ describe('CoS Agent Runner allowlist warning', () => {
 
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
 
     const commandInput = await screen.findByDisplayValue('claude');
     expect(screen.queryByText(/command allowlist/)).not.toBeInTheDocument();
@@ -766,10 +767,10 @@ describe('provider card layout', () => {
 
     await renderPage();
 
-    const deleteButton = await screen.findByRole('button', { name: 'Delete' });
+    const moreButton = await screen.findByRole('button', { name: 'More actions for OpenCode llama TUI' });
     // The row that lays identity out against the actions — one level above the
-    // button group the Delete button sits in.
-    const headerRow = deleteButton.closest('.flex-wrap').parentElement;
+    // button group the overflow menu trigger sits in.
+    const headerRow = moreButton.closest('.flex-wrap').parentElement;
     expect(headerRow.className).toContain('flex-row');
     expect(headerRow.textContent).toContain('OpenCode llama TUI');
     expect(headerRow.textContent).not.toContain('Command:');
@@ -811,7 +812,8 @@ describe('vLLM-backed TUI provider', () => {
     api.getProviders.mockResolvedValue({ providers: [vllmTui()], activeProvider: null });
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     const key = await screen.findByLabelText('API Key');
     fireEvent.change(key, { target: { value: 'vllm-key-example' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -829,7 +831,8 @@ describe('vLLM-backed TUI provider', () => {
     });
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for OpenCode MTPLX TUI' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     await screen.findByDisplayValue('opencode');
     expect(screen.queryByLabelText('API Key')).toBeNull();
   });
@@ -874,7 +877,8 @@ describe('AIProviders model refresh', () => {
     });
 
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh Models' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for OpenCode MTPLX' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Models' }));
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Models refreshed for OpenCode MTPLX'));
     expect(await screen.findByText(/Models: mtplx-served, wang-yang\/Ornith-1\.0-35B-MTPLX/)).toBeInTheDocument();
@@ -884,7 +888,8 @@ describe('AIProviders model refresh', () => {
     // The unified card keeps its grouping: replacing the entry wholesale with
     // the bare record the refresh route returns would drop `executionModes` and
     // split one card into two.
-    expect(screen.getAllByRole('button', { name: 'Refresh Models' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for OpenCode MTPLX' }));
+    expect(screen.getAllByRole('menuitem', { name: 'Refresh Models' })).toHaveLength(1);
   });
 
   it.each([
@@ -919,10 +924,12 @@ describe('AIProviders model refresh', () => {
     api.updateProvider.mockResolvedValue({});
 
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh Models' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Claude Code' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Models' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Models refreshed for Claude Code'));
 
-    fireEvent.click(await screen.findByRole('button', { name: `Edit ${mode}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Claude Code' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: `Edit ${mode}` }));
     await openEditorTab('Models');
     const catalogField = screen.getByRole('textbox', { name: /Available Models/i });
     expect(catalogField).toHaveValue(catalogAfterRefresh.join(', '));
@@ -936,7 +943,8 @@ describe('AIProviders model refresh', () => {
     api.refreshProviderModels.mockResolvedValue(null);
 
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh Models' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for OpenCode MTPLX' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Models' }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(screen.getByText(/Models: mtplx-served$/)).toBeInTheDocument();
@@ -948,7 +956,8 @@ describe('AIProviders model refresh', () => {
     ), { code: 'MTPLX_STOPPED' }));
 
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh Models' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for OpenCode MTPLX' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Models' }));
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('MTPLX is stopped'));
     const link = screen.getByRole('link', { name: 'Open the MTPLX card' });
@@ -961,7 +970,8 @@ describe('AIProviders model refresh', () => {
       id: 'opencode-mtplx', name: 'OpenCode MTPLX', type: 'cli', command: 'opencode', enabled: true,
       models: ['mtplx-served'], canRefreshModels: true,
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh Models' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for OpenCode MTPLX' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Models' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
@@ -982,7 +992,8 @@ describe('AIProviders model refresh', () => {
     }));
 
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Refresh Models' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Splash' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Refresh Models' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Splash needs a saved launch configuration.');
     expect(screen.getByRole('link', { name: 'Open Splash setup' }))
@@ -1002,19 +1013,22 @@ describe('AIProviders model refresh', () => {
     // The first load DOES show the skeleton — this keeps the assertion below
     // from passing vacuously.
     expect(screen.getByLabelText('Loading providers')).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for OpenCode MTPLX' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disable' }));
 
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'OpenCode MTPLX' })).not.toBeInTheDocument());
     expect(screen.queryByLabelText('Loading providers')).toBeNull();
     const filter = within(screen.getByRole('group', { name: 'Filter presets by status' }));
     fireEvent.click(filter.getByRole('button', { name: 'Disabled' }));
-    const enable = await screen.findByRole('button', { name: 'Enable' });
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for OpenCode MTPLX' }));
+    const enable = screen.getByRole('menuitem', { name: 'Enable' });
     api.updateProvider.mockResolvedValue({ id: 'opencode-mtplx', enabled: true });
     fireEvent.click(enable);
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'OpenCode MTPLX' })).not.toBeInTheDocument());
     fireEvent.click(filter.getByRole('button', { name: 'Enabled' }));
     expect(screen.getByRole('heading', { name: 'OpenCode MTPLX' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Disable' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for OpenCode MTPLX' }));
+    expect(screen.getByRole('menuitem', { name: 'Disable' })).toBeInTheDocument();
     expect(api.getProviders).toHaveBeenCalledTimes(1);
   });
 });
@@ -1347,7 +1361,8 @@ describe('provider list ordering', () => {
     expect(document.getElementById('provider-card-a')).toBeNull();
     fireEvent.click(within(screen.getByRole('group', { name: 'Filter presets by status' })).getByRole('button', { name: 'All' }));
     expect(card('b').getByText('DEFAULT')).toBeInTheDocument();
-    expect(card('a').getByRole('button', { name: 'Enable' })).toBeInTheDocument();
+    fireEvent.click(card('a').getByRole('button', { name: 'More actions for Provider a' }));
+    expect(screen.getByRole('menuitem', { name: 'Enable' })).toBeInTheDocument();
   });
 
   it('keeps the newer read when two Disable reloads finish out of order', async () => {
@@ -1364,7 +1379,8 @@ describe('provider list ordering', () => {
     await act(async () => resolveNew(snapshot('a', ['a', 'b'])));
     await act(async () => resolveOld(snapshot('a', ['a'])));
     fireEvent.click(within(screen.getByRole('group', { name: 'Filter presets by status' })).getByRole('button', { name: 'Disabled' }));
-    expect(card('b').getByRole('button', { name: 'Enable' })).toBeInTheDocument();
+    fireEvent.click(card('b').getByRole('button', { name: 'More actions for Provider b' }));
+    expect(screen.getByRole('menuitem', { name: 'Enable' })).toBeInTheDocument();
   });
 
   it('shows a failed reconciliation read and recovers with Retry', async () => {

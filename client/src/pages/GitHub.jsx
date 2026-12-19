@@ -1,10 +1,11 @@
 import { Suspense } from 'react';
 import { useParams } from '../lib/router/index.js';
-import { GitBranch } from '../components/icons';
+import { Bot, FolderGit2, GitBranch, Inbox, ShieldCheck, Users } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
+import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import GitHubInboxTab from '../components/github/GitHubInboxTab';
 
 import PageLoader from '../components/PageLoader';
@@ -15,7 +16,15 @@ const GitHubAuditTab = lazyWithReload(() => import('../components/github/GitHubA
 const GitHubAutomationsTab = lazyWithReload(() => import('../components/github/GitHubAutomationsTab'));
 const GitHubReposTab = lazyWithReload(() => import('../components/github/GitHubReposTab'));
 
-export const GITHUB_PAGE_TABS = Object.freeze(getPageNavTabs('github'));
+const GITHUB_TAB_PRESENTATION = {
+  inbox: { icon: Inbox },
+  automations: { icon: Bot },
+  audit: { icon: ShieldCheck },
+  repos: { icon: FolderGit2 },
+  accounts: { icon: Users },
+};
+
+export const GITHUB_PAGE_TABS = Object.freeze(buildPageNavTabs(getPageNavTabs('github'), GITHUB_TAB_PRESENTATION, 'GitHub'));
 
 export default function GitHub() {
   const { tab } = useParams();

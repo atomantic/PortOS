@@ -118,7 +118,11 @@ describe('Insights section navigation', () => {
       const { label } = TABS[index];
       expect(tab).toHaveAccessibleName(label);
       expect(tab).toHaveClass('max-sm:min-w-[44px]', 'max-sm:min-h-[44px]');
-      expect(within(tab).getByText(label)).toHaveClass('max-sm:sr-only');
+      if (tab.getAttribute('aria-selected') === 'true') {
+        expect(within(tab).getByText(label)).not.toHaveClass('max-sm:sr-only');
+      } else {
+        expect(within(tab).getByText(label)).toHaveClass('max-sm:sr-only');
+      }
       expect(tab.querySelector('svg')).toBeTruthy();
     }
   });

@@ -257,7 +257,8 @@ describe('ProviderCard model refresh', () => {
       canRefreshModels: true,
       enabled: true,
     });
-    expect(screen.getByRole('button', { name: 'Refresh Models' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Codex CLI' }));
+    expect(screen.getByRole('menuitem', { name: 'Refresh Models' })).toBeInTheDocument();
   });
 });
 
@@ -337,29 +338,37 @@ describe('ProviderCard delete confirmation', () => {
     return onDelete;
   };
 
+  const openMoreActions = (name = 'OpenCode OpenRouter TUI') => {
+    fireEvent.click(screen.getByRole('button', { name: `More actions for ${name}` }));
+  };
+
   it('asks before deleting instead of firing on the first click', () => {
-    // Delete sits in the same button row as Test and Edit and the record is not
-    // recoverable — a misclick there used to destroy the provider outright.
+    // Delete sits in the overflow menu and the record is not recoverable — a
+    // misclick there used to destroy the provider outright.
     const onDelete = renderDeletable(wrapper());
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    openMoreActions();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.getByText(/Delete OpenCode OpenRouter TUI\?/)).toBeTruthy();
   });
 
   it('deletes once the confirm button is pressed', () => {
     const onDelete = renderDeletable(wrapper());
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    openMoreActions();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete provider' }));
     expect(onDelete).toHaveBeenCalledWith('opencode-openrouter-tui');
   });
 
   it('cancels back to the card without deleting', () => {
     const onDelete = renderDeletable(wrapper());
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    openMoreActions();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.queryByText(/Delete OpenCode OpenRouter TUI\?/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy();
+    openMoreActions();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
   });
 
   it('warns that a unified card takes both modes with it', () => {
@@ -371,7 +380,8 @@ describe('ProviderCard delete confirmation', () => {
       { ...cli, executionModes: [{ id: 'opencode-cli' }, { id: 'opencode-tui' }] },
       { providersById: { 'opencode-cli': cli, 'opencode-tui': tui } },
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    openMoreActions('OpenCode');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(screen.getByText(/Both its CLI and TUI modes are removed/)).toBeTruthy();
   });
 });
