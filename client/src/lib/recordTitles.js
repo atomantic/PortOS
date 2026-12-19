@@ -1,4 +1,5 @@
-// Browser-local store of record display names keyed by route path (`/mood-boards/<id>`).
+// Browser-local store of record names keyed by route path (`/mood-boards/<id>`).
+//
 // Detail pages publish through `useRecordTitle`; the sidebar and the tab title read.
 // Never leaves this browser: no server write, no federation.
 //
