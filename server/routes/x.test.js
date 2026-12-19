@@ -124,6 +124,42 @@ describe('X routes', () => {
     expect(ok.body[kind]).toEqual([]);
   });
 
+  it('validates draft attachments on create and update and rejects arbitrary paths, URLs, or mixed media', async () => {
+    const accountId = '00000000-0000-4000-8000-000000000001';
+    const draftId = '00000000-0000-4000-8000-000000000010';
+    x.createDraft.mockResolvedValueOnce({ id: draftId, accountId, body: 'With media', attachments: [{ kind: 'image', ref: 'a.png' }], state: 'draft' });
+    const created = await request(app).post('/api/x/drafts').send({
+      accountId,
+      body: 'With media',
+      attachments: [{ kind: 'image', ref: 'a.png' }],
+    });
+    expect(created.status).toBe(201);
+    expect(x.createDraft).toHaveBeenCalledWith({ accountId, body: 'With media', attachments: [{ kind: 'image', ref: 'a.png' }] });
+
+    x.updateDraft.mockResolvedValueOnce({ id: draftId, accountId, body: 'With media', attachments: [], state: 'draft' });
+    const cleared = await request(app).patch(`/api/x/drafts/${draftId}`).send({ attachments: [] });
+    expect(cleared.status).toBe(200);
+    expect(x.updateDraft).toHaveBeenCalledWith(draftId, { attachments: [] });
+
+    const invalidAttachments = [
+      [{ kind: 'image', ref: '../secret.png' }],
+      [{ kind: 'image', ref: '/Users/example/a.png' }],
+      [{ kind: 'image', ref: 'https://example.com/a.png' }],
+      [{ kind: 'image', ref: 'vector.svg' }],
+      [{ kind: 'video', ref: 'file:///tmp/cut.mp4' }],
+      [{ kind: 'image', ref: 'a.png' }, { kind: 'video', ref: 'vid-1' }],
+      [{ kind: 'video', ref: 'vid-1' }, { kind: 'video', ref: 'vid-2' }],
+      [{ kind: 'image', ref: 'a.png' }, { kind: 'image', ref: 'a.png' }],
+      Array.from({ length: 5 }, (_, i) => ({ kind: 'image', ref: `img-${i}.png` })),
+    ];
+    for (const attachments of invalidAttachments) {
+      expect((await request(app).post('/api/x/drafts').send({ accountId, body: 'Bad', attachments })).status).toBe(400);
+      expect((await request(app).patch(`/api/x/drafts/${draftId}`).send({ attachments })).status).toBe(400);
+    }
+    expect(x.createDraft).toHaveBeenCalledTimes(1);
+    expect(x.updateDraft).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps browser handoffs behind the named destination allowlist', async () => {
     x.openAccountDestination.mockResolvedValue({ pageId: 'page-1', url: 'https://x.com/example_user' });
     const response = await request(app)

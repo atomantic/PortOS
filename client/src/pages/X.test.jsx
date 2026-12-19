@@ -477,4 +477,68 @@ describe('X page', () => {
     expect(screen.getByText('New diagnostic post')).toBeInTheDocument();
   });
 
+  it('previews, reorders, removes, and discards unsaved draft attachment edits on Cancel', async () => {
+    const user = userEvent.setup();
+    const img1 = {
+      kind: 'image', ref: 'one.png', mediaKey: 'image:one.png', filename: 'one.png',
+      mimeType: 'image/png', mediaUrl: '/data/images/one.png', previewUrl: '/data/images/one.png',
+      width: 800, height: 600, durationSec: null, fileSizeBytes: 1200, missing: false,
+    };
+    const img2 = {
+      kind: 'image', ref: 'two.png', mediaKey: 'image:two.png', filename: 'two.png',
+      mimeType: 'image/png', mediaUrl: '/data/images/two.png', previewUrl: '/data/images/two.png',
+      width: 640, height: 480, durationSec: null, fileSizeBytes: 900, missing: false,
+    };
+    const draft = { id: 'draft-media', accountId: account.id, body: 'Look at these', attachments: [img1, img2], state: 'draft' };
+    api.getXDrafts.mockResolvedValue({ drafts: [draft] });
+    api.updateXDraft.mockResolvedValueOnce({ ...draft, attachments: [img2, img1] });
+
+    renderPage(`/x/${account.id}/drafts`);
+    await screen.findByText('Look at these');
+    expect(screen.getByRole('img', { name: 'one.png' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'two.png' })).toBeInTheDocument();
+
+    // Remove and cancel — unsaved change is discarded.
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Remove one.png' }));
+    expect(screen.queryByRole('img', { name: 'one.png' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.updateXDraft).not.toHaveBeenCalled();
+    expect(screen.getByRole('img', { name: 'one.png' })).toBeInTheDocument();
+
+    // Reorder and save — sends ordered attachment refs.
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Move two.png earlier' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(api.updateXDraft).toHaveBeenCalledWith(
+      'draft-media',
+      { body: 'Look at these', attachments: [{ kind: 'image', ref: 'two.png' }, { kind: 'image', ref: 'one.png' }] },
+      { silent: true },
+    );
+  });
+
+  it('shows manual media attachment instructions and download access on approved draft handoff', async () => {
+    const user = userEvent.setup();
+    const video = {
+      kind: 'video', ref: 'vid-1', mediaKey: 'video:vid-1', filename: 'launch.mp4',
+      mimeType: 'video/mp4', mediaUrl: '/data/videos/launch.mp4', previewUrl: null,
+      width: 1280, height: 720, durationSec: 8, fileSizeBytes: 50_000, missing: false,
+    };
+    const draft = {
+      id: 'draft-approved', accountId: account.id, body: 'Watch the cut',
+      attachments: [video], state: 'approved', approvedAt: new Date().toISOString(),
+    };
+    api.getXDrafts.mockResolvedValue({ drafts: [draft] });
+    api.openXDraft.mockResolvedValueOnce({ ...draft, state: 'opened' });
+
+    renderPage(`/x/${account.id}/drafts`);
+    await screen.findByText('Watch the cut');
+    expect(screen.getByText(/Manual media step:/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Download file/ })).toHaveAttribute('href', '/data/videos/launch.mp4');
+
+    await user.click(screen.getByRole('button', { name: /Open compose in X/ }));
+    expect(api.openXDraft).toHaveBeenCalledWith('draft-approved', { silent: true });
+    expect(await screen.findByText(/Manually attach the 1 approved media file/)).toBeInTheDocument();
+  });
+
 });

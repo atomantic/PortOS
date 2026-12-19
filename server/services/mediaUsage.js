@@ -94,6 +94,11 @@ const USAGE_SOURCES = Object.freeze([
     || '|' || (SELECT count(*) || ':' || COALESCE(max(c.updated_at)::text, '') FROM deck_cards c JOIN decks d ON d.id = c.deck_id WHERE d.deleted = FALSE)`,
   href: (id) => `/decks/${enc(id)}` },
   { source: 'creative-commission', label: 'Commission', ...table('creative_commissions'), href: (id) => `/creative-commission/${enc(id)}` },
+  { source: 'x-draft', label: 'X draft',
+    sql: `SELECT id::text AS id, LEFT(body, 80) AS title, jsonb_build_object('accountId', account_id, 'attachments', attachments) AS data FROM x_drafts WHERE jsonb_array_length(attachments) > 0`,
+    fingerprint: `SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM x_drafts WHERE jsonb_array_length(attachments) > 0`,
+    href: () => '/x',
+    locate: (_path, data) => (data?.accountId ? { href: `/x/${enc(data.accountId)}/drafts` } : null) },
   { source: 'catalog', label: 'Catalog', ...table('catalog_ingredients', { titleSql: 'name', dataSql: "jsonb_build_object('type', type, 'payload', payload)" }),
     href: () => null, catalog: true },
 ]);

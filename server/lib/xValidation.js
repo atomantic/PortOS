@@ -14,10 +14,66 @@ export const xAccountSchema = z.object({
 }).strict();
 export const xAccountUpdateSchema = xAccountSchema.partial();
 
+export const X_DRAFT_MAX_IMAGES = 4;
+export const X_DRAFT_MAX_VIDEOS = 1;
+export const X_DRAFT_IMAGE_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+export const X_DRAFT_VIDEO_EXTENSIONS = Object.freeze(['.mp4', '.m4v', '.mov', '.webm']);
+const VIDEO_HISTORY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+const hasSupportedImageExtension = (filename) => {
+  const lower = filename.toLowerCase();
+  return X_DRAFT_IMAGE_EXTENSIONS.some((ext) => lower.endsWith(ext) && lower.length > ext.length);
+};
+
+const xDraftBodySchema = z.string().trim().min(1).max(4_000).refine((body) => !body.includes('\0'), 'must not contain null characters');
+
+export const xDraftAttachmentRefSchema = z.object({
+  kind: z.enum(['image', 'video']),
+  ref: z.string().trim().min(1).max(256),
+}).strict().superRefine((value, ctx) => {
+  if (value.ref === '.' || value.ref === '..' || value.ref.includes('/') || value.ref.includes('\\') || value.ref.includes(':') || value.ref.includes('\0')) {
+    ctx.addIssue({ code: 'custom', path: ['ref'], message: 'must be a local PortOS media reference, not a path or URL' });
+    return;
+  }
+  if (value.kind === 'image' && !hasSupportedImageExtension(value.ref)) {
+    ctx.addIssue({ code: 'custom', path: ['ref'], message: 'must reference a supported PNG, JPEG, WebP, or GIF gallery image' });
+  }
+  if (value.kind === 'video' && !VIDEO_HISTORY_ID_PATTERN.test(value.ref)) {
+    ctx.addIssue({ code: 'custom', path: ['ref'], message: 'must reference a PortOS video history ID' });
+  }
+});
+
+export const xDraftAttachmentsSchema = z.array(xDraftAttachmentRefSchema).max(X_DRAFT_MAX_IMAGES).superRefine((items, ctx) => {
+  const seen = new Set();
+  let videos = 0;
+  let images = 0;
+  items.forEach((item, index) => {
+    const key = `${item.kind}:${item.ref}`;
+    if (seen.has(key)) {
+      ctx.addIssue({ code: 'custom', path: [index], message: 'duplicate media attachment' });
+    }
+    seen.add(key);
+    if (item.kind === 'video') videos += 1;
+    else images += 1;
+  });
+  if (videos > X_DRAFT_MAX_VIDEOS) {
+    ctx.addIssue({ code: 'custom', message: 'An X draft can attach at most 1 video' });
+  }
+  if (videos > 0 && images > 0) {
+    ctx.addIssue({ code: 'custom', message: 'An X draft cannot mix images and a video' });
+  }
+});
+
 export const xDraftUpdateSchema = z.object({
-  body: z.string().trim().min(1).max(4_000).refine((body) => !body.includes('\0'), 'must not contain null characters'),
+  body: xDraftBodySchema.optional(),
+  attachments: xDraftAttachmentsSchema.optional(),
+}).strict().refine((value) => value.body !== undefined || value.attachments !== undefined, 'body or attachments is required');
+
+export const xDraftCreateSchema = z.object({
+  accountId: xIdSchema,
+  body: xDraftBodySchema,
+  attachments: xDraftAttachmentsSchema.optional(),
 }).strict();
-export const xDraftCreateSchema = xDraftUpdateSchema.extend({ accountId: xIdSchema });
 export const xReviewSchema = z.object({ state: z.enum(['pending_review', 'approved', 'rejected']), reviewNote: z.string().max(2_000).optional() }).strict();
 export const xHandoffSchema = z.object({ kind: z.enum(['profile', 'latest', 'people', 'settings']) }).strict();
 

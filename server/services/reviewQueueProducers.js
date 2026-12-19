@@ -662,6 +662,7 @@ const PRODUCERS = [
       return x.listPendingReviewActions({ limit });
     },
     map(draft) {
+      const attachments = Array.isArray(draft.attachments) ? draft.attachments : [];
       return {
         id: `x:${draft.id}`,
         title: 'X draft awaiting review',
@@ -669,7 +670,11 @@ const PRODUCERS = [
         timestamp: draft.createdAt || null,
         severity: 'normal',
         drillTo: `/x/${draft.accountId}/drafts`,
-        meta: { account: draft.accountLabel || `@${draft.username}` },
+        meta: {
+          account: draft.accountLabel || `@${draft.username}`,
+          ...(attachments.length ? { attachmentCount: attachments.length } : {}),
+        },
+        ...(attachments.length ? { xDraft: { body: draft.body, attachments } } : {}),
       };
     },
   },
