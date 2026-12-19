@@ -576,7 +576,7 @@ html[data-port-theme] [role="button"] {
 /* === Shared foreground color contract ===
    Components still contain a large amount of legacy Tailwind color utility
    text. These selectors make those utilities aliases of the theme contract at
-   runtime, so the eight themes share the same readable roles:
+   runtime, so all themes share the same readable roles:
 
    - primary text: normal labels and controls
    - muted text: supporting copy and metadata
@@ -588,48 +588,71 @@ html[data-port-theme] [role="button"] {
    as a status label from becoming unreadable inside a bright badge. Opacity
    variants are intentionally promoted to the role's full readable value: a
    small text label cannot rely on a decorative alpha to remain legible.
+   Match complete utility tokens (or their opacity/family prefixes) so a
+   state variant cannot change the foreground at rest.
  */
 html[data-port-theme] :is(
-  [class*="text-white"], [class*="text-zinc-50"], [class*="text-zinc-100"],
-  [class*="text-neutral-50"], [class*="text-neutral-100"],
-  [class*="text-gray-50"], [class*="text-gray-100"],
-  [class*="text-slate-50"], [class*="text-slate-100"]
+  [class~="text-white"], [class^="text-white/"], [class*=" text-white/"],
+  [class~="text-zinc-50"], [class^="text-zinc-50/"], [class*=" text-zinc-50/"],
+  [class~="text-zinc-100"], [class^="text-zinc-100/"], [class*=" text-zinc-100/"],
+  [class~="text-neutral-50"], [class^="text-neutral-50/"], [class*=" text-neutral-50/"],
+  [class~="text-neutral-100"], [class^="text-neutral-100/"], [class*=" text-neutral-100/"],
+  [class~="text-gray-50"], [class^="text-gray-50/"], [class*=" text-gray-50/"],
+  [class~="text-gray-100"], [class^="text-gray-100/"], [class*=" text-gray-100/"],
+  [class~="text-slate-50"], [class^="text-slate-50/"], [class*=" text-slate-50/"],
+  [class~="text-slate-100"], [class^="text-slate-100/"], [class*=" text-slate-100/"]
 ) {
   color: rgb(var(--port-text)) !important;
 }
 
 html[data-port-theme] :is(
-  [class*="text-zinc-200"], [class*="text-zinc-300"],
-  [class*="text-neutral-200"], [class*="text-neutral-300"],
-  [class*="text-gray-200"], [class*="text-gray-300"],
-  [class*="text-slate-200"], [class*="text-slate-300"]
+  [class~="text-zinc-200"], [class^="text-zinc-200/"], [class*=" text-zinc-200/"],
+  [class~="text-zinc-300"], [class^="text-zinc-300/"], [class*=" text-zinc-300/"],
+  [class~="text-neutral-200"], [class^="text-neutral-200/"], [class*=" text-neutral-200/"],
+  [class~="text-neutral-300"], [class^="text-neutral-300/"], [class*=" text-neutral-300/"],
+  [class~="text-gray-200"], [class^="text-gray-200/"], [class*=" text-gray-200/"],
+  [class~="text-gray-300"], [class^="text-gray-300/"], [class*=" text-gray-300/"],
+  [class~="text-slate-200"], [class^="text-slate-200/"], [class*=" text-slate-200/"],
+  [class~="text-slate-300"], [class^="text-slate-300/"], [class*=" text-slate-300/"]
 ) {
   color: rgb(var(--port-text) / 0.85) !important;
 }
 
 html[data-port-theme] :is(
-  [class*="text-zinc-400"], [class*="text-zinc-500"],
-  [class*="text-neutral-400"], [class*="text-neutral-500"],
-  [class*="text-gray-400"], [class*="text-gray-500"],
-  [class*="text-slate-400"], [class*="text-slate-500"]
+  [class~="text-zinc-400"], [class^="text-zinc-400/"], [class*=" text-zinc-400/"],
+  [class~="text-zinc-500"], [class^="text-zinc-500/"], [class*=" text-zinc-500/"],
+  [class~="text-neutral-400"], [class^="text-neutral-400/"], [class*=" text-neutral-400/"],
+  [class~="text-neutral-500"], [class^="text-neutral-500/"], [class*=" text-neutral-500/"],
+  [class~="text-gray-400"], [class^="text-gray-400/"], [class*=" text-gray-400/"],
+  [class~="text-gray-500"], [class^="text-gray-500/"], [class*=" text-gray-500/"],
+  [class~="text-slate-400"], [class^="text-slate-400/"], [class*=" text-slate-400/"],
+  [class~="text-slate-500"], [class^="text-slate-500/"], [class*=" text-slate-500/"]
 ) {
   color: rgb(var(--port-text-muted)) !important;
 }
 
 html[data-port-theme] :is(
-  [class*="text-zinc-600"], [class*="text-zinc-700"],
-  [class*="text-neutral-600"], [class*="text-neutral-700"],
-  [class*="text-gray-600"], [class*="text-gray-700"],
-  [class*="text-slate-600"], [class*="text-slate-700"]
+  [class~="text-zinc-600"], [class^="text-zinc-600/"], [class*=" text-zinc-600/"],
+  [class~="text-zinc-700"], [class^="text-zinc-700/"], [class*=" text-zinc-700/"],
+  [class~="text-neutral-600"], [class^="text-neutral-600/"], [class*=" text-neutral-600/"],
+  [class~="text-neutral-700"], [class^="text-neutral-700/"], [class*=" text-neutral-700/"],
+  [class~="text-gray-600"], [class^="text-gray-600/"], [class*=" text-gray-600/"],
+  [class~="text-gray-700"], [class^="text-gray-700/"], [class*=" text-gray-700/"],
+  [class~="text-slate-600"], [class^="text-slate-600/"], [class*=" text-slate-600/"],
+  [class~="text-slate-700"], [class^="text-slate-700/"], [class*=" text-slate-700/"]
 ) {
   color: rgb(var(--port-text-subtle)) !important;
 }
 
 html[data-port-theme] :is(
-  [class*="text-zinc-800"], [class*="text-zinc-900"],
-  [class*="text-neutral-800"], [class*="text-neutral-900"],
-  [class*="text-gray-800"], [class*="text-gray-900"],
-  [class*="text-slate-800"], [class*="text-slate-900"]
+  [class~="text-zinc-800"], [class^="text-zinc-800/"], [class*=" text-zinc-800/"],
+  [class~="text-zinc-900"], [class^="text-zinc-900/"], [class*=" text-zinc-900/"],
+  [class~="text-neutral-800"], [class^="text-neutral-800/"], [class*=" text-neutral-800/"],
+  [class~="text-neutral-900"], [class^="text-neutral-900/"], [class*=" text-neutral-900/"],
+  [class~="text-gray-800"], [class^="text-gray-800/"], [class*=" text-gray-800/"],
+  [class~="text-gray-900"], [class^="text-gray-900/"], [class*=" text-gray-900/"],
+  [class~="text-slate-800"], [class^="text-slate-800/"], [class*=" text-slate-800/"],
+  [class~="text-slate-900"], [class^="text-slate-900/"], [class*=" text-slate-900/"]
 ) {
   color: rgb(var(--port-text)) !important;
 }
@@ -637,35 +660,44 @@ html[data-port-theme] :is(
 /* Hue families are semantic aliases. This keeps legacy utility names useful
    while making their actual foreground color follow the active theme. */
 html[data-port-theme] :is(
-  [class*="text-cyan-"], [class*="text-sky-"], [class*="text-blue-"],
-  [class*="text-indigo-"], .text-port-accent
+  [class^="text-cyan-"], [class*=" text-cyan-"],
+  [class^="text-sky-"], [class*=" text-sky-"],
+  [class^="text-blue-"], [class*=" text-blue-"],
+  [class^="text-indigo-"], [class*=" text-indigo-"], .text-port-accent
 ) {
   color: rgb(var(--port-accent-text)) !important;
 }
 
 html[data-port-theme] :is(
-  [class*="text-violet-"], [class*="text-purple-"],
-  [class*="text-fuchsia-"], [class*="text-pink-"], .text-port-accent-2
+  [class^="text-violet-"], [class*=" text-violet-"],
+  [class^="text-purple-"], [class*=" text-purple-"],
+  [class^="text-fuchsia-"], [class*=" text-fuchsia-"],
+  [class^="text-pink-"], [class*=" text-pink-"], .text-port-accent-2
 ) {
   color: rgb(var(--port-accent-2-text)) !important;
 }
 
 html[data-port-theme] :is(
-  [class*="text-red-"], [class*="text-rose-"], .text-port-error
+  [class^="text-red-"], [class*=" text-red-"],
+  [class^="text-rose-"], [class*=" text-rose-"], .text-port-error
 ) {
   color: rgb(var(--port-error-text)) !important;
 }
 
 html[data-port-theme] :is(
-  [class*="text-orange-"], [class*="text-amber-"], [class*="text-yellow-"],
+  [class^="text-orange-"], [class*=" text-orange-"],
+  [class^="text-amber-"], [class*=" text-amber-"],
+  [class^="text-yellow-"], [class*=" text-yellow-"],
   .text-port-warning
 ) {
   color: rgb(var(--port-warning-text)) !important;
 }
 
 html[data-port-theme] :is(
-  [class*="text-lime-"], [class*="text-green-"], [class*="text-emerald-"],
-  [class*="text-teal-"], .text-port-success
+  [class^="text-lime-"], [class*=" text-lime-"],
+  [class^="text-green-"], [class*=" text-green-"],
+  [class^="text-emerald-"], [class*=" text-emerald-"],
+  [class^="text-teal-"], [class*=" text-teal-"], .text-port-success
 ) {
   color: rgb(var(--port-success-text)) !important;
 }
@@ -675,7 +707,7 @@ html[data-port-theme] .text-port-text-muted { color: rgb(var(--port-text-muted))
 html[data-port-theme] .text-port-text-subtle { color: rgb(var(--port-text-subtle)) !important; }
 /* Opacity-bearing semantic text utilities still need the semantic foreground
    role, not the raw fill color. The hue-family aliases above already cover
-   legacy Tailwind variants; these selectors close the same gap for PortOS
+   legacy Tailwind hue utilities; these selectors close the same gap for PortOS
    utility names such as `text-port-warning/90`. */
 html[data-port-theme] :is([class^="text-port-text-muted/"], [class*=" text-port-text-muted/"]) {
   color: rgb(var(--port-text-muted)) !important;
@@ -697,6 +729,64 @@ html[data-port-theme] :is([class^="text-port-warning/"], [class*=" text-port-war
 }
 html[data-port-theme] :is([class^="text-port-error/"], [class*=" text-port-error/"]) {
   color: rgb(var(--port-error-text)) !important;
+}
+
+/* Active hover text needs the same theme ink as ordinary text. The explicit
+   state also outranks the resting aliases without overriding filled controls. */
+html[data-port-theme] :is(
+  [class~="hover:text-white"], [class^="hover:text-white/"], [class*=" hover:text-white/"],
+  [class~="hover:text-zinc-50"], [class^="hover:text-zinc-50/"], [class*=" hover:text-zinc-50/"],
+  [class~="hover:text-zinc-100"], [class^="hover:text-zinc-100/"], [class*=" hover:text-zinc-100/"],
+  [class~="hover:text-neutral-50"], [class^="hover:text-neutral-50/"], [class*=" hover:text-neutral-50/"],
+  [class~="hover:text-neutral-100"], [class^="hover:text-neutral-100/"], [class*=" hover:text-neutral-100/"],
+  [class~="hover:text-gray-50"], [class^="hover:text-gray-50/"], [class*=" hover:text-gray-50/"],
+  [class~="hover:text-gray-100"], [class^="hover:text-gray-100/"], [class*=" hover:text-gray-100/"],
+  [class~="hover:text-slate-50"], [class^="hover:text-slate-50/"], [class*=" hover:text-slate-50/"],
+  [class~="hover:text-slate-100"], [class^="hover:text-slate-100/"], [class*=" hover:text-slate-100/"]
+):hover {
+  color: rgb(var(--port-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class^="hover:text-cyan-"], [class*=" hover:text-cyan-"],
+  [class^="hover:text-sky-"], [class*=" hover:text-sky-"],
+  [class^="hover:text-blue-"], [class*=" hover:text-blue-"],
+  [class^="hover:text-indigo-"], [class*=" hover:text-indigo-"]
+):hover {
+  color: rgb(var(--port-accent-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class^="hover:text-violet-"], [class*=" hover:text-violet-"],
+  [class^="hover:text-purple-"], [class*=" hover:text-purple-"],
+  [class^="hover:text-fuchsia-"], [class*=" hover:text-fuchsia-"],
+  [class^="hover:text-pink-"], [class*=" hover:text-pink-"]
+):hover {
+  color: rgb(var(--port-accent-2-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class^="hover:text-red-"], [class*=" hover:text-red-"],
+  [class^="hover:text-rose-"], [class*=" hover:text-rose-"]
+):hover {
+  color: rgb(var(--port-error-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class^="hover:text-orange-"], [class*=" hover:text-orange-"],
+  [class^="hover:text-amber-"], [class*=" hover:text-amber-"],
+  [class^="hover:text-yellow-"], [class*=" hover:text-yellow-"]
+):hover {
+  color: rgb(var(--port-warning-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class^="hover:text-lime-"], [class*=" hover:text-lime-"],
+  [class^="hover:text-green-"], [class*=" hover:text-green-"],
+  [class^="hover:text-emerald-"], [class*=" hover:text-emerald-"],
+  [class^="hover:text-teal-"], [class*=" hover:text-teal-"]
+):hover {
+  color: rgb(var(--port-success-text)) !important;
 }
 
 /* Filled semantic controls use their own ink token. */
@@ -765,7 +855,10 @@ html[data-port-theme] :is(
   [class*="active:bg-port-accent/100"]:active
 ):is(
   [class~="text-port-accent"], [class^="text-port-accent/"], [class*=" text-port-accent/"],
-  [class*="text-cyan-"], [class*="text-sky-"], [class*="text-blue-"], [class*="text-indigo-"]
+  [class^="text-cyan-"], [class*=" text-cyan-"],
+  [class^="text-sky-"], [class*=" text-sky-"],
+  [class^="text-blue-"], [class*=" text-blue-"],
+  [class^="text-indigo-"], [class*=" text-indigo-"]
 ) {
   background-color: rgb(var(--port-accent)) !important;
   color: rgb(var(--port-on-accent)) !important;
@@ -785,7 +878,10 @@ html[data-port-theme] :is(
   [class*="active:bg-port-accent-2/100"]:active
 ):is(
   [class~="text-port-accent-2"], [class^="text-port-accent-2/"], [class*=" text-port-accent-2/"],
-  [class*="text-violet-"], [class*="text-purple-"], [class*="text-fuchsia-"], [class*="text-pink-"]
+  [class^="text-violet-"], [class*=" text-violet-"],
+  [class^="text-purple-"], [class*=" text-purple-"],
+  [class^="text-fuchsia-"], [class*=" text-fuchsia-"],
+  [class^="text-pink-"], [class*=" text-pink-"]
 ) {
   background-color: rgb(var(--port-accent-2)) !important;
   color: rgb(var(--port-on-accent-2)) !important;
@@ -805,7 +901,10 @@ html[data-port-theme] :is(
   [class*="active:bg-port-success/100"]:active
 ):is(
   [class~="text-port-success"], [class^="text-port-success/"], [class*=" text-port-success/"],
-  [class*="text-lime-"], [class*="text-green-"], [class*="text-emerald-"], [class*="text-teal-"]
+  [class^="text-lime-"], [class*=" text-lime-"],
+  [class^="text-green-"], [class*=" text-green-"],
+  [class^="text-emerald-"], [class*=" text-emerald-"],
+  [class^="text-teal-"], [class*=" text-teal-"]
 ) {
   background-color: rgb(var(--port-success)) !important;
   color: rgb(var(--port-on-success)) !important;
@@ -825,7 +924,9 @@ html[data-port-theme] :is(
   [class*="active:bg-port-warning/100"]:active
 ):is(
   [class~="text-port-warning"], [class^="text-port-warning/"], [class*=" text-port-warning/"],
-  [class*="text-orange-"], [class*="text-amber-"], [class*="text-yellow-"]
+  [class^="text-orange-"], [class*=" text-orange-"],
+  [class^="text-amber-"], [class*=" text-amber-"],
+  [class^="text-yellow-"], [class*=" text-yellow-"]
 ) {
   background-color: rgb(var(--port-warning)) !important;
   color: rgb(var(--port-on-warning)) !important;
@@ -845,7 +946,8 @@ html[data-port-theme] :is(
   [class*="active:bg-port-error/100"]:active
 ):is(
   [class~="text-port-error"], [class^="text-port-error/"], [class*=" text-port-error/"],
-  [class*="text-red-"], [class*="text-rose-"]
+  [class^="text-red-"], [class*=" text-red-"],
+  [class^="text-rose-"], [class*=" text-rose-"]
 ) {
   background-color: rgb(var(--port-error)) !important;
   color: rgb(var(--port-on-error)) !important;

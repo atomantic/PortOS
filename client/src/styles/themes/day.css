@@ -121,22 +121,7 @@ html[data-port-theme-mode="day"] [class~="bg-indigo-500/20"] {
 
 /* Legacy hue utilities are normalized by the shared foreground contract
    above for both day and night. Keeping one rule set prevents a day-only
-   literal palette from drifting away from the eight theme tokens. */
-
-/* hover variants of near-white utilities — without these, hover:text-white on a
- * gray-on-light element flashes pure white-on-light and becomes unreadable
- * (e.g. <summary>Summary</summary> in ArcCanvas). Mirrors the base remap above. */
-html[data-port-theme-mode="day"] [class~="hover:text-white"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-zinc-50"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-zinc-100"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-neutral-50"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-neutral-100"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-gray-50"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-gray-100"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-slate-50"]:hover,
-html[data-port-theme-mode="day"] [class~="hover:text-slate-100"]:hover {
-  color: rgb(var(--port-text)) !important;
-}
+   literal palette from drifting away from the theme tokens. */
 
 /* Fixed black overlays are intentionally outside the theme surface palette
  * (media scrims, lightbox controls, and timeline labels). Keep their light
@@ -167,10 +152,15 @@ html[data-port-theme-mode="day"] :is(.bg-black, [class^="bg-black/"], [class*=" 
   color: rgb(161 161 170) !important;
 }
 html[data-port-theme-mode="day"] :is(.bg-black, [class^="bg-black/"], [class*=" bg-black/"]):is(
-  [class*="hover:text-white"], [class*="hover:text-zinc-50"], [class*="hover:text-zinc-100"],
-  [class*="hover:text-neutral-50"], [class*="hover:text-neutral-100"],
-  [class*="hover:text-gray-50"], [class*="hover:text-gray-100"],
-  [class*="hover:text-slate-50"], [class*="hover:text-slate-100"]
+  [class~="hover:text-white"], [class^="hover:text-white/"], [class*=" hover:text-white/"],
+  [class~="hover:text-zinc-50"], [class^="hover:text-zinc-50/"], [class*=" hover:text-zinc-50/"],
+  [class~="hover:text-zinc-100"], [class^="hover:text-zinc-100/"], [class*=" hover:text-zinc-100/"],
+  [class~="hover:text-neutral-50"], [class^="hover:text-neutral-50/"], [class*=" hover:text-neutral-50/"],
+  [class~="hover:text-neutral-100"], [class^="hover:text-neutral-100/"], [class*=" hover:text-neutral-100/"],
+  [class~="hover:text-gray-50"], [class^="hover:text-gray-50/"], [class*=" hover:text-gray-50/"],
+  [class~="hover:text-gray-100"], [class^="hover:text-gray-100/"], [class*=" hover:text-gray-100/"],
+  [class~="hover:text-slate-50"], [class^="hover:text-slate-50/"], [class*=" hover:text-slate-50/"],
+  [class~="hover:text-slate-100"], [class^="hover:text-slate-100/"], [class*=" hover:text-slate-100/"]
 ):hover {
   color: rgb(255 255 255) !important;
 }
