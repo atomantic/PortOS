@@ -7,8 +7,10 @@
  *
  * `git mv`s each module with its colocated tests, snapshots and fixtures, rewrites every static import, `export … from`, `import()`, `require()`,
  * `vi.mock`/`doMock`/`unmock`/`importActual`/`importMock` and `new URL('…', import.meta.url)` specifier that resolves to a moved file (located by
- * parsing, spliced by offset), then rewrites the repo-relative path in rule tables, docs, skills and comments. Afterwards it resolves every
- * relative specifier in every touched file and exits non-zero when one dangles; surviving textual mentions of the old path are listed for review.
+ * parsing, spliced by offset), then rewrites the repo-relative path in rule tables, docs, skills and comments, and a quoted string equal to the
+ * path relative to its workspace (`'lib/a.test.js'` for `server/lib/a.test.js`) in JS and JSON files unless another workspace has that file too.
+ * Afterwards it resolves every relative specifier in every touched file and exits non-zero when one dangles; surviving textual mentions of
+ * the old path, ambiguous workspace-relative strings included, are listed for review.
  *
  * `--map` takes a JSON object `{ "from": "to" }` or an array of `{ "from", "to" }`. A `to` ending in `/` keeps the file name.
  * It refuses when a destination exists or a file it would rewrite has unstaged changes. `--dry-run` prints the same summary and a diff stat

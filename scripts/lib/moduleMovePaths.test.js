@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { applyEdits } from './moduleMoveSpecifiers.js';
-import { companionMoves, leftoverLines, outgrownGlobs, pathTextEdits } from './moduleMovePaths.js';
+import { companionMoves, leftoverLines, outgrownGlobs, pathTextEdits, workspaceRelativeMoves, workspaceStringEdits } from './moduleMovePaths.js';
 
 describe('companionMoves', () => {
   const tracked = [
@@ -61,5 +61,37 @@ describe('leftoverLines and outgrownGlobs', () => {
   it('reports a glob that matched the old path but not the new one, and keeps a glob that still matches', () => {
     const source = "globs: ['server/lib/film*', 'server/lib/**', 'server/lib/{film,video}*.js', 'client/film*']";
     expect(outgrownGlobs(source, moves).map(({ glob }) => glob)).toEqual(['server/lib/film*', 'server/lib/{film,video}*.js']);
+  });
+});
+
+describe('workspace-relative path strings', () => {
+  const tracked = ['server/lib/a.test.js', 'server/lib/shared.js', 'client/lib/shared.js', 'server/lib/b.js', 'client/lib/x/b.js', 'server/lib/c.js', 'scripts/c.js'];
+  const moves = new Map([
+    ['server/lib/a.test.js', 'server/lib/x/a.test.js'], ['server/lib/shared.js', 'server/lib/x/shared.js'],
+    ['server/lib/b.js', 'server/lib/x/b.js'], ['server/lib/c.js', 'client/lib/c.js'], ['scripts/c.js', 'scripts/x/c.js'],
+  ]);
+  const { rewrite, mentions } = workspaceRelativeMoves(moves, tracked);
+
+  it('rewrites only a module that stays in its workspace and whose old and new spellings name no file of another workspace', () => {
+    expect([...rewrite]).toEqual([['lib/a.test.js', 'lib/x/a.test.js']]);
+    expect(mentions).toEqual(['lib/a.test.js', 'lib/shared.js', 'lib/b.js', 'lib/c.js']);
+  });
+
+  it('treats one relative path moved out of two workspaces as ambiguous', () => {
+    const both = new Map([['server/lib/d.js', 'server/x/d.js'], ['client/lib/d.js', 'client/x/d.js']]);
+    expect(workspaceRelativeMoves(both, [...both.keys()]).rewrite.size).toBe(0);
+  });
+
+  it('rewrites an exactly quoted string in JS and JSON, never a longer path, an unquoted mention or another file type', () => {
+    const source = "const list = ['lib/a.test.js', \"lib/a.test.js\", `lib/a.test.js`, 'server/lib/a.test.js', './lib/a.test.js', 'lib/a.test.jsx'];\n// (lib/a.test.js)";
+    expect(applyEdits(source, workspaceStringEdits(source, 'scripts/pool.js', rewrite)))
+      .toBe("const list = ['lib/x/a.test.js', \"lib/x/a.test.js\", `lib/x/a.test.js`, 'server/lib/a.test.js', './lib/a.test.js', 'lib/a.test.jsx'];\n// (lib/a.test.js)");
+    expect(workspaceStringEdits('{"tests": ["lib/a.test.js"]}', 'scripts/list.json', rewrite)).toHaveLength(1);
+    expect(workspaceStringEdits("`lib/a.test.js`", 'docs/notes.md', rewrite)).toEqual([]);
+  });
+
+  it('reports a standalone workspace-relative mention but not the tail of a longer path', () => {
+    const source = "// (lib/a.test.js)\nconst p = `${SERVER}/lib/a.test.js`;\nserver/lib/x/a.test.js\nsee ./lib/a.test.js\nclient/lib/a.test.js\n'lib/a.test'\nlib/a.test.json";
+    expect(leftoverLines(source, [], mentions)).toEqual([1, 2, 6]);
   });
 });
