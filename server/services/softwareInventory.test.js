@@ -63,6 +63,21 @@ describe('software inventory snapshot', () => {
     expect(deps.emitChange).not.toHaveBeenCalled();
   });
 
+  it('drops old lifecycle actions from a cached Local AI snapshot without probing', async () => {
+    const read = vi.fn();
+    const cached = [{ id: 'splash', verb: 'start' }, { id: 'omlx', verb: 'stop' }].map(({ id, verb }) => ({
+      id, state: 'current', action: { kind: 'managed-local-runtime', verb },
+    }));
+    const deps = cacheDeps({ readCache: vi.fn(async () => ({
+      components: cached, groups: ['Local AI'], checkedAt: freshCheckedAt,
+    })), readJobs: async () => new Map() });
+    const result = await getSoftwareInventory({ collectors: collectorsFor(read), deps });
+    expect(result.components).toEqual(cached.map(({ id, state }) => ({
+      id, state, home: { path: `/models/llms-runtimes/${id}`, label: 'Model runtimes' }, action: null,
+    })));
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('paints a stale snapshot immediately, then refreshes and announces a real change', async () => {
     let finish;
     const read = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
@@ -564,14 +579,17 @@ describe('component rows', () => {
 
 describe('managed runtime Software rows', () => {
   const fixture = { supported: true, installed: true, version: '1.2.2', targetVersion: '1.2.3', updateAvailable: true };
-  it.each([['splash', 'Splash'], ['omlx', 'oMLX']])('offers the safe %s lifecycle', (id, name) => {
+  it.each([['splash', 'Splash'], ['omlx', 'oMLX']])('keeps %s install and update in Software but delegates start and stop', (id, name) => {
     const row = (status) => __testing.managedRuntimeRow({ id, name, home: null }, status);
     expect(row(fixture)).toMatchObject({
       state: 'update', action: { kind: 'managed-local-runtime', runtime: id, verb: 'upgrade' },
     });
     expect(row({ ...fixture, managed: true, state: 'running' })).toMatchObject({
-      state: 'update', action: { verb: 'stop' }, summary: expect.stringContaining('Stop'),
+      state: 'update', action: null, summary: expect.stringContaining('in Model runtimes'),
     });
+    expect(row({ ...fixture, updateAvailable: false })).toMatchObject({ action: null, summary: 'Managed server stopped.' });
+    expect(row({ ...fixture, updateAvailable: false, managed: true })).toMatchObject({ action: null, summary: 'Managed server running.' });
+    expect(__testing.COLLECTORS.find((collector) => collector.id === id).home.path).toBe(`/models/llms-runtimes/${id}`);
     expect(row({ ...fixture, state: 'external' }).action).toBeNull();
     expect(row({ ...fixture, operation: 'install' })).toMatchObject({ busy: expect.any(String), action: null });
     expect(row({ supported: true, state: 'missing', installed: false })).toMatchObject({ action: { verb: 'install' } });
