@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
 import { EventEmitter } from 'node:events';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
-import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
+import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { rmSync, readFileSync, readdirSync, existsSync } from 'fs';
 import { dirname, join } from 'path';

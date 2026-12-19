@@ -71,7 +71,7 @@ const [
   import('../services/instanceEvents.js'),
   import('../services/instanceIdentity.js'),
   import('../lib/fileUtils.js'),
-  import('../lib/peerHttpClient.js'),
+  import('../lib/peer/peerHttpClient.js'),
   import('../services/mediaRestoreTombstones.js'),
   import('../services/mediaHolders.js'),
   import('../services/peer/peerHostedMedia.js'),

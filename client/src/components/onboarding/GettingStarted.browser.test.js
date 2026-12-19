@@ -59,7 +59,7 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
 
   it.each([
     { width: 1440, height: 900, enabled: true },
-    { width: 390, height: 844, enabled: false },
+    { width: 390, height: 560, enabled: false },
   ])('shows an opaque, scrollable welcome at $width px (password enabled: $enabled)', async ({ width, height, enabled }) => {
     const page = await fixture.browser.newPage({ viewport: { width, height } });
     const recipes = Array.from({ length: 16 }, (_, index) => ({
@@ -102,7 +102,9 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
       }
 
       const welcome = page.getByRole('dialog', { name: 'Getting started' });
-      await welcome.getByRole('heading', { name: 'Recipe 15' }).waitFor();
+      await welcome.getByRole('heading', { name: 'Quick Start' }).waitFor();
+      await welcome.getByRole('button', { name: /Explore without AI/ }).click();
+      await welcome.getByRole('link', { name: 'Open Daily Log' }).waitFor();
       await acknowledged;
       expect(presentations).toEqual(['reserved', 'welcome']);
       expect(await page.getByRole('dialog').count()).toBe(1);
@@ -116,8 +118,8 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
       });
       expect(panel.background).toMatch(/^rgb\(/);
       expect(panel.border).toBe('1px');
-      expect(panel.scrollTop).toBeGreaterThan(0);
       expect(panel.height).toBeLessThan(height);
+      if (width < 400) expect(panel.scrollTop).toBeGreaterThan(0);
     } finally {
       finishPasswordCheck();
       await page.close();

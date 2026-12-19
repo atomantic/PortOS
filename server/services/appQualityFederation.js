@@ -10,9 +10,9 @@ import { AUDIT_TASK_TYPE_LIST, LEGACY_AUDIT_TASK_TYPE_ALIASES, normalizeAuditTas
 import { auditQualityReportSchema, historicalQualityReportSchema, AUDIT_FRESHNESS_MS, numericQualityReport, QUALITY_FEDERATION_MAX_REPOSITORIES } from '../lib/auditQuality.js';
 import { PLATFORM_SCHEMA_VERSIONS } from '../lib/schemaVersions/platform.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
+import { peerBaseUrl } from '../lib/peer/peerUrl.js';
 import { readBodyCapped } from '../lib/safeUrlFetch.js';
-import { peerFetch } from '../lib/peerHttpClient.js';
+import { peerFetch } from '../lib/peer/peerHttpClient.js';
 import { releaseTieId } from './appQualitySnapshotFormat.js';
 
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;

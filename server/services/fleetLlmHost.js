@@ -17,8 +17,8 @@ import { flushFleetHostUsage, getFleetHostUsageLedger, getFleetHostUsageReport, 
 import { ensureFleetDockerIntegration, projectComposeFiles } from './fleetLlmDocker.js';
 import { probeDocker, resolveDockerCli } from './dockerEngine.js';
 import { createFleetLlmGateway } from './fleetLlmGateway.js';
-import { peerFetch } from '../lib/peerHttpClient.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
+import { peerFetch } from '../lib/peer/peerHttpClient.js';
+import { peerBaseUrl } from '../lib/peer/peerUrl.js';
 import { withAbortTimeout } from '../lib/abortTimeout.js';
 import { getNavPageForPath } from '../lib/navManifest.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';

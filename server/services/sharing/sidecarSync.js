@@ -30,10 +30,10 @@ import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../../lib/pathSafety.j
 import { sidecarGenParamsHash, stripImageSidecarLocalFields, IMAGE_SIDECAR_LOCAL_FIELDS } from '../../lib/assetHash.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
-import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
+import { peerFetch, readPeerBody } from '../../lib/peer/peerHttpClient.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 import { getPeers } from '../instances.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
 import { rowOwnerCandidates } from '../../lib/mediaRowOwners.js';
 import { SIDECAR_MAX_BYTES } from './assetLimits.js';
 

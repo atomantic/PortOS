@@ -8,7 +8,7 @@ import { createContext, runInContext } from 'node:vm';
 import { bindAuthoredPreviewPlayback } from './authoredPreviewPlayback.js';
 import { titleCardRuntimeSource } from '../../lib/musicVideo/musicVideoTitleCard.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
-import { withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 
 // Fail-fast cancellation stops Vitest waiting, not an authoring body's I/O: drain
 // owned bodies before the lazy data root is removed (#12254).

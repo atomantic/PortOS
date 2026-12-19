@@ -24,7 +24,7 @@
  * that imported it from here historically.
  */
 
-import { summarizeCreativeDirectorProject } from '../../lib/creativeDirectorProjectSummary.js';
+import { summarizeCreativeDirectorProject } from '../../lib/creative/creativeDirectorProjectSummary.js';
 import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
 import { emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { resolveIngredientsByIds, linkIngredientsToCreativeDirector } from '../catalog/catalogDB.js';

@@ -12,7 +12,7 @@ import { healthPointOrigin } from '../lib/appleHealthPoints.js';
 import { getDailyAlcohol } from './meatspace/meatspaceAlcohol.js';
 import { getDailyNicotine } from './meatspace/meatspaceNicotine.js';
 import { getBloodTests } from './meatspace/meatspaceHealth.js';
-import { ymdShift } from '../lib/postStreak.js';
+import { ymdShift } from '../lib/post/postStreak.js';
 import { userLocalToday } from './userTimezone.js';
 
 // Fallback aliases for metrics stored under old names (e.g. JSON ingest before normalization)

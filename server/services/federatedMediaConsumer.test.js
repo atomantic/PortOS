@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../lib/peerHttpClient.js', () => ({
+vi.mock('../lib/peer/peerHttpClient.js', () => ({
   peerFetch: vi.fn(),
 }));
 
-import { peerFetch } from '../lib/peerHttpClient.js';
+import { peerFetch } from '../lib/peer/peerHttpClient.js';
 import {
   assertFederatedMediaProviderSelection,
   mergePeerMediaProviderConfig,

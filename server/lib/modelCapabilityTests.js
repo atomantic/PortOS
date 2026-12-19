@@ -27,7 +27,7 @@ import { escapeRegExp } from './textUtils.js';
 import {
   buildRhetoricReferencePrompt,
   RHETORIC_REFERENCE_SET,
-} from './postRhetoric.js';
+} from './post/postRhetoric.js';
 
 /** Verdicts every scorer returns. `partial` is real evidence, not a soft fail. */
 export const TEST_VERDICTS = Object.freeze(['passed', 'partial', 'failed']);

@@ -2,7 +2,7 @@ import { notifyProviderQuotaUpdated } from './provider/providerQuotaEvents.js';
 import { spawn } from '../lib/childProcess.js';
 import { systemTimeZone } from '../lib/systemTimeZone.js';
 import { stripAnsi } from '../lib/ansiStrip.js';
-import { parseHumanReset } from '../lib/quotaReset.js';
+import { parseHumanReset } from '../lib/quota/quotaReset.js';
 import { createStaleWhileRevalidate, WAIT } from '../lib/staleWhileRevalidate.js';
 
 /**

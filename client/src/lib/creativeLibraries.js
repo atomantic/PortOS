@@ -4,7 +4,7 @@
  */
 
 import { Sparkles, Drama, Mountain, Package, AudioLines } from '../components/icons';
-import { GREYBOX_SHOT_ROLE_PREFIX } from '../../../server/lib/greyboxVocabulary.js';
+import { GREYBOX_SHOT_ROLE_PREFIX } from '../../../server/lib/greybox/greyboxVocabulary.js';
 import { isDesignRole } from '../../../server/lib/catalog/catalogDesign.js';
 
 // Casting, Environments and Objects: focused library pages over the catalog's

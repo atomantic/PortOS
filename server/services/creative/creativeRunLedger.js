@@ -15,7 +15,7 @@ import { join } from 'path';
 import { PATHS, ensureDir, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { canonicalStringify } from '../../lib/objects.js';
-import { BUDGETED_COST_CLASSES } from '../../lib/creativeDirectorPresets.js';
+import { BUDGETED_COST_CLASSES } from '../../lib/creative/creativeDirectorPresets.js';
 
 // Bounded audit log, newest kept (cf. the CD project record's MAX_PERSISTED_RUNS).
 export const MAX_LEDGER_ENTRIES = 500;

@@ -10,7 +10,7 @@ import { randomUUID } from 'crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { shuffle } from '../../lib/arrayUtils.js';
-import { isMemoryItemEnabled } from '../../lib/postTopics.js';
+import { isMemoryItemEnabled } from '../../lib/post/postTopics.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import {
   DEFAULT_EASE,

@@ -7,7 +7,7 @@ import {
   peerExecutionRemoteDispatchSchema,
   peerExecutionRemoteStatusSchema,
   peerCatalogReviewTargetSchema,
-} from '../lib/peerAdminValidation.js';
+} from '../lib/peer/peerAdminValidation.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { requireHostControl } from '../services/authGate.js';

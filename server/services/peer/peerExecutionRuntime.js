@@ -17,7 +17,7 @@ import { createPeerExecutionGrants } from './peerExecutionGrants.js';
 import { createPeerExecutionReceiver } from './peerExecution.js';
 import { withInstanceIdentityLock, registerInstanceExecutionAuthorityGuard } from '../instanceIdentity.js';
 import { peerAdminCaller, peerAdminIdentity } from './peerAdministration.js';
-import { createPeerExecutionAuthority } from '../../lib/peerExecutionAuthority.js';
+import { createPeerExecutionAuthority } from '../../lib/peer/peerExecutionAuthority.js';
 
 let singleton;
 let io;

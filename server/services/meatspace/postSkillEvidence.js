@@ -1,6 +1,6 @@
 /** Derives a common skill evidence shape from scored POST sessions and training attempts. */
 
-import { nBackBalancedAccuracy } from '../../lib/postScoring.js';
+import { nBackBalancedAccuracy } from '../../lib/post/postScoring.js';
 import { expandMemoryQuestionResults } from './meatspacePostMemory.js';
 
 /**

@@ -30,7 +30,7 @@ export { PEER_SUBSCRIBABLE_KINDS, KIND_TO_CATEGORY } from '../../lib/instanceSyn
  * `pendingKey: null` marks a key with its OWN reconciliation cycle (`portosMeta` via the
  * version-gate handshake, `catalogBundle` via catalog sync); the three sidecar docs have none.
  *
- * Wire names are frozen (`server/lib/peerSyncValidation.js` validates the keys). Adding a doc is
+ * Wire names are frozen (`server/lib/peer/peerSyncValidation.js` validates the keys). Adding a doc is
  * one row plus build/merge hooks, never a new flag pair; `peerSync.test.js` ("envelope
  * extensions") fails until every row has a carrier on both sides.
  */

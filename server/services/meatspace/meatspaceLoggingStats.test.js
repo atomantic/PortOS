@@ -1,4 +1,4 @@
-import { ymdShift } from '../../lib/postStreak.js';
+import { ymdShift } from '../../lib/post/postStreak.js';
 import { getSettings } from '../settings.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 

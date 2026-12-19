@@ -41,6 +41,8 @@ server/test-data-status/
 
 # Environment files
 .env
+/pilot.env
+/portos-image.tar.gz
 /.portos-eidoverse-resident.json
 /.portos-enroll-*/
 

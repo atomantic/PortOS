@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { AUDIT_TASK_TYPE_BY_PRESET_ID } from './quotaBurnLegacyConversion.js';
-import { QUOTA_BURN_PROMPT_PRESETS } from './quotaBurnPresets.js';
+import { AUDIT_TASK_TYPE_BY_PRESET_ID } from './quota/quotaBurnLegacyConversion.js';
+import { QUOTA_BURN_PROMPT_PRESETS } from './quota/quotaBurnPresets.js';
 import { requireSlashdoSubmoduleInCi } from './testHelper.js';
 import { LIGHT_FINDINGS_BATCH_EXCEPTION } from './dispatchLabels.js';
 import {

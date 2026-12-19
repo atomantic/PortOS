@@ -28,7 +28,7 @@ export function todayKeyInTimezone(timezone) {
 }
 
 /**
- * Shift a `YYYY-MM-DD` day key by whole CALENDAR days, the browser mirror of the server's `ymdShift` (server/lib/postStreak.js). Goes through UTC midnight so it never drifts across DST (subtracting `range * 86400000` ms
+ * Shift a `YYYY-MM-DD` day key by whole CALENDAR days, the browser mirror of the server's `ymdShift` (server/lib/post/postStreak.js). Goes through UTC midnight so it never drifts across DST (subtracting `range * 86400000` ms
  * from a wall-clock instant counts elapsed HOURS and lands on the wrong day after a spring-forward; #2681 r4). Use it for window floors.
  * @param {string} dayKey - `YYYY-MM-DD`
  * @param {number} deltaDays - signed day offset

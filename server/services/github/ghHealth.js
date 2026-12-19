@@ -3,7 +3,7 @@
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { execGh, GITHUB_HOST, ghCredentialCacheKey, ghRateLimitExceeded } from './ghCli.js';
+import { execGh, GITHUB_HOST, ghCredentialCacheKey, ghListQuotaWaitUntil, ghQuotaError, ghRateLimitExceeded } from './ghCli.js';
 
 const GITHUB_ENV_TOKEN_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN'];
 const githubDotComEnv = (baseEnv = process.env) => ({ ...baseEnv, GH_HOST: GITHUB_HOST });
@@ -187,6 +187,20 @@ export async function checkGhHealth({ force = false, timeoutMs = GH_PROBE_TIMEOU
   // A null env means the probe inherits process.env, so key off the same view.
   const probeEnv = env || process.env;
   const host = (hostname || probeEnv.GH_HOST || GITHUB_HOST).toLowerCase();
+  // `gh api rate_limit` is free and exits 0 even with the quota exhausted, so an
+  // active execGh quota window must be reported here — without spawning gh and
+  // without caching a verdict that outlives the window.
+  const quotaUntil = ghListQuotaWaitUntil(host, probeEnv, now);
+  if (quotaUntil > now) {
+    return {
+      status: 'rate-limited',
+      retryAt: quotaUntil,
+      ok: false,
+      detail: ghQuotaError(quotaUntil).message,
+      remedy: ghRemedy('rate-limited', { hostname }),
+      checkedAt: new Date(now).toISOString()
+    };
+  }
   const key = JSON.stringify([ghCredentialCacheKey(host, probeEnv), probeEnv.GH_CONFIG_DIR,
     probeEnv.HOME, probeEnv.XDG_CONFIG_HOME, probeEnv.PATH]);
   const cached = ghHealthCache.get(key);
@@ -311,6 +325,8 @@ export async function ensureForgeReachable(label, { hostname = null, env = null 
   if (health.ok) return health;
   const detail = health.detail ? ` — ${String(health.detail).split('\n')[0].slice(0, 160)}` : '';
   const where = hostname ? ` on ${hostname}` : '';
-  console.error(`❌ GitHub poll: ${label}: skipping this cycle, gh is ${health.status}${where}${detail}`);
+  // A quota pause self-clears: a handled skip, not a fault to investigate.
+  if (health.status === 'rate-limited') console.log(`⏳ GitHub poll: ${label}: skipping this cycle, gh is ${health.status}${where}${detail}`);
+  else console.error(`❌ GitHub poll: ${label}: skipping this cycle, gh is ${health.status}${where}${detail}`);
   return health;
 }

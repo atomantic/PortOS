@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { applyTemplate } from '../../lib/promptTemplate.js';
-import { withCreativeLatitude, CREATIVE_LATITUDE_HEADING } from '../../lib/creativeLatitude.js';
+import { withCreativeLatitude, CREATIVE_LATITUDE_HEADING } from '../../lib/creative/creativeLatitude.js';
 import { estimateTokens } from '../../lib/contextBudget.js';
 import { neutralizeFences } from '../../lib/promptFencing.js';
 import { catalogScrapCommitSchema } from '../../lib/catalog/catalogValidation.js';

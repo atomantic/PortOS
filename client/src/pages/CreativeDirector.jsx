@@ -1,7 +1,7 @@
 import { CREATIVE_DIRECTOR_GOAL_MAX } from '../lib/creativeDirectorPlan.js';
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
-import { summarizeCreativeDirectorProject } from '../../../server/lib/creativeDirectorProjectSummary.js';
-import { ASPECT_RATIOS, QUALITIES } from '../../../server/lib/creativeDirectorPresets.js';
+import { summarizeCreativeDirectorProject } from '../../../server/lib/creative/creativeDirectorProjectSummary.js';
+import { ASPECT_RATIOS, QUALITIES } from '../../../server/lib/creative/creativeDirectorPresets.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Film, Trash2, Play, Pause, FlaskConical, Sparkles, Wand2, SlidersHorizontal } from '../components/icons';

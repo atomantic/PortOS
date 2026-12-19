@@ -1,0 +1,11 @@
+**/.git
+**/node_modules
+**/.env
+**/.env.*
+**/.DS_Store
+data
+logs
+client/dist
+
+/pilot.env
+/portos-image.tar.gz

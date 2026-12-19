@@ -3,7 +3,7 @@ import {
   resolveImageStrength,
   DEFAULT_CONTINUATION_IMAGE_STRENGTH,
 } from './sceneRunner.js';
-import { creativeDirectorSceneSchema, creativeDirectorSceneUpdateSchema } from '../../lib/creativeDirectorValidation.js';
+import { creativeDirectorSceneSchema, creativeDirectorSceneUpdateSchema } from '../../lib/creative/creativeDirectorValidation.js';
 
 const baseScene = {
   sceneId: 'scene-1',

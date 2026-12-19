@@ -21,8 +21,8 @@ import { sendErrorResponse, ServerError } from '../lib/errorHandler.js';
 import { logSecurityEvent } from '../lib/securityAuditLog.js';
 import { hasHostControl, hasManagedAppCredential, isRemoteRequest, requestHasHostControl } from '../lib/requestOrigin.js';
 import { isHostControlRoute, isPublicActionRoute } from '../lib/hostControlRoutes.js';
-import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
-import { isPairedPeer } from '../lib/peerPairing.js';
+import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
+import { isPairedPeer } from '../lib/peer/peerPairing.js';
 import { loadData as loadInstances } from './instanceIdentity.js';
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
 

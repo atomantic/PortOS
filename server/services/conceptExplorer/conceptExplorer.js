@@ -21,7 +21,7 @@ import { fitLocalImageSize } from '../../lib/localImageInputRules.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { extractJson } from '../../lib/jsonExtract.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import {
   EXPLORE_KINDS, EXPLORE_LINE_MAX, EXPLORE_TAG, EXPLORE_TREE_MAX_DEPTH, EXPLORE_TREE_MAX_NODES, VARIATION_LEVELS, exploreLineage,
 } from '../../lib/conceptExplorer/conceptExplorer.js';

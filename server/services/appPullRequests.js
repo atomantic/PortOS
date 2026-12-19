@@ -12,6 +12,7 @@
 
 import { ghListQuotaFailure } from './github/ghListQuotaFailure.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
+import { isExpectedGhSkipError, logExpectedGhSkip } from '../lib/ghHandledWait.js';
 import { execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
@@ -186,8 +187,9 @@ async function fetchGithubPullRequests(repoSpec, apiHost, { repoPath = null, for
     'pr', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(GH_LIST_LIMIT), '--json', GH_PR_FIELDS,
   ], undefined, { cwd, env }).then(raw => ({ raw })).catch(err => {
+    if (isExpectedGhSkipError(err)) logExpectedGhSkip('app-pull-requests', `gh pr list for ${repoSpec}`, err);
+    else console.error(`❌ app-pull-requests: gh pr list failed for ${repoSpec}: ${err.message}`);
     if (err.code === 'GITHUB_QUOTA_WAIT') return { quota: ghListQuotaFailure(err) };
-    console.error(`❌ app-pull-requests: gh pr list failed for ${repoSpec}: ${err.message}`);
     return { raw: null };
   });
   if (read.quota) return { pullRequests: [], ...read.quota };

@@ -987,6 +987,21 @@ describe('getSelfLogin', () => {
     expect(await getSelfLogin('github.com')).toBe(null);
   });
 
+  it.each([
+    Object.assign(new Error('Waiting for GitHub quota'), { code: 'GITHUB_QUOTA_WAIT' }),
+    Object.assign(new Error('gh backing off'), { code: 'GH_BACKOFF_ACTIVE' }),
+    new DOMException('gh command cancelled', 'AbortError'),
+  ])('logs a handled wait (%s) on stdout, never stderr (#24301)', async (waitError) => {
+    execGhMock.mockRejectedValueOnce(waitError);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await getSelfLogin('github.com')).toBe(null);
+    expect(err).not.toHaveBeenCalled();
+    expect(out).toHaveBeenCalledWith(expect.stringContaining('pr-watcher'));
+    err.mockRestore();
+    out.mockRestore();
+  });
+
   it('does not cache a failed lookup — retries on the next call', async () => {
     execGhMock.mockRejectedValueOnce(new Error('keychain locked'));
     expect(await getSelfLogin('github.com')).toBe(null);

@@ -36,7 +36,7 @@ vi.mock('./peerSyncAssets.js', () => ({ inflightPulls: new Set(), inflightKey: (
     await state.beforeDownload?.(filename);
     return Buffer.from(files[filename]);
   } }));
-vi.mock('../../lib/peerHttpClient.js', () => ({ peerFetch: state.peerFetch,
+vi.mock('../../lib/peer/peerHttpClient.js', () => ({ peerFetch: state.peerFetch,
   readPeerBody: async () => ({ schemaVersion: 1, manifestHash: state.manifestHash, entries }) }));
 vi.mock('../../lib/databaseMaintenanceJournal.js', () => ({ assertDatabaseAdmission() {} }));
 vi.mock('../cos/cosAgentIndex.js', async original => {

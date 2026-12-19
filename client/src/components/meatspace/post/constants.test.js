@@ -29,7 +29,7 @@ describe('appliedNumeracyAnswerCorrect', () => {
     unitAliases: { meters: 'm', kilometers: 'km' },
   };
 
-  // Must stay in step with correctAppliedAnswer in server/lib/postAppliedNumeracy.js:
+  // Must stay in step with correctAppliedAnswer in server/lib/post/postAppliedNumeracy.js:
   // this mirror drives the in-session feedback the server later re-scores.
   it('accepts a compatible equivalent unit and reads a bare number as the requested unit', () => {
     expect(appliedNumeracyAnswerCorrect('1.5 km', unitQuestion)).toBe(true);

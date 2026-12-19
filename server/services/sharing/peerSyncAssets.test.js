@@ -21,7 +21,7 @@ vi.mock('../instances.js', () => ({
   getPeers: vi.fn(async () => peers),
 }));
 
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
 
 // Tracks are db-primary; stub the dispatcher so the manifest builder never
 // touches Postgres. trackAudioFilename mirrors the real basename sanitizer.
@@ -43,7 +43,7 @@ vi.mock('./sidecarSync.js', () => ({
 
 const { getTrack } = await import('../tracks/index.js');
 const { pullSidecarForImage, recordImageSupplier } = await import('./sidecarSync.js');
-const { peerFetch } = await import('../../lib/peerHttpClient.js');
+const { peerFetch } = await import('../../lib/peer/peerHttpClient.js');
 const { peerSyncEvents } = await import('./peerSyncShared.js');
 const {
   assetWriteQueue,

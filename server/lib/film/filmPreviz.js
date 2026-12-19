@@ -15,7 +15,7 @@
  * At the boundary each shot becomes one previz cut on its own synthetic set, so no shot's
  * blocking can leak into another's even when they share a place.
  */
-import { GREYBOX_STARTERS } from '../greyboxStarters.js';
+import { GREYBOX_STARTERS } from '../greybox/greyboxStarters.js';
 import { previzFrameAt, sampleCameraKeys, samplePrevizTrack } from '../musicVideo/musicVideoPreviz.js';
 import { escapeRegExp } from '../textUtils.js';
 import { isProvisionalFilmShotId, stableFilmShotIds } from './filmScript.js';

@@ -12,7 +12,7 @@ vi.mock('../services/auth.js', () => {
     isAuthEnabled: vi.fn().mockResolvedValue(false),
   };
 });
-import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
+import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
 import { loadData, withData } from '../services/instanceIdentity.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';

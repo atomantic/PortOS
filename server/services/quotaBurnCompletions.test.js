@@ -6,7 +6,7 @@ import { join } from 'path';
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-burn-completions-', extraOverrides: (root) => ({ cos: root }) });
 vi.mock('../lib/fileUtils.js', async (importActual) => makeProxy(await importActual()));
 
-const { QUOTA_BURN_BOUNDS, QUOTA_BURN_FAMILIES } = await import('../lib/quotaBurnConfig.js');
+const { QUOTA_BURN_BOUNDS, QUOTA_BURN_FAMILIES } = await import('../lib/quota/quotaBurnConfig.js');
 const {
   clearQuotaBurnJobCompletion, getQuotaBurnCompletions, recordQuotaBurnJobCompletion,
 } = await import('./quotaBurnCompletions.js');

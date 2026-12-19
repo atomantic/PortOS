@@ -13,7 +13,7 @@ import { sha256File, syncDirectory } from '../../lib/fileCore.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { assertNotRealDataWrite } from '../../lib/testDataIsolation.js';
 import { assertPeerExecutionCapability } from '../../lib/maintenanceExclusive.js';
-import { PEER_CATALOG_KEY_RE, peerCatalogReviewTargetSchema } from '../../lib/peerAdminValidation.js';
+import { PEER_CATALOG_KEY_RE, peerCatalogReviewTargetSchema } from '../../lib/peer/peerAdminValidation.js';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const bytes = z.number().int().min(16).max(512 * 1024 ** 3).safe();

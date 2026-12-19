@@ -45,8 +45,8 @@
 import { peerLogLabel } from '../instances/peerRecord.js';
 import { readJSONFile, ensureDir, atomicWrite, dataPath, PATHS } from '../../lib/fileUtils.js';
 import { computeRecordIntegrity, INTEGRITY_STATUS } from '../../lib/syncIntegrity.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import * as brainStorage from './brainStorage.js';
 import * as brainReconcile from './brainReconcile.js';
 import { getPeers } from '../instances.js';

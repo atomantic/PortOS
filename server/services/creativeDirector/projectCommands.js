@@ -20,7 +20,7 @@
  *       A null patch writes nothing, so it never releases `peerReplica` state.
  */
 
-import { PROJECT_TERMINAL_STATUSES } from '../../lib/creativeDirectorPresets.js';
+import { PROJECT_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 
 export const PROJECT_COMMAND_EVENTS = Object.freeze(['start', 'pause', 'resume', 'stop', 'agent-failed']);
 

@@ -7,7 +7,7 @@
 // the fast path and `readPeerBody` caps the streamed read.
 
 import { peerLogLabel } from '../instances/peerRecord.js';
-import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
+import { peerFetch, readPeerBody } from '../../lib/peer/peerHttpClient.js';
 import { RESPONSE_TOO_LARGE } from '../../lib/httpClient.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 

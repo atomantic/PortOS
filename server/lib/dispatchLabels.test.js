@@ -418,7 +418,7 @@ describe('shared guidance', () => {
   });
 
   it('only names area labels in quota-burn presets that exist in the vocabulary', () => {
-    const src = readFileSync(new URL('./quotaBurnPresets.js', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('./quota/quotaBurnPresets.js', import.meta.url), 'utf8');
     const literals = [...new Set(src.match(/area:[a-z-]+/g) ?? [])];
     expect(literals.filter((l) => !PORTOS_AREA_LABELS.includes(l))).toEqual([]);
     expect(PORTOS_AREA_LABEL_GUIDANCE).toContain('area:*');

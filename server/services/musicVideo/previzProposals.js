@@ -7,7 +7,7 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { extractJson } from '../../lib/jsonExtract.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { toolFreeOneShotRefusal } from '../../lib/provider/providerVendors.js';
 import { previzCutPatchSchema, previzProposalPartSchemas } from '../../lib/musicVideo/musicVideoStoryValidation.js';

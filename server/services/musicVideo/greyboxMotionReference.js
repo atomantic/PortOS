@@ -10,9 +10,9 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
-import { greyboxCaptureSettings } from '../../lib/greyboxCapture.js';
-import { greyboxLayoutRevision } from '../../lib/greyboxLayoutRevision.js';
-import { resolveGreybox } from '../../lib/greyboxScene.js';
+import { greyboxCaptureSettings } from '../../lib/greybox/greyboxCapture.js';
+import { greyboxLayoutRevision } from '../../lib/greybox/greyboxLayoutRevision.js';
+import { resolveGreybox } from '../../lib/greybox/greyboxScene.js';
 import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { MOTION_GUIDE_PRIMITIVES_ONLY, motionGuideAspect, motionGuideFrames, motionGuidePlan, sampleMotionGuide } from '../../lib/musicVideo/musicVideoGreyboxMotion.js';
 import { getIngredient } from '../catalogDB/ingredients.js';

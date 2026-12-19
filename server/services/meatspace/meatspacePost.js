@@ -1,6 +1,6 @@
 /** Compatibility exports for POST configuration, sessions, benchmarks, analytics, and drills. */
 
-export { computePostStreaks } from '../../lib/postStreak.js';
+export { computePostStreaks } from '../../lib/post/postStreak.js';
 export { postConfigEvents, getPostConfig, updatePostConfig } from './postConfig.js';
 export {
   POST_BENCHMARK_PROTOCOL,
@@ -46,7 +46,7 @@ export {
   composePostRecommendations,
   isRecDrillRunnable,
 } from './postRecommendations.js';
-export { nBackBalancedAccuracy } from '../../lib/postScoring.js';
+export { nBackBalancedAccuracy } from '../../lib/post/postScoring.js';
 export {
   deriveTaskAccuracy,
   deriveTaskCompletion,

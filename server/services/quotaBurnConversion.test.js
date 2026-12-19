@@ -23,7 +23,7 @@ vi.mock('./autonomousJobs/store.js', () => ({
   syncSkillTemplatesFromSample: vi.fn(async () => {}),
 }));
 
-const { buildQuotaBurnCustomJob, planQuotaBurnStepConversion } = await import('../lib/quotaBurnLegacyConversion.js');
+const { buildQuotaBurnCustomJob, planQuotaBurnStepConversion } = await import('../lib/quota/quotaBurnLegacyConversion.js');
 const { generatedJobTaskFields } = await import('../lib/autonomousJobTask.js');
 const { convertLegacyQuotaBurnPatch } = await import('./quotaBurnConversion.js');
 const { createJob, generateTaskFromJob, getAllJobs } = await import('./autonomousJobs.js');

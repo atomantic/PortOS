@@ -46,7 +46,7 @@ import {
 } from '../writersRoom/sync.js';
 import { listCommissionFeedbackForSync, } from '../creativeCommissions/feedbackStore.js';
 import { listCommissionsForSync, } from '../creativeCommissions/store.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { getBackendName } from '../memory/memoryBackend.js';
 import { getCatalogBundleForRef } from '../catalog/catalogDB.js';
 import { applyRemoteChanges as applyCatalogRemoteChanges } from '../catalog/catalogSync.js';
@@ -273,7 +273,7 @@ vi.mock('../decks.js', () => ({
   pruneTombstonedDecks: vi.fn().mockResolvedValue({ pruned: 0, ids: [] }),
 }));
 
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peerFetch: vi.fn(),
   peerSocketOptions: {},

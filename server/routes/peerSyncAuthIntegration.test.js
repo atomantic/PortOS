@@ -139,7 +139,7 @@ describe('peer-sync routes through authGate', () => {
   // peer's id only counts alongside its verified pair credential.
   describe('paired peer identity on a password-free install', () => {
     const pairAuth = async () => {
-      const { derivePeerAuthToken } = await import('../lib/peerHttpClient.js');
+      const { derivePeerAuthToken } = await import('../lib/peer/peerHttpClient.js');
       return derivePeerAuthToken(PAIR_SECRET, PAIRED_INSTANCE);
     };
     const silenceRefusalLogs = () => vi.spyOn(console, 'log').mockImplementation(() => {});

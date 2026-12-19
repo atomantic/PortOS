@@ -11,11 +11,11 @@
 
 import {
   BUDGETED_COST_CLASSES, COST_CLASSES, COST_FREE, COST_LLM, COST_RENDER, PLAN_STEP_STATUSES,
-} from '../../../server/lib/creativeDirectorPresets.js';
+} from '../../../server/lib/creative/creativeDirectorPresets.js';
 
-// The directive `goal` cap is the server's own (server/lib/creativeBriefLimits.js),
+// The directive `goal` cap is the server's own (server/lib/creative/creativeBriefLimits.js),
 // used as the composer's `maxLength`.
-export { CREATIVE_DIRECTOR_GOAL_MAX } from '../../../server/lib/creativeBriefLimits.js';
+export { CREATIVE_DIRECTOR_GOAL_MAX } from '../../../server/lib/creative/creativeBriefLimits.js';
 
 // The deliverable checklist offered by the directive composer. Free-form on the
 // wire (the planner reads the labels as intent); this is the curated menu the UI

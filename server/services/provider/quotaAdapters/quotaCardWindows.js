@@ -1,8 +1,8 @@
 /**
  * Pure helpers over a quota card's windows: expiry pruning, read-age stamping and telemetry-timestamp parsing shared by every quota adapter.
  */
-import { limitWindowExpired } from '../../../lib/quotaReset.js';
-import { isLimitStale } from '../../../lib/quotaWindows.js';
+import { limitWindowExpired } from '../../../lib/quota/quotaReset.js';
+import { isLimitStale } from '../../../lib/quota/quotaWindows.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';
 
 /** An ISO string for a telemetry timestamp, or null when it isn't a usable date. */
@@ -53,7 +53,7 @@ export const pruneExpiredWindows = (card, now) => {
 
 /**
  * Stamp every limit with WHEN it was read and whether that reading has aged
- * past its own window's staleness threshold (`lib/quotaWindows.js`).
+ * past its own window's staleness threshold (`lib/quota/quotaWindows.js`).
  *
  * Applied to EVERY card here — not only the ones a federated merge later
  * touches — so a purely local install (or a multi-instance one whose card

@@ -42,7 +42,7 @@
  * applies identically here.
  */
 
-import { computeUnifiedStreak } from '../lib/postStreak.js';
+import { computeUnifiedStreak } from '../lib/post/postStreak.js';
 import { unionActiveDayKeys } from '../lib/activeDays.js';
 import { createSignalContext } from './characterSignals.js';
 

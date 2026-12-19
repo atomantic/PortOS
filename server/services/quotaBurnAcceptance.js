@@ -23,7 +23,7 @@
  *   2. `reconcileQuotaBurnReservations` — every cycle, each reservation whose
  *      request has left the queue is JOINED to the task the engine produced, by
  *      the `quotaBurnRequestId` the request stamps onto it
- *      (`lib/quotaBurnOrigin.js`). A task means accepted: charge once, mark a
+ *      (`lib/quota/quotaBurnOrigin.js`). A task means accepted: charge once, mark a
  *      `runOnce` step spent, and settle the run-log row with the task id. No
  *      task means refused: release the reservation, charge nothing.
  *
@@ -44,7 +44,7 @@
  */
 
 import { getOnDemandHandoffs } from './onDemandHandoff.js';
-import { quotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
+import { quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
 import { recordQuotaBurnDispatch } from './quotaBurn.js';
 import { recordQuotaBurnJobCompletion } from './quotaBurnCompletions.js';
 import {

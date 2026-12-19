@@ -5,7 +5,7 @@
  * either would create a circular import.
  */
 import { getPostSessions } from './meatspace/postSessionHistory.js';
-import { computeUnifiedStreak } from '../lib/postStreak.js';
+import { computeUnifiedStreak } from '../lib/post/postStreak.js';
 import { todayInTimezone } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 

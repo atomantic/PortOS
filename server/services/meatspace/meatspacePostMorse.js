@@ -29,7 +29,7 @@ import { atomicWrite, PATHS, ensureDir, readJSONFile, unreadableStoreError } fro
 import { MORSE_MODE_IDS } from '../../lib/morseModes.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
-import { withDerivedDayKeys, ymdShift } from '../../lib/postStreak.js';
+import { withDerivedDayKeys, ymdShift } from '../../lib/post/postStreak.js';
 
 const MEATSPACE_DIR = PATHS.meatspace;
 const MORSE_FILE = join(MEATSPACE_DIR, 'post-morse-progress.json');

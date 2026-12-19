@@ -11,7 +11,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { registerLateBoundService } from '../../lib/lateBoundServices.js';
-import { MAX_CONSECUTIVE_MISSED_DELIVERABLES } from '../../lib/creativeDirectorPresets.js';
+import { MAX_CONSECUTIVE_MISSED_DELIVERABLES } from '../../lib/creative/creativeDirectorPresets.js';
 
 registerLateBoundService('creativeToolRegistry', () => import('../creative/toolRegistry.js'));
 
@@ -291,7 +291,7 @@ const planProject = (steps, over = {}) => ({
 describe('advanceAfterPlanStepSettled — executor', () => {
   it.each(['script revision', 'shot edit'])('replans before dispatch after a Video %s retires the executable plan', async (edit) => {
     const { applyTreatment, applySceneUpdate } = await import('./projectsLogic.js');
-    const { applyVideoReviewAction, videoReviewStages } = await import('../../lib/creativeDirectorVideoReview.js');
+    const { applyVideoReviewAction, videoReviewStages } = await import('../../lib/creative/creativeDirectorVideoReview.js');
     const review = await import('./videoReview.js');
     const gate = vi.spyOn(review, 'videoReviewAllowsDispatch').mockResolvedValue(true);
     try {

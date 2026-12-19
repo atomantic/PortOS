@@ -83,7 +83,7 @@ import * as stop from '../services/creativeDirector/stopProject.js';
 import * as firstPass from '../services/creativeDirector/firstPassGen.js';
 import * as firstPassMusicBed from '../services/creativeDirector/firstPassMusicGen.js';
 import * as creativeTools from '../services/creative/toolRegistry.js';
-import { CREATIVE_DIRECTOR_IDS_BATCH_MAX } from '../lib/creativeDirectorValidation.js';
+import { CREATIVE_DIRECTOR_IDS_BATCH_MAX } from '../lib/creative/creativeDirectorValidation.js';
 vi.mock('../services/creativeDirector/videoReview.js', () => ({ reviewVideo: vi.fn(async () => ({ checkpoints: [], feedback: [] })), getVideoReview: vi.fn(async () => ({ checkpoints: [], canReview: true })) }));
 import { reviewVideo } from '../services/creativeDirector/videoReview.js';
 vi.mock('../services/creativeDirector/videoExecution.js', () => ({ getVideoExecutionPreview: vi.fn(async () => ({ canStart: true })), startVideoExecution: vi.fn(async () => ({ status: 'planning' })), pauseVideoExecution: vi.fn(async () => ({})) }));

@@ -12,7 +12,7 @@
  */
 
 import { computeRecordIntegrity, INTEGRITY_STATUS } from '../../lib/syncIntegrity.js';
-import { peerCollectionIntegrityPayloadSchema } from '../../lib/peerSyncValidation.js';
+import { peerCollectionIntegrityPayloadSchema } from '../../lib/peer/peerSyncValidation.js';
 import { listCollections } from '../mediaCollections.js';
 import { listUniverses } from '../universeBuilder.js';
 import { listSeries } from '../pipeline/series.js';
@@ -39,8 +39,8 @@ import { referenceCollectionAssetManifest } from './peerSyncAssets.js';
 import { sanitizeAssetFilename } from './buckets.js';
 import { collectionVideoRefToFilename } from '../collectionVideoFiles.js';
 import { itemKey } from '../../lib/mediaItemKey.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
-import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
+import { peerFetch, readPeerBody } from '../../lib/peer/peerHttpClient.js';
 
 const PEER_INTEGRITY_TIMEOUT_MS = 15_000;
 const PEER_INTEGRITY_MAX_BYTES = 16 * 1024 * 1024;

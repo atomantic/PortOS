@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PEER_INSTANCE_HEADER } from '../../lib/peerHttpClient.js';
+import { PEER_INSTANCE_HEADER } from '../../lib/peer/peerHttpClient.js';
 import { authEvents } from '../auth.js';
 import {
   isPeerSocket,

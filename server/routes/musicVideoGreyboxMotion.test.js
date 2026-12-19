@@ -6,7 +6,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
-import { greyboxLayoutRevision } from '../lib/greyboxLayoutRevision.js';
+import { greyboxLayoutRevision } from '../lib/greybox/greyboxLayoutRevision.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), {

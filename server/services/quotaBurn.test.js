@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { burnBudgetRemaining, evaluateFamilies, selectBurnCandidates, windowKey } from './quotaBurn.js';
 import { parseUsageOutput } from './claudeCodeUsage.js';
-import { normalizeQuotaBurnConfig } from '../lib/quotaBurnConfig.js';
+import { normalizeQuotaBurnConfig } from '../lib/quota/quotaBurnConfig.js';
 
 const NOW = Date.parse('2026-07-26T12:00:00.000Z');
 const job = (jobType = 'agent-prompt') => ({ id: 'j1', enabled: true, jobType, params: {} });

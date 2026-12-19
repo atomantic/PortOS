@@ -55,7 +55,7 @@ import { getCommissionFeedbackForSync, mergeCommissionFeedbackFromSync } from '.
 import { getCommissionForSync, mergeCommissionsFromSync } from '../creativeCommissions/store.js';
 import { getDeckForSync, mergeDecksFromSync } from '../decks.js';
 import { getStoryboardForSync, mergeStoryboardsFromSync } from '../storyboards/index.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { reconcileMediaAssets } from '../mediaAssetIndex/index.js';
 import { getBackendName } from '../memory/memoryBackend.js';
 import { getCatalogBundleForRef } from '../catalog/catalogDB.js';
