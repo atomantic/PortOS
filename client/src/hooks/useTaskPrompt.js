@@ -1,11 +1,11 @@
+/**
+ * Loads one scheduled task's prompt bodies on demand, since the Schedule list payload omits them.
+ *
+ * Use when: A drawer shows or edits a task's prompt; `detail` is null until the first response.
+ */
 import { useEffect, useState } from 'react';
 import { getCosTaskPrompt } from '../services/apiAgents.js';
 
-/**
- * Loads one task's prompt bodies, which the Schedule list payload omits.
- * `detail` stays null until the first response (distinct from an empty prompt);
- * `refetchKey` reloads after something the server derives the prompt flags from changes.
- */
 export default function useTaskPrompt(taskType, refetchKey) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState(null);
