@@ -7,11 +7,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { coalesce } from '../lib/coalesce';
-import socket from '../services/socket';
 import { useSocketSubscription } from './useSocketSubscription';
 import { isSocketViewVisible as visible, subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
-
-const ON_SOCKET_RECONNECT = Symbol.for('portos.socket.onReconnect');
 
 /**
  * Read once, then reconcile a resource on room events, reconnect and tab show.
@@ -55,7 +52,6 @@ export function useSocketResource(fetchFn, { namespace, events, subscribeConnect
     let revision = 0;
     let reconcile = false;
     let invalidations = [];
-    let lastFailed = false;
     const read = (invalidation = null) => {
       if (invalidation) invalidations.push(invalidation);
       else reconcile = true;
@@ -88,7 +84,6 @@ export function useSocketResource(fetchFn, { namespace, events, subscribeConnect
           try {
             const data = await Promise.race([Promise.resolve().then(() => fetchRef.current(request)), aborted]);
             if (!disposed && started === revision) {
-              lastFailed = false;
               setState(previous => ({
                 key: resourceKey,
                 data: compareRef.current?.(previous.data, data) ? previous.data : data,
@@ -97,7 +92,6 @@ export function useSocketResource(fetchFn, { namespace, events, subscribeConnect
             }
           } catch (error) {
             if (!disposed && started === revision) {
-              lastFailed = true;
               setState(previous => ({ ...previous, loading: false, error }));
             }
           }
@@ -142,17 +136,6 @@ export function useSocketResource(fetchFn, { namespace, events, subscribeConnect
       flushBurst();
     }));
     const stopReconcile = subscribeSocketReconcile(read, { onConnect: !namespace || hasSubscriptionGate, subscribeConnect });
-    // When using reconnect-only reconciliation (production socket), recover if
-    // the entry read failed while the initial connection was still in flight.
-    const needsInitialErrorRecovery = !subscribeConnect && typeof socket?.[ON_SOCKET_RECONNECT] === 'function';
-    let stopErrorRecovery = null;
-    if (needsInitialErrorRecovery) {
-      stopErrorRecovery = subscribeSocketEvent('connect', () => {
-        stopErrorRecovery?.();
-        stopErrorRecovery = null;
-        if (lastFailed && visible()) read();
-      });
-    }
     if (immediate && visible()) read();
     return () => {
       disposed = true;
@@ -161,7 +144,6 @@ export function useSocketResource(fetchFn, { namespace, events, subscribeConnect
       controller.current = null;
       unsubscribe.forEach(stop => stop());
       stopReconcile();
-      stopErrorRecovery?.();
     };
   }, [namespace, events, subscribeConnect, resourceKey, enabled, requestTimeoutMs, coalesceMs, immediate, hasSubscriptionGate]);
 

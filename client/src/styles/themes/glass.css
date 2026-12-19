@@ -52,7 +52,6 @@ html[data-port-theme="lumen-glass-day"] body::after {
 /* Moving the viewport-sized glow invalidates glass backdrops while WebGL is
    initializing. Keep its current appearance, but pause that decorative layer
    while a graphics surface owns the page; ordinary theme motion stays enabled. */
-html[data-port-theme="lumen-glass-day"] body:has([data-port-graphics-surface="webgl"])::before,
 html[data-port-theme="lumen-glass-day"] body:has([data-port-graphics-surface="webgl"])::after {
   animation-play-state: paused;
 }

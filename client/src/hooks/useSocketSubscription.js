@@ -6,8 +6,6 @@
 import { useEffect, useRef } from 'react';
 import socket from '../services/socket';
 
-const ON_SOCKET_RECONNECT = Symbol.for('portos.socket.onReconnect');
-
 /**
  * Module-level refcount registry, keyed by namespace, backing the server's refcount-FREE subscriber Set (`registerSubscriber` in `server/services/socket.js`). Room membership is per server-side socket OBJECT
  * and `disconnect` clears it (server/services/socket.js:167), so after a reconnect (restart, PM2 reload, self-update, sleep, network blip) every namespace must be re-subscribed; this does it once per namespace
@@ -18,7 +16,7 @@ const registry = new Map();
 function getEntry(namespace) {
   let entry = registry.get(namespace);
   if (!entry) {
-    entry = { count: 0, connectHandler: null, reconnectOff: null, payloadCallbacks: new Set(), resubscribeCallbacks: new Set() };
+    entry = { count: 0, connectHandler: null, callbacks: new Set() };
     registry.set(namespace, entry);
   }
   return entry;
@@ -70,40 +68,27 @@ export function useSocketSubscription(namespace, {
     const subscribeWithPayload = () => {
       if (payloadRef.current !== undefined) socket.emit(`${namespace}:subscribe`, payloadRef.current);
     };
-    const resubscribe = () => {
+    // Registered before the shared handler fires below, so on connect the
+    // bare subscribe lands first and this consumer's mode overrides it.
+    const callback = () => {
+      subscribeWithPayload();
       onResubscribeRef.current?.();
     };
-    entry.payloadCallbacks.add(subscribeWithPayload);
-    entry.resubscribeCallbacks.add(resubscribe);
+    entry.callbacks.add(callback);
 
     if (entry.count === 0) {
       socket.emit(`${namespace}:subscribe`);
-      const onReconnect = socket?.[ON_SOCKET_RECONNECT];
-      const hasReconnectHook = typeof onReconnect === 'function';
       entry.connectHandler = () => {
         socket.emit(`${namespace}:subscribe`);
-        for (const sendPayload of entry.payloadCallbacks) sendPayload();
-        // When `onSocketReconnect` is unavailable (unit-test socket stubs), fire
-        // resubscribe on raw connect to preserve stub semantics.
-        if (!hasReconnectHook) {
-          for (const cb of entry.resubscribeCallbacks) cb();
-        }
+        for (const cb of entry.callbacks) cb();
       };
       socket.on('connect', entry.connectHandler);
-      if (hasReconnectHook) {
-        // Reconcile only on reconnects (after initial cold-boot connect), avoiding
-        // a redundant refetch wave while room re-subscription still runs on every connect.
-        entry.reconnectOff = onReconnect(() => {
-          for (const cb of entry.resubscribeCallbacks) cb();
-        });
-      }
     }
     entry.count += 1;
     subscribeWithPayload();
 
     return () => {
-      entry.payloadCallbacks.delete(subscribeWithPayload);
-      entry.resubscribeCallbacks.delete(resubscribe);
+      entry.callbacks.delete(callback);
       entry.count -= 1;
       if (releasePayloadRef.current !== undefined) {
         socket.emit(`${namespace}:subscribe`, releasePayloadRef.current);
@@ -111,7 +96,6 @@ export function useSocketSubscription(namespace, {
       if (entry.count <= 0) {
         socket.emit(`${namespace}:unsubscribe`);
         if (entry.connectHandler) socket.off('connect', entry.connectHandler);
-        entry.reconnectOff?.();
         registry.delete(namespace);
       }
     };

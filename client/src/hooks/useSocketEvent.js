@@ -8,8 +8,6 @@ import socket from '../services/socket';
 import { useSocketSubscription } from './useSocketSubscription';
 import { subscribeVisibility } from './useVisibilityEvent';
 
-const ON_SOCKET_RECONNECT = Symbol.for('portos.socket.onReconnect');
-
 export const isSocketViewVisible = () => document.visibilityState !== 'hidden';
 
 export function subscribeSocketEvent(event, handler, source = socket) {
@@ -17,21 +15,8 @@ export function subscribeSocketEvent(event, handler, source = socket) {
   return () => source.off(event, handler);
 }
 
-/**
- * Subscribe to true socket reconnects (skipping the initial cold-boot `connect`
- * handshake so mounted hooks don't double-fetch right after their entry read).
- * Falls back to raw `connect` for custom/mocked socket sources without the
- * reconnect hook attached.
- */
-export function defaultSubscribeReconnect(handler, source = socket) {
-  const onReconnect = source?.[ON_SOCKET_RECONNECT];
-  if (typeof onReconnect === 'function') return onReconnect(handler);
-  return subscribeSocketEvent('connect', handler, source);
-}
-
 /** Reconcile once when visible. Room consumers get connect via resubscribe. */
-export function subscribeSocketReconcile(reconcile, { onConnect = true, source = socket, subscribeConnect } = {}) {
-  const listenConnect = subscribeConnect ?? (handler => defaultSubscribeReconnect(handler, source));
+export function subscribeSocketReconcile(reconcile, { onConnect = true, source = socket, subscribeConnect = handler => subscribeSocketEvent('connect', handler, source) } = {}) {
   let lastVisibility = document.visibilityState;
   let reconciledThisTurn = false;
   const reconcileVisible = () => {
@@ -40,7 +25,7 @@ export function subscribeSocketReconcile(reconcile, { onConnect = true, source =
     queueMicrotask(() => { reconciledThisTurn = false; });
     reconcile();
   };
-  const unsubscribeConnect = onConnect ? listenConnect(reconcileVisible) : undefined;
+  const unsubscribeConnect = onConnect ? subscribeConnect(reconcileVisible) : undefined;
   const unsubscribeVisibility = subscribeVisibility(state => {
     if (state === lastVisibility) return;
     lastVisibility = state;
