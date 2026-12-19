@@ -155,7 +155,7 @@ export default function BodyCompChart() {
             onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
             className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
           />
-          {fieldErrors.date && <p className="text-xs text-port-error mt-1">{fieldErrors.date}</p>}
+          {fieldErrors.date && <p role="alert" className="text-xs text-port-error mt-1">{fieldErrors.date}</p>}
         </div>
         <div>
           <label htmlFor="body-weight-lbs" className="text-xs text-gray-500">Weight (lbs)</label>
@@ -169,7 +169,7 @@ export default function BodyCompChart() {
             onChange={e => setForm(f => ({ ...f, weightLbs: e.target.value }))}
             className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
           />
-          {fieldErrors.weightLbs && <p className="text-xs text-port-error mt-1">{fieldErrors.weightLbs}</p>}
+          {fieldErrors.weightLbs && <p role="alert" className="text-xs text-port-error mt-1">{fieldErrors.weightLbs}</p>}
         </div>
         <div>
           <label htmlFor="body-weight-kg" className="text-xs text-gray-500">Weight (kg)</label>
@@ -183,7 +183,7 @@ export default function BodyCompChart() {
             onChange={e => setForm(f => ({ ...f, weightKg: e.target.value }))}
             className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
           />
-          {fieldErrors.weightKg && <p className="text-xs text-port-error mt-1">{fieldErrors.weightKg}</p>}
+          {fieldErrors.weightKg && <p role="alert" className="text-xs text-port-error mt-1">{fieldErrors.weightKg}</p>}
         </div>
         <div>
           <label htmlFor="body-fat-pct" className="text-xs text-gray-500">Body Fat %</label>
@@ -197,7 +197,7 @@ export default function BodyCompChart() {
             onChange={e => setForm(f => ({ ...f, fatPct: e.target.value }))}
             className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
           />
-          {fieldErrors.fatPct && <p className="text-xs text-port-error mt-1">{fieldErrors.fatPct}</p>}
+          {fieldErrors.fatPct && <p role="alert" className="text-xs text-port-error mt-1">{fieldErrors.fatPct}</p>}
         </div>
         <div>
           <label htmlFor="body-muscle-pct" className="text-xs text-gray-500">Muscle %</label>
@@ -211,7 +211,7 @@ export default function BodyCompChart() {
             onChange={e => setForm(f => ({ ...f, musclePct: e.target.value }))}
             className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
           />
-          {fieldErrors.musclePct && <p className="text-xs text-port-error mt-1">{fieldErrors.musclePct}</p>}
+          {fieldErrors.musclePct && <p role="alert" className="text-xs text-port-error mt-1">{fieldErrors.musclePct}</p>}
         </div>
         <div>
           <label htmlFor="body-bone-mass" className="text-xs text-gray-500">Bone Mass</label>
@@ -225,7 +225,7 @@ export default function BodyCompChart() {
             onChange={e => setForm(f => ({ ...f, boneMass: e.target.value }))}
             className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
           />
-          {fieldErrors.boneMass && <p className="text-xs text-port-error mt-1">{fieldErrors.boneMass}</p>}
+          {fieldErrors.boneMass && <p role="alert" className="text-xs text-port-error mt-1">{fieldErrors.boneMass}</p>}
         </div>
         <div>
           <label htmlFor="body-temperature" className="text-xs text-gray-500">Temperature</label>
@@ -239,10 +239,10 @@ export default function BodyCompChart() {
             onChange={e => setForm(f => ({ ...f, temperature: e.target.value }))}
             className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
           />
-          {fieldErrors.temperature && <p className="text-xs text-port-error mt-1">{fieldErrors.temperature}</p>}
+          {fieldErrors.temperature && <p role="alert" className="text-xs text-port-error mt-1">{fieldErrors.temperature}</p>}
         </div>
       </div>
-      {formError && <p className="text-xs text-port-error mb-3">{formError}</p>}
+      {formError && <p role="alert" className="text-xs text-port-error mb-3">{formError}</p>}
       <div className="flex flex-wrap gap-2">
         <button
           type="submit"

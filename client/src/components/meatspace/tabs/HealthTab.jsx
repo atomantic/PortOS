@@ -256,7 +256,7 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, date: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
                 />
-                {workoutFieldErrors.date && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.date}</p>}
+                {workoutFieldErrors.date && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.date}</p>}
               </div>
               <div>
                 <label htmlFor="workout-type" className="text-xs text-gray-500">Type</label>
@@ -268,7 +268,7 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, type: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
                 />
-                {workoutFieldErrors.type && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.type}</p>}
+                {workoutFieldErrors.type && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.type}</p>}
               </div>
               <div>
                 <label htmlFor="workout-duration" className="text-xs text-gray-500">Duration (min)</label>
@@ -282,7 +282,7 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, durationMinutes: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
                 />
-                {workoutFieldErrors.durationMinutes && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.durationMinutes}</p>}
+                {workoutFieldErrors.durationMinutes && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.durationMinutes}</p>}
               </div>
               <div>
                 <label htmlFor="workout-intensity" className="text-xs text-gray-500">Intensity</label>
@@ -294,7 +294,7 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, intensity: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
                 />
-                {workoutFieldErrors.intensity && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.intensity}</p>}
+                {workoutFieldErrors.intensity && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.intensity}</p>}
               </div>
               <div className="sm:col-span-2">
                 <label htmlFor="workout-notes" className="text-xs text-gray-500">Notes</label>
@@ -306,10 +306,10 @@ export default function HealthTab() {
                   onChange={e => setWorkoutForm(f => ({ ...f, notes: e.target.value }))}
                   className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
                 />
-                {workoutFieldErrors.notes && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.notes}</p>}
+                {workoutFieldErrors.notes && <p role="alert" className="text-xs text-port-error mt-1">{workoutFieldErrors.notes}</p>}
               </div>
             </div>
-            {workoutFormError && <p className="text-xs text-port-error mb-3">{workoutFormError}</p>}
+            {workoutFormError && <p role="alert" className="text-xs text-port-error mb-3">{workoutFormError}</p>}
             <div className="flex flex-wrap gap-2">
               <button
                 type="submit"
