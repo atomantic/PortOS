@@ -85,7 +85,6 @@ const OPEN_SOCKET_EVENTS = {
   'media-jobs:subscribe': 'read-subscription',
   'provider-readiness:subscribe': 'read-subscription',
   'provider-status:subscribe': 'read-subscription',
-  'readiness:subscribe': 'read-subscription',
 
   // Browser-tab voice state, UI responses and owner-scoped cleanup.
   'voice:debug:timing': 'voice-client',

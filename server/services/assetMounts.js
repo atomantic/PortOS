@@ -114,6 +114,17 @@ const brainImportsGate = (req, res, next) => {
   });
 };
 
+// LoRA training datasets are machine-local, user-uploaded source photos and their
+// caption files. Every file on this mount needs host authority; nothing is served to peers
+// or password-free remote callers.
+const loraDatasetsGate = (req, res, next) => {
+  if (hasAmbiguousSegment(parseOriginalUrl(req)?.pathname ?? req.path)) return res.status(404).end();
+  return requireHostControl(req, res, () => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
+};
+
 // Every `/data/*` mount a paired peer may read (PEER_API_SURFACE) honors the same
 // per-peer sharing consent as `/api/peer-sync/*`. Only a peer-credentialed caller is
 // checked, so operators, sessions and password-free local access are unaffected.
@@ -217,6 +228,7 @@ const ASSET_GATES = {
   '/data/video-poster-thumbnails': videoPosterThumbnailGate,
   '/data/voice-profiles': voiceProfilesGate,
   '/data/brain-imports': brainImportsGate,
+  '/data/lora-datasets': loraDatasetsGate,
   '/data/writers-room/works': writersRoomAssetsOnly,
 };
 

@@ -2,7 +2,6 @@
 import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { spawn } from '../../lib/childProcess.js';
 import { awaitWithAbort } from '../../lib/abortTimeout.js';
@@ -228,9 +227,6 @@ export async function synthesizeAuk(text, opts = {}, signal) {
   if (pending || setupRunning()) throw new ServerError('AuK is busy. Wait for the current operation.', { status: 409 });
   if (!(await getAukStatus()).ready) throw new ServerError('Set up AuK in Voice Studio before generating speech.', { status: 503 });
   if (signal?.aborted) throw new ServerError('Voice render canceled.', { status: 409 });
-  // Reserve after the asynchronous readiness check as well.
-  if (pending || setupRunning()) throw new ServerError('AuK is busy.', { status: 409 });
-  assertHostRunning();
   const rate = opts.rate || 1;
   const duration = value => Math.max(2, Math.max(value.trim().split(/\s+/).length,
     (value.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []).length / 2) / (2.5 * rate));
@@ -243,8 +239,21 @@ export async function synthesizeAuk(text, opts = {}, signal) {
   if (segments.length > 32 || segments.some(segment => segment.seconds > 12)) {
     throw new ServerError('This voice render is too long. Split it into shorter dialogue turns.', { status: 400 });
   }
-  const output = join(tmpdir(), `portos-auk-${randomUUID()}.wav`);
-  const child = ensureWorker();
+  // Private 0700 directory: the worker's WAV (and its voice-identity clips) is
+  // never readable by other local users in shared tmpdir().
+  const tempDir = await mkdtemp(join(tmpdir(), 'portos-auk-'));
+  const output = join(tempDir, 'speech.wav');
+  // Reserve after the asynchronous readiness check and the temp directory await.
+  // No await may separate this from `pending` below.
+  let child;
+  try {
+    if (pending || setupRunning()) throw new ServerError('AuK is busy.', { status: 409 });
+    assertHostRunning();
+    child = ensureWorker();
+  } catch (error) {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
   clearTimeout(idleTimer);
   let timer;
   const abort = () => { child.kill('SIGKILL'); };
@@ -273,9 +282,10 @@ export async function synthesizeAuk(text, opts = {}, signal) {
     pending = null;
     idleTimer = setTimeout(() => { if (!pending) unloadAuk(); }, 10 * 60_000);
     idleTimer.unref?.();
-    // Cleanup never replaces the render's result or error.
-    await Promise.all([output, `${output}.source.wav`, `${output}.reference.wav`].map(file => rm(file, { force: true })
-      .catch(error => console.log(`⚠️ AuK temporary audio cleanup failed: ${error.code || 'unknown error'}`))));
+    // Cleanup never replaces the render's result or error. The directory holds
+    // the output and its .source/.reference intermediates.
+    await rm(tempDir, { recursive: true, force: true })
+      .catch(error => console.log(`⚠️ AuK temporary audio cleanup failed: ${error.code || 'unknown error'}`));
   });
 }
 

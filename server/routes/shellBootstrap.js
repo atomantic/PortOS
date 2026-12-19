@@ -25,7 +25,6 @@ const reads = {
   maintenance: readinessProjection,
   passwordRisk: getPasswordRiskStatus,
   updateStatus: getShellUpdateStatus,
-  setup: getShellSetupStatus,
   activeProvider: async () => {
     const active = await getAIToolkitInstance()?.services?.providers?.getActiveProvider();
     if (!active?.id) return undefined;
@@ -39,17 +38,22 @@ const reads = {
   build: getBuildIdentity,
 };
 
-// `setup` (Eidoverse host probe, repo URL, the operator's GitHub owner) is
-// attached only for a caller with host control (#24422).
-const readsFor = (req) => ({
-  ...reads,
-  features: () => getInstanceFeatures({ includeSetup: requestHasHostControl(req) }),
-});
+// Setup posture spawns tailscale/provider probes and names the tailnet host, so
+// only callers with host control receive it (#24418). Other slices stay open so
+// remote browsers still get the password-risk posture.
+const operatorReads = { setup: getShellSetupStatus };
 
 // A failed slice is absent so its owner can recover independently through
 // the existing endpoint. In particular, absent password posture is unknown.
 router.get('/bootstrap', asyncHandler(async (req, res) => {
-  const entries = await Promise.all(Object.entries(readsFor(req)).map(async ([key, read]) => {
+  const hostControl = requestHasHostControl(req);
+  // The features slice's `setup` (Eidoverse host probe, repo URL, the operator's GitHub owner) follows the same rule (#24422).
+  const slices = {
+    ...reads,
+    features: () => getInstanceFeatures({ includeSetup: hostControl }),
+    ...(hostControl ? operatorReads : {}),
+  };
+  const entries = await Promise.all(Object.entries(slices).map(async ([key, read]) => {
     const value = await Promise.resolve().then(() => read()).catch(() => undefined);
     return [key, value];
   }));

@@ -489,6 +489,10 @@ describe('host-control socket events need operator authority (#8708)', () => {
     client.emit('detect:start', { path: '/example/project' });
     expect(await detectionRefused).toMatchObject({ success: false, code: 'HOST_CONTROL_FORBIDDEN' });
 
+    const readinessRefused = waitFor(client, 'readiness:subscribe:error');
+    client.emit('readiness:subscribe');
+    expect(await readinessRefused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+
     const voiceRefused = waitFor(client, 'voice-readiness:subscribe:error');
     client.emit('voice-readiness:subscribe');
     expect(await voiceRefused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });

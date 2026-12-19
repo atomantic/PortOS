@@ -127,6 +127,15 @@ describe('synthesizePiper', () => {
     expect((await listPiperVoices()).find(voice => voice.name === name)).toMatchObject({ downloaded: true });
   });
 
+  it('lists only the portable tilde path, never the host-absolute model path (#24421)', async () => {
+    const voices = await listPiperVoices();
+    expect(voices.length).toBeGreaterThan(0);
+    const serialized = JSON.stringify(voices);
+    expect(voices.every(voice => !('resolvedPath' in voice))).toBe(true);
+    expect(voices.every(voice => voice.path.startsWith('~/'))).toBe(true);
+    expect(serialized).not.toContain(testHome);
+  });
+
   it('creates no Piper child when the turn aborts during facade configuration loading', async () => {
     const { getVoiceConfig } = await import('./config.js');
     const { synthesize } = await import('./tts.js');

@@ -376,7 +376,7 @@ async function promoteAtomically(profileId, buildProfile) {
       );
       if (!current) {
         await persist(next, client.query.bind(client));
-        await mkdir(profileDirectory(next.id), { recursive: true });
+        await mkdir(profileDirectory(next.id), { recursive: true, mode: 0o700 });
         return next;
       }
       const { rows } = await client.query(
@@ -444,7 +444,7 @@ export async function createVoiceDesignCandidate({
 
   return withBackupAssetPublication(async () => {
     const directory = profileDirectory(profileId);
-    await mkdir(directory, { recursive: true });
+    await mkdir(directory, { recursive: true, mode: 0o700 });
     try {
       return await persist(next);
     } catch (error) {
@@ -539,8 +539,9 @@ export async function createClonedVoiceCandidate({
   // a snapshot never carries a candidate whose consented recording it lacks (#9982).
   return withBackupAssetPublication(async () => {
     try {
-      await mkdir(sourceDir, { recursive: true });
-      await writeFileGuarded(safePath, audioBuffer);
+      // Biometric source audio stays owner-only, like the directories holding it.
+      await mkdir(sourceDir, { recursive: true, mode: 0o700 });
+      await writeFileGuarded(safePath, audioBuffer, { mode: 0o600 });
       return await persist(next);
     } catch (error) {
       try {

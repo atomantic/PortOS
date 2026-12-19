@@ -30,7 +30,7 @@ const optionalString = (value) => (typeof value === 'string' ? value : undefined
 // `iterm:*` event is included by prefix, as is every `generated-preview:*`
 // event except `close` (open launches a headless browser/ffmpeg; command can
 // record into the gallery). Command, log, process, codex-account,
-// voice-readiness, fleet-host, browser and Eidoverse travel subscriptions
+// readiness, voice-readiness, fleet-host, browser and Eidoverse travel subscriptions
 // stream host output or arm host CDP/PM2 probes and peer fan-out, and the
 // operator CoS, loop, notification, instance and error subscriptions stream
 // private activity. `error:recover` queues a recovery agent that runs shell commands
@@ -51,6 +51,7 @@ export const HOST_CONTROL_SOCKET_EVENTS = new Set([
   'command:subscribe',
   'cos:subscribe',
   'codex-account:subscribe',
+  'readiness:subscribe',
   'voice-readiness:subscribe',
   'fleet-host:subscribe',
   'browser:subscribe',
