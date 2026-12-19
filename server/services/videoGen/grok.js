@@ -29,7 +29,7 @@ import { randomUUID } from 'crypto';
 import { atomicWrite, ensureDir, PATHS, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
-import { findGrokMediaOutput, isGrokOperatorRender, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
+import { createRestrictedSaveDenialWatch, findGrokMediaOutput, isGrokOperatorRender, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
 import { extractGrokFinalMessage } from '../../lib/grok.js';
 import { videoGenEvents } from './events.js';
 import { createVideoOutputStage } from './videoOutputStage.js';
@@ -368,12 +368,18 @@ async function runGrokVideo(job, jobId, bin, {
     return finalizeJobFailure.canceled(job, jobId);
   }
   let launched;
+  // A restricted native save denial is final: stop the CLI before another turn regenerates (#24235).
+  const saveDenied = mediaRun.structured ? createRestrictedSaveDenialWatch('video') : null;
   try {
     launched = runner.launch(job, {
       bin, args: mediaRun.args, cwd: scratchDir, env: mediaRun.env,
       // From exit on, the delivered clip is committed rather than canceled.
       releaseOnExit: true,
-      onStdout: () => {
+      onStdout: (chunk) => {
+        if (saveDenied?.(chunk) && launched) {
+          console.log(`⏹️ Grok video ${jobId}: native save denied, stopping before another paid turn`);
+          runner.stop(jobId, launched.proc);
+        }
         emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Running…');
         // Feed the mediaJobQueue's idle watchdog — grok narrates while working,
         // so a genuinely wedged child stops emitting and still trips the 20-min

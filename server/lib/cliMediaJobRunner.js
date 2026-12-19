@@ -204,5 +204,7 @@ export function createCliMediaJobRunner({
     cancel, cancelAll, finalizeJobFailure, removeScratchDirectory, launch,
     /** Stop cancels from reaching `jobId` once its exited child's output is being committed. */
     release,
+    /** Terminate `jobId`'s running child without marking the job canceled: its exit settles as a failure. */
+    stop: terminate,
   };
 }
