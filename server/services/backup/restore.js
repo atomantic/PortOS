@@ -974,6 +974,12 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     hold: async inner => (await import('../youtubeIngest.js')).withLiveRestore(inner),
   },
   {
+    name: 'goal scorecard',
+    appliesTo: scope => ['goal-scorecard.json', 'goal-scorecard-rules.json', 'goal-scorecard-settings.json']
+      .some(name => restoresFile(scope, `insights/${name}`)),
+    hold: async inner => (await import('../goalScorecard.js')).withLiveRestore(inner),
+  },
+  {
     name: 'Apple Health day files',
     appliesTo: scope => touchesDirectory(scope, 'health'),
     hold: async (inner) => {

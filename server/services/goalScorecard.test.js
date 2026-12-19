@@ -32,9 +32,25 @@ vi.mock('./humanActivity.js', async (importOriginal) => ({
 const journalSpy = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('./brain/brainJournal.js', () => ({ upsertAutoSection: journalSpy }));
 
+const llmStub = vi.hoisted(() => ({
+  provider: { id: 'p-test', enabled: true, defaultModel: 'test-model' },
+  runPrompt: vi.fn(async () => ({ text: 'Default narrative.' })),
+}));
+vi.mock('./provider/providers.js', () => ({
+  getProviderById: async () => llmStub.provider,
+  getActiveProvider: async () => llmStub.provider,
+}));
+vi.mock('./promptRunner.js', () => ({
+  runPromptThroughProvider: (...args) => llmStub.runPrompt(...args),
+}));
+vi.mock('./promptRunner/localBudget.js', () => ({
+  assertRequestFitsContext: async () => {},
+}));
+
 import { todayInTimezone } from '../lib/timezone.js';
 import {
   computeWeeklyScorecard,
+  refreshScorecardNarrative,
   shiftIsoDate,
   isoWeekStart,
   weekRangeUtc,
@@ -50,8 +66,10 @@ import {
   getSettings,
   updateSettings,
   getRuleOverrides,
+  saveRuleOverrides,
   getEffectiveRules,
   getScorecard,
+  withLiveRestore,
 } from './goalScorecard.js';
 
 afterAll(() => { if (tempRoot) rmSync(tempRoot, { recursive: true, force: true }); });
@@ -497,5 +515,210 @@ describe('computeWeeklyScorecard week-start setting', () => {
     expect(current.weekStart).toBe(currentWeek);
     expect((await getScorecard()).weekStart).toBe(currentWeek);
     expect(journalSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('goalScorecard write serialization, stale-snapshot guard and live-restore fence (#24308)', () => {
+  const INSIGHTS = () => join(getTempRoot(), 'insights');
+  const TWIN = () => join(getTempRoot(), 'digital-twin');
+  const scorecardFile = () => join(INSIGHTS(), 'goal-scorecard.json');
+  const rulesFile = () => join(INSIGHTS(), 'goal-scorecard-rules.json');
+  const settingsFile = () => join(INSIGHTS(), 'goal-scorecard-settings.json');
+  const goalsFile = () => join(TWIN(), 'goals.json');
+
+  beforeEach(() => {
+    rmSync(getTempRoot(), { recursive: true, force: true });
+    mkdirSync(INSIGHTS(), { recursive: true });
+    mkdirSync(TWIN(), { recursive: true });
+    stub.timezone = 'UTC';
+    stub.events = [];
+    llmStub.provider = { id: 'p-test', enabled: true, defaultModel: 'test-model' };
+    llmStub.runPrompt.mockReset().mockResolvedValue({ text: 'Fresh narrative.' });
+  });
+
+  it('merges narrative onto freshly recomputed metrics instead of overwriting with stale pre-LLM snapshot', async () => {
+    const currentWeek = isoWeekStart(todayInTimezone('UTC'), 1);
+    const inWeekTs = `${currentWeek}T12:00:00.000Z`;
+    writeFileSync(goalsFile(), JSON.stringify({
+      goals: [{ id: 'g1', title: 'Musical Fluency', category: 'creative', status: 'active' }],
+    }));
+
+    // Initial scorecard: 1 hour aligned.
+    stub.events = [ev({ kind: 'calendar.event', durationS: 3600, title: 'musical practice', happenedAt: inWeekTs })];
+    const initial = await computeWeeklyScorecard();
+    expect(initial.totals.alignedSeconds).toBe(3600);
+
+    // Pause the LLM call so computeWeeklyScorecard can run while the narrative is in flight.
+    const llmStarted = Promise.withResolvers();
+    const llmRelease = Promise.withResolvers();
+    llmStub.runPrompt.mockImplementationOnce(async () => {
+      llmStarted.resolve();
+      await llmRelease.promise;
+      return { text: 'You invested solid focus in Musical Fluency.' };
+    });
+
+    const narrativePromise = refreshScorecardNarrative();
+    await llmStarted.promise;
+
+    // While LLM is awaiting, recompute with 3 hours aligned.
+    stub.events = [ev({ kind: 'calendar.event', durationS: 10800, title: 'musical practice', happenedAt: inWeekTs })];
+    const recomputed = await computeWeeklyScorecard();
+    expect(recomputed.totals.alignedSeconds).toBe(10800);
+
+    // Release LLM: commit must merge onto the 3h scorecard, not overwrite with the stale 1h copy.
+    llmRelease.resolve();
+    const result = await narrativePromise;
+    expect(result.available).toBe(true);
+    expect(result.totals.alignedSeconds).toBe(10800);
+    expect(result.generatedAt).toBe(recomputed.generatedAt);
+    expect(result.narrative).toBe('You invested solid focus in Musical Fluency.');
+    expect(result.narrativeModel).toBe('test-model');
+
+    const persisted = await getScorecard();
+    expect(persisted.totals.alignedSeconds).toBe(10800);
+    expect(persisted.narrative).toBe('You invested solid focus in Musical Fluency.');
+  });
+
+  it('does not overwrite a newer week scorecard when the week rolls over during the LLM call', async () => {
+    const oldWeek = '2026-07-06';
+    const newerWeek = '2026-07-13';
+    writeFileSync(scorecardFile(), JSON.stringify({
+      weekStart: oldWeek,
+      totals: { alignedSeconds: 3600, unalignedSeconds: 0, totalSeconds: 3600, alignedHours: 1, unalignedHours: 0, alignedShare: 1, eventCount: 1 },
+      goals: [],
+      trend: [],
+      narrative: null,
+      narrativeGeneratedAt: null,
+    }));
+
+    const llmStarted = Promise.withResolvers();
+    const llmRelease = Promise.withResolvers();
+    llmStub.runPrompt.mockImplementationOnce(async () => {
+      llmStarted.resolve();
+      await llmRelease.promise;
+      return { text: 'Stale week narrative.' };
+    });
+
+    const narrativePromise = refreshScorecardNarrative();
+    await llmStarted.promise;
+
+    // Advance SCORECARD_FILE to a newer week while the LLM call is in flight.
+    const newerCard = {
+      weekStart: newerWeek,
+      totals: { alignedSeconds: 7200, unalignedSeconds: 0, totalSeconds: 7200, alignedHours: 2, unalignedHours: 0, alignedShare: 1, eventCount: 2 },
+      goals: [],
+      trend: [],
+      narrative: null,
+      narrativeGeneratedAt: null,
+    };
+    writeFileSync(scorecardFile(), JSON.stringify(newerCard));
+
+    llmRelease.resolve();
+    const result = await narrativePromise;
+    expect(result).toEqual({ available: false, reason: 'week_changed' });
+
+    const onDisk = await getScorecard();
+    expect(onDisk.weekStart).toBe(newerWeek);
+    expect(onDisk.totals.alignedSeconds).toBe(7200);
+    expect(onDisk.narrative).toBeNull();
+  });
+
+  it('skips commit without recreating the file if the scorecard is removed during the LLM call', async () => {
+    writeFileSync(scorecardFile(), JSON.stringify({
+      weekStart: '2026-07-06',
+      totals: { alignedSeconds: 3600, unalignedSeconds: 0, totalSeconds: 3600, alignedHours: 1, unalignedHours: 0, alignedShare: 1, eventCount: 1 },
+      goals: [],
+      trend: [],
+      narrative: null,
+      narrativeGeneratedAt: null,
+    }));
+
+    const llmStarted = Promise.withResolvers();
+    const llmRelease = Promise.withResolvers();
+    llmStub.runPrompt.mockImplementationOnce(async () => {
+      llmStarted.resolve();
+      await llmRelease.promise;
+      return { text: 'Orphaned narrative.' };
+    });
+
+    const narrativePromise = refreshScorecardNarrative();
+    await llmStarted.promise;
+    rmSync(scorecardFile());
+
+    llmRelease.resolve();
+    const result = await narrativePromise;
+    expect(result).toEqual({ available: false, reason: 'not_computed' });
+    expect(await getScorecard()).toEqual({ available: false, reason: 'not_computed' });
+  });
+
+  it('serializes overlapping saveRuleOverrides calls in invocation order', async () => {
+    const [first, second] = await Promise.all([
+      saveRuleOverrides({ g1: { keywords: ['first'] } }),
+      saveRuleOverrides({ g1: { keywords: ['second'] } }),
+    ]);
+    expect(first).toEqual({ g1: { keywords: ['first'] } });
+    expect(second).toEqual({ g1: { keywords: ['second'] } });
+    expect(await getRuleOverrides()).toEqual({ g1: { keywords: ['second'] } });
+  });
+
+  it('withLiveRestore holds scorecard, rules, and settings writes until the restore settles', async () => {
+    const currentWeek = isoWeekStart(todayInTimezone('UTC'), 1);
+    const inWeekTs = `${currentWeek}T12:00:00.000Z`;
+    writeFileSync(scorecardFile(), JSON.stringify({
+      weekStart: currentWeek,
+      totals: { alignedSeconds: 1800, unalignedSeconds: 0, totalSeconds: 1800, alignedHours: 0.5, unalignedHours: 0, alignedShare: 1, eventCount: 1 },
+      goals: [],
+      trend: [],
+      narrative: null,
+      narrativeGeneratedAt: null,
+    }));
+    writeFileSync(rulesFile(), JSON.stringify({ g1: { keywords: ['before'] } }));
+    writeFileSync(settingsFile(), JSON.stringify({ enabled: false, weekStartsOn: 1 }));
+
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const restoring = withLiveRestore(async () => {
+      entered.resolve();
+      await release.promise;
+      writeFileSync(scorecardFile(), JSON.stringify({
+        weekStart: currentWeek,
+        totals: { alignedSeconds: 7200, unalignedSeconds: 0, totalSeconds: 7200, alignedHours: 2, unalignedHours: 0, alignedShare: 1, eventCount: 3 },
+        goals: [],
+        trend: [],
+        narrative: null,
+        narrativeGeneratedAt: null,
+      }));
+      writeFileSync(rulesFile(), JSON.stringify({ g1: { keywords: ['restored'] } }));
+      writeFileSync(settingsFile(), JSON.stringify({ enabled: true, provider: 'restored-provider', weekStartsOn: 7 }));
+    });
+    await entered.promise;
+
+    // Issue concurrent writes while the restore fence is held.
+    stub.events = [ev({ kind: 'calendar.event', durationS: 3600, title: 'focus', happenedAt: inWeekTs })];
+    const savingRules = saveRuleOverrides({ g1: { keywords: ['queued'] } });
+    const patchingSettings = updateSettings({ feedBrainDigest: true });
+    const narrativeWrite = refreshScorecardNarrative();
+
+    await new Promise((resolve) => setImmediate(resolve));
+    // None of the queued writes may have overwritten the pre-restore files while the fence is held.
+    expect(JSON.parse(readFileSync(rulesFile(), 'utf8'))).toEqual({ g1: { keywords: ['before'] } });
+    expect(JSON.parse(readFileSync(settingsFile(), 'utf8')).enabled).toBe(false);
+    expect(JSON.parse(readFileSync(scorecardFile(), 'utf8')).narrative).toBeNull();
+
+    release.resolve();
+    const [, , updatedSettings, updatedNarrative] = await Promise.all([
+      restoring,
+      savingRules,
+      patchingSettings,
+      narrativeWrite,
+    ]);
+
+    expect(await getRuleOverrides()).toEqual({ g1: { keywords: ['queued'] } });
+    // Settings PATCH merged onto the restored settings file, preserving restored provider/weekStartsOn.
+    expect(updatedSettings).toMatchObject({ enabled: true, provider: 'restored-provider', weekStartsOn: 7, feedBrainDigest: true });
+    // Narrative commit re-read the restored 2h scorecard instead of the pre-restore 0.5h copy.
+    expect(updatedNarrative.available).toBe(true);
+    expect(updatedNarrative.totals.alignedSeconds).toBe(7200);
+    expect(updatedNarrative.narrative).toBe('Fresh narrative.');
   });
 });
