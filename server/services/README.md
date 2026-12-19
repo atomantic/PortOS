@@ -75,6 +75,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `persistent/` | Persistent Mind context and capability execution, attachments, and bundles. |
 | `promptRunner/` | Prompt execution, fallback policy, local budgets, and schema repair. |
 | `prReviewer/` | Security scan results and handoff to the PR eligibility stage. |
+| `prWatcher/` | Trusted PR discovery, pending merge and retirement, and bounded handoff follow-up polls. |
 | `promptSections/` | Prompt sections for agent context, claims, and completion. |
 | `rigging/` | Model skinning, rigging jobs, and animation clip library. |
 | `runwayCreative/`, `sunoMcp/` | Runway and Suno integrations, authentication, and media operations. |
