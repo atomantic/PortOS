@@ -20,7 +20,7 @@ import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildNoImageReason } from './noImageReason.js';
 import { noFabricationClause } from './fabricationGuard.js';
-import { findGrokMediaOutput, isGrokOperatorRender, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
+import { createRestrictedSaveDenialWatch, findGrokMediaOutput, isGrokOperatorRender, prepareGrokMediaRun, restrictedGrokMediaError } from '../../lib/grok/mediaRun.js';
 import { extractGrokFinalMessage } from '../../lib/grok.js';
 import {
   IMAGE_GEN_MODE, describeFidelity, nearestAspectRatio, visualReferenceRole,
@@ -245,8 +245,15 @@ async function generateImagePrepared({
   runner.run(job, {
     bin: grokPath || undefined, scratchDir, meta, cleanC2PA, denoise,
     prepareAttempt: () => {
+      const saveDenied = mediaRun.structured ? createRestrictedSaveDenialWatch('image') : null;
       return {
         args: mediaRun.args, env: mediaRun.env,
+        onStdout: (chunk, { stop }) => {
+          if (saveDenied?.(chunk)) {
+            console.log(`⏹️ Grok image ${jobId}: native save denied, stopping before another paid turn`);
+            stop();
+          }
+        },
         // Restricted unified runs stream native tool events; decode the failure reason.
         describeFailure: (stdoutTail) => mediaRun.structured ? restrictedGrokMediaError(stdoutTail, 'image') : null,
         discover: async ({ stdoutTail: rawTail }) => {

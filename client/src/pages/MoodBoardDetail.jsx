@@ -28,6 +28,8 @@ import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource, m
 import { moodBoardItemPrompt, isMoodBoardItemAnalyzed } from '../lib/moodBoardAnalysis';
 import { formatCount } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 
 const DESCRIPTION_LIMIT = 5000;
 
@@ -93,6 +95,8 @@ function MoodBoardEditor({ id }) {
     handleExtractFrames, handleAddPickedFrames, handleRenderItem, handleRemoveItem,
   } = useMoodBoardData(id);
   useRecordTitle(board?.name);
+  const [styleDirty, setStyleDirty] = useState(false);
+  const guard = useUnsavedChangesGuard(metaDirty || styleDirty);
 
   const [replacePrompt, setReplacePrompt] = useState(false);
   const [confirmingItemId, setConfirmingItemId] = useState(null);
@@ -254,7 +258,7 @@ function MoodBoardEditor({ id }) {
     switch (toolId) {
       case 'add': return <MoodBoardAddPanel id={id} onItemAdded={addItem} />;
       case 'import': return <MoodBoardImportPanel board={board} onBoardChange={setBoard} />;
-      case 'style': return <MoodBoardStylePanel board={board} onBoardChange={setBoard} />;
+      case 'style': return <MoodBoardStylePanel board={board} onBoardChange={setBoard} onStyleDirtyChange={setStyleDirty} />;
       case 'generate': return <MoodBoardGeneratePanel key={id} board={board} disabled={Boolean(metaDirty || savingMeta)} embedded />;
       case 'collage': return <MoodBoardCollagePanel board={board} onBoardChange={setBoard} />;
       default: return null;
@@ -309,6 +313,12 @@ function MoodBoardEditor({ id }) {
           </button>
         ) : null}
       </header>
+
+      <UnsavedChangesConfirm
+        guard={guard}
+        question="Discard your unsaved board changes?"
+        onDiscard={guard.proceed}
+      />
 
       {!wide ? (
         // Phones reach every tool from one row that stays put while pins scroll.
@@ -367,7 +377,10 @@ function MoodBoardEditor({ id }) {
             {/* The board-wide prompt is long prose, so it gets a real multi-line
                 field beside the tools rather than a line in the header. */}
             <details className="bg-port-card border border-port-border rounded-md p-3 space-y-2">
-              <summary className="cursor-pointer rounded border border-port-border px-3 py-2 text-sm text-gray-300 hover:bg-port-bg focus-visible:outline focus-visible:outline-port-accent">Board prompt</summary>
+              <summary className="cursor-pointer rounded border border-port-border px-3 py-2 text-sm text-gray-300 hover:bg-port-bg focus-visible:outline focus-visible:outline-port-accent">
+                Board prompt
+                {descriptionDirty ? <span className="ml-2 text-xs text-port-warning">Unsaved</span> : null}
+              </summary>
               <label htmlFor="board-description" className="block text-xs text-gray-400">Board prompt</label>
               <LimitedTextarea
                 id="board-description"

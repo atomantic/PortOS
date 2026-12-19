@@ -87,3 +87,29 @@ it('settles an asynchronous spawn error and subsequent close only once, includin
   expect(discover).not.toHaveBeenCalled();
   expect(runner.getActiveJobs()).toEqual([]);
 });
+
+it('forwards stdout and lets an invocation stop its child without canceling the job', async () => {
+  const runner = createCliImageJobRunner(fakeProvider);
+  const job = await register(runner, 'stop-job');
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new EventEmitter(), stderr: new EventEmitter(),
+    kill: vi.fn(), exitCode: null, signalCode: null,
+  });
+  spawn.mockReturnValueOnce(child);
+  const discover = vi.fn();
+  const published = new Promise(resolve => imageGenEvents.once('failed', resolve));
+  const chunk = Buffer.from('terminal tool error');
+  const onStdout = vi.fn((_data, { stop }) => stop());
+  runner.run(job, { args: [], scratchDir: 'scratch', prepareAttempt: () => ({
+    discover, onStdout, describeFailure: () => 'Native save refused',
+  }) });
+  child.stdout.emit('data', chunk);
+  expect(onStdout).toHaveBeenCalledExactlyOnceWith(chunk, { stop: expect.any(Function) });
+  expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+  expect(job.canceled).toBeFalsy();
+  child.signalCode = 'SIGTERM';
+  child.emit('close', null, 'SIGTERM');
+
+  await expect(published).resolves.toMatchObject({ generationId: job.id, error: 'Native save refused' });
+  expect(discover).not.toHaveBeenCalled();
+});

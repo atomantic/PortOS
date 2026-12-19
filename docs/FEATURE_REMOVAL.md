@@ -22,7 +22,7 @@ users as a major release whose notes they read before updating. See [versioning]
 - Server: routes and their mounts in `server/index.js`, services, integrations,
   `lib/*Validation.js` schemas, query schemas, socket bridges and subscriber
   namespaces, boot/init hooks, schedulers, backup restore owners
-  (`server/services/backup/restore.js`) and the `PATHS` entry.
+  (`server/services/backup/restoreOwners.js`) and the `PATHS` entry.
 - Client: pages, routes in `App.jsx`, components, `services/api*.js` wrappers,
   hooks, `test/pageShellSnapshot.json` entries.
 - Navigation: the `NAV_COMMANDS` entry (`server/lib/navManifest.js`),

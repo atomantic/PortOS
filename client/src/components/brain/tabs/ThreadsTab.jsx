@@ -19,6 +19,7 @@ import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import useCoalescedRead from '../../../hooks/useCoalescedRead';
 import useLatestRequest from '../../../hooks/useLatestRequest';
 import useMounted from '../../../hooks/useMounted';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
 import {
   getThread,
   listThreads,
@@ -33,6 +34,7 @@ import Pill from '../../ui/Pill';
 import TabPills, { tabButtonId } from '../../ui/TabPills';
 import { FormField } from '../../ui/FormField';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import toast from '../../ui/Toast';
 import ThreadRefChip from '../ThreadRefChip';
 import ThreadSourceClosedAction from '../ThreadSourceClosedAction';
@@ -397,6 +399,16 @@ export default function ThreadsTab() {
     [baseline, draft],
   );
 
+  // Every way out of a dirty drawer parks behind one confirm: the × button, Esc,
+  // backdrop (a `?thread=` change), Back, another Brain tab or route (pathname
+  // change) and reload (`beforeunload`). A delete in flight is the user's own
+  // explicit exit, so it must not park its own closeDrawer().
+  const leaveGuard = useUnsavedChangesGuard(dirty && !removing, { searchParam: 'thread' });
+  const discardDraftAndLeave = () => {
+    setDraft(baseline);
+    leaveGuard.proceed();
+  };
+
   canRefreshRecord.current = !dirty && !saving && !removing && !completingSource;
   const refreshFromChange = payload => {
     refreshList();
@@ -494,8 +506,15 @@ export default function ThreadsTab() {
         activeTab={drawerTab}
         onTabChange={setDrawerTab}
         closeLabel="Close thread"
-        closeOnEsc={!dirty}
-        closeOnBackdrop={!dirty}
+        beforeBody={(
+          <UnsavedChangesConfirm
+            guard={leaveGuard}
+            when={!saving}
+            question="Discard unsaved changes to this thread?"
+            label={`Discard unsaved changes to ${record?.title || 'this thread'}`}
+            onDiscard={discardDraftAndLeave}
+          />
+        )}
       >
         {recordLoading && <p className="text-sm text-gray-500">Loading thread…</p>}
         {recordError && (

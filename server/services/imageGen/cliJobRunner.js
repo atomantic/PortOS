@@ -172,7 +172,15 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
         ({ proc, exited } = core.launch(job, {
           bin, args: invocation.args ?? args, cwd: scratchDir,
           env: invocation.env, stdin: invocation.stdin, onStderr: invocation.onStderr,
-          onStdout: () => broadcastSse(job, { type: 'status', message: 'Running…' }),
+          onStdout: (chunk) => {
+            try {
+              invocation.onStdout?.(chunk, { stop: () => core.stop(jobId, proc) });
+            } catch (err) {
+              console.error(`❌ Image gen: ${provider} stdout handler failed: ${err.message}`);
+              core.stop(jobId, proc);
+            }
+            broadcastSse(job, { type: 'status', message: 'Running…' });
+          },
         }));
       } catch (err) {
         return finish({ error: `Failed to spawn ${bin}: ${err?.message || err}` });

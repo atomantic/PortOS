@@ -6,6 +6,7 @@ import { treeEntryPath, walkTreeSync } from '../../server/lib/walkTree.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { vitestShardSlice } from './testMemoSharding.js';
 import { toRepoPath } from './workspaceTests.js';
+import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
 
 export const DEFAULT_THRESHOLD_MS = 5000;
 
@@ -88,7 +89,8 @@ export function parseVitestLogTimings(logText, scope = 'server') {
 /**
  * Greedily assign heavy server test suites (`ms >= thresholdMs`) and fixed
  * co-located groups to `shardCount` shards, starting each shard from the
- * measured total of its hashed remainder.
+ * measured work of its hashed remainder. Capture files run serially
+ * after the parallel workers finish.
  *
  * Deterministic for a given timing input, file inventory, and constraints.
  */
@@ -100,6 +102,8 @@ export function rebalanceServerShards({
   thresholdMs = DEFAULT_THRESHOLD_MS,
   coLocatedGroups = DEFAULT_CO_LOCATED_GROUPS,
   fileExists = null,
+  exclusiveFiles = EXCLUSIVE_TESTS.map(file => toRepoPath('server', file)),
+  workerCount = 4,
 }) {
   if (!Number.isInteger(shardCount) || shardCount < 1) {
     throw new Error(`shardCount must be a positive integer, got ${shardCount}`);
@@ -108,6 +112,10 @@ export function rebalanceServerShards({
     throw new Error(`thresholdMs must be a non-negative number, got ${thresholdMs}`);
   }
 
+  if (!Number.isInteger(workerCount) || workerCount < 1) {
+    throw new Error(`workerCount must be a positive integer, got ${workerCount}`);
+  }
+  const exclusiveSet = new Set(exclusiveFiles.map(normalizeRepoPath));
   const normalizedTimings = normalizeTimingEntries(timings);
   const exists = fileExists ?? (allFiles.length > 0 ? (file) => inventorySet.has(file) : () => true);
   const inventorySet = new Set(allFiles.map(normalizeRepoPath).filter(Boolean));
@@ -141,34 +149,62 @@ export function rebalanceServerShards({
   }
 
   const inventory = [...inventorySet].sort(asciiSort);
+  const summarizeFiles = (files) => {
+    const load = { parallelMs: 0, maxParallelMs: 0, captureMs: 0 };
+    for (const file of files) {
+      const ms = timingMap.get(file) ?? 0;
+      if (exclusiveSet.has(file)) {
+        load.captureMs += ms;
+      } else {
+        load.parallelMs += ms;
+        load.maxParallelMs = Math.max(load.maxParallelMs, ms);
+      }
+    }
+    return load;
+  };
+  const combine = (a, b) => ({
+    parallelMs: a.parallelMs + b.parallelMs,
+    maxParallelMs: Math.max(a.maxParallelMs, b.maxParallelMs),
+    captureMs: a.captureMs + b.captureMs,
+  });
+  const wallTime = load => Math.max(load.maxParallelMs, load.parallelMs / workerCount) + load.captureMs;
+  const totalWork = load => load.parallelMs + load.captureMs;
   const units = [];
   for (const group of activeGroups) {
-    const ms = group.files.reduce((sum, file) => sum + (timingMap.get(file) ?? 0), 0);
-    units.push({ files: group.files, ms });
+    units.push({ files: group.files, ...summarizeFiles(group.files) });
   }
   for (const [file, ms] of timingMap.entries()) {
     if (groupedFiles.has(file)) continue;
-    if (ms >= thresholdMs) units.push({ files: [file], ms });
+    if (ms >= thresholdMs) units.push({ files: [file], ...summarizeFiles([file]) });
   }
 
   const pinnedSet = new Set(units.flatMap((unit) => unit.files));
-  const unpinnedShardMs = Array.from({ length: shardCount }, (_, idx) => {
+  const hashedLoads = Array.from({ length: shardCount }, (_, idx) => {
     const slice = vitestShardSlice(inventory, { repoRoot, scope: 'server', index: idx + 1, count: shardCount });
-    return slice.reduce((sum, file) => (pinnedSet.has(file) ? sum : sum + (timingMap.get(file) ?? 0)), 0);
+    return summarizeFiles(slice.filter(file => !pinnedSet.has(file)));
   });
-
-  const predictedShardMs = [...unpinnedShardMs];
-  units.sort((a, b) => (b.ms - a.ms) || asciiSort(a.files[0], b.files[0]));
+  const shardLoads = [...hashedLoads];
+  units.sort((a, b) =>
+    Number(b.captureMs > 0) - Number(a.captureMs > 0)
+    || (b.captureMs - a.captureMs)
+    || (totalWork(b) - totalWork(a))
+    || asciiSort(a.files[0], b.files[0]));
 
   const ownerEntries = [];
   for (const unit of units) {
     let target = 0;
     for (let i = 1; i < shardCount; i++) {
-      if (predictedShardMs[i] < predictedShardMs[target]) target = i;
+      const candidate = wallTime(combine(shardLoads[i], unit));
+      const incumbent = wallTime(combine(shardLoads[target], unit));
+      // An existing long parallel file may mask additional work; prefer the
+      // less-loaded shard when both assignments predict the same wall time.
+      if (candidate < incumbent || (candidate === incumbent && totalWork(shardLoads[i]) < totalWork(shardLoads[target]))) {
+        target = i;
+      }
     }
     const shard = target + 1;
     for (const file of unit.files) ownerEntries.push([file, shard]);
-    predictedShardMs[target] += unit.ms;
+    shardLoads[target] = combine(shardLoads[target], unit);
   }
 
   ownerEntries.sort(([a], [b]) => asciiSort(a, b));
@@ -186,8 +222,10 @@ export function rebalanceServerShards({
 
   return {
     manifest,
-    predictedShardMs,
-    unpinnedShardMs,
+    predictedShardMs: shardLoads.map(wallTime),
+    unpinnedShardMs: hashedLoads.map(totalWork),
+    shardLoads,
+    workerCount,
     pinnedCount: pinnedSet.size,
     unpinnedCount: inventory.length - pinnedSet.size,
     droppedMissing: droppedMissing.sort(asciiSort),
@@ -195,12 +233,11 @@ export function rebalanceServerShards({
 }
 
 /** Format a concise human-readable summary of predicted per-shard load. */
-export function formatShardPrediction({ predictedShardMs, unpinnedShardMs, pinnedCount, unpinnedCount, droppedMissing }) {
+export function formatShardPrediction({ predictedShardMs, shardLoads, workerCount, pinnedCount, unpinnedCount, droppedMissing }) {
   const fmt = (ms) => `${(ms / 1000).toFixed(1)}s`;
   const lines = predictedShardMs.map((total, idx) => {
-    const hashed = unpinnedShardMs[idx];
-    const pinned = total - hashed;
-    return `  Shard ${idx + 1}: ${fmt(total)} total (hashed ${fmt(hashed)} + pinned ${fmt(pinned)})`;
+    const { parallelMs, maxParallelMs, captureMs } = shardLoads[idx];
+    return `  Shard ${idx + 1}: ${fmt(total)} predicted (parallel ${fmt(parallelMs)} work across ${workerCount} workers, longest ${fmt(maxParallelMs)} + capture ${fmt(captureMs)})`;
   });
   const min = Math.min(...predictedShardMs);
   const max = Math.max(...predictedShardMs);

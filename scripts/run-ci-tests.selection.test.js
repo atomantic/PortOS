@@ -41,7 +41,7 @@ it('hands Vitest the selection as a file, sliced by the runner for the matrix sh
     // The planner fans both scoped modes out (ci-test-plan.js fansOut), so
     // each must hand Vitest its slice rather than run the whole selection twice.
     // Related mode reaches this same handoff after planTestMemo widens the
-    // selection; that union is pinned in lib/testMemoRunner.test.js and its
+    // selection; that union is pinned in lib/testMemoRunner.sharding.test.js and its
     // parity with `vitest related` on the fixture graph below, without walking
     // this whole repository's import graph here.
     const files = ['server/lib/example.test.js', 'scripts/example.test.js'];

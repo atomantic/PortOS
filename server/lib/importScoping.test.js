@@ -171,6 +171,16 @@ it.each([
   expect(reaches(entry, orchestrator)).toBe(false);
 });
 
+it.each(['services/prReviewerSecurity.js', 'services/prConflictReview.js'])(
+  '%s resolves the login without loading the pending-merge engine or handoff poller',
+  (entry) => {
+    const closure = staticImportClosure(abs(entry)).files;
+    expect(closure.has(abs('services/prWatcher/discovery.js'))).toBe(true);
+    expect(closure.has(abs('services/prWatcher/pendingMerge.js'))).toBe(false);
+    expect(closure.has(abs('services/prWatcher/handoffFollowUp.js'))).toBe(false);
+  },
+);
+
 // `vitest related` follows dynamic imports, so a lazy import() narrows the
 // static closure above but not CI selection. Each row is an edge cut from the
 // dynamically connected CoS cluster (#12285): the entry must import its target
@@ -225,7 +235,7 @@ const SELECTION_CUTS = [
   // #17692: boot recovery must not pull the render pipeline into the static closure or into this file's import list.
   ['services/bootstrap.js', /^services\/musicVideo\/(?:render|excerptRender)\.js$/,
     'recovers stuck renders through loaders registerBootHooks() registers in bootHookRegistry.js'],
-  ['services/backup/restore.js', 'services/managedVisitors.js',
+  ['services/backup/restoreOwners.js', 'services/managedVisitors.js',
     'acquires the managed visitor credential restore lock through bootHookRegistry.js'],
   ['services/worktreeManager.js', /^services\/(?:git|prProbe|repoBranchSnapshot|branchReconcile)\.js$/,
     'only re-exports services/worktree/*, which keeps these reads as non-inverting lazy imports'],
@@ -255,7 +265,7 @@ const SELECTION_CUTS = [
     ['services/creativeDirector/stopProject.js', 'services/agent/agentManagement.js'],
     ['services/instanceFeatures.js', /^services\/eidoverse(?:Runtime)?\.js$/],
     ['services/mindToolRecipes.js', 'services/cos/cosToolRegistry.js'],
-    ['services/prWatcher.js', 'services/agent/agentWorktreeCleanup.js'],
+    ['services/prWatcher/pendingMerge.js', 'services/agent/agentWorktreeCleanup.js'],
     ['services/telegram.js', 'services/agent/agentManagement.js'],
   ].map(([entry, target]) => [entry, target, 'loads it by name through lib/lateBoundServices.js']),
   ['services/apps.js', 'services/layeredIntelligence.js',
