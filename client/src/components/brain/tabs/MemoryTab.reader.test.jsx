@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   getChatgptArchive: vi.fn(), deleteBrainMemory: vi.fn(),
   getBrainPeople: vi.fn().mockResolvedValue([]), getBrainProjects: vi.fn().mockResolvedValue([]),
   getBrainIdeas: vi.fn().mockResolvedValue([]), getBrainAdmin: vi.fn().mockResolvedValue([]),
+  getBrainProject: vi.fn().mockResolvedValue(null), getBrainIdea: vi.fn().mockResolvedValue(null),
   createBrainPerson: vi.fn(), createBrainProject: vi.fn(), createBrainIdea: vi.fn(),
   createBrainAdminItem: vi.fn(), createBrainMemory: vi.fn(),
 }));
@@ -38,6 +39,42 @@ function mount(path = '/brain/memory', fixedType = null) {
 }
 
 describe('Brain memory reader', () => {
+  it('refreshes a filtered project list and open clean preview when its record changes', async () => {
+    const project = { id: 'proj', name: 'Example project', status: 'active', notes: 'Original action', nextAction: 'Original action' };
+    api.getBrainProjects.mockResolvedValue([project]);
+    api.getBrainProject.mockResolvedValue(project);
+    mount('/brain/memory/projects/proj');
+    await screen.findByRole('complementary');
+    const search = screen.getByRole('textbox', { name: 'Search projects' });
+    fireEvent.change(search, { target: { value: 'Example' } });
+    await waitFor(() => expect(api.getBrainProjects).toHaveBeenCalledWith(expect.objectContaining({ search: 'Example' })));
+    const entries = screen.getByRole('region', { name: 'Memory entries' });
+    entries.scrollTop = 300;
+    const updated = { ...project, notes: 'Updated action', nextAction: 'Updated action' };
+    api.getBrainProjects.mockResolvedValue([updated]);
+    api.getBrainProject.mockResolvedValue(updated);
+    const changed = socketMock.on.mock.calls.find(([event]) => event === 'brain:changed')[1];
+    await act(async () => changed({ type: 'projects', id: 'proj' }));
+    expect(within(screen.getByRole('complementary')).getByText(/Updated action/)).toBeTruthy();
+    expect(api.getBrainProjects).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'Example', cursor: null }));
+    expect(screen.getByRole('region', { name: 'Memory entries' })).toBe(entries);
+    expect(entries.scrollTop).toBe(300);
+    expect(search.value).toBe('Example');
+  });
+
+  it('refreshes Ideas and ignores unrelated changes', async () => {
+    api.getBrainIdeas.mockResolvedValue([{ id: 'idea', title: 'Original idea', oneLiner: 'Insight' }]);
+    mount('/brain/ideas', 'ideas');
+    await screen.findByRole('button', { name: 'Read Original idea' });
+    const changed = socketMock.on.mock.calls.find(([event]) => event === 'brain:changed')[1];
+    const calls = api.getBrainIdeas.mock.calls.length;
+    await act(async () => changed({ type: 'links', id: 'link' }));
+    expect(api.getBrainIdeas).toHaveBeenCalledTimes(calls);
+    api.getBrainIdeas.mockResolvedValue([{ id: 'idea', title: 'Updated idea', oneLiner: 'Insight' }]);
+    await act(async () => changed({ type: 'ideas', id: 'idea' }));
+    expect(await screen.findByRole('button', { name: 'Read Updated idea' })).toBeTruthy();
+  });
+
   it('gates every create form on the required fields before requests can run', async () => {
     api.getBrainMemories.mockResolvedValue([]);
     const mounted = mount();

@@ -67,7 +67,9 @@ import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import useMounted from '../../../hooks/useMounted';
-import { subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import useCoalescedRead from '../../../hooks/useCoalescedRead';
+import useLatestRequest from '../../../hooks/useLatestRequest';
 
 // Plain-text teaser for imported transcripts — avoids mounting full markdown
 // for every card. The full thread is one click away via ConversationViewer.
@@ -216,65 +218,61 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     return paged.items.filter(r => !deletedIds.has(r.id) && !deletedIdsRef.current.has(r.id));
   }, [paged.items, deletedIds]);
 
-  // Reconnect reconciliation: recover missed events
-  useEffect(() => {
-    const handleConnect = () => {
-      paged.refreshFirst();
-    };
-    const stopReconcile = subscribeSocketReconcile(handleConnect);
-    return () => stopReconcile();
-  }, [paged.refreshFirst]);
-
   // Resolve the URL independently of the current collection page. Track the
   // requested identity even for a missing record so pending and missing differ.
   const [detailRetry, setDetailRetry] = useState(0);
   const listedRecord = activeType === selectedType
     ? records.find(r => r.id === recordId && !r.contentTruncated)
     : null;
+  const hasListedRecord = Boolean(listedRecord);
+  const listedRecordRef = useRef(listedRecord);
+  listedRecordRef.current = listedRecord;
+  const beginDetailRead = useLatestRequest();
+  const readDetail = useCallback(async (background = false) => {
+    if (!recordId || (background && editSession.current)) return;
+    const isCurrent = beginDetailRead();
+    let full = null;
+    let error = null;
+    try {
+      const options = { silent: true };
+      switch (selectedType) {
+        case 'people': full = await getBrainPerson(recordId, options); break;
+        case 'projects': full = await getBrainProject(recordId, options); break;
+        case 'ideas': full = await getBrainIdea(recordId, options); break;
+        case 'admin': full = await getBrainAdminItem(recordId, options); break;
+        default: full = await getBrainMemory(recordId, options); break;
+      }
+    } catch (err) {
+      if (err?.status !== 404) error = err;
+    }
+    if (!isCurrent() || (background ? editSession.current : listedRecordRef.current)) return;
+    const record = full?.id === recordId && !full.archived && !deletedIdsRef.current.has(full.id)
+      ? full : null;
+    setDetailResult(previous => background && error && previous?.id === recordId && previous.type === selectedType && previous.record
+      ? { ...previous, error }
+      : { id: recordId, type: selectedType, record, error });
+  }, [recordId, selectedType, beginDetailRead]);
   useEffect(() => {
-    if (!recordId || listedRecord) return;
-    let active = true;
-    const fetchRecord = async () => {
-      let full = null;
-      let error = null;
-      try {
-        const options = { silent: true };
-        switch (selectedType) {
-          case 'people':
-            full = await getBrainPerson(recordId, options);
-            break;
-          case 'projects':
-            full = await getBrainProject(recordId, options);
-            break;
-          case 'ideas':
-            full = await getBrainIdea(recordId, options);
-            break;
-          case 'admin':
-            full = await getBrainAdminItem(recordId, options);
-            break;
-          case 'memories':
-          default:
-            full = await getBrainMemory(recordId, options);
-            break;
-        }
-      } catch (err) {
-        // A 404 is a genuinely missing record; anything else is a failed read worth retrying.
-        if (err?.status !== 404) error = err;
-      }
-      if (active) {
-        const record = full?.id === recordId && !full.archived && !deletedIdsRef.current.has(full.id)
-          ? full : null;
-        setDetailResult({ id: recordId, type: selectedType, record, error });
-      }
-    };
-    // Clear a previous visit's result, including when Back revisits the same ID.
     setDetailResult(null);
-    fetchRecord();
-    return () => { active = false; };
-    // Deliberately not keyed on `records`: usePagedCollection hands out a new array on
-    // every reset/page landing, and each one would reset a resolved detail back to loading
-    // (dropping an open editor) even though the URL-selected record did not change.
-  }, [recordId, selectedType, listedRecord, detailRetry]);
+    return () => { beginDetailRead(); };
+  }, [recordId, selectedType, beginDetailRead]);
+  useEffect(() => {
+    if (recordId && !hasListedRecord && !editSession.current) readDetail();
+  }, [recordId, hasListedRecord, detailRetry, readDetail]);
+
+  // The paged hook coalesces list invalidations and keeps loaded rows. Coalesce
+  // detail reads independently, always using the current URL for a queued read.
+  const currentDetailRead = useRef(readDetail);
+  currentDetailRead.current = readDetail;
+  const refreshDetail = useCoalescedRead(useCallback(() => {
+    if (mounted.current) return currentDetailRead.current(true);
+  }, [mounted]));
+  const refreshFromChange = payload => {
+    if (payload?.type && payload.type !== activeType) return;
+    paged.refreshFirst();
+    if (recordId && !editingId && (!payload?.id || payload.id === recordId)) refreshDetail();
+  };
+  useSocketEvent('brain:changed', refreshFromChange, { reconcile: () => refreshFromChange() });
 
   const detailResolved = detailResult?.id === recordId && detailResult?.type === selectedType;
   const viewerRecord = recordId ? ((detailResolved ? detailResult.record : null) || listedRecord) : null;
@@ -510,6 +508,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     // The token distinguishes separate visits to the same record as well as
     // different records. A canceled load/save cannot acquire the next editor.
     const session = { id: record.id, type: activeType };
+    beginDetailRead();
     editSession.current = session;
     setEditingId(record.id);
     if (activeType === 'memories' && record.contentTruncated) {
