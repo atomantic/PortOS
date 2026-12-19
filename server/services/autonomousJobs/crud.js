@@ -21,7 +21,7 @@ import { deriveScheduleAnchor, isValidScheduleAnchor, needsScheduleAnchor, sched
 
 export const JOB_UPDATABLE_FIELDS = [
   'name', 'description', 'category', 'type', 'interval', 'intervalMs',
-  'scheduledTime', 'scheduleAnchor', 'cronExpression', 'cronSchedule', 'weekdaysOnly', 'enabled', 'priority', 'autonomyLevel', 'promptTemplate', 'dataInputs',
+  'scheduledTime', 'scheduleAnchor', 'cronExpression', 'cronSchedule', 'weekdaysOnly', 'enabled', 'maintenance', 'whenDisabled', 'priority', 'autonomyLevel', 'promptTemplate', 'dataInputs',
   'command', 'triggerAction', 'config', 'appId', 'taskMetadata', 'providerId', 'model', 'effort', 'executionOptions',
   // Separately updatable on purpose: re-aiming a job sends `formValues`
   // alone, which must not have to restate the whole field design to do it.
@@ -139,6 +139,8 @@ async function createJob(jobData) {
       // Local weekday / day of month a weekly-or-longer clock job stays on; settled below.
       scheduleAnchor: Number.isInteger(jobData.scheduleAnchor) ? jobData.scheduleAnchor : null,
       enabled: jobData.enabled !== undefined ? jobData.enabled : false,
+      ...(jobData.maintenance !== undefined ? { maintenance: jobData.maintenance === true } : {}),
+      ...(jobData.whenDisabled !== undefined ? { whenDisabled: jobData.whenDisabled || null } : {}),
       priority: jobData.priority || 'MEDIUM',
       autonomyLevel: jobData.autonomyLevel || 'manager',
       promptTemplate: jobData.promptTemplate || '',

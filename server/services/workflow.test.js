@@ -637,4 +637,33 @@ describe('projectWorkflowTimeline', () => {
     expect(timeline.occurrences).toEqual([]);
     expect(timeline.windows).toEqual([]);
   });
+
+  it('surfaces maintenance and whenDisabled metadata on workflow job nodes', async () => {
+    getScheduleStatus.mockResolvedValue({ tasks: {} });
+    getAllJobs.mockResolvedValue([
+      {
+        id: 'job-agent-data-cleanup',
+        name: 'Agent Data Cleanup',
+        type: 'script',
+        scriptHandler: 'agent-data-cleanup',
+        interval: 'daily',
+        intervalMs: 86_400_000,
+        enabled: false,
+        maintenance: true,
+        whenDisabled: 'Completed agent data older than 7 days and merged or orphaned agent worktrees are not automatically removed.',
+        lastRun: '2026-01-01T00:00:00.000Z',
+        runCount: 3,
+      },
+    ]);
+
+    const graph = await getWorkflowGraph();
+    const node = graph.nodes.find(n => n.id === 'job:job-agent-data-cleanup');
+    expect(node).toMatchObject({
+      stage: 'hygiene',
+      enabled: false,
+      maintenance: true,
+      whenDisabled: 'Completed agent data older than 7 days and merged or orphaned agent worktrees are not automatically removed.',
+      lastRun: '2026-01-01T00:00:00.000Z',
+    });
+  });
 });

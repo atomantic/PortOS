@@ -23,6 +23,8 @@ const sampleValues = {
   cronExpression: '0 9 * * 1',
   cronSchedule: { frequency: 'weekly', interval: 1, weekdays: [1], time: '09:30', anchorDate: '2026-01-05' },
   enabled: true,
+  maintenance: true,
+  whenDisabled: 'Maintenance checks are paused.',
   weekdaysOnly: true,
   priority: 'LOW',
   autonomyLevel: 'assistant',

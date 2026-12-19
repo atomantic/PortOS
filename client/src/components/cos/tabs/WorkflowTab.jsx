@@ -10,7 +10,7 @@ import ScheduleEditor from './workflow/ScheduleEditor';
 import AutomationOptimizerChanges from '../AutomationOptimizerChanges';
 import PerAppOverrideList from './schedule/PerAppOverrideList';
 import { isManualOnlyCadence } from './schedule/scheduleConstants';
-import { formatCount, formatWeekdayShort, formatWeekdayTime, formatTimeOfDay } from '../../../lib/formatters';
+import { formatCount, formatWeekdayShort, formatWeekdayTime, formatTimeOfDay, timeAgo } from '../../../lib/formatters';
 
 // The timeline is derived from the schedule, the scheduler's registrations and the apps' own overrides.
 const WORKFLOW_EVENTS = ['cos:schedule:changed', 'cos:scheduler:changed', 'apps:changed'];
@@ -455,7 +455,11 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     const flexible = graph.nodes.filter(node => node.enabled && isFlexible(node));
     // Sub-hourly checks that start no agent: listed, not drawn, so their markers do not bury launches.
     const background = graph.nodes.filter(node => node.enabled && node.background);
-    return { nodeMap, occurrencesByNode, windowsByNode, scheduled, flexible, background };
+    // Disabled housekeeping jobs: keep the user's choice legible without nagging (#24215).
+    const disabledMaintenance = graph.nodes.filter(
+      node => node.kind === 'job' && !node.enabled && node.maintenance && node.whenDisabled
+    );
+    return { nodeMap, occurrencesByNode, windowsByNode, scheduled, flexible, background, disabledMaintenance };
   }, [graph]);
 
   const selectedNode = selectedId && graph ? graph.nodes.find(node => node.id === selectedId) : null;
@@ -510,6 +514,39 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
           </button>
         ))}
       </div>
+    </section>
+  );
+
+  const disabledMaintenanceNotice = model?.disabledMaintenance.length > 0 && (
+    <section
+      aria-label="Hygiene — disabled maintenance jobs"
+      data-testid="hygiene-disabled-maintenance"
+      className="rounded-lg border border-dashed border-port-border/60 bg-port-card/20 p-3"
+    >
+      <div className="flex items-center gap-2 text-xs font-medium text-gray-400">
+        <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+        Hygiene · disabled maintenance jobs
+      </div>
+      <ul className="mt-2 space-y-2">
+        {model.disabledMaintenance.map(node => (
+          <li key={node.id} className="rounded border border-port-border/60 bg-port-bg/40 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedId(node.id)}
+                aria-pressed={selectedId === node.id}
+                className={`font-medium ${selectedId === node.id ? 'text-port-accent' : 'text-gray-200 hover:text-white'}`}
+              >
+                {node.label}
+              </button>
+              <span className="text-[11px] text-gray-500">
+                {node.lastRun ? `Last ran ${timeAgo(node.lastRun)}` : 'Never run'}
+              </span>
+            </div>
+            <p className="mt-1 text-gray-400">{node.whenDisabled}</p>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 
@@ -604,6 +641,12 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
                   onClose={() => setSelectedId(null)}
                   onSaved={fetchGraph}
                 />
+              </div>
+            )}
+
+            {disabledMaintenanceNotice && (
+              <div className="min-w-0 lg:col-start-1">
+                {disabledMaintenanceNotice}
               </div>
             )}
 

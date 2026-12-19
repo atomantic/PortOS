@@ -356,3 +356,37 @@ it.each([false, true])('retries a failed system tasks read (has jobs: %s)', asyn
   expect(await screen.findByText(hasJobs ? mockJob.name : 'No system tasks configured.')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+describe('maintenance job disabled notice', () => {
+  it('renders whenDisabled and last-run age for a disabled maintenance job and nothing extra when enabled', async () => {
+    const lastRun = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+    api.getCosJobs.mockResolvedValue({
+      jobs: [
+        {
+          ...mockJob,
+          id: 'job-agent-data-cleanup',
+          name: 'Agent Data Cleanup',
+          enabled: false,
+          maintenance: true,
+          whenDisabled: 'Completed agent data older than 7 days and merged or orphaned agent worktrees are not automatically removed.',
+          lastRun,
+        },
+        {
+          ...mockJob,
+          id: 'job-system-health-check',
+          name: 'System Health Check',
+          enabled: true,
+          maintenance: true,
+          whenDisabled: 'PM2 process status is not periodically checked and logged.',
+          lastRun,
+        },
+      ],
+    });
+    render(<JobsTab />);
+
+    const notice = await screen.findByTestId('maintenance-disabled-notice');
+    expect(notice).toHaveTextContent('Completed agent data older than 7 days and merged or orphaned agent worktrees are not automatically removed.');
+    expect(notice).toHaveTextContent(/Last ran 3d ago\./);
+    expect(screen.queryByText(/PM2 process status is not periodically checked/)).not.toBeInTheDocument();
+  });
+});
