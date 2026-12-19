@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, mkdtemp, rm, access, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, access, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -246,6 +246,25 @@ describe('voice profile contract', () => {
       }],
     });
     expect(candidate.sourceAssets[0].sha256).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps cloned biometric source recordings and their directories owner-only', async () => {
+    queryMock.mockResolvedValueOnce({ rows: [] });
+    const candidate = await createClonedVoiceCandidate({
+      universeId: 'universe-1',
+      characterId: 'character-1',
+      characterName: 'Example Character',
+      audioBuffer: Buffer.from('RIFFmockwavheaderdata'),
+      filename: 'sample.wav',
+      performerConsentConfirmed: true,
+      licensePosture: 'consented-performance',
+    });
+
+    const profileDir = profileArtifactDirectory(candidate.id);
+    const mode = async path => (await stat(path)).mode & 0o777;
+    expect(await mode(profileDir)).toBe(0o700);
+    expect(await mode(join(profileDir, 'source'))).toBe(0o700);
+    expect(await mode(join(profileDir, 'source', 'sample.wav'))).toBe(0o600);
   });
 
   it('removes failed clone uploads before returning the database error', async () => {
