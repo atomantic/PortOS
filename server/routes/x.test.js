@@ -13,6 +13,8 @@ const x = vi.hoisted(() => ({
   deleteAccount: vi.fn(),
   deleteDraft: vi.fn(),
   getAccount: vi.fn(),
+  getAccountGrowth: vi.fn(),
+  linkDraftToPost: vi.fn(),
   listAccounts: vi.fn(),
   listDrafts: vi.fn(),
   listPosts: vi.fn(),
@@ -172,5 +174,52 @@ describe('X routes', () => {
       .post('/api/x/accounts/00000000-0000-4000-8000-000000000001/open')
       .send({ kind: 'javascript' });
     expect(rejected.status).toBe(400);
+  });
+
+  it('returns growth analytics for an existing account and 404s an unknown one', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const payload = { accountId: id, originalsCount: 5, medianImpressions: 300, breakouts: [], followerSnapshots: [], followerDelta: null, batchReview: { batchSize: 30, totalOriginals: 5, completedBatches: 0, nextBatchProgress: { count: 5, target: 30 }, batches: [] }, tagSuggestions: { pillars: [], formats: [], hookTypes: [] } };
+    x.getAccount.mockResolvedValueOnce(null);
+    expect((await request(app).get(`/api/x/accounts/${id}/growth`)).status).toBe(404);
+
+    x.getAccount.mockResolvedValueOnce({ id });
+    x.getAccountGrowth.mockResolvedValueOnce(payload);
+    const ok = await request(app).get(`/api/x/accounts/${id}/growth`);
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual(payload);
+
+    expect((await request(app).get(`/api/x/accounts/${id}/growth?extra=1`)).status).toBe(400);
+  });
+
+  it('validates draft tags on create/update and normalizes X status URLs when linking a draft', async () => {
+    const accountId = '00000000-0000-4000-8000-000000000001';
+    const draftId = '00000000-0000-4000-8000-000000000010';
+    const emit = vi.fn();
+    app.set('io', recordingOperatorIo(emit));
+
+    x.createDraft.mockResolvedValueOnce({ id: draftId, accountId, body: 'Tagged', pillar: 'shipping', format: 'demo', hookType: null, state: 'draft' });
+    const created = await request(app).post('/api/x/drafts').send({
+      accountId, body: 'Tagged', pillar: ' shipping ', format: 'demo', hookType: '   ',
+    });
+    expect(created.status).toBe(201);
+    expect(x.createDraft).toHaveBeenCalledWith({
+      accountId, body: 'Tagged', pillar: 'shipping', format: 'demo', hookType: null,
+    });
+
+    x.linkDraftToPost.mockResolvedValueOnce({ id: draftId, accountId, state: 'opened', publishedRemoteId: '1750000000000000099' });
+    const linked = await request(app).patch(`/api/x/drafts/${draftId}/link`).send({
+      publishedRemoteId: 'https://x.com/example_user/status/1750000000000000099?s=20',
+    });
+    expect(linked.status).toBe(200);
+    expect(x.linkDraftToPost).toHaveBeenCalledWith(draftId, '1750000000000000099');
+    expect(emit).toHaveBeenCalledWith('x:changed', { accountId });
+
+    x.linkDraftToPost.mockResolvedValueOnce({ id: draftId, accountId, state: 'opened', publishedRemoteId: null });
+    const unlinked = await request(app).patch(`/api/x/drafts/${draftId}/link`).send({ publishedRemoteId: '' });
+    expect(unlinked.status).toBe(200);
+    expect(x.linkDraftToPost).toHaveBeenCalledWith(draftId, null);
+
+    expect((await request(app).patch(`/api/x/drafts/${draftId}/link`).send({ publishedRemoteId: 'not-a-post-id' })).status).toBe(400);
+    expect((await request(app).post('/api/x/drafts').send({ accountId, body: 'Too long tag', pillar: 'x'.repeat(81) })).status).toBe(400);
   });
 });

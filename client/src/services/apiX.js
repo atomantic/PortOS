@@ -11,9 +11,11 @@ export const deleteXAccount = (id, options = {}) => request(`/x/accounts/${encod
 export const syncXAccount = (id, options = {}) => request(`/x/accounts/${encodeURIComponent(id)}/sync`, { method: 'POST', ...options });
 export const openXAccountDestination = (id, kind, options = {}) => request(`/x/accounts/${encodeURIComponent(id)}/open`, { method: 'POST', body: JSON.stringify({ kind }), ...options });
 export const getXPosts = (accountId, options = {}) => request(`/x/accounts/${encodeURIComponent(accountId)}/posts`, options);
+export const getXGrowth = (accountId, options = {}) => request(`/x/accounts/${encodeURIComponent(accountId)}/growth`, options);
 export const getXDrafts = (accountId, options = {}) => request(`/x/accounts/${encodeURIComponent(accountId)}/drafts`, options);
 export const createXDraft = (data, options = {}) => request('/x/drafts', { method: 'POST', body: JSON.stringify(data), ...options });
 export const updateXDraft = (id, data, options = {}) => request(`/x/drafts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data), ...options });
+export const linkXDraft = (id, publishedRemoteId, options = {}) => request(`/x/drafts/${encodeURIComponent(id)}/link`, { method: 'PATCH', body: JSON.stringify({ publishedRemoteId }), ...options });
 export const deleteXDraft = (id, options = {}) => request(`/x/drafts/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 export const reviewXDraft = (id, data, options = {}) => request(`/x/drafts/${encodeURIComponent(id)}/review`, { method: 'POST', body: JSON.stringify(data), ...options });
 export const openXDraft = (id, options = {}) => request(`/x/drafts/${encodeURIComponent(id)}/open`, { method: 'POST', ...options });

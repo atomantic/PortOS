@@ -31,7 +31,7 @@ const { query, withTransaction } = await import('../lib/db.js');
 const { executeXBrowserRead } = await import('../integrations/x/index.js');
 const { openXHandoff } = await import('./xBrowser.js');
 const { validateDraftAttachments } = await import('./x/draftMedia.js');
-const { buildXReadError, deriveXDiagnostics, syncAccount, reviewDraft, openApprovedDraft, createAccount, updateAccount, createDraft, updateDraft, deleteDraft, listPendingReviewActions, openAccountDestination } = await import('./x.js');
+const { buildXReadError, deriveXDiagnostics, syncAccount, reviewDraft, openApprovedDraft, createAccount, updateAccount, createDraft, updateDraft, linkDraftToPost, getAccountGrowth, deleteDraft, listPendingReviewActions, openAccountDestination } = await import('./x.js');
 
 describe('X diagnostics', () => {
   it('distinguishes observable public/search reach from unknown recommendation eligibility', () => {
@@ -299,6 +299,66 @@ describe('syncAccount error reporting', () => {
     withTransaction.mockImplementation(async (callback) => callback(client));
 
     await expect(syncAccount('acct-1')).resolves.toMatchObject({ ingested: 0 });
+  });
+
+  it('records a daily follower snapshot on successful profile read and skips it when profile read is empty', async () => {
+    executeXBrowserRead.mockImplementation(async (name) => (name === 'people'
+      ? { handles: ['example_user'], exactMatch: true }
+      : { profile: { username: 'example_user', followers: 1400, following: 320, postCount: 910 }, posts: [] }));
+    const client = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    withTransaction.mockImplementation(async (callback) => callback(client));
+
+    await syncAccount('acct-1');
+
+    const snapCall = client.query.mock.calls.find(([sql]) => /INSERT INTO x_follower_snapshots/.test(sql));
+    expect(snapCall).toBeTruthy();
+    expect(snapCall[0]).toMatch(/ON CONFLICT \(account_id,snapshot_date\) DO UPDATE/);
+    expect(snapCall[1].slice(1)).toEqual(['acct-1', 1400, 320, 910]);
+
+    // Empty profile read must not write a daily snapshot.
+    const emptyClient = { query: vi.fn().mockResolvedValue({ rows: [] }) };
+    withTransaction.mockImplementation(async (callback) => callback(emptyClient));
+    executeXBrowserRead.mockResolvedValue({ profile: { username: '' }, posts: [], handles: [] });
+    await syncAccount('acct-1');
+    expect(emptyClient.query.mock.calls.some(([sql]) => /x_follower_snapshots/.test(sql))).toBe(false);
+  });
+
+  it('auto-links unlinked opened drafts to matching original posts during sync', async () => {
+    executeXBrowserRead.mockImplementation(async (name) => (name === 'people'
+      ? { handles: ['example_user'], exactMatch: true }
+      : {
+        profile: { username: 'example_user', followers: 1400 },
+        posts: [{
+          authorHandle: 'example_user',
+          remoteId: '1750000000000000099',
+          kind: 'post',
+          body: 'Local-first drafting loop just shipped',
+          remoteCreatedAt: '2026-08-05T12:15:00.000Z',
+        }],
+      }));
+    const client = {
+      query: vi.fn(async (sql) => {
+        if (/FROM x_drafts WHERE account_id/.test(sql)) {
+          return {
+            rows: [{
+              id: 'draft-opened-1',
+              body: 'Local-first drafting loop just shipped',
+              created_at: '2026-08-05T12:00:00.000Z',
+              updated_at: '2026-08-05T12:05:00.000Z',
+              published_remote_id: null,
+            }],
+          };
+        }
+        return { rows: [] };
+      }),
+    };
+    withTransaction.mockImplementation(async (callback) => callback(client));
+
+    const result = await syncAccount('acct-1');
+
+    expect(result.linkedDrafts).toBe(1);
+    const linkUpdate = client.query.mock.calls.find(([sql]) => /UPDATE x_drafts SET published_remote_id/.test(sql));
+    expect(linkUpdate[1]).toEqual(['draft-opened-1', '1750000000000000099', 'acct-1']);
   });
 });
 
@@ -635,5 +695,131 @@ describe('X service refusals are 4xx, not 500', () => {
 
     query.mockResolvedValueOnce({ rows: [{ id: 'a', username: 'example_user', enabled: false }] });
     await expect(syncAccount('a')).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+  });
+});
+
+describe('X growth drafting metadata, linking, and analytics', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    query.mockReset();
+  });
+
+  it('persists optional pillar, format, and hookType on draft create and update', async () => {
+    const account = { id: 'acct-1', label: 'Example', username: 'example_user' };
+    query
+      .mockResolvedValueOnce({ rows: [account] })
+      .mockResolvedValueOnce({
+        rows: [{
+          id: 'draft-tagged',
+          account_id: 'acct-1',
+          body: 'Shipped a new feature',
+          attachments: [],
+          pillar: 'build-in-public',
+          format: 'demo',
+          hook_type: 'metric',
+          published_remote_id: null,
+          state: 'draft',
+          review_note: '',
+          approved_at: null,
+        }],
+      });
+
+    const created = await createDraft({
+      accountId: 'acct-1',
+      body: 'Shipped a new feature',
+      pillar: ' build-in-public ',
+      format: 'demo',
+      hookType: 'metric',
+    });
+    expect(created).toMatchObject({
+      pillar: 'build-in-public',
+      format: 'demo',
+      hookType: 'metric',
+      publishedRemoteId: null,
+    });
+
+    query
+      .mockResolvedValueOnce({
+        rows: [{
+          id: 'draft-tagged',
+          account_id: 'acct-1',
+          body: 'Shipped a new feature',
+          attachments: [],
+          pillar: 'product',
+          format: null,
+          hook_type: 'metric',
+          published_remote_id: null,
+          state: 'draft',
+          review_note: '',
+          approved_at: null,
+        }],
+      })
+      .mockResolvedValueOnce({ rows: [account] });
+
+    const updated = await updateDraft('draft-tagged', { pillar: 'product', format: '' });
+    const [updateSql, updateParams] = query.mock.calls[2];
+    expect(updateSql).toMatch(/pillar=\$2,format=\$3/);
+    expect(updateParams).toEqual(['draft-tagged', 'product', null]);
+    expect(updated).toMatchObject({ pillar: 'product', format: null, hookType: 'metric' });
+  });
+
+  it('links and unlinks a published post id without altering draft review state', async () => {
+    const account = { id: 'acct-1', label: 'Example', username: 'example_user' };
+    query
+      .mockResolvedValueOnce({
+        rows: [{
+          id: 'draft-opened',
+          account_id: 'acct-1',
+          body: 'Opened draft',
+          attachments: [],
+          pillar: 'shipping',
+          format: null,
+          hook_type: null,
+          published_remote_id: '1750000000000000042',
+          state: 'opened',
+          review_note: '',
+          approved_at: '2026-08-05T10:00:00.000Z',
+        }],
+      })
+      .mockResolvedValueOnce({ rows: [account] });
+
+    const linked = await linkDraftToPost('draft-opened', '1750000000000000042');
+    expect(linked).toMatchObject({ state: 'opened', publishedRemoteId: '1750000000000000042' });
+    expect(query.mock.calls[0][0]).not.toMatch(/state='draft'/);
+
+    query.mockResolvedValueOnce({ rows: [] });
+    await expect(linkDraftToPost('draft-missing', '123')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('computes breakouts, follower snapshots, batch review, and tag suggestions in getAccountGrowth', async () => {
+    const nowMs = Date.parse('2026-08-10T12:00:00.000Z');
+    query
+      .mockResolvedValueOnce({
+        rows: [
+          { id: 'p1', account_id: 'acct-1', remote_id: '101', kind: 'post', body: 'Breakout post', impressions: 2000, remote_created_at: '2026-08-10T06:00:00.000Z', replies: 5, reposts: 10, likes: 50, bookmarks: 12 },
+          { id: 'p2', account_id: 'acct-1', remote_id: '102', kind: 'post', body: 'Normal 1', impressions: 200, remote_created_at: '2026-08-08T06:00:00.000Z', replies: 1, reposts: 0, likes: 4, bookmarks: 0 },
+          { id: 'p3', account_id: 'acct-1', remote_id: '103', kind: 'post', body: 'Normal 2', impressions: 180, remote_created_at: '2026-08-07T06:00:00.000Z', replies: 0, reposts: 0, likes: 3, bookmarks: 0 },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          { id: 'd1', pillar: 'shipping', format: 'demo', hook_type: 'metric', published_remote_id: '101' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          { snapshot_date: '2026-08-10', followers: 1320, following: 500, post_count: 105, captured_at: '2026-08-10T10:00:00.000Z' },
+          { snapshot_date: '2026-08-09', followers: 1300, following: 499, post_count: 103, captured_at: '2026-08-09T10:00:00.000Z' },
+        ],
+      });
+
+    const growth = await getAccountGrowth('acct-1', { nowMs });
+    expect(growth.originalsCount).toBe(3);
+    expect(growth.medianImpressions).toBe(200);
+    expect(growth.breakouts).toHaveLength(1);
+    expect(growth.breakouts[0]).toMatchObject({ remoteId: '101', multiplier: 10, draft: { id: 'd1', pillar: 'shipping', format: 'demo', hookType: 'metric' } });
+    expect(growth.followerDelta).toMatchObject({ followers: 20, sinceDate: '2026-08-09' });
+    expect(growth.batchReview.nextBatchProgress).toEqual({ count: 3, target: 30 });
+    expect(growth.tagSuggestions).toEqual({ pillars: ['shipping'], formats: ['demo'], hookTypes: ['metric'] });
   });
 });
