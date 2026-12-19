@@ -22,6 +22,7 @@ import { getSettings, updateSettings } from '../services/apiAppShell.js';
 const STORAGE_KEY = 'portos-theme';
 const CACHE_KEY = 'portos-theme-cache';
 const MODE_KEY = 'portos-theme-mode';
+const EFFECTS_KEY = 'portos-theme-effects';
 const COLOR_SCHEME_QUERY = '(prefers-color-scheme: dark)';
 const CACHE_VERSION = typeof __BUILD_STAMP__ !== 'undefined' && __BUILD_STAMP__?.builtAt
   ? __BUILD_STAMP__.builtAt
@@ -56,15 +57,22 @@ function loadStyle(name) {
   return styles.get(name);
 }
 
-const applyAttributes = (meta) => {
+// Space-separated so index.css can key on html[data-port-theme-effects~="x"].
+// Omitting the attribute turns every overlay and ambient effect off while the
+// palette, typography, borders and shadows stay.
+const applyEffects = (meta, enabled) => {
+  const root = document.documentElement;
+  if (enabled && meta.effects?.length) root.dataset.portThemeEffects = meta.effects.join(' ');
+  else delete root.dataset.portThemeEffects;
+};
+
+const applyAttributes = (meta, effectsEnabled) => {
   const root = document.documentElement;
   root.dataset.portTheme = meta.id;
   root.dataset.portThemeFamily = meta.family;
   root.dataset.portThemeDensity = meta.density;
   root.dataset.portThemeMode = meta.mode;
-  // Space-separated so index.css can key on html[data-port-theme-effects~="x"].
-  if (meta.effects?.length) root.dataset.portThemeEffects = meta.effects.join(' ');
-  else delete root.dataset.portThemeEffects;
+  applyEffects(meta, effectsEnabled);
   root.style.colorScheme = meta.colorScheme ?? 'dark';
 };
 
@@ -106,10 +114,10 @@ const readThemeCache = (id) => {
   return cached.version === CACHE_VERSION ? cached.vars : null;
 };
 
-const applyTheme = ({ meta, vars, cache }) => {
+const applyTheme = ({ meta, vars, cache }, effectsEnabled) => {
   if (vars) applyVars(vars);
   else clearThemeInlineVars();
-  applyAttributes(meta);
+  applyAttributes(meta, effectsEnabled);
   if (cache) safeWriteJsonStorage(CACHE_KEY, { id: meta.id, version: CACHE_VERSION, vars });
   return meta.id;
 };
@@ -142,6 +150,9 @@ const loadStoredThemeId = () => {
   return normalized;
 };
 
+// Absent or unreadable storage means on, the theme's own default look.
+const loadStoredThemeEffects = () => safeReadStorage(EFFECTS_KEY) !== 'false';
+
 const loadStoredThemeMode = () => safeReadStorage(MODE_KEY) === 'system' ? 'system' : 'manual';
 
 const resolveThemeId = (id, mode) => {
@@ -165,10 +176,14 @@ export function preloadSavedTheme() {
 export default function useTheme() {
   const [initialThemeMode] = useState(loadStoredThemeMode);
   const [initialThemeId] = useState(() => resolveThemeId(loadStoredThemeId(), initialThemeMode));
+  const [initialThemeEffects] = useState(loadStoredThemeEffects);
   const [themeMode, setActiveThemeMode] = useState(initialThemeMode);
+  const [themeEffects, setActiveThemeEffects] = useState(initialThemeEffects);
+  const effectsRef = useRef(initialThemeEffects);
+  const effectsPickedRef = useRef(false);
   const [themeId, setThemeId] = useState(() => {
     const ready = readyTheme(getThemeMeta(initialThemeId));
-    if (ready) return applyTheme(ready);
+    if (ready) return applyTheme(ready, initialThemeEffects);
     // Paint the remembered backdrop while the app waits for its scoped rules.
     const vars = readThemeCache(initialThemeId);
     if (vars) applyVars(vars);
@@ -189,7 +204,7 @@ export default function useTheme() {
       if (!shouldApply()) return;
       if (vars) applyVars(vars);
       else clearThemeInlineVars();
-      applyAttributes(meta);
+      applyAttributes(meta, effectsRef.current);
     };
     const ready = readyTheme(meta);
     if (ready) {
@@ -220,7 +235,7 @@ export default function useTheme() {
       if (!shouldApply()) return;
       previewSeqRef.current++;
       previewIdRef.current = null;
-      setThemeId(applyTheme(prepared));
+      setThemeId(applyTheme(prepared, effectsRef.current));
       afterApply?.();
     };
     const ready = readyTheme(meta);
@@ -264,6 +279,16 @@ export default function useTheme() {
     });
   }, [activate]);
 
+  // The attribute is derived from the applied theme, so a toggle before the first
+  // theme finishes loading only records the preference; applyTheme honors it.
+  const commitEffects = useCallback((enabled) => {
+    effectsRef.current = enabled;
+    setActiveThemeEffects(enabled);
+    safeWriteStorage(EFFECTS_KEY, String(enabled));
+    const applied = document.documentElement.dataset.portTheme;
+    if (applied) applyEffects(getThemeMeta(applied), enabled);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const initialSeq = applySeqRef.current;
@@ -273,12 +298,16 @@ export default function useTheme() {
         console.warn(`⚠️ Saved theme could not load, using the default theme: ${err.message}`);
         requestedThemeRef.current = { id: DEFAULT_THEME_ID, mode: initialThemeMode };
         appliedThemeRef.current = requestedThemeRef.current;
-        setThemeId(applyTheme({ meta: getThemeMeta(DEFAULT_THEME_ID) }));
+        setThemeId(applyTheme({ meta: getThemeMeta(DEFAULT_THEME_ID) }, effectsRef.current));
       });
 
     Promise.all([boot, readShellBootstrap('settings', () => getSettings({ silent: true }), 'theme')])
       .then(([, settings]) => {
-        if (cancelled || userPickedRef.current) return;
+        if (cancelled) return;
+        if (typeof settings?.themeEffects === 'boolean' && !effectsPickedRef.current) {
+          commitEffects(settings.themeEffects);
+        }
+        if (userPickedRef.current) return;
         const requested = requestedThemeRef.current;
         const mode = ['manual', 'system'].includes(settings?.themeMode) ? settings.themeMode : requested.mode;
         const id = resolveThemeId(settings?.theme || requested.id, mode);
@@ -293,7 +322,7 @@ export default function useTheme() {
       cancelled = true;
       applySeqRef.current++;
     };
-  }, [activate, initialThemeId, initialThemeMode, requestTheme]);
+  }, [activate, commitEffects, initialThemeId, initialThemeMode, requestTheme]);
 
   useEffect(() => {
     if (themeMode !== 'system' || !window.matchMedia) return;
@@ -317,6 +346,14 @@ export default function useTheme() {
     void requestTheme(id, requestedThemeRef.current.mode, true);
   }, [requestTheme]);
 
+  const setThemeEffects = useCallback((enabled) => {
+    effectsPickedRef.current = true;
+    commitEffects(enabled);
+    syncTailRef.current = syncTailRef.current
+      .then(() => updateSettings({ themeEffects: enabled }, { silent: true }))
+      .catch(() => console.warn('⚠️ Theme effects sync to server failed'));
+  }, [commitEffects]);
+
   const setThemeMode = useCallback((mode) => {
     void requestTheme(requestedThemeRef.current.id, mode, true);
   }, [requestTheme]);
@@ -327,5 +364,5 @@ export default function useTheme() {
     if (paired !== id) setTheme(paired);
   }, [setTheme]);
 
-  return { themeId, theme: THEME_METADATA[themeId], themeList: THEME_LIST, themeMode, setThemeMode, setTheme, selectFamily, toggleMode, previewTheme, clearPreview };
+  return { themeId, theme: THEME_METADATA[themeId], themeList: THEME_LIST, themeMode, setThemeMode, themeEffects, setThemeEffects, setTheme, selectFamily, toggleMode, previewTheme, clearPreview };
 }
