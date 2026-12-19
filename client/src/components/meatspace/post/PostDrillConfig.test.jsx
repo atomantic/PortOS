@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiMeatspace.js', () => ({
   updatePostConfig: vi.fn(),
@@ -110,9 +111,14 @@ beforeEach(() => {
 // promises, so one microtask flush drains every pending .then before the
 // test's own interactions begin.
 async function renderConfig(ui) {
-  const result = render(ui);
+  // The unsaved-changes guard needs a data router (useBlocker).
+  const router = createMemoryRouter([
+    { path: '/post/config', element: ui },
+    { path: '/away', element: <div>away page</div> },
+  ], { initialEntries: ['/post/config'] });
+  const result = render(<RouterProvider router={router} />);
   await act(async () => {});
-  return result;
+  return { ...result, router };
 }
 
 async function saveConfig() {
@@ -677,5 +683,53 @@ describe('PostDrillConfig cognitive pair constraints (#9460)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     await saveConfig();
     expect(updatePostConfig).toHaveBeenCalledTimes(1);
+  });
+
+  describe('unsaved-changes guard', () => {
+    const navigateAway = (router) => act(async () => { await router.navigate('/away'); });
+
+    it('leaves immediately when nothing changed', async () => {
+      const onBack = vi.fn();
+      const { router } = await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={onBack} />);
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
+      fireEvent.click(screen.getByLabelText('Back'));
+      expect(onBack).toHaveBeenCalledTimes(1);
+      await navigateAway(router);
+      expect(await screen.findByText('away page')).toBeTruthy();
+    });
+
+    it('confirms before Back discards an edit', async () => {
+      const onBack = vi.fn();
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={onBack} />);
+      fireEvent.click(screen.getByRole('switch', { name: 'Daily reminder' }));
+      expect(screen.getByText('Unsaved changes')).toBeTruthy();
+      fireEvent.click(screen.getByLabelText('Back'));
+      expect(onBack).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Keep editing'));
+      expect(onBack).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByLabelText('Back'));
+      fireEvent.click(screen.getByText('Discard'));
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('parks router navigation while dirty and lets it through on discard', async () => {
+      const { router } = await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={vi.fn()} />);
+      fireEvent.click(screen.getByRole('switch', { name: 'Daily reminder' }));
+      await navigateAway(router);
+      expect(screen.queryByText('away page')).toBeNull();
+      fireEvent.click(await screen.findByText('Discard'));
+      expect(await screen.findByText('away page')).toBeTruthy();
+    });
+
+    it('is clean again after a successful save', async () => {
+      updatePostConfig.mockResolvedValue(config);
+      const onBack = vi.fn();
+      await renderConfig(<PostDrillConfig config={config} onSaved={vi.fn()} onBack={onBack} />);
+      fireEvent.click(screen.getByRole('switch', { name: 'Daily reminder' }));
+      await saveConfig();
+      expect(screen.queryByText('Unsaved changes')).toBeNull();
+      fireEvent.click(screen.getByLabelText('Back'));
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
   });
 });

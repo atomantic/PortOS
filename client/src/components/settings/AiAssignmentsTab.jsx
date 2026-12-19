@@ -1,5 +1,5 @@
 import ListLoadError from '../ui/ListLoadError';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ArrowRight, Bot, RefreshCw, Save } from '../icons';
 import toast from '../ui/Toast';
@@ -66,6 +66,11 @@ export default function AiAssignmentsTab() {
   const [saving, setSaving] = useState({});
   const [data, setData] = useState({ providers: [], assignments: [] });
   const [drafts, setDrafts] = useState({});
+  // Rows the user opened for editing. Clean rows render a one-line summary so
+  // the page doesn't mount every provider/model <option> per row (thousands of
+  // DOM nodes); dirty rows stay open regardless, so drafts are never hidden.
+  const [editing, setEditing] = useState({});
+  const focusRequest = useRef(null);
   const isLg = useMediaQuery('(min-width: 1024px)');
   // Filters live in the URL (?q=&area=&type=&provider=) so a reload or shared
   // link keeps the view. Replace-mode writes: filtering is not navigation.
@@ -95,12 +100,29 @@ export default function AiAssignmentsTab() {
   // "page that merely contains a non-agent picker" case to spare the scan for.
   const { idsByProvider: toolUseIdsByProvider, loaded: toolUseLoaded } = useToolUseModelIds();
 
+  const setRowEditing = (id, open, focus) => {
+    focusRequest.current = focus ? { id, focus } : null;
+    setEditing((prev) => ({ ...prev, [id]: open }));
+  };
+
+  // Move focus into the freshly mounted controls (or back to the summary
+  // button after Escape) once the row has re-rendered.
+  useEffect(() => {
+    const request = focusRequest.current;
+    if (!request) return;
+    focusRequest.current = null;
+    const rows = document.querySelectorAll('[data-assignment-row]');
+    const row = Array.from(rows).find((node) => node.dataset.assignmentRow === request.id);
+    row?.querySelector(request.focus === 'controls' ? 'select, input' : 'button')?.focus();
+  }, [editing]);
+
   const load = useCallback(async () => {
     setLoading(true);
     await getAiAssignments({ silent: true })
       .then((next) => {
         setData(next);
         setDrafts(Object.fromEntries((next.assignments || []).map((entry) => [entry.id, getDraft(entry)])));
+        setEditing({});
         setLoadError(null);
       })
       .catch(setLoadError)
@@ -230,6 +252,7 @@ export default function AiAssignmentsTab() {
     if (!next) return;
     setData(next);
     setDrafts((prev) => reconcileDrafts(prev, next.assignments, [entry.id]));
+    setEditing((prev) => ({ ...prev, [entry.id]: false }));
     toast.success('AI assignment saved');
   };
 
@@ -260,6 +283,7 @@ export default function AiAssignmentsTab() {
     }
     setData(latest);
     setDrafts((prev) => reconcileDrafts(prev, latest.assignments, savedIds));
+    setEditing((prev) => ({ ...prev, ...Object.fromEntries(savedIds.map((id) => [id, false])) }));
     setBulkSaving(false);
     setConfirmBulk(false);
     const result = `Replaced ${savedIds.length} of ${bulkTargets.length} assignments`;
@@ -292,6 +316,38 @@ export default function AiAssignmentsTab() {
     // Picking during it leaves a blank model pin, which the evaluator
     // resolves to the provider's own (possibly text-only) default.
     const visionUnknown = entry.modelFilter === 'vision' && !visionLoaded;
+    const open = dirty || editing[entry.id];
+    if (!open) {
+      const canEdit = entry.editable !== false;
+      const showEffort = entry.effortEditable && effortOptionsFor(selectedProvider, draft.model || selectedProvider?.defaultModel).length > 0;
+      return {
+        provider: canEdit ? (
+          <button
+            type="button"
+            onClick={() => setRowEditing(entry.id, true, 'controls')}
+            aria-label={`Edit ${entry.label}`}
+            title={`Edit ${entry.label}`}
+            className="max-w-full min-h-[36px] pointer-coarse:min-h-11 rounded border border-port-border bg-port-card px-2 py-1.5 text-left text-sm text-white hover:border-port-accent"
+          >
+            {providerName(data.providers, draft.providerId)}
+          </button>
+        ) : <div className="text-sm text-gray-300 py-2">{providerName(data.providers, draft.providerId)}</div>,
+        model: (
+          <>
+            <div className="text-sm text-gray-300 py-2">{draft.model || 'Default'}</div>
+            {toolIncapable && (
+              <ToolUseWarning model={effectiveModel} isProviderDefault={!draft.model} className="mt-1.5">
+                <Link to="/models/llms" className="underline hover:text-port-warning/80">Browse models</Link>.
+              </ToolUseWarning>
+            )}
+          </>
+        ),
+        effort: showEffort
+          ? <div className="text-sm text-gray-300 py-2">{draft.effort || 'Default'}</div>
+          : <span className="text-sm text-gray-600">—</span>,
+        action: canEdit ? null : <span className="text-xs text-gray-600">Read only</span>,
+      };
+    }
     const provider = (
       <>
         {entry.providerEditable === false ? (
@@ -390,15 +446,25 @@ export default function AiAssignmentsTab() {
         {entry.editable === false ? (
           <span className="text-xs text-gray-600">Read only</span>
         ) : (
-          <button
-            type="button"
-            onClick={() => saveEntry(entry)}
-            disabled={!dirty || saving[entry.id] || confirmBulk}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded text-xs"
-          >
-            <Save size={12} />
-            {saving[entry.id] ? 'Saving' : 'Save'}
-          </button>
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRowEditing(entry.id, false, 'summary')}
+              disabled={dirty || saving[entry.id]}
+              className="px-2.5 py-1.5 text-xs text-gray-400 hover:text-white disabled:opacity-50"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={() => saveEntry(entry)}
+              disabled={!dirty || saving[entry.id] || confirmBulk}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded text-xs"
+            >
+              <Save size={12} />
+              {saving[entry.id] ? 'Saving' : 'Save'}
+            </button>
+          </div>
         )}
       </>
     );
@@ -582,7 +648,7 @@ export default function AiAssignmentsTab() {
             {filtered.map((entry) => {
               const { provider, model, effort, action } = rowParts(entry);
               return (
-                <tr key={entry.id} className="align-top">
+                <tr key={entry.id} data-assignment-row={entry.id} className="align-top">
                   <td className="px-3 py-3 text-sm text-gray-300 whitespace-nowrap">
                     <div>{entry.area}</div>
                     <div className="mt-1 text-xs text-gray-600">{entry.assignmentType}</div>
@@ -625,7 +691,7 @@ export default function AiAssignmentsTab() {
             </div>
           );
           return (
-            <div key={entry.id} className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
+            <div key={entry.id} data-assignment-row={entry.id} className="bg-port-card border border-port-border rounded-lg p-3 space-y-3">
               <div className="min-w-0">
                 <div className="text-sm text-white">{entry.label}</div>
                 <div className="mt-0.5 text-xs text-gray-500">{entry.area} · {entry.assignmentType}</div>

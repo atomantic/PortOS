@@ -644,3 +644,40 @@ it.each([
   expect(rowActions.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
   expect(rowActions.getByRole('button', { name: 'Review' })).toBeInTheDocument();
 });
+
+describe('InboxTab URL-backed filters (#24351)', () => {
+  const accounts = [syncedAccount, { ...syncedAccount, id: '22222222-2222-2222-2222-222222222222', name: 'Work' }];
+
+  it('restores the search and account filter from ?q= and ?filterAccount= on load', async () => {
+    renderInboxWithLocation(accounts, { route: `/messages/inbox?q=invoice&filterAccount=${accounts[1].id}` });
+
+    expect(screen.getByRole('searchbox', { name: 'Search messages' })).toHaveValue('invoice');
+    expect(screen.getByRole('combobox', { name: 'Account' })).toHaveValue(accounts[1].id);
+    await waitFor(() => expect(api.getMessageInbox).toHaveBeenCalledWith(
+      { summary: true, accountId: accounts[1].id, search: 'invoice' },
+      expect.objectContaining({ silent: true }),
+    ));
+  });
+
+  it('writes the search and account filter to the URL, then clears them without touching an open message link', async () => {
+    renderInboxWithLocation(accounts);
+    await waitFor(() => expect(api.getMessageInbox).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search messages' }), { target: { value: 'receipt' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Account' }), { target: { value: accounts[0].id } });
+    expect(screen.getByTestId('location')).toHaveTextContent(`/messages/inbox?q=receipt&filterAccount=${accounts[0].id}`);
+    await waitFor(() => expect(api.getMessageInbox).toHaveBeenLastCalledWith(
+      { summary: true, accountId: accounts[0].id, search: 'receipt' },
+      expect.objectContaining({ silent: true }),
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Search messages' }));
+    expect(screen.getByTestId('location')).toHaveTextContent(`/messages/inbox?filterAccount=${accounts[0].id}`);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Account' }), { target: { value: '' } });
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/messages\/inbox$/);
+    await waitFor(() => expect(api.getMessageInbox).toHaveBeenLastCalledWith(
+      { summary: true },
+      expect.objectContaining({ silent: true }),
+    ));
+  });
+});

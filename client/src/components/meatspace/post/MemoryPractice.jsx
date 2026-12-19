@@ -29,6 +29,9 @@ const VERDICT_REGION_CLASS = 'outline-none';
 export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectMode, onExitMode, onBack, onContinue }) {
   const [loadedItem, setLoadedItem] = useState(null);
   const [notFound, setNotFound] = useState(false);
+  // A failed read (network/5xx) is NOT "no such item": it gets its own retryable state.
+  const [loadError, setLoadError] = useState(null);
+  const [retryKey, setRetryKey] = useState(0);
   const item = loadedItem || seedItem;
 
   useEffect(() => {
@@ -36,14 +39,17 @@ export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectM
     let cancelled = false;
     setLoadedItem(null);
     setNotFound(false);
+    setLoadError(null);
     getMemoryItem(itemId, { silent: true })
       .then(data => { if (!cancelled) { if (data) setLoadedItem(data); else if (!seedItem) setNotFound(true); } })
       .catch(err => {
         console.warn(`⚠️ Failed to load memory item ${itemId}: ${err.message}`);
-        if (!cancelled && !seedItem) setNotFound(true);
+        if (cancelled || seedItem) return;
+        if (err?.status === 404) setNotFound(true);
+        else setLoadError(err);
       });
     return () => { cancelled = true; };
-  }, [itemId, seedItem]);
+  }, [itemId, seedItem, retryKey]);
 
   function handleMasteryChange(nextMastery, nextSchedule) {
     setLoadedItem(current => ({
@@ -69,6 +75,17 @@ export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectM
           onClick={onBack}
           className="port-btn port-btn-primary"
         >
+          Back to Memory Builder
+        </button>
+      </div>
+    );
+  }
+
+  if (!item && loadError) {
+    return (
+      <div className="space-y-4 max-w-2xl">
+        <ListLoadError what="this memory item" error={loadError} onRetry={() => setRetryKey(k => k + 1)} />
+        <button onClick={onBack} className="port-btn port-btn-primary">
           Back to Memory Builder
         </button>
       </div>

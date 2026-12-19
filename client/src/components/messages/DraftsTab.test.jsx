@@ -1,6 +1,7 @@
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render as renderWithoutRouter, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import DraftsTab from './DraftsTab.jsx';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import { buildIndex } from '../../services/domIndex.js';
 
 vi.mock('../../services/apiMessages.js', () => ({
@@ -36,6 +37,9 @@ import {
   updateMessageDraft,
 } from '../../services/apiMessages.js';
 beforeEach(() => vi.clearAllMocks());
+
+// DraftsTab guards unsaved edits through the router's blocker, so it needs a router.
+const render = (ui, options) => renderWithoutRouter(ui, { wrapper: MemoryRouter, ...options });
 
 describe('DraftsTab Teams recipients', () => {
   it.each([
@@ -609,5 +613,97 @@ describe('DraftsTab live refresh', () => {
 
     await act(async () => pending.resolve({ ...draft, status: 'approved' }));
     expect(await screen.findByText('approved')).toBeInTheDocument();
+  });
+});
+
+describe('DraftsTab unsaved edit guard (#24351)', () => {
+  const drafts = [
+    { id: 'd1', status: 'draft', sendVia: 'api', to: ['one@example.com'], subject: 'First subject', body: 'First body' },
+    { id: 'd2', status: 'draft', sendVia: 'api', to: ['two@example.com'], subject: 'Second subject', body: 'Second body' },
+  ];
+  const openFirstEdit = async () => {
+    getMessageDrafts.mockResolvedValue(drafts);
+    render(<DraftsTab accounts={[]} />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    return screen.findByLabelText('Body');
+  };
+
+  it('asks before Edit on another draft replaces unsaved text, and keeps the text on Keep editing', async () => {
+    const body = await openFirstEdit();
+    fireEvent.change(body, { target: { value: 'Unsaved reply text' } });
+    // Only the second draft still shows an Edit button.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    expect(screen.getByText('Discard your unsaved draft edits?')).toBeInTheDocument();
+    expect(screen.getByLabelText('Body')).toHaveValue('Unsaved reply text');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText('Discard your unsaved draft edits?')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Body')).toHaveValue('Unsaved reply text');
+  });
+
+  it('opens the other draft once the discard is confirmed', async () => {
+    const body = await openFirstEdit();
+    fireEvent.change(body, { target: { value: 'Unsaved reply text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+
+    expect(screen.getByLabelText('Body')).toHaveValue('Second body');
+    expect(screen.getByLabelText('To')).toHaveValue('two@example.com');
+  });
+
+  it('switches drafts without a prompt while nothing was changed', async () => {
+    await openFirstEdit();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByText('Discard your unsaved draft edits?')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Body')).toHaveValue('Second body');
+  });
+
+  it('confirms Cancel when dirty and closes at once when clean', async () => {
+    await openFirstEdit();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Body')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.change(await screen.findByLabelText('Body'), { target: { value: 'Unsaved reply text' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Discard your unsaved draft edits?')).toBeInTheDocument();
+    expect(screen.getByLabelText('Body')).toHaveValue('Unsaved reply text');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByLabelText('Body')).not.toBeInTheDocument();
+    expect(screen.getAllByText('First body')).not.toHaveLength(0);
+  });
+
+  it('parks router navigation away from a dirty edit until the discard is confirmed', async () => {
+    getMessageDrafts.mockResolvedValue(drafts);
+    const router = createMemoryRouter([
+      { path: '/messages/drafts', element: <DraftsTab accounts={[]} /> },
+      { path: '/messages/inbox', element: <div>Inbox screen</div> },
+    ], { initialEntries: ['/messages/drafts'] });
+    renderWithoutRouter(<RouterProvider router={router} />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    fireEvent.change(await screen.findByLabelText('Body'), { target: { value: 'Unsaved reply text' } });
+
+    await act(async () => { await router.navigate('/messages/inbox'); });
+    expect(screen.getByText('Discard your unsaved draft edits?')).toBeInTheDocument();
+    expect(screen.queryByText('Inbox screen')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Body')).toHaveValue('Unsaved reply text');
+
+    await act(async () => { await router.navigate('/messages/inbox'); });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Inbox screen')).toBeInTheDocument();
+  });
+
+  it('lets a clean edit navigate away without a prompt', async () => {
+    getMessageDrafts.mockResolvedValue(drafts);
+    const router = createMemoryRouter([
+      { path: '/messages/drafts', element: <DraftsTab accounts={[]} /> },
+      { path: '/messages/inbox', element: <div>Inbox screen</div> },
+    ], { initialEntries: ['/messages/drafts'] });
+    renderWithoutRouter(<RouterProvider router={router} />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Edit' }))[0]);
+    await screen.findByLabelText('Body');
+    await act(async () => { await router.navigate('/messages/inbox'); });
+    expect(await screen.findByText('Inbox screen')).toBeInTheDocument();
   });
 });

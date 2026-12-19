@@ -137,6 +137,15 @@ describe('writersRoom routes', () => {
       expect(svc.listWorksPage).not.toHaveBeenCalled();
     });
 
+    it('validates film library filters and returns a bounded page', async () => {
+      const path = '/api/writers-room/works';
+      expect((await request(app).get(path + '?sort=bad')).status).toBe(400);
+      expect((await request(app).get(path + '?kind=invalid')).status).toBe(400);
+      svc.listWorksPage.mockResolvedValueOnce({ items: [], total: 0, nextCursor: null });
+      expect((await request(app).get(path + '?kind=screenplay&q=seaside&sort=title')).status).toBe(200);
+      expect(svc.listWorksPage).toHaveBeenCalledWith({ limit: 50, offset: 0, kind: 'screenplay', q: 'seaside', sort: 'title' });
+    });
+
     it('GET /works returns a bounded envelope when pagination is requested', async () => {
       svc.listWorksPage.mockResolvedValueOnce({ items: [{ id: 'wr-work-1' }, { id: 'wr-work-2' }], total: 5, limit: 2, offset: 1, nextCursor: 'cursor' });
       const r = await request(app).get('/api/writers-room/works?limit=2&offset=1');

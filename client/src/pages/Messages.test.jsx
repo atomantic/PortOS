@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 
@@ -25,6 +25,20 @@ vi.mock('../components/messages/SignalTab', () => ({ default: () => <div>signal 
 vi.mock('../components/messages/ContactsTab', () => ({ default: () => <div>contacts panel</div> }));
 
 const featureMock = vi.hoisted(() => ({ features: [] }));
+const socketMock = vi.hoisted(() => {
+  const handlers = new Map();
+  return {
+    handlers,
+    socket: {
+      on: (event, fn) => {
+        if (!handlers.has(event)) handlers.set(event, new Set());
+        handlers.get(event).add(fn);
+      },
+      off: (event, fn) => { handlers.get(event)?.delete(fn); },
+    },
+  };
+});
+vi.mock('../services/socket', () => ({ default: socketMock.socket }));
 
 vi.mock('../services/apiMessages.js', () => ({
   getMessageAccounts: vi.fn(() => Promise.resolve([])),
@@ -153,4 +167,36 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText(`${tab} panel ${accounts.length}`)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+describe('Messages — live account list (#24351)', () => {
+  const emitChanged = () => act(async () => { socketMock.handlers.get('messages:changed').forEach((fn) => fn({})); });
+
+  it('refreshes the header count when messages:changed arrives', async () => {
+    getMessageAccounts.mockResolvedValueOnce([{ id: 'a' }]);
+    renderAt('/messages/inbox');
+    expect(await screen.findByText('1 account')).toBeInTheDocument();
+
+    getMessageAccounts.mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }]);
+    await emitChanged();
+    expect(await screen.findByText('2 accounts')).toBeInTheDocument();
+  });
+
+  it('keeps the loaded accounts when a live refresh fails', async () => {
+    getMessageAccounts.mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }]);
+    renderAt('/messages/config');
+    expect(await screen.findByText('config panel 2')).toBeInTheDocument();
+
+    getMessageAccounts.mockRejectedValueOnce(new Error('Offline'));
+    await emitChanged();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load message accounts');
+    expect(getMessageAccounts).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('2 accounts')).toBeInTheDocument();
+  });
+
+  it('does not subscribe to account changes on a bridge tab', async () => {
+    renderAt('/messages/imessage');
+    await screen.findByText('imessage panel');
+    expect(socketMock.handlers.get('messages:changed')?.size ?? 0).toBe(0);
+  });
 });

@@ -1,30 +1,20 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { HeartPulse } from '../../icons';
 import { getBloodTests, removeBloodTest } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import BloodTestCard from '../BloodTestCard';
-import LoadFailureNotice from '../LoadFailureNotice';
+import LoadFailureNotice, { RefreshFailureNotice } from '../LoadFailureNotice';
+import { useMeatspaceResource } from '../useMeatspaceResource';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 
+const fetchBlood = () => getBloodTests({ silent: true });
+
 export default function BloodTab() {
-  const [bloodData, setBloodData] = useState(null);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const { data: bloodData, loading, failed, refreshFailed, refetch, updateData } = useMeatspaceResource('blood', fetchBlood);
   const [removingId, setRemovingId] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-
-  const fetchData = useCallback(async () => {
-    const blood = await getBloodTests({ silent: true }).catch(() => null);
-    setFailed(blood === null);
-    setBloodData(blood);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
 
   if (loading) {
     return (
@@ -45,8 +35,9 @@ export default function BloodTab() {
             Blood Tests ({failed ? '...' : bloodTests.length})
           </h2>
         </div>
+        <RefreshFailureNotice what="blood tests" show={refreshFailed} onRetry={refetch} />
         {failed ? (
-          <LoadFailureNotice message="Could not load blood tests. Retry." onRetry={fetchData} />
+          <LoadFailureNotice message="Could not load blood tests. Retry." onRetry={refetch} />
         ) : bloodTests.length === 0 ? (
           <div className="bg-port-card border border-port-border rounded-xl p-6">
             <p className="text-gray-500 text-sm mb-3">No blood test data.</p>
@@ -60,7 +51,7 @@ export default function BloodTab() {
                 spacing="1rem"
                 removing={removingId === test.id}
                 onExited={() => {
-                  setBloodData(prev => ({ ...prev, tests: (prev?.tests || []).filter(row => row.id !== test.id) }));
+                  updateData(prev => ({ ...prev, tests: (prev?.tests || []).filter(row => row.id !== test.id) }));
                   setRemovingId(null);
                 }}
               >

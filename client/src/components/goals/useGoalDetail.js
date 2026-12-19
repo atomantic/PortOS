@@ -68,6 +68,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
       ? previous : updatedGoal);
   };
   const [editing, setEditing] = useState(false);
+  // JSON of the form as startEdit seeded it; isEditDirty compares against it.
+  const editSnapshot = useRef('');
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({});
   const originalFeatureAreas = useRef([]);
@@ -136,7 +138,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
 
   const startEdit = () => {
     originalFeatureAreas.current = goal.featureAreas || [];
-    setForm({
+    const initial = {
       title: goal.title,
       description: goal.description || '',
       horizon: goal.horizon,
@@ -150,7 +152,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
       // array = "no override" — getGoalFeatureAreas falls back to the category
       // default, so we don't need a separate null sentinel here.
       featureAreas: [...(goal.featureAreas || [])]
-    });
+    };
+    editSnapshot.current = JSON.stringify(initial);
+    setForm(initial);
+    setTagInput('');
     setEditing(true);
   };
 
@@ -514,9 +519,11 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     return ids;
   };
 
+  const isEditDirty = editing && (JSON.stringify(form) !== editSnapshot.current || tagInput.trim() !== '');
+
   return {
     goal,
-    editing, setEditing, saving,
+    editing, setEditing, saving, isEditDirty,
     form, setForm,
     tagInput, setTagInput,
     newMilestone, setNewMilestone,

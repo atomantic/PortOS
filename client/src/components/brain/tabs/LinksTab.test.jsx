@@ -498,3 +498,32 @@ describe('LinksTab unavailable collection', () => {
     expect(screen.getByPlaceholderText(/Search links/).value).toBe('repo-a');
   });
 });
+
+describe('LinksTab incremental rendering', () => {
+  const many = Array.from({ length: 95 }, (_, i) => link(`n${String(i).padStart(3, '0')}`, 'cloned'));
+  const cards = () => screen.queryAllByText(/^repo-n\d{3}$/);
+
+  it('caps the list at 40, expands by 40, and keeps the full counts', async () => {
+    getBrainLinks.mockResolvedValue({ links: many });
+    await renderTab();
+    expect(cards()).toHaveLength(40);
+    expect(screen.getAllByText('(95)').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more links (55 remaining)' }));
+    expect(cards()).toHaveLength(80);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more links (15 remaining)' }));
+    expect(cards()).toHaveLength(95);
+    expect(screen.queryByRole('button', { name: /Show more links/ })).toBeNull();
+  });
+
+  it('resets the window when the search changes', async () => {
+    getBrainLinks.mockResolvedValue({ links: many });
+    await renderTab();
+    fireEvent.click(screen.getByRole('button', { name: /Show more links/ }));
+    expect(cards()).toHaveLength(80);
+    fireEvent.change(screen.getByPlaceholderText(/Search links/), { target: { value: 'repo-n' } });
+    expect(cards()).toHaveLength(40);
+    // Search runs over the full dataset, not just the rendered window.
+    fireEvent.change(screen.getByPlaceholderText(/Search links/), { target: { value: 'repo-n094' } });
+    expect(cards()).toHaveLength(1);
+  });
+});

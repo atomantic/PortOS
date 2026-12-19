@@ -44,10 +44,14 @@ function renderCard(overrides = {}, props = {}, taskType = 'code-review') {
   return { onTrigger, onConfigure };
 }
 
-// Card with the inline provider/model/effort pins wired up.
+// Card with the inline provider/model/effort pins wired up. The selects are
+// deferred behind a summary button, so open them unless `{ open: false }`.
 function renderCardWithPins(overrides = {}, props = {}) {
-  const onUpdate = props.onUpdate || vi.fn().mockResolvedValue(true);
-  return { onUpdate, ...renderCard(overrides, { providers, ...props, onUpdate }) };
+  const { open = true, ...cardProps } = props;
+  const onUpdate = cardProps.onUpdate || vi.fn().mockResolvedValue(true);
+  const rendered = renderCard(overrides, { providers, ...cardProps, onUpdate });
+  if (open) fireEvent.click(screen.getByRole('button', { name: /^Change model:/ }));
+  return { onUpdate, ...rendered };
 }
 
 describe('AppTaskCard', () => {
@@ -223,9 +227,28 @@ describe('AppTaskCard', () => {
   it('opens the drawer from the card body, which is the only configure control', () => {
     const { onConfigure } = renderCard();
     expect(screen.queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
-    // The body is a native button, so it stays keyboard-operable.
-    fireEvent.click(screen.getByText('App coverage').closest('button'));
+    fireEvent.click(screen.getByText('App coverage'));
     expect(onConfigure).toHaveBeenCalledWith('code-review');
+  });
+
+  it('exposes the title as the keyboard trigger with no block or meter content inside any button', () => {
+    const { onConfigure } = renderCard({ description: 'Reviews code', recommendedAudits: { items: ['a', 'b'] } });
+    const title = screen.getByRole('button', { name: 'code-review' });
+    fireEvent.click(title);
+    expect(onConfigure).toHaveBeenCalledTimes(1);
+    for (const b of screen.getAllByRole('button')) {
+      expect(b.querySelector('p, ol, ul, li, div, [role="meter"]')).toBeNull();
+    }
+  });
+
+  it('ignores body clicks that land on nested controls or follow a text selection', () => {
+    const { onConfigure } = renderCard({ programmatic: true });
+    fireEvent.click(screen.getByRole('button', { name: /Run Now/i }));
+    expect(onConfigure).not.toHaveBeenCalled();
+    const spy = vi.spyOn(window, 'getSelection').mockReturnValue({ isCollapsed: false });
+    fireEvent.click(screen.getByText('App coverage'));
+    spy.mockRestore();
+    expect(onConfigure).not.toHaveBeenCalled();
   });
 
   it('runs with app context via the app picker when the task targets apps', () => {
@@ -293,6 +316,24 @@ describe('AppTaskCard', () => {
   });
 
   describe('quick model pins', () => {
+    it('defers the selects behind a summary of the effective pins until activated', () => {
+      renderCardWithPins({ providerId: 'claude-code', model: 'opus', effort: 'high' }, { open: false });
+      expect(screen.queryByLabelText('Provider')).toBeNull();
+      expect(screen.queryAllByRole('option')).toHaveLength(0);
+      const summary = screen.getByRole('button', { name: 'Change model: Claude Code · opus · high' });
+      fireEvent.click(summary);
+      expect(screen.getByLabelText('Provider')).toHaveFocus();
+      expect(screen.getByLabelText('Model').value).toBe('opus');
+    });
+
+    it('collapses back to the summary on Escape and returns focus to it', () => {
+      renderCardWithPins({ providerId: 'claude-code' }, { open: false });
+      fireEvent.click(screen.getByRole('button', { name: /^Change model:/ }));
+      fireEvent.keyDown(screen.getByLabelText('Provider'), { key: 'Escape' });
+      expect(screen.queryByLabelText('Provider')).toBeNull();
+      expect(screen.getByRole('button', { name: /^Change model:/ })).toHaveFocus();
+    });
+
     it('persists a provider pick and clears the model + effort pins with it', async () => {
       const { onUpdate } = renderCardWithPins({ providerId: 'gemini', model: 'gemini-3-pro' });
       fireEvent.change(within(screen.getByRole('group', { name: 'code-review' })).getByLabelText('Provider'), { target: { value: 'claude-code' } });
@@ -389,11 +430,11 @@ describe('AppTaskCard', () => {
     it('shows pipeline stage count as text and leaves configuring to the card body', () => {
       const { onConfigure } = renderCardWithPins({
         taskMetadata: { pipeline: { stages: [{ name: 'plan' }, { name: 'build' }] } },
-      });
+      }, { open: false });
       expect(screen.queryByLabelText('Provider')).toBeNull();
       expect(screen.getByText('Provider/model is set per stage (2)')).toBeTruthy();
       expect(screen.queryByRole('button', { name: /per stage/ })).toBeNull();
-      fireEvent.click(screen.getByText('App coverage').closest('button'));
+      fireEvent.click(screen.getByText('App coverage'));
       expect(onConfigure).toHaveBeenCalledWith('code-review');
     });
   });

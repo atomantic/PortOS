@@ -23,8 +23,10 @@ export default function useUnsavedChangesGuard(isDirty, { beforeUnload = true, s
   const shouldBlock = useCallback(({ currentLocation, nextLocation }) => {
     if (!isDirty) return false;
     if (currentLocation.pathname === nextLocation.pathname) {
-      return !!searchParam && new URLSearchParams(currentLocation.search).get(searchParam)
-        !== new URLSearchParams(nextLocation.search).get(searchParam);
+      // `searchParam` may be one name or a stable array of names.
+      const current = new URLSearchParams(currentLocation.search);
+      const next = new URLSearchParams(nextLocation.search);
+      return [].concat(searchParam ?? []).some(name => current.get(name) !== next.get(name));
     }
     // Segment-aware, not a bare `startsWith`: a sibling that merely shares the prefix (`/…/manuscript-export`) is a real exit, and letting it through would discard the draft silently.
     const inScope = !!scopePath && (

@@ -55,8 +55,8 @@ const SideBySideDiff = memo(function SideBySideDiff({
   return (
     <div className="font-mono text-xs p-4 bg-port-bg">
       <div className="flex gap-4">
-        <Column label={oldLabel}><span className="text-port-error">{renderRuns(oldRuns, false)}</span></Column>
-        <Column label={newLabel}><span className="text-port-success">{renderRuns(newRuns, true)}</span></Column>
+        <Column label={oldLabel}>{renderRuns(oldRuns, false)}</Column>
+        <Column label={newLabel}>{renderRuns(newRuns, true)}</Column>
       </div>
     </div>
   );

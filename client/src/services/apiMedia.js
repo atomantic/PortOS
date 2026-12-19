@@ -413,8 +413,13 @@ export const makeMediaPrimary = ({ kind, filename, instanceId }, options = {}) =
   ...options,
 });
 
-// Where each media file is used: { items: { '<kind>:<ref>': [{ source, label, id, title, role, href }] } }.
-export const getMediaUsages = (options = {}) => request('/media/usages', options);
+// Where the given media files (<= 500 keys) are used, omitting unused ones:
+// { items: { '<kind>:<ref>': [{ source, label, id, title, role, href }] } }.
+export const lookupMediaUsages = (keys, options = {}) => request('/media/usages/lookup', {
+  method: 'POST',
+  body: JSON.stringify({ keys }),
+  ...options,
+});
 
 /** Search the instance's offline footage catalog. Never fetches upstream. */
 export const searchFootageArchive = (params, options = {}) =>

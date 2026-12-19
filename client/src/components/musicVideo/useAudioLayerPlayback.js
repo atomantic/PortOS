@@ -97,7 +97,8 @@ export default function useAudioLayerPlayback(rootRef, entries, enabled) {
       if (!player || player.src !== entry.src) {
         if (player) disposePlayer(player);
         const audio = new Audio(entry.src);
-        audio.preload = 'auto';
+        // Nothing downloads until the song first plays; play() on a 'none' element starts the fetch.
+        audio.preload = 'none';
         player = { audio, src: entry.src, gain: null };
         map.set(entry.id, player);
       }

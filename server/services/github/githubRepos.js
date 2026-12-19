@@ -4,7 +4,7 @@ import { join } from 'path';
 import { PATHS, safeJSONParse, createCachedStore } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createMutex } from '../../lib/asyncMutex.js';
-import { execGh, DEFAULT_EXEC_GH_TIMEOUT_MS } from './ghCli.js';
+import { execGh, DEFAULT_EXEC_GH_TIMEOUT_MS, ghReadQueueStatus } from './ghCli.js';
 import { getGitHubAuthStatus, getPinnedGitHubAuth } from './ghHealth.js';
 
 const REPOS_FILE = join(PATHS.data, 'github-repos.json');
@@ -363,6 +363,7 @@ export async function getStatus() {
   const repos = Object.values(reposForAccount(data));
   return {
     ...auth,
+    requestQueue: ghReadQueueStatus(),
     githubUser: data.githubUser || null,
     lastRepoSync: data.lastRepoSync,
     lastRepoSyncTruncated: data.lastRepoSyncTruncated === true,
