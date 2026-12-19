@@ -140,12 +140,15 @@ const attachSetupStatus = async (features, settings) => {
   ));
 };
 
-export async function getInstanceFeatures() {
+// `includeSetup: false` skips the Eidoverse host probes and `git remote` read, and
+// omits `setup` (repo URL, the operator's GitHub owner) for callers without host control.
+export async function getInstanceFeatures({ includeSetup = true } = {}) {
   const [{ corrupt, settings }, detected] = await Promise.all([
     getSettingsWithStatus(),
     detectFeatureConfiguration(),
   ]);
-  const features = await attachSetupStatus(resolveInstanceFeatures(settings, { corrupt, detected }), settings);
+  const resolved = resolveInstanceFeatures(settings, { corrupt, detected });
+  const features = includeSetup ? await attachSetupStatus(resolved, settings) : resolved;
   // Corrupt settings already fail every feature closed above; mirror that for
   // groups rather than reading storedGroupEnabled's absent-key default of
   // `true` off of settings we know are untrustworthy.

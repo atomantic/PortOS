@@ -439,9 +439,13 @@ const scheduledStageHandlers = [
 ];
 
 
+// `operator: true` marks records whose own routes need host control (Brain, CoS,
+// Loops, Feature Agents); the picker payload omits them, without loading them,
+// for a caller that lacks it (#24422).
 const recordHandlers = [
   {
     id: 'brain.default',
+    operator: true,
     load: () => brainStorage.loadMeta().catch(() => null),
     collect: (meta, id) => meta ? [{
       id,
@@ -457,6 +461,7 @@ const recordHandlers = [
   ...worldRecordHandlers,
   {
     prefix: 'cos.task.',
+    operator: true,
     load: () => taskScheduleService.getScheduleStatus().catch(() => null),
     collect: (schedule, prefix) => {
       const entries = [];
@@ -488,6 +493,7 @@ const recordHandlers = [
   },
   {
     prefix: 'loop.',
+    operator: true,
     load: () => loopsService.getLoops().catch(() => []),
     collect: (loops, prefix) => loops.filter(loop => loop.providerId).map(loop => ({
       id: `${prefix}${loop.id}`,
@@ -505,6 +511,7 @@ const recordHandlers = [
   },
   {
     prefix: 'featureAgent.',
+    operator: true,
     load: () => featureAgentsService.getAllFeatureAgents().catch(() => []),
     collect: (agents, prefix) => agents.filter(agent => agent.providerId || agent.model).map(agent => ({
       id: `${prefix}${agent.id}`,
@@ -525,6 +532,7 @@ const recordHandlers = [
   },
   {
     prefix: 'cos.job.',
+    operator: true,
     load: () => autonomousJobsService.getAllJobs().catch(() => []),
     // Legacy/custom jobs without a type still execute as agent jobs.
     collect: (jobs, prefix) => jobs.filter(job => (job.type || 'agent') === 'agent' && hasScheduledAssignment(job)).map(job =>
@@ -544,21 +552,22 @@ const recordHandlers = [
 
 const assignmentHandlers = [...settingsHandlers, ...recordHandlers, ...scheduledStageHandlers];
 
-const addRecordEntries = async (entries) => {
-  const records = await Promise.all(recordHandlers.map(({ load }) => load()));
-  for (const [index, { id, prefix, collect }] of recordHandlers.entries()) {
+const addRecordEntries = async (entries, { includeOperatorRecords }) => {
+  const handlers = recordHandlers.filter(({ operator }) => includeOperatorRecords || !operator);
+  const records = await Promise.all(handlers.map(({ load }) => load()));
+  for (const [index, { id, prefix, collect }] of handlers.entries()) {
     for (const entry of collect(records[index], id ?? prefix)) entries.push(makeEntry(entry));
   }
 };
 
-export async function getAiAssignments() {
+export async function getAiAssignments({ includeOperatorRecords = true } = {}) {
   // The assignment page is a PICKER, so it takes the entitlement-scoped list:
   // offering a model the account cannot run is the failure this whole payload
   // exists to prevent (docs/AI_PROVIDERS.md#model-access).
   const providersData = await getSelectableProviders();
   const entries = [];
   await addSettingsEntries(entries, providersData.providers);
-  await addRecordEntries(entries);
+  await addRecordEntries(entries, { includeOperatorRecords });
   return {
     providers: providersData.providers.map((p) => {
       const models = pickModelOptions(p);

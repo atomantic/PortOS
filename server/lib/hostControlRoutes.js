@@ -408,6 +408,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/providers/fleet-host/usage',
   'GET /api/providers/fleet-peer-hosts',
   'GET /api/settings/credentials',
+  // Probes the host Python runtime and lists unshared local model inventory (#24422).
+  'GET /api/settings/media-share-candidates',
   // Which binaries, args and endpoints a provider can run with (#8721).
   'GET /api/providers/:id/execution-options',
   // The managed browser carries the operator's signed-in sessions and saves
@@ -437,6 +439,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/voice/avatar/status',
   'GET /api/voice/realtime/status',
   'GET /api/voice/qwen3/status',
+  // Nine host filesystem checks under the Auk runtime home (#24422).
+  'GET /api/voice/studio/status',
   'GET /api/local-llm/conversational-gemma/status',
   // Spawns bun/pm2 probes and fans out credentialed peer probes (#21365).
   'GET /api/eidoverse/world/status',

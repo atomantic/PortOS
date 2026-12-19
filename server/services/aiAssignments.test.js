@@ -131,6 +131,32 @@ describe('getAiAssignments', () => {
     expect(evaluation.modelFilter).toBe('vision');
   });
 
+  it('omits operator records without loading them when includeOperatorRecords is false (#24422)', async () => {
+    mocks.getLoops.mockResolvedValue([{ id: 'loop-1', name: 'Example loop', providerId: 'claude' }]);
+    mocks.getAllFeatureAgents.mockResolvedValue([{ id: 'agent-1', name: 'Example agent', providerId: 'claude', model: 'opus' }]);
+    mocks.getAllJobs.mockResolvedValue([{ id: 'job-1', name: 'Example job', type: 'agent', providerId: 'claude', model: 'opus' }]);
+    mocks.listUniverses.mockResolvedValue([{ id: 'universe-1', name: 'Example universe', llm: { provider: 'claude', model: 'opus' } }]);
+
+    const full = await getAiAssignments();
+    const fullIds = full.assignments.map((a) => a.id);
+    for (const id of ['brain.default', 'cos.task.morning-brief', 'loop.loop-1', 'featureAgent.agent-1', 'cos.job.job-1']) {
+      expect(fullIds).toContain(id);
+    }
+
+    vi.clearAllMocks();
+    mocks.getSelectableProviders.mockResolvedValue({ activeProvider: 'openai', providers: [{ id: 'openai', name: 'OpenAI', type: 'api', enabled: true, defaultModel: 'gpt-4', models: ['gpt-4'] }] });
+    const limited = await getAiAssignments({ includeOperatorRecords: false });
+    const ids = limited.assignments.map((a) => a.id);
+    expect(ids.filter((id) => /^(brain\.|cos\.|loop\.|featureAgent\.)/.test(id))).toEqual([]);
+    expect(ids).toContain('settings.creativeDirector.plan');
+    expect(ids).toContain('universe.universe-1');
+    expect(limited.providers.map((p) => p.id)).toEqual(['openai']);
+    for (const loader of [mocks.loadMeta, mocks.getScheduleStatus, mocks.getLoops, mocks.getAllFeatureAgents, mocks.getAllJobs]) {
+      expect(loader).not.toHaveBeenCalled();
+    }
+    expect(mocks.listUniverses).toHaveBeenCalled();
+  });
+
   it('includes explicitly assigned recurring agent jobs with model effort', async () => {
     mocks.getAllJobs.mockResolvedValue([
       { id: 'managed-app', name: 'Managed app audit', type: 'agent', providerId: 'claude', model: 'opus', effort: 'high' },

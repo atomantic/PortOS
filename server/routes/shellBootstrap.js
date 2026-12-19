@@ -21,7 +21,6 @@ const reads = {
     return { theme, themeMode, themeEffects, timezone, instanceAppIcon };
   },
   selfInstance: async () => ({ name: (await getSelf())?.name }),
-  features: getInstanceFeatures,
   voiceConfig: async () => projectVoiceClientConfig(await getVoiceConfig()),
   maintenance: readinessProjection,
   passwordRisk: getPasswordRiskStatus,
@@ -47,7 +46,13 @@ const operatorReads = { setup: getShellSetupStatus };
 // A failed slice is absent so its owner can recover independently through
 // the existing endpoint. In particular, absent password posture is unknown.
 router.get('/bootstrap', asyncHandler(async (req, res) => {
-  const slices = requestHasHostControl(req) ? { ...reads, ...operatorReads } : reads;
+  const hostControl = requestHasHostControl(req);
+  // The features slice's `setup` (Eidoverse host probe, repo URL, the operator's GitHub owner) follows the same rule (#24422).
+  const slices = {
+    ...reads,
+    features: () => getInstanceFeatures({ includeSetup: hostControl }),
+    ...(hostControl ? operatorReads : {}),
+  };
   const entries = await Promise.all(Object.entries(slices).map(async ([key, read]) => {
     const value = await Promise.resolve().then(() => read()).catch(() => undefined);
     return [key, value];

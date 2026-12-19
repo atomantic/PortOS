@@ -11,6 +11,7 @@ const reads = vi.hoisted(() => ({
   settings: vi.fn(),
   activeProvider: vi.fn(),
   setup: vi.fn(),
+  features: vi.fn(),
 }));
 
 vi.mock('../services/settings.js', () => ({ getSettings: reads.settings, settingsEvents: { on() {} } }));
@@ -27,7 +28,7 @@ vi.mock('../services/instanceIdentity.js', () => ({
   loadData: () => ({ peers: [] }),
   getSelf: () => ({ name: 'Example', instanceId: 'machine-private-identity' }),
 }));
-vi.mock('../services/instanceFeatures.js', () => ({ getInstanceFeatures: () => ({ features: [], groups: [] }) }));
+vi.mock('../services/instanceFeatures.js', () => ({ getInstanceFeatures: reads.features }));
 vi.mock('../services/maintenanceControl.js', () => ({ readinessProjection: () => ({ state: 'normal', blockerCount: 0 }) }));
 vi.mock('../services/updateChecker.js', () => ({ getShellUpdateStatus: () => ({ updateAvailable: false }) }));
 vi.mock('../services/voice/config.js', () => ({
@@ -65,6 +66,7 @@ const getFrom = (remoteAddress) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reads.features.mockResolvedValue({ features: [], groups: [] });
   reads.settings.mockResolvedValue({
     theme: 'classic-midnight',
     themeMode: 'system',
@@ -153,5 +155,27 @@ describe('setup slice needs host control (#24418)', () => {
     reads.authEnabled.mockReturnValue(true);
     const response = await getFrom('192.0.2.10').set('Authorization', 'Bearer example-session');
     expect(response.body.setup).toEqual({ setup: { complete: true } });
+  });
+});
+
+// Eidoverse host probes, the repo URL and the operator's GitHub owner ride on the features slice's `setup` (#24422).
+describe('features slice setup needs host control (#24422)', () => {
+  beforeEach(() => {
+    reads.authEnabled.mockReturnValue(false);
+  });
+
+  it('skips the setup probes for a remote password-free caller and for a managed-app credential', async () => {
+    expect((await getFrom('192.0.2.10')).status).toBe(200);
+    expect(reads.features).toHaveBeenLastCalledWith({ includeSetup: false });
+    expect((await getFrom('127.0.0.1').set('Authorization', 'Bearer mu1_example')).status).toBe(200);
+    expect(reads.features).toHaveBeenLastCalledWith({ includeSetup: false });
+  });
+
+  it('keeps setup for a local password-free caller and for an authenticated session from a remote address', async () => {
+    expect((await getFrom('127.0.0.1')).status).toBe(200);
+    expect(reads.features).toHaveBeenLastCalledWith({ includeSetup: true });
+    reads.authEnabled.mockReturnValue(true);
+    expect((await getFrom('192.0.2.10').set('Authorization', 'Bearer example-session')).status).toBe(200);
+    expect(reads.features).toHaveBeenLastCalledWith({ includeSetup: true });
   });
 });
