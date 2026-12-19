@@ -274,7 +274,7 @@ export function TelegramTab() {
             <button
               onClick={handleTelegramSave}
               disabled={configBusy || confirmDisconnect || (!tgToken && !tgStatus?.hasToken)}
-              className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+              className="port-btn port-btn-primary gap-2 min-h-[40px]"
             >
               {tgSaving ? <BrailleSpinner /> : <Save size={16} />}
               {tgStatus?.connected && tgChatId ? 'Save & Test' : 'Save'}
@@ -358,7 +358,7 @@ export function TelegramTab() {
               <button
                 onClick={handleTelegramTest}
                 disabled={configBusy}
-                className="flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+                className="port-btn port-btn-primary flex gap-2"
               >
                 {tgTesting ? <BrailleSpinner /> : <Send size={16} />}
                 Send Test

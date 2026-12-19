@@ -127,7 +127,7 @@ export default function ArExportPanel({ record, scene, onRecordChange }) {
             rel="ar"
             href={usdzUrl}
             aria-label="View in AR"
-            className="inline-block min-h-[44px] min-w-[44px] rounded-md bg-port-accent p-2.5 text-white hover:bg-blue-600"
+            className="inline-block min-h-[44px] min-w-[44px] rounded-md bg-port-accent p-2.5 text-port-on-accent hover:bg-blue-600"
           >
             <img src="/ar-quick-look.svg" alt="View in AR" width="24" height="24" className="h-6 w-6" />
           </a>

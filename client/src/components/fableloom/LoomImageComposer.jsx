@@ -33,7 +33,7 @@ export default function LoomImageComposer({
           <button type="button" onClick={onClose} className="rounded border border-port-border px-3 py-2 text-sm">Cancel</button>
           <button type="button" onClick={render}
             disabled={disabled || rendering || !prompt.trim() || !preview.preview || !!preview.error}
-            className="rounded border border-port-accent bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-45">
+            className="port-btn port-btn-primary">
             {rendering ? 'Starting render…' : 'Render'}
           </button>
         </div>

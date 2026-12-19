@@ -501,7 +501,7 @@ function MediaCollectionDetailContent() {
                   onClick={() => handleSetCover(item)}
                   className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-1.5 right-1.5 w-7 h-7 rounded-full flex items-center justify-center border transition-colors ${
                     isCover
-                      ? 'bg-port-accent text-white border-port-accent'
+                      ? 'bg-port-accent text-port-on-accent border-port-accent'
                       : 'port-media-overlay port-media-overlay-item text-port-text-muted border-port-border hover:text-port-text'
                   }`}
                   title={isCover ? 'Cover (click to reset to newest)' : 'Set as cover'} aria-label={isCover ? 'Cover (click to reset to newest)' : 'Set as cover'}
@@ -510,7 +510,7 @@ function MediaCollectionDetailContent() {
                 </button>
               )}
               {selectMode && selected.has(item.key) && (
-                <div className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-port-accent text-white border border-port-accent flex items-center justify-center pointer-events-none">
+                <div className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-port-accent text-port-on-accent border border-port-accent flex items-center justify-center pointer-events-none">
                   <CheckSquare className="w-4 h-4" />
                 </div>
               )}

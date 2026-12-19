@@ -25,7 +25,7 @@ const DONE_NOTE_LIMIT = 2_000;
 const repoUrl = (repo) => `https://${repo.forge === 'gitlab' ? 'gitlab.com' : 'github.com'}/${repo.slug}`;
 
 const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
-const buttonClass = 'rounded bg-port-accent px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50';
+const buttonClass = 'port-btn port-btn-primary';
 const secondaryButton = 'rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-50';
 const chipClass = 'inline-flex items-center gap-1 rounded border border-port-border px-2 py-0.5 text-xs text-gray-300';
 

@@ -133,7 +133,7 @@ function FittedCutNotice({ project, cut, excerpts }) {
 function StoryImagePicker({ idFor, thumbnails, frame, galleryFile, onFrame, onGallery }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const tile = (selected) => `relative rounded overflow-hidden border-2 aspect-video min-h-[44px] ${selected ? 'border-port-accent ring-2 ring-port-accent/40' : 'border-port-border'}`;
-  const mark = <span className="absolute top-1 right-1 rounded-full bg-port-accent text-white p-0.5" aria-hidden="true"><Check size={12} /></span>;
+  const mark = <span className="absolute top-1 right-1 rounded-full bg-port-accent text-port-on-accent p-0.5" aria-hidden="true"><Check size={12} /></span>;
   const none = !frame && !galleryFile;
   const frameSelected = !galleryFile && thumbnails.includes(frame);
   // Roving tabindex lands on the checked radio, or the first ("No image") when the saved frame is not in this list.

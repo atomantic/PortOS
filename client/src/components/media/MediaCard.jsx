@@ -169,7 +169,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
   return (
     <>
       {selectionLabel != null && (
-        <div id={selectionOrderId} aria-hidden="true" className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-port-accent text-white text-[10px] font-bold flex items-center justify-center pointer-events-none">
+        <div id={selectionOrderId} aria-hidden="true" className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-port-accent text-port-on-accent text-[10px] font-bold flex items-center justify-center pointer-events-none">
           <span className="sr-only">Selection order </span>
           {selectionLabel}
         </div>

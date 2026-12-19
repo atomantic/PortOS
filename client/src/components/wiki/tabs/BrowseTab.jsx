@@ -217,7 +217,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
             onClick={() => updateParams({ folder: null, note: isRaw ? null : noteParam })}
             className={`flex-1 whitespace-nowrap px-3 py-1.5 rounded border text-sm font-medium transition-colors ${
               !isRaw
-                ? 'bg-port-accent border-port-accent text-white'
+                ? 'bg-port-accent border-port-accent text-port-on-accent'
                 : 'bg-port-card border-port-border text-gray-400 hover:text-white hover:border-port-accent/50'
             }`}
           >
@@ -228,7 +228,7 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
             onClick={() => updateParams({ folder: 'raw', note: isRaw ? noteParam : null })}
             className={`flex-1 whitespace-nowrap px-3 py-1.5 rounded border text-sm font-medium transition-colors ${
               isRaw
-                ? 'bg-port-accent border-port-accent text-white'
+                ? 'bg-port-accent border-port-accent text-port-on-accent'
                 : 'bg-port-card border-port-border text-gray-400 hover:text-white hover:border-port-accent/50'
             }`}
           >

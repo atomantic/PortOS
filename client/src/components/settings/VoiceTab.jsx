@@ -377,7 +377,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
         {ready && (
           <>
             <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-2">
-              <button onClick={() => saveVoice()} disabled={saving} className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm rounded-lg transition-colors disabled:opacity-50">
+              <button onClick={() => saveVoice()} disabled={saving} className="port-btn port-btn-primary gap-2 min-h-[40px]">
                 {saving ? <BrailleSpinner /> : <Save size={14} />}
                 Save & Reconcile
               </button>

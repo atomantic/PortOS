@@ -58,7 +58,7 @@ export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange, l
           aria-pressed={backend === id}
           onClick={() => onBackendChange(id)}
           className={`flex-auto shrink-0 whitespace-nowrap px-2 py-1 pointer-coarse:min-h-11 rounded-lg text-xs font-medium transition-colors ${
-            backend === id ? 'bg-port-accent text-white shadow' : 'text-gray-400 hover:text-white hover:bg-port-border/40'
+            backend === id ? 'bg-port-accent text-port-on-accent shadow' : 'text-gray-400 hover:text-white hover:bg-port-border/40'
           }`}
           title={BACKEND_TITLES[id]}
         >
@@ -95,7 +95,7 @@ export function VideoGenModeSwitch({ mode, isRunway, rendersOffMachine, onSelect
             onClick={() => onSelectMode(id)}
             className={`flex-auto whitespace-nowrap flex items-center justify-center gap-1 px-2 py-1 pointer-coarse:min-h-11 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${
               active
-                ? 'bg-port-accent text-white shadow'
+                ? 'bg-port-accent text-port-on-accent shadow'
                 : 'text-gray-400 hover:text-white hover:bg-port-border/40'
             }`}
             title={desc}

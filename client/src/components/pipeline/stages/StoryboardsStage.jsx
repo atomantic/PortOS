@@ -664,7 +664,7 @@ export default function StoryboardsStage({ issue, series, onStageUpdate, actions
                     onClick={() => handleGenerate(i)}
                     disabled={savingIdx === i || actionsGated}
                     title={actionsGated ? 'Saving settings…' : undefined}
-                    className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-port-accent text-white text-xs disabled:opacity-50"
+                    className="port-studio-btn port-studio-btn-primary gap-1"
                   >
                     {savingIdx === i ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                     Storyboard

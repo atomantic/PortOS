@@ -81,7 +81,7 @@ export function VariantSwitch({ item, variantGroup, onSelectVariant }) {
               aria-pressed={isActive}
               className={`flex-1 px-2 py-1.5 text-xs border-r border-port-border last:border-r-0 transition-colors ${
                 isActive
-                  ? 'bg-port-accent text-white cursor-default'
+                  ? 'bg-port-accent text-port-on-accent cursor-default'
                   : 'bg-port-bg text-gray-300 hover:text-white hover:bg-port-border/50'
               }`}
             >

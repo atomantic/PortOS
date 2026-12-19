@@ -36,7 +36,7 @@ export default function ShotDownload({ projectId, sceneId, basis, startSec, endS
     <span className="w-full text-port-text-muted">Selected clip with song {Number.isFinite(startSec) && Number.isFinite(endSec) ? `${formatTimecode(startSec)}–${formatTimecode(endSec)}` : '(set shot timing first)'}. A short non-looping clip ends early.</span>
     {saveFailed && <span role="alert" className="w-full text-port-error">Save the shot changes before preparing this clip.</span>}
     {state.status === 'rendering' ? <><span>Preparing clip with music…</span><button type="button" className="min-h-[44px] text-port-error" onClick={cancel}>Cancel</button></> : <button type="button" className="min-h-[44px] rounded border border-port-border px-3 disabled:opacity-50" disabled={disabled} onClick={prepare}>{state.status === 'ready' ? 'Prepare again' : 'Prepare clip with music'}</button>}
-    {state.status === 'ready' && <a className="min-h-[44px] flex items-center rounded bg-port-accent px-3 text-white" href={state.url} download="music-video-shot.mp4">Download clip</a>}
+    {state.status === 'ready' && <a className="port-btn port-btn-primary min-h-[44px] flex" href={state.url} download="music-video-shot.mp4">Download clip</a>}
     {state.status === 'error' && <p role="alert" className="text-port-error">{state.message}</p>}
   </div>;
 }

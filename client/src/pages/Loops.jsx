@@ -233,7 +233,7 @@ function LoopForm({ loop, providers, onSave, onClose, onCreated, promptRef }) {
           <button
             type="submit"
             disabled={!prompt.trim() || saving}
-            className="px-4 py-1.5 bg-port-accent text-white rounded text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            className="port-btn port-btn-primary flex gap-2"
           >
             {saving ? <BrailleSpinner /> : !editing && <Play size={14} />}
             {editing ? 'Save' : 'Start Loop'}

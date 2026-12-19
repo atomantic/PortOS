@@ -99,7 +99,7 @@ export default function Login() {
         <button
           type="submit"
           disabled={submitting || !password}
-          className="w-full bg-port-accent text-white py-2 rounded font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90"
+          className="port-btn port-btn-primary w-full"
         >
           {submitting ? 'Signing in…' : 'Sign in'}
         </button>

@@ -295,7 +295,7 @@ export default function PipelineSeries() {
                 type="button"
                 onClick={handleSave}
                 disabled={saving || overLimit}
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+                className="port-btn port-btn-primary gap-2"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                 Save series

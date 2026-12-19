@@ -15,7 +15,7 @@ export default function RetryFormActions({ onCancel, retrying, submitDisabled, s
         type="submit"
         disabled={retrying || submitDisabled}
         title={submitTitle}
-        className="pointer-coarse:min-h-11 inline-flex items-center gap-1 rounded-lg border border-port-accent bg-port-accent px-3 py-2 text-xs text-white hover:bg-port-accent/90 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-port-accent disabled:opacity-50"
+        className="port-studio-btn port-studio-btn-primary pointer-coarse:min-h-11 gap-1 focus-visible:outline focus-visible:outline-offset-2 focus-visible:outline-port-accent"
       >
         <RotateCw className="size-3" aria-hidden="true" />
         Retry with changes

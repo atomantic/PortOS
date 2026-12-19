@@ -228,7 +228,7 @@ export default function ShellImageDrop({ onSend, placement = 'below' }) {
             <button
               onClick={send}
               disabled={!picked || sending || isTextOverLimit(message, SHELL_IMAGE_MESSAGE_MAX)}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded text-xs transition-colors min-h-[40px]"
+              className="port-studio-btn port-studio-btn-primary flex gap-1.5 min-h-[40px]"
             >
               <Send size={14} />
               {sending ? 'Sending…' : 'Send'}

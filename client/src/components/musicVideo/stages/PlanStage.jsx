@@ -106,7 +106,7 @@ export default function PlanStage({ board }) {
     <>
       {reopened ? (
         <button type="button" id="mv-board-approve" onClick={() => setReopened(false)} disabled={locked}
-          className="min-h-[44px] inline-flex items-center gap-1.5 rounded bg-port-accent px-3 text-sm text-white hover:bg-port-accent/80 disabled:opacity-40">
+          className="port-btn port-btn-primary min-h-[44px] gap-1.5">
           <CheckCircle2 size={16} aria-hidden="true" /> Approve storyboard
         </button>
       ) : scenes.length > 0 ? (

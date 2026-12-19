@@ -121,7 +121,7 @@ export default function TreatmentApplyReview({ project, api }) {
           )}
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={submit} disabled={preview.blocked || applying}
-              className="bg-port-accent text-white disabled:opacity-50 rounded px-3 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
+              className="port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0">
               {applying ? 'Applying…' : 'Apply treatment'}
             </button>
             <button type="button" onClick={api.clearPreview} className="text-port-text-muted underline">Cancel</button>

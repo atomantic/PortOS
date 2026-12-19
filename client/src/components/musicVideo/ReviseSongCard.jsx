@@ -8,7 +8,7 @@ import { formatCount } from '../../lib/formatters.js';
 import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 
 const buttonClass = 'min-h-[44px] rounded border border-port-border bg-port-bg px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
-const primaryClass = 'min-h-[44px] rounded bg-port-accent px-3 py-1.5 text-sm text-white disabled:opacity-50 pointer-fine:sm:min-h-0';
+const primaryClass = 'port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0';
 
 const countLine = (parts) => parts.filter(([n]) => n > 0).map(([n, label]) => `${formatCount(n)} ${label}`).join(' · ');
 

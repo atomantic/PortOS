@@ -743,7 +743,7 @@ export default function AIProviders() {
         type="button"
         aria-expanded={quickRun.showRunPanel}
         onClick={() => quickRun.setShowRunPanel(!quickRun.showRunPanel)}
-        className="inline-flex min-h-[40px] items-center rounded-lg bg-port-accent px-3 py-1.5 text-sm text-white transition-colors hover:bg-port-accent/80"
+        className="port-btn port-btn-primary min-h-[40px]"
       >
         {quickRun.showRunPanel ? 'Hide Runner' : 'Run Prompt'}
       </button>
@@ -758,7 +758,7 @@ export default function AIProviders() {
   ) : activeTab === 'services' ? (
     <button
       onClick={() => navigate('/ai/services/new')}
-      className="inline-flex min-h-[40px] items-center rounded-lg bg-port-accent px-3 py-1.5 text-sm text-white transition-colors hover:bg-port-accent/80"
+      className="port-btn port-btn-primary min-h-[40px]"
     >
       Add Service
     </button>

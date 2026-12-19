@@ -189,7 +189,7 @@ export default function HarnessCard({
                 onClick={() => onAction(detail || harness, 'update')}
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded transition-colors ${
                   updateAvailable
-                    ? 'bg-port-accent text-white hover:bg-port-accent/80'
+                    ? 'bg-port-accent text-port-on-accent hover:bg-port-accent/80'
                     : 'border border-port-border text-gray-300 hover:border-port-accent hover:text-white'
                 }`}
               >

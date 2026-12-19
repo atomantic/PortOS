@@ -558,7 +558,7 @@ export default function NounsStage({ issue, series, onStageUpdate }) {
             onClick={handleExtract}
             disabled={extracting || !proseReady}
             title={proseReady ? 'Extract characters, settings, and objects from the prose' : 'Generate prose first'}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-40"
+            className="port-btn port-btn-primary gap-2"
           >
             {extracting ? <Loader2 size={14} className="animate-spin" /> : <Library size={14} />}
             {canonExtraction && canonExtraction.status !== 'ok' ? 'Retry extraction' : 'Extract from prose'}

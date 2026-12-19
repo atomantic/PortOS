@@ -82,7 +82,7 @@ export default function LoomContinuityPanel({
                 onClick={() => setCategoryFilter(category)}
                 className={`rounded px-2 py-1 capitalize ${
                   categoryFilter === category
-                    ? 'bg-port-accent font-medium text-white'
+                    ? 'bg-port-accent font-medium text-port-on-accent'
                     : 'border border-port-border bg-port-card text-port-text-muted hover:text-port-text'
                 }`}
               >

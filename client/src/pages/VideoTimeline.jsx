@@ -84,7 +84,7 @@ export default function VideoTimeline() {
         <button
           type="submit"
           disabled={!name.trim() || creating}
-          className="flex items-center gap-2 px-3 py-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm rounded-md transition-colors"
+          className="port-btn port-btn-primary flex gap-2"
         >
           <Plus size={16} /> New project
         </button>

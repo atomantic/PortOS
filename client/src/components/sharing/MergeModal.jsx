@@ -107,10 +107,10 @@ export default function MergeModal({ merge, setMerge, onExecute, onRepreview, on
                   <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
                     <span className="text-xs font-medium text-white">{c.field}</span>
                     <div role="group" aria-label={`Resolution for ${c.field}`} className="flex gap-1 text-[11px]">
-                      <button type="button" aria-pressed={choice === MERGE_CHOICE.SURVIVOR} onClick={() => setChoice(c.field, MERGE_CHOICE.SURVIVOR)} className={`px-2 py-0.5 rounded ${choice === MERGE_CHOICE.SURVIVOR ? 'bg-port-accent text-white' : 'bg-port-bg text-gray-400'}`}>Keep survivor</button>
-                      <button type="button" aria-pressed={choice === MERGE_CHOICE.LOSER} onClick={() => setChoice(c.field, MERGE_CHOICE.LOSER)} className={`px-2 py-0.5 rounded ${choice === MERGE_CHOICE.LOSER ? 'bg-port-accent text-white' : 'bg-port-bg text-gray-400'}`}>Use folded</button>
+                      <button type="button" aria-pressed={choice === MERGE_CHOICE.SURVIVOR} onClick={() => setChoice(c.field, MERGE_CHOICE.SURVIVOR)} className={`px-2 py-0.5 rounded ${choice === MERGE_CHOICE.SURVIVOR ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400'}`}>Keep survivor</button>
+                      <button type="button" aria-pressed={choice === MERGE_CHOICE.LOSER} onClick={() => setChoice(c.field, MERGE_CHOICE.LOSER)} className={`px-2 py-0.5 rounded ${choice === MERGE_CHOICE.LOSER ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400'}`}>Use folded</button>
                       {canAI && typeof overrides[c.field] === 'string' && (
-                        <button type="button" aria-pressed={choice === MERGE_CHOICE.AI} onClick={() => setChoice(c.field, MERGE_CHOICE.AI)} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${choice === MERGE_CHOICE.AI ? 'bg-port-accent text-white' : 'bg-port-bg text-gray-400'}`}>
+                        <button type="button" aria-pressed={choice === MERGE_CHOICE.AI} onClick={() => setChoice(c.field, MERGE_CHOICE.AI)} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${choice === MERGE_CHOICE.AI ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400'}`}>
                           <Sparkles size={10} aria-hidden="true" /> AI merged
                         </button>
                       )}
@@ -165,7 +165,7 @@ export default function MergeModal({ merge, setMerge, onExecute, onRepreview, on
       <div className="flex justify-end gap-2 pt-2">
         <button type="button" onClick={() => setMerge(null)} disabled={busy} className="px-3 py-2 rounded border border-port-border text-gray-300 text-sm">Cancel</button>
         <button type="button" onClick={onExecute} disabled={busy || aiBusy || !preview || survivorId === loserId}
-          className="inline-flex items-center gap-2 px-3 py-2 rounded bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium disabled:opacity-50">
+          className="port-btn port-btn-primary gap-2">
           {busy ? <Loader2 className="animate-spin" size={14} /> : <GitMerge size={14} />} Merge
         </button>
       </div>

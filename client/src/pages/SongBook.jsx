@@ -144,7 +144,7 @@ export default function SongBook() {
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="flex items-center gap-2 px-3 py-2 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/90"
+              className="port-btn port-btn-primary flex gap-2"
             >
               <Plus size={16} />
               New Song
@@ -176,7 +176,7 @@ export default function SongBook() {
           />
           <div className="flex justify-end gap-2 mt-4">
             <button type="button" onClick={() => setCreateOpen(false)} className="px-3 py-2 text-sm rounded-lg border border-port-border text-gray-300 hover:text-white">Cancel</button>
-            <button type="submit" disabled={creating} className="flex items-center gap-2 px-4 py-2 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50">
+            <button type="submit" disabled={creating} className="port-btn port-btn-primary flex gap-2">
               <Plus size={16} />
               Create Song
             </button>

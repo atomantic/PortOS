@@ -571,7 +571,7 @@ export default function RunsTab() {
             onClick={() => setFilter('source', filter.value)}
             className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
               sourceFilter === filter.value
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'bg-port-card text-gray-400 hover:text-white border border-port-border'
             }`}
           >
@@ -590,7 +590,7 @@ export default function RunsTab() {
             onClick={() => setFilter('status', filter.value)}
             className={`px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${
               statusFilter === filter.value
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'bg-port-card text-gray-400 hover:text-white border border-port-border'
             }`}
           >

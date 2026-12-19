@@ -103,7 +103,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
                 title={verifyMode ? 'Cancel verification' : 'Select recent renders to verify anatomy and quality'}
                 className={`flex items-center gap-1 px-2 py-1 text-xs rounded border transition-colors ${
                   verifyMode
-                    ? 'bg-port-accent text-white border-port-accent'
+                    ? 'bg-port-accent text-port-on-accent border-port-accent'
                     : 'border-port-border text-gray-400 hover:text-white hover:bg-port-border/50'
                 }`}
               >

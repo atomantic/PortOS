@@ -210,7 +210,7 @@ export default function EditorialCustomCheckForm({ check = null, saving = false,
         <button
           type="submit"
           disabled={!canSave}
-          className="inline-flex items-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-sm text-white hover:bg-port-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="port-btn port-btn-primary gap-1.5"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
           {isEdit ? 'Save changes' : 'Create check'}

@@ -116,7 +116,7 @@ export default function CreateStageModal({ open, onClose, providers, saving, onC
           <button
             onClick={submit}
             disabled={saving || !form.stageName || !form.name}
-            className="flex items-center gap-1 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded disabled:opacity-50"
+            className="port-btn port-btn-primary flex gap-1"
           >
             <Save size={14} /> Create Stage
           </button>

@@ -103,7 +103,7 @@ export default function SeasonActions({
             <button
               type="submit"
               disabled={!newTitle.trim()}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-port-accent text-white text-sm font-medium disabled:opacity-40"
+              className="port-btn port-btn-primary gap-1"
             >
               <Plus size={12} /> Add
             </button>
@@ -185,7 +185,7 @@ export default function SeasonActions({
             <button
               type="button"
               onClick={() => { setBeatsModePicker(false); onStartBeats('skip-existing'); }}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-port-accent text-white hover:bg-port-accent/80"
+              className="port-btn port-btn-primary gap-1"
               title="Only generate for issues that don't already have a beat sheet"
             >
               Skip issues with beats

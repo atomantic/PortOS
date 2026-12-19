@@ -77,7 +77,7 @@ export default function DockerContainmentSettings({ form, pulling, onImagesSaved
           {saveError && <p role="alert" className="text-port-error">{saveError}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={!canSave}
-              className="min-h-[44px] rounded bg-port-accent px-3 text-white transition-colors hover:bg-port-accent/80 disabled:opacity-50"
+              className="port-btn port-btn-primary min-h-[44px]"
             >
               {saving ? 'Saving…' : 'Save containment settings'}
             </button>

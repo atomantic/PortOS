@@ -113,7 +113,7 @@ export default function LoomWorkflowPanel({
           >
             <div className="flex items-center gap-2">
               <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${
-                stage.status === 'current' ? 'bg-port-accent text-white' : 'bg-port-card'
+                stage.status === 'current' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card'
               }`}>
                 {stage.status === 'complete' ? <Check size={12} /> : stage.number}
               </span>

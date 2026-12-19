@@ -280,7 +280,7 @@ function LoraCard({ lora, onDelete, onUpdated, deleting, deleteConfirm }) {
           <div className="mt-auto flex items-center gap-2">
             <Link
               to={testHref}
-              className="flex-1 bg-port-accent text-white px-3 py-1.5 rounded text-xs font-medium hover:bg-port-accent/90 text-center"
+              className="port-studio-btn port-studio-btn-primary flex-1 text-center"
             >
               Test
             </Link>

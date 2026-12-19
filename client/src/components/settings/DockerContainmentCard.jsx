@@ -127,7 +127,7 @@ function DockerContainmentStatus({ status, error, checking, pulling, busy, setti
                     type="button"
                     onClick={() => onPull(image.major)}
                     disabled={busy || checking || settingsDirty}
-                    className="inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded transition-colors"
+                    className="port-btn port-btn-primary min-h-[44px]"
                   >
                     {pulling === image.major ? 'Pulling…' : 'Pull image'}
                   </button>

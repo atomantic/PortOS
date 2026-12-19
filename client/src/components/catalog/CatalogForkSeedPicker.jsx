@@ -52,7 +52,7 @@ export default function CatalogForkSeedPicker({ candidates, forms = [], selected
                           className={`relative rounded overflow-hidden border-2 ${on ? 'border-port-accent' : 'border-transparent opacity-70'}`}>
                           <MediaImage src={imageThumbnailSrc(src) || src} fallbackSrc={[src, `/data/image-refs/${encodeURIComponent(m.mediaKey)}`]}
                             alt="" className="w-full aspect-square object-cover" loading="lazy" />
-                          {on && <span className="absolute top-1 right-1 rounded-full bg-port-accent p-0.5 text-white"><Check size={12} aria-hidden="true" /></span>}
+                          {on && <span className="absolute top-1 right-1 rounded-full bg-port-accent p-0.5 text-port-on-accent"><Check size={12} aria-hidden="true" /></span>}
                         </button>
                       );
                     })}

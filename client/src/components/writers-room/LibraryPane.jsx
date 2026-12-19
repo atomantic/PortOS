@@ -257,7 +257,7 @@ export default function LibraryPane({
             className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs min-w-0 min-h-[44px]"
           />
           <div className="flex items-center gap-1">
-            <button type="submit" className="text-xs px-2 py-1 bg-port-accent text-white rounded flex-1 min-h-[44px]">Add</button>
+            <button type="submit" className="port-studio-btn port-studio-btn-primary flex-1 min-h-[44px]">Add</button>
             <button type="button" onClick={() => { setCreatingFolder(false); setFolderName(''); }}
               className="text-xs px-2 py-1 text-gray-400 min-w-[44px] min-h-[44px]">Cancel</button>
           </div>
@@ -283,7 +283,7 @@ export default function LibraryPane({
             {Object.entries(KIND_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <div className="flex items-center gap-1">
-            <button type="submit" className="text-xs px-2 py-1 bg-port-accent text-white rounded flex-1 min-h-[44px]">Create</button>
+            <button type="submit" className="port-studio-btn port-studio-btn-primary flex-1 min-h-[44px]">Create</button>
             <button type="button" onClick={() => onCreatingWorkChange(null)} className="text-xs px-2 py-1 text-gray-400 min-w-[44px] min-h-[44px]">Cancel</button>
           </div>
         </form>

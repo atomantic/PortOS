@@ -112,7 +112,7 @@ export default function SingToVerify({ value = '', tempo = null, onChange }) {
               type="button"
               onClick={() => start(startBar)}
               disabled={!score.measures.some((measure) => measure.notes.some((note) => !note.rest))}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-40"
+              className="port-studio-btn port-studio-btn-primary flex gap-1.5"
             >
               <Mic size={14} /> Sing
             </button>
@@ -151,7 +151,7 @@ export default function SingToVerify({ value = '', tempo = null, onChange }) {
                 type="button"
                 onClick={commit}
                 disabled={acceptedCount === 0}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-40"
+                className="port-studio-btn port-studio-btn-primary flex gap-1.5"
               >
                 <Check size={14} /> Commit accepted notes
               </button>
@@ -195,7 +195,7 @@ export default function SingToVerify({ value = '', tempo = null, onChange }) {
                     aria-pressed={row.accepted}
                     className={`shrink-0 px-2.5 py-1.5 text-xs rounded-lg border disabled:opacity-40 ${
                       row.accepted
-                        ? 'border-port-accent bg-port-accent text-white'
+                        ? 'border-port-accent bg-port-accent text-port-on-accent'
                         : 'border-port-border text-gray-300 hover:text-white'
                     }`}
                   >

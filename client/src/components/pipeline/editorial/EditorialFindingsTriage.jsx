@@ -718,7 +718,7 @@ function NextStepsCTA({ seriesId, allCleared, onRunChecks, runDisabled = false }
             type="button"
             onClick={onRunChecks}
             disabled={runDisabled}
-            className="inline-flex items-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-xs text-white hover:bg-port-accent/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary gap-1.5"
           >
             <Play size={13} /> {allCleared ? 'Re-run checks' : 'Run checks'}
           </button>

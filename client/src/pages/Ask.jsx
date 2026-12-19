@@ -892,7 +892,7 @@ export default function Ask() {
             ) : (
               <button type="submit"
                 disabled={!scopeValid || !question.trim() || (!!conversationId && (!visibleConv || loadingConv))}
-                className="min-h-[44px] min-w-[44px] px-3 py-2 rounded-md bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5 text-sm font-medium">
+                className="port-btn port-btn-primary min-h-[44px] min-w-[44px] flex gap-1.5">
                 <Send size={14} /> Send
               </button>
             )}

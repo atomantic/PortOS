@@ -661,7 +661,7 @@ export default function PipelineEditorialChecks() {
                   onClick={() => runChecks(null)}
                   disabled={runDisabled || enabledCount === 0}
                   title={enabledCount === 0 ? 'No checks enabled' : undefined}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-sm text-white hover:bg-port-accent/90 disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+                  className="port-btn port-btn-primary flex-1 gap-1.5 sm:flex-none"
                 >
                   {runStarting ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
                   Run all enabled ({enabledCount})

@@ -73,7 +73,7 @@ function Pm2Processes() {
           type="button"
           onClick={savePm2List}
           disabled={saving}
-          className="px-3 sm:px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 text-sm sm:text-base"
+          className="port-btn port-btn-primary sm:px-4 flex gap-2 sm:text-base"
         >
           <Save size={16} className={saving ? 'animate-pulse' : ''} />
           {saving ? 'Saving...' : 'PM2 Save'}

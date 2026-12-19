@@ -132,7 +132,7 @@ export default function RetiredModelPinsPanel({ reloadKey = 0 }) {
                   type="button"
                   onClick={() => handleClear(pin)}
                   disabled={clearing === pin.id}
-                  className="rounded bg-port-accent px-3 py-1.5 text-xs text-white transition-colors hover:bg-port-accent/80 disabled:opacity-50"
+                  className="port-studio-btn port-studio-btn-primary"
                 >
                   {clearing === pin.id ? 'Clearing…' : 'Clear pin'}
                 </button>

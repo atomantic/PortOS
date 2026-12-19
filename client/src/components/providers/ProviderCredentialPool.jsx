@@ -249,7 +249,7 @@ export default function ProviderCredentialPool({ service, onRevision }) {
             <input id={`pool-label-${service.id}`} type="text" value={draft.label} onChange={(e) => setDraft((prev) => ({ ...prev, label: e.target.value }))} className={INPUT_CLASS} />
           </FormField>
         </div>
-        <button type="button" disabled={busy || !canAdd} onClick={add} className="px-3 py-1.5 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+        <button type="button" disabled={busy || !canAdd} onClick={add} className="port-btn port-btn-primary">
           Add to pool
         </button>
       </div>

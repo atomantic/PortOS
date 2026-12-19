@@ -224,7 +224,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
             {picked.prompt && <p className="line-clamp-2 text-[11px] text-port-text-muted">{picked.prompt}</p>}
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} onClick={() => place(null)}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 text-xs font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+                className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1 pointer-fine:sm:min-h-[32px]">
                 {busy && <Activity size={14} className="animate-spin" />}Use {noun}
               </button>
               {partner && (

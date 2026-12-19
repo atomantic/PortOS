@@ -80,7 +80,7 @@ import { getUniverse } from '../services/apiUniverseBuilder.js';
 // stylesheet order, not by class-string order.
 const headerActionBase = 'flex min-h-[44px] items-center gap-1 rounded border px-2.5 py-2 text-xs pointer-fine:sm:min-h-[36px] sm:py-1.5';
 const headerActionClass = `${headerActionBase} border-port-border hover:border-port-accent`;
-const headerPlayClass = `${headerActionBase} border-port-accent bg-port-accent text-white`;
+const headerPlayClass = `${headerActionBase} border-port-accent bg-port-accent text-port-on-accent`;
 
 // Workspaces, drawers and modals that open on demand load their own chunk, so the story route
 // ships only the graph/board/outline views it lands on.
@@ -744,7 +744,7 @@ export default function FableLoomStory({ view = 'graph' }) {
             <button
               type="button"
               onClick={handleAddEpisode}
-              className="px-3 py-2 rounded bg-port-accent text-white text-sm"
+              className="port-btn port-btn-primary"
             >
               Add the first episode
             </button>
@@ -803,7 +803,7 @@ export default function FableLoomStory({ view = 'graph' }) {
                     <button
                       type="button"
                       onClick={() => setSetupOpen(true)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded bg-port-accent text-white text-sm"
+                      className="port-btn port-btn-primary flex gap-1.5"
                     >
                       <Sparkles size={14} /> Weave with AI
                     </button>

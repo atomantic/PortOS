@@ -150,7 +150,7 @@ export function ConversationItem({ event, selectedEventId, onSelect }) {
   return (
     <li className={`flex flex-col ${outgoing ? 'items-end' : 'items-start'}`}>
       {!outgoing && <span className="mb-1 ml-2 text-[11px] font-medium text-port-text-muted">Chief of Staff</span>}
-      <div className={`max-w-[86%] overflow-hidden ${outgoing ? 'rounded-[1.25rem] rounded-br-md bg-port-accent text-white' : 'rounded-[1.25rem] rounded-bl-md bg-port-border/60 text-port-text'} ${selected ? 'ring-2 ring-port-accent/80 ring-offset-2 ring-offset-port-card' : ''}`}>
+      <div className={`max-w-[86%] overflow-hidden ${outgoing ? 'rounded-[1.25rem] rounded-br-md bg-port-accent text-port-on-accent' : 'rounded-[1.25rem] rounded-bl-md bg-port-border/60 text-port-text'} ${selected ? 'ring-2 ring-port-accent/80 ring-offset-2 ring-offset-port-card' : ''}`}>
         <button
           type="button"
           onClick={() => onSelect(event.eventId)}

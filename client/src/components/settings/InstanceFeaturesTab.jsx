@@ -61,7 +61,7 @@ const SourceChoiceButton = ({ active, children, disabled = false, onClick }) => 
     disabled={disabled}
     onClick={onClick}
     className={`min-h-[36px] px-3 py-1.5 text-xs rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${active
-      ? 'bg-port-accent text-white'
+      ? 'bg-port-accent text-port-on-accent'
       : 'text-gray-400 hover:text-white hover:bg-port-border/70'}`}
   >
     {children}
@@ -347,7 +347,7 @@ export function InstanceFeaturesTab() {
                   type="button"
                   onClick={() => handleEidoverseSourceUpdate(feature)}
                   disabled={savingId !== null || !canUpdateSource}
-                  className="inline-flex items-center justify-center min-h-[44px] px-3 mt-2 text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded transition-colors"
+                  className="port-btn port-btn-primary min-h-[44px] mt-2"
                 >
                   {updatingEidoverseSource ? 'Updating source…' : 'Update source'}
                 </button>
@@ -402,7 +402,7 @@ export function InstanceFeaturesTab() {
             type="button"
             onClick={() => handleEidoverseInstall(feature)}
             disabled={savingId !== null || !canInstall}
-            className="shrink-0 inline-flex items-center justify-center min-h-[44px] px-3 text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded transition-colors"
+            className="port-btn port-btn-primary shrink-0 min-h-[44px]"
           >
             {installing ? 'Installing…' : (setup?.partial ? 'Resume install' : 'Install & enable')}
           </button>

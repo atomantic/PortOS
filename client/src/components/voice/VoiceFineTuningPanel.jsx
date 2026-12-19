@@ -238,7 +238,7 @@ export default function VoiceFineTuningPanel({ profileId, disabled, activeModelR
           onClick={start}
           disabled={disabled || starting || !profileId || anyRunning || cannotTrain}
           title={anyRunning ? 'A fine-tuning run is already in progress for this voice' : undefined}
-          className="inline-flex min-h-8 items-center gap-1 rounded bg-port-accent px-2 py-1 text-xs text-white hover:bg-port-accent/80 disabled:opacity-40"
+          className="port-studio-btn port-studio-btn-primary min-h-8 gap-1"
         >
           {starting ? <Loader2 size={12} className="animate-spin" /> : <Activity size={12} />}
           Start Fine-Tuning Job

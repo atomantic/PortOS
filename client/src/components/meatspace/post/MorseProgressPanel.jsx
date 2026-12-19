@@ -186,7 +186,7 @@ export default function MorseProgressPanel({ refreshKey = 0 }) {
               key={w.id}
               onClick={() => setDays(w.id)}
               className={`px-2 py-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[11px] rounded transition-colors ${
-                days === w.id ? 'bg-port-accent text-white' : 'text-gray-400 hover:text-white bg-port-bg border border-port-border'
+                days === w.id ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-white bg-port-bg border border-port-border'
               }`}
             >
               {w.label}

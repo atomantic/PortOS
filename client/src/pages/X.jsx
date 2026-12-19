@@ -42,7 +42,7 @@ const TABS = [
 ];
 const emptyAccount = { label: '', username: '', enabled: true, notes: '' };
 const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
-const buttonClass = 'rounded bg-port-accent px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50';
+const buttonClass = 'port-btn port-btn-primary';
 const secondaryButton = 'rounded border border-port-border px-3 py-2 text-sm text-gray-200 disabled:cursor-not-allowed disabled:opacity-50';
 
 const sameAccount = (left, right) => JSON.stringify(left) === JSON.stringify(right);

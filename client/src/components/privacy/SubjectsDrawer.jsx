@@ -352,7 +352,7 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
                     <button
                       type="submit"
                       disabled={savingEdit}
-                      className="px-3 py-1.5 text-xs rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
+                      className="port-studio-btn port-studio-btn-primary"
                     >
                       {savingEdit ? 'Saving…' : 'Save'}
                     </button>
@@ -419,7 +419,7 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
               <button
                 type="submit"
                 disabled={saving || isTextOverLimit(form.consentNote, NOTE_LIMIT)}
-                className="px-4 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
+                className="port-btn port-btn-primary"
               >
                 {saving ? 'Adding…' : 'Add member'}
               </button>
@@ -428,7 +428,7 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
         ) : (
           <button
             onClick={() => setAdding(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80"
+            className="port-btn port-btn-primary gap-1.5"
           >
             <Plus size={16} /> Add household member
           </button>

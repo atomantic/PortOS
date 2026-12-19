@@ -207,7 +207,7 @@ export default function SongTraining({
             <button
               type="button"
               onClick={handleStart}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90"
+              className="port-studio-btn port-studio-btn-primary flex gap-1.5"
               title="Count in, then sing the selected part — you're graded note by note"
             >
               <Play size={14} /> Start

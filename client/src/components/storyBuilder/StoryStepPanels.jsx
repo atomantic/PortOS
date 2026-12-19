@@ -383,7 +383,7 @@ function IssuesPanel({ session, series, issues, issuesState, issuesError, retryI
             <button
               onClick={generateIssues} disabled={generating}
               title="Generate a per-episode breakdown for every season and create the issues here"
-              className="inline-flex items-center gap-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white px-3 py-1.5 rounded text-sm"
+              className="port-btn port-btn-primary gap-2"
             >
               {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               Generate issues from arc
@@ -488,7 +488,7 @@ export default function StepPanel({
   const genButton = (label = 'Generate with AI', hasContent = false) => (
     <button
       onClick={runGenerate} disabled={busy || locked}
-      className="inline-flex items-center gap-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white px-3 py-1.5 rounded text-sm"
+      className="port-btn port-btn-primary gap-2"
     >
       {isRunning('generate') ? <Loader2 className="w-4 h-4 animate-spin" /> : (hasContent ? <RefreshCw className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />)}
       {isRunning('generate') ? (phase || 'Working…') : (hasContent ? 'Re-generate' : label)}

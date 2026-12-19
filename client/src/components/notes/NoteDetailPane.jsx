@@ -73,7 +73,7 @@ export default function NoteDetailPane({
                     <button
                       onClick={() => onSave()}
                       disabled={saving}
-                      className="flex items-center gap-1 px-3 py-1.5 rounded bg-port-accent text-white text-sm hover:bg-port-accent/80 disabled:opacity-50"
+                      className="port-btn port-btn-primary flex gap-1"
                     >
                       <Save size={14} />
                       {saving ? 'Saving...' : 'Save'}

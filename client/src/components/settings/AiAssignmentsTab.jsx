@@ -440,7 +440,7 @@ export default function AiAssignmentsTab() {
               type="button"
               onClick={() => saveEntry(entry)}
               disabled={!dirty || saving[entry.id] || confirmBulk}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded text-xs"
+              className="port-studio-btn port-studio-btn-primary gap-1.5"
             >
               <Save size={12} />
               {saving[entry.id] ? 'Saving' : 'Save'}
@@ -565,7 +565,7 @@ export default function AiAssignmentsTab() {
                 type="button"
                 onClick={() => setConfirmBulk(true)}
                 disabled={bulkTargets.length === 0 || Object.values(saving).some(Boolean)}
-                className="shrink-0 px-3 py-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded text-sm"
+                className="port-btn port-btn-primary shrink-0"
               >
                 Replace all matches
               </button>

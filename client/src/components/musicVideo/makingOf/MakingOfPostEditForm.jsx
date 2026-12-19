@@ -108,7 +108,7 @@ export default function MakingOfPostEditForm({ post, busy, updatePost, onClose }
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onClose} disabled={busy} className={btnCls}>Cancel</button>
         <button type="submit" disabled={busy || !title.trim() || bodyOverLimit}
-          className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 py-1 text-xs font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[30px]">
+          className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1 pointer-fine:sm:min-h-[30px]">
           <Check size={13} aria-hidden="true" /> Save post
         </button>
       </div>

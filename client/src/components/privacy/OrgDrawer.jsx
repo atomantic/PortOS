@@ -244,7 +244,7 @@ export default function OrgDrawer({ open, org, subjectId, vaultRecords, vaultErr
 
         <div className="flex items-center justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="px-3 py-2 text-sm text-gray-400 hover:text-white">Cancel</button>
-          <button type="submit" disabled={saving || overLimit} className="px-4 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+          <button type="submit" disabled={saving || overLimit} className="port-btn port-btn-primary">
             {saving ? 'Saving…' : (editing ? 'Save changes' : 'Create organization')}
           </button>
         </div>

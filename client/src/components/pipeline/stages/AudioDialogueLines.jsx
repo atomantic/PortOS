@@ -277,7 +277,7 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
             onClick={handleRender}
             disabled={rendering || !textValue.trim() || isTextOverLimit(textValue, DIALOGUE_TEXT_LIMIT)}
             title={textValue.trim() ? 'Render this line as audio' : 'Add line text first'}
-            className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-port-accent text-white text-xs disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary gap-1"
           >
             {rendering ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
             {line.audioFilename ? 'Re-render' : 'Render'}

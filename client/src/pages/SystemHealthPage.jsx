@@ -381,7 +381,7 @@ function SystemHealthOverview() {
                 <button
                   onClick={handleSaveThresholds}
                   disabled={!draftDirty || !draftValid || saving}
-                  className="px-3 py-2 text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-white transition-colors"
+                  className="port-btn port-btn-primary"
                 >
                   {saving ? 'Saving…' : 'Save thresholds'}
                 </button>

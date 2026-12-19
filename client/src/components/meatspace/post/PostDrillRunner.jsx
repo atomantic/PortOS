@@ -352,7 +352,7 @@ export default function PostDrillRunner({ session }) {
           disabled={isFillBlankQuestion
             ? !Object.values(blankValues).some(value => value.trim() !== '')
             : inputValue.trim() === ''}
-          className={`px-6 py-3 ${isTraining ? 'bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2' : 'bg-port-accent hover:bg-port-accent/80 text-white'} disabled:opacity-50 font-medium rounded-lg transition-colors`}
+          className={`px-6 py-3 ${isTraining ? 'bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2' : 'bg-port-accent hover:bg-port-accent/80 text-port-on-accent'} disabled:opacity-50 font-medium rounded-lg transition-colors`}
         >
           Enter
         </button>

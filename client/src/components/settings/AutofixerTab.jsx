@@ -89,7 +89,7 @@ export function AutofixerTab() {
               onChange={event => set('verifyCommand', event.target.value)} placeholder="npm test" />
           </label>
           <p className="text-xs text-gray-400">Optional command run in the isolated checkout before staging or automatic application. Verification requires Linux bubblewrap to contain files, network access, and child processes. On macOS and other unsupported systems, a configured check is refused and the fix is not applied.</p>
-          <button type="button" className="px-3 py-2 bg-port-accent hover:bg-port-accent/80 rounded text-white disabled:opacity-50 disabled:cursor-not-allowed" disabled={!ready || saving || !isDirty} onClick={() => save()}>
+          <button type="button" className="port-btn port-btn-primary" disabled={!ready || saving || !isDirty} onClick={() => save()}>
             {saving ? 'Saving…' : 'Save Autofixer settings'}
           </button>
           {saveError && <p role="alert" className="text-port-error text-sm">{saveError}</p>}

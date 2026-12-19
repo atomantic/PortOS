@@ -25,7 +25,7 @@ export default function VideoGenPrimaryActions({ run, gates, enqueueing, onEnque
         <button
           type="submit"
           disabled={!canEnqueue || submitting}
-          className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-50"
+          className="port-btn port-btn-primary flex min-h-[44px] gap-2"
           title={generateTitle}
         >
           <Sparkles className="w-4 h-4" /> {effectiveBatchSize > 1 ? `Generate ${effectiveBatchSize} videos` : 'Generate'}

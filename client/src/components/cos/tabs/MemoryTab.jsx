@@ -318,7 +318,7 @@ export default function MemoryTab({ apps = [] }) {
               aria-pressed={view === v}
               onClick={() => setView(v)}
               className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
-                view === v ? 'bg-port-accent text-white' : 'bg-port-border text-gray-400 hover:text-white'
+                view === v ? 'bg-port-accent text-port-on-accent' : 'bg-port-border text-gray-400 hover:text-white'
               }`}
             >
               {v.charAt(0).toUpperCase() + v.slice(1)}

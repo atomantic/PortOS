@@ -191,7 +191,7 @@ export default function BoardStage({ board }) {
           )}
           <PacingRecutPanel key={project.id} project={project} disabled={locked || videoSettings.saving} onApplied={board.replaceProject} />
           <ContactSheetButton onOpen={board.openContactSheet} />
-          <button onClick={board.onAddScene} className="flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-2 py-1.5 text-sm text-white pointer-fine:sm:min-h-0">
+          <button onClick={board.onAddScene} className="port-btn port-btn-primary flex min-h-[44px] gap-1 pointer-fine:sm:min-h-0">
             <Plus size={15} /> Add scene
           </button>
         </div>

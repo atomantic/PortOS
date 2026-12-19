@@ -147,7 +147,7 @@ describe('RoundEditor unsaved-changes guard', () => {
     edit();
     fireEvent.click(screen.getByText('go-b'));
     const bar = await screen.findByRole('group', { name: /Unsaved changes/ });
-    fireEvent.click(bar.querySelector('button.bg-port-accent'));
+    fireEvent.click(bar.querySelector('button.port-studio-btn-primary'));
     expect(await screen.findByRole('heading', { level: 1, name: 'Song B' })).toBeTruthy();
     expect(api.updateRound).toHaveBeenCalledTimes(1);
   });

@@ -91,7 +91,7 @@ export default function YtDlpUpdateCard() {
           onClick={onAction}
           disabled={busy}
           className={`shrink-0 inline-flex items-center justify-center gap-2 px-3 py-1.5 text-sm rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-            canInstall || outdated ? 'bg-port-accent hover:bg-blue-600 text-white' : 'border border-port-border text-gray-300 hover:text-white'
+            canInstall || outdated ? 'bg-port-accent hover:bg-blue-600 text-port-on-accent' : 'border border-port-border text-gray-300 hover:text-white'
           }`}
         >
           {busy ? <Loader2 size={14} className="animate-spin" /> : <ActionIcon size={14} />}

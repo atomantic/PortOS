@@ -371,7 +371,7 @@ export default function TextStagePanel({
             title={actionsGated
               ? 'Saving settings…'
               : (outputDirty ? 'You have unsaved edits — you’ll compare them against the new version first' : undefined)}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+            className="port-btn port-btn-primary gap-2"
           >
             {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
             {generateLabel}
@@ -414,7 +414,7 @@ export default function TextStagePanel({
               // Same gates as the Generate button it stands in for — the confirm
               // row can sit open while a save or a settings write starts.
               disabled={generating || actionsGated || saving || recovering}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+              className="port-btn port-btn-primary gap-2"
             >
               <GitCompare size={14} />
               Generate & compare
@@ -441,7 +441,7 @@ export default function TextStagePanel({
               <button
                 type="button"
                 onClick={applyPendingDiff}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium"
+                className="port-btn port-btn-primary gap-2"
               >
                 <Check size={14} />
                 Use new version

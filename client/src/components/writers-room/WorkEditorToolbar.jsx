@@ -123,7 +123,7 @@ export default function WorkEditorToolbar({
         onClick={handleSave}
         disabled={!dirty || saving || switchingDraft || polishBusy || exercisePending}
         className={`flex shrink-0 items-center justify-center gap-1 w-24 px-3 py-1 min-h-[44px] pointer-fine:sm:min-h-0 text-xs rounded ${
-          dirty ? 'bg-port-accent text-white hover:bg-port-accent/80' : 'bg-port-bg text-gray-500'
+          dirty ? 'bg-port-accent text-port-on-accent hover:bg-port-accent/80' : 'bg-port-bg text-gray-500'
         }`}
         aria-busy={saving}
         title={saving ? 'Saving draft…' : dirty ? `Save (${modKey}+S)` : 'Up to date'}

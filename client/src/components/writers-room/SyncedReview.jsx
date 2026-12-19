@@ -285,7 +285,7 @@ export default function SyncedReview({ work }) {
               aria-pressed={visible.has(key)}
               onClick={() => togglePane(key)}
               className={`flex items-center gap-1 px-2 py-0.5 text-[11px] rounded ${
-                visible.has(key) ? 'bg-port-accent text-white' : 'text-gray-400 hover:text-gray-200'
+                visible.has(key) ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-gray-200'
               }`}
               title={`Toggle ${label} pane`}
             >
@@ -303,7 +303,7 @@ export default function SyncedReview({ work }) {
               aria-pressed={key === activePane}
               onClick={() => showPane(key)}
               className={`flex flex-1 items-center justify-center gap-1 px-2 min-h-[44px] text-[11px] rounded ${
-                key === activePane ? 'bg-port-accent text-white' : 'text-gray-400'
+                key === activePane ? 'bg-port-accent text-port-on-accent' : 'text-gray-400'
               }`}
               title={`Show ${label} pane`}
             >

@@ -185,7 +185,7 @@ function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instruction
 
       {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={saving || !complete} className="px-3 py-1.5 text-sm rounded bg-port-accent hover:bg-port-accent/80 text-white disabled:opacity-50">
+        <button type="submit" disabled={saving || !complete} className="port-btn port-btn-primary">
           {saving ? 'Saving…' : 'Save preset'}
         </button>
         <Link to={BASE} className={buttonClass}>Cancel</Link>

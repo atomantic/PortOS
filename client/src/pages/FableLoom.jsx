@@ -112,7 +112,7 @@ export default function FableLoom() {
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded bg-port-accent text-white text-sm"
+            className="port-btn port-btn-primary flex gap-1.5"
           >
             <Plus size={15} /> New loom
           </button>
@@ -264,7 +264,7 @@ export default function FableLoom() {
                 type="submit"
                 value="draft"
                 disabled={creating || providersLoading || !form.name.trim() || (form.participationMode === 'helper' && !form.audienceCommunicationMedium.trim())}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+                className="port-btn port-btn-primary flex gap-1.5"
               >
                 <Sparkles size={14} /> {creating ? 'Creating…' : 'Create & draft plan'}
               </button>
@@ -285,7 +285,7 @@ export default function FableLoom() {
             <button
               type="button"
               onClick={() => setShowForm(true)}
-              className="mt-4 inline-flex items-center gap-1.5 px-3 py-2 rounded bg-port-accent text-white text-sm"
+              className="port-btn port-btn-primary mt-4 gap-1.5"
             >
               <Plus size={15} /> Create your first loom
             </button>

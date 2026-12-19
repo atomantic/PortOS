@@ -333,7 +333,7 @@ export default function EmbeddingsTab() {
           type="button"
           onClick={handleSave}
           disabled={!dirty || saving}
-          className="flex items-center gap-1.5 px-4 py-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium rounded transition-colors"
+          className="port-btn port-btn-primary flex gap-1.5"
         >
           {saving ? 'Saving…' : (
             <>

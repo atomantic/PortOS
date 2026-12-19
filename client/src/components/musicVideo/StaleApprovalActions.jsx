@@ -2,7 +2,7 @@ import { CheckCircle2, ChevronRight, RotateCcw } from '../icons';
 import { formatCount } from '../../lib/formatters.js';
 
 const buttonClass = 'flex items-center gap-1 rounded border border-port-border px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50';
-const keepClass = 'flex items-center gap-1 rounded bg-port-accent px-3 py-1.5 text-sm font-medium text-white min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50';
+const keepClass = 'port-btn port-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0';
 const chipClass = 'flex items-center gap-1 rounded border border-port-border px-2 py-1 text-xs min-h-[36px] sm:min-h-0 disabled:opacity-50';
 // More reverts than this fold behind one "See N changes" toggle, so the main choice stays obvious.
 const INLINE_REVERTS = 2;

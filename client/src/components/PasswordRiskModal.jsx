@@ -20,7 +20,7 @@ export default function PasswordRiskModal({ error, accepted, onAcceptedChange, o
         <span>I understand and accept the risk of other reachable devices accessing this host without a PortOS password.</span>
       </label>
       <div className="flex flex-col sm:flex-row gap-3">
-        <Link to="/settings/security" className="min-h-11 px-4 py-2 bg-port-accent text-white rounded text-center">Set a PortOS password</Link>
+        <Link to="/settings/security" className="port-btn port-btn-primary min-h-11 text-center">Set a PortOS password</Link>
         <button type="button" disabled={!accepted} onClick={onAcknowledge}
           className="min-h-11 px-4 py-2 border border-port-border rounded disabled:opacity-50">
           Accept risk and dismiss

@@ -83,7 +83,7 @@ export default function ProviderPresetsTab({
               {addableSamples.length > 1 && (
                 <button
                   onClick={onAddAllSamples}
-                  className="px-3 py-1.5 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded transition-colors"
+                  className="port-btn port-btn-primary"
                 >
                   Add All ({addableSamples.length})
                 </button>

@@ -165,7 +165,7 @@ export default function PosterBuilderModal({
             type="button"
             onClick={download}
             disabled={downloading}
-            className="px-3 py-2 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded flex items-center justify-center gap-2 min-h-[40px] text-sm"
+            className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
           >
             <Download size={16} /> Download PNG · {W * 2}×{H * 2}
           </button>

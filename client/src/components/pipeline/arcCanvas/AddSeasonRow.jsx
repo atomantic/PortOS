@@ -53,7 +53,7 @@ export default function AddSeasonRow({ series, onSeriesUpdate }) {
       <button
         type="submit"
         disabled={!title.trim() || saving}
-        className="inline-flex items-center gap-1 px-3 py-2 rounded bg-port-accent text-white text-sm font-medium disabled:opacity-40"
+        className="port-btn port-btn-primary gap-1"
       >
         {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
         Add volume / season

@@ -41,7 +41,7 @@ export default function VideoGenFormNotices({ remixHandoff, byov, showByov, weig
               <button
                 type="button"
                 onClick={retryRemixHandoff}
-                className="min-h-[44px] pointer-fine:sm:min-h-0 border border-port-accent whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80"
+                className="port-studio-btn port-studio-btn-primary min-h-[44px] pointer-fine:sm:min-h-0 whitespace-nowrap gap-1.5"
               >
                 <RefreshCw aria-hidden="true" className="w-3.5 h-3.5" />
                 Retry
@@ -67,7 +67,7 @@ export default function VideoGenFormNotices({ remixHandoff, byov, showByov, weig
             type="button"
             onClick={() => setInstallModalOpen(true)}
             disabled={generating}
-            className="self-start sm:self-auto whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80 disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary self-start sm:self-auto whitespace-nowrap gap-1.5"
           >
             <Sparkles size={14} />
             {byovStatus.upgradeAvailable ? 'Upgrade' : 'Install'} {byovStatus.label}

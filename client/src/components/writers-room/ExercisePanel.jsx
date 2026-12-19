@@ -160,7 +160,7 @@ export default function ExercisePanel({ activeWork, onClose, editorDirty = false
                 <button
                   key={seconds}
                   onClick={() => setDuration(seconds)}
-                  className={`px-2 py-1 text-xs rounded ${duration === seconds ? 'bg-port-accent text-white' : 'bg-port-bg border border-port-border text-gray-300'}`}
+                  className={`px-2 py-1 text-xs rounded ${duration === seconds ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg border border-port-border text-gray-300'}`}
                 >
                   {label}
                 </button>
@@ -183,7 +183,7 @@ export default function ExercisePanel({ activeWork, onClose, editorDirty = false
 
           <button
             onClick={start}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-port-accent text-white text-sm font-medium rounded hover:bg-port-accent/80"
+            className="port-btn port-btn-primary w-full flex gap-2"
           >
             <Play size={14} /> Start
           </button>

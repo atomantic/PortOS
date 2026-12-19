@@ -56,7 +56,7 @@ export default function SectionEditor({ projectId, sections, durationSec, onUpda
         ))}
       </ul>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className="bg-port-accent text-white rounded px-2 py-1.5 min-h-[32px] disabled:opacity-50" onClick={save} disabled={busy || !valid}>
+        <button type="button" className="port-btn port-btn-primary min-h-[32px]" onClick={save} disabled={busy || !valid}>
           {busy ? 'Saving…' : 'Save sections'}
         </button>
         {projectId && <button type="button" className={btn} onClick={fromLyrics} disabled={busy}>Use lyric sections</button>}

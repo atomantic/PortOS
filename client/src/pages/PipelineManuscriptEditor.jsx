@@ -869,7 +869,7 @@ function SeriesManuscriptEditor() {
                   type="button"
                   onClick={() => setViewMode('live')}
                   title="Live editing with inline underlines (Grammarly-style)"
-                  className={`px-2.5 py-1.5 text-sm font-medium inline-flex items-center gap-1 ${viewMode === 'live' ? 'bg-port-accent text-white' : 'bg-port-bg text-gray-400 hover:text-white'}`}
+                  className={`px-2.5 py-1.5 text-sm font-medium inline-flex items-center gap-1 ${viewMode === 'live' ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
                 >
                   <PencilLine size={13} /> Live
                 </button>
@@ -877,7 +877,7 @@ function SeriesManuscriptEditor() {
                   type="button"
                   onClick={() => { setViewMode('review'); setEditingIssueId(null); }}
                   title="Annotated read-through with click-to-expand notes"
-                  className={`px-2.5 py-1.5 text-sm font-medium inline-flex items-center gap-1 ${viewMode === 'review' ? 'bg-port-accent text-white' : 'bg-port-bg text-gray-400 hover:text-white'}`}
+                  className={`px-2.5 py-1.5 text-sm font-medium inline-flex items-center gap-1 ${viewMode === 'review' ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'}`}
                 >
                   <BookOpen size={13} /> Review
                 </button>
@@ -915,7 +915,7 @@ function SeriesManuscriptEditor() {
                       disabled={switching}
                       title={has ? `View the ${t.label.toLowerCase()} manuscript` : `No ${t.label.toLowerCase()} drafted yet — open to start one`}
                       className={`px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-50 ${
-                        active ? 'bg-port-accent text-white' : 'bg-port-bg text-gray-400 hover:text-white'
+                        active ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg text-gray-400 hover:text-white'
                       }`}
                     >
                       {t.label}

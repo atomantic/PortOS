@@ -170,7 +170,7 @@ export default function PolishPanel({ work, dirty, blocked = false, onBusyChange
             disabled={blocked || starting || dirty}
             title={dirty ? 'Save your draft first — polish runs on the saved version' : 'Run the polish loop'}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded text-sm ${
-              starting || dirty ? 'bg-port-bg text-gray-500' : 'bg-port-accent text-white hover:bg-port-accent/80'
+              starting || dirty ? 'bg-port-bg text-gray-500' : 'bg-port-accent text-port-on-accent hover:bg-port-accent/80'
             }`}
           >
             <Sparkles size={14} /> {starting ? 'Starting…' : 'Polish'}
