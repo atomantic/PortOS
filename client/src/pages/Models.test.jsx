@@ -181,7 +181,11 @@ describe('Models', () => {
     const bar = screen.getByRole('tablist', { name: 'Models sections' });
     const tabs = within(bar).getAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual(TABS.map((t) => t.label));
-    expect(tabs.every((t) => t.querySelector('svg') && t.querySelector('.max-sm\\:sr-only'))).toBe(true);
+    expect(tabs.every((t) => t.querySelector('svg') && (
+      t.getAttribute('aria-selected') === 'true'
+        ? !t.querySelector('.max-sm\\:sr-only')
+        : Boolean(t.querySelector('.max-sm\\:sr-only'))
+    ))).toBe(true);
   });
 
   // A tab listed in the header but missing from TAB_CONTENT falls through to the

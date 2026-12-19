@@ -190,7 +190,11 @@ it('keeps all eight section tabs named when their labels collapse on phones', as
   const sections = within(screen.getByRole('tablist', { name: 'Calendar sections' }));
   for (const name of ['Agenda', 'Day', 'Week', 'Month', 'Lifetime', 'Review', 'Sync', 'Config']) {
     const tab = sections.getByRole('tab', { name });
-    expect(within(tab).getByText(name)).toHaveClass('max-sm:sr-only');
+    if (tab.getAttribute('aria-selected') === 'true') {
+      expect(within(tab).getByText(name)).not.toHaveClass('max-sm:sr-only');
+    } else {
+      expect(within(tab).getByText(name)).toHaveClass('max-sm:sr-only');
+    }
   }
 });
 
