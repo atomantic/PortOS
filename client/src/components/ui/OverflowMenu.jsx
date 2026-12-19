@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from '../../lib/router/index.js';
-import { MoreHorizontal } from '../icons';
+import { Check, MoreHorizontal } from '../icons';
 import useClickOutside from '../../hooks/useClickOutside';
 import useEscapeKey from '../../hooks/useEscapeKey';
 import { useFocusTrapPortalRef } from '../../hooks/useFocusTrap.js';
@@ -11,13 +11,15 @@ import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosi
 
 // "…" overflow menu for demoting rare/destructive row actions out of the
 // always-visible control set, so the row keeps a single primary affordance.
-// An item is `{ id, label, icon?, tone? }` plus exactly one of `onSelect` (a
-// callback, which may also take `disabled`) or `to` (a route). A `to` item
-// renders a real `<Link>` so middle-click and open-in-new-tab keep working —
-// the reason a page header's navigation actions can be demoted here without
-// losing anchor semantics. Navigation is never conditionally unavailable here,
-// so `to` items have no disabled state; omit the item instead. An optional
-// `onNavigate` dismisses caller UI when following a link in this tab.
+// An item is `{ id, label, icon?, tone?, group?, checked? }` plus one of
+// `onSelect` (a callback, which may also take `disabled`), `to` (a router
+// route), or `href` (a direct link, optionally with `download`). A `to` item
+// renders a real `<Link>` and an `href` item renders a real `<a>` so
+// middle-click, Save As and open-in-new-tab keep working. Navigation is never
+// conditionally unavailable here, so `to` / `href` items have no disabled
+// state; omit the item instead. An optional `onNavigate` dismisses caller UI
+// when following a link in this tab. Setting `group` partitions consecutive
+// items into labeled sections separated by `role="separator"`.
 // Keyboard: ArrowDown from the trigger opens and focuses the first item,
 // ArrowUp/ArrowDown cycle, Escape closes and returns focus to the trigger.
 // Trigger and items are >=44px on phones (the repo's touch-target floor) and
@@ -33,14 +35,25 @@ const TONES = {
   danger: 'text-port-error hover:bg-port-error/15',
 };
 
-const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled)';
+const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)';
 const MENU_WIDTH = 176;
+
+function groupMenuItems(items) {
+  const sections = [];
+  for (const item of items) {
+    const group = item.group || null;
+    const last = sections[sections.length - 1];
+    if (last && last.group === group) last.items.push(item);
+    else sections.push({ group, items: [item] });
+  }
+  return sections;
+}
 
 // `open` + `onOpenChange` make it controlled, for a host that also opens the
 // menu another way (a right-click or long-press on the card it belongs to).
 // An item's optional `shortcut` text shows at the row's end.
 export default function OverflowMenu({
-  label, items = [], className = '', triggerRef: externalTriggerRef, open: openProp, onOpenChange,
+  label, items = [], className = '', triggerClassName = '', triggerRef: externalTriggerRef, open: openProp, onOpenChange,
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = openProp ?? innerOpen;
@@ -118,6 +131,62 @@ export default function OverflowMenu({
     }
   };
 
+  const sections = groupMenuItems(items);
+  const hasGroups = sections.some((section) => section.group !== null);
+
+  const renderItem = (item) => {
+    const itemClass = `w-full px-3 py-2 min-h-[44px] text-left text-xs flex items-center gap-2 transition-colors disabled:opacity-50 focus:outline-hidden focus:bg-port-border/70 ${TONES[item.tone] || TONES.default}`;
+    const isToggle = typeof item.checked === 'boolean';
+    const content = (
+      <>
+        {item.icon ? <item.icon size={14} className="shrink-0" aria-hidden="true" /> : null}
+        <span className="truncate">{item.label}</span>
+        {isToggle && item.checked ? <Check size={12} className="ml-auto shrink-0" aria-hidden="true" /> : null}
+        {item.shortcut ? <span className="ml-auto text-[10px] text-gray-500">{item.shortcut}</span> : null}
+      </>
+    );
+    // A navigating item is an anchor, not a button. Hand focus back to
+    // the trigger the same way an action item does: the anchor unmounts
+    // with the menu, so without this a keyboard activation would strand
+    // focus on <body> whenever the route renders in place.
+    if (item.to) {
+      return (
+        <Link key={item.id} to={item.to} role="menuitem" title={item.title} className={itemClass}
+          onClick={(event) => {
+            close(true);
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) item.onNavigate?.();
+          }}>
+          {content}
+        </Link>
+      );
+    }
+    if (item.href) {
+      return (
+        <a key={item.id} href={item.href} download={item.download} role="menuitem" title={item.title} className={itemClass}
+          onClick={() => close(true)}>
+          {content}
+        </a>
+      );
+    }
+    return (
+      <button
+        key={item.id}
+        type="button"
+        role={isToggle ? 'menuitemcheckbox' : 'menuitem'}
+        aria-checked={isToggle ? item.checked : undefined}
+        title={item.title}
+        disabled={item.disabled}
+        // Close first so focus lands somewhere real; an item that reveals
+        // follow-up UI (an inline confirm) owns moving focus onward from
+        // there — its mount effect runs after this commit and wins.
+        onClick={() => { close(true); item.onSelect?.(); }}
+        className={itemClass}
+      >
+        {content}
+      </button>
+    );
+  };
+
   return (
     <div className={`relative ${className}`.trim()} ref={wrapperRef}>
       <button
@@ -132,7 +201,7 @@ export default function OverflowMenu({
         aria-expanded={open}
         aria-label={label}
         title={label}
-        className="px-2 py-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-gray-400 hover:text-white hover:bg-port-border transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+        className={triggerClassName || 'px-2 py-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-gray-400 hover:text-white hover:bg-port-border transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent'}
       >
         <MoreHorizontal size={16} aria-hidden="true" />
       </button>
@@ -141,6 +210,7 @@ export default function OverflowMenu({
           ref={menuRef}
           role="menu"
           aria-label={label}
+          data-overflow-menu=""
           onKeyDown={handleMenuKeyDown}
           className="fixed z-[100] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card shadow-lg py-1"
           style={{
@@ -151,47 +221,19 @@ export default function OverflowMenu({
             visibility: style ? 'visible' : 'hidden',
           }}
         >
-          {items.map(item => {
-            const itemClass = `w-full px-3 py-2 min-h-[44px] text-left text-xs flex items-center gap-2 transition-colors disabled:opacity-50 focus:outline-hidden focus:bg-port-border/70 ${TONES[item.tone] || TONES.default}`;
-            const content = (
-              <>
-                {item.icon ? <item.icon size={14} aria-hidden="true" /> : null}
-                <span>{item.label}</span>
-                {item.shortcut ? <span className="ml-auto text-[10px] text-gray-500">{item.shortcut}</span> : null}
-              </>
-            );
-            // A navigating item is an anchor, not a button. Hand focus back to
-            // the trigger the same way an action item does: the anchor unmounts
-            // with the menu, so without this a keyboard activation would strand
-            // focus on <body> whenever the route renders in place.
-            if (item.to) {
-              return (
-                <Link key={item.id} to={item.to} role="menuitem" title={item.title} className={itemClass}
-                  onClick={(event) => {
-                    close(true);
-                    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) item.onNavigate?.();
-                  }}>
-                  {content}
-                </Link>
-              );
-            }
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="menuitem"
-                title={item.title}
-                disabled={item.disabled}
-                // Close first so focus lands somewhere real; an item that reveals
-                // follow-up UI (an inline confirm) owns moving focus onward from
-                // there — its mount effect runs after this commit and wins.
-                onClick={() => { close(true); item.onSelect?.(); }}
-                className={itemClass}
-              >
-                {content}
-              </button>
-            );
-          })}
+          {hasGroups ? sections.map((section, idx) => (
+            <div key={section.group ? `group-${section.group}-${idx}` : `section-${idx}`}>
+              {idx > 0 && <div role="separator" className="my-1 border-t border-port-border" />}
+              {section.group ? (
+                <div role="group" aria-label={section.group}>
+                  <div aria-hidden="true" className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-port-text-muted">
+                    {section.group}
+                  </div>
+                  {section.items.map(renderItem)}
+                </div>
+              ) : section.items.map(renderItem)}
+            </div>
+          )) : items.map(renderItem)}
         </div>,
         document.body,
       )}

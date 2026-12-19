@@ -21,14 +21,33 @@ const clipModel = (assetId) => {
   return modelByClip.get(assetId);
 };
 
+export function useTakeExtendModel(assetId, enabled = true) {
+  const [source, setSource] = useState(null);
+  useEffect(() => {
+    if (!enabled || !assetId) return undefined;
+    let live = true;
+    clipModel(assetId).then((modelId) => {
+      const model = falExtendModel(modelId);
+      if (live && model) setSource({ assetId, model });
+    });
+    return () => { live = false; };
+  }, [assetId, enabled]);
+  return enabled && source?.assetId === assetId ? source.model : null;
+}
+
 /**
  * "Extend this clip" on a video take (#16150): offered only when the clip's recorded model declares an extend
  * endpoint. The director writes the prompt, previews the exact request and price, then sends it; the result
  * arrives as an unselected child take on this shot.
  */
-export default function TakeExtend({ projectId, scene, take, busy = false }) {
-  const [source, setSource] = useState(null);
-  const [open, setOpen] = useState(false);
+export default function TakeExtend({ projectId, scene, take, busy = false, open: openProp, onOpenChange, hideTrigger = false }) {
+  const model = useTakeExtendModel(take.assetId, true);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = openProp ?? innerOpen;
+  const setOpen = (next) => {
+    if (onOpenChange) onOpenChange(next);
+    else setInnerOpen(next);
+  };
   const [prompt, setPrompt] = useState('');
   const [direction, setDirection] = useState('after');
   const [plan, setPlan] = useState(null);
@@ -37,16 +56,6 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
   const promptId = useId();
   const previewRequest = useRef(0);
 
-  useEffect(() => {
-    let live = true;
-    clipModel(take.assetId).then((modelId) => {
-      const model = falExtendModel(modelId);
-      if (live && model) setSource({ assetId: take.assetId, model });
-    });
-    return () => { live = false; };
-  }, [take.assetId]);
-
-  const model = source?.assetId === take.assetId ? source?.model : null;
   if (!model) return null;
   const target = { projectId, sceneId: scene.sceneId, takeId: take.takeId };
   const input = { assetId: take.assetId, body: { prompt, musicVideo: target, ...(model.bidirectionalExtension ? { direction } : {}) } };
@@ -84,6 +93,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false }) {
   };
 
   if (!open) {
+    if (hideTrigger) return null;
     return (
       <button type="button" disabled={busy} onClick={() => setOpen(true)}
         className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"

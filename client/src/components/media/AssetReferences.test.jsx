@@ -18,6 +18,10 @@ afterEach(() => {
 const image = normalizeImage({ filename: 'first frame.png', prompt: 'An image' });
 const video = normalizeVideo({ id: 'video-history-42', filename: 'actual-clip.mp4', prompt: 'A video' });
 const absolute = (path) => new URL(path, location.origin).href;
+const clickMenuAction = (scope, triggerName, itemName) => {
+  fireEvent.click(scope.getByRole('button', { name: triggerName }));
+  fireEvent.click(screen.getByRole('menuitem', { name: itemName }));
+};
 
 describe('asset references on media cards', () => {
   it.each([[image, 'first frame.png', '/data/images/first%20frame.png'], [video, 'video-history-42', '/data/videos/actual-clip.mp4']])(
@@ -28,10 +32,10 @@ describe('asset references on media cards', () => {
       const onClick = vi.fn();
       render(<MediaCard item={item} onPreview={onPreview} onClick={onClick} showCollectionMenu={false} showMoodBoardMenu={false} />);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Copy ID' }));
+      clickMenuAction(screen, 'More actions', 'Copy ID');
       await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(id));
       expect(await screen.findByRole('status')).toHaveTextContent('ID copied');
-      fireEvent.click(screen.getByRole('button', { name: 'Copy URL' }));
+      clickMenuAction(screen, 'More actions', 'Copy URL');
       await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(absolute(path)));
       expect(await screen.findByRole('status')).toHaveTextContent('URL copied');
       expect(onClick).not.toHaveBeenCalled();
@@ -42,7 +46,7 @@ describe('asset references on media cards', () => {
   it.each(['missing', 'denied'])('offers selectable text when clipboard access is %s', async (mode) => {
     vi.stubGlobal('navigator', mode === 'missing' ? {} : { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
     render(<MediaCard item={video} showCollectionMenu={false} showMoodBoardMenu={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy URL' }));
+    clickMenuAction(screen, 'More actions', 'Copy URL');
     const input = await screen.findByRole('textbox', { name: 'URL to copy' });
     expect(input).toHaveValue(absolute('/data/videos/actual-clip.mp4'));
     expect(input).toHaveAttribute('readonly');
@@ -56,12 +60,19 @@ describe('asset references on media cards', () => {
 
   it('does not expose signed, credentialed, or missing file URLs', () => {
     const { rerender } = render(<MediaCard item={{ ...image, downloadUrl: 'https://user:secret@example.com/image.png' }} showCollectionMenu={false} showMoodBoardMenu={false} />);
-    expect(screen.getByRole('button', { name: 'Copy ID' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Copy URL' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Copy ID' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Copy URL' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
     rerender(<MediaCard item={{ ...image, downloadUrl: '/data/images/first.png?token=secret' }} showCollectionMenu={false} showMoodBoardMenu={false} />);
-    expect(screen.queryByRole('button', { name: 'Copy URL' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Copy URL' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
     rerender(<MediaCard item={normalizeVideo({ id: 'legacy' })} showCollectionMenu={false} showMoodBoardMenu={false} />);
-    expect(screen.queryByRole('button', { name: 'Copy URL' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Copy URL' })).toBeNull();
   });
 });
 
@@ -76,9 +87,9 @@ describe('asset references on shot takes', () => {
     render(<SceneTakeStrip scene={scene} kind="video" onOpenPreview={onOpenPreview} onSelect={onSelect} />);
     const card = within(screen.getByRole('listitem'));
 
-    fireEvent.click(card.getByRole('button', { name: 'Copy ID' }));
+    clickMenuAction(card, 'More take actions', 'Copy ID');
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('history-id'));
-    fireEvent.click(card.getByRole('button', { name: 'Copy URL' }));
+    clickMenuAction(card, 'More take actions', 'Copy URL');
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(absolute('/data/videos/timeline%20elsewhere.mp4')));
     expect(getVideoHistoryItem).toHaveBeenCalledWith('history-id', { silent: true });
     expect(onOpenPreview).not.toHaveBeenCalled();
@@ -92,7 +103,7 @@ describe('asset references on shot takes', () => {
     const scene = { sceneId: 'scene-1', order: 0, videoHistoryId: 'history-id' };
     render(<SceneTakeStrip scene={scene} kind="video" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy URL' }));
+    clickMenuAction(screen, 'More take actions', 'Copy URL');
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('URL unavailable for this asset'));
     expect(writeText).not.toHaveBeenCalled();
   });
@@ -103,10 +114,10 @@ describe('asset references on shot takes', () => {
     vi.mocked(getVideoHistoryItem).mockRejectedValue(new Error('offline'));
     const scene = { sceneId: 'scene-1', order: 0, referenceImageId: 'legacy.png', videoHistoryId: 'missing-video' };
     const { rerender } = render(<SceneTakeStrip scene={scene} kind="image" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy URL' }));
+    clickMenuAction(screen, 'More take actions', 'Copy URL');
     await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(absolute('/data/images/legacy.png')));
     rerender(<SceneTakeStrip scene={scene} kind="video" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy URL' }));
+    clickMenuAction(screen, 'More take actions', 'Copy URL');
     expect(await screen.findByRole('status')).toHaveTextContent('Could not get URL');
     expect(writeText).toHaveBeenCalledTimes(1);
   });

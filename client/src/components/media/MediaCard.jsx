@@ -1,23 +1,21 @@
-import { memo, useId, useState } from 'react';
-import { Trash2, Download, Film, Image as ImageIcon, Sparkles, Eye, EyeOff, Maximize2, Smartphone, Wand2, Star, MessageSquare, Pencil, Box, Timer, ThumbsUp, ThumbsDown } from '../icons';
+import { memo, useId, useRef, useState } from 'react';
+import { Trash2, Download, Film, Image as ImageIcon, Sparkles, Eye, EyeOff, Maximize2, Smartphone, Wand2, Star, MessageSquare, Pencil, Box, Timer, ThumbsUp, ThumbsDown, Copy, FolderPlus, LayoutGrid } from '../icons';
 import MediaImage from '../MediaImage';
 import AddToCollectionMenu from './AddToCollectionMenu';
 import MediaHostsChip from './MediaHostsChip';
 import MediaUsageChip from './MediaUsageChip';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
-import AssetReferenceActions from './AssetReferenceActions.jsx';
+import { AssetReferenceFeedback, useAssetReferenceCopy } from './AssetReferenceActions.jsx';
 import { mediaRecordRef, resolveMoodBoardPin } from './mediaDetail.js';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
+import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { loraDisplayName } from './normalize';
 import { formatBytes, formatDurationMs } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 
-// Equal cells. `flex-1` on Remix used to eat the first row, which pushed
-// "Send to 3D" onto the file-action line and left Delete alone under it.
-const CREATE_BTN = 'min-h-[44px] min-w-0 w-full px-1.5 rounded-md text-[11px] font-medium flex items-center justify-center gap-1';
-const FILE_BTN = 'h-full w-full min-w-0 min-h-[44px] px-0 rounded flex items-center justify-center';
+const PRIMARY_BTN = 'min-h-[44px] min-w-0 flex-1 px-2.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5';
 
 const TONE = {
   accent: 'bg-port-accent/20 hover:bg-port-accent/40 text-port-accent',
@@ -27,81 +25,117 @@ const TONE = {
   danger: 'bg-port-error/20 hover:bg-port-error/40 text-port-error',
 };
 
-// Five file actions fit one row once the card interior is ~176px (the five-up
-// recent-renders column). Narrower — two-up on a phone — keeps three columns
-// so a cell stays near 40px instead of shrinking to ~20px. A hard 44px
-// min-width cannot fit five controls in that column, which is the wrap the
-// card used to show.
-function fileActionGridClass(count) {
-  if (count <= 1) return 'grid-cols-1';
-  if (count === 2) return 'grid-cols-2';
-  if (count === 3) return 'grid-cols-3';
-  if (count === 4) return 'grid-cols-2 @min-[11rem]:grid-cols-4';
-  return 'grid-cols-3 @min-[11rem]:grid-cols-5';
-}
-
-function CreateAction({ tone, icon: Icon, label, title, ariaLabel, onClick, className = '' }) {
+function PrimaryCardAction({ tone, icon: Icon, label, title, ariaLabel, onClick }) {
   return (
     <button
       type="button"
       onClick={onClick}
       title={title}
       aria-label={ariaLabel}
-      className={`${CREATE_BTN} ${tone} ${className}`}
+      className={`${PRIMARY_BTN} ${tone}`}
     >
       <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-      <span className="truncate">{label}</span>
+      <span className="whitespace-nowrap">{label}</span>
     </button>
   );
 }
 
-function buildCreateActions(item, isVideo, {
+// Single source of truth for MediaCard create actions. `placement` splits the
+// primary create action onto the card ('card') and the rest into OverflowMenu
+// ('menu') so no action is defined twice.
+export function buildCreateActions(item, isVideo, {
   onRemix, onSendToImage, onSendToVideo, onSendTo3d, onAnnotate,
   onContinue, onFinish, finishTitle, onUpscale, onMakeVertical, onToggleVerticalPicker,
 }) {
-  // Send actions come before Draw so the image-gen card (no annotate handler)
-  // stays a 2×2: Remix, i2i, Video, 3D. Draw wraps under that set when present.
   return [
-    onRemix && {
-      key: 'remix', tone: TONE.accent, icon: Sparkles, label: 'Remix',
+    !isVideo && onRemix && {
+      key: 'remix', placement: 'card', group: 'Create', tone: TONE.accent, icon: Sparkles, label: 'Remix',
       title: 'Reuse prompt and settings', onClick: () => onRemix(item),
     },
-    !isVideo && onSendToImage && {
-      key: 'i2i', tone: TONE.accent, icon: Wand2, label: 'i2i',
-      title: 'Open this image in Image Gen as the image-to-image source',
-      ariaLabel: 'Send to image-to-image', onClick: () => onSendToImage(item),
-    },
-    !isVideo && onSendToVideo && {
-      key: 'video', tone: TONE.success, icon: Film, label: 'Video',
-      title: 'Send to Video', ariaLabel: 'Send to Video', onClick: () => onSendToVideo(item),
-    },
-    !isVideo && onSendTo3d && {
-      key: '3d', tone: TONE.purple, icon: Box, label: '3D',
-      title: 'Send this image to the 3D page to generate a mesh',
-      ariaLabel: 'Send to 3D', onClick: () => onSendTo3d(item),
-    },
-    !isVideo && onAnnotate && {
-      key: 'draw', tone: TONE.accent, icon: Pencil, label: 'Draw',
-      title: 'Annotate (draw over this image)', ariaLabel: 'Annotate image',
-      onClick: () => onAnnotate(item),
-    },
     isVideo && onContinue && {
-      key: 'continue', tone: TONE.accent, icon: ImageIcon, label: 'Continue',
+      key: 'continue', placement: 'card', group: 'Create', tone: TONE.accent, icon: ImageIcon, label: 'Continue',
       title: 'Use last frame as Image Gen source', onClick: () => onContinue(item),
     },
+    !isVideo && onSendToImage && {
+      key: 'i2i', placement: 'menu', group: 'Create', icon: Wand2, label: 'Send to image-to-image',
+      title: 'Open this image in Image Gen as the image-to-image source',
+      onClick: () => onSendToImage(item),
+    },
+    !isVideo && onSendToVideo && {
+      key: 'video', placement: 'menu', group: 'Create', icon: Film, label: 'Send to Video',
+      title: 'Send to Video', onClick: () => onSendToVideo(item),
+    },
+    !isVideo && onSendTo3d && {
+      key: '3d', placement: 'menu', group: 'Create', icon: Box, label: 'Send to 3D',
+      title: 'Send this image to the 3D page to generate a mesh',
+      onClick: () => onSendTo3d(item),
+    },
+    !isVideo && onAnnotate && {
+      key: 'draw', placement: 'menu', group: 'Create', icon: Pencil, label: 'Annotate image',
+      title: 'Annotate (draw over this image)', onClick: () => onAnnotate(item),
+    },
     isVideo && onFinish && {
-      key: 'finish', tone: TONE.success, icon: Sparkles, label: 'Finish',
+      key: 'finish', placement: 'menu', group: 'Create', icon: Sparkles, label: 'Finish',
       title: finishTitle, onClick: () => onFinish(item),
     },
     isVideo && onUpscale && !item.upscaledFrom && {
-      key: 'upscale', tone: TONE.neutral, icon: Maximize2, label: '2×',
-      title: 'Upscale 2×', ariaLabel: 'Upscale 2×', onClick: () => onUpscale(item),
+      key: 'upscale', placement: 'menu', group: 'Create', icon: Maximize2, label: 'Upscale 2×',
+      title: 'Upscale 2×', onClick: () => onUpscale(item),
     },
     isVideo && onMakeVertical && !item.verticalFrom && {
-      key: 'vertical', tone: TONE.neutral, icon: Smartphone, label: 'Tall',
-      title: 'Make a vertical copy (blurred fill)', ariaLabel: 'Make vertical', onClick: onToggleVerticalPicker,
+      key: 'vertical', placement: 'menu', group: 'Create', icon: Smartphone, label: 'Make vertical',
+      title: 'Make a vertical copy (blurred fill)', onClick: onToggleVerticalPicker,
+    },
+    isVideo && onRemix && {
+      key: 'remix', placement: 'menu', group: 'Create', icon: Sparkles, label: 'Remix',
+      title: 'Reuse prompt and settings', onClick: () => onRemix(item),
     },
   ].filter(Boolean);
+}
+
+function buildReferenceAndFileActions(item, {
+  refCopy, showCollectionMenu, showMoodBoardMenu, canPinMoodBoard,
+  onOpenCollection, onOpenMoodBoard, onToggleHidden, canDelete, onArmDelete,
+}) {
+  return [
+    refCopy.canCopyId && {
+      key: 'copy-id', placement: 'menu', group: 'Reference', icon: Copy, label: 'Copy ID',
+      disabled: refCopy.working, onClick: () => refCopy.copy('ID'),
+    },
+    refCopy.canCopyUrl && {
+      key: 'copy-url', placement: 'menu', group: 'Reference', icon: Copy, label: 'Copy URL',
+      disabled: refCopy.working, onClick: () => refCopy.copy('URL'),
+    },
+    showCollectionMenu && {
+      key: 'collection', placement: 'menu', group: 'File', icon: FolderPlus, label: 'Add to collection',
+      onClick: onOpenCollection,
+    },
+    showMoodBoardMenu && canPinMoodBoard && {
+      key: 'mood-board', placement: 'menu', group: 'File', icon: LayoutGrid, label: 'Pin to mood board',
+      onClick: onOpenMoodBoard,
+    },
+    item.downloadUrl && {
+      key: 'download', placement: 'menu', group: 'File', icon: Download, label: 'Download',
+      title: 'Download', href: assetDownloadUrl(item.downloadUrl), download: true,
+    },
+    onToggleHidden && {
+      key: 'hide', placement: 'menu', group: 'File',
+      icon: item.hidden ? EyeOff : Eye,
+      label: item.hidden ? 'Unhide' : 'Hide',
+      title: item.hidden ? 'Unhide (move out of hidden section)' : 'Hide (move to hidden section)',
+      onClick: () => onToggleHidden(item),
+    },
+    canDelete && {
+      key: 'delete', placement: 'menu', group: 'File', icon: Trash2, label: 'Delete',
+      title: 'Delete', tone: 'danger', onClick: onArmDelete,
+    },
+  ].filter(Boolean);
+}
+
+function toOverflowMenuItem(action) {
+  const base = { id: action.key, label: action.label, icon: action.icon, title: action.title, tone: action.tone, group: action.group };
+  if (action.href) return { ...base, href: action.href, download: action.download };
+  return { ...base, disabled: action.disabled, onSelect: action.onClick };
 }
 
 function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pressed, selectionOrderId }) {
@@ -300,19 +334,34 @@ function MediaCard({
   const isVideo = kind === 'video';
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pickingVertical, setPickingVertical] = useState(false);
+  const [activePicker, setActivePicker] = useState(null);
+  const overflowTriggerRef = useRef(null);
   const selectionOrderId = useId();
   const pendingDelete = Boolean(item.pendingDelete);
   const canDelete = Boolean(onDelete) && !pendingDelete;
-  const createActions = buildCreateActions(item, isVideo, {
-    onRemix, onSendToImage, onSendToVideo, onSendTo3d, onAnnotate,
-    onContinue, onFinish, finishTitle, onUpscale, onMakeVertical,
-    onToggleVerticalPicker: () => setPickingVertical((open) => !open),
-  });
-  const fileActionCount = (showCollectionMenu ? 1 : 0)
-    + (showMoodBoardMenu && resolveMoodBoardPin(item) ? 1 : 0)
-    + 1
-    + (onToggleHidden ? 1 : 0)
-    + (canDelete ? 1 : 0);
+  const canPinMoodBoard = Boolean(resolveMoodBoardPin(item));
+  const refCopy = useAssetReferenceCopy({ assetId: mediaRecordRef(item), url: item.filename ? downloadUrl : null });
+
+  const allActions = [
+    ...buildCreateActions(item, isVideo, {
+      onRemix, onSendToImage, onSendToVideo, onSendTo3d, onAnnotate,
+      onContinue, onFinish, finishTitle, onUpscale, onMakeVertical,
+      onToggleVerticalPicker: () => setPickingVertical((open) => !open),
+    }),
+    ...buildReferenceAndFileActions(item, {
+      refCopy,
+      showCollectionMenu,
+      showMoodBoardMenu,
+      canPinMoodBoard,
+      onOpenCollection: () => setActivePicker('collection'),
+      onOpenMoodBoard: () => setActivePicker('mood-board'),
+      onToggleHidden,
+      canDelete,
+      onArmDelete: () => setConfirmingDelete(true),
+    }),
+  ];
+  const cardActions = allActions.filter((action) => action.placement === 'card');
+  const menuItems = allActions.filter((action) => action.placement === 'menu').map(toOverflowMenuItem);
 
   return (
     <div className={`min-w-0 bg-port-card border rounded-xl ${selected ? 'border-port-accent' : 'border-port-border'}`}>
@@ -343,7 +392,15 @@ function MediaCard({
           onCancel={hideActions ? undefined : onCancelPendingDelete}
         />
         {!hideActions && confirmingDelete && canDelete && (
-          <MediaDeleteConfirm item={item} usages={usages} onDelete={onDelete} onCancel={() => setConfirmingDelete(false)} />
+          <MediaDeleteConfirm
+            item={item}
+            usages={usages}
+            onDelete={onDelete}
+            onCancel={() => {
+              setConfirmingDelete(false);
+              requestAnimationFrame(() => overflowTriggerRef.current?.focus());
+            }}
+          />
         )}
         {!hideActions && pickingVertical && onMakeVertical && (
           <div role="group" aria-label="Vertical ratio" className="flex flex-wrap items-center gap-1 text-[11px]">
@@ -360,60 +417,41 @@ function MediaCard({
             ))}
           </div>
         )}
-        {!hideActions && !confirmingDelete && (
-          <div className="@container space-y-1.5">
-            <AssetReferenceActions assetId={mediaRecordRef(item)} url={item.filename ? downloadUrl : null} />
-            {createActions.length > 0 && (
-              <div role="group" aria-label="Create from this render" className="grid grid-cols-2 gap-1">
-                {createActions.map(({ key, ...action }) => (
-                  <CreateAction
-                    key={key}
-                    {...action}
-                    className={createActions.length === 1 ? 'col-span-2' : ''}
-                  />
-                ))}
-              </div>
-            )}
-            <div
-              role="group"
-              aria-label="File actions"
-              className={`grid gap-1 border-t border-port-border/70 pt-1.5 ${fileActionGridClass(fileActionCount)}`}
-            >
-              {showCollectionMenu && <AddToCollectionMenu item={item} size="fill" />}
-              {showMoodBoardMenu && <PinToMoodBoardMenu item={item} size="fill" />}
-              <a
-                href={assetDownloadUrl(downloadUrl)}
-                download
-                className={`${FILE_BTN} ${TONE.neutral}`}
-                title="Download"
-                aria-label="Download"
-              >
-                <Download className="w-3.5 h-3.5" />
-              </a>
-              {onToggleHidden && (
-                <button
-                  type="button"
-                  onClick={() => onToggleHidden(item)}
-                  className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${FILE_BTN} ${TONE.neutral}`}
-                  aria-label={item.hidden ? 'Unhide (move out of hidden section)' : 'Hide (move to hidden section)'}
-                  title={item.hidden ? 'Unhide (move out of hidden section)' : 'Hide (move to hidden section)'}
-                >
-                  {item.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              )}
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmingDelete(true)}
-                  className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${FILE_BTN} ${TONE.danger}`}
-                  aria-label="Delete"
-                  title="Delete"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+        {!hideActions && !confirmingDelete && (cardActions.length > 0 || menuItems.length > 0) && (
+          <div className="space-y-1.5">
+            <div role="group" aria-label="Card actions" className="flex items-center gap-1.5 pt-1 border-t border-port-border/70">
+              {cardActions.map(({ key, ...action }) => (
+                <PrimaryCardAction key={key} {...action} />
+              ))}
+              {menuItems.length > 0 && (
+                <OverflowMenu
+                  label="More actions"
+                  items={menuItems}
+                  triggerRef={overflowTriggerRef}
+                  className={cardActions.length === 0 ? 'ml-auto' : 'shrink-0'}
+                />
               )}
             </div>
+            <AssetReferenceFeedback status={refCopy.status} manual={refCopy.manual} onDismiss={refCopy.dismiss} />
           </div>
+        )}
+        {!hideActions && showCollectionMenu && (
+          <AddToCollectionMenu
+            item={item}
+            hideTrigger
+            anchorRef={overflowTriggerRef}
+            open={activePicker === 'collection'}
+            onOpenChange={(open) => setActivePicker(open ? 'collection' : null)}
+          />
+        )}
+        {!hideActions && showMoodBoardMenu && canPinMoodBoard && (
+          <PinToMoodBoardMenu
+            item={item}
+            hideTrigger
+            anchorRef={overflowTriggerRef}
+            open={activePicker === 'mood-board'}
+            onOpenChange={(open) => setActivePicker(open ? 'mood-board' : null)}
+          />
         )}
       </div>
     </div>

@@ -1,10 +1,12 @@
 import { plateReviewEvidence, plateRequirements } from '../../../../../server/lib/musicVideo/musicVideoPlateEvidence.js';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 
 const take = (takeId, assetId, extra = {}) => ({ takeId, kind: 'image', assetId, status: 'candidate', source: 'generated', ...extra });
 const scene = { sceneId: 's1', order: 0, referenceImageId: 'a.png', takes: [take('t1', 'a.png'), take('t2', 'b.png', { status: 'rejected' })] };
+const openTakeMenu = (scope = screen) => fireEvent.click(scope.getByRole('button', { name: 'More take actions' }));
 
 it('flags a clip whose external cast guides cannot be tracked', () => {
   const clip = { takeId: 'v1', kind: 'video', assetId: 'clip', status: 'candidate',
@@ -35,7 +37,8 @@ describe('rejecting a take versus marking it bad', () => {
     expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
 
     const rejectedCard = within(screen.getByRole('button', { name: 'Restore' }).closest('li'));
-    fireEvent.click(rejectedCard.getByRole('button', { name: 'Edit take note' }));
+    openTakeMenu(rejectedCard);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit take note' }));
     expect(rejectedCard.getByRole('textbox', { name: 'Take note' })).toHaveFocus();
     expect(rejectedCard.getByRole('textbox', { name: 'Take note' })).toHaveValue('Existing note');
   });
@@ -48,13 +51,16 @@ describe('rejecting a take versus marking it bad', () => {
     expect(screen.getByRole('button', { name: 'Restore' })).toBeTruthy();
     expect(screen.queryByText(/generated/)).toBeNull();
     expect(screen.queryByText('Bad', { selector: 'span' })).toBeNull();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Bad' })[1]);
+    const secondCard = within(screen.getAllByRole('listitem')[1]);
+    openTakeMenu(secondCard);
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Bad' }));
     expect(onMark).toHaveBeenCalledWith(scene.takes[1], 'bad');
     rerender(<SceneTakeStrip scene={scene} kind="image" marks={{ 'image:b.png': 'bad' }} onMark={onMark} />);
-    // The pressed toggle carries the mark; the frame itself wears no Bad label.
+    // The checked menu item carries the mark; the frame itself wears no Bad label.
     expect(screen.queryByText('Bad', { selector: 'span' })).toBeNull();
-    const toggle = screen.getAllByRole('button', { name: 'Bad' })[1];
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    openTakeMenu(secondCard);
+    const toggle = screen.getByRole('menuitemcheckbox', { name: 'Bad' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(toggle);
     expect(onMark).toHaveBeenLastCalledWith(scene.takes[1], null);
   });
@@ -80,11 +86,14 @@ it('shows a verdict only after a check, opens it to the misses, and checks a fra
   const fresh = { ...scene, framePrompt: 'A desk with a chair', takes: [take('t1', 'a.png')] };
   const { rerender } = render(<SceneTakeStrip scene={fresh} kind="image" onCheck={onCheck} checking={new Set()} />);
   expect(screen.queryByText(/Unverified|Unclear|Issues|Checked/)).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+  openTakeMenu();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Check' }));
   expect(onCheck).toHaveBeenCalledWith(fresh.takes[0]);
 
   rerender(<SceneTakeStrip scene={fresh} kind="image" onCheck={onCheck} checking={new Set(['t1'])} />);
-  expect(screen.getByRole('button', { name: 'Checking' })).toBeDisabled();
+  openTakeMenu();
+  expect(screen.getByRole('menuitem', { name: 'Checking' })).toBeDisabled();
+  fireEvent.keyDown(document, { key: 'Escape' });
 
   fresh.takes[0].plateEvidence = plateReviewEvidence(fresh, 'a.png', 'manual-example', JSON.stringify({ checks: plateRequirements(fresh).map(({ id }) => ({
     id, status: id === 'plate-prompt' ? 'fail' : 'pass', note: id === 'plate-prompt' ? 'There is no chair.' : 'Clean',
@@ -97,11 +106,48 @@ it('shows a verdict only after a check, opens it to the misses, and checks a fra
   expect(screen.getByText('There is no chair.')).toBeInTheDocument();
 });
 
-// Uniquely catches the take card's copy actions reverting to the full-width buttons.
-it('shows compact copy chips on a take card', () => {
-  render(<SceneTakeStrip scene={scene} kind="image" />);
-  const copyId = screen.getAllByRole('button', { name: 'Copy ID' })[0];
-  expect(copyId.textContent.trim()).toBe('ID');
+// Keeps at most three visible actions on a take card and groups secondary actions in OverflowMenu.
+it('limits visible take actions to three and groups secondary actions in the overflow menu', async () => {
+  const user = userEvent.setup();
+  const project = { id: 'mv-example', scenes: [scene, { sceneId: 's2', order: 1 }] };
+  const candidate = take('t2', 'b.png');
+  const shot = { ...scene, takes: [take('t1', 'a.png'), candidate] };
+  render(
+    <SceneTakeStrip
+      scene={shot}
+      project={project}
+      kind="image"
+      onSelect={vi.fn()}
+      onReview={vi.fn()}
+      onMark={vi.fn()}
+      onCheck={vi.fn()}
+      onMove={vi.fn()}
+      onRefine={vi.fn()}
+    />
+  );
+
+  const secondCard = within(screen.getAllByRole('listitem')[1]);
+  const actionButtons = secondCard.getAllByRole('button')
+    .filter((button) => button.getAttribute('aria-label') !== 'View frame take full size');
+  expect(actionButtons).toHaveLength(3);
+  expect(secondCard.getByRole('button', { name: 'Use' })).toBeInTheDocument();
+  expect(secondCard.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
+  const trigger = secondCard.getByRole('button', { name: 'More take actions' });
+  expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+
+  trigger.focus();
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('group', { name: 'Create' })).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Review' })).toBeInTheDocument();
+  expect(screen.getByRole('group', { name: 'Reference' })).toBeInTheDocument();
+  expect(screen.getAllByRole('separator')).toHaveLength(2);
+  expect(screen.getByRole('menuitem', { name: 'Refine take' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitemcheckbox', { name: 'Bad' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Check' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Move' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Edit take note' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Copy ID' })).toBeInTheDocument();
+  expect(screen.getByRole('menuitem', { name: 'Copy URL' })).toBeInTheDocument();
 });
 
 // A camera-bound review must stay visible for its exact project camera and retire when its rule changes.
@@ -160,9 +206,13 @@ it('moves an unused take (a rejected one included) to another shot picked by num
   const onMove = vi.fn();
   const project = { id: 'mv-example', scenes: [scene, { sceneId: 's3', order: 2, label: 'Waves' }, { sceneId: 's2', order: 1 }] };
   render(<SceneTakeStrip scene={scene} project={project} kind="image" onMove={onMove} />);
-  const moves = screen.getAllByRole('button', { name: 'Move' });
-  expect(moves).toHaveLength(1);
-  fireEvent.click(moves[0]);
+  const [firstCard, secondCard] = screen.getAllByRole('listitem').map((item) => within(item));
+  openTakeMenu(firstCard);
+  expect(screen.queryByRole('menuitem', { name: 'Move' })).toBeNull();
+  fireEvent.keyDown(document, { key: 'Escape' });
+
+  openTakeMenu(secondCard);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Move' }));
   const picker = screen.getByLabelText('Move take to shot');
   expect([...picker.options].map((option) => option.textContent)).toEqual(['Move to shot…', 'Shot 2', 'Shot 3 · Waves']);
   fireEvent.change(picker, { target: { value: 's3' } });
@@ -181,6 +231,7 @@ it('keeps the greybox guide out of timeline selection and flags a changed source
   expect(screen.queryByRole('button', { name: 'Use' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'First still' })).toHaveAttribute('href', '/data/images/first.png');
   expect(screen.getByRole('link', { name: 'Last still' })).toHaveAttribute('href', '/data/images/last.png');
-  fireEvent.click(screen.getByRole('button', { name: 'Refine from guide' }));
+  openTakeMenu();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Refine from guide' }));
   expect(onRefine).toHaveBeenCalledWith(guide);
 });

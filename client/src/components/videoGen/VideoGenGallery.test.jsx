@@ -48,15 +48,19 @@ const renderGallery = ({ records, models, hidden = [], showHidden = false, onFin
   return { onFinish };
 };
 
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+
 describe('VideoGenGallery — Finish action (#3696)', () => {
   it('offers Finish for a reproducible text-to-video draft with an available delivery model', () => {
     renderGallery({ records: [videoRecord()], models: [DRAFT_MODEL, DELIVERY_MODEL] });
-    expect(screen.getByRole('button', { name: /Finish/i })).toBeInTheDocument();
+    openMore();
+    expect(screen.getByRole('menuitem', { name: /Finish/i })).toBeInTheDocument();
   });
 
   it('names the delivery model in the affordance so the user knows what they are switching to', () => {
     renderGallery({ records: [videoRecord()], models: [DRAFT_MODEL, DELIVERY_MODEL] });
-    expect(screen.getByRole('button', { name: /Finish/i })).toHaveAttribute(
+    openMore();
+    expect(screen.getByRole('menuitem', { name: /Finish/i })).toHaveAttribute(
       'title',
       expect.stringContaining('Delivery (20-step)'),
     );
@@ -64,7 +68,8 @@ describe('VideoGenGallery — Finish action (#3696)', () => {
 
   it('hands the raw record plus the resolved target to the handler — and starts nothing itself', () => {
     const { onFinish } = renderGallery({ records: [videoRecord()], models: [DRAFT_MODEL, DELIVERY_MODEL] });
-    fireEvent.click(screen.getByRole('button', { name: /Finish/i }));
+    openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Finish/i }));
     expect(onFinish).toHaveBeenCalledTimes(1);
     const [raw, target] = onFinish.mock.calls[0];
     expect(raw.id).toBe('rec-1');
@@ -76,18 +81,21 @@ describe('VideoGenGallery — Finish action (#3696)', () => {
       records: [videoRecord({ mode: 'image', conditioning: ['image'] })],
       models: [DRAFT_MODEL, DELIVERY_MODEL],
     });
-    expect(screen.queryByRole('button', { name: /Finish/i })).toBeNull();
+    openMore();
+    expect(screen.queryByRole('menuitem', { name: /Finish/i })).toBeNull();
   });
 
   it('omits Finish for a legacy record with no durable re-render inputs', () => {
     const { renderInputsVersion, conditioning, ...legacy } = videoRecord();
     renderGallery({ records: [legacy], models: [DRAFT_MODEL, DELIVERY_MODEL] });
-    expect(screen.queryByRole('button', { name: /Finish/i })).toBeNull();
+    openMore();
+    expect(screen.queryByRole('menuitem', { name: /Finish/i })).toBeNull();
   });
 
   it('omits Finish when the delivery model is not installed here', () => {
     renderGallery({ records: [videoRecord()], models: [DRAFT_MODEL] });
-    expect(screen.queryByRole('button', { name: /Finish/i })).toBeNull();
+    openMore();
+    expect(screen.queryByRole('menuitem', { name: /Finish/i })).toBeNull();
   });
 
   it('offers Finish in the expanded hidden section too — a chain\'s first chunk is a real draft', () => {
@@ -97,7 +105,8 @@ describe('VideoGenGallery — Finish action (#3696)', () => {
       showHidden: true,
       models: [DRAFT_MODEL, DELIVERY_MODEL],
     });
-    fireEvent.click(screen.getByRole('button', { name: /Finish/i }));
+    openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Finish/i }));
     expect(onFinish.mock.calls[0][0].id).toBe('rec-hidden');
   });
 
@@ -120,8 +129,9 @@ describe('VideoGenGallery — Finish action (#3696)', () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.queryByRole('button', { name: /Finish/i })).toBeNull();
     expect(screen.getByRole('button', { name: /Continue/i })).toBeInTheDocument();
+    openMore();
+    expect(screen.queryByRole('menuitem', { name: /Finish/i })).toBeNull();
   });
 });
 
@@ -129,7 +139,8 @@ describe('VideoGenGallery — Remix action', () => {
   it('offers Remix and hands the raw record to the handler', () => {
     const onRemix = vi.fn();
     renderGallery({ records: [videoRecord()], models: [DRAFT_MODEL, DELIVERY_MODEL], onRemix });
-    fireEvent.click(screen.getByRole('button', { name: /Remix/i }));
+    openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Remix/i }));
     expect(onRemix).toHaveBeenCalledTimes(1);
     expect(onRemix.mock.calls[0][0].id).toBe('rec-1');
     expect(onRemix.mock.calls[0][0].prompt).toBe('a quiet street at dusk');
@@ -144,12 +155,14 @@ describe('VideoGenGallery — Remix action', () => {
       models: [DRAFT_MODEL, DELIVERY_MODEL],
       onRemix,
     });
-    fireEvent.click(screen.getByRole('button', { name: /Remix/i }));
+    openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Remix/i }));
     expect(onRemix.mock.calls[0][0].id).toBe('rec-hidden');
   });
 
   it('omits Remix when no handler is supplied', () => {
     renderGallery({ records: [videoRecord()], models: [DRAFT_MODEL, DELIVERY_MODEL] });
-    expect(screen.queryByRole('button', { name: /Remix/i })).toBeNull();
+    openMore();
+    expect(screen.queryByRole('menuitem', { name: /Remix/i })).toBeNull();
   });
 });

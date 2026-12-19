@@ -23,10 +23,17 @@ const SIZES = {
   fill: { button: 'h-full w-full min-w-0 min-h-[44px] px-0 py-1 text-[10px]', icon: 'w-3.5 h-3.5' },
 };
 
-export default function AddToCollectionMenu({ item, size = 'sm' }) {
-  const [open, setOpen] = useState(false);
+export default function AddToCollectionMenu({ item, size = 'sm', open: openProp, onOpenChange, anchorRef: externalAnchorRef, hideTrigger = false }) {
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = openProp ?? innerOpen;
+  const setOpen = useCallback((next) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) onOpenChange(value);
+    else setInnerOpen(value);
+  }, [onOpenChange, open]);
   const [busyId, setBusyId] = useState(null);
   const triggerRef = useRef(null);
+  const pickerAnchorRef = externalAnchorRef || triggerRef;
 
   const itemKey = item.key;
   const itemRef = item.kind === 'video' ? item.id : item.filename;
@@ -103,18 +110,20 @@ export default function AddToCollectionMenu({ item, size = 'sm' }) {
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={handleToggleOpen}
-        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${sizeCls.button} bg-port-border hover:bg-port-border/70 text-white rounded flex items-center justify-center`}
-        title="Add to collection" aria-label="Add to collection"
-        aria-expanded={open}
-      >
-        <FolderPlus className={sizeCls.icon} />
-      </button>
+      {!hideTrigger && (
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={handleToggleOpen}
+          className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${sizeCls.button} bg-port-border hover:bg-port-border/70 text-white rounded flex items-center justify-center`}
+          title="Add to collection" aria-label="Add to collection"
+          aria-expanded={open}
+        >
+          <FolderPlus className={sizeCls.icon} />
+        </button>
+      )}
       <CollectionPickerShell
-        anchorRef={triggerRef}
+        anchorRef={pickerAnchorRef}
         open={open}
         onClose={() => setOpen(false)}
         title="Collections"

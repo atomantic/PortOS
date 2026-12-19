@@ -1,9 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
-import MediaCard from './MediaCard';
+import MediaCard, { buildCreateActions } from './MediaCard';
 import MediaGalleryTile from './MediaGalleryTile';
 import { normalizeImage, normalizeVideo } from './normalize';
+
+function openMoreMenu(scope = screen) {
+  fireEvent.click(scope.getByRole('button', { name: 'More actions' }));
+}
 
 const socketHandlers = new Map();
 vi.mock('../../services/socket', () => ({
@@ -169,8 +174,9 @@ describe('MediaCard', () => {
     const onDelete = vi.fn();
     render(<MediaCard item={imageItem} onDelete={onDelete} showCollectionMenu={false} showMoodBoardMenu={false} />);
 
-    // First click on the trash button arms confirmation — it must NOT delete yet.
-    fireEvent.click(screen.getByTitle('Delete'));
+    // First click on Delete in the overflow menu arms confirmation — it must NOT delete yet.
+    openMoreMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.getByText('Delete this image?')).toBeInTheDocument();
 
@@ -190,7 +196,8 @@ describe('MediaCard', () => {
     fireEvent.click(screen.getByRole('button', { name: /Used ×2/ }));
     expect(screen.getByRole('link', { name: 'Music video · Example Song · Shot 4' })).toHaveAttribute('href', '/music-video/mv-1/scene/s-4');
 
-    fireEvent.click(screen.getByTitle('Delete'));
+    openMoreMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(screen.getByText(/Used in 2 places/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete anyway' }));
@@ -201,16 +208,18 @@ describe('MediaCard', () => {
     const onDelete = vi.fn();
     render(<MediaCard item={imageItem} onDelete={onDelete} showCollectionMenu={false} showMoodBoardMenu={false} />);
 
-    fireEvent.click(screen.getByTitle('Delete'));
+    openMoreMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     expect(onDelete).not.toHaveBeenCalled();
     expect(screen.queryByText('Delete this image?')).not.toBeInTheDocument();
-    // Action row is restored, so the trash button is available again.
-    expect(screen.getByTitle('Delete')).toBeInTheDocument();
+    // Action row is restored, so the overflow menu is available again.
+    openMoreMenu();
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 
-  it('offers Remix for videos when the handler is provided', () => {
+  it('offers Remix for videos in the overflow menu when the handler is provided', () => {
     const onRemix = vi.fn();
     const videoItem = { ...imageItem, kind: 'video', key: 'video:clip-1', id: 'clip-1', filename: 'clip.mp4' };
     render(
@@ -222,7 +231,8 @@ describe('MediaCard', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Remix/i }));
+    openMoreMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Remix/i }));
     expect(onRemix).toHaveBeenCalledWith(videoItem);
   });
 
@@ -234,58 +244,65 @@ describe('MediaCard', () => {
         showMoodBoardMenu={false}
       />
     );
-    expect(screen.queryByRole('button', { name: /Remix/i })).toBeNull();
+    openMoreMenu();
+    expect(screen.queryByRole('menuitem', { name: /Remix/i })).toBeNull();
   });
 
-  it('gives creative actions equal labeled cells, apart from the file toolbar', () => {
-    render(
+  it('keeps at most three visible actions on the card and groups the rest in the overflow menu', () => {
+    const { container } = render(
       <MediaCard
         item={imageItem}
         onRemix={vi.fn()}
         onSendToImage={vi.fn()}
         onSendToVideo={vi.fn()}
         onSendTo3d={vi.fn()}
+        onAnnotate={vi.fn()}
+        onToggleStar={vi.fn()}
         onDelete={vi.fn()}
         onToggleHidden={vi.fn()}
       />
     );
 
-    const remix = screen.getByRole('button', { name: 'Remix' });
-    const i2i = screen.getByRole('button', { name: 'Send to image-to-image' });
-    const video = screen.getByRole('button', { name: 'Send to Video' });
-    const to3d = screen.getByRole('button', { name: 'Send to 3D' });
-    const remove = screen.getByTitle('Delete');
+    // Visible buttons on the card: tile preview + Favorite + Remix + More actions (3 action buttons).
+    const cardButtons = within(container).getAllByRole('button');
+    const actionButtons = cardButtons.filter((button) => button.getAttribute('aria-label') !== imageItem.prompt);
+    expect(actionButtons).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Favorite' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remix' })).toBeInTheDocument();
+    const overflowTrigger = screen.getByRole('button', { name: 'More actions' });
+    expect(overflowTrigger).toHaveAttribute('aria-haspopup', 'menu');
 
-    expect(i2i).toHaveTextContent('i2i');
-    expect(video).toHaveTextContent('Video');
-    expect(to3d).toHaveTextContent('3D');
+    // Secondary actions live in grouped sections inside the menu.
+    fireEvent.click(overflowTrigger);
+    const createGroup = screen.getByRole('group', { name: 'Create' });
+    const refGroup = screen.getByRole('group', { name: 'Reference' });
+    const fileGroup = screen.getByRole('group', { name: 'File' });
+    expect(screen.getAllByRole('separator')).toHaveLength(2);
 
-    const create = screen.getByRole('group', { name: 'Create from this render' });
-    expect(create).toHaveClass('grid-cols-2');
-    expect(create).toContainElement(remix);
-    expect(create).toContainElement(to3d);
-    expect(create).not.toContainElement(remove);
-    for (const button of [remix, i2i, video, to3d]) {
-      expect(button.className).not.toMatch(/\bflex-1\b/);
-      expect(button).toHaveClass('w-full');
-    }
-
-    const files = screen.getByRole('group', { name: 'File actions' });
-    expect(files).toContainElement(remove);
-    expect(files).toHaveClass('grid-cols-3', '@min-[11rem]:grid-cols-5');
-    expect(files).not.toContainElement(remix);
+    expect(within(createGroup).getByRole('menuitem', { name: 'Send to image-to-image' })).toBeInTheDocument();
+    expect(within(createGroup).getByRole('menuitem', { name: 'Send to Video' })).toBeInTheDocument();
+    expect(within(createGroup).getByRole('menuitem', { name: 'Send to 3D' })).toBeInTheDocument();
+    expect(within(createGroup).getByRole('menuitem', { name: 'Annotate image' })).toBeInTheDocument();
+    expect(within(refGroup).getByRole('menuitem', { name: 'Copy ID' })).toBeInTheDocument();
+    expect(within(refGroup).getByRole('menuitem', { name: 'Copy URL' })).toBeInTheDocument();
+    expect(within(fileGroup).getByRole('menuitem', { name: 'Add to collection' })).toBeInTheDocument();
+    expect(within(fileGroup).getByRole('menuitem', { name: 'Pin to mood board' })).toBeInTheDocument();
+    expect(within(fileGroup).getByRole('menuitem', { name: 'Download' })).toHaveAttribute('download');
+    expect(within(fileGroup).getByRole('menuitem', { name: 'Hide' })).toBeInTheDocument();
+    expect(within(fileGroup).getByRole('menuitem', { name: 'Delete' })).toHaveClass('text-port-error');
   });
 
-  it('sizes the file-action grid for the pins the menu can offer', () => {
+  it('includes Pin to mood board in the menu only when the item can be pinned', () => {
     const item = { ...imageItem, key: `image:${'a'.repeat(257)}`, previewUrl: null };
     const { rerender } = render(<MediaCard item={item} showCollectionMenu={false} />);
 
-    expect(screen.queryByRole('button', { name: 'Pin to mood board' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'File actions' })).toHaveClass('grid-cols-1');
+    openMoreMenu();
+    expect(screen.queryByRole('menuitem', { name: 'Pin to mood board' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     rerender(<MediaCard item={{ ...item, previewUrl: imageItem.previewUrl }} showCollectionMenu={false} />);
-    expect(screen.getByRole('button', { name: 'Pin to mood board' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'File actions' })).toHaveClass('grid-cols-2');
+    openMoreMenu();
+    expect(screen.getByRole('menuitem', { name: 'Pin to mood board' })).toBeInTheDocument();
   });
 
   it('offers the image-to-Three.js handoff only when its handler is provided', () => {
@@ -299,7 +316,8 @@ describe('MediaCard', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send to 3D' }));
+    openMoreMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Send to 3D' }));
     expect(onSendTo3d).toHaveBeenCalledWith(imageItem);
 
     rerender(
@@ -310,7 +328,54 @@ describe('MediaCard', () => {
         showMoodBoardMenu={false}
       />
     );
-    expect(screen.queryByRole('button', { name: 'Send to 3D' })).toBeNull();
+    openMoreMenu();
+    expect(screen.queryByRole('menuitem', { name: 'Send to 3D' })).toBeNull();
+  });
+
+  it('keeps every prior image and video action key reachable by mouse and keyboard', async () => {
+    const user = userEvent.setup();
+    const handlers = {
+      onRemix: vi.fn(),
+      onSendToImage: vi.fn(),
+      onSendToVideo: vi.fn(),
+      onSendTo3d: vi.fn(),
+      onAnnotate: vi.fn(),
+      onContinue: vi.fn(),
+      onFinish: vi.fn(),
+      onUpscale: vi.fn(),
+      onMakeVertical: vi.fn(),
+      onToggleStar: vi.fn(),
+      onToggleHidden: vi.fn(),
+      onDelete: vi.fn(),
+    };
+
+    const imageKeys = buildCreateActions(imageItem, false, { ...handlers, onToggleVerticalPicker: vi.fn() }).map((a) => a.key);
+    expect(imageKeys).toEqual(['remix', 'i2i', 'video', '3d', 'draw']);
+
+    const videoItem = normalizeVideo({ id: 'clip-1', filename: 'clip.mp4', prompt: 'video clip' });
+    const videoKeys = buildCreateActions(videoItem, true, { ...handlers, onToggleVerticalPicker: vi.fn() }).map((a) => a.key);
+    expect(videoKeys).toEqual(['continue', 'finish', 'upscale', 'vertical', 'remix']);
+
+    const { container } = render(<MediaCard item={videoItem} {...handlers} />);
+    const actionButtons = within(container).getAllByRole('button')
+      .filter((button) => button.getAttribute('aria-label') !== videoItem.prompt);
+    expect(actionButtons).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Favorite' })).toBeInTheDocument();
+
+    // Open via keyboard (ArrowDown) and verify every video menu action is present.
+    const trigger = screen.getByRole('button', { name: 'More actions' });
+    trigger.focus();
+    await user.keyboard('{ArrowDown}');
+    const menuItems = screen.getAllByRole('menuitem').map((el) => el.textContent.trim());
+    expect(menuItems).toEqual([
+      'Finish', 'Upscale 2×', 'Make vertical', 'Remix',
+      'Copy ID', 'Copy URL',
+      'Add to collection', 'Pin to mood board', 'Download', 'Hide', 'Delete',
+    ]);
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Finish' }));
+    await user.keyboard('{Enter}');
+    expect(handlers.onFinish).toHaveBeenCalledWith(videoItem);
   });
 });
 
@@ -371,13 +436,16 @@ describe('shared media-card file size', () => {
     const plainCard = within(render(<MediaCard item={plainVideo} {...props} />).container);
 
     expect(pendingCard.getByRole('status')).toHaveTextContent('Delete pending on Example Peer');
-    expect(pendingCard.queryByRole('button', { name: 'Delete' })).toBeNull();
+    openMoreMenu(pendingCard);
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(pendingCard.getByRole('button', { name: 'Cancel pending delete' }));
     expect(onCancelPendingDelete).toHaveBeenCalledWith(pendingVideo);
 
     expect(plainCard.queryByRole('status')).toBeNull();
     expect(plainCard.queryByRole('button', { name: 'Cancel pending delete' })).toBeNull();
-    expect(plainCard.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    openMoreMenu(plainCard);
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
     expect(onDelete).not.toHaveBeenCalled();
   });
 

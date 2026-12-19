@@ -1,13 +1,15 @@
+import { useRef, useState } from 'react';
 import TakeMediaImage from '../TakeMediaImage.jsx';
-import { ArrowRightLeft, Ban, Bookmark, Check, Loader2, RotateCcw, Eye, X, MessageSquare, PencilLine } from '../../icons';
+import { ArrowRightLeft, Ban, Bookmark, Check, Clapperboard, Copy, Loader2, RotateCcw, Eye, X, MessageSquare, PencilLine } from '../../icons';
 import { findCapturedMakingOfItem, useMakingOfCapture } from '../MakingOfCaptureContext.js';
 import { musicVideoRenderTierLabel } from '../../../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { sequenceTakeLabel, sequenceTakeSummary } from '../../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
 import { takePreviewKey, takeImageUrl, takeClipUrl, takeControl } from '../../../lib/musicVideoTakes.js';
 import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
-import AssetReferenceActions from '../../media/AssetReferenceActions.jsx';
+import { AssetReferenceFeedback, useAssetReferenceCopy } from '../../media/AssetReferenceActions.jsx';
+import OverflowMenu from '../../ui/OverflowMenu.jsx';
 import SceneTakeWarnings, { plateVerdict, SceneTakeVerdict, SceneTakeVerdictIssues } from './SceneTakeWarnings.jsx';
-import TakeExtend from '../TakeExtend.jsx';
+import TakeExtend, { useTakeExtendModel } from '../TakeExtend.jsx';
 
 async function videoTakeUrl(take) {
   const record = await getVideoHistoryItem(take.assetId, { silent: true });
@@ -48,19 +50,121 @@ function TakeThumbnail({ take, kind, isSelected, rejected, playback, onOpenPrevi
   );
 }
 
-function TakeReviewActions({ take, scene, kind, frameTake, isSelected, rejected, busy, saving, move, movable, savingMove, actions, openNote }) {
-  const makingOf = useMakingOfCapture();
-  if (!take.takeId) return null;
-  const { onSelect, onReview, onMark, marks, onCheck, checking } = actions;
-  const { moveFor, setMoveFor } = move;
-  const bad = marks?.[takePreviewKey(take)] === 'bad';
-  const captured = makingOf ? findCapturedMakingOfItem(makingOf.story, kind === 'video' ? 'video' : 'image', take.assetId) : null;
-  const takeChecking = Boolean(checking?.has(take.takeId));
-  const savingSelect = Boolean(saving?.has(takeControl.select(scene, take)));
-  const savingReject = Boolean(saving?.has(takeControl.status(scene, take, 'rejected')));
-  const savingRestore = Boolean(saving?.has(takeControl.status(scene, take, 'candidate')));
-  const savingDecision = savingSelect || savingReject || savingRestore;
-  const savingMark = Boolean(saving?.has(takeControl.mark(take)));
+// Single source of truth for SceneTakeCard actions. `placement` splits the
+// primary review actions onto the card ('card') and the rest into OverflowMenu
+// ('menu'), mirroring MediaCard.
+export function buildTakeActions({
+  take, scene, kind, frameTake, isSelected, rejected, busy, saving,
+  movable, savingMove, actions, openNote, makingOf, captured, bad,
+  takeChecking, extendModel, onOpenExtend, onToggleMove, refCopy,
+}) {
+  const { onSelect, onReview, onMark, onCheck, onRefine, refineDisabled } = actions;
+  const savingSelect = Boolean(take.takeId && saving?.has(takeControl.select(scene, take)));
+  const savingReject = Boolean(take.takeId && saving?.has(takeControl.status(scene, take, 'rejected')));
+  const savingRestore = Boolean(take.takeId && saving?.has(takeControl.status(scene, take, 'candidate')));
+  const savingMark = Boolean(take.takeId && saving?.has(takeControl.mark(take)));
+
+  return [
+    take.takeId && !isSelected && take.use !== 'motion-reference' && {
+      key: 'use', placement: 'card', icon: Check, label: 'Use',
+      className: 'bg-port-accent/20 text-port-accent',
+      disabled: busy || savingSelect,
+      title: 'Use this take for the scene',
+      onClick: () => onSelect?.(take),
+    },
+    take.takeId && rejected && {
+      key: 'restore', placement: 'card', icon: RotateCcw, label: 'Restore',
+      className: 'bg-port-border',
+      disabled: busy || savingRestore,
+      title: 'Restore this take as a candidate',
+      onClick: () => onReview?.(take, { status: 'candidate' }),
+    },
+    take.takeId && !rejected && {
+      key: 'reject', placement: 'card', icon: X, label: 'Reject',
+      className: 'bg-port-border',
+      disabled: busy || savingReject,
+      title: isSelected
+        ? 'Not for this shot: clears the selection so the next render fills it. Other shots can still use it.'
+        : 'Not for this shot. Other shots can still use it.',
+      onClick: () => { onReview?.(take, { status: 'rejected' }); openNote(take); },
+    },
+    onRefine && {
+      key: 'refine', placement: 'menu', group: 'Create', icon: PencilLine,
+      label: frameTake ? 'Refine take' : take.use === 'motion-reference' ? 'Refine from guide' : 'Refine clip',
+      disabled: busy || refineDisabled,
+      title: frameTake ? 'Refine this image with an instruction without selecting it' : 'Send this clip, a prompt and optional images to a video edit model',
+      onClick: () => onRefine(take),
+    },
+    extendModel && {
+      key: 'extend', placement: 'menu', group: 'Create', icon: Clapperboard,
+      label: 'Extend this clip',
+      disabled: busy,
+      title: `Continue this clip with ${extendModel.label}. The result is a new take; nothing is selected for you.`,
+      onClick: onOpenExtend,
+    },
+    take.takeId && onMark && {
+      key: 'bad', placement: 'menu', group: 'Review',
+      icon: savingMark ? Loader2 : Ban,
+      label: savingMark ? 'Saving…' : 'Bad',
+      checked: bad,
+      tone: bad ? 'danger' : 'default',
+      disabled: busy || savingMark,
+      title: bad ? 'Clear the bad mark' : 'Mark this file bad, to clean up when the project is done. It is also rejected on every shot not using it, and stays counted in the stats.',
+      onClick: () => onMark(take, bad ? null : 'bad'),
+    },
+    take.takeId && onCheck && frameTake && !rejected && {
+      key: 'check', placement: 'menu', group: 'Review',
+      icon: takeChecking ? Loader2 : Eye,
+      label: takeChecking ? 'Checking' : 'Check',
+      disabled: takeChecking,
+      title: kind === 'endImage' ? 'A vision model checks this end frame against its end-frame prompt and for render defects' : 'A vision model checks this frame against the shot prompt and for render defects',
+      onClick: () => onCheck(take),
+    },
+    take.takeId && movable && {
+      key: 'move', placement: 'menu', group: 'Review',
+      icon: savingMove ? Loader2 : ArrowRightLeft,
+      label: savingMove ? 'Moving…' : 'Move',
+      disabled: busy || savingMove,
+      title: 'Move this take to another shot. It keeps its status and note; the files stay where they are.',
+      onClick: onToggleMove,
+    },
+    take.takeId && {
+      key: 'note', placement: 'menu', group: 'Review',
+      icon: MessageSquare,
+      label: 'Edit take note',
+      disabled: busy,
+      title: 'Note what to change on the next attempt',
+      onClick: () => openNote(take),
+    },
+    take.takeId && makingOf && {
+      key: 'making-of', placement: 'menu', group: 'Review',
+      icon: Bookmark,
+      label: captured ? 'Edit Making-Of item' : 'Save take to Making Of',
+      checked: Boolean(captured),
+      disabled: busy,
+      title: captured ? 'Saved in Making Of — click to edit tags or notes' : 'Save this take to Making Of',
+      onClick: () => makingOf.openCapture({
+        kind: kind === 'video' ? 'video' : 'image',
+        assetId: take.assetId,
+        sceneId: scene.sceneId,
+        label: `${scene.label || `Shot ${(scene.order ?? 0) + 1}`} ${kind === 'video' ? 'clip' : 'frame'}`,
+        role: bad || rejected ? 'fail' : isSelected ? 'final' : 'process',
+        note: take.note || '',
+      }),
+    },
+    refCopy.canCopyId && {
+      key: 'copy-id', placement: 'menu', group: 'Reference', icon: Copy, label: 'Copy ID',
+      disabled: refCopy.working, onClick: () => refCopy.copy('ID'),
+    },
+    refCopy.canCopyUrl && {
+      key: 'copy-url', placement: 'menu', group: 'Reference', icon: Copy, label: 'Copy URL',
+      disabled: refCopy.working, onClick: () => refCopy.copy('URL'),
+    },
+  ].filter(Boolean);
+}
+
+function TakeActionBar({ cardActions, menuItems, savingDecision, menuOpen, onMenuOpenChange }) {
+  if (!savingDecision && cardActions.length === 0 && menuItems.length === 0) return null;
   return (
     <>
       {/* Use, Reject and Restore change the take at once, so the take itself says its decision is saving. */}
@@ -69,74 +173,28 @@ function TakeReviewActions({ take, scene, kind, frameTake, isSelected, rejected,
           <Loader2 size={10} className="animate-spin" aria-hidden="true" /> Saving…
         </p>
       )}
-      <div className="flex flex-wrap gap-1">
-        {!isSelected && take.use !== 'motion-reference' && (
-          <button type="button" disabled={busy || savingSelect} onClick={() => onSelect?.(take)}
-            className="inline-flex items-center gap-0.5 rounded bg-port-accent/20 text-port-accent px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
-            title="Use this take for the scene">
-            <Check size={11} /> Use
-          </button>
-        )}
-        {rejected ? (
-          <button type="button" disabled={busy || savingRestore} onClick={() => onReview?.(take, { status: 'candidate' })}
-            className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
-            title="Restore this take as a candidate">
-            <RotateCcw size={11} /> Restore
-          </button>
-        ) : (
-          <button type="button" disabled={busy || savingReject} onClick={() => { onReview?.(take, { status: 'rejected' }); openNote(take); }}
-            className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
-            title={isSelected ? 'Not for this shot: clears the selection so the next render fills it. Other shots can still use it.' : 'Not for this shot. Other shots can still use it.'}>
-            <X size={11} /> Reject
-          </button>
-        )}
-        {onMark && (
-          <button type="button" disabled={busy || savingMark} onClick={() => onMark(take, bad ? null : 'bad')} aria-pressed={bad}
-            className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50 ${bad ? 'bg-port-error/20 text-port-error' : 'bg-port-border'}`}
-            title={bad ? 'Clear the bad mark' : 'Mark this file bad, to clean up when the project is done. It is also rejected on every shot not using it, and stays counted in the stats.'}>
-            {savingMark ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Ban size={11} />} {savingMark ? 'Saving…' : 'Bad'}
-          </button>
-        )}
-        {onCheck && frameTake && !rejected && (
-          <button type="button" disabled={takeChecking} onClick={() => onCheck(take)}
-            className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
-            title={kind === 'endImage' ? 'A vision model checks this end frame against its end-frame prompt and for render defects' : 'A vision model checks this frame against the shot prompt and for render defects'}>
-            {takeChecking ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <Eye size={11} aria-hidden="true" />} {takeChecking ? 'Checking' : 'Check'}
-          </button>
-        )}
-        {movable && (
-          <button type="button" disabled={busy || savingMove} onClick={() => setMoveFor(moveFor === take.takeId ? null : take.takeId)}
-            aria-expanded={moveFor === take.takeId}
-            className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
-            title="Move this take to another shot. It keeps its status and note; the files stay where they are.">
-            {savingMove ? <Loader2 size={11} className="animate-spin" aria-hidden="true" /> : <ArrowRightLeft size={11} aria-hidden="true" />} {savingMove ? 'Moving…' : 'Move'}
-          </button>
-        )}
-        <button type="button" disabled={busy} onClick={() => openNote(take)}
-          aria-label="Edit take note"
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center rounded bg-port-border px-1.5 py-0.5 text-[10px] min-h-[32px] sm:min-h-0 disabled:opacity-50"
-          title="Note what to change on the next attempt">
-          <MessageSquare size={11} />
-        </button>
-        {makingOf && (
+      <div className="flex flex-wrap items-center gap-1">
+        {cardActions.map(({ key, icon: Icon, label, className, disabled, title, onClick }) => (
           <button
+            key={key}
             type="button"
-            disabled={busy}
-            aria-pressed={Boolean(captured)}
-            aria-label={captured ? 'Edit Making-Of item' : 'Save take to Making Of'}
-            onClick={() => makingOf.openCapture({
-              kind: kind === 'video' ? 'video' : 'image',
-              assetId: take.assetId,
-              sceneId: scene.sceneId,
-              label: `${scene.label || `Shot ${(scene.order ?? 0) + 1}`} ${kind === 'video' ? 'clip' : 'frame'}`,
-              role: bad || rejected ? 'fail' : isSelected ? 'final' : 'process',
-              note: take.note || '',
-            })}
-            className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] min-h-[32px] sm:min-h-0 disabled:opacity-50 ${captured ? 'bg-port-accent/20 text-port-accent' : 'bg-port-border'}`}
-            title={captured ? 'Saved in Making Of — click to edit tags or notes' : 'Save this take to Making Of'}
+            disabled={disabled}
+            onClick={onClick}
+            className={`inline-flex items-center justify-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50 ${className}`}
+            title={title}
           >
-            <Bookmark size={11} aria-hidden="true" />
+            <Icon size={11} aria-hidden="true" /> {label}
           </button>
+        ))}
+        {menuItems.length > 0 && (
+          <OverflowMenu
+            label="More take actions"
+            items={menuItems}
+            open={menuOpen}
+            onOpenChange={onMenuOpenChange}
+            className="shrink-0"
+            triggerClassName="px-1.5 py-0.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11 min-h-[32px] min-w-[32px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded border border-port-border text-gray-400 hover:text-white hover:bg-port-border transition-colors focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+          />
         )}
       </div>
     </>
@@ -183,11 +241,15 @@ function TakeNoteInput({ take, scene, notes }) {
 
 export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kind, thumbClass, isSelected, busy, saving, playback, verdict: verdictState, notes, move, actions }) {
   const { openVerdict, setOpenVerdict } = verdictState;
-  const { onOpenPreview, onReview } = actions;
+  const { onOpenPreview, onReview, marks, checking } = actions;
   const { noteFor, openNote } = notes;
   const editingNote = noteFor !== null && noteFor === take.takeId;
-  const { moveFor, moveTargets } = move;
+  const { moveFor, setMoveFor, moveTargets } = move;
   const { copyPointer, setPlayingId } = playback;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuOpenRef = useRef(false);
+  const [extending, setExtending] = useState(false);
+  const makingOf = useMakingOfCapture();
   const rejected = take.status === 'rejected';
   const frameTake = kind === 'image' || kind === 'endImage';
   const verdict = frameTake ? plateVerdict(scene, take, project) : null;
@@ -195,6 +257,47 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
   // The take in use is swapped out first, and a clip covering a run of shots stays with its run.
   const movable = Boolean(take.takeId && !isSelected && !take.sequence && moveTargets.length);
   const savingMove = Boolean(movable && saving?.has(takeControl.move(scene, take)));
+  const canExtendTake = Boolean(kind === 'video' && take.use !== 'motion-reference' && take.takeId && !rejected && project?.id);
+  const extendModel = useTakeExtendModel(take.assetId, canExtendTake);
+  const refCopy = useAssetReferenceCopy({
+    assetId: take.assetId,
+    url: takeImageUrl(take),
+    resolveUrl: kind === 'video' ? () => videoTakeUrl(take) : null,
+  });
+  const bad = marks?.[takePreviewKey(take)] === 'bad';
+  const captured = makingOf ? findCapturedMakingOfItem(makingOf.story, kind === 'video' ? 'video' : 'image', take.assetId) : null;
+  const takeChecking = Boolean(take.takeId && checking?.has(take.takeId));
+  const savingDecision = Boolean(
+    take.takeId && (
+      saving?.has(takeControl.select(scene, take))
+      || saving?.has(takeControl.status(scene, take, 'rejected'))
+      || saving?.has(takeControl.status(scene, take, 'candidate'))
+    ),
+  );
+  const allActions = buildTakeActions({
+    take, scene, kind, frameTake, isSelected, rejected, busy, saving,
+    movable, savingMove, actions, openNote, makingOf, captured, bad,
+    takeChecking, extendModel,
+    onOpenExtend: () => setExtending(true),
+    onToggleMove: () => setMoveFor(moveFor === take.takeId ? null : take.takeId),
+    refCopy,
+  });
+  const cardActions = allActions.filter((action) => action.placement === 'card');
+  const menuItems = allActions.filter((action) => action.placement === 'menu').map((action) => ({
+    id: action.key,
+    label: action.label,
+    icon: action.icon,
+    title: action.title,
+    tone: action.tone,
+    group: action.group,
+    checked: action.checked,
+    disabled: action.disabled,
+    onSelect: action.onClick,
+  }));
+  const handleMenuOpenChange = (next) => {
+    menuOpenRef.current = next;
+    setMenuOpen(next);
+  };
   const sequenceLabel = sequenceTakeLabel(take);
   const guide = take.greyboxMotion;
   const revision = guide && greyboxPlaces?.[guide.placeId]?.ingredient?.greyboxRevision;
@@ -202,11 +305,15 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
 
   return (
     <li className={`${thumbClass} space-y-1`}
-      onPointerDownCapture={(event) => { copyPointer.current = Boolean(event.target.closest('[data-asset-copy-trigger]')); }}
+      onPointerDownCapture={(event) => { copyPointer.current = Boolean(event.target.closest('[data-asset-copy-trigger], [aria-haspopup="menu"]')); }}
       onPointerUpCapture={() => { if (copyPointer.current) setTimeout(() => { copyPointer.current = false; }, 0); }}
       onPointerCancelCapture={() => { copyPointer.current = false; }}
-      onMouseLeave={() => setPlayingId(null)}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget) && !copyPointer.current) setPlayingId(null); }}>
+      onMouseLeave={() => { if (!menuOpenRef.current) setPlayingId(null); }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget) && !copyPointer.current && !menuOpenRef.current && !event.relatedTarget?.closest?.('[data-overflow-menu]')) {
+          setPlayingId(null);
+        }
+      }}>
       <TakeThumbnail take={take} kind={kind} isSelected={isSelected} rejected={rejected} playback={playback} onOpenPreview={onOpenPreview} />
       <SceneTakeVerdict take={take} verdict={verdict} verdictOpen={verdictOpen} onToggle={() => setOpenVerdict(verdictOpen ? null : take.takeId)} />
       {take.use === 'motion-reference' && <div className="flex flex-wrap gap-1 text-[10px]">
@@ -232,22 +339,17 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
       {take.dependencies?.references?.some((ref) => ref.role === 'clipReferences' && ref.untrackedCastGuides) && (
         <p className="text-[10px] text-port-warning break-words">Cast guide changes are not tracked. Review this take before use.</p>
       )}
-      {actions.onRefine && (
-        <button type="button" disabled={busy || actions.refineDisabled} onClick={() => actions.onRefine(take)}
-          className="inline-flex items-center gap-0.5 rounded border border-port-border bg-port-bg px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50"
-          title={frameTake ? 'Refine this image with an instruction without selecting it' : 'Send this clip, a prompt and optional images to a video edit model'}>
-          <PencilLine size={11} /> {frameTake ? 'Refine take' : take.use === 'motion-reference' ? 'Refine from guide' : 'Refine clip'}
-        </button>
+      <TakeActionBar
+        cardActions={cardActions}
+        menuItems={menuItems}
+        savingDecision={savingDecision}
+        menuOpen={menuOpen}
+        onMenuOpenChange={handleMenuOpenChange}
+      />
+      {canExtendTake && (
+        <TakeExtend projectId={project.id} scene={scene} take={take} busy={busy} open={extending} onOpenChange={setExtending} hideTrigger />
       )}
-      <TakeReviewActions take={take} scene={scene} kind={kind} frameTake={frameTake} isSelected={isSelected} rejected={rejected}
-        busy={busy} saving={saving} move={move} movable={movable} savingMove={savingMove} actions={actions} openNote={openNote} />
-      {kind === 'video' && take.use !== 'motion-reference' && take.takeId && !rejected && project?.id && (
-        <TakeExtend projectId={project.id} scene={scene} take={take} busy={busy} />
-      )}
-      {/* Secondary: copy the file's ID or URL, after the review actions. */}
-      <AssetReferenceActions assetId={take.assetId} compact
-        url={takeImageUrl(take)}
-        resolveUrl={kind === 'video' ? () => videoTakeUrl(take) : null} />
+      <AssetReferenceFeedback status={refCopy.status} manual={refCopy.manual} onDismiss={refCopy.dismiss} />
       <SceneTakeWarnings scene={scene} take={take} project={project} frameTake={frameTake} isSelected={isSelected} onReview={onReview} busy={busy} saving={saving} />
       {movable && moveFor === take.takeId && <TakeMovePicker take={take} scene={scene} move={move} busy={busy} savingMove={savingMove} />}
       {editingNote && <TakeNoteInput take={take} scene={scene} notes={notes} />}
