@@ -21,7 +21,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
 }));
 vi.mock('../services/apiMedia.js', () => ({
   getMediaHolders: vi.fn(async () => ({ items: {} })),
-  getMediaUsages: vi.fn(async () => ({ items: {} })),
+  lookupMediaUsages: vi.fn(async () => ({ items: {} })),
 }));
 
 vi.mock('../components/ui/Toast');

@@ -1,7 +1,7 @@
 const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedMedia: vi.fn() }));
 vi.mock('../services/apiMedia', () => ({
   ...batchApi,
-  getMediaUsages: vi.fn().mockResolvedValue({ items: {} }),
+  lookupMediaUsages: vi.fn().mockResolvedValue({ items: {} }),
   verifyImageNow: (...args) => mockVerifyImageNow(...args),
 }));
 import { describe, it, expect, vi, beforeEach } from 'vitest';
