@@ -43,6 +43,11 @@ describe('useSocketEvent', () => {
     const reconcile = vi.fn();
     renderHook(() => useSocketEvent('data:changed', vi.fn(), { reconcile }));
 
+    // Page's first handshake: mount-time HTTP fetches already cover it.
+    socket.isInitialConnect = true;
+    await act(async () => { socket.emit('connect'); });
+    expect(reconcile).not.toHaveBeenCalled();
+    socket.isInitialConnect = false;
     await act(async () => { socket.emit('connect'); });
     expect(reconcile).toHaveBeenCalledTimes(1);
     await act(async () => {

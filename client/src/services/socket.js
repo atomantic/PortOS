@@ -89,6 +89,7 @@ socket.on('build:id', ({ buildId } = {}) => buildWatcher.onBuildId(buildId));
 
 socket.on('connect', () => {
   const isReconnect = hasConnected;
+  socket.isInitialConnect = !isReconnect;
   hasConnected = true;
   buildWatcher.refreshIdentity();
   if (isReconnect) {

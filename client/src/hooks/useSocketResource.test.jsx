@@ -19,8 +19,10 @@ describe('useSocketResource', () => {
     const load = vi.fn(() => Promise.resolve(record));
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const { result } = renderHook(() => useSocketResource(load, { events }));
+    socket.isInitialConnect = true;
     await act(async () => { socket.emit('connect'); });
-    expect(load.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(load).toHaveBeenCalledTimes(1);
+    socket.isInitialConnect = false;
     expect(result.current.data).toBe('initial');
 
     record = 'changed while disconnected';
