@@ -2,7 +2,7 @@
 
 import { z } from './schema/index.js';
 import { instantSchema } from './sharedSchemas.js';
-import { X_SAVED_ACTIONS, X_SAVED_INTERVALS, X_SAVED_SOURCES, X_SAVED_STATES, X_SAVED_TRIAGE_MODES } from './xSavedPosts.js';
+import { X_SAVED_ACTIONS, X_SAVED_INTERVALS, X_SAVED_REPLY_LIKE_MODES, X_SAVED_SOURCES, X_SAVED_STATES, X_SAVED_TRIAGE_MODES } from './xSavedPosts.js';
 
 export const xIdSchema = z.string().uuid();
 const username = z.preprocess((value) => typeof value === 'string' ? value.trim().replace(/^@/, '') : value, z.string().regex(/^[A-Za-z0-9_]{1,15}$/, 'must be an X username'));
@@ -86,6 +86,7 @@ export const xSavedWatchSchema = z.object({
   triage: z.enum(X_SAVED_TRIAGE_MODES).optional(),
   allowMindRenders: z.boolean().optional(),
   allowMindHostedRenders: z.boolean().optional(),
+  replyLikes: z.enum(X_SAVED_REPLY_LIKE_MODES).optional(),
   ignoreReplyLikes: z.boolean().optional(),
   ignoreOwnReplyLikes: z.boolean().optional(),
 }).strict();

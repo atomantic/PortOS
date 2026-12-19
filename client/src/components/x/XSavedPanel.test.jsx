@@ -8,6 +8,8 @@ const api = vi.hoisted(() => ({
   updateXSavedPost: vi.fn(), refreshXSavedPost: vi.fn(), runXSavedAction: vi.fn(),
 }));
 vi.mock('../../services/apiX.js', () => api);
+const brainApi = vi.hoisted(() => ({ createBrainLink: vi.fn() }));
+vi.mock('../../services/apiBrain.js', () => brainApi);
 vi.mock('../../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'mb-1', name: 'Neon nights' }]) }));
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }));
 const clipboard = vi.hoisted(() => ({ copyToClipboard: vi.fn() }));
@@ -132,7 +134,7 @@ describe('XSavedPanel', () => {
     expect(screen.getByText('Research the software for PortOS: CoS task queued.')).toBeInTheDocument();
 
     api.getXSaved.mockResolvedValue({ watch, posts: [{ ...videoPost, actions: [{ ...pending, status: 'done' }] }] });
-    const onChanged = socket.on.mock.calls.find(([name]) => name === 'x:changed')[1];
+    const onChanged = socket.on.mock.calls.find(([name]) => name === 'x:saved:changed')[1];
     await act(async () => onChanged({ accountId: account.id }));
     expect(within(screen.getByRole('listitem')).getByText('Done')).toBeInTheDocument();
   });
@@ -185,16 +187,78 @@ describe('XSavedPanel', () => {
 
   it('defaults to source posts and persists opting in to all replies', async () => {
     const user = userEvent.setup();
-    const replyRules = { ignoreReplyLikes: false, ignoreOwnReplyLikes: false };
-    const updated = { ...watch, ...replyRules };
+    const updated = { ...watch, replyLikes: 'all', ignoreReplyLikes: false, ignoreOwnReplyLikes: false };
     api.updateXSavedWatch.mockResolvedValue(updated);
     api.getXSaved.mockResolvedValueOnce({ watch, posts: [] }).mockResolvedValue({ watch: updated, posts: [] });
     renderPanel();
     const likedPosts = await screen.findByRole('combobox', { name: 'Which liked posts to watch' });
     expect(likedPosts).toHaveValue('source');
     await user.selectOptions(likedPosts, 'all');
-    expect(api.updateXSavedWatch).toHaveBeenCalledExactlyOnceWith(account.id, replyRules, { silent: true });
+    expect(api.updateXSavedWatch).toHaveBeenCalledExactlyOnceWith(account.id, { replyLikes: 'all' }, { silent: true });
     await waitFor(() => expect(likedPosts).toHaveValue('all'));
+  });
+
+  it('keeps other posts interactive while one post action is in flight', async () => {
+    const user = userEvent.setup();
+    const deferred = Promise.withResolvers();
+    const otherPost = { ...videoPost, remoteId: '43', body: 'second post' };
+    api.getXSaved.mockResolvedValue({ watch, posts: [videoPost, otherPost] });
+    api.runXSavedAction.mockReturnValueOnce(deferred.promise);
+    renderPanel();
+    const cards = await screen.findAllByRole('article');
+    await user.click(within(cards[0]).getByRole('button', { name: 'Download the video' }));
+    expect(within(cards[0]).getByRole('button', { name: 'Download the video' })).toBeDisabled();
+    expect(within(cards[1]).getByRole('button', { name: 'Download the video' })).toBeEnabled();
+    await act(async () => deferred.resolve({ post: videoPost, result: { status: 'done' } }));
+  });
+
+  it('sends an optional note when marking a post done', async () => {
+    const user = userEvent.setup();
+    api.updateXSavedPost.mockResolvedValue({ ...videoPost, state: 'done', note: 'Saved for later' });
+    renderPanel();
+    const noteField = await screen.findByPlaceholderText('Optional note…');
+    await user.type(noteField, 'Saved for later');
+    await user.click(screen.getByRole('button', { name: 'Mark done' }));
+    expect(api.updateXSavedPost).toHaveBeenCalledWith(account.id, '42', { state: 'done', note: 'Saved for later' }, { silent: true });
+  });
+
+  it('saves a repository chip to Brain and links to an existing record on duplicate', async () => {
+    const user = userEvent.setup();
+    const repoPost = {
+      ...videoPost,
+      signals: { ...videoPost.signals, repos: [{ forge: 'github', slug: 'acme/demo' }] },
+    };
+    api.getXSaved.mockResolvedValue({ watch, posts: [repoPost] });
+    brainApi.createBrainLink
+      .mockResolvedValueOnce({ id: 'link-1' })
+      .mockRejectedValueOnce(Object.assign(new Error('Duplicate'), { status: 409, code: 'DUPLICATE_URL', context: { existingId: 'link-9' } }));
+
+    const { unmount } = renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Save to Brain' }));
+    expect(brainApi.createBrainLink).toHaveBeenCalledWith({ url: 'https://github.com/acme/demo', autoClone: false }, { silent: true });
+    expect(await screen.findByRole('link', { name: 'Saved' })).toHaveAttribute('href', '/brain/links?link=link-1');
+    unmount();
+
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Save to Brain' }));
+    expect(await screen.findByRole('link', { name: 'Already in Brain' })).toHaveAttribute('href', '/brain/links?link=link-9');
+  });
+
+  it('keeps older loaded rows when x:saved:changed reconciles page one', async () => {
+    const user = userEvent.setup();
+    const nextBefore = '2026-01-02T00:00:00.000900Z/42';
+    const olderPost = { ...videoPost, remoteId: '41', body: 'older loaded post' };
+    api.getXSaved
+      .mockResolvedValueOnce({ watch, posts: [videoPost], counts: { pending: 2, baseline: 0, done: 0, all: 2 }, nextBefore })
+      .mockResolvedValueOnce({ watch, posts: [olderPost], counts: { pending: 2, baseline: 0, done: 0, all: 2 }, nextBefore: null })
+      .mockResolvedValueOnce({ watch, posts: [{ ...videoPost, body: 'updated first post' }], counts: { pending: 2, baseline: 0, done: 0, all: 2 }, nextBefore });
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: 'Load older' }));
+    expect(await screen.findByText('older loaded post')).toBeInTheDocument();
+    const onChanged = socket.on.mock.calls.find(([name]) => name === 'x:saved:changed')[1];
+    await act(async () => onChanged({ accountId: account.id }));
+    expect(await screen.findByText('updated first post')).toBeInTheDocument();
+    expect(screen.getByText('older loaded post')).toBeInTheDocument();
   });
 
   it('saves watch settings as they change', async () => {
