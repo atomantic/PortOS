@@ -6,6 +6,7 @@ import { decideSetupRecipe, getGettingStarted, recordRecoveryCoverage } from '..
 import { RecommendedLocalSteps } from '../providers/RecommendedLocalModelCard.jsx';
 import { formatDate } from '../../lib/formatters.js';
 import { CheckCircle2 } from '../icons';
+import QuickStart from './QuickStart.jsx';
 
 // The guided Voice setup is the same stateful VoiceTab the Voice settings page
 // uses, so choices, installs and status stay owned by one implementation.
@@ -121,7 +122,7 @@ function RecipeCard({ recipe, compact, data, refetch, saving, decide, onCoverage
   </article>;
 }
 
-export default function GettingStarted({ compact = false, onRecipes, showAccessError = false, groupConfigured = false }) {
+export default function GettingStarted({ compact = false, onRecipes, showAccessError = false, groupConfigured = false, quickStart = false, onOpenSetup }) {
   const { data, error, refetch, updateData } = useSocketResource(read, { namespace: 'provider-readiness', events: EVENTS });
   const [saving, setSaving] = useState(null);
   const [saveError, setSaveError] = useState(null);
@@ -189,7 +190,8 @@ export default function GettingStarted({ compact = false, onRecipes, showAccessE
     {error && <div role="status">Could not refresh setup. <button type="button" className={BUTTON} onClick={refetch}>Retry</button></div>}
     {!data && !error && <p role="status">Checking this machine…</p>}
     {saveError && <p role="alert">{saveError}</p>}
-    {compact && recipes.filter(recipe => !skippedRecipe(recipe) && recipe.state !== 'unavailable').map(card)}
+    {quickStart && <QuickStart recipes={data?.recipes} onOpenSetup={onOpenSetup} />}
+    {compact && !quickStart && recipes.filter(recipe => !skippedRecipe(recipe) && recipe.state !== 'unavailable').map(card)}
     {!compact && data && <>
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={searchId} className="text-sm">Search setup</label>
@@ -213,6 +215,6 @@ export default function GettingStarted({ compact = false, onRecipes, showAccessE
       </section>}
       {needle && !recipes.length && <p role="status">No setup options match “{query.trim()}”.</p>}
     </>}
-    {compact && <Link to="/capabilities" className="inline-block text-port-accent underline">Open Setup for networking and all options</Link>}
+    {compact && !quickStart && <Link to="/capabilities" className="inline-block text-port-accent underline">Open Setup for networking and all options</Link>}
   </section>;
 }

@@ -170,7 +170,7 @@ function CapabilityMapContent() {
 
       {!compact && (
         <p className="text-sm text-gray-500">
-          Enable at least one runnable AI provider. Networking and other integrations are optional; you can configure them whenever they are useful.
+          AI features need a runnable provider. Brain tools and local-only access are available without AI or optional networking.
         </p>
       )}
 
@@ -221,7 +221,7 @@ function CapabilityMapContent() {
 export default function CapabilityMap() {
   return (
     <PageLayout header={<PageHeader icon={ListChecks} title="Setup & Capabilities" />}>
-      <GettingStarted />
+      <GettingStarted quickStart />
       <CapabilityMapContent />
     </PageLayout>
   );
