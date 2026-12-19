@@ -161,7 +161,7 @@ export default function AddToThreadButton({
             width: menuStyle?.width ?? '320px',
             visibility: menuStyle ? 'visible' : 'hidden',
           }}
-          className="z-50 bg-port-card border border-port-border rounded-lg shadow-xl p-3 space-y-2 text-white"
+          className="z-[100] max-w-[calc(100vw-1rem)] bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-xl p-3 space-y-2 text-white"
         >
           <div className="flex items-center justify-between gap-2 pb-1 border-b border-port-border">
             <div className="flex items-center gap-1.5 text-xs font-medium text-white">

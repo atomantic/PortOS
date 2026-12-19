@@ -62,7 +62,7 @@ export default function IconPicker({ value, onChange }) {
             role="dialog"
             aria-modal="true"
             aria-label="Choose icon"
-            className="fixed z-[100] max-w-[calc(100vw-1rem)] max-h-dvh-cap [--dvh-cap:16rem] [--dvh-inset:1rem] overflow-auto overscroll-contain bg-port-card border border-port-border rounded-lg shadow-xl p-2"
+            className="fixed z-[100] max-w-[calc(100vw-1rem)] max-h-dvh-cap [--dvh-cap:16rem] [--dvh-inset:1rem] overflow-auto overscroll-contain bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-xl p-2"
             style={{ ...style, visibility: style ? 'visible' : 'hidden' }}
           >
             <div className="grid grid-cols-3 gap-1 sm:grid-cols-5">

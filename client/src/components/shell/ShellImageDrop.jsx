@@ -164,7 +164,7 @@ export default function ShellImageDrop({ onSend, placement = 'below' }) {
           onPaste={handlePaste}
           onDrop={handleDrop}
           onDragOver={(e) => e.preventDefault()}
-          className="fixed max-w-[calc(100vw-1rem)] z-[100] p-3 bg-port-card border border-port-border rounded-lg shadow-xl space-y-2"
+          className="fixed max-w-[calc(100vw-1rem)] z-[100] p-3 bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-xl space-y-2"
           style={{
             left: style?.left ?? `${VIEWPORT_PADDING}px`,
             top: style?.top ?? `${VIEWPORT_PADDING}px`,

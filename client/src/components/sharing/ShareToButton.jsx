@@ -201,7 +201,7 @@ export default function ShareToButton({ kind, ids, items, label = 'Share', compa
             width: menuStyle?.width ?? `${MENU_WIDTH}px`,
             visibility: menuStyle ? 'visible' : 'hidden'
           }}
-          className="z-50 bg-port-card border border-port-border rounded-lg shadow-lg overflow-hidden"
+          className="z-[100] max-w-[calc(100vw-1rem)] bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-lg overflow-hidden"
         >
           <div className="px-3 py-2 text-[10px] uppercase tracking-wider text-gray-500 border-b border-port-border">
             {isSubscribable ? 'Subscribe to bucket' : 'Share to bucket'}
