@@ -14,6 +14,8 @@ import {
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderModels from '../../hooks/useProviderModels';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import ListLoadError from '../ui/ListLoadError';
 import { FormField } from '../ui/FormField';
 import { failureMessage } from './failureMessage';
@@ -121,6 +123,15 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
   }, [setReplySelectedModel, setReplySelectedProviderId, setTriageSelectedModel, setTriageSelectedProviderId]);
 
   useEffect(() => { loadConfig(); }, [loadConfig]);
+
+  // Leaving /messages/config (tab pill, sidebar, reload) must not silently drop template or model edits.
+  const guard = useUnsavedChangesGuard(configDirty && !savingConfig);
+  const discardConfig = () => {
+    configVersionRef.current += 1;
+    setConfigDirty(false);
+    loadConfig();
+    guard.proceed();
+  };
 
   // Google OAuth status, read only once a Gmail account exists
   const hasGmailAccount = accounts.some(a => a.type === 'gmail');
@@ -281,6 +292,13 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
 
   return (
     <div className="space-y-8">
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!savingConfig}
+        question="Discard your unsaved message config changes?"
+        label="Discard unsaved message config changes"
+        onDiscard={discardConfig}
+      />
       {/* Accounts */}
       <section>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">

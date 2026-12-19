@@ -1,12 +1,13 @@
 import ListLoadError from '../components/ui/ListLoadError';
 import { useNavigate, useParams } from '../lib/router/index.js';
 import { Mail, RefreshCw, Settings, MessageSquare, Users } from '../components/icons';
-import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import { getMessageAccounts } from '../services/apiMessages.js';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
 import { useValidTab } from '../hooks/useValidTab';
+import { useSocketResource } from '../hooks/useSocketResource';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { filterNavByFeatures } from '../lib/navFeatures.js';
 
@@ -66,6 +67,15 @@ const RECORD_PARAM_TAB_IDS = new Set(TABS.filter((t) => t.recordParam).map((t) =
 // own need rather than having to be remembered in a second list.
 const ACCOUNT_TAB_IDS = new Set(TABS.filter((t) => t.needsAccounts).map((t) => t.id));
 
+// Account adds, toggles, syncs and deletes all announce themselves with this event.
+const ACCOUNT_EVENTS = ['messages:changed'];
+
+const fetchAccountList = async () => {
+  const data = await getMessageAccounts({ silent: true });
+  if (!Array.isArray(data)) throw new Error('Invalid account list');
+  return data;
+};
+
 export default function Messages() {
   const navigate = useNavigate();
   const { chatKey } = useParams();
@@ -76,30 +86,23 @@ export default function Messages() {
   // tab strip itself must not offer a way to navigate to a disabled feature.
   const { isFeatureEnabled } = useInstanceFeatures();
   const visibleTabs = filterNavByFeatures(TABS, isFeatureEnabled);
-  // `null` = the account list never loaded (request failed) — deliberately distinct
-  // from `[]`, which means "loaded, and there genuinely are no accounts". The inbox
-  // empty state branches on that difference to avoid telling a user to add an
-  // account they already have (#3281).
-  const [accounts, setAccounts] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [accountsError, setAccountsError] = useState(null);
-  const accountsRequest = useRef(0);
-  const accountsLoadedRef = useRef(false);
+  // `accounts` is `null` until the list first loads — deliberately distinct from `[]`,
+  // which means "loaded, and there genuinely are no accounts". The inbox empty state
+  // branches on that difference to avoid telling a user to add an account they already
+  // have (#3281). A failed background refresh keeps the last loaded list and sets `error`.
+  // Reads and `messages:changed` subscriptions run only while an account tab is shown;
+  // re-entering one from iMessage/Signal/Contacts re-reads, covering events missed meanwhile.
+  const { data: accounts, loading, error: accountsError, refetch, updateData } = useSocketResource(
+    fetchAccountList,
+    { events: ACCOUNT_EVENTS, enabled: ACCOUNT_TAB_IDS.has(activeTab) },
+  );
+  const [refreshing, setRefreshing] = useState(false);
 
   const fetchAccounts = useCallback(async () => {
-    const request = ++accountsRequest.current;
-    accountsLoadedRef.current = true;
-    setLoading(true);
-    await getMessageAccounts({ silent: true })
-      .then((data) => {
-        if (request !== accountsRequest.current) return;
-        if (!Array.isArray(data)) throw new Error('Invalid account list');
-        setAccounts(data);
-        setAccountsError(null);
-      })
-      .catch((error) => { if (request === accountsRequest.current) setAccountsError(error); })
-      .finally(() => { if (request === accountsRequest.current) setLoading(false); });
-  }, []);
+    setRefreshing(true);
+    await refetch();
+    setRefreshing(false);
+  }, [refetch]);
 
   // Keep the last successful read available during a sync refresh or retry.
   const accountList = accounts || [];
@@ -108,8 +111,8 @@ export default function Messages() {
   // ConfigTab mutates the list with functional updaters — normalize the sentinel
   // so `prev` is always an array there.
   const updateAccounts = useCallback((updater) => {
-    setAccounts(prev => (typeof updater === 'function' ? updater(prev || []) : updater));
-  }, []);
+    updateData(prev => (typeof updater === 'function' ? updater(prev || []) : updater));
+  }, [updateData]);
 
   // Preload the active tab chunk in parallel with any account fetch, and skip
   // fetching email-provider accounts on tabs (iMessage, Signal, Contacts) that
@@ -117,11 +120,6 @@ export default function Messages() {
   useEffect(() => {
     TAB_LOADERS[activeTab]?.().catch(() => {});
   }, [activeTab]);
-
-  useEffect(() => {
-    if (!ACCOUNT_TAB_IDS.has(activeTab) || accountsLoadedRef.current) return;
-    fetchAccounts();
-  }, [activeTab, fetchAccounts]);
 
   // Deep-link cleanup: only the tabs that declare `recordParam` use the shared
   // :chatKey segment. Drop a stale second segment if the user lands on e.g.
@@ -200,7 +198,7 @@ export default function Messages() {
       <TabPanel prefix="messages-panel" tabId={activeTab} className={`flex-1 min-h-0 ${fullBleed ? 'overflow-hidden' : 'overflow-auto p-4'}`}>
         <Suspense fallback={<PageSkeleton header="none" label="Loading messages tab" cards={3} sidebar={false} />}>
           {accountsError && (activeTab === 'sync' || activeTab === 'config' || activeTab === 'drafts') && (
-            <ListLoadError what="message accounts" error={accountsError} onRetry={fetchAccounts} retrying={loading} className="mb-4" />
+            <ListLoadError what="message accounts" error={accountsError} onRetry={fetchAccounts} retrying={refreshing} className="mb-4" />
           )}
           {renderTabContent()}
         </Suspense>
