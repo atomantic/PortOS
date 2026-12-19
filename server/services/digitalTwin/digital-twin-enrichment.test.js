@@ -11,7 +11,7 @@ vi.mock('fs/promises', () => ({ readFile: vi.fn(async () => '# Existing content\
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: run => run() }));
 vi.mock('../../lib/fileUtils.js', () => ({ atomicWrite: vi.fn() }));
 vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions }));
-vi.mock('./digital-twin-context.js', () => ({ getDigitalTwinForPrompt: async () => 'Sample context' }));
+vi.mock('./digital-twin-context.js', () => ({ getDigitalTwinContextWithDocs: async () => ({ content: 'Sample context', truncated: false, chars: 14, limit: 8000, documentsUsed: [], documentsOmitted: 0 }) }));
 vi.mock('./digital-twin-helpers.js', () => ({
   DIGITAL_TWIN_DIR: '/example/digital-twin',
   generateId: () => 'question-id',

@@ -16,7 +16,7 @@ import {
 import { isPlainObject, canonicalStringify } from '../../lib/objects.js';
 import { DIGITAL_TWIN_DIR, callProviderAI, } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, digitalTwinEvents } from './digital-twin-meta.js';
-import { getDigitalTwinForPrompt, readTwinDoc } from './digital-twin-context.js';
+import { getDigitalTwinContextWithDocs, readTwinDoc } from './digital-twin-context.js';
 import {
   ENRICHMENT_CATEGORIES,
   MAX_TWIN_CONTENT_CHARS,
@@ -144,25 +144,17 @@ export async function detectContradictions(providerId, model) {
     return { issues: [], message: 'Need at least 2 documents to detect contradictions' };
   }
 
-  // Load document contents through readTwinDoc and stop reading as soon as the
-  // 15,000-char prompt budget is reached.
-  let combinedContent = '';
-  let loadedCount = 0;
-  for (const doc of enabledDocs) {
-    if (combinedContent.length >= CONTRADICTION_MAX_CHARS) break;
-    const entry = await readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename));
-    if (!entry) continue;
-    loadedCount++;
-    combinedContent += `\n\n## Document: ${doc.filename}\n\n${entry.content}`;
-  }
+  const { text: combinedContent, ...context } = await getTwinContext({
+    maxChars: CONTRADICTION_MAX_CHARS,
+    meta
+  });
 
-  if (loadedCount < 2 && combinedContent.length < CONTRADICTION_MAX_CHARS) {
+  if (context.documentsUsed.length < 2 && !context.truncated) {
     return { issues: [], message: 'Need at least 2 documents to detect contradictions' };
   }
 
-  // Build the prompt
   const prompt = await buildPrompt('soul-contradiction-detector', {
-    soulContent: combinedContent.substring(0, CONTRADICTION_MAX_CHARS) // Limit to avoid token limits
+    soulContent: combinedContent
   }).catch(() => null);
 
   if (!prompt) {
@@ -176,7 +168,13 @@ export async function detectContradictions(providerId, model) {
 
   const result = await callProviderAI(provider, model, prompt);
   if (!result.error && result.text) {
-    return parseContradictionResponse(result.text, prompt);
+    return {
+      ...parseContradictionResponse(result.text, prompt),
+      context,
+      ...(context.documentsOmitted > 0 && {
+        message: `${context.documentsOmitted} of ${enabledDocs.length} documents did not fit the ${CONTRADICTION_MAX_CHARS.toLocaleString('en-US')}-character budget and were not compared`
+      })
+    };
   }
 
   return { issues: [], error: result.error || 'Failed to analyze contradictions' };
@@ -208,7 +206,7 @@ function parseContradictionResponse(response, promptToStrip = '') {
 }
 
 export async function generateDynamicTests(providerId, model) {
-  const soulContent = await getDigitalTwinForPrompt({ maxTokens: 8000, includePrivacyContext: false });
+  const { content: soulContent, ...context } = await getDigitalTwinContextWithDocs({ maxTokens: 8000, includePrivacyContext: false });
 
   if (!soulContent || soulContent.length < 100) {
     return { tests: [], error: 'Insufficient soul content to generate tests' };
@@ -229,7 +227,7 @@ export async function generateDynamicTests(providerId, model) {
 
   const result = await callProviderAI(provider, model, prompt);
   if (!result.error && result.text) {
-    return parseGeneratedTests(result.text, prompt);
+    return { ...parseGeneratedTests(result.text, prompt), context };
   }
 
   return { tests: [], error: result.error || 'Failed to generate tests' };
@@ -361,27 +359,42 @@ export async function getTwinContext(options = {}) {
       .map((entry, i) => entry ? `## ${enabledDocs[i].title} (${enabledDocs[i].filename})\n\n${entry.content}` : null)
       .filter(Boolean)
       .join(TWIN_CONTENT_SEPARATOR);
-    return { text, truncated: false, chars: text.length, limit: null };
+    const documentsUsed = enabledDocs.filter((_, i) => entries[i]).map(d => d.filename);
+    return { text, truncated: false, chars: text.length, limit: null, documentsUsed, documentsOmitted: 0 };
   }
 
   const cap = Math.max(0, Math.floor(maxChars));
-  if (cap === 0) return { text: '', truncated: enabledDocs.length > 0, chars: 0, limit: 0 };
+  if (cap === 0) return { text: '', truncated: enabledDocs.length > 0, chars: 0, limit: 0, documentsUsed: [], documentsOmitted: enabledDocs.length };
 
   const chunks = [];
+  const chunkDocs = [];
   let totalLen = 0;
+  let missing = 0;
   for (const doc of enabledDocs) {
     const entry = await readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename));
-    if (!entry) continue;
+    if (!entry) { missing++; continue; }
     const block = `## ${doc.title} (${doc.filename})\n\n${entry.content}`;
     const sepLen = chunks.length > 0 ? TWIN_CONTENT_SEPARATOR.length : 0;
     chunks.push(block);
+    chunkDocs.push({ filename: doc.filename, start: totalLen + sepLen });
     totalLen += sepLen + block.length;
     if (totalLen > cap) break;
   }
 
   const joined = chunks.join(TWIN_CONTENT_SEPARATOR);
   const text = trimContextToBudget(joined, cap);
-  return { text, truncated: text.length < joined.length, chars: text.length, limit: cap };
+  // Documents never read after the budget filled, or cut away entirely by the
+  // trim, were not sent. A document whose body starts inside the text was.
+  const sent = chunkDocs.filter(d => d.start < text.length).map(d => d.filename);
+  const documentsOmitted = enabledDocs.length - missing - sent.length;
+  return {
+    text,
+    truncated: text.length < joined.length || documentsOmitted > 0,
+    chars: text.length,
+    limit: cap,
+    documentsUsed: sent,
+    documentsOmitted,
+  };
 }
 
 /**

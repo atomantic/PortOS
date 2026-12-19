@@ -29,6 +29,7 @@ import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from '../constants';
 import ListEnrichment from '../ListEnrichment';
 import ScaleInput from '../ScaleInput';
+import TwinContextChip from '../TwinContextChip';
 import { formatCount, formatDateNumeric } from '../../../lib/formatters';
 
 export default function EnrichTab({ onRefresh }) {
@@ -413,6 +414,7 @@ export default function EnrichTab({ onRefresh }) {
                 {currentQuestion.questionType === 'scale' ? 'Rate This Statement' : currentQuestion.isGenerated ? 'AI Generated Follow-up' : 'Core Question'}
               </span>
               <h3 className="text-xl text-white mt-2">{currentQuestion.question}</h3>
+              <div className="mt-2"><TwinContextChip context={currentQuestion.context} /></div>
             </div>
 
             <div className="mb-6">

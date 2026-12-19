@@ -4,6 +4,7 @@ import { Brain, RefreshCw, AlertCircle } from '../icons';
 import { analyzeDigitalTwinTraits } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import TwinProviderPicker from './TwinProviderPicker';
+import TwinContextChip from './TwinContextChip';
 import { formatDateNumeric } from '../../lib/formatters';
 
 const BIG_FIVE_LABELS = {
@@ -36,6 +37,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
   const selectedProvider = pickedProvider
     ?? (providers?.[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
   const [showDetails, setShowDetails] = useState(false);
+  const [analysisContext, setAnalysisContext] = useState(null);
 
   const handleAnalyze = async () => {
     if (!selectedProvider) {
@@ -53,6 +55,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
     if (result.error) {
       toast.error(result.error);
     } else {
+      setAnalysisContext(result.context ?? null);
       toast.success('Traits analyzed successfully');
       onAnalyze?.();
     }
@@ -102,6 +105,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
         <h2 className="text-lg font-semibold text-white flex items-center gap-2">
           <Brain size={20} />
           Personality Traits
+          <TwinContextChip context={analysisContext} />
         </h2>
         <button
           onClick={() => setShowDetails(!showDetails)}

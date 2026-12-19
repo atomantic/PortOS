@@ -43,6 +43,7 @@ import {
   runSoulMultiTests,
   runSoulTests,
   submitBehavioralFeedback,
+  generateSoulTests,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
 
@@ -340,5 +341,26 @@ describe('TestTab failed re-run', () => {
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('provider down');
     expect(screen.getByRole('table', { name: 'Test results by model' })).toBeInTheDocument();
+  });
+});
+
+describe('TestTab generated-test context chip', () => {
+  const generate = async (context) => {
+    generateSoulTests.mockResolvedValue({ tests: [{ testId: 'g1', testName: 'Gen', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' }], context });
+    const user = userEvent.setup();
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
+    await screen.findByText(/AI-Generated Tests/);
+  };
+
+  it('tells the user when the twin documents were shortened', async () => {
+    await generate({ truncated: true, chars: 31000, limit: 31000, documentsUsed: ['A.md'], documentsOmitted: 2 });
+    expect(screen.getByTestId('twin-context-chip')).toBeInTheDocument();
+  });
+
+  it('shows nothing when nothing was shortened', async () => {
+    await generate({ truncated: false, chars: 900, limit: 31000, documentsUsed: ['A.md'], documentsOmitted: 0 });
+    expect(screen.queryByTestId('twin-context-chip')).toBeNull();
   });
 });

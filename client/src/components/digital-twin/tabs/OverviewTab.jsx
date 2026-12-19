@@ -37,6 +37,7 @@ import {
 import { timeAgo } from '../../../lib/formatters';
 import SoulWizard from '../SoulWizard';
 import PersonalityMap from '../PersonalityMap';
+import TwinContextChip from '../TwinContextChip';
 import ConfidenceGauge from '../ConfidenceGauge';
 import GapRecommendations from '../GapRecommendations';
 import NextActionBanner from '../NextActionBanner';
@@ -534,6 +535,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
 
         {contradictions && (
           <div className="mt-4 pt-4 border-t border-port-border">
+            <div className="mb-3 space-y-1">
+              <TwinContextChip context={contradictions.context} />
+              {contradictions.message && <div className="text-sm text-port-warning">{contradictions.message}</div>}
+            </div>
             {contradictions.issues?.length === 0 ? (
               <div className="flex items-center gap-2 text-port-success">
                 <CheckCircle size={18} />

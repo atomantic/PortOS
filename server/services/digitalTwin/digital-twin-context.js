@@ -123,7 +123,9 @@ export async function withCreativeTwinBriefing(prompt) {
 
 /**
  * Same assembly as getDigitalTwinForPrompt, but also reports which document
- * filenames actually landed in the context (including one that was truncated).
+ * filenames actually landed in the context (including one that was truncated),
+ * how many documents were left out, and whether the budget shortened anything
+ * (`truncated`, `chars` sent of the `limit`) so callers can tell the user.
  * Feedback attribution (`documentsUsed`) depends on this being the real set,
  * not every enabled document.
  */
@@ -163,6 +165,8 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
   let operatorContext = '';
   let reference = '';
   const documentsUsed = [];
+  let documentsOmitted = 0;
+  let truncated = false;
   let usedChars = preamble.length;
 
   // Non-agent workflows opt out before decryption. Agent injection requires
@@ -174,6 +178,8 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
     if (privacyBlock && usedChars + privacyBlock.length + 8 <= maxChars) {
       operatorContext += `${privacyBlock}\n\n---\n\n`;
       usedChars += privacyBlock.length + 8;
+    } else if (privacyBlock) {
+      truncated = true;
     }
   }
 
@@ -189,16 +195,25 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
     const doc = docs[i];
     const separator = '\n\n---\n\n';
     const remaining = maxChars - usedChars;
-    const truncated = content.length + separator.length > remaining;
-    if (truncated && remaining <= 500) break;
+    const cut = content.length + separator.length > remaining;
+    if (cut && remaining <= 500) {
+      // Budget exhausted: this and every later non-empty document is left out.
+      truncated = true;
+      for (let j = i; j < docs.length; j++) if (docEntries[j]?.content.trim()) documentsOmitted++;
+      break;
+    }
 
     const suffix = '\n\n[Truncated due to token limit]\n';
-    const block = truncated ? content.slice(0, remaining - suffix.length) + suffix : content + separator;
+    const block = cut ? content.slice(0, remaining - suffix.length) + suffix : content + separator;
     if (doc.operatorContentSha && doc.operatorContentSha === sha256) operatorContext += block;
     else reference += block;
     documentsUsed.push(doc.filename);
     usedChars += block.length;
-    if (truncated) break;
+    if (cut) {
+      truncated = true;
+      for (let j = i + 1; j < docs.length; j++) if (docEntries[j]?.content.trim()) documentsOmitted++;
+      break;
+    }
   }
 
   const authoritativeBlock = frameAuthoritativeContext(operatorGuidance,
@@ -206,7 +221,14 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
   const referenceBlock = reference.trim()
     ? `${UNTRUSTED_REFERENCE_NOTICE}\n${fenceBlock(referenceLabel, reference, maxChars)}`
     : '';
-  return { content: [preamble.trim(), authoritativeBlock, referenceBlock].filter(Boolean).join('\n\n'), documentsUsed };
+  return {
+    content: [preamble.trim(), authoritativeBlock, referenceBlock].filter(Boolean).join('\n\n'),
+    documentsUsed,
+    documentsOmitted,
+    truncated,
+    chars: usedChars,
+    limit: maxChars,
+  };
 }
 
 export const getSoulForPrompt = getDigitalTwinForPrompt; // Alias for backwards compatibility

@@ -181,6 +181,43 @@ describe('OverviewTab announcements (#22890)', () => {
   });
 });
 
+describe('OverviewTab contradiction context chip', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: {} });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinCompleteness.mockResolvedValue(null);
+    getProviders.mockResolvedValue({ providers: [{ id: 'example', enabled: true, defaultModel: 'm' }] });
+  });
+
+  const check = async (result) => {
+    detectSoulContradictions.mockResolvedValue(result);
+    renderTab();
+    await screen.findByTestId('picker');
+    fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
+  };
+
+  it('shows the chip and how many documents were not compared', async () => {
+    await check({
+      issues: [],
+      message: '2 of 5 documents did not fit the 15,000-character budget and were not compared',
+      context: { truncated: true, chars: 15000, limit: 15000, documentsUsed: ['A.md'], documentsOmitted: 2 },
+    });
+    expect(await screen.findByTestId('twin-context-chip')).toBeInTheDocument();
+    expect(screen.getByText(/2 of 5 documents did not fit/)).toBeInTheDocument();
+  });
+
+  it('shows no chip when every document was compared', async () => {
+    await check({
+      issues: [],
+      context: { truncated: false, chars: 900, limit: 15000, documentsUsed: ['A.md', 'B.md'], documentsOmitted: 0 },
+    });
+    expect(await screen.findByText('No contradictions detected')).toBeInTheDocument();
+    expect(screen.queryByTestId('twin-context-chip')).toBeNull();
+  });
+});
+
 describe('OverviewTab CoS integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
