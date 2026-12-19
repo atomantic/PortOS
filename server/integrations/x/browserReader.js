@@ -27,14 +27,37 @@ const POST_HELPERS = String.raw`
     const node = [...article.querySelectorAll('button, a')].find((candidate) => pattern.test(candidate.getAttribute('aria-label') || ''));
     return parseCount(node?.getAttribute('aria-label') || '0') || 0;
   };
+  const parseViewsLabel = (label) => {
+    const match = String(label || '').match(/(\d[\d,.]*(?:\s*[KMB])?)\s+views?\b/i);
+    return match ? parseCount(match[1]) : null;
+  };
+  const readImpressions = (article) => {
+    const analyticsLink = [...article.querySelectorAll('a[href]')].find((node) => /\/analytics(?:[?#]|$)/.test(node.getAttribute('href') || ''));
+    if (analyticsLink) {
+      const label = analyticsLink.getAttribute('aria-label') || '';
+      const fromLabel = parseViewsLabel(label) ?? parseCount(label);
+      if (fromLabel !== null) return fromLabel;
+      const fromText = parseCount(analyticsLink.textContent);
+      if (fromText !== null) return fromText;
+    }
+    for (const node of article.querySelectorAll('button, a')) {
+      const label = node.getAttribute('aria-label') || '';
+      if (!/\bviews?\b/i.test(label)) continue;
+      const count = parseViewsLabel(label) ?? parseCount(node.textContent);
+      if (count !== null) return count;
+    }
+    for (const group of article.querySelectorAll('[role="group"][aria-label]')) {
+      const count = parseViewsLabel(group.getAttribute('aria-label'));
+      if (count !== null) return count;
+    }
+    return null;
+  };
   const postRows = () => [...document.querySelectorAll('article')].map((article) => {
     const statusLink = [...article.querySelectorAll('a[href]')].find((node) => /\/status\/\d+/.test(node.getAttribute('href') || ''));
-    const analyticsLink = [...article.querySelectorAll('a[href]')].find((node) => /\/analytics$/.test(node.getAttribute('href') || ''));
     const handleLink = [...article.querySelectorAll('a[href]')].find((node) => /^@[A-Za-z0-9_]{1,15}$/.test((node.textContent || '').trim()));
     const time = article.querySelector('time');
     const textNodes = [...article.querySelectorAll('[data-testid="tweetText"]')].map((node) => node.innerText || '').filter(Boolean);
     const body = (textNodes.length ? textNodes.join('\n') : article.innerText || '').slice(0, ${MAX_BODY_LENGTH});
-    const analyticsLabel = analyticsLink?.getAttribute('aria-label') || analyticsLink?.textContent || '';
     return {
       remoteId: statusLink?.getAttribute('href')?.match(/\/status\/(\d+)/)?.[1] || '',
       sourceUrl: statusLink ? new URL(statusLink.getAttribute('href'), location.origin).href : '',
@@ -42,7 +65,7 @@ const POST_HELPERS = String.raw`
       body,
       kind: /Replying to/i.test(article.innerText || '') ? 'reply' : 'post',
       remoteCreatedAt: time?.getAttribute('datetime') || null,
-      impressions: parseCount(analyticsLabel),
+      impressions: readImpressions(article),
       replies: labelledCount(article, /Replies?\. Reply/i),
       reposts: labelledCount(article, /reposts?\. Repost/i),
       likes: labelledCount(article, /Likes?\. Like/i),
@@ -53,26 +76,46 @@ const POST_HELPERS = String.raw`
 
 export const PROFILE_EXPRESSION = `(() => {
   ${POST_HELPERS}
+  const handlePattern = /^@([A-Za-z0-9_]{1,15})$/;
   const pageText = document.body.innerText || '';
-  const links = [...document.querySelectorAll('a[href]')];
-  const handleLink = links.find((node) => /^@[A-Za-z0-9_]{1,15}$/.test((node.textContent || '').trim()));
-  const followerLink = links.find((node) => /\\/(?:followers|verified_followers)$/.test(node.getAttribute('href') || ''));
-  const followingLink = links.find((node) => /\\/following$/.test(node.getAttribute('href') || ''));
-  const parseProfileCount = (value) => {
-    const match = String(value || '').replace(/,/g, '').match(/(\\d+(?:\\.\\d+)?)(?:\\s*([KMB]))?/i);
-    if (!match) return null;
-    const multiplier = { K: 1_000, M: 1_000_000, B: 1_000_000_000 }[String(match[2] || '').toUpperCase()] || 1;
-    return Math.round(Number(match[1]) * multiplier);
+  // Scope profile header reads to the primary column so the signed-in account
+  // in the left navigation or suggestions in the right sidebar cannot shadow it.
+  const profileScope = document.querySelector('[data-testid="primaryColumn"]') || document.querySelector('main') || document;
+  const headerLinks = [...profileScope.querySelectorAll('a[href]')].filter((node) => !node.closest?.('article, header, nav, aside, [data-testid="sidebarColumn"]'));
+  const followerLink = headerLinks.find((node) => /\\/(?:followers|verified_followers)(?:[?#]|$)/.test(node.getAttribute('href') || ''));
+  const followingLink = headerLinks.find((node) => /\\/following(?:[?#]|$)/.test(node.getAttribute('href') || ''));
+  const readHeaderHandle = () => {
+    const userName = profileScope.querySelector('[data-testid="UserName"]');
+    if (userName) {
+      const candidates = [...(userName.querySelectorAll?.('span, a') || [])]
+        .map((node) => (node.textContent || '').trim().match(handlePattern)?.[1] || '')
+        .filter(Boolean);
+      if (candidates.length) return candidates[candidates.length - 1];
+      const tokenMatches = String(userName.innerText || userName.textContent || '').trim().split(/\\s+/)
+        .map((token) => token.match(handlePattern)?.[1] || '')
+        .filter(Boolean);
+      if (tokenMatches.length) return tokenMatches[tokenMatches.length - 1];
+    }
+    for (const link of [followerLink, followingLink]) {
+      const href = link?.getAttribute('href') || '';
+      if (!href) continue;
+      try {
+        const match = new URL(href, location.origin).pathname.match(/^\\/([A-Za-z0-9_]{1,15})\\/(?:followers|verified_followers|following)\\/?$/i);
+        if (match) return match[1];
+      } catch {}
+    }
+    const scopedHandle = headerLinks.find((node) => handlePattern.test((node.textContent || '').trim()));
+    return (scopedHandle?.textContent || '').trim().replace(/^@/, '');
   };
   const heading = [...document.querySelectorAll('main h2')].map((node) => (node.innerText || '').trim()).find((value) => value && !/posts?$/i.test(value));
   return {
     profile: {
       displayName: (heading || '').replace(/\\s+Verified account$/i, '').trim(),
-      username: (handleLink?.textContent || '').trim().replace(/^@/, ''),
-      bio: (document.querySelector('[data-testid="UserDescription"]')?.innerText || '').slice(0, ${MAX_BIO_LENGTH}),
-      followers: parseProfileCount(followerLink?.textContent),
-      following: parseProfileCount(followingLink?.textContent),
-      postCount: parseProfileCount(pageText.match(/([\\d,.]+)\\s+posts?/i)?.[1]),
+      username: readHeaderHandle(),
+      bio: (profileScope.querySelector('[data-testid="UserDescription"]')?.innerText || '').slice(0, ${MAX_BIO_LENGTH}),
+      followers: parseCount(followerLink?.textContent),
+      following: parseCount(followingLink?.textContent),
+      postCount: parseCount(pageText.match(/([\\d,.]+)\\s+posts?/i)?.[1]),
       url: location.href,
     },
     posts: postRows(),
