@@ -8,7 +8,7 @@
  * scroll (the editor and guide still live at their own routes).
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, Link } from '../lib/router/index.js';
 import { Music, Plus, Trash2, BookOpen, CheckCircle2, Circle, Wand2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -18,6 +18,9 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
+import SearchField from '../components/ui/SearchField';
+import useSearchQuery from '../hooks/useSearchQuery';
+import { filterBySearchQuery } from '../lib/listSearch';
 import { timeAgo } from '../lib/formatters';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
@@ -37,6 +40,8 @@ const fetchRounds = async () => {
 export default function Rounds() {
   const navigate = useNavigate();
   const { items: rounds, setItems: setRounds, state, error, retry } = useListResource(fetchRounds);
+  const [query, setQuery] = useSearchQuery();
+  const matchingRounds = useMemo(() => filterBySearchQuery(rounds, query, (r) => [r.title, r.artist]), [rounds, query]);
   const titleInput = useRef(null);
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
@@ -163,8 +168,13 @@ export default function Rounds() {
           onAction={() => titleInput.current?.focus()}
         />
       ) : (
+        <>
+        <SearchField label="Search rounds" value={query} onChange={setQuery} placeholder="Search rounds…" className="mb-4 sm:max-w-xs" />
+        {matchingRounds.length === 0 ? (
+          <EmptyState icon={Music} title="No matches" message={`No rounds match "${query}".`} actionLabel="Clear search" onAction={() => setQuery('')} />
+        ) : (
         <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
-          {rounds.map((round) => {
+          {matchingRounds.map((round) => {
             const shape = shapeLabel(round.rhythmShapeId);
             const layerCount = round.layers?.length || 0;
             return (
@@ -216,6 +226,8 @@ export default function Rounds() {
             );
           })}
         </ul>
+        )}
+        </>
       )}
       </div>
     </div>

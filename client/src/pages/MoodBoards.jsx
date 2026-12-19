@@ -21,6 +21,9 @@ import { useSocketEvent } from '../hooks/useSocketEvent';
 import toast from '../components/ui/Toast';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import EmptyState from '../components/EmptyState';
+import SearchField from '../components/ui/SearchField';
+import useSearchQuery from '../hooks/useSearchQuery';
+import { filterBySearchQuery } from '../lib/listSearch';
 import MediaImage from '../components/MediaImage';
 import { timeAgo } from '../lib/formatters';
 import { listMoodBoards, createMoodBoard, deleteMoodBoard } from '../services/apiMoodBoard.js';
@@ -229,6 +232,8 @@ export default function MoodBoards() {
   const refreshBoards = useCoalescedRead(rereadBoards);
   useSocketEvent('mood-board:changed', refreshBoards, { reconcile: refreshBoards });
   const sortedBoards = useMemo(() => [...boards].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })), [boards]);
+  const [query, setQuery] = useSearchQuery();
+  const matchingBoards = useMemo(() => filterBySearchQuery(sortedBoards, query, (b) => [b.name, b.description]), [sortedBoards, query]);
   const [combining, setCombining] = useState(false);
   const [creating, setCreating] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
@@ -291,8 +296,13 @@ export default function MoodBoards() {
             onAction={handleCreate}
           />
         ) : (
+          <>
+          <SearchField label="Search mood boards" value={query} onChange={setQuery} placeholder="Search boards…" className="mb-4 sm:max-w-xs" />
+          {matchingBoards.length === 0 ? (
+            <EmptyState icon={Palette} title="No matches" message={`No mood boards match "${query}".`} actionLabel="Clear search" onAction={() => setQuery('')} />
+          ) : (
           <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {sortedBoards.map((board) => (
+            {matchingBoards.map((board) => (
               <MoodBoardCard
                 key={board.id}
                 board={board}
@@ -303,6 +313,8 @@ export default function MoodBoards() {
               />
             ))}
           </ul>
+          )}
+          </>
         )}
       </div>
     </div>

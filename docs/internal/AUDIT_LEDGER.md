@@ -76,7 +76,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Replace hand-rolled loaders (`setLoading(true)` in about 150 files) | 2026-12-04 | The files read had stale-response guards a regex cannot see; a count is not evidence here | A fix class traces to them |
 | Unify the `role="switch"` buttons in Music Video and Storyboards with `ui/ToggleChip` | 2026-12-11 | A different affordance | - |
 | Share `SourcePill` between its two users | 2026-12-04 | They close over different tooltip tables | - |
-| Unify `q` and `search` query parameters | 2026-12-11: 13 route files against 5 | A wrinkle; other query names are consistent | A shared list component needs one name |
+| Unify `q` and `search` query parameters | 2026-12-11: 13 route files against 5; client name settled 2026-12-19 | Client list pages use `q` through `ui/SearchField` (#24203); the five server routes that still take `search` are unchanged | Rename those five server routes when next touched |
 | Prune `client/dist/assets` | 2026-12-11 | Deliberate retention by `scripts/publish-client-build.js` | - |
 | Merge the CoS status colour tables | 2026-12-11 | Each describes a different entity (agent, task, run, session) | - |
 | Rewrite `useCosPageData.js` / `useCosSocketSync.js` | 2026-12-11 | Settled since the #18643 rework; no read-order fix since 2026-12-03 | New read-order fixes appear |
