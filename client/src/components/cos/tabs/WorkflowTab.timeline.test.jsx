@@ -159,6 +159,45 @@ describe('WorkflowTab timeline defaults and layout', () => {
     expect(queue).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('shows disabled maintenance jobs with whenDisabled and last-run age in the Hygiene notice, and nothing extra when enabled', async () => {
+    const lastRun = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+    api.getCosWorkflow.mockResolvedValue({
+      ...SAMPLE_GRAPH,
+      nodes: [
+        ...SAMPLE_GRAPH.nodes,
+        {
+          id: 'job:job-agent-data-cleanup',
+          kind: 'job',
+          stage: 'hygiene',
+          label: 'Agent Data Cleanup',
+          enabled: false,
+          maintenance: true,
+          whenDisabled: 'Completed agent data older than 7 days and merged or orphaned agent worktrees are not automatically removed.',
+          lastRun,
+          schedule: { type: 'daily', intervalMs: 86_400_000 },
+        },
+        {
+          id: 'job:job-system-health-check',
+          kind: 'job',
+          stage: 'ambient',
+          label: 'System Health Check',
+          enabled: true,
+          maintenance: true,
+          whenDisabled: 'PM2 process status is not periodically checked and logged.',
+          lastRun,
+          schedule: { type: 'custom', intervalMs: 900_000 },
+        },
+      ],
+    });
+    render(<MemoryRouter initialEntries={['/cos/schedule/timeline']}><WorkflowTab apps={[]} providers={[]} /></MemoryRouter>);
+
+    const section = await screen.findByTestId('hygiene-disabled-maintenance');
+    expect(section).toHaveTextContent('Agent Data Cleanup');
+    expect(section).toHaveTextContent('Completed agent data older than 7 days and merged or orphaned agent worktrees are not automatically removed.');
+    expect(section).toHaveTextContent(/Last ran 5d ago/);
+    expect(section).not.toHaveTextContent('System Health Check');
+  });
+
   it('omits the redundant header explainer and metrics widgets', async () => {
     await act(async () => {
       render(

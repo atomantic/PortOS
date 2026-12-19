@@ -131,7 +131,7 @@ import {
   handleJobSpawnFailed,
   handleJobAgentCompleted,
 } from './cosJobScheduler.js';
-import { schedule as scheduleEvent, cancel as cancelEvent, getEvent as getScheduledEvent } from '../eventScheduler.js';
+import { schedule as scheduleEvent, cancel as cancelEvent, getEvent as getScheduledEvent, parseCronToNextRun } from '../eventScheduler.js';
 vi.mock('../taskSchedule.js', () => ({ getUpcomingTasks: vi.fn() }));
 import { getUpcomingTasks } from '../taskSchedule.js';
 import { getJob } from '../autonomousJobs.js';
@@ -393,6 +393,55 @@ describe('registerSingleJobSchedule', () => {
       expect.objectContaining({ id: 'job:job-daily', type: 'once' })
     );
     expect(scheduleEvent.mock.calls[0][0].delayMs).toBeGreaterThan(0);
+  });
+
+  it('schedules an overdue maintenance job on the next tick when enabled, without altering upgrade/boot registration', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-15T06:00:00Z'));
+    try {
+      const overdueClockJob = {
+        id: 'job-self-diagnostics',
+        name: 'Self-Diagnostics',
+        enabled: true,
+        maintenance: true,
+        interval: 'daily',
+        intervalMs: 86_400_000,
+        scheduledTime: '05:00',
+        lastRun: null,
+      };
+
+      // Boot / upgrade registration (onEnable: false) waits for the next 05:00 slot.
+      const tomorrowSlot = new Date('2026-06-16T05:00:00Z');
+      scheduleEvent.mockClear();
+      parseCronToNextRun.mockReturnValueOnce(tomorrowSlot);
+      getJob.mockResolvedValueOnce(overdueClockJob);
+      await registerSingleJobSchedule(overdueClockJob.id);
+      expect(scheduleEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'job:job-self-diagnostics', type: 'once' })
+      );
+      expect(scheduleEvent.mock.calls[0][0].delayMs).toBeGreaterThan(20 * 3_600_000);
+
+      // Reconcile on toggle (onEnable: true) runs promptly on the next tick (1000ms).
+      scheduleEvent.mockClear();
+      parseCronToNextRun.mockReturnValueOnce(tomorrowSlot);
+      getJob.mockResolvedValueOnce(overdueClockJob);
+      await registerSingleJobSchedule(overdueClockJob.id, { onEnable: true });
+      expect(scheduleEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'job:job-self-diagnostics', type: 'once', delayMs: 1000 })
+      );
+
+      // A maintenance job that ran recently (within one interval) still waits for its next slot.
+      scheduleEvent.mockClear();
+      parseCronToNextRun.mockReturnValueOnce(tomorrowSlot);
+      getJob.mockResolvedValueOnce({
+        ...overdueClockJob,
+        lastRun: new Date('2026-06-15T05:00:00Z').toISOString(),
+      });
+      await registerSingleJobSchedule(overdueClockJob.id, { onEnable: true });
+      expect(scheduleEvent.mock.calls[0][0].delayMs).toBeGreaterThan(20 * 3_600_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -133,6 +133,18 @@ function JobCardHeader({ job, recordLabel, apps, appConstraint, onToggle, onUpda
         {job.description?.trim() && (
           <p className="text-xs text-gray-400 truncate mt-1" title={job.description}>{job.description}</p>
         )}
+        {!job.enabled && job.maintenance && job.whenDisabled && (
+          <p
+            role="note"
+            data-testid="maintenance-disabled-notice"
+            className="mt-2 rounded border border-port-border/60 bg-port-bg/50 px-2.5 py-1.5 text-xs text-gray-400"
+          >
+            {job.whenDisabled}{' '}
+            <span className="text-gray-500">
+              {job.lastRun ? `Last ran ${timeAgo(job.lastRun)}.` : 'Has never run.'}
+            </span>
+          </p>
+        )}
         <JobIncident job={job} onUpdate={onUpdate} />
         <div className="flex items-center gap-3 text-xs text-gray-500 mt-1 flex-wrap">
           <span className="flex items-center gap-1">

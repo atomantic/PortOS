@@ -31,6 +31,27 @@ import { HOUR, rmGuarded } from '../../lib/fileUtils.js';
 export const STALE_SENTINEL_MIN_AGE_MS = HOUR;
 
 /**
+ * Build the `protectedAgentIds` set for `sweepStaleDoneSentinels` from live
+ * in-memory ids and persisted agent statuses.
+ *
+ * Returns `null` when `storedStatuses` is not an array (unreadable store):
+ * without persisted statuses, paused and interrupted-after-restart runs are
+ * invisible to the in-memory maps, so the sweep must refuse to remove anything.
+ *
+ * @param {Iterable<string>} activeIds - currently live in-memory agent ids
+ * @param {Array<{ id: string, status: string }>|null} storedStatuses - persisted statuses, or null when unreadable
+ * @returns {Set<string>|null}
+ */
+export function buildProtectedSentinelAgentIds(activeIds, storedStatuses) {
+  if (!Array.isArray(storedStatuses)) return null;
+  const protectedIds = new Set(activeIds);
+  for (const { id, status } of storedStatuses) {
+    if (status !== 'completed' && status !== 'failed') protectedIds.add(id);
+  }
+  return protectedIds;
+}
+
+/**
  * Delete abandoned done-sentinels from the given directories.
  *
  * @param {string[]} dirs - workspace roots to sweep (duplicates are fine).
