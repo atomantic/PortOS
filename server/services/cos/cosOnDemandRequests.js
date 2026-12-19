@@ -72,7 +72,7 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
     const outcome = await runScheduledHandler({
       taskType: request.taskType,
       params: taskConfig.taskMetadata || {},
-      job: { model: taskConfig.model || null, effort: taskConfig.effort || null, providerId: taskConfig.providerId || null },
+      job: { model: taskConfig.model || null, effort: taskConfig.effort || null, providerId: taskConfig.providerId || null, ...(taskConfig.executionOptions ? { executionOptions: taskConfig.executionOptions } : {}) },
       force: true,
     });
 

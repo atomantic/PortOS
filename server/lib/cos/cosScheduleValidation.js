@@ -17,6 +17,7 @@ import { decodeIntervalType, isCronExpression, isKnownIntervalType } from './sch
 import { autopilotGrantInputSchema } from '../musicVideo/routeValidation/autopilot.js';
 import {
   sanitizeTaskMetadata,
+  qualityAuditBatchSchema,
 } from './cosTaskMetadata.js';
 
 
@@ -77,7 +78,7 @@ export function scheduleTaskSettingsSchema(taskType) {
   // stamps the resulting grant from the authenticated caller.
   const taskMetadata = z.looseObject(taskType === 'music-video-autopilot'
     ? { musicVideoAutopilot: autopilotGrantInputSchema.optional() }
-    : {}).transform((value, ctx) => {
+    : taskType === 'quality-audit-batch' ? { qualityAuditBatch: qualityAuditBatchSchema.optional() } : {}).transform((value, ctx) => {
     const sanitized = sanitizeTaskMetadata(value);
     if (!sanitized) ctx.addIssue({ code: 'custom', message: 'Invalid taskMetadata: unrecognized keys or values' });
     return sanitized;

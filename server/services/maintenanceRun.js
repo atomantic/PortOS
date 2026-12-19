@@ -131,8 +131,15 @@ async function writeRuns(runs) {
   await atomicWrite(runsFile(), { runs: runs.filter((entry) => entry.archivedAt || entry.historyRetained || entry.status === MAINTENANCE_RUN_STATUS.RUNNING || (entry.auditDepth === 'deep' && entry.status !== MAINTENANCE_RUN_STATUS.COMPLETED) || ++finished <= RUN_HISTORY_LIMIT) });
 }
 
-const insertRun = (run) => writeQueue(async () => {
-  await writeRuns([run, ...(await listMaintenanceRuns())]);
+function assertNoRunningRun(appId, runs) {
+  const active = runs.find(run => run.appId === appId && run.status === MAINTENANCE_RUN_STATUS.RUNNING);
+  if (active) throw activeRunError(appId, active.id);
+}
+
+const insertRun = (run, exclusive = false) => writeQueue(async () => {
+  const runs = await listMaintenanceRuns();
+  if (exclusive) assertNoRunningRun(run.appId, runs);
+  await writeRuns([run, ...runs]);
   cosEvents.emit('maintenance:updated', run);
   return run;
 });
@@ -164,12 +171,6 @@ export async function getMaintenanceRun(id) {
   return (await listMaintenanceRuns()).find((run) => run.id === id) || null;
 }
 
-/** Two ladders against one app would file and claim each other's findings. */
-async function assertNoRunningRun(appId) {
-  const active = (await listMaintenanceRuns()).find((run) => run.appId === appId && run.status === MAINTENANCE_RUN_STATUS.RUNNING);
-  if (active) throw activeRunError(appId, active.id);
-}
-
 /**
  * Start a run. Refused (with a thrown, coded error the route maps to a 4xx)
  * when the app is unknown or archived, the provider is not an enabled CLI/TUI
@@ -183,7 +184,7 @@ async function assertNoRunningRun(appId) {
  * The first evaluation runs before this returns, so the caller learns whether
  * step one actually went out (or why it is holding) in the same response.
  */
-export async function startMaintenanceRun({ appId, providerId, model = null, effort = null, executionOptions, mode = 'file-issues', prCompletion = null, claimBetweenAudits = true, claimHandler = null, taskTypes = null, explicitCheck = false, auditDepth = 'quick' }) {
+export async function startMaintenanceRun({ appId, providerId, model = null, effort = null, executionOptions, mode = 'file-issues', prCompletion = null, claimBetweenAudits = true, claimHandler = null, taskTypes = null, explicitCheck = false, auditDepth = 'quick', exclusive = false }) {
   const [{ getAppById }, { getProviderById }, { resolveBurnProvider }] = await Promise.all([
     import('./apps.js'), import('./provider/providers.js'), import('./scheduledHandlers/providerPick.js'),
   ]);
@@ -202,8 +203,6 @@ export async function startMaintenanceRun({ appId, providerId, model = null, eff
     const claimProvider = await resolveBurnProvider({ job: effectiveClaimHandler, family: manualBurnFamily(claimFamilyId) });
     if (!claimProvider) throw new ServerError(unavailableProvider(effectiveClaimHandler.providerId), { status: 400, code: 'MAINTENANCE_RUN_PROVIDER_UNAVAILABLE' });
   }
-  if (!taskTypes) await assertNoRunningRun(appId);
-
   // Older clients may omit this field. An explicit quality fix must fail safe
   // to drafts; inheriting a potentially merging policy requires a named choice.
   prCompletion = prCompletion === 'inherit' ? null : prCompletion ?? (taskTypes && mode === 'fix' ? 'draft' : null);
@@ -220,7 +219,7 @@ export async function startMaintenanceRun({ appId, providerId, model = null, eff
     active: null,
     reason: null,
     startedAt: now, updatedAt: now, finishedAt: null,
-  });
+  }, exclusive || !taskTypes);
   console.log(`🧹 Maintenance run ${id} started for ${appId} via ${providerId}`);
   const result = await evaluateOrHold(id);
   return { run: await getMaintenanceRun(id) || run, result };
@@ -312,7 +311,7 @@ export async function resumeMaintenanceRun(id) {
     if (run?.archivedAt) throw new ServerError('Restore archived history before resuming', { status: 409, code: 'MAINTENANCE_RUN_ARCHIVED' });
     if (run && isLegacyDeepAudit(run)) throw new ServerError('Historical Deep certification runs are read-only; start a new Deep audit', { status: 409, code: 'DEEP_AUDIT_HISTORICAL' });
     if (!run || run.status === MAINTENANCE_RUN_STATUS.RUNNING) return { run, alreadyRunning: true };
-    if (!run.taskTypes) await assertNoRunningRun(run.appId);
+    if (!run.taskTypes) assertNoRunningRun(run.appId, await listMaintenanceRuns());
     console.log(`🧹 Maintenance run ${id} resumed`);
     const prior = latestRunHandoff(run, await getOnDemandHandoffs());
     const acknowledgedRequestId = prior

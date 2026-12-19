@@ -14,6 +14,8 @@ import { QUEUEABLE_IMAGE_MODES } from '../generationModes.js';
 import { normalizeAutopilotParams } from '../musicVideo/musicVideoAutonomous.js';
 import { normalizeCodeAnimationBenchmarkParams } from '../codeAnimation/benchmarkParams.js';
 import { PUBLIC_REVIEW_EXECUTION_PROFILES } from '../agent/agentExecutionProfiles.js';
+import { ACTIVE_AUDIT_DOMAIN_IDS, QUALITY_BATCH_SELECTIONS } from '../auditDomains.js';
+import { PORTOS_APP_ID } from '../appIdentity.js';
 import { DEPFREE_MODES } from '../auditCatalog.js';
 import { emptyToUndefined } from '../zodCompat.js';
 import {
@@ -236,6 +238,14 @@ export const ERROR_LOG_TRIAGE_LIMITS = Object.freeze({
 });
 
 // Declarative enum / bounded-integer gates for sanitizeTaskMetadata; each key is kept only when its value passes.
+export const qualityAuditBatchSchema = z.object({
+  appId: z.string().trim().min(1).max(128).default(PORTOS_APP_ID),
+  selection: z.enum([...QUALITY_BATCH_SELECTIONS, ...ACTIVE_AUDIT_DOMAIN_IDS]).default('all'),
+  mode: z.enum(['file-issues', 'fix']).default('file-issues'),
+  auditDepth: z.enum(['quick', 'deep']).default('deep'),
+  prCompletion: z.enum(['inherit', 'draft']).default('inherit'),
+}).strict();
+
 const ENUM_METADATA_RULES = [
   ['prCompletion', PR_COMPLETION_VALUES],
   ['auditDepth', ['quick', 'deep']],
@@ -334,6 +344,11 @@ export function sanitizeTaskMetadata(raw) {
     if (params) {
       clean.musicVideoAutopilot = params;
     }
+  }
+  if (Object.hasOwn(raw, 'qualityAuditBatch')) {
+    const parsed = qualityAuditBatchSchema.safeParse(raw.qualityAuditBatch);
+    if (!parsed.success) return null;
+    clean.qualityAuditBatch = parsed.data;
   }
   if (Object.hasOwn(raw, 'codeAnimationBenchmark')) {
     const params = normalizeCodeAnimationBenchmarkParams(raw.codeAnimationBenchmark);

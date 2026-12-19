@@ -116,3 +116,21 @@ export function auditDomainFor(taskType) {
 export const PRIORITY_EXEMPT_AUDIT_DOMAINS = Object.freeze(['security', 'privacy', 'data-integrity-safety']);
 
 export const isPriorityExemptAuditType = taskType => PRIORITY_EXEMPT_AUDIT_DOMAINS.includes(auditDomainFor(taskType));
+
+/** Batch selection shared by interactive and scheduled quality runs. */
+export const QUALITY_BATCH_SELECTIONS = ['all', 'missing', 'below-composite'];
+
+export function selectQualityCategories(quality, selection) {
+  if (!quality) return [];
+  return (quality.categories || []).filter(category => {
+    if (!QUALITY_BATCH_SELECTIONS.includes(selection)) return category.id === selection;
+    if (category.applicable === false) return false;
+    if (selection === 'all') return true;
+    if (selection === 'below-composite') {
+      return quality.score != null && category.score != null && category.coverage !== 'not-applicable'
+        && category.score < QUALITY_HEALTHY_THRESHOLD && category.score < quality.score;
+    }
+    if (!category.stale && (category.coverage === 'not-applicable' || (category.coverage === 'unavailable' && category.assessedAt))) return false;
+    return category.score == null || category.stale || category.coverage !== 'broad' || category.confidence === 'low';
+  });
+}

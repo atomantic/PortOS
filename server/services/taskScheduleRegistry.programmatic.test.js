@@ -71,6 +71,13 @@ describe('programmatic scheduled handlers — shipped params', () => {
       const params = catalogParams(taskType);
       // Maintenance is configured by its standing instance role, never a quota
       // spending form. It has no handler params or legacy quota catalog entry.
+      if (taskType === 'quality-audit-batch') {
+        expect(params).toEqual({});
+        expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata).toEqual({ qualityAuditBatch: {
+          appId: 'portos-default', selection: 'all', mode: 'file-issues', auditDepth: 'deep', prCompletion: 'inherit',
+        } });
+        continue;
+      }
       if (taskType === 'development-watchdog') {
         expect(params).toEqual({});
         expect(DEFAULT_TASK_INTERVALS[taskType].taskMetadata).toBeNull();

@@ -15,6 +15,21 @@ labels (`code-simplification`, `reliability-error-handling`, `api-contract`, …
 backlog filterable without encoding metadata in titles. PLAN.md keeps its
 existing slugged checklist IDs.
 
+## Scheduled quality batches
+
+In Task Runner → Schedule, open **Quality audit batch**. It defaults to Deep,
+File issues, and all applicable categories for PortOS. Choose a repository (or
+all active repositories), provider, model, effort, and a recurring cadence.
+The Checks setting also supports missing or outdated evidence, scores below
+both the composite and healthy target, or a single named category. Selection
+is recalculated from the current quality evidence at dispatch. Audit and fix
+mode supports draft PRs or the saved PR policy.
+
+The task starts a sequential quality batch for each selected repository and
+skips repositories with a batch already running. Progress and Stop controls
+are available on each app's Quality tab. The shipped cadence is on-demand
+until you configure a recurring schedule.
+
 ## Audit priorities
 
 Scheduled quality audits use feature priorities to focus on the areas that

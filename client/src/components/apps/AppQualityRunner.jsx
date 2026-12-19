@@ -7,22 +7,12 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount } from '../../lib/formatters';
 import { enabledProcessProviderFilter } from '../../lib/providers/providerTypes';
 import { getMaintenanceRuns, startMaintenanceRun, stopMaintenanceRun, setMaintenanceRunArchived } from '../../services/apiAgents';
-import { QUALITY_HEALTHY_THRESHOLD } from '../../../../server/lib/auditDomains.js';
+import { QUALITY_HEALTHY_THRESHOLD, selectQualityCategories } from '../../../../server/lib/auditDomains.js';
 
 const RUN_EVENTS = ['cos:maintenance:updated'];
 const RUNNER_ACTION = 'inline-flex items-center justify-center rounded border border-port-border px-2.5 py-1 pointer-coarse:min-h-11 text-xs text-port-accent hover:border-port-accent disabled:opacity-50';
 
-// Inapplicable here (no UI for an accessibility audit, say): the server skips
-// the dispatch anyway, so the batch selections leave it out. Picking the one
-// category by name still offers it, and the server explains the skip.
-const isApplicable = category => category.applicable !== false;
 const BELOW_COMPOSITE = 'below-composite';
-const needsCheck = category => {
-  if (!isApplicable(category)) return false;
-  // Expired assessments can be retried; current applicability still gates the batch above.
-  if (!category.stale && (category.coverage === 'not-applicable' || (category.coverage === 'unavailable' && category.assessedAt))) return false;
-  return category.score == null || category.stale || category.coverage !== 'broad' || category.confidence === 'low';
-};
 
 export default function AppQualityRunner({ app, children }) {
   const categories = app.quality?.categories || [];
@@ -48,15 +38,7 @@ export default function AppQualityRunner({ app, children }) {
     setError('');
   }, [app.id]);
   const picker = useProviderModels({ filter: enabledProcessProviderFilter, withEffort: true });
-  const selectedCategories = categories.filter(category => {
-    if (selection === 'all') return isApplicable(category);
-    if (selection === 'missing') return needsCheck(category);
-    if (selection === BELOW_COMPOSITE) {
-      return isApplicable(category) && compositeScore != null && category.score != null
-        && category.coverage !== 'not-applicable' && category.score < QUALITY_HEALTHY_THRESHOLD && category.score < compositeScore;
-    }
-    return category.id === selection;
-  });
+  const selectedCategories = selectQualityCategories(app.quality, selection);
   const taskTypes = selectedCategories.map(category => category.id);
   const batchSelection = selection === 'missing' || selection === 'all' || selection === BELOW_COMPOSITE;
   const emptySelectionMessage = selection === BELOW_COMPOSITE

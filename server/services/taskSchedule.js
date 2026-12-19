@@ -251,11 +251,10 @@ export async function recordExecution(taskType, appId = null) {
 }
 
 /**
- * Claim a clock-due Music Video run before work starts. Recheck the schedule
+ * Claim a clock-due programmatic run before work starts. Recheck the schedule
  * inside the write queue so simultaneous scheduler ticks share one dispatch.
  */
-export async function claimMusicVideoAutopilotCron(now) {
-  const taskType = 'music-video-autopilot';
+export async function claimProgrammaticCron(taskType, now) {
   return updateSchedule(async (schedule) => {
     const readiness = await shouldRunTask(taskType, null, { schedule, now });
     if (readiness.reason !== TASK_READINESS_REASON.CRON_DUE) return { result: null, changed: false };
@@ -265,6 +264,8 @@ export async function claimMusicVideoAutopilotCron(now) {
     return { result: schedule.tasks[taskType], changed: true };
   });
 }
+
+export const claimMusicVideoAutopilotCron = now => claimProgrammaticCron('music-video-autopilot', now);
 
 /** Consume one clock slot before probing GitHub, even if there is no eligible work. */
 export async function claimIssueBatchCron(appId, now) {

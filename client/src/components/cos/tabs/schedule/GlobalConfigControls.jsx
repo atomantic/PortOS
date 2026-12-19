@@ -3,6 +3,10 @@ import { useState, useEffect } from 'react';
 import useTaskPrompt from '../../../../hooks/useTaskPrompt';
 import useFieldDraft from '../../../../hooks/useFieldDraft';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_TASK_TYPES, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, ISSUE_AUTHOR_FILTER_TASK_TYPES, SWARM_TASK_TYPES } from '../../constants';
+import { ACTIVE_AUDIT_DOMAIN_IDS, QUALITY_HEALTHY_THRESHOLD } from '../../../../../../server/lib/auditDomains.js';
+import { AUDIT_DEFINITIONS } from '../../../../../../server/lib/auditCatalog.js';
+import { PORTOS_APP_ID } from '../../../../../../server/lib/appIdentity.js';
+import { enabledProcessProviderFilter } from '../../../../lib/providers/providerTypes';
 import { FormField } from '../../../ui/FormField';
 import { formatDateTime } from '../../../../lib/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
@@ -57,7 +61,9 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
       }
     },
   );
-  const pins = useTaskModelPins({ taskType, config, providers, activeProviderId, onUpdate, onBusyChange: setUpdating });
+  const qualityBatch = taskType === 'quality-audit-batch';
+  const taskProviders = qualityBatch ? (providers || []).filter(enabledProcessProviderFilter) : providers;
+  const pins = useTaskModelPins({ taskType, config, providers: taskProviders, activeProviderId, onUpdate, onBusyChange: setUpdating });
 
     useEffect(() => {
     if (!editingPrompt) setPromptValue(loadedPrompt);
@@ -89,7 +95,8 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
   }, [dirty, onDirtyChange]);
   const runDisabledReason = improvementDisabled ? IMPROVEMENT_DISABLED_TITLE
     : updating ? SAVING_TITLE
-    : edit.hasUnsavedSchedule || hasUnsavedPrompt ? 'Save or discard task changes before running.' : '';
+    : edit.hasUnsavedSchedule || hasUnsavedPrompt ? 'Save or discard task changes before running.'
+    : qualityBatch && (!config.providerId || !config.model) ? 'Choose a provider and model first.' : '';
 
   const activeFields = new Set(config.globalOverrideFields || []);
   const countOverrides = (...fields) => fields.filter((field) => activeFields.has(field)).length;
@@ -116,13 +123,16 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
 
       {pipelineStages(config).length === 0 && (
         <>
-          <TaskModelQuickControls pins={pins} providers={providers} loading={!providersLoaded} disabled={updating} />
+          <TaskModelQuickControls pins={pins} providers={taskProviders} loading={!providersLoaded} disabled={updating} />
           {pins.toolFree && (
             <p className="text-xs text-gray-500">Uses a text API with no tools. Default follows <Link to="/models/llms/abuse" className="text-port-accent underline">Abuse Guard source settings</Link>; a saved CLI provider must be cleared or replaced.</p>
           )}
         </>
       )}
 
+      {qualityBatch && <QualityBatchSettings
+        settings={config.taskMetadata?.qualityAuditBatch} apps={activeApps} disabled={updating}
+        onChange={value => writeMetadataField('qualityAuditBatch', value)} />}
       <div className="flex gap-2">
         {userInvokable ? (
           <RunTaskButton
@@ -242,4 +252,35 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
       )}
     </div>
   );
+}
+
+function QualityBatchSettings({ settings, apps, disabled, onChange }) {
+  const values = { appId: PORTOS_APP_ID, selection: 'all', mode: 'file-issues', auditDepth: 'deep', prCompletion: 'inherit', ...settings };
+  const select = (label, field, options) => (
+    <label htmlFor={`quality-batch-${field}`} className="block text-sm">
+      {label}
+      <select id={`quality-batch-${field}`} value={values[field]} disabled={disabled}
+        onChange={event => onChange({ ...values, [field]: event.target.value })}
+        className="block w-full bg-port-bg border border-port-border rounded p-2">
+        {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      </select>
+    </label>
+  );
+  const targets = apps.filter(app => app.repoPath).map(app => [app.id, app.name]);
+  if (values.appId !== 'all' && !targets.some(([id]) => id === values.appId)) targets.push([values.appId, 'Saved repository (unavailable)']);
+  return <section aria-label="Quality batch settings" className="space-y-3">
+    {select('Repository', 'appId', [['all', 'All active repositories'], ...targets])}
+    {select('Checks', 'selection', [
+      ['all', 'All applicable categories'],
+      ['missing', 'Missing or outdated evidence'],
+      ['below-composite', `Below composite and target (< ${QUALITY_HEALTHY_THRESHOLD})`],
+      ...ACTIVE_AUDIT_DOMAIN_IDS.map(id => [id, AUDIT_DEFINITIONS[id].label]),
+    ])}
+    {select('Mode', 'mode', [['file-issues', 'File issues'], ['fix', 'Audit and fix']])}
+    {select('Audit depth', 'auditDepth', [['quick', 'Quick — broad scan, focused review'], ['deep', 'Deep — extended investigation']])}
+    {values.mode === 'fix' && select('Pull requests', 'prCompletion', [
+      ['inherit', 'Follow saved policy — may merge automatically'], ['draft', 'Drafts for review — never merge'],
+    ])}
+    <p className="text-xs text-gray-400">Checks are selected from current quality evidence at each run and execute sequentially for each repository. View progress on its Quality tab. A repository with an active batch is skipped.</p>
+  </section>;
 }
