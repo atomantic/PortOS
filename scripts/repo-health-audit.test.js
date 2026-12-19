@@ -148,8 +148,38 @@ describe('repository health audit', () => {
       { assets: ['assets/main-11111111.js', 'assets/old/image.png'] },
     ]));
     const { bundle } = await audit(root, 'bundle');
-    expect(bundle).toMatchObject({ status: 'available', initialBytes: 3, retained: { count: 2, bytes: 14 } });
+    expect(bundle).toMatchObject({ status: 'available', initialBytes: 3, jsChunkCount: 3, retained: { count: 2, bytes: 14 } });
     expect(bundle.largest.map(({ path }) => path)).toEqual(['client/dist/assets/lazy-22222222.js', 'client/dist/assets/main-22222222.js']);
+  });
+
+  it('measures representative route static closures from the active build and ignores retained builds', async () => {
+    write('client/dist/index.html', '<script type="module" src="/assets/index-aaaaaaaa.js"></script>');
+    write('client/dist/assets/index-aaaaaaaa.js', 'import "./app-initial-bbbbbbbb.js"; import("./Wiki-cccccccc.js"); import("./Dashboard-dddddddd.js");');
+    write('client/dist/assets/app-initial-bbbbbbbb.js', 'export const a = 1;');
+    write('client/dist/assets/Wiki-cccccccc.js', 'import "./shared-eeeeeeee.js"; export default 1;');
+    write('client/dist/assets/shared-eeeeeeee.js', 'export const s = 1;');
+    write('client/dist/assets/Dashboard-dddddddd.js', 'export default 2;');
+    // Retained older Wiki chunk with a bloated import graph must be ignored.
+    write('client/dist/assets/Wiki-11111111.js', 'import "./stale-11111111.js";');
+    write('client/dist/assets/stale-11111111.js', 'export const stale = 1;');
+    write('client/dist/.published-builds.json', JSON.stringify([
+      {
+        assets: [
+          'assets/index-aaaaaaaa.js',
+          'assets/app-initial-bbbbbbbb.js',
+          'assets/Wiki-cccccccc.js',
+          'assets/shared-eeeeeeee.js',
+          'assets/Dashboard-dddddddd.js',
+        ],
+      },
+      { assets: ['assets/Wiki-11111111.js', 'assets/stale-11111111.js'] },
+    ]));
+    const { bundle } = await audit(root, 'bundle');
+    expect(bundle.jsChunkCount).toBe(5);
+    expect(bundle.routeClosures).toEqual([
+      { name: 'Dashboard', path: '/', files: 3, budget: 60 },
+      { name: 'Wiki', path: '/wiki', files: 4, budget: 45 },
+    ]);
   });
 
   it('reports unindexed features, undocumented subdirectories and missing READMEs', async () => {

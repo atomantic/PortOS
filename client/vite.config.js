@@ -6,7 +6,7 @@ import { resolve } from 'path';
 
 import { resolveBundleNodeEnv } from '../lib/viteBuildEnv.js';
 import { bundleReport } from './vite.bundleReport.js';
-import { CHUNK_GROUPS } from './vite.chunkGroups.js';
+import { CHUNK_GROUPS, INLINE_COMMON_CHUNKS } from './vite.chunkGroups.js';
 import { splitIcons } from './vite.splitIcons.js';
 import { CLIENT_FS_ALLOW } from './vite.fsAllow.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER, devProxyForwardedOrigin } from '../lib/portosAuthCore.js';
@@ -318,7 +318,11 @@ export default defineConfig(({ command, mode }) => {
     build: {
       outDir: BUILD_OUT_DIR,
       rolldownOptions: {
+        // SPA entry (`index.html`) exports nothing to external consumers; required
+        // alongside `output.format: 'es'` by `experimentalInlineCommonChunks`.
+        preserveEntrySignatures: false,
         output: {
+          format: 'es',
           // Vite 8 ships the rolldown bundler, whose canonical chunking API is
           // `output.codeSplitting.groups` — each group captures the modules whose
           // id matches `test` into a named chunk. This replaces the legacy
@@ -339,7 +343,8 @@ export default defineConfig(({ command, mode }) => {
             // set. `packages` is `vite.chunkGroups.js`'s own bookkeeping (used
             // to derive `test` and by its installed-package test), not a
             // rolldown option, so it's the one field left out here.
-            groups: CHUNK_GROUPS.map(({ packages, ...group }) => group)
+            groups: CHUNK_GROUPS.map(({ packages, ...group }) => group),
+            experimentalInlineCommonChunks: INLINE_COMMON_CHUNKS,
           },
           // Application groups disable recursive capture. Preserve initialization order across their chunks.
           strictExecutionOrder: true,
