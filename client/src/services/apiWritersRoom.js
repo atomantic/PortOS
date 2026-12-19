@@ -9,6 +9,10 @@ const enc = encodeURIComponent;
 export const exportFilmBundle = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film-bundle`, { ...options, responseType: 'blob' });
 export const importFilmBundle = (file, options = {}) => request('/writers-room/works/import-film-bundle', { ...options, method: 'POST', body: uploadBody(file, file.name) });
 
+export const createFilmChapterCut = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film-chapter-cut`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
 // Folders
 export const listWritersRoomFolders = (options = {}) => request('/writers-room/folders', options);
 export const createWritersRoomFolder = (data, options = {}) => request('/writers-room/folders', {

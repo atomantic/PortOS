@@ -1,0 +1,71 @@
+/** Prepare a Video Timeline from a saved screenplay or one of its chapters. */
+import { createHash } from 'node:crypto';
+import { ServerError } from '../../lib/errorHandler.js';
+import { filmScript } from '../../lib/film/filmScript.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { probeVideoDuration } from '../../lib/ffmpeg.js';
+import { historySourceDuration } from '../../lib/videoTimelineSourceSpans.js';
+import { validateSegments, validateAudio } from '../videoTimeline/segments.js';
+
+const invalid = (message, status = 422) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT' });
+const rounded = value => Math.round(value * 1e3) / 1e3;
+
+/** Translate the saved Film rehearsal clock into a standalone editable Video Timeline. */
+export function filmChapterCutPlan(work, body, input, history) {
+  const active = work.drafts.find(draft => draft.id === work.activeDraftVersionId);
+  if (active?.id !== input.draftId || active.contentHash !== input.contentHash
+      || createHash('sha256').update(body).digest('hex') !== input.contentHash
+      || (active.soundtrack?.revision ?? null) !== input.soundtrackRevision) {
+    throw invalid('The script or soundtrack changed. Reload the film before preparing a cut.', 409);
+  }
+  const plan = filmScript(body);
+  if (plan.issues.length) throw invalid(plan.issues[0]);
+  const chapter = input.target === 'chapter' ? plan.chapters.find(part => part.id === input.chapterId) : null;
+  if (input.target === 'chapter' && !chapter) throw invalid('This chapter is no longer in the saved screenplay.', 404);
+  const shots = chapter ? plan.scenes.filter(shot => shot.chapterId === chapter.id) : plan.scenes;
+  if (!shots.length) throw invalid('Add timed shots before preparing this cut.');
+  const byFilename = new Map(history.filter(entry => entry?.id && entry.filename).map(entry => [entry.filename, entry]));
+  const segments = shots.map(shot => {
+    const take = shot.takes[0];
+    if (!take) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
+    const filename = take.src.split('/').at(-1);
+    const durationSec = rounded(shot.endSec - shot.startSec);
+    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec };
+    const entry = byFilename.get(filename);
+    if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
+    const available = historySourceDuration(entry);
+    if (available !== null && available + 0.001 < durationSec) {
+      throw invalid(`Shot ${shot.sceneId} is longer than its video take. Shorten the shot or choose a longer saved take first.`);
+    }
+    return { type: 'clip', clipId: entry.id, inSec: 0, outSec: durationSec };
+  });
+  const start = shots[0].startSec;
+  const end = shots.at(-1).endSec;
+  const tracks = (active.soundtrack?.tracks ?? []).flatMap(track => {
+    const from = Math.max(start, track.offsetSec);
+    return track.muted || track.gain === 0 || from >= end ? [] : [{
+      assetKind: 'music', assetFile: track.filename, offsetSec: rounded(from - track.offsetSec),
+      startSec: rounded(from - start), durationSec: rounded(end - from), volume: track.gain,
+    }];
+  });
+  const suffix = chapter ? ` · ${chapter.title}` : ' · Full film';
+  return { name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }) };
+}
+
+export async function createFilmChapterCut(workId, input) {
+  const [{ getWorkWithBody }, { loadHistory }, { createProject, resolveTimeline }] = await Promise.all([
+    import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
+  ]);
+  const { manifest, body } = await getWorkWithBody(workId);
+  const lanes = filmChapterCutPlan(manifest, body, input, await loadHistory());
+  const resolved = await resolveTimeline(lanes);
+  const sources = [...new Set(resolved.segments.filter(segment => segment.type === 'clip').map(segment => segment.videoPath))];
+  const durations = new Map(await mapWithConcurrency(sources, 4, async path => [path, await probeVideoDuration(path)]));
+  for (const segment of resolved.segments) {
+    if (segment.type !== 'clip') continue;
+    const duration = durations.get(segment.videoPath);
+    if (duration == null) throw invalid(`Could not read the length of video take ${segment.index + 1} in this cut.`);
+    if (duration + 0.05 < segment.outSec) throw invalid(`Video take ${segment.index + 1} is shorter than its shot. Adjust the shot or take before preparing this cut.`);
+  }
+  return createProject(lanes.name, lanes);
+}

@@ -13,6 +13,12 @@ Choose **Write screenplay** for a new project. For an existing film, **Read & ed
 - **New version** copies the saved text and makes that copy active. Use it before beginning a rewrite if you want to preserve an earlier cut. Save changes before preparing new media.
 - If another editor changed the version or text, save and snapshot requests with the original draft ID and content hash return a conflict. Export the unsaved text before reloading to reconcile changes.
 
+## Group a film into chapters
+
+Use **Chapters** in the Film header to add a named part before a scene or at the end. Each part runs to the next chapter and can span multiple scenes. Shots before the first marker are grouped as **Opening**. A chapter with no shots can be saved as a placeholder for a later story. Save the screenplay to keep changes. In **Edit full text**, rename or move a boundary note such as `[[CHAPTER crossing | The Crossing]]`, keeping its unique ID.
+
+**Export script** downloads one chapter as Fountain. Use **Prepare cut** on the chapter or **Prepare full-film cut** to assemble an editable copy in **Media → Video Timeline**, then render an MP4 there. Each copy uses the first saved take for each shot, the saved soundtrack sliced to the same time range, and the screenplay’s order and durations. It doesn't use audition-only media or copy Film Look and shot effects. A missing take or video shorter than its shot must be corrected before preparing the cut. This does not upload or publish anything.
+
 ## Time a scene
 
 Start scenes with INT. or EXT. Use blank lines between paragraphs. A scene with no shot notes gets one provisional eight-second shot. For the shooting draft, put a note above each shot giving it a stable ID, duration in seconds and optional camera direction. Give each speaker a separate block. Put (V.O.) after a name for narration.

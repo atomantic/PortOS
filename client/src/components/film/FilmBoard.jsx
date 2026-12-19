@@ -396,7 +396,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 }
 
 export default function FilmWorkspace({
-  workId, title, body, plan, shotId, reading, onChange, onSave, saving, onView, onGenerate,
+  workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onSave, saving, onView, onGenerate,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
@@ -650,6 +650,7 @@ export default function FilmWorkspace({
       icon: FileText,
       content: scriptVisible ? (
         <FilmScriptEditor
+          key={scriptEditReset}
           body={body}
           onChange={onChange}
           onSave={onSave}
