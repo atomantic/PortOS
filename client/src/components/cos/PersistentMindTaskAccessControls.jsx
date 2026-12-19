@@ -1,7 +1,9 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useId } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import toast from '../ui/Toast';
+import useMindConfigDraft from './mind/useMindConfigDraft.js';
+import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 
 const normalizeCapabilities = (value) => ({
   schemaVersion: 12,
@@ -68,39 +70,29 @@ export default function PersistentMindTaskAccessControls({
   onSavingChange,
 }) {
   const idPrefix = useId();
-  const [draft, setDraft] = useState(() => normalizeCapabilities(capabilities));
-  const [saving, setSaving] = useState(false);
+  const form = useMindConfigDraft({ id: 'access', server: normalizeCapabilities(capabilities), onSavingChange });
+  const { values: draft, saving } = form;
   const apps = Array.isArray(managedApps) ? managedApps : [];
   const allowedAppIds = Array.isArray(draft.allowedAppIds) ? draft.allowedAppIds : null;
 
-  // Keyed on the whole normalized record so a newly added capability field can
-  // never be left out of the sync and then silently revoked by the next save.
-  const canonicalCapabilities = useMemo(() => JSON.stringify(normalizeCapabilities(capabilities)), [capabilities]);
-  useEffect(() => {
-    if (!saving) setDraft(JSON.parse(canonicalCapabilities));
-  }, [canonicalCapabilities, saving]);
-
-  const save = async (patch, message, narrow = false) => {
+  const save = (patch, message, narrow = false) => form.runSave(async () => {
+    const previous = draft;
     const next = { ...draft, ...patch };
     const payload = { ...next };
     delete payload.repairManagedMkserve;
     delete payload.taskModelAllowlistInvalid;
     if (draft.taskModelAllowlistInvalid) delete payload.taskModelAllowlist;
-    setDraft(next);
-    setSaving(true);
-    onSavingChange?.(true);
+    form.replace(next);
     try {
       const config = await updateCosConfig({ persistentMindCapabilities: narrow ? patch : payload }, { silent: true });
+      form.markSaved(next);
       onSaved?.(config?.persistentMindCapabilities ?? { ...capabilities, ...next });
       toast.success(message);
     } catch (error) {
-      setDraft(draft);
+      form.replace(previous);
       toast.error(error.message);
-    } finally {
-      setSaving(false);
-      onSavingChange?.(false);
     }
-  };
+  });
 
   const appAllowed = app => allowedAppIds ? allowedAppIds.includes(app.id) : app.granted !== false;
   const toggleApp = (app, enabled) => {
@@ -115,6 +107,7 @@ export default function PersistentMindTaskAccessControls({
 
   return (
     <div className="space-y-5">
+      <MindDraftServerChanged draft={form} />
       {GROUPS.map((group) => (
         <div key={group.id} className="space-y-3">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-port-text-muted">{group.title}</h3>

@@ -142,17 +142,25 @@ describe('PersistentMindMaintainerControls', () => {
     expect(screen.queryByText(/Permission required/)).toBeNull();
   });
 
-  it('reloads on cos:config:changed unless there are unsaved edits', async () => {
+  it('adopts a cos:config:changed value while clean and keeps an unsaved edit when the server moves under it', async () => {
     render(<PersistentMindMaintainerControls />);
     await screen.findByText(/Saved role: Disabled/);
     api.getPersistentMindMaintainer.mockResolvedValue({ ...initial, role: { ...initial.role, enabled: true } });
     socket.handlers.get('cos:config:changed')();
     await screen.findByText(/Saved role: Enabled/);
-    expect(screen.getByLabelText('Enable maintainer role on this instance').checked).toBe(true);
+    await waitFor(() => expect(screen.getByLabelText('Enable maintainer role on this instance').checked).toBe(true));
+    expect(screen.queryByText(/changed elsewhere/)).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Enable maintainer role on this instance'));
-    const calls = api.getPersistentMindMaintainer.mock.calls.length;
+    expect(screen.getByLabelText('Enable maintainer role on this instance').checked).toBe(false);
+    api.getPersistentMindMaintainer.mockResolvedValue({ ...initial, role: { ...initial.role, enabled: true, intervalMinutes: 15 } });
     socket.handlers.get('cos:config:changed')();
-    expect(api.getPersistentMindMaintainer).toHaveBeenCalledTimes(calls);
+    await screen.findByText(/changed elsewhere/);
+    expect(screen.getByLabelText('Enable maintainer role on this instance').checked).toBe(false);
+    expect(screen.getByLabelText('Check interval (minutes)').value).toBe('60');
+
+    fireEvent.click(screen.getByRole('button', { name: /Discard my edits and use the latest/ }));
+    await waitFor(() => expect(screen.getByLabelText('Check interval (minutes)').value).toBe('15'));
+    expect(screen.queryByText(/changed elsewhere/)).toBeNull();
   });
 });

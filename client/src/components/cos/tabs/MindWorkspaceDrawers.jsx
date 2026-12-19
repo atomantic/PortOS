@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useContext, useState } from 'react';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { MIND_CONTEXT_VIEWS } from '../mindContextViews.js';
 import ListLoadError from '../../ui/ListLoadError';
@@ -7,6 +7,7 @@ import Drawer from '../../Drawer';
 import BrailleSpinner from '../../BrailleSpinner';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { getPersistentMindContext } from '../../../services/apiAgents.js';
+import { MindDraftReportContext } from '../mind/useMindConfigDraft.js';
 import { ActionButton, MIND_PANEL_TABS } from './MindPanelParts.jsx';
 
 // Drawer panels load on first open; the drawer is closed on ordinary page visits.
@@ -54,26 +55,28 @@ export default function MindWorkspaceDrawers({
   mind,
   handleMindspaceCleaned,
   updateCapabilities,
-  setCapabilitiesSaving,
   thinkingPresets,
   editingPresetId,
   setMindParam,
-  setPresetsSaving,
   cancelThinkingRequest,
   saveThinkingPresets,
   turnExecutions,
   providers,
   selectedTurnId,
-  setProfileSaving,
   saveProfile,
   state,
   setupSaving,
+  setupDirty,
+  unsavedConfirm,
   profileReady,
   lifecyclePending,
   loading,
   runLifecycle,
 }) {
   const [accessRevision, setAccessRevision] = useState(0);
+  const reportDraft = useContext(MindDraftReportContext);
+  // The thinking-preset editor owns its own draft; only its in-flight save gates setup actions.
+  const reportPresetsSaving = (saving) => reportDraft?.('presets', saving ? { dirty: false, saving: true } : null);
   const context = useSocketResource(
     ({ signal }) => getPersistentMindContext({ signal, silent: true }),
     {
@@ -99,6 +102,7 @@ export default function MindWorkspaceDrawers({
       activeTab={activePanel || 'context'}
       onTabChange={openPanel}
     >
+      {activePanel && unsavedConfirm}
       <Suspense fallback={<PanelFallback />}>
         {activePanel === 'context' && (
           <PersistentMindContextPanel
@@ -134,7 +138,7 @@ export default function MindWorkspaceDrawers({
         </div>}
         {(visitedPanels.has('tools') || activePanel === 'tools') && <div hidden={activePanel !== 'tools'}>
           {loadError && <ListLoadError what="the persistent mind conversation" error={{ message: loadError }} onRetry={() => loadHistory({ reset: true })} retrying={loading} className="mb-3" />}
-          <PersistentMindToolsPanel accessRevision={accessRevision} onCapabilitiesChange={updateCapabilities} onSavingChange={setCapabilitiesSaving} />
+          <PersistentMindToolsPanel accessRevision={accessRevision} onCapabilitiesChange={updateCapabilities} />
         </div>}
         {(visitedPanels.has('models') || activePanel === 'models') && <div hidden={activePanel !== 'models'} className="space-y-6">
           <PersistentMindThinkingRequests
@@ -150,7 +154,7 @@ export default function MindWorkspaceDrawers({
             editingPresetId={editingPresetId}
             onEditPreset={(id) => setMindParam('presetEdit', id)}
             onSaved={saveThinkingPresets}
-            onSavingChange={setPresetsSaving}
+            onSavingChange={reportPresetsSaving}
           />
           <PersistentMindSessions
             turnExecutions={turnExecutions}
@@ -168,7 +172,6 @@ export default function MindWorkspaceDrawers({
             profile={mind?.profile}
             disabled={!mind}
             onSaved={saveProfile}
-            onSavingChange={setProfileSaving}
           />
           <div className="mt-6 border-t border-port-border pt-4">
             <h3 className="text-sm font-semibold text-port-text">Portability</h3>
@@ -177,8 +180,8 @@ export default function MindWorkspaceDrawers({
           </div>
           {!state?.started && (
             <div className="mt-4 flex flex-col gap-2 border-t border-port-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-port-text-muted">{setupSaving ? 'Saving persistent mind settings…' : profileReady ? 'The saved AI profile is ready.' : mind?.profile?.readyError || 'Checking the saved AI profile…'}</p>
-              <ActionButton label="Start persistent mind" icon={CirclePlay} pending={lifecyclePending === 'start'} disabled={loading || setupSaving || !profileReady} onClick={() => runLifecycle('start')} />
+              <p className="text-xs text-port-text-muted">{setupSaving ? 'Saving persistent mind settings…' : setupDirty ? 'Save or discard your unsaved Mind settings before starting.' : profileReady ? 'The saved AI profile is ready.' : mind?.profile?.readyError || 'Checking the saved AI profile…'}</p>
+              <ActionButton label="Start persistent mind" icon={CirclePlay} pending={lifecyclePending === 'start'} disabled={loading || setupSaving || setupDirty || !profileReady} onClick={() => runLifecycle('start')} />
             </div>
           )}
         </section>}

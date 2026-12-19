@@ -9,11 +9,11 @@ import PersistentMindTaskModelAllowlistControls from './PersistentMindTaskModelA
 import PersistentMindSandboxControls from './PersistentMindSandboxControls';
 import PersistentMindToolExposureControls from './PersistentMindToolExposureControls';
 
-export default function PersistentMindTools({ accessRevision, onCapabilitiesChange, onSavingChange }) {
+export default function PersistentMindTools({ accessRevision, onCapabilitiesChange }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [capabilitiesSaving, setCapabilitiesSaving] = useState(false);
+  const [capabilitiesBusy, setCapabilitiesBusy] = useState(false);
   const requestVersion = useRef(0);
 
   const load = useCallback(() => {
@@ -41,10 +41,6 @@ export default function PersistentMindTools({ accessRevision, onCapabilitiesChan
   const managedApps = data?.managedApps;
   const reportAccess = tools.find((tool) => tool.id === 'reports.audit')?.access;
   const grantedCount = tools.filter((tool) => tool.granted === true).length;
-  const handleCapabilitiesSavingChange = (saving) => {
-    setCapabilitiesSaving(saving);
-    onSavingChange?.(saving);
-  };
   const updateCapabilities = (capabilities) => {
     const reportAccessChanged = capabilities.auditReports !== data?.capabilities?.auditReports
       || capabilities.readPortos !== data?.capabilities?.readPortos
@@ -104,36 +100,36 @@ export default function PersistentMindTools({ accessRevision, onCapabilitiesChan
                 <div className="mt-4">
                   <PersistentMindTaskAccessControls
                     capabilities={data.capabilities}
-                    disabled={capabilitiesSaving}
+                    disabled={capabilitiesBusy}
                     managedApps={managedApps}
                     onSaved={updateCapabilities}
-                    onSavingChange={handleCapabilitiesSavingChange}
+                    onSavingChange={setCapabilitiesBusy}
                   />
                 </div>
                 <div className="mt-4 border-t border-port-border pt-4">
                   <PersistentMindTaskModelAllowlistControls
                     capabilities={data.capabilities}
-                    disabled={capabilitiesSaving}
+                    disabled={capabilitiesBusy}
                     onSaved={(capabilities) => {
                       updateCapabilities(capabilities);
                       load();
                     }}
-                    onSavingChange={handleCapabilitiesSavingChange}
+                    onSavingChange={setCapabilitiesBusy}
                   />
                 </div>
                 <div className="mt-4">
                   <PersistentMindSandboxControls
                     capabilities={data.capabilities}
-                    disabled={capabilitiesSaving}
+                    disabled={capabilitiesBusy}
                     onSaved={updateCapabilities}
-                    onSavingChange={handleCapabilitiesSavingChange}
+                    onSavingChange={setCapabilitiesBusy}
                   />
                 </div>
                 <PersistentMindToolExposureControls
                   capabilities={data.capabilities}
-                  disabled={capabilitiesSaving}
+                  disabled={capabilitiesBusy}
                   onSaved={updateCapabilities}
-                  onSavingChange={handleCapabilitiesSavingChange}
+                  onSavingChange={setCapabilitiesBusy}
                 />
               </section>
 
