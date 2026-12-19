@@ -761,6 +761,19 @@ describe('retrospective evolution-lens anchors (#6445)', () => {
 
 
 describe('library snapshot pages', () => {
+  it('filters and sorts the full library before paging, including literal wildcard characters', async () => {
+    await createWork({ title: 'Winter 20%', kind: 'screenplay' });
+    await createWork({ title: 'Spring 20%', kind: 'screenplay' });
+    await createWork({ title: 'Autumn 20%', kind: 'essay' });
+    await createWork({ title: 'Summer 2000', kind: 'screenplay' });
+    const page = await local.listWorksPage({ kind: 'screenplay', q: ' 20% ', sort: 'title', limit: 1 });
+    expect(page.total).toBe(2);
+    expect(page.items.map(item => item.title)).toEqual(['Spring 20%']);
+    const next = await local.listWorksPage({ cursor: page.nextCursor, limit: 1 });
+    expect(next.items.map(item => item.title)).toEqual(['Winter 20%']);
+    expect((await local.listWorksPage({ q: 'AUTUMN' })).items.map(item => item.kind)).toEqual(['essay']);
+  });
+
   it('holds membership across equal timestamps, edits, inserts and deletions; expires with restart guidance', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));

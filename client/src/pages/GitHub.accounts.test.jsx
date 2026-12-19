@@ -112,6 +112,21 @@ const renderTab = (tab) => render(
   </MemoryRouter>,
 );
 
+it('shows the read queue and lowest observed budget without polling GitHub', async () => {
+  mock.getGitHubRepos.mockResolvedValue({});
+  mock.getGitHubSecrets.mockResolvedValue({});
+  mock.getGitHubStatus.mockResolvedValue({
+    authenticated: true, status: 'ok',
+    requestQueue: { active: 1, queued: 3, waitingForReset: 1, budgets: [
+      { resource: 'graphql', remaining: 2, limit: 5000, resetAt: '2026-12-19T19:00:00Z' },
+    ] },
+  });
+  renderTab('repos');
+  expect(await screen.findByText('GitHub request queue · 1 running · 3 queued')).toBeInTheDocument();
+  expect(screen.getByText(/graphql · 2 of 5,000 available/)).toBeInTheDocument();
+  expect(screen.getByText(/background reads are held/)).toBeInTheDocument();
+});
+
 describe('GitHub account setup', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -35,7 +35,7 @@ export function filmScript(body) {
   const ids = new Set();
   let label = 'Opening', section = null, startSec = 0;
   let note = null, lines = [], sounds = [], takes = [];
-  let offset = 0, sourceStart = 0, chapter = null, headingStart = 0;
+  let offset = 0, sourceStart = 0, chapter = null, headingStart = 0, markerStart = 0;
   function flush(end) {
     const blocks = readBlocks(lines);
     lines = [];
@@ -62,6 +62,7 @@ export function filmScript(body) {
     chapter.shotCount += 1;
     chapter.endSec = endSec;
     scenes.push({ sceneId, number, heading: label, section: section.number, chapterId: chapter.id, startSec, endSec, sourceStart, sourceEnd,
+      markerStart: note ? markerStart : sourceStart, markerText: note?.[0] ?? '', seconds: note?.[2] ?? '8',
       direction: note?.[3] || '', estimated: !note, ...blocks, sound: sounds.join('\n'), takes });
     startSec = endSec;
     sounds = [];
@@ -104,6 +105,7 @@ export function filmScript(body) {
       sourceStart = offset;
       titlePage = false;
       note = cut;
+      markerStart = lineStart + raw.indexOf(line);
     } else if (cue) {
       sounds.push(cue[1]);
     } else if (media && note) {

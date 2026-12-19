@@ -37,7 +37,7 @@ describe('GET /api/apps/:id/issues', () => {
     const response = await request(app).get('/api/apps/app-001/issues');
 
     expect(response.status).toBe(200);
-    expect(listAppIssues).toHaveBeenCalledWith({ id: 'app-001', name: 'Widget', repoPath: '/repo' });
+    expect(listAppIssues).toHaveBeenCalledWith({ id: 'app-001', name: 'Widget', repoPath: '/repo' }, { interactive: true });
     expect(response.body).toMatchObject({
       appId: 'app-001',
       appName: 'Widget',
