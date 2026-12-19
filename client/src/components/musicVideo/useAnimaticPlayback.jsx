@@ -12,6 +12,7 @@ import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import { playthroughVersion } from './CompositionPreviewPlayer.jsx';
 import { usePreviewFilmLook } from './PreviewFilmLook.jsx';
 import { lyricFrameCaptureBridge } from '../../lib/musicVideoFrameCapture.js';
+import { shotImageUrl } from './scene/sceneImageTreatmentUrls.js';
 import { useDocumentCamera } from './document/DocumentTemplateLayers.jsx';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { sceneImageEffect } from '../../../../server/lib/musicVideo/musicVideoImageEffects.js';
@@ -394,7 +395,10 @@ export default function useAnimaticPlayback({ project, seekRequest, onEditShot, 
   // next shot shows a clip that has already loaded and sits on its first frame.
   const loadedShots = timed.slice(Math.max(index, 0), Math.max(index, 0) + 1 + CLIP_PRELOAD_SHOTS);
   // Their stills too: the base picture and the cut's glitch draw from the still the moment the shot starts.
-  useImagePreload(film ? [] : loadedShots.flatMap((scene) => shotStillIds(playedScene(scene, allScenes))));
+  useImagePreload(film ? [] : loadedShots.flatMap((scene) => {
+    const shown = playedScene(scene, allScenes);
+    return shotStillIds(shown).map((id) => shotImageUrl(project.id, shown, id));
+  }));
   const clipShots = film
     ? loadedShots.map((scene, offset) => ({ scene: filmScene(scene), offset, clip: filmClips.get(scene.sceneId) })).filter((item) => item.clip)
     : loadedShots.map((scene, offset) => ({ scene: playedScene(scene, allScenes), offset }))
