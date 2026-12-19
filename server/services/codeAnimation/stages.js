@@ -14,8 +14,8 @@
 import { channel } from 'node:diagnostics_channel';
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { createCodeAnimationPackage } from '../../lib/codeAnimationPackage.js';
-import { codeAnimationStageRunSchema } from '../../lib/codeAnimationProjects.js';
+import { createCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
+import { codeAnimationStageRunSchema } from '../../lib/codeAnimation/projects.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { PATHS } from '../../lib/paths.js';

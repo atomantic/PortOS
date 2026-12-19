@@ -22,7 +22,7 @@ import {
   CODE_ANIMATION_SEATBELT, CODE_ANIMATION_BUBBLEWRAP, codeAnimationContainmentMechanism, codeAnimationSeatbeltProfile,
   codeAnimationBubblewrapArgs, codeAnimationSeccompFilter,
   codeAnimationToolRoots, codeAnimationWorkerEnv, codeAnimationWorkerLimitsSchema,
-} from '../../lib/codeAnimationContainment.js';
+} from '../../lib/codeAnimation/containment.js';
 
 const execFileAsync = promisify(execFile);
 const WORKSPACE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

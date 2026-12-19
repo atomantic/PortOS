@@ -20,7 +20,7 @@ import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { PATHS } from '../../lib/paths.js';
-import { createCodeAnimationPackage } from '../../lib/codeAnimationPackage.js';
+import { createCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
 import { emitCodeAnimationChanged } from './events.js';
 import { loadHistory, saveHistory } from '../videoGen/history.js';
 import routes from '../../routes/codeAnimation.js';

@@ -1,7 +1,7 @@
 /** Production persistence is data-only; later stages own contained execution. */
 import { randomUUID } from 'crypto';
-import { codeAnimationPackageSchema, summarizeCodeAnimationPackage } from '../../lib/codeAnimationPackage.js';
-import { codeAnimationProjectSchema, codeAnimationProjectPatchSchema } from '../../lib/codeAnimationProjects.js';
+import { codeAnimationPackageSchema, summarizeCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
+import { codeAnimationProjectSchema, codeAnimationProjectPatchSchema } from '../../lib/codeAnimation/projects.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';

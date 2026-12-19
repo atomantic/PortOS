@@ -17,7 +17,7 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import {
   CONTAINED_BLENDER_GPU_NOTICE, codeAnimationExecutionArmedSchema, codeAnimationExecutionToolsSchema, codeAnimationToolRoots,
   codeAnimationWorkerEnv, codeAnimationWorkerLimitsSchema,
-} from '../../lib/codeAnimationContainment.js';
+} from '../../lib/codeAnimation/containment.js';
 import { currentContainmentMechanism, runContainedWorker, runTrustedLocalWorker } from './containedWorker.js';
 import { probeBlenderRender } from './blenderProbe.js';
 import { blenderSeries } from '../../lib/blenderVersion.js';

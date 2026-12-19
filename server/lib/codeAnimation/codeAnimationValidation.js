@@ -1,17 +1,17 @@
 // Zod schemas for Code Animation generation, paging, revisions, and soundtracks.
 
-import { z } from './schema/index.js';
-import { EFFORT_LEVELS } from './provider/providerModels.js';
-import { emptyToNull } from './zodCompat.js';
-import { filmStyleIdSchema } from './film/filmStyleGrammarValidation.js';
-import { getFilmStyleGrammar } from './film/filmStyleGrammars.js';
+import { z } from '../schema/index.js';
+import { EFFORT_LEVELS } from '../provider/providerModels.js';
+import { emptyToNull } from '../zodCompat.js';
+import { filmStyleIdSchema } from '../film/filmStyleGrammarValidation.js';
+import { getFilmStyleGrammar } from '../film/filmStyleGrammars.js';
 import {
   CODE_ANIMATION_ASPECT_RATIOS,
   CODE_ANIMATION_LIMITS,
   CODE_ANIMATION_RENDERERS,
   CODE_ANIMATION_RESOLUTIONS,
-} from './codeAnimationPresets.js';
-import { CREATIVE_PROVIDER_POLICIES } from './codeAnimation/benchmarkParams.js';
+} from './presets.js';
+import { CREATIVE_PROVIDER_POLICIES } from './benchmarkParams.js';
 
 const providerPolicySchema = z.preprocess(emptyToNull, z.enum(CREATIVE_PROVIDER_POLICIES).nullable().optional());
 

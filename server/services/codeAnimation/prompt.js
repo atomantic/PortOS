@@ -31,13 +31,13 @@ import {
   CODE_ANIMATION_ASPECT_RATIOS,
   CODE_ANIMATION_RESOLUTIONS,
   CODE_ANIMATION_LIMITS,
-} from '../../lib/codeAnimationPresets.js';
+} from '../../lib/codeAnimation/presets.js';
 export {
   CODE_ANIMATION_ASPECT_RATIOS,
   CODE_ANIMATION_RESOLUTIONS,
   CODE_ANIMATION_RENDERERS,
   CODE_ANIMATION_LIMITS,
-} from '../../lib/codeAnimationPresets.js';
+} from '../../lib/codeAnimation/presets.js';
 
 // The postMessage vocabulary between the preview host (parent) and the
 // generated page (sandboxed iframe). Served to the client through the options

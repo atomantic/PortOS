@@ -9,7 +9,7 @@ import { findFfmpeg, findFfprobe, runFfmpegProcess, safeUnder } from '../../lib/
 import { PATHS } from '../../lib/paths.js';
 import { pcmToWavBuffer } from '../../lib/chiptuneRender.js';
 import { measureWavAudio } from '../../lib/wavAudioFile.js';
-import { CODE_ANIMATION_SAMPLE_RATE, measureSoundEvents, soundHash, soundTimeline, synthesizeSoundtrack } from '../../lib/codeAnimationSound.js';
+import { CODE_ANIMATION_SAMPLE_RATE, measureSoundEvents, soundHash, soundTimeline, synthesizeSoundtrack } from '../../lib/codeAnimation/sound.js';
 import { muxVoLines } from '../pipeline/audioMux.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { readRunArtifact, writeRunArtifact } from './projectFiles.js';

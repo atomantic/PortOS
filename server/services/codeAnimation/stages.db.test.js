@@ -79,7 +79,7 @@ import { runPromptThroughProvider } from '../promptRunner.js';
 import { stopRun } from '../runner.js';
 import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
-import { createCodeAnimationPackage } from '../../lib/codeAnimationPackage.js';
+import { createCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
 import { PATHS } from '../../lib/paths.js';
 import {
   acceptProductionSource, createProductionProject, exportProductionPackage, getProductionHistory, getProductionProject, importProductionPackage,

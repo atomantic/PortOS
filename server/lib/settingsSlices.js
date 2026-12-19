@@ -24,7 +24,7 @@ import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
 import { privacySettingsSchema } from './privacyValidation.js';
 import { filmLookSavedPresetsSchema } from './film/filmLookValidation.js';
 import { dockerContainmentSettingsSchema } from './dockerContainment/settingsValidation.js';
-import { codeAnimationExecutionArmedSchema } from './codeAnimationContainment.js';
+import { codeAnimationExecutionArmedSchema } from './codeAnimation/containment.js';
 import { harnessSettingsSchema, credentialBootstrapsSettingsSchema } from './providerValidation.js';
 import { backupConfigSchema } from './backupValidation.js';
 import { sharingSettingsPatchSchema } from './sharingValidation.js';

@@ -5,7 +5,7 @@ import { access, mkdir, open, realpath } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { basename, isAbsolute, join } from 'node:path';
 import { once } from 'node:events';
-import { CODE_ANIMATION_SEATBELT } from '../lib/codeAnimationContainment.js';
+import { CODE_ANIMATION_SEATBELT } from '../lib/codeAnimation/containment.js';
 import { buildOpencodeEnvVars } from '../lib/opencodeConfig.js';
 import { prefixOpencodeModel } from '../lib/provider/providerModels.js';
 import { whichFirst } from '../lib/processEnv.js';

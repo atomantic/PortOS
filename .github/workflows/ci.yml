@@ -894,7 +894,7 @@ jobs:
           PORTOS_REQUIRE_LINUX_CONTAINMENT: '1'
         # Keep this list equal to the impact planner's LINUX_CONTAINMENT_TESTS:
         # the job is gated on those files' import closure.
-        run: bash scripts/ci-install-containment-tools.sh npm test --prefix server -- --run ../autofixer/sandbox.verify.test.js lib/codeAnimationContainment.test.js routes/codeAnimationExecution.test.js services/codeAnimation/containedWorker.test.js ../scripts/ci-install-containment-tools.test.js
+        run: bash scripts/ci-install-containment-tools.sh npm test --prefix server -- --run ../autofixer/sandbox.verify.test.js lib/codeAnimation/containment.test.js routes/codeAnimationExecution.test.js services/codeAnimation/containedWorker.test.js ../scripts/ci-install-containment-tools.test.js
 
   docker-containment-live:
     name: Docker containment live

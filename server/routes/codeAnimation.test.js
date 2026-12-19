@@ -8,7 +8,7 @@ import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { createHash } from 'crypto';
 import sharp from 'sharp';
 import { canonicalStringify } from '../lib/objects.js';
-import { codeAnimationPackageSchema, createCodeAnimationPackage, summarizeCodeAnimationPackage, CODE_ANIMATION_PACKAGE_LIMITS } from '../lib/codeAnimationPackage.js';
+import { codeAnimationPackageSchema, createCodeAnimationPackage, summarizeCodeAnimationPackage, CODE_ANIMATION_PACKAGE_LIMITS } from '../lib/codeAnimation/package.js';
 import { JSON_BODY_LIMIT } from '../lib/uploadLimits.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 

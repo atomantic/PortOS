@@ -9,7 +9,7 @@
  * The verify command (`npm test`, …) runs over a worktree a crash-log-driven
  * agent just edited, so a test file or `pretest` script it wrote executes
  * here. A test runner forks, so the single-process Code Animation profile
- * (`codeAnimationContainment.js`) cannot host it; this profile keeps the same
+ * (`codeAnimation/containment.js`) cannot host it; this profile keeps the same
  * Linux bubblewrap mechanism, with refusal elsewhere, and these bounds:
  *   - no network, including loopback and pathname Unix sockets (PortOS's API,
  *     a Docker or database socket): a network namespace plus a seccomp filter
@@ -24,7 +24,7 @@
  * Pure: no filesystem, process or settings access. Paths must be realpaths.
  */
 import { join, posix } from 'node:path';
-import { encodeSeccompProgram } from './codeAnimationContainment.js';
+import { encodeSeccompProgram } from './codeAnimation/containment.js';
 
 /** Host-user credential stores, relative to the real home directory. */
 export const AUTOFIX_VERIFY_PROTECTED_HOME_PATHS = Object.freeze([

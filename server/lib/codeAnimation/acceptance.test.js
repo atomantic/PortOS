@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptanceFreshness, acceptanceProblem, freezeAcceptance } from './codeAnimationAcceptance.js';
+import { acceptanceFreshness, acceptanceProblem, freezeAcceptance } from './acceptance.js';
 
 describe('freezeAcceptance', () => {
   it('keeps the four dimensions apart and never turns an unmeasured dimension into a pass', () => {

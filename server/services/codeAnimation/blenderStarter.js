@@ -1,6 +1,6 @@
 /** Data-only original starter; fetching it never runs code or calls a provider. */
 import { readFile } from 'node:fs/promises';
-import { createCodeAnimationPackage } from '../../lib/codeAnimationPackage.js';
+import { createCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
 import { LATEST_BLENDER_VERSION } from '../../lib/blenderVersion.js';
 
 /** `version` is the checked executable's version when one passed, so the starter can render as-is. */

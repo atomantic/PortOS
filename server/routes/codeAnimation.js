@@ -38,7 +38,7 @@ import {
   revisionBodySchema,
   stageRunParamsSchema,
   acceptRunBodySchema,
-} from '../lib/codeAnimationValidation.js';
+} from '../lib/codeAnimation/codeAnimationValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { describeCodeAnimationTasks, startCodeAnimationTask } from '../services/codeAnimation/tasks.js';
@@ -61,8 +61,8 @@ import { getBlenderStarterPackage } from '../services/codeAnimation/blenderStart
 import { lastCheckedBlenderVersion } from '../services/codeAnimation/execution.js';
 import { exportCodeAnimationPackage } from '../services/codeAnimation/package.js';
 import { readThreeVendor } from '../services/codeAnimation/threeVendor.js';
-import { codeAnimationPackageSchema } from '../lib/codeAnimationPackage.js';
-import { codeAnimationProjectSchema, codeAnimationProjectPatchSchema, codeAnimationStageRunSchema } from '../lib/codeAnimationProjects.js';
+import { codeAnimationPackageSchema } from '../lib/codeAnimation/package.js';
+import { codeAnimationProjectSchema, codeAnimationProjectPatchSchema, codeAnimationStageRunSchema } from '../lib/codeAnimation/projects.js';
 import { acceptProductionOutput, getProductionAcceptance } from '../services/codeAnimation/acceptance.js';
 import { startProductionStageRun, cancelProductionStageRun } from '../services/codeAnimation/stages.js';
 import {

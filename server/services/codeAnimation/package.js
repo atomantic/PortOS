@@ -1,5 +1,5 @@
 import { ServerError } from '../../lib/errorHandler.js';
-import { createCodeAnimationPackage, CODE_ANIMATION_PACKAGE_LIMITS } from '../../lib/codeAnimationPackage.js';
+import { createCodeAnimationPackage, CODE_ANIMATION_PACKAGE_LIMITS } from '../../lib/codeAnimation/package.js';
 import { getCodeAnimationJobRecord, readCodeAnimationHtml } from './jobStore.js';
 
 /** Export explicit portable fields only; never copy a job record or its prompt. */

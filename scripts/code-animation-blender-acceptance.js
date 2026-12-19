@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { renderBlenderSequence } from '../server/services/codeAnimation/blenderRender.js';
 import { getBlenderStarterPackage } from '../server/services/codeAnimation/blenderStarter.js';
 import { runContainedWorker, runTrustedLocalWorker } from '../server/services/codeAnimation/containedWorker.js';
-import { codeAnimationManifestSchema } from '../server/lib/codeAnimationPackage.js';
+import { codeAnimationManifestSchema } from '../server/lib/codeAnimation/package.js';
 import { ServerError } from '../server/lib/errorHandler.js';
 import { LATEST_BLENDER_VERSION, isSupportedBlenderVersion } from '../server/lib/blenderVersion.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
