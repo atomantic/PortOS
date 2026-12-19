@@ -407,6 +407,20 @@ describe('runEditorialChecks', () => {
     expect(allSent).toContain('SEC3');
   });
 
+  it('splits one oversized section across chunks so its tail is checked, never sliced off (#24368)', async () => {
+    collectManuscriptSections.mockResolvedValueOnce([
+      { number: 1, title: 'Only', stageId: 'prose', content: `HEAD ${'A'.repeat(40_000)} TAILMARK` },
+    ]);
+    resolveStageContext.mockResolvedValueOnce({ provider: { type: 'api', endpoint: 'http://localhost:11434' }, model: 'm', contextWindow: 10_000 });
+
+    await runEditorialChecks('s1', { checkIds: ['prose.info-dumping'] });
+
+    expect(runStagedLLM.mock.calls.length).toBeGreaterThan(1);
+    const sent = runStagedLLM.mock.calls.map((c) => c[1].manuscript);
+    expect(sent.join('\n')).toContain('TAILMARK');
+    expect(sent.join('\n')).not.toContain('[truncated]');
+  });
+
   it('feeds a prior-chunk digest to later chunks for a cross-chunk-digest check, but not the first (#1383)', async () => {
     // A long manuscript + small window → chunked. style.conformance opts into the
     // cross-chunk digest, so chunks AFTER the first carry a digest of prior findings.

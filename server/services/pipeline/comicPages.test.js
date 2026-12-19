@@ -447,6 +447,24 @@ describe('refineComicPanelPrompt', () => {
     await expect(refineComicPanelPrompt('iss-test', 0, 0)).rejects.toThrow(/no description to refine/);
   });
 
+  it.each([
+    ['description', { description: 'x'.repeat(4001) }, 4001, 4000],
+    ['caption', { description: 'ok', caption: 'x'.repeat(1001) }, 1001, 1000],
+    ['sfx', { description: 'ok', sfx: 'x'.repeat(501) }, 501, 500],
+  ])('rejects an over-limit panel %s before invoking the LLM', async (field, panel, length, limit) => {
+    getIssueMock.mockResolvedValueOnce({
+      ...structuredClone(mockIssue),
+      stages: { ...mockIssue.stages, comicPages: { pages: [{ panels: [panel] }] } },
+    });
+    runStagedLLMMock.mockClear();
+    await expect(refineComicPanelPrompt('iss-test', 0, 0)).rejects.toMatchObject({
+      status: 400,
+      code: 'PIPELINE_PROMPT_INPUT_TOO_LARGE',
+      message: expect.stringContaining(`${field} is ${length} characters, over the ${limit}-character limit`),
+    });
+    expect(runStagedLLMMock).not.toHaveBeenCalled();
+  });
+
   it('rejects when the LLM returns an empty refined prompt', async () => {
     runStagedLLMMock.mockResolvedValueOnce({
       content: { prompt: '   ', changes: [] }, runId: 'r', providerId: 'p', model: 'm',
@@ -549,6 +567,16 @@ describe('refineComicPageRender', () => {
     getIssueMock.mockResolvedValueOnce(issueWithRenderedPage({}));
     await expect(refineComicPageRender('iss-test', { pageIndex: 0, instruction: 'warm the light' }))
       .rejects.toThrow(/no rendered image yet|PIPELINE_COMIC_REFINE_NO_RENDER/);
+  });
+
+  it('rejects an over-limit stored render prompt before invoking the LLM', async () => {
+    getIssueMock.mockResolvedValueOnce(issueWithRenderedPage({
+      proofImage: { jobId: 'j1', filename: 'page0-proof.png', prompt: 'x'.repeat(16_001) },
+    }));
+    runStagedLLMMock.mockClear();
+    await expect(refineComicPageRender('iss-test', { pageIndex: 0, instruction: 'warm the light' }))
+      .rejects.toMatchObject({ status: 400, code: 'PIPELINE_PROMPT_INPUT_TOO_LARGE' });
+    expect(runStagedLLMMock).not.toHaveBeenCalled();
   });
 
   it('rejects when the rendered slot has no stored prompt to adjust', async () => {
