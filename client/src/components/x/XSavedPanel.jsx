@@ -3,17 +3,22 @@ import { Link } from '../../lib/router/index.js';
 import { taskPath } from '../cos/crossLinks.js';
 import { Bookmark, Code, ExternalLink, Heart, Image, Plus, RefreshCw, Video } from '../icons';
 import { addXSaved, checkXSaved, getXSaved, refreshXSavedPost, runXSavedAction, updateXSavedPost, updateXSavedWatch } from '../../services/apiX.js';
+import { createBrainLink } from '../../services/apiBrain.js';
 import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import TabPills from '../ui/TabPills';
 import CollapsibleText from '../ui/CollapsibleText';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
 import BrailleSpinner from '../BrailleSpinner';
 import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 import { capitalize, formatCount, formatDateTime } from '../../lib/formatters';
 import { copyToClipboard } from '../../lib/clipboard.js';
-import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS } from '../../lib/xSavedPosts.js';
+import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS, replyLikesMode } from '../../lib/xSavedPosts.js';
+
+const DONE_NOTE_LIMIT = 2_000;
+const repoUrl = (repo) => `https://${repo.forge === 'gitlab' ? 'gitlab.com' : 'github.com'}/${repo.slug}`;
 
 const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 const buttonClass = 'rounded bg-port-accent px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50';
@@ -162,14 +167,65 @@ function QuotedPostContext({ quoted, quotesPost }) {
   );
 }
 
+function RepoChip({ repo }) {
+  const [status, setStatus] = useState('idle');
+  const [linkId, setLinkId] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const save = async () => {
+    setStatus('saving');
+    setSaveError('');
+    try {
+      const created = await createBrainLink({ url: repoUrl(repo), autoClone: false }, { silent: true });
+      setLinkId(created?.id || '');
+      setStatus('saved');
+    } catch (err) {
+      if (err?.status === 409 || err?.code === 'DUPLICATE_URL') {
+        setLinkId(err?.context?.existingId || err?.data?.context?.existingId || '');
+        setStatus('duplicate');
+      } else {
+        setSaveError(err?.message || 'Could not save to Brain');
+        setStatus('idle');
+      }
+    }
+  };
+  const brainPath = linkId ? `/brain/links?link=${encodeURIComponent(linkId)}` : '/brain/links';
+  return (
+    <span className={chipClass}>
+      <Code size={12} />
+      <span>{repo.slug}</span>
+      {status === 'saved' && <Link className="ml-1 text-port-success hover:underline" to={brainPath}>Saved</Link>}
+      {status === 'duplicate' && <Link className="ml-1 text-port-accent hover:underline" to={brainPath}>Already in Brain</Link>}
+      {(status === 'idle' || status === 'saving') && (
+        <button
+          type="button"
+          className="ml-1 text-port-accent hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={status === 'saving'}
+          onClick={save}
+        >
+          {status === 'saving' ? 'Saving…' : 'Save to Brain'}
+        </button>
+      )}
+      {saveError && <span role="alert" className="ml-1 text-port-error">{saveError}</span>}
+    </span>
+  );
+}
+
 function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onAction, onState, onRefresh }) {
   const [pickingBoard, setPickingBoard] = useState(false);
+  const [doneNote, setDoneNote] = useState('');
+  const noteId = useId();
+  const noteOverLimit = isTextOverLimit(doneNote, DONE_NOTE_LIMIT);
   const signals = post.signals || {};
   const storedVersion = Number.isInteger(signals.v) ? signals.v : 0;
   const canRefresh = Boolean(signals.screeningHold) || signals.readable !== true || storedVersion < signalsVersion;
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
   const run = (action, extra = {}) => onAction(post, { action, ...extra });
   const lastDownload = post.actions.findLastIndex((entry) => entry.action === 'download-video');
+  const markDone = () => {
+    const trimmed = doneNote.trim();
+    onState(post, 'done', trimmed || undefined);
+    setDoneNote('');
+  };
   return (
     <article className="rounded border border-port-border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
@@ -196,7 +252,7 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
         {signals.hasVideo && <span className={chipClass}><Video size={12} />Video</span>}
         {signals.externalVideo?.provider === 'youtube' && <span className={chipClass}><Video size={12} />YouTube video card</span>}
         {signals.imageCount > 0 && <span className={chipClass}><Image size={12} />{signals.imageCount} image{signals.imageCount === 1 ? '' : 's'}</span>}
-        {(signals.repos || []).map((repo) => <span key={repo.slug} className={chipClass}><Code size={12} />{repo.slug}</span>)}
+        {(signals.repos || []).map((repo) => <RepoChip key={repo.slug} repo={repo} />)}
         {signals.software && !(signals.repos || []).length && <span className={chipClass}><Code size={12} />Software</span>}
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -218,7 +274,22 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
           </button>
         ))}
         {post.state !== 'done'
-          ? <button type="button" className={secondaryButton} disabled={busy} onClick={() => onState(post, 'done')}>Mark done</button>
+          ? (
+            <div className="flex flex-wrap items-start gap-2">
+              <label htmlFor={noteId} className="sr-only">Optional note when marking done</label>
+              <LimitedTextarea
+                id={noteId}
+                rows={1}
+                limit={DONE_NOTE_LIMIT}
+                className="min-w-[12rem] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-white"
+                placeholder="Optional note…"
+                value={doneNote}
+                disabled={busy}
+                onChange={(event) => setDoneNote(event.target.value)}
+              />
+              <button type="button" className={secondaryButton} disabled={busy || noteOverLimit} onClick={markDone}>Mark done</button>
+            </div>
+          )
           : <button type="button" className={secondaryButton} disabled={busy} onClick={() => onState(post, 'new')}>Reopen</button>}
       </div>
       {suggested.size > 0 && <p className="mt-2 text-xs text-gray-500">Suggested: {[...suggested.values()].join(' ')}</p>}
@@ -245,7 +316,8 @@ export default function XSavedPanel({ account }) {
   const [watch, setWatch] = useState(null);
   const [counts, setCounts] = useState(null);
   const [filter, setFilter] = useState('pending');
-  const [busy, setBusy] = useState('');
+  const [busyKeys, setBusyKeys] = useState(() => new Set());
+  const isBusy = (key) => busyKeys.has(key);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [url, setUrl] = useState('');
@@ -277,15 +349,44 @@ export default function XSavedPanel({ account }) {
   useEffect(() => {
     listMoodBoardNames({ silent: true }).then((result) => setBoards(Array.isArray(result) ? result : []), () => setBoards([]));
   }, []);
-  useSocketEvent('x:changed', (payload) => {
-    if (payload?.accountId == null || payload.accountId === accountId) void refreshFirst();
-  }, { reconcile: () => void refreshFirst() });
+  const reconcileFirst = useCallback(async () => {
+    const reqFilter = activeView.current.filter;
+    const query = reqFilter === 'all' ? {} : { state: reqFilter };
+    const { watch: nextWatch, posts, counts: nextCounts } = await getXSaved(accountId, query, { silent: true }).catch(() => ({}));
+    if (!posts || activeView.current.filter !== reqFilter) return;
+    setWatch(nextWatch);
+    setCounts(nextCounts);
+    setItems((previous) => {
+      const seen = new Set();
+      const merged = [];
+      for (const post of posts) {
+        merged.push({ ...post, id: post.remoteId });
+        seen.add(post.remoteId);
+      }
+      for (const existing of previous) {
+        if (!seen.has(existing.id) && matchesFilter(existing, reqFilter)) {
+          merged.push(existing);
+        }
+      }
+      return merged;
+    });
+  }, [accountId, setItems]);
+
+  useSocketEvent('x:saved:changed', (payload) => {
+    if (payload?.accountId == null || payload.accountId === accountId) void reconcileFirst();
+  }, { reconcile: () => void reconcileFirst() });
 
   const act = (key, promise, onSuccess) => {
-    setBusy(key);
+    setBusyKeys((prev) => new Set(prev).add(key));
     setError('');
     setNotice('');
-    promise.then(onSuccess, (err) => { setError(err.message); void activeView.current.refreshFirst(); }).finally(() => setBusy(''));
+    promise
+      .then(onSuccess, (err) => { setError(err.message); void activeView.current.refreshFirst(); })
+      .finally(() => setBusyKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      }));
   };
   const replacePost = (next) => setItems((previous) => (
     matchesFilter(next, activeView.current.filter)
@@ -295,7 +396,7 @@ export default function XSavedPanel({ account }) {
 
   const saveWatch = (updates) => act('watch', updateXSavedWatch(accountId, updates, { silent: true }), (result) => {
     setWatch(result);
-    if (updates.ignoreReplyLikes !== undefined || updates.ignoreOwnReplyLikes !== undefined) void activeView.current.refreshFirst();
+    if (updates.replyLikes !== undefined || updates.ignoreReplyLikes !== undefined || updates.ignoreOwnReplyLikes !== undefined) void activeView.current.refreshFirst();
   });
   const toggleSource = (source) => {
     const sources = watch.sources.includes(source) ? watch.sources.filter((value) => value !== source) : [...watch.sources, source];
@@ -335,7 +436,11 @@ export default function XSavedPanel({ account }) {
     void replacePost(next);
     setNotice('Saved post preview refreshed.');
   });
-  const setState = (post, state) => act(`post-${post.remoteId}`, updateXSavedPost(accountId, post.remoteId, { state }, { silent: true }), replacePost);
+  const setState = (post, state, note) => act(
+    `post-${post.remoteId}`,
+    updateXSavedPost(accountId, post.remoteId, note !== undefined ? { state, note } : { state }, { silent: true }),
+    replacePost,
+  );
 
   const loadingPosts = <div className="mt-4 text-sm text-gray-400"><BrailleSpinner text="Loading saved posts…" /></div>;
   const pageControls = (listError || (loaded && (hasMore || loading))) && (
@@ -352,17 +457,17 @@ export default function XSavedPanel({ account }) {
             <h2 className="font-semibold text-white">Act on what @{account.username} likes and bookmarks</h2>
             <p className="mt-1 text-sm text-gray-400">PortOS reads your likes and bookmarks in its own browser, which must be signed in to X as @{account.username}. Each new post goes through the checklist. Nothing is posted to X.</p>
           </div>
-          <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={checkNow}><RefreshCw size={15} className="mr-1 inline" />{busy === 'check' ? 'Checking…' : 'Check now'}</button>
+          <button type="button" className={buttonClass} disabled={isBusy('check')} onClick={checkNow}><RefreshCw size={15} className="mr-1 inline" />{isBusy('check') ? 'Checking…' : 'Check now'}</button>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="flex items-center gap-2 text-sm text-gray-200">
-            <input type="checkbox" checked={watch.enabled} disabled={Boolean(busy)} onChange={(event) => saveWatch({ enabled: event.target.checked })} />
+            <input type="checkbox" checked={watch.enabled} disabled={isBusy('watch')} onChange={(event) => saveWatch({ enabled: event.target.checked })} />
             Watch automatically
           </label>
           <div className="flex flex-wrap items-center gap-3 text-sm text-gray-200">
             {[['like', 'Likes', Heart], ['bookmark', 'Bookmarks', Bookmark]].map(([source, label, Icon]) => (
               <label key={source} className="flex items-center gap-1">
-                <input type="checkbox" checked={watch.sources.includes(source)} disabled={Boolean(busy) || (watch.sources.length === 1 && watch.sources.includes(source))} onChange={() => toggleSource(source)} />
+                <input type="checkbox" checked={watch.sources.includes(source)} disabled={isBusy('watch') || (watch.sources.length === 1 && watch.sources.includes(source))} onChange={() => toggleSource(source)} />
                 <Icon size={14} />{label}
               </label>
             ))}
@@ -370,11 +475,8 @@ export default function XSavedPanel({ account }) {
           <div className="sm:col-span-2">
             <label htmlFor={`${replyFilterHelpId}-select`} className="block text-sm text-gray-200">Which liked posts to watch</label>
             <select id={`${replyFilterHelpId}-select`} aria-describedby={replyFilterHelpId} className={fieldClass}
-              value={(watch.ignoreReplyLikes ?? (watch.ignoreOwnReplyLikes !== false)) ? 'source' : watch.ignoreOwnReplyLikes !== false ? 'skip-own' : 'all'}
-              disabled={Boolean(busy)} onChange={event => saveWatch({
-                ignoreReplyLikes: event.target.value === 'source',
-                ignoreOwnReplyLikes: event.target.value !== 'all',
-              })}>
+              value={watch.replyLikes ?? replyLikesMode(watch)}
+              disabled={isBusy('watch')} onChange={event => saveWatch({ replyLikes: event.target.value })}>
               <option value="source">Source posts only (default)</option>
               <option value="skip-own">Skip replies to my posts only</option>
               <option value="all">Include all replies</option>
@@ -383,20 +485,20 @@ export default function XSavedPanel({ account }) {
           </div>
           <div>
             <label htmlFor={intervalId} className="text-xs text-gray-500">Check every</label>
-            <select id={intervalId} className={fieldClass} value={watch.intervalMinutes} disabled={Boolean(busy)} onChange={(event) => saveWatch({ intervalMinutes: Number(event.target.value) })}>
+            <select id={intervalId} className={fieldClass} value={watch.intervalMinutes} disabled={isBusy('watch')} onChange={(event) => saveWatch({ intervalMinutes: Number(event.target.value) })}>
               {X_SAVED_INTERVALS.map((minutes) => <option key={minutes} value={minutes}>{intervalLabel(minutes)}</option>)}
             </select>
           </div>
           <div>
             <label htmlFor={triageId} className="text-xs text-gray-500">Who handles new saves</label>
-            <select id={triageId} className={fieldClass} value={watch.triage} disabled={Boolean(busy)} onChange={(event) => saveWatch({ triage: event.target.value })}>
+            <select id={triageId} className={fieldClass} value={watch.triage} disabled={isBusy('watch')} onChange={(event) => saveWatch({ triage: event.target.value })}>
               {TRIAGE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
             {watch.triage === 'mind' && <Link to="/cos/mind?panel=inputs" className="mt-1 block text-xs text-port-accent hover:underline">See the Mind's queue</Link>}
           </div>
           {watch.triage === 'mind' && (
             <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
-              <input type="checkbox" className="mt-1" checked={watch.allowMindRenders === true} disabled={Boolean(busy)}
+              <input type="checkbox" className="mt-1" checked={watch.allowMindRenders === true} disabled={isBusy('watch')}
                 onChange={event => saveWatch({ allowMindRenders: event.target.checked })} />
               <span>Let Mind queue local draft renders
                 <span className="block text-xs text-gray-400">One original image or short video per post. Nothing is published.</span>
@@ -405,7 +507,7 @@ export default function XSavedPanel({ account }) {
           )}
           {watch.triage === 'mind' && watch.allowMindRenders && (
             <label className="flex items-start gap-2 text-sm text-gray-200 sm:col-span-2">
-              <input type="checkbox" className="mt-1" checked={watch.allowMindHostedRenders === true} disabled={Boolean(busy)}
+              <input type="checkbox" className="mt-1" checked={watch.allowMindHostedRenders === true} disabled={isBusy('watch')}
                 onChange={event => saveWatch({ allowMindHostedRenders: event.target.checked })} />
               <span>Also allow approved hosted draft providers
                 <span className="block text-xs text-gray-400">Sends original draft prompts to the provider. Approved metered providers can incur charges.</span>
@@ -420,7 +522,7 @@ export default function XSavedPanel({ account }) {
         <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={addPost}>
           <label htmlFor={urlId} className="sr-only">X post URL</label>
           <input id={urlId} className={fieldClass} placeholder="Paste an X post URL to run it through the checklist" value={url} maxLength={2000} onChange={(event) => setUrl(event.target.value)} />
-          <button type="submit" className={secondaryButton} disabled={Boolean(busy) || !url.trim()}><Plus size={15} className="mr-1 inline" />Add post</button>
+          <button type="submit" className={secondaryButton} disabled={isBusy('add') || !url.trim()}><Plus size={15} className="mr-1 inline" />Add post</button>
         </form>
         {error && <p role="alert" className="mt-3 text-sm text-port-error">{error}</p>}
         {notice && <p role="status" className="mt-3 text-sm text-port-success">{notice}</p>}
@@ -438,8 +540,8 @@ export default function XSavedPanel({ account }) {
                 post={post}
                 signalsVersion={meta?.signalsVersion}
                 boards={boards}
-                busy={Boolean(busy)}
-                refreshing={busy === `refresh-${post.remoteId}`}
+                busy={isBusy(`post-${post.remoteId}`) || isBusy(`refresh-${post.remoteId}`)}
+                refreshing={isBusy(`refresh-${post.remoteId}`)}
                 onAction={runAction}
                 onState={setState}
                 onRefresh={refreshPost}

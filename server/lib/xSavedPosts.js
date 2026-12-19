@@ -19,6 +19,7 @@ export const X_SAVED_SIGNALS_VERSION = 1;
 export const X_SAVED_SOURCES = Object.freeze(['like', 'bookmark']);
 export const X_SAVED_STATES = Object.freeze(['baseline', 'new', 'triaging', 'done']);
 export const X_SAVED_TRIAGE_MODES = Object.freeze(['agent', 'mind', 'manual']);
+export const X_SAVED_REPLY_LIKE_MODES = Object.freeze(['source', 'skip-own', 'all']);
 export const X_SAVED_ACTIONS = Object.freeze([
   'download-video',
   'study-video-style',
@@ -389,12 +390,28 @@ export function suggestXSavedActions(signals) {
   return suggestions;
 }
 
+/** Decode the reply-like filter booleans into `'source' | 'skip-own' | 'all'`. */
+export function replyLikesMode(watch) {
+  const value = watch && typeof watch === 'object' ? watch : {};
+  const ignoreOwn = value.ignoreOwnReplyLikes !== false;
+  const ignoreAny = typeof value.ignoreReplyLikes === 'boolean' ? value.ignoreReplyLikes : ignoreOwn;
+  if (ignoreAny) return 'source';
+  return ignoreOwn ? 'skip-own' : 'all';
+}
+
 /** Merge a stored watch configuration over the defaults, dropping invalid fields. */
 export function normalizeXSavedWatch(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};
   const sources = Array.isArray(value.sources)
     ? X_SAVED_SOURCES.filter((source) => value.sources.includes(source))
     : DEFAULT_X_SAVED_WATCH.sources;
+  const hasReplyMode = X_SAVED_REPLY_LIKE_MODES.includes(value.replyLikes);
+  const ignoreReplyLikes = hasReplyMode
+    ? value.replyLikes === 'source'
+    : typeof value.ignoreReplyLikes === 'boolean' ? value.ignoreReplyLikes : value.ignoreOwnReplyLikes !== false;
+  const ignoreOwnReplyLikes = hasReplyMode
+    ? value.replyLikes !== 'all'
+    : value.ignoreOwnReplyLikes !== false;
   return {
     enabled: value.enabled === true,
     sources: sources.length ? sources : DEFAULT_X_SAVED_WATCH.sources,
@@ -402,8 +419,8 @@ export function normalizeXSavedWatch(raw) {
     triage: X_SAVED_TRIAGE_MODES.includes(value.triage) ? value.triage : DEFAULT_X_SAVED_WATCH.triage,
     allowMindRenders: value.allowMindRenders === true,
     allowMindHostedRenders: value.allowMindHostedRenders === true,
-    ignoreReplyLikes: typeof value.ignoreReplyLikes === 'boolean' ? value.ignoreReplyLikes : value.ignoreOwnReplyLikes !== false,
-    ignoreOwnReplyLikes: value.ignoreOwnReplyLikes !== false,
+    ignoreReplyLikes,
+    ignoreOwnReplyLikes,
   };
 }
 

@@ -242,7 +242,10 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
      ORDER BY first_seen_at ASC, remote_id ASC LIMIT $2`,
     [accountId, MAX_ENRICH_PER_CHECK, X_SAVED_SIGNALS_VERSION],
   );
-  for (const { remote_id: remoteId } of inspections) await enrichPost(accountId, remoteId, { check: true });
+  let enriched = 0;
+  for (const { remote_id: remoteId } of inspections) {
+    if (await enrichPost(accountId, remoteId, { check: true })) enriched += 1;
+  }
   await releaseFinishedTriage(accountId);
   await settleOpenTaskActions(accountId);
   await prune(accountId);
@@ -260,7 +263,8 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   ) : { rows: [] };
   const triage = await dispatchTriage(accountId, account, watch, fresh);
   console.log(`🐦 X saved check @${account.username} (${trigger}): ${fresh.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
-  notify(accountId);
+  const changed = added.length > 0 || recorded.length > 0 || promoted.length > 0 || enriched > 0 || Boolean(triage?.queued);
+  if (changed) notify(accountId);
   if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
   return { added: fresh.length, baseline: recorded.length, errors, triage };
 }

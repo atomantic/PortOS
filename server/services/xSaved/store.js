@@ -6,7 +6,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { query } from '../../lib/db.js';
 import { toPgJson } from '../../lib/pgJson.js';
-import { normalizeXSavedWatch } from '../../lib/xSavedPosts.js';
+import { normalizeXSavedWatch, replyLikesMode } from '../../lib/xSavedPosts.js';
 
 export const MAX_ACTIONS_PER_POST = 20;
 const MAX_POSTS_PER_ACCOUNT = 1_000;
@@ -55,14 +55,18 @@ export const postView = (row) => ({
   updatedAt: row.updated_at,
 });
 
-export const watchView = (row) => ({
-  ...normalizeXSavedWatch(row.saved_watch),
-  checkedAt: row.saved_checked_at || null,
-  lastError: row.saved_check_error || '',
-  baselines: Object.fromEntries(['like', 'bookmark']
-    .filter((source) => typeof row.saved_baselines?.[source] === 'string')
-    .map((source) => [source, row.saved_baselines[source]])),
-});
+export const watchView = (row) => {
+  const normalized = normalizeXSavedWatch(row.saved_watch);
+  return {
+    ...normalized,
+    replyLikes: replyLikesMode(normalized),
+    checkedAt: row.saved_checked_at || null,
+    lastError: row.saved_check_error || '',
+    baselines: Object.fromEntries(['like', 'bookmark']
+      .filter((source) => typeof row.saved_baselines?.[source] === 'string')
+      .map((source) => [source, row.saved_baselines[source]])),
+  };
+};
 
 export async function getAccountRow(accountId) {
   const { rows } = await query('SELECT * FROM x_accounts WHERE id = $1', [accountId]);
@@ -81,7 +85,9 @@ export async function getSavedWatch(accountId) {
 
 export async function updateSavedWatch(accountId, updates) {
   const row = await requireAccountRow(accountId);
-  const legacyOwnFilterOnly = typeof updates.ignoreOwnReplyLikes === 'boolean' && updates.ignoreReplyLikes === undefined;
+  const legacyOwnFilterOnly = updates.replyLikes === undefined
+    && typeof updates.ignoreOwnReplyLikes === 'boolean'
+    && updates.ignoreReplyLikes === undefined;
   const next = normalizeXSavedWatch({
     ...normalizeXSavedWatch(row.saved_watch), ...updates,
     ...(legacyOwnFilterOnly ? { ignoreReplyLikes: false } : {}),
