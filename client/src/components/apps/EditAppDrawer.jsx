@@ -19,6 +19,7 @@ import toast from '../ui/Toast';
 import Drawer from '../Drawer';
 import Banner from '../ui/Banner';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import ListLoadError from '../ui/ListLoadError';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import useListResource from '../../hooks/useListResource';
@@ -39,6 +40,7 @@ import {
   isAppFeatureEnabled,
 } from './constants';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 
 const DEPLOYMENT_MODEL_LIMIT = 2000;
 const DATADOG_PATH = '/devtools/datadog';
@@ -245,6 +247,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
   // The same comparison builds the save payload, so a reverted field is neither dirty nor sent.
   const isDirty = changedFormKeys(initialForm, formData).length > 0
     || JSON.stringify(liConfig) !== JSON.stringify(liBaseline);
+  const routeGuard = useUnsavedChangesGuard(isDirty && !saving);
   const jiraPath = `/apps/${app.id}/jira`;
 
   const closeEditor = (exit) => {
@@ -253,11 +256,17 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     // `exit` is either 'drawer' or the route to open after closing.
     if (exit !== 'drawer') navigate(exit);
   };
+  const discardAndExit = () => {
+    setFormData(initialForm);
+    setLiConfig(liBaseline);
+    closeEditor('drawer');
+  };
 
   const requestClose = (exit = 'drawer') => {
     if (saving) return;
     if (isDirty) {
-      setPendingExit(exit);
+      if (exit === 'drawer') setPendingExit(exit);
+      else navigate(exit);
       return;
     }
     closeEditor(exit);
@@ -396,19 +405,31 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       closeOnEsc={false}
       closeOnBackdrop={false}
       beforeBody={<>
+        <UnsavedChangesConfirm
+          guard={routeGuard}
+          when={!saving}
+          question="Discard your unsaved app settings and leave?"
+          label="Discard unsaved app settings"
+          onDiscard={() => {
+            setFormData(initialForm);
+            setLiConfig(liBaseline);
+            routeGuard.proceed();
+            onClose();
+          }}
+        />
         {error && (
           <div role="alert" className="shrink-0 px-4 py-3 bg-port-error/20 border-b border-port-error text-port-error text-sm wrap-anywhere">
             {error}
           </div>
         )}
-        {pendingExit && (
+        {pendingExit && !routeGuard.blocked && (
           <InlineConfirmRow
             className="shrink-0"
             variant="separator"
             question="Discard unsaved changes?"
             confirmText="Discard"
             cancelText="Keep editing"
-            onConfirm={() => closeEditor(pendingExit)}
+            onConfirm={discardAndExit}
             onCancel={() => setPendingExit(null)}
             autoFocus
           />
