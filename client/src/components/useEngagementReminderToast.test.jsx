@@ -14,7 +14,7 @@ vi.mock('../services/socket', () => ({ onSocketReconnect: () => vi.fn(), default
 
 import { toast, Toaster } from './ui/Toast';
 import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
-import { useEngagementReminderToast } from './useEngagementReminderToast';
+import { __resetClaimedOccurrences, useEngagementReminderToast } from './useEngagementReminderToast';
 import { __resetActionQueue } from '../hooks/useActionQueue';
 
 function Harness() {
@@ -27,6 +27,7 @@ describe('useEngagementReminderToast', () => {
     sessionStorage.clear();
     vi.clearAllMocks();
     __resetActionQueue();
+    __resetClaimedOccurrences();
     mock.claimReviewQueueDelivery.mockResolvedValue({ claimed: true, generation: 0 });
     mock.getReviewQueue.mockResolvedValue({
       partial: false,
@@ -70,5 +71,37 @@ describe('useEngagementReminderToast', () => {
     expect(screen.queryByText('Daily POST is waiting')).toBeNull();
     expect(await screen.findByText('POST disabled on this instance')).toBeInTheDocument();
     window.removeEventListener(INSTANCE_FEATURES_CHANGED, featureChanged);
+  });
+
+  it('posts the reminder claim once per occurrence per tab across refreshes', async () => {
+    const view = render(<MemoryRouter><Harness /><Toaster /></MemoryRouter>);
+    await waitFor(() => expect(mock.claimReviewQueueDelivery).toHaveBeenCalledTimes(1));
+
+    // Unmount and remount with a fresh action-queue snapshot of the same occurrence.
+    view.unmount();
+    __resetActionQueue();
+    const view2 = render(<MemoryRouter><Harness /><Toaster /></MemoryRouter>);
+    await waitFor(() => expect(mock.getReviewQueue).toHaveBeenCalledTimes(2));
+    expect(mock.claimReviewQueueDelivery).toHaveBeenCalledTimes(1);
+
+    // A new occurrence triggers a new claim POST.
+    view2.unmount();
+    __resetActionQueue();
+    mock.getReviewQueue.mockResolvedValue({
+      partial: false,
+      items: [{
+        id: 'product:daily-post',
+        source: 'product',
+        occurrence: '2026-08-25',
+        type: 'post_engagement',
+        title: 'Daily POST is waiting',
+        detail: 'No POST activity today.',
+        link: '/post/launcher',
+        featureId: 'post',
+        featureLabel: 'POST',
+      }],
+    });
+    render(<MemoryRouter><Harness /><Toaster /></MemoryRouter>);
+    await waitFor(() => expect(mock.claimReviewQueueDelivery).toHaveBeenCalledTimes(2));
   });
 });

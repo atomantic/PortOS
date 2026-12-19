@@ -18,11 +18,39 @@ const HOST_SESSION_PAGES = [
 export const THRESHOLDS = Object.freeze({
   settleMs: 3000, requests: 100, pageBytes: 1024 * 1024, endpointMs: 1000, endpointBytes: 256 * 1024, elements: 5000,
 });
+export const RELATIVE_MIN_PAGES = 20;
+export const RELATIVE_FACTOR = 1.5;
+export const REPORT_ROW_CAP = 20;
+export const REQUEST_KINDS = Object.freeze(['script', 'stylesheet', 'font', 'image', 'media', 'api', 'other']);
 export const ENDPOINT_RUNS = 4;
 const CONTROL_ROLES = 'button|link|textbox|checkbox|radio|combobox|switch|slider|spinbutton|searchbox|tab|menuitem|option';
 const UNNAMED_CONTROL = new RegExp(`^\\s*- (?:${CONTROL_ROLES})(?=\\s*(?:\\[|:|$))`, 'gm');
+const MEDIA_KINDS = new Set(['script', 'stylesheet', 'font', 'image', 'media']);
 
 const isStaticPath = path => !/[:*]/.test(path.split('?')[0]);
+
+export const emptyByKind = () => Object.fromEntries(REQUEST_KINDS.map(kind => [kind, { count: 0, bytes: 0 }]));
+
+/** Map a redacted endpoint and CDP resourceType into a report request kind. */
+export function classifyRequestKind(endpoint, resourceType) {
+  if (endpoint.startsWith('/api/')) return 'api';
+  const normalized = String(resourceType || '').toLowerCase();
+  return MEDIA_KINDS.has(normalized) ? normalized : 'other';
+}
+
+/** Rounded median of numeric values; returns 0 for an empty array. */
+export function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? Math.round(sorted[mid]) : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+const toCountMap = value => {
+  if (value instanceof Map) return value;
+  if (value && typeof value === 'object') return new Map(Object.entries(value));
+  return new Map();
+};
 
 /** `{ pages, skipped }`: static nav pages to visit, and host-session pages left out (both honor `only`). */
 export function planPages(commands, { only } = {}) {
@@ -63,6 +91,7 @@ export function createTimingTracker({ label }) {
   const open = new Map();
   const endpoints = new Map();
   const reads = new Set();
+  const kinds = emptyByKind();
   const row = endpoint => {
     if (!endpoints.has(endpoint)) endpoints.set(endpoint, { ms: 0, bytes: 0 });
     return endpoints.get(endpoint);
@@ -73,15 +102,30 @@ export function createTimingTracker({ label }) {
       if (name === 'requestWillBeSent') {
         if (open.has(id)) open.delete(id);
         const { url, method = 'GET' } = event.request;
-        open.set(id, { start: event.timestamp, endpoint: label(url, method), url, method, ok: true });
+        const endpoint = label(url, method);
+        const kind = endpoint === '/socket.io/' ? null : classifyRequestKind(endpoint, event.type);
+        if (kind) kinds[kind].count++;
+        open.set(id, { start: event.timestamp, endpoint, url, method, ok: true, kind });
       } else if (name === 'responseReceived') {
         const request = open.get(id);
-        if (request) request.ok = event.response.status < 400;
+        if (request) {
+          request.ok = event.response.status < 400;
+          if (request.kind === 'other' && event.type) {
+            const nextKind = classifyRequestKind(request.endpoint, event.type);
+            if (nextKind !== 'other') {
+              kinds.other.count--;
+              kinds[nextKind].count++;
+              request.kind = nextKind;
+            }
+          }
+        }
       } else if (name === 'loadingFinished' || name === 'loadingFailed') {
         const request = open.get(id);
         if (!request) return;
         open.delete(id);
-        if (name === 'loadingFailed' || !request.endpoint.startsWith('/api/')) return;
+        if (name === 'loadingFailed') return;
+        if (request.kind) kinds[request.kind].bytes += event.encodedDataLength || 0;
+        if (!request.endpoint.startsWith('/api/')) return;
         const entry = row(request.endpoint);
         entry.ms = Math.max(entry.ms, Math.round((event.timestamp - request.start) * 1000));
         entry.bytes = Math.max(entry.bytes, event.encodedDataLength || 0);
@@ -92,6 +136,7 @@ export function createTimingTracker({ label }) {
       }
     },
     endpoints: () => [...endpoints].map(([endpoint, value]) => ({ endpoint, ...value })),
+    byKind: () => Object.fromEntries(REQUEST_KINDS.map(kind => [kind, { ...kinds[kind] }])),
     readUrls: () => [...reads].sort(),
   };
 }
@@ -100,17 +145,25 @@ const top = (rows, key, count = 3) => rows.filter(r => r[key] > 0).sort((a, b) =
   .slice(0, count).map(({ endpoint, [key]: value }) => ({ endpoint, [key === 'ms' ? 'ms' : 'bytes']: value }));
 
 /** Join CDP traffic (per-endpoint rows keyed by redacted label), timings and DOM facts into one page record. */
-export function summarizePage({ path, status, settleMs, rows, timings, dom, consoleErrors }) {
+export function summarizePage({ path, status, settleMs, rows, timings, dom, consoleErrors, byKind = emptyByKind(), blocked = {}, blockedWrites = {} }) {
   const entries = Object.entries(rows).filter(([endpoint]) => endpoint !== '/socket.io/');
+  const blockedCount = toCountMap(blocked);
+  const blockedWriteMap = toCountMap(blockedWrites);
+  const blockedWriteEndpoints = [...blockedWriteMap].filter(([, count]) => count > 0)
+    .map(([endpoint, count]) => ({ endpoint, count }))
+    .sort((a, b) => b.count - a.count || a.endpoint.localeCompare(b.endpoint));
   const sum = key => entries.reduce((total, [, row]) => total + row[key], 0);
   const counted = key => entries.filter(([, row]) => row[key] > 0).map(([endpoint, row]) => ({ endpoint, count: row[key] }))
     .sort((a, b) => b.count - a.count || a.endpoint.localeCompare(b.endpoint));
   return {
     path, status, settleMs,
     requests: sum('requests'), bytes: sum('encodedBytes'),
+    byKind,
     slowest: top(timings, 'ms'), largest: top(timings, 'bytes'),
     duplicates: counted('duplicates'), httpErrors: counted('httpErrors'),
-    failedRequests: entries.reduce((total, [, row]) => total + Math.max(0, row.failed - row.canceled), 0),
+    failedRequests: entries.reduce((total, [endpoint, row]) => total + Math.max(0, row.failed - row.canceled - (blockedCount.get(endpoint) || 0)), 0),
+    blockedWrites: blockedWriteEndpoints.reduce((total, { count }) => total + count, 0),
+    blockedWriteEndpoints,
     consoleErrors, elements: dom.elements, headings: dom.headings,
     overflowPx: overflowPx(dom), unnamedControls: dom.unnamedControls,
   };
@@ -154,43 +207,154 @@ export function blockedRows(blocked) {
 }
 
 /**
+ * Compute run medians and active thresholds. Requests and page-bytes scale to
+ * 1.5x the run median once at least RELATIVE_MIN_PAGES pages are measured;
+ * smaller walks fall back to the absolute THRESHOLDS.
+ */
+export function computeThresholds(visited) {
+  const measured = visited.filter(page => page.status !== 'failed');
+  const sample = measured.length ? measured : visited;
+  const byKind = Object.fromEntries(REQUEST_KINDS.map(kind => [kind, {
+    count: median(sample.map(page => page.byKind?.[kind]?.count ?? 0)),
+    bytes: median(sample.map(page => page.byKind?.[kind]?.bytes ?? 0)),
+  }]));
+  const medians = {
+    requests: median(sample.map(page => page.requests)),
+    bytes: median(sample.map(page => page.bytes)),
+    byKind,
+  };
+  const useRelative = visited.length >= RELATIVE_MIN_PAGES;
+  const thresholds = useRelative
+    ? {
+        ...THRESHOLDS,
+        requests: Math.round(medians.requests * RELATIVE_FACTOR),
+        pageBytes: Math.round(medians.bytes * RELATIVE_FACTOR),
+      }
+    : { ...THRESHOLDS };
+  return { thresholdMode: useRelative ? 'relative' : 'absolute', thresholds, medians };
+}
+
+/**
  * The aggregate report. `visited` holds every finished page; `planned` minus
  * visited is what an interrupted or refused run never reached, kept apart from
  * pages that were measured.
  */
 export function buildPagesReport({ width, planned, skipped, visited, blocked, interrupted = false }) {
   const done = new Set(visited.map(page => page.path));
+  const { thresholdMode, thresholds, medians } = computeThresholds(visited);
   return {
     version: 1, kind: 'live-page-audit', live: true, width, interrupted,
     planned: planned.length, visitedCount: visited.length,
     unreached: planned.filter(path => !done.has(path)),
-    skipped, thresholds: THRESHOLDS,
-    blocked: blockedRows(blocked), flagged: rankPages(visited), pages: visited,
+    skipped, thresholdMode, thresholds, medians,
+    blocked: blockedRows(blocked), flagged: rankPages(visited, thresholds), pages: visited,
   };
 }
 
 const kib = bytes => (bytes < 1024 ? `${bytes} B` : `${Math.round(bytes / 1024)} KiB`);
 const cell = value => String(value).replace(/\|/g, '\\|');
 
-/** Markdown for the default (non-JSON) output: only pages over a threshold. */
+function pushTable(lines, title, headers, rows) {
+  if (!rows.length) return;
+  const shown = rows.slice(0, REPORT_ROW_CAP);
+  lines.push('', `## ${title}`, '', `| ${headers.join(' | ')} |`, `| ${headers.map(() => '---').join(' | ')} |`);
+  for (const row of shown) lines.push(`| ${row.map(cell).join(' | ')} |`);
+  if (rows.length > REPORT_ROW_CAP) lines.push('', `… and ${rows.length - REPORT_ROW_CAP} more (see --json).`);
+}
+
+function groupDuplicates(pages) {
+  const byEndpoint = new Map();
+  for (const page of pages) {
+    for (const { endpoint, count } of page.duplicates || []) {
+      const entry = byEndpoint.get(endpoint) || { endpoint, pages: 0, max: 0, total: 0 };
+      entry.pages++;
+      entry.max = Math.max(entry.max, count);
+      entry.total += count;
+      byEndpoint.set(endpoint, entry);
+    }
+  }
+  return [...byEndpoint.values()].sort((a, b) => b.pages - a.pages || b.total - a.total || a.endpoint.localeCompare(b.endpoint));
+}
+
+/** Markdown for the default (non-JSON) output: ranked tables grouped by finding kind. */
 export function renderPagesReport(report) {
+  const thresholds = report.thresholds || THRESHOLDS;
+  const pages = report.pages || report.flagged || [];
   const lines = [`# Live page audit (${report.width}px)`, '',
     `Visited ${report.visitedCount} of ${report.planned} pages; ${report.flagged.length} over a threshold.`
     + (report.interrupted ? ' Interrupted: finished pages are kept.' : '')];
+  if (report.thresholdMode === 'relative' && report.medians) {
+    lines.push('', `Thresholds (relative, ${RELATIVE_FACTOR}x run median): requests > ${thresholds.requests} (median ${report.medians.requests}), page bytes > ${kib(thresholds.pageBytes)} (median ${kib(report.medians.bytes)}).`);
+  } else {
+    lines.push('', `Thresholds (absolute, fewer than ${RELATIVE_MIN_PAGES} pages measured): requests > ${thresholds.requests}, page bytes > ${kib(thresholds.pageBytes)}.`);
+  }
+  if (report.visitedCount > 0 && report.medians?.byKind) {
+    const kindSummary = REQUEST_KINDS.map(kind => `${kind} ${report.medians.byKind[kind]?.count ?? 0} (${kib(report.medians.byKind[kind]?.bytes ?? 0)})`).join(', ');
+    lines.push('', `Median requests by kind: ${kindSummary}.`);
+  }
   if (report.unreached.length) lines.push('', `Never reached (${report.unreached.length}): ${report.unreached.join(', ')}`);
   if (report.skipped.length) lines.push('', `Skipped host-session pages: ${report.skipped.map(({ path, reason }) => `${path} (${reason})`).join(', ')}`);
   lines.push('', report.blocked.length
     ? `Blocked requests: ${report.blocked.map(({ reason, endpoint, count }) => `${reason} ${endpoint} x${count}`).join('; ')}`
     : 'Blocked requests: none');
-  if (report.flagged.length) {
-    lines.push('', '| Page | Settle | Requests | Size | Slowest | Largest | Findings |', '| --- | --- | --- | --- | --- | --- | --- |');
-    for (const page of report.flagged) {
-      const slow = page.slowest[0] ? `${page.slowest[0].endpoint} ${page.slowest[0].ms} ms` : '-';
-      const large = page.largest[0] ? `${page.largest[0].endpoint} ${kib(page.largest[0].bytes)}` : '-';
-      const findings = page.flags.map(({ kind, value }) => `${kind}=${value}`).join(', ');
-      lines.push(`| ${[page.path, `${page.settleMs ?? '-'} ms`, page.requests, kib(page.bytes), slow, large, findings].map(cell).join(' | ')} |`);
-    }
-  }
+
+  const slowReads = pages.filter(page => (page.slowest?.[0]?.ms ?? 0) > thresholds.endpointMs)
+    .sort((a, b) => b.slowest[0].ms - a.slowest[0].ms || a.path.localeCompare(b.path))
+    .map(page => [page.path, page.slowest[0].endpoint, `${page.slowest[0].ms} ms`]);
+  pushTable(lines, 'Slow first reads', ['Page', 'Endpoint', 'Time'], slowReads);
+
+  const largeDom = pages.filter(page => page.elements > thresholds.elements)
+    .sort((a, b) => b.elements - a.elements || a.path.localeCompare(b.path))
+    .map(page => [page.path, page.elements]);
+  pushTable(lines, 'Large DOM', ['Page', 'Elements'], largeDom);
+
+  const duplicates = groupDuplicates(pages)
+    .map(({ endpoint, pages: count, max, total }) => [endpoint, count, max, total]);
+  pushTable(lines, 'Duplicate GETs', ['Endpoint', 'Pages', 'Max/page', 'Total'], duplicates);
+
+  const unnamed = pages.filter(page => page.unnamedControls > 0)
+    .sort((a, b) => b.unnamedControls - a.unnamedControls || a.path.localeCompare(b.path))
+    .map(page => [page.path, page.unnamedControls]);
+  pushTable(lines, 'Unnamed controls', ['Page', 'Unnamed controls'], unnamed);
+
+  const errors = pages.map(page => {
+    const httpCount = (page.httpErrors || []).reduce((sum, { count }) => sum + count, 0);
+    return { page, httpCount, total: page.consoleErrors + httpCount + page.failedRequests };
+  }).filter(({ total }) => total > 0)
+    .sort((a, b) => b.total - a.total || a.page.path.localeCompare(b.page.path))
+    .map(({ page, httpCount }) => [page.path, page.consoleErrors, httpCount, page.failedRequests]);
+  pushTable(lines, 'Console and HTTP errors', ['Page', 'Console', 'HTTP errors', 'Failed'], errors);
+
+  const writesOnLoad = pages.filter(page => (page.blockedWrites ?? 0) > 0)
+    .sort((a, b) => b.blockedWrites - a.blockedWrites || a.path.localeCompare(b.path))
+    .map(page => [
+      page.path,
+      page.blockedWrites,
+      (page.blockedWriteEndpoints || []).map(({ endpoint, count }) => (count > 1 ? `${endpoint} x${count}` : endpoint)).join(', ') || '-',
+    ]);
+  pushTable(lines, 'Pages that write on load', ['Page', 'Blocked writes', 'Endpoints'], writesOnLoad);
+
+  const slowSettle = pages.filter(page => (page.settleMs ?? 0) > thresholds.settleMs)
+    .sort((a, b) => (b.settleMs ?? 0) - (a.settleMs ?? 0) || a.path.localeCompare(b.path))
+    .map(page => [page.path, `${page.settleMs} ms`]);
+  pushTable(lines, 'Slow settle', ['Page', 'Settle'], slowSettle);
+
+  const heavyPages = pages.filter(page => page.requests > thresholds.requests || page.bytes > thresholds.pageBytes)
+    .sort((a, b) => Math.max(b.requests / (thresholds.requests || 1), b.bytes / (thresholds.pageBytes || 1))
+      - Math.max(a.requests / (thresholds.requests || 1), a.bytes / (thresholds.pageBytes || 1)) || a.path.localeCompare(b.path))
+    .map(page => [page.path, page.requests, kib(page.bytes), page.byKind?.script?.count ?? 0, page.byKind?.api?.count ?? 0]);
+  pushTable(lines, 'High requests or bytes', ['Page', 'Requests', 'Size', 'Scripts', 'API'], heavyPages);
+
+  const overflow = pages.filter(page => page.overflowPx > 0)
+    .sort((a, b) => b.overflowPx - a.overflowPx || a.path.localeCompare(b.path))
+    .map(page => [page.path, `${page.overflowPx} px`]);
+  pushTable(lines, 'Sideways overflow', ['Page', 'Overflow'], overflow);
+
+  const incomplete = pages.filter(page => page.status !== 'ok')
+    .sort((a, b) => a.path.localeCompare(b.path))
+    .map(page => [page.path, page.status]);
+  pushTable(lines, 'Unsettled or failed visits', ['Page', 'Status'], incomplete);
+
   return lines.join('\n');
 }
 
