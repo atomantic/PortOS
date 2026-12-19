@@ -10,6 +10,7 @@ vi.mock('../hooks/useAssignableInstances', () => ({ default: () => ({ instances:
 const api = vi.hoisted(() => ({
   getCosStatus: vi.fn(),
   getCosSchedule: vi.fn(),
+  getCosTaskPrompt: vi.fn().mockResolvedValue({ prompt: null, stagePrompts: null, hasCustomPrompt: false }),
   getCosJobs: vi.fn(),
   getCosWorkflow: vi.fn(),
   getAutomationOptimizer: vi.fn(),
@@ -76,6 +77,7 @@ const localLlm = vi.hoisted(() => ({
 vi.mock('../services/apiAgents.js', () => ({
   getCosStatus: api.getCosStatus,
   getCosSchedule: api.getCosSchedule,
+  getCosTaskPrompt: api.getCosTaskPrompt,
   getCosJobs: api.getCosJobs,
   getCosWorkflow: api.getCosWorkflow,
   getAutomationOptimizer: api.getAutomationOptimizer,
