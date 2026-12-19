@@ -40,8 +40,14 @@ function pinSatisfiesSupportedRange(pin) {
   return satisfiesMinNode(raw);
 }
 
-const MANIFESTS = ['package.json', 'client/package.json', 'server/package.json'];
-const LOCKFILES = ['client/package-lock.json', 'server/package-lock.json'];
+// Discover both halves of each shipped runtime so a missing partner fails too.
+const RUNTIME_PACKAGES = [...new Set(trackedFiles(REPO_ROOT, ['server/runtimes'])
+  .filter((rel) => /^server\/runtimes\/[^/]+\/package(?:-lock)?\.json$/.test(rel))
+  .map((rel) => rel.slice(0, rel.lastIndexOf('/'))))];
+const MANIFESTS = ['package.json', 'client/package.json', 'server/package.json',
+  ...RUNTIME_PACKAGES.map((dir) => `${dir}/package.json`)];
+const LOCKFILES = ['client/package-lock.json', 'server/package-lock.json',
+  ...RUNTIME_PACKAGES.map((dir) => `${dir}/package-lock.json`)];
 const NPMRCS = ['.npmrc', 'client/.npmrc', 'server/.npmrc'];
 const SUPPORTED_NODE_POINTS = [MIN_NODE, '26.0.0'];
 // The engine-constrained packages each workspace cannot run without: the
