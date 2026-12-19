@@ -38,14 +38,24 @@ export default function DeployControls({ appId, appName }) {
 
   const isPositioned = Boolean(style);
 
-  useFocusTrap(Boolean(activePopover && isPositioned), popoverRef);
+  useFocusTrap(Boolean(activePopover && isPositioned), popoverRef, { isolateBackground: true });
 
+  // The opener sits behind the isolated popover (inert) until it closes, so Esc
+  // returns focus from an effect after the trap releases the background.
+  const escReturnFocusRef = useRef(null);
   useEscLayer(Boolean(activePopover), () => {
     if (popoverRef.current?.contains(document.activeElement)) {
-      (activePopover === 'options' ? optionsRef : deployRef).current?.focus();
+      escReturnFocusRef.current = (activePopover === 'options' ? optionsRef : deployRef).current;
     }
     setPopover(null);
   });
+
+  useEffect(() => {
+    const opener = escReturnFocusRef.current;
+    if (activePopover || !opener) return;
+    escReturnFocusRef.current = null;
+    opener.focus();
+  }, [activePopover]);
 
   useEffect(() => {
     if (!activePopover) return undefined;
@@ -115,7 +125,7 @@ export default function DeployControls({ appId, appName }) {
           onClick={handleDeploy}
           aria-expanded={isDeploying ? undefined : activePopover === 'confirm'}
           aria-controls={activePopover === 'confirm' && isPositioned ? popoverId : undefined}
-          className="px-2 py-1 bg-port-accent-2/20 text-port-accent-2 hover:bg-port-accent-2/30 transition-colors flex items-center gap-1"
+          className="pointer-coarse:min-h-11 px-2 py-1 bg-port-accent-2/20 text-port-accent-2 hover:bg-port-accent-2/30 transition-colors flex items-center gap-1"
           title={isDeploying && dismissed ? 'Show deploy output' : undefined}
         >
           {isDeploying ? <Loader2 size={14} className="animate-spin" /> : <Rocket size={14} />}

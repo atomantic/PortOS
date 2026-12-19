@@ -38,9 +38,27 @@ describe('DeployPanel', () => {
 
     fireEvent.click(options);
     expect(screen.getByRole('checkbox', { name: 'iOS' })).toBeChecked();
-    fireEvent.pointerDown(screen.getByRole('button', { name: 'Outside' }));
+    fireEvent.pointerDown(document.body);
     expect(options).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('checkbox', { name: 'iOS' })).not.toBeInTheDocument();
+  });
+
+  it('marks the options dialog modal and isolates the page behind it', async () => {
+    const options = renderPanel();
+    fireEvent.click(options);
+    const dialog = await screen.findByRole('dialog', { name: 'Deploy options' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const page = screen.getByText('Outside').parentElement;
+    expect(page).toHaveAttribute('aria-hidden', 'true');
+    expect(page).toHaveAttribute('inert');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(page).not.toHaveAttribute('aria-hidden');
+  });
+
+  it('gives the Deploy trigger a coarse-pointer touch target', () => {
+    renderPanel();
+    expect(screen.getByRole('button', { name: 'Deploy', exact: true })).toHaveClass('pointer-coarse:min-h-11');
   });
 
   it('confirms script defaults and allows cancellation without dispatch', async () => {
