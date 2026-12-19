@@ -273,7 +273,18 @@ jobs:
           PGPASSWORD: portos
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 25
+          # Record per-file durations on full runs on main so shard owners can be regenerated from measured timings (#24221).
+          PORTOS_CI_TIMINGS_FILE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).server_mode == 'full' && format('{0}/server-test-timings-{1}of{2}.json', runner.temp, matrix.shard, strategy.job-total) || '' }}
         run: node scripts/run-ci-tests.js server
+
+      - name: Upload server test timings
+        if: steps.server-tests.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/server-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}.json
 
       # Only trusted runs on the default branch seed the memo, and
       # only from a green test step: the runner writes no entry from a red

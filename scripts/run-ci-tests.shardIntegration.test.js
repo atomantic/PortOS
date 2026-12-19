@@ -515,4 +515,54 @@ describe('ci.yml shard wiring', () => {
     }
     // Each related plan analyzes the real server workspace.
   }, 600_000);
+
+  it('writes per-file timings to PORTOS_CI_TIMINGS_FILE only when tests pass', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'portos-timings-file-'));
+    const timingsPath = join(fixture, 'timings.json');
+    try {
+      installFakeNpm(fixture, [
+        'const fs = require("fs"), path = require("path");',
+        'const selection = JSON.parse(fs.readFileSync(process.env.PORTOS_CI_TEST_SELECTION, "utf8"));',
+        'const out = process.argv.find(a => a.startsWith("--outputFile.json=")).slice("--outputFile.json=".length);',
+        `const repo = ${JSON.stringify(join(import.meta.dirname, '..'))};`,
+        'const failed = process.env.PORTOS_FAKE_FAIL === "1";',
+        'const testResults = selection.include.map((rel, idx) => ({',
+        '  name: path.resolve(repo, "server", rel), status: failed ? "failed" : "passed",',
+        '  startTime: 1000, endTime: 1000 + (idx + 1) * 1250,',
+        '  assertionResults: [{ status: failed ? "failed" : "passed" }],',
+        '}));',
+        'fs.writeFileSync(out, JSON.stringify({ testResults }));',
+        'fs.writeFileSync(process.env.PORTOS_CI_DIAGNOSTICS_PATH, JSON.stringify({ reason: failed ? "failed" : "passed", errorCount: 0 }));',
+        'process.exitCode = failed ? 1 : 0;',
+      ].join('\n'));
+      const files = ['scripts/lib/releaseTitle.test.js', 'server/lib/apiRouteParity.test.js'];
+      const run = (fail) => spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
+        encoding: 'utf8', timeout: 30_000,
+        env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
+          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]',
+          CI_SHARD: '1/1', PORTOS_TEST_MEMO: 'off', PORTOS_CI_TIMINGS_FILE: timingsPath,
+          PORTOS_FAKE_FAIL: fail ? '1' : '0', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
+      });
+
+      const red = run(true);
+      expect(red.status).toBe(1);
+      expect(existsSync(timingsPath)).toBe(false);
+
+      const green = run(false);
+      expect(green.status, green.stderr).toBe(0);
+      expect(existsSync(timingsPath)).toBe(true);
+      const written = JSON.parse(readFileSync(timingsPath, 'utf8'));
+      expect(written).toEqual({
+        version: 1,
+        scope: 'server',
+        shard: '1/1',
+        files: [
+          { file: 'scripts/lib/releaseTitle.test.js', ms: 1250 },
+          { file: 'server/lib/apiRouteParity.test.js', ms: 2500 },
+        ],
+      });
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
