@@ -1,6 +1,8 @@
 // Renders responsive navigation with desktopNav, collapsed state, and mobile open controls.
 
-import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, useId, useSyncExternalStore } from 'react';
+import { longestParentMatch } from '../lib/navWorkingSet.js';
+import { getRecordTitles, subscribeRecordTitles } from '../lib/recordTitles.js';
 import DefaultModelWidget from './models/DefaultModelWidget';
 import { NavLink, useLocation } from '../lib/router/index.js';
 import {
@@ -164,7 +166,7 @@ function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState
         end={entry.end}
         onClick={onNavigate}
         state={navigationState}
-        title={entry.title || entry.label}
+        title={entry.caption ? `${entry.title || entry.label} · ${entry.caption}` : entry.title || entry.label}
         className={`flex items-center min-h-[44px] lg:min-h-0 pointer-coarse:min-h-11 pr-9 rounded-lg transition-colors min-w-0 ${
           compact ? 'gap-2 px-2 py-1 text-xs' : 'gap-3 px-3 py-2 text-sm'
         } ${
@@ -177,7 +179,10 @@ function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState
             className={`${compact ? 'shrink-0' : 'shrink-0 mt-0.5'}${entry.iconClassName ? ` ${entry.iconClassName}` : ''}`}
           />
         )}
-        <span className={`min-w-0 break-words ${compact ? 'leading-tight' : 'leading-snug'}`}>{entry.label}</span>
+        <span className={`min-w-0 break-words ${compact ? 'leading-tight' : 'leading-snug'}`}>
+          {entry.label}
+          {entry.caption && <span className="block text-[10px] leading-tight text-gray-500 truncate">{entry.caption}</span>}
+        </span>
       </NavLink>
       <div className="absolute right-0 top-0 bottom-0 flex items-center">
         <PinButton label={entry.label} pinned={pinned} onTogglePin={onTogglePin} />
@@ -345,7 +350,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   const manifestEntryByPath = useMemo(() => {
     const map = new Map();
     filterNavByFeatures([...commandByPath.values()], isFeatureEnabled).forEach((c) => {
-      map.set(c.path, { path: c.path, label: c.label, icon: NAV_PRESENTATION[c.path]?.icon || Navigation });
+      map.set(c.path, { path: c.path, label: c.label, section: c.section, icon: NAV_PRESENTATION[c.path]?.icon || Navigation });
     });
     return map;
   }, [isFeatureEnabled]);
@@ -441,10 +446,11 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   // Workspace landing rows use their original manifest label in the working set.
   const navEntryByPath = useMemo(() => {
     const map = new Map();
-    const addLeaf = (leaf) => {
+    const addLeaf = (leaf, parentLabel) => {
       if (leaf?.to && !leaf.workspace && !map.has(leaf.to)) {
         map.set(leaf.to, {
           path: leaf.to,
+          section: leaf.section ?? parentLabel,
           label: leaf.label,
           title: leaf.title,
           icon: leaf.icon,
@@ -454,10 +460,10 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       }
     };
     resolvedNavItems.forEach((item) => {
-      if (item.single) addLeaf(item);
+      if (item.single) addLeaf(item, item.label);
       (item.children || []).forEach((child) => {
-        addLeaf(child);
-        (child.grandChildren || []).forEach(addLeaf);
+        addLeaf(child, item.label);
+        (child.grandChildren || []).forEach((grandChild) => addLeaf(grandChild, item.label));
       });
     });
     return map;
@@ -471,15 +477,32 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   // than a rewrite-on-read: a path that resolves to nothing is left untouched,
   // which matters because the dynamic app/series/universe rows load async and
   // "unresolvable" is a normal transient state during boot.
+  const recordTitles = useSyncExternalStore(subscribeRecordTitles, getRecordTitles);
+  // A label shared by several nav rows ("Dashboard", "Overview") needs its section beside
+  // it, or two rows in Recent read the same and open different pages.
+  const duplicateLabels = useMemo(() => {
+    const counts = new Map();
+    new Map([...manifestEntryByPath, ...navEntryByPath]).forEach(({ label }) => counts.set(label, (counts.get(label) || 0) + 1));
+    return new Set([...counts].filter(([, count]) => count > 1).map(([label]) => label));
+  }, [navEntryByPath, manifestEntryByPath]);
+  const navEntries = useMemo(() => [...navEntryByPath.values(), ...manifestEntryByPath.values()], [navEntryByPath, manifestEntryByPath]);
+
   const resolveNavEntry = useCallback(
     (path) => {
-      const direct = navEntryByPath.get(path) || manifestEntryByPath.get(path);
-      if (direct) return direct;
-      const current = migrateStoredPath?.(path) ?? path;
-      if (current === path) return null;
-      return navEntryByPath.get(current) || manifestEntryByPath.get(current) || null;
+      const exact = (p) => navEntryByPath.get(p) || manifestEntryByPath.get(p);
+      const current = exact(path) ? path : (migrateStoredPath?.(path) ?? path);
+      const direct = exact(current);
+      if (direct) {
+        return duplicateLabels.has(direct.label) && direct.section ? { ...direct, caption: direct.section } : direct;
+      }
+      // A record page (`/mood-boards/<id>`) has no row of its own: show it under its
+      // parent page's icon, named by the stored record title when its page published one.
+      const parent = longestParentMatch(current, navEntries);
+      if (!parent) return null;
+      const title = recordTitles[current];
+      return { ...parent, path: current, end: false, label: title || parent.label, caption: title ? parent.label : undefined };
     },
-    [navEntryByPath, manifestEntryByPath, migrateStoredPath],
+    [navEntryByPath, manifestEntryByPath, migrateStoredPath, navEntries, duplicateLabels, recordTitles],
   );
 
   const { pinned, recent } = useResolvedNavWorkingSet(workingSet, resolveNavEntry, location.pathname);

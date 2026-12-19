@@ -31,6 +31,7 @@ import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import useMounted from '../hooks/useMounted';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const COLLECTION_GALLERY_KEY = 'portos:mediaCollectionGalleryView';
 const GALLERY_DENSITY = { gridClassName: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8', gap: 6 };
@@ -94,6 +95,7 @@ function MediaCollectionDetailContent() {
   const { id } = useParams();
   const isUnsorted = id === UNSORTED_ID;
   const [collection, setCollection] = useState(null);
+  useRecordTitle(collection?.name);
   // Full collections list — fetched once for the bulk move/copy picker so it
   // doesn't pay a per-mount listMediaCollectionSummaries() round-trip when opened.
   // Already loaded for the unsorted view as part of buildUnsortedCollection().

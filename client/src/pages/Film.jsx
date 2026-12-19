@@ -26,6 +26,7 @@ import { createWritersRoomWork, getWritersRoomWork, importFilmBundle } from '../
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
 import { formatDateTime, plural } from '../lib/formatters';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const editPath = (id) => `/writers-room/works/${encodeURIComponent(id)}`;
 const link = 'inline-flex min-h-7 items-center text-xs text-port-accent hover:underline pointer-coarse:min-h-11';
@@ -157,6 +158,7 @@ function FilmWork({ workId, shotId, script }) {
     ({ signal }) => getWritersRoomWork(workId, { signal, silent: true }),
     { events, resourceKey: workId, compare: (previous) => !!previous && editing.current },
   );
+  useRecordTitle(data?.title);
   if (!data && !error) {
     return (
       <PageLayout header={<PageHeader compact icon={Clapperboard} title="Film" />} bodyClassName="p-4">

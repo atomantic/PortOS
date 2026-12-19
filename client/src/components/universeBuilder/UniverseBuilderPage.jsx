@@ -61,6 +61,7 @@ import {
 } from '../../lib/universeBuilderShared';
 import PageLoader from '../PageLoader';
 import { lazyWithReload } from '../../lib/lazyWithReload';
+import useRecordTitle from '../../hooks/useRecordTitle.js';
 
 const CompositeSheetsEditor = lazyWithReload(() => import('./CompositeSheetsEditor'));
 const UniverseGraphTab = lazyWithReload(() => import('./graph/UniverseGraphTab'));
@@ -192,6 +193,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
     updateCompositeSheets,
     updateDraft,
   } = useUniverseDraft({ selectedId, goToWorld });
+  useRecordTitle(selectedId && draft.id === selectedId ? draft.name : undefined);
   const {
     canRender,
     clearPendingForEntry,

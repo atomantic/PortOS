@@ -108,6 +108,7 @@ import {
   deleteSongAttachment,
   songAttachmentUrl,
 } from '../services/apiSongbook.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const TRANSPOSE_MIN = -11;
 const TRANSPOSE_MAX = 11;
@@ -164,6 +165,7 @@ export default function SongBookViewer() {
   const editing = mode === 'edit';
 
   const [song, setSong] = useState(null);
+  useRecordTitle(song?.title);
   // URL-backed instrument view (?view=guitar|ukulele|piano). Render-only —
   // never PATCHed back to the record. Defaults to the song's own instrument
   // (bass/voice/other map to guitar), so the param stays off the URL for the

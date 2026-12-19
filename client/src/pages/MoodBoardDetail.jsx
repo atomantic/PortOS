@@ -27,6 +27,7 @@ import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { moodBoardItemSrc, moodBoardItemVideoSrc, moodBoardItemAnalysisSource, moodBoardPosterSrc } from '../lib/moodBoardItemSrc';
 import { moodBoardItemPrompt, isMoodBoardItemAnalyzed } from '../lib/moodBoardAnalysis';
 import { formatCount } from '../lib/formatters';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const DESCRIPTION_LIMIT = 5000;
 
@@ -91,6 +92,7 @@ function MoodBoardEditor({ id }) {
     handleSaveMeta, handleUpdateItemText, persistAnalysis, handleClearAnalysis,
     handleExtractFrames, handleAddPickedFrames, handleRenderItem, handleRemoveItem,
   } = useMoodBoardData(id);
+  useRecordTitle(board?.name);
 
   const [replacePrompt, setReplacePrompt] = useState(false);
   const [confirmingItemId, setConfirmingItemId] = useState(null);

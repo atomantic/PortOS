@@ -45,6 +45,7 @@ import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import PageLoader from '../components/PageLoader';
 import { lazyWithReload } from '../lib/lazyWithReload';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const AutopilotPanel = lazyWithReload(() => import('../components/pipeline/AutopilotPanel'));
 const SeriesReviewPanel = lazyWithReload(() => import('../components/pipeline/SeriesReviewPanel'));
@@ -99,6 +100,7 @@ export default function PipelineSeries() {
     setVisitedEditorTabs((visited) => visited.has(editorTab) ? visited : new Set([...visited, editorTab]));
   }, [editorTab]);
   const [series, setSeries] = useState(null);
+  useRecordTitle(series?.name);
   const [issues, setIssues] = useState([]);
   const fetchUniverses = useCallback(() => listUniverseNames({ silent: true }), []);
   const universesResource = useListResource(fetchUniverses);

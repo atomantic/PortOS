@@ -1,9 +1,10 @@
 // Keeps the browser title in sync with the active navigation page and instance.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useLocation } from '../lib/router/index.js';
 import { getSelfInstance } from '../services/apiAppShell.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { getNavPageForPath } from '../lib/navShell.js';
+import { getRecordTitles, subscribeRecordTitles } from '../lib/recordTitles.js';
 
 const INSTANCE_NAME_EVENT = 'portos:instance-name-updated';
 
@@ -38,7 +39,8 @@ export default function useDocumentTitle(enabled = true) {
   }, [enabled]);
 
   const page = getNavPageForPath(pathname)?.breadcrumb;
-  const title = `${page ? `${page} · ` : ''}PortOS${instanceName ? `: ${instanceName}` : ''}`;
+  const record = useSyncExternalStore(subscribeRecordTitles, getRecordTitles)[pathname];
+  const title = `${record ? `${record} · ` : ''}${page ? `${page} · ` : ''}PortOS${instanceName ? `: ${instanceName}` : ''}`;
   useEffect(() => {
     if (enabled) document.title = title;
   }, [enabled, title]);

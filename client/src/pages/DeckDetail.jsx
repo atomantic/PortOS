@@ -59,6 +59,7 @@ import {
   deckPromptsProgressUrl,
 } from '../services/apiDecks.js';
 import { listUniverseSummaries } from '../services/apiUniverseBuilder.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const TABS = [{ id: 'cards', label: 'Cards' }, { id: 'style', label: 'Style & samples' }, { id: 'print', label: 'Print' }];
 
@@ -77,6 +78,7 @@ function DeckEditor({ id }) {
   const cardParam = params.get('card');
 
   const [deck, setDeck] = useState(null);
+  useRecordTitle(deck?.name);
   const fetchUniverses = useCallback(() => listUniverseSummaries({ silent: true }), []);
   const universesResource = useListResource(fetchUniverses);
   const { items: universes } = universesResource;
