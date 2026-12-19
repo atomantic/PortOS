@@ -148,9 +148,9 @@ describe('client/public/sw.js — no dead font-host caching', () => {
     expect(sw).not.toMatch(/fonts\.gstatic\.com/);
   });
 
-  it('still caches same-origin /fonts/ as a static asset', () => {
-    // The self-hosted files ride the existing static-asset path, so dropping
-    // the dedicated font cache costs nothing offline.
-    expect(sw).toMatch(/STATIC_PATH_RE\s*=\s*\/\^\\\/\(fonts\|/);
+  it('still caches same-origin /fonts/ in the static cache', () => {
+    // The self-hosted files ride the existing static cache (served cache-first
+    // via FONT_PATH_RE), so dropping the dedicated font cache costs nothing offline.
+    expect(sw).toMatch(/FONT_PATH_RE\s*=\s*\/\^\\\/fonts\\\//);
   });
 });
