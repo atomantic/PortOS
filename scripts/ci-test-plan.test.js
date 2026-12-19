@@ -47,6 +47,7 @@ const REAL_TREE_SOURCES = [
   'server/lib/postScoring.js', 'server/lib/editorial/checkInfra/taxonomy.js',
   'server/routes/decks.js', 'server/services/modelPinRecords.js', 'server/services/backup.js',
   'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js',
+  'server/services/backup/restoreOwners.js', 'server/services/backup/restoreVerify.js', 'server/services/backup/restoreMigrations.js',
   'client/src/components/catalog/GreyboxViewer.jsx', 'client/src/components/catalog/GreyboxCapture.jsx',
   'client/src/components/catalog/GreyboxPanel.jsx', 'client/src/pages/CatalogIngredient.jsx', 'server/lib/greyboxCapture.js',
   'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx',
@@ -488,7 +489,8 @@ it('requests DB verification for the real deck, model pin and backup source cont
   // The backup facade re-exports its snapshot, file-restore and database-restore
   // modules, so a change to any of them must still reach backup.db.test.js.
   const sources = ['server/routes/decks.js', 'server/services/modelPinRecords.js', 'server/services/backup.js',
-    'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js'];
+    'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js',
+    'server/services/backup/restoreOwners.js', 'server/services/backup/restoreVerify.js', 'server/services/backup/restoreMigrations.js'];
   const inputs = realTree();
   for (const source of sources) {
     expect(buildCiTestPlan([source], inputs), source).toMatchObject({ full: false, db: true });

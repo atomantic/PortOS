@@ -347,3 +347,6 @@ export const restoreScopeIsPreservedFile = (subdirFilter) => {
  * during restore. When installed, it goes through the private credential writer.
  */
 export const isIdentityPath = relativePath => typeof relativePath === 'string' && relativePath.toLowerCase() === IDENTITY_FILE;
+
+// A full restore or a scope at/inside the directory touches its contents.
+export const restoreScopeTouchesDirectory = (scope, dir) => !scope || scope === dir || scope.startsWith(`${dir}/`);
