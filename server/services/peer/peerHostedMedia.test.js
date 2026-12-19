@@ -44,8 +44,8 @@ vi.mock('../instances.js', () => ({ getPeers: (...args) => getPeers(...args) }))
 
 const streamRequest = vi.fn();
 const peerFetch = vi.fn();
-vi.mock('../../lib/peerHttpClient.js', () => ({ peerStreamRequest: (...args) => streamRequest(...args), peerFetch: (...args) => peerFetch(...args) }));
-const { peerStreamRequest: realPeerStreamRequest } = await vi.importActual('../../lib/peerHttpClient.js');
+vi.mock('../../lib/peer/peerHttpClient.js', () => ({ peerStreamRequest: (...args) => streamRequest(...args), peerFetch: (...args) => peerFetch(...args) }));
+const { peerStreamRequest: realPeerStreamRequest } = await vi.importActual('../../lib/peer/peerHttpClient.js');
 
 const { markHosted, unmarkHosted, hostFileOn, reconcileHostedMedia, releasedHostedKeys, takeHostedAssets, resolveMediaLocations, hostedByForCollectionItems, hostedCountsByPeer, hostedKeysOf, peerServesFile, listHostedEntries, __resetPeerCooldown } = await import('./peerHostedMedia.js');
 const { mountAssetRoutes } = await import('../assetMounts.js');

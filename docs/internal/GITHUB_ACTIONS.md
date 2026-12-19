@@ -85,7 +85,7 @@ stand-ins. Broad functional coverage stays on the primary jobs.
 
 macOS runs `MACOS_NATIVE_TESTS` on `macos-latest` and first probes a real
 launchd job with `darwinAgentSupervisor.py --probe`. For a local reproduction
-on macOS, run `npm test --prefix server -- --run lib/windowsAgentProcess.darwin.test.js`.
+on macOS, run `npm test --prefix server -- --run windowsAgentProcess.darwin.test.js`.
 Linux containment uses real bubblewrap. Docker containment and SuperCollider
 use native Docker engines, with SuperCollider on amd64 and arm64. Node minimum
 coverage installs the workspaces on the oldest supported Node. See the

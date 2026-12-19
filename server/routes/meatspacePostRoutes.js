@@ -29,7 +29,7 @@ import {
   postDaysQuerySchema,
   postLimitQuerySchema,
   postSessionRangeQuerySchema,
-} from '../lib/postValidation.js';
+} from '../lib/post/postValidation.js';
 import * as postService from '../services/meatspace/meatspacePost.js';
 import { reviewEvents } from '../services/review.js';
 // Named at their declaring modules, not through a re-export off meatspacePost.js

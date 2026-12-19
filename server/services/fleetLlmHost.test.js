@@ -15,14 +15,14 @@ vi.mock('./fleetLlmUsage.js', () => ({
   flushFleetHostUsage: async () => {},
 }));
 vi.mock('./instances.js', () => ({ getPeers: async () => state.peers }));
-vi.mock('../lib/peerHttpClient.js', () => ({
+vi.mock('../lib/peer/peerHttpClient.js', () => ({
   peerFetch: async (url, opts, peer) => {
     const handler = state.peerResponses.get(url);
     if (handler) return handler(url, opts, peer);
     return { ok: false, status: 404, json: async () => ({}) };
   },
 }));
-vi.mock('../lib/peerUrl.js', () => ({
+vi.mock('../lib/peer/peerUrl.js', () => ({
   peerBaseUrl: (peer) => peer.host ? `https://${peer.host}:${peer.port || 5555}` : `http://${peer.address}:${peer.port || 5555}`,
 }));
 vi.mock('../lib/systemCapabilities.js', () => ({ detectSystemCapabilities: async () => state.specs }));

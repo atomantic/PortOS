@@ -10,15 +10,15 @@
  * read/write to the caller.
  */
 
-import { videoSceneInputs, retainVideoCuts } from '../../lib/creativeDirectorVideoReview.js';
-import { compileVideoArtifact, validateVideoShot } from '../../lib/creativeDirectorVideoCompiler.js';
+import { videoSceneInputs, retainVideoCuts } from '../../lib/creative/creativeDirectorVideoReview.js';
+import { compileVideoArtifact, validateVideoShot } from '../../lib/creative/creativeDirectorVideoCompiler.js';
 
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { creativeDirectorVideoDraftSchema, creativeDirectorTreatmentSchema, creativeDirectorPlanSchema } from '../../lib/creativeDirectorValidation.js';
-import { PROJECT_STATUSES, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creativeDirectorPresets.js';
+import { creativeDirectorVideoDraftSchema, creativeDirectorTreatmentSchema, creativeDirectorPlanSchema } from '../../lib/creative/creativeDirectorValidation.js';
+import { PROJECT_STATUSES, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { pickLlmRoutePinLayer } from '../../lib/llmRoutePin.js';
 import { localImageFilename } from '../../lib/localImageFilename.js';

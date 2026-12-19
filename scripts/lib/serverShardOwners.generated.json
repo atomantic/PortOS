@@ -43,7 +43,7 @@
     "scripts/vitestTempRoot.test.js": 2,
     "server/lib/apiRouteParity.test.js": 4,
     "server/lib/databaseMaintenanceWorker.test.js": 3,
-    "server/lib/greyboxFixtureIsolation.test.js": 1,
+    "server/lib/greybox/greyboxFixtureIsolation.test.js": 1,
     "server/lib/openapiDowngrade.test.js": 1,
     "server/lib/openapiSpec.test.js": 2,
     "server/lib/primaryCheckoutGuard.test.js": 4,

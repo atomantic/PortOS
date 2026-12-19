@@ -2,7 +2,7 @@
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { assertHeaderSafeKey } from '../../lib/headerSafeKey.js';

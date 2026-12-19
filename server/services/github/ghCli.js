@@ -159,7 +159,17 @@ function ghQuotaFor({ key, resource }, now) {
     : Math.max(common, ...scope.waits.values());
 }
 
-function ghQuotaError(until) {
+/**
+ * End of the active quota window that would block listing PRs/issues (core,
+ * GraphQL or a host-wide pause) for this host and credential, or 0. Search-only
+ * waits are ignored: they cannot stop `gh pr list`/`gh issue list`.
+ */
+export function ghListQuotaWaitUntil(host, env, now = Date.now()) {
+  const key = ghCredentialCacheKey(host, env);
+  return Math.max(ghQuotaFor({ key, resource: 'core' }, now), ghQuotaFor({ key, resource: 'graphql' }, now));
+}
+
+export function ghQuotaError(until) {
   return Object.assign(new Error(`Waiting for GitHub quota: backing off until ${new Date(until).toISOString()} after the GitHub API rate limit`), {
     code: 'GITHUB_QUOTA_WAIT', retryAt: until,
   });

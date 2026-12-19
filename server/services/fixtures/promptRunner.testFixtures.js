@@ -102,7 +102,7 @@ const toolkitState = await import('../../lib/aiToolkitState.js');
 const observedWindows = await import('../observedContextWindows.js');
 const { ERROR_CATEGORIES } = await import('../../lib/aiToolkit/errorDetection.js');
 const { apiRunAbsoluteTimeoutMs } = await import('../../lib/aiToolkit/internal/runTimeouts.js');
-const { CREATIVE_LATITUDE_HEADING, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
+const { CREATIVE_LATITUDE_HEADING, withCreativeLatitude } = await import('../../lib/creative/creativeLatitude.js');
 const { runPromptThroughProvider, resolveProviderAndModel, resolveEffectiveModel, pickConfigCorrectedModel, normalizeResponseSchema, coerceResponseToSchema, isSchemaTypeCategory, buildRequestCapabilities, assertVisionRunUsedImages, resolveLocalPromptBudget } = await import('../promptRunner.js');
 
 const apiProvider = (extra = {}) => ({

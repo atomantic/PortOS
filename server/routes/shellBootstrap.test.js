@@ -53,6 +53,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   reads.settings.mockResolvedValue({
     theme: 'classic-midnight',
+    themeMode: 'system',
+    themeEffects: false,
     timezone: 'UTC',
     instanceAppIcon: 'jade',
     secrets: { auth: { passwordHash: 'private-placeholder' } },
@@ -76,7 +78,7 @@ it('gates the private snapshot and projects only the fields needed to boot the s
   expect(response.status).toBe(200);
   expect(response.headers['cache-control']).toBe('private, no-store');
   expect(response.body).toEqual({
-    settings: { theme: 'classic-midnight', timezone: 'UTC', instanceAppIcon: 'jade' },
+    settings: { theme: 'classic-midnight', themeMode: 'system', themeEffects: false, timezone: 'UTC', instanceAppIcon: 'jade' },
     selfInstance: { name: 'Example' },
     features: { features: [], groups: [] },
     voiceConfig: {
@@ -102,5 +104,5 @@ it('preserves other shell reads when password posture is unknown', async () => {
   const response = await get();
   expect(response.status).toBe(200);
   expect(response.body).not.toHaveProperty('passwordRisk');
-  expect(response.body.settings).toEqual({ theme: 'classic-midnight', timezone: 'UTC', instanceAppIcon: 'jade' });
+  expect(response.body.settings).toEqual({ theme: 'classic-midnight', themeMode: 'system', themeEffects: false, timezone: 'UTC', instanceAppIcon: 'jade' });
 });

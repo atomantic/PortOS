@@ -9,7 +9,7 @@ vi.mock('../creativeStyleSources.js', () => ({
 
 const { resolveCommissionStyleSource, composeCommissionStyleSpec, COMMISSION_STYLE_REFERENCE_IMAGES_MAX } = await import('./styleSource.js');
 const { MAX_STYLE_SOURCE_LEN } = await import('./directive.js');
-const { COMMISSION_STYLE_SPEC_MAX } = await import('../../lib/creativeBriefLimits.js');
+const { COMMISSION_STYLE_SPEC_MAX } = await import('../../lib/creative/creativeBriefLimits.js');
 
 const notFound = () => Object.assign(new Error('missing'), { code: 'NOT_FOUND' });
 const universe = (over = {}) => ({

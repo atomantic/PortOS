@@ -259,7 +259,7 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
   it('a peer-token-authenticated socket survives cos:subscribe but is disconnected by a shell:* event', async () => {
     await setInstancePassword();
     instanceRegistry.data.peers = [{ id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peerHttpClient.js'));
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peer/peerHttpClient.js'));
 
     await startServer();
     const client = connectClient({
@@ -282,7 +282,7 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
   it('peer relay socket may subscribe but any other event still disconnects', async () => {
     await setInstancePassword();
     instanceRegistry.data.peers = [{ id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peerHttpClient.js'));
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peer/peerHttpClient.js'));
 
     await startServer();
     const client = connectClient({
@@ -310,7 +310,7 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
   it('a peer-token-authenticated socket is disconnected by command:subscribe, so it never joins the command-output audience (#12019)', async () => {
     await setInstancePassword();
     instanceRegistry.data.peers = [{ id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peerHttpClient.js'));
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await stage('import peerHttpClient.js', import('../../lib/peer/peerHttpClient.js'));
 
     await startServer();
     const client = connectClient({
@@ -391,7 +391,7 @@ describe('peer socket relay stays connected through cos:subscribe on a password-
     const agents = await Promise.all([auth.createSession({ label: 'agent' }), auth.createSession({ label: 'agent' })]);
     instanceRegistry.data.peers = [{ id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
 
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peerHttpClient.js');
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peer/peerHttpClient.js');
     const { authGate, hostControlRouteGate } = await import('../authGate.js');
     const { default: authRoutes } = await import('../../routes/auth.js');
     const { broadcastToCommandSubscribers, __testing } = await import('../socket.js');
@@ -531,7 +531,7 @@ describe('host-control socket events need operator authority (#8708)', () => {
 
   it('operator broadcasts reach local and authenticated operators, never remote password-free sockets or peers (#23736)', async () => {
     instanceRegistry.data.peers = [{ id: 'peer-record', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peerHttpClient.js');
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peer/peerHttpClient.js');
     const { emitToOperatorsOn } = await import('../socketIo.js');
     await startServer();
 
@@ -582,7 +582,7 @@ describe('host-control socket events need operator authority (#8708)', () => {
 
   it('auth off: a paired relay keeps its scoped CoS subscription', async () => {
     instanceRegistry.data.peers = [{ id: 'peer-record', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET }];
-    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peerHttpClient.js');
+    const { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } = await import('../../lib/peer/peerHttpClient.js');
 
     await startServer();
     const client = connectClient({

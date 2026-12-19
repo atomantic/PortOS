@@ -26,7 +26,7 @@ vi.mock('../instances.js', () => ({
   getPeers: vi.fn(async () => peers),
 }));
 
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
 vi.mock('./peerSyncAssetMetadata.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -40,7 +40,7 @@ vi.mock('./peerSyncAssetMetadata.js', async (importOriginal) => {
 });
 
 const { sha256File } = await import('../../lib/fileUtils.js');
-const { peerFetch } = await import('../../lib/peerHttpClient.js');
+const { peerFetch } = await import('../../lib/peer/peerHttpClient.js');
 const { diffAssetManifestAgainstLocal, pullMissingAssetsFromPeer, assetWriteQueue } = await import('./peerSyncAssets.js');
 const { syncMediaLibraryWithAllPeers } = await import('./peerMediaLibrarySync.js');
 

@@ -1,6 +1,6 @@
 /** Programmatic on-demand request dispatch and empty-result handling, including preflight, parking and escalation. */
 
-import { isManualOnDemandRequest } from '../../lib/quotaBurnOrigin.js';
+import { isManualOnDemandRequest } from '../../lib/quota/quotaBurnOrigin.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { isImprovementEnabled } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';

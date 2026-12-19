@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { newGreyboxItem, withoutGreyboxItem } from '../../lib/greybox';
-import { GREYBOX_PRACTICAL_LIGHTS } from '../../../../server/lib/greyboxVocabulary.js';
+import { GREYBOX_PRACTICAL_LIGHTS } from '../../../../server/lib/greybox/greyboxVocabulary.js';
 
 const inputClass = 'w-full min-w-0 min-h-[44px] rounded-lg bg-port-bg border border-port-border px-2 text-sm text-white';
 const buttonClass = 'min-h-[44px] rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent disabled:opacity-40';

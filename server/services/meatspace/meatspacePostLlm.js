@@ -23,12 +23,12 @@ import {
   validatePostLlmGenerationPayload,
   validatePostLlmScorePayload,
   validatePostLlmSemanticVerdicts,
-} from '../../lib/postLlmContracts.js';
+} from '../../lib/post/postLlmContracts.js';
 
 // The list lives in the zod-free leaf so lib/postValidation.js and the client
 // can share it without importing this module; re-exported here so existing
 // deep imports keep working.
-export { LLM_DRILL_TYPES } from '../../lib/postDrillTypes.js';
+export { LLM_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // AI CALLER (mirrors brain.js pattern)

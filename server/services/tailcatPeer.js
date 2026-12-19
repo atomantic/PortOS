@@ -27,8 +27,8 @@ import { writeSecureJson } from '../lib/secureAuthStore.js';
 import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { isPortReachable } from '../lib/connectivity.js';
-import { peerFetch } from '../lib/peerHttpClient.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
+import { peerFetch } from '../lib/peer/peerHttpClient.js';
+import { peerBaseUrl } from '../lib/peer/peerUrl.js';
 import { isTestRunner } from '../lib/runtimeEnv.js';
 import { safeChildProcessEnv, safeChildProcessOptions } from '../lib/processEnv.js';
 import {

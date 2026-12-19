@@ -1,5 +1,5 @@
 /** Builds the exact tool-free artwork prompt and labeled additions used by the mark authoring form. */
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../creative/creativeLatitude.js';
 
 export const MARK_DESCRIPTION_MAX = 2000;
 const format = { id: 'mark-format', label: 'Static SVG artwork format',

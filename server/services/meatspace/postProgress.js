@@ -1,15 +1,15 @@
 /** Aggregates POST progress, skill evidence, and progression ladder history. */
 
-import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../../lib/postAppliedNumeracy.js';
-import { resolveMultiplicationLevel, MASTERY_DEFAULTS } from '../../lib/postMultiplicationLadder.js';
-import { POWERS_MASTERY_DEFAULTS, powersTechniqueForPair, resolvePowersLevel } from '../../lib/postPowersLadder.js';
+import { APPLIED_NUMERACY_DRILL_TYPE, APPLIED_NUMERACY_DIFFICULTIES } from '../../lib/post/postAppliedNumeracy.js';
+import { resolveMultiplicationLevel, MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
+import { POWERS_MASTERY_DEFAULTS, powersTechniqueForPair, resolvePowersLevel } from '../../lib/post/postPowersLadder.js';
 import {
   cognitiveLadder,
   cognitiveLevelConfig,
   resolveCognitiveProgression,
   COGNITIVE_LADDER_TYPES,
   COGNITIVE_MASTERY_DEFAULTS,
-} from '../../lib/postProgression.js';
+} from '../../lib/post/postProgression.js';
 import {
   getMemoryItems,
   getDueMemoryItems,
@@ -21,7 +21,7 @@ import {
   recordDayKey,
   ymdToUTC,
   ymdShift,
-} from '../../lib/postStreak.js';
+} from '../../lib/post/postStreak.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { POST_BENCHMARK_PROTOCOL, benchmarkCompatibility } from './postBenchmark.js';

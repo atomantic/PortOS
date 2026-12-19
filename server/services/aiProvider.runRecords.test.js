@@ -56,7 +56,7 @@ const { analyzeError, ERROR_CATEGORIES } = await import('../lib/aiToolkit/errorD
 const { recordCompletedRunUsage } = await import('./usage/usageReconciler.js');
 const { getDirectProviderCallCount } = await import('../lib/provider/providerCallActivity.js');
 const { attachLlmActivityHooks, drainActivityNotesForTests } = await import('./systemActivityNotify.js');
-const { CREATIVE_LATITUDE_CLAUSE, CREATIVE_LATITUDE_HEADING } = await import('../lib/creativeLatitude.js');
+const { CREATIVE_LATITUDE_CLAUSE, CREATIVE_LATITUDE_HEADING } = await import('../lib/creative/creativeLatitude.js');
 
 const { withLocalConcurrencyGate, LOCAL_LLM_MAX_CONCURRENCY, isLocalEndpointBusy } = await import('../lib/localLlmConcurrency.js');
 

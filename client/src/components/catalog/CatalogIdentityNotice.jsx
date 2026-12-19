@@ -3,7 +3,7 @@ import { getInstances } from '../../services/apiInstances';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 
 import { ingredientPath } from '../../lib/creativeLibraries';
-import { peerBaseUrl } from '../../../../server/lib/peerUrl.js';
+import { peerBaseUrl } from '../../../../server/lib/peer/peerUrl.js';
 
 export default function CatalogIdentityNotice({ identity, type }) {
   const [params] = useSearchParams();

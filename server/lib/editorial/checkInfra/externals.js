@@ -9,7 +9,7 @@
 
 import { z } from '../../schema/index.js';
 import { estimateTokens } from '../../contextBudget.js';
-import { CREATIVE_LATITUDE_TOKENS } from '../../creativeLatitude.js';
+import { CREATIVE_LATITUDE_TOKENS } from '../../creative/creativeLatitude.js';
 import { renderCharacterArcsForPrompt, renderCharacterEvolutionsForPrompt } from '../../seriesCharacterArc.js';
 import { parseComicScript } from '../../comicScriptParser.js';
 import {

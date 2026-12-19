@@ -5,7 +5,7 @@
  * general prompt so the still can be built from the sheet. Nothing here saves. The director reviews each shot and the
  * accepted ones go through the ordinary scene update.
  */
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../../lib/creative/creativeLatitude.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { extractJson } from '../../../lib/jsonExtract.js';
 import { toolFreeOneShotRefusal } from '../../../lib/provider/providerVendors.js';

@@ -19,7 +19,7 @@ vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await i
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), { dataRoot: () => machines.roots[machines.here] }));
 vi.mock('../instanceIdentity.js', async importOriginal => ({ ...(await importOriginal()), getInstanceId: vi.fn(async () => `inst-${machines.here}`) }));
 vi.mock('../instances.js', async importOriginal => ({ ...(await importOriginal()), getPeers: vi.fn(async () => registryOf(machines.here)) }));
-vi.mock('../../lib/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn((url, options) => serve(url, options)) }));
+vi.mock('../../lib/peer/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn((url, options) => serve(url, options)) }));
 vi.mock('../../lib/databaseMaintenanceJournal.js', async importOriginal => ({ ...(await importOriginal()), assertDatabaseAdmission: () => {} }));
 vi.mock('../mediaAssetIndex/index.js', () => ({
   reconcileMediaAssets: vi.fn(async () => ({ ok: true, skippedPrune: [] })),

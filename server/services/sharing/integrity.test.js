@@ -1,14 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 // Mock peerFetch so no network calls go out.
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({
   readPeerBody: (await importOriginal()).readPeerBody,
   peerFetch: vi.fn(),
   peerSocketOptions: {},
 }));
 
 // Mock peerUrl for deterministic base URL generation.
-vi.mock('../../lib/peerUrl.js', async () => ({
+vi.mock('../../lib/peer/peerUrl.js', async () => ({
   peerBaseUrl: vi.fn((peer) => `http://${peer.instanceId}.test:5555`),
 }));
 
@@ -66,7 +66,7 @@ vi.mock('../creativeCommissions/store.js', () => ({ listCommissionsForIntegrity:
 vi.mock('../decks.js', () => ({ listDecksForIntegrity: vi.fn() }));
 vi.mock('../storyboards/sync.js', () => ({ listStoryboardsForIntegrity: vi.fn() }));
 
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { getPeers } from '../instances.js';
 import { assetIntegrityForRecord, getRecordPayloadForPeer } from './peerSync.js';
 import { referenceCollectionAssetManifest } from './peerSyncAssets.js';

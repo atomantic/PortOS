@@ -15,8 +15,8 @@ const fetchPeer = vi.hoisted(() => vi.fn());
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
 vi.mock('./instances.js', async () => ({ ...(await vi.importActual('./instances.js')), getPeers: async () => registry.peers }));
 vi.mock('./instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
-vi.mock('../lib/peerHttpClient.js', async () => ({
-  ...(await vi.importActual('../lib/peerHttpClient.js')),
+vi.mock('../lib/peer/peerHttpClient.js', async () => ({
+  ...(await vi.importActual('../lib/peer/peerHttpClient.js')),
   peerFetch: (...args) => fetchPeer(...args),
   readPeerBody: async (res) => res.json(),
 }));

@@ -1,10 +1,10 @@
 /** Builds POST practice recommendations and runnable maintenance review drills. */
 
-import { resolveTopicForDrillType, isTopicEnabled, isMemoryItemEnabled } from '../../lib/postTopics.js';
-import { APPLIED_NUMERACY_DRILL_TYPE } from '../../lib/postAppliedNumeracy.js';
-import { cognitiveLevelConfig } from '../../lib/postProgression.js';
+import { resolveTopicForDrillType, isTopicEnabled, isMemoryItemEnabled } from '../../lib/post/postTopics.js';
+import { APPLIED_NUMERACY_DRILL_TYPE } from '../../lib/post/postAppliedNumeracy.js';
+import { cognitiveLevelConfig } from '../../lib/post/postProgression.js';
 import { getDueReviews } from './meatspacePostReview.js';
-import { normalizeYmd, recordDayKey, ymdShift } from '../../lib/postStreak.js';
+import { normalizeYmd, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { getPostConfig } from './postConfig.js';
 
 /**

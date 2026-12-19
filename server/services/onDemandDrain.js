@@ -24,7 +24,7 @@ import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs 
 import { getActiveApps } from './apps.js';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
 import { markAppReviewCooldown, bindAppReviewAgent } from './appActivity.js';
-import { isManualOnDemandRequest, onDemandRequestMetadata, quotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
+import { isManualOnDemandRequest, onDemandRequestMetadata, quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
 import { addTask, reviveBlockedTask } from './cos/cosTaskStore.js';
 import { cardIdForRequest, finishPreflightCard, finishPreflightDispatch, reportPreflightStep, startPreflightCard } from './preflightTaskCard.js';
 import { beginPreflightActivity } from './preflightActivity.js';

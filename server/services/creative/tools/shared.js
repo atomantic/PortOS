@@ -8,7 +8,7 @@
  * overwrite) are excluded from the default spec set an agent prompt sees.
  */
 
-export { COST_FREE, COST_LLM, COST_RENDER, COST_CLASSES, BUDGETED_COST_CLASSES } from '../../../lib/creativeDirectorPresets.js';
+export { COST_FREE, COST_LLM, COST_RENDER, COST_CLASSES, BUDGETED_COST_CLASSES } from '../../../lib/creative/creativeDirectorPresets.js';
 
 /**
  * Owner tag for a media job enqueued through the orchestrator. Free-form string

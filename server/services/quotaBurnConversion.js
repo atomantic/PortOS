@@ -5,7 +5,7 @@
  * a client (or a hand-edited file, or a body replayed from an older build) that
  * still PUTs a legacy `jobType` step. Rather than persisting it as an
  * un-migrated step the runner can only refuse, the save runs it through the SAME
- * decision the migration used (`lib/quotaBurnLegacyConversion.js`) and stores the
+ * decision the migration used (`lib/quota/quotaBurnLegacyConversion.js`) and stores the
  * reference it produces.
  *
  * One rule, two doors, is the point. A second conversion written for the live
@@ -28,8 +28,8 @@
 import {
   applyQuotaBurnStepConversion,
   planQuotaBurnStepConversion,
-} from '../lib/quotaBurnLegacyConversion.js';
-import { normalizeQuotaBurnJob } from '../lib/quotaBurnConfig.js';
+} from '../lib/quota/quotaBurnLegacyConversion.js';
+import { normalizeQuotaBurnJob } from '../lib/quota/quotaBurnConfig.js';
 import { getQuotaBurnConfig, saveQuotaBurnConfig } from './quotaBurnStore.js';
 
 /**

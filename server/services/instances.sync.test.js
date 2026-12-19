@@ -5,7 +5,7 @@ import { readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { getTailscaleStatus } from '../lib/tailscale.js';
 import { instanceEvents } from './instanceEvents.js';
 import { connectToPeer, disconnectFromPeer } from './peer/peerSocketRelay.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
+import { peerBaseUrl } from '../lib/peer/peerUrl.js';
 import { handleAnnounce, stopPolling, __resetPeersSeenOnlineForTests, __resetPeerWakesForTests } from './instances.js';
 
 // This suite tests the real instances.js implementation — cancel the global

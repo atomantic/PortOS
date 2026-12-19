@@ -24,12 +24,12 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isPlainObject } from '../../lib/objects.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
 import { fetchPeerJsonEnvelope } from './peerEnvelopePull.js';
 import { sanitizeAssetFilename } from './buckets.js';
 import { PLATFORM_SCHEMA_VERSIONS } from '../../lib/schemaVersions/platform.js';
 import { getPeers } from '../instances.js';
-import { peerLibraryManifestSchema, PEER_LIBRARY_TOMBSTONES_HEADER, PEER_LIBRARY_TOMBSTONES_SINCE_HEADER } from '../../lib/peerSyncValidation.js';
+import { peerLibraryManifestSchema, PEER_LIBRARY_TOMBSTONES_HEADER, PEER_LIBRARY_TOMBSTONES_SINCE_HEADER } from '../../lib/peer/peerSyncValidation.js';
 import { listExportableMediaTombstones } from '../mediaTombstones.js';
 import {
   hashSimpleAsset,

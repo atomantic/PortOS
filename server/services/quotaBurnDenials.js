@@ -20,7 +20,7 @@ import { join } from 'path';
 import { atomicWrite, PATHS, readJSONFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
-import { isObservedBlockActive, parseObservedReset } from '../lib/quotaReset.js';
+import { isObservedBlockActive, parseObservedReset } from '../lib/quota/quotaReset.js';
 
 const DENIALS_FILE = () => join(PATHS.cos, 'quota-burn-denials.json');
 

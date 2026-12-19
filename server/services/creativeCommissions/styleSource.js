@@ -25,7 +25,7 @@
 import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
 import { moodBoardSection, universeStyleLines } from '../../lib/styleSourcePrompt.js';
 import { resolveMoodBoardStyleSource, resolveUniverseStyleSource } from '../creativeStyleSources.js';
-import { COMMISSION_STYLE_SPEC_MAX } from '../../lib/creativeBriefLimits.js';
+import { COMMISSION_STYLE_SPEC_MAX } from '../../lib/creative/creativeBriefLimits.js';
 import { MAX_STYLE_SOURCE_LEN, clamp } from './directive.js';
 
 export const COMMISSION_STYLE_REFERENCE_IMAGES_MAX = 4;

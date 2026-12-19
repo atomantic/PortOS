@@ -1,7 +1,7 @@
 /** The same bounded two-pose frame plan powers the shot editor and the local export. */
 
-import { DEFAULT_FOCAL_LENGTH_MM } from '../greyboxCapture.js';
-import { evaluateGreyboxSequence, greyboxSequenceFrames } from '../greyboxSequenceSampling.js';
+import { DEFAULT_FOCAL_LENGTH_MM } from '../greybox/greyboxCapture.js';
+import { evaluateGreyboxSequence, greyboxSequenceFrames } from '../greybox/greyboxSequenceSampling.js';
 
 export const MOTION_GUIDE_FPS = 24;
 export const MOTION_GUIDE_MIN_DURATION = 0.25;

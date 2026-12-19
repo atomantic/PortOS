@@ -1,6 +1,6 @@
 /** Restore hooks only. Does not create a grant or connect an execution adapter. */
 import { createPeerExecutionLedger } from './peerExecutionLedger.js';
-import { executionAuthorityError } from '../../lib/peerExecutionAuthority.js';
+import { executionAuthorityError } from '../../lib/peer/peerExecutionAuthority.js';
 
 async function receiverLedger({ repairSchema = false } = {}) {
   // Restore-only subtree: ordinary backup reads pay no Postgres/ledger imports.

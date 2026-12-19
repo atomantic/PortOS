@@ -16,6 +16,7 @@ import { execGh, ensureForgeReachable } from '../github/github.js';
 import { resolveForgeExecOptions } from '../forgeExecOptions.js';
 import { readRequiredCheckNames } from '../prView.js';
 import { PR_WATCHER_LIST_LIMIT } from '../prWatcherCompletion.js';
+import { isExpectedGhSkipError, logExpectedGhSkip } from '../../lib/ghHandledWait.js';
 import { isForgeNoAccessError, logForgeNoAccessOnce } from '../../lib/forgeAccessErrors.js';
 import { getAppById, updateApp } from '../apps.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
@@ -58,7 +59,8 @@ export async function getSelfLogin(host, forgeExec) {
     // Log rather than swallow (#3358): without this a firewalled/unauthenticated
     // gh is indistinguishable from "this host has no login", and every self/others
     // gate silently stops firing with nothing in the log to explain it.
-    console.error(`❌ pr-watcher: could not resolve the gh login on ${host}: ${err.message}`);
+    if (isExpectedGhSkipError(err)) logExpectedGhSkip('pr-watcher', `gh login lookup on ${host}`, err);
+    else console.error(`❌ pr-watcher: could not resolve the gh login on ${host}: ${err.message}`);
     return null;
   });
   // Only memoize a SUCCESSFUL lookup. Caching a null from a transient gh/auth
@@ -94,6 +96,8 @@ async function getDefaultBranch(repoSpec, { cwd, env } = {}) {
     .catch((err) => {
       if (isForgeNoAccessError(err)) {
         logForgeNoAccessOnce('pr-watcher', repoSpec, err.message);
+      } else if (isExpectedGhSkipError(err)) {
+        logExpectedGhSkip('pr-watcher', `default branch lookup for ${repoSpec}`, err);
       } else {
         console.error(`❌ pr-watcher: could not resolve the default branch for ${repoSpec}: ${err.message}`);
       }
@@ -117,6 +121,8 @@ async function listOpenPullRequests(repoSpec, baseBranch, { cwd, env } = {}) {
   ], undefined, { cwd, env, backoffKey: repoSpec }).catch((err) => {
     if (isForgeNoAccessError(err)) {
       logForgeNoAccessOnce('pr-watcher', repoSpec, err.message);
+    } else if (isExpectedGhSkipError(err)) {
+      logExpectedGhSkip('pr-watcher', `gh pr list for ${repoSpec}`, err);
     } else {
       console.error(`❌ pr-watcher: gh pr list failed for ${repoSpec}: ${err.message}`);
     }

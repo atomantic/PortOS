@@ -26,6 +26,7 @@
 import { collectGithubPrIssueNumbers, collectGitlabMrIssueNumbers, githubClaimPrArgs, githubPrRowsFromPages, readGithubLinkedWork } from '../lib/issueClaimEvidence.js';
 import { ghListQuotaFailure } from './github/ghListQuotaFailure.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
+import { isExpectedGhSkipError, logExpectedGhSkip } from '../lib/ghHandledWait.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
@@ -190,8 +191,9 @@ async function fetchGithubIssues(repoSpec, apiHost, { repoPath = null, forgeAcco
     '--limit', String(GH_LIST_LIMIT),
     '--json', 'number,title,body,labels,assignees,author,milestone,url,updatedAt,comments',
   ], undefined, { cwd, env, interactive: true }).then(raw => ({ raw })).catch((err) => {
+    if (isExpectedGhSkipError(err)) logExpectedGhSkip('app-issues', `gh issue list for ${repoSpec}`, err);
+    else console.error(`❌ app-issues: gh issue list failed for ${repoSpec}: ${err.message}`);
     if (err.code === 'GITHUB_QUOTA_WAIT') return { quota: ghListQuotaFailure(err) };
-    console.error(`❌ app-issues: gh issue list failed for ${repoSpec}: ${err.message}`);
     return { raw: null };
   });
   if (read.quota) return { issues: [], ...read.quota };

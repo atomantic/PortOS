@@ -14,7 +14,7 @@ import {
 import toast from '../../ui/Toast';
 import { safeReadJsonSession, safeRemoveSession, safeWriteJsonSession } from '../../../lib/safeStorage.js';
 import { uuidv4 } from '../../../lib/uuid.js';
-import { resolveEstimationTolerancePct } from '../../../../../server/lib/postScoring.js';
+import { resolveEstimationTolerancePct } from '../../../../../server/lib/post/postScoring.js';
 import {
   LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, DRILL_TO_DOMAIN, countLlmCorrect,
   WORDPLAY_LLM_DRILL_TYPES, LLM_TRAINING_CORRECT_THRESHOLD, appliedNumeracyAnswerCorrect,

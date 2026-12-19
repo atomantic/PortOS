@@ -6,7 +6,7 @@ import {
   importerCommitSchema,
   importerClassifySchema,
   importerRetryIssuesSchema,
-} from '../lib/creativeDirectorValidation.js';
+} from '../lib/creative/creativeDirectorValidation.js';
 import {
   analyzeImport,
   classifyImportContent,

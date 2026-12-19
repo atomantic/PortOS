@@ -14,7 +14,7 @@
 
 import { readFile, writeFile, rename } from 'fs/promises';
 import { join } from 'path';
-import { quotaBurnFamilyOfDescription } from '../../server/lib/quotaBurnConfig.js';
+import { quotaBurnFamilyOfDescription } from '../../server/lib/quota/quotaBurnConfig.js';
 
 // The task header line, per `server/lib/legacyTaskMarkdown.js`. Both spellings — with
 // and without the AUTO/APPROVAL flag — since internal tasks carry it and the

@@ -47,7 +47,7 @@ vi.mock('../services/instanceIdentity.js', () => ({ loadData: vi.fn() }));
 import { isAuthEnabled, verifyPassword, verifyRequestSession } from '../services/auth.js';
 import { loadData } from '../services/instanceIdentity.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
-import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
+import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import * as backup from '../services/backup.js';
 import { getDatabaseRestoreRecoveryStatus, resumeDatabaseRestore } from '../services/backupRestoreRecovery.js';

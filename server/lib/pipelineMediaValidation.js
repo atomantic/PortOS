@@ -34,7 +34,7 @@ import {
   AUDIO_CUES_MAX,
   ISSUE_STATUSES,
 } from './pipelineIssueConfig.js';
-import { ASPECT_RATIOS, QUALITIES } from './creativeDirectorPresets.js';
+import { ASPECT_RATIOS, QUALITIES } from './creative/creativeDirectorPresets.js';
 import { QUEUEABLE_IMAGE_MODES } from './generationModes.js';
 import { TEXT_STAGE_IDS } from './pipelineStages.js';
 

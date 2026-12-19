@@ -16,8 +16,8 @@ const router = Router();
 
 const reads = {
   settings: async () => {
-    const { theme, timezone, instanceAppIcon } = await getSettings();
-    return { theme, timezone, instanceAppIcon };
+    const { theme, themeMode, themeEffects, timezone, instanceAppIcon } = await getSettings();
+    return { theme, themeMode, themeEffects, timezone, instanceAppIcon };
   },
   selfInstance: async () => ({ name: (await getSelf())?.name }),
   features: getInstanceFeatures,

@@ -24,7 +24,7 @@
  */
 
 import { commissionStore, sanitizeCommission, commissionEvents } from './store.js';
-import { PROJECT_TERMINAL_STATUSES } from '../../lib/creativeDirectorPresets.js';
+import { PROJECT_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 
 // The CD cognitive stages a commission's single pin drives. `evaluation` is absent: it is a
 // vision API call, not a CoS agent, and a CLI/TUI pin would trip agentBridge's harness-boundary guard.

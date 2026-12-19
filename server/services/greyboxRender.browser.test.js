@@ -13,8 +13,8 @@ import { createOwnedFixtureSetup } from '../test/ownedFixtureSetup.js';
 import { startRecordedViteServer } from '../../scripts/lib/browserServedFiles.js';
 import { browserSuiteCanRun, resolveClientBundler, resolveTestChrome } from '../lib/browserSuiteGate.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
-import { greyboxSceneSchema } from '../lib/greyboxScene.js';
-import { greyboxCaptureSettings } from '../lib/greyboxCapture.js';
+import { greyboxSceneSchema } from '../lib/greybox/greyboxScene.js';
+import { greyboxCaptureSettings } from '../lib/greybox/greyboxCapture.js';
 import { motionGuideFrames, motionGuidePlan, sampleMotionGuide } from '../lib/musicVideo/musicVideoGreyboxMotion.js';
 
 vi.mock('../lib/fileUtils.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-greybox-render-') }));

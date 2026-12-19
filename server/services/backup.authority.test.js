@@ -66,7 +66,7 @@ describe('restoreSnapshot manifest verification', () => {
     ]) {
       it(`installs instance identity bytes for ${name}, invalidating execution grants first`, async context => {
         await withRealRsync(context, async () => {
-          const { createPeerExecutionAuthority } = await import('../lib/peerExecutionAuthority.js');
+          const { createPeerExecutionAuthority } = await import('../lib/peer/peerExecutionAuthority.js');
           const path = joinPath(PATHS.data, 'peer-execution-authority.json');
           const identityPath = joinPath(PATHS.data, 'instances.json');
           await realFs.rm(path, { force: true });

@@ -1,9 +1,9 @@
 // Read-only bilateral evidence exchange. A pair credential proves possession;
 // a fresh challenge binds the exact response to this request, never to a third peer.
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { peerFetch, readPeerBody, derivePeerAuthToken } from '../../lib/peerHttpClient.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
-import { isPairedPeer } from '../../lib/peerPairing.js';
+import { peerFetch, readPeerBody, derivePeerAuthToken } from '../../lib/peer/peerHttpClient.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
+import { isPairedPeer } from '../../lib/peer/peerPairing.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { findPeerById, peerAllowsOutbound, peerAllowsCategoryPull } from '../sharing/peerSyncShared.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';

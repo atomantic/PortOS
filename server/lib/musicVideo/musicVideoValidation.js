@@ -38,7 +38,7 @@ import { CAST_ERAS } from '../catalog/catalogMediaLibrary.js';
 import { MUSIC_VIDEO_CAMEO_ID_PATTERN, MUSIC_VIDEO_CAMEO_VARIANT_ID_PATTERN } from './musicVideoCameos.js';
 import { CLIP_LENGTH_SEC_RANGE, MUSIC_VIDEO_COVERAGE_MODES, MUSIC_VIDEO_PERFORMANCE_STYLES, MUSIC_VIDEO_SHOT_MODES, SOURCE_AUDIO_LIPSYNC } from './musicVideoShotTiming.js';
 import { MUSIC_VIDEO_CHARACTER_STYLE_IDS } from './musicVideoCharacterStyles.js';
-import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../greyboxVocabulary.js';
+import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../greybox/greyboxVocabulary.js';
 
 // Lifecycle. `draft` → has scenes/analysis → `ready` → `rendering` → `complete`
 // (or `failed`). `analyzed` marks "beat map cached but not yet arranged".

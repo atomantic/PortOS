@@ -35,8 +35,8 @@ import {
   FEDERATED_MEDIA_WIRE_VERSION,
   federatedMediaProviderJobSchema,
 } from '../../lib/federatedMediaWire.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
 import { readResponseJson } from '../../lib/readResponseJson.js';
 import { resolveFederatedMediaProvider } from '../federatedMediaConsumer.js';
 import { getPeers } from '../instances.js';

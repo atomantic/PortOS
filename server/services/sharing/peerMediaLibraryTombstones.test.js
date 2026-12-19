@@ -12,7 +12,7 @@ let tempRoot;
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), { dataRoot: () => tempRoot }));
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), { dataRoot: () => tempRoot }));
 vi.mock('../instances.js', async importOriginal => ({ ...(await importOriginal()), getPeers: vi.fn(async () => []) }));
-vi.mock('../../lib/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
 vi.mock('../../lib/databaseMaintenanceJournal.js', async importOriginal => ({ ...(await importOriginal()), assertDatabaseAdmission: () => {} }));
 vi.mock('../mediaAssetIndex/index.js', () => ({
   reconcileMediaAssets: vi.fn(async () => ({ ok: true, skippedPrune: [] })),
@@ -37,12 +37,12 @@ process.env.PORTOS_MEDIA_MODELS_FILE = join(tempRoot, 'media-models.json');
 const { PORTOS_SCHEMA_VERSIONS } = await import('../../lib/schemaVersions.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { getPeers } = await import('../instances.js');
-const { peerFetch } = await import('../../lib/peerHttpClient.js');
+const { peerFetch } = await import('../../lib/peer/peerHttpClient.js');
 const { syncMediaLibraryFromPeer, buildMediaLibraryManifest } = await import('./peerMediaLibrarySync.js');
 const { FORCE_REVALIDATE_EVERY } = await import('./peerSyncShared.js');
 const { diffAssetManifestAgainstLocal } = await import('./peerSyncAssets.js');
 const { listMediaTombstones, recordMediaTombstone } = await import('../mediaTombstones.js');
-const { PEER_LIBRARY_TOMBSTONES_HEADER, PEER_LIBRARY_TOMBSTONES_SINCE_HEADER } = await import('../../lib/peerSyncValidation.js');
+const { PEER_LIBRARY_TOMBSTONES_HEADER, PEER_LIBRARY_TOMBSTONES_SINCE_HEADER } = await import('../../lib/peer/peerSyncValidation.js');
 const { sidecarGenParamsHash } = await import('../../lib/assetHash.js');
 const { deleteImage } = await import('../imageGen/local.js');
 const { localizeImageUrl } = await import('../moodBoard/localize.js');

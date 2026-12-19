@@ -361,7 +361,7 @@ describe('agent API key through production authorization gates', () => {
     const peer = { id: 'example-peer', instanceId: 'example-instance', enabled: true,
       syncSecret: 'example-pair-secret-0123456789-abcdef' };
     instanceRegistry.data.peers = [peer];
-    const { derivePeerAuthToken } = await import('../lib/peerHttpClient.js');
+    const { derivePeerAuthToken } = await import('../lib/peer/peerHttpClient.js');
     const settingsPath = join(tempRoot, 'settings.json');
     const before = readFileSync(settingsPath, 'utf8');
 
@@ -566,7 +566,7 @@ describe('password setup through production authorization gates (#8771)', () => 
     const peer = { id: 'example-peer', instanceId: 'example-instance', enabled: true,
       syncSecret: 'example-pair-secret-0123456789-abcdef' };
     instanceRegistry.data.peers = [peer];
-    const { derivePeerAuthToken } = await import('../lib/peerHttpClient.js');
+    const { derivePeerAuthToken } = await import('../lib/peer/peerHttpClient.js');
     const body = { currentPassword: 'example-password', newPassword: 'example-replacement' };
     const before = stores();
     const scoped = await request(app).post('/api/auth/password')

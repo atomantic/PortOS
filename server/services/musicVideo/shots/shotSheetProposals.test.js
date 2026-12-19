@@ -6,7 +6,7 @@ const project = {
   scenes: [{ sceneId: 'a', label: 'Shot 1', startSec: 0, endSec: 2, framePrompt: 'Frame A', prompt: 'Motion A', shotSheet: { emotion: 'Scared' } }, { sceneId: 'b', label: 'Shot 2', startSec: 2, endSec: 4 }],
 };
 vi.mock('../requireProject.js', () => ({ requireProject: vi.fn(async () => project) }));
-const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../../lib/creativeLatitude.js');
+const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../../lib/creative/creativeLatitude.js');
 const { proposeShotSheet, __setShotSheetDepsForTests } = await import('./shotSheetProposals.js');
 const { shotSheetProposeSchema } = await import('../../../lib/musicVideo/musicVideoStoryValidation.js');
 const { mergeShotSheetBackfill } = await import('../../../lib/musicVideo/musicVideoShotSheet.js');

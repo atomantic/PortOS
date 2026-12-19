@@ -27,7 +27,7 @@ import { notifyQuotaBurnChanged } from './provider/quotaBurnEvents.js';
 import { atomicWrite, PATHS, readJSONFile, readJSONFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
-import { normalizeQuotaBurnConfig } from '../lib/quotaBurnConfig.js';
+import { normalizeQuotaBurnConfig } from '../lib/quota/quotaBurnConfig.js';
 
 const configFile = () => join(PATHS.cos, 'quota-burn.json');
 const runLogFile = () => join(PATHS.cos, 'quota-burn-runs.json');

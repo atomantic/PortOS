@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
-import { assertVideoOwner } from '../../lib/creativeDirectorVideoReview.js';
+import { assertVideoOwner } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { findFfmpeg, generateThumbnail, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { getInstanceId } from '../instanceIdentity.js';

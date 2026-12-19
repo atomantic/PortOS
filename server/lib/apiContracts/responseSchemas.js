@@ -62,7 +62,7 @@ export const healthThresholdsResponse = open({
 export const dismissedWarningResponse = open({ message: z.string(), dismissedAt: z.string() });
 // A slice that failed to read is absent so its owner can recover through its own endpoint.
 export const shellBootstrapResponse = open({
-  settings: open({ theme: z.unknown().optional(), timezone: z.unknown().optional(), instanceAppIcon: z.unknown().optional() }).optional(),
+  settings: open({ theme: z.unknown().optional(), themeMode: z.unknown().optional(), themeEffects: z.unknown().optional(), timezone: z.unknown().optional(), instanceAppIcon: z.unknown().optional() }).optional(),
   selfInstance: open({ name: z.string().optional() }).optional(),
   activeProvider: open({
     id: z.string(),

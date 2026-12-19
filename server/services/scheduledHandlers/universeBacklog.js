@@ -1,7 +1,7 @@
 /** The universe-walking half of every universe-backed burn job: outstanding-work count and single-universe pick, shared so the pick rule cannot drift between jobs. */
 
 import { getUniverse, listUniverses } from '../universeBuilder.js';
-import { QUOTA_BURN_BOUNDS } from '../../lib/quotaBurnConfig.js';
+import { QUOTA_BURN_BOUNDS } from '../../lib/quota/quotaBurnConfig.js';
 
 // From the catalog descriptor the client renders its min/max from, so the form and jobs agree.
 const ENTRY_BOUNDS = QUOTA_BURN_BOUNDS.maxEntries;

@@ -19,7 +19,7 @@ import { parseLLMJSON, resolveAPIProvider } from '../aiProvider.js';
 import { getProviderById } from '../provider/providers.js';
 import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
 import { isVisionCapableCodexTuiProvider } from '../../lib/codex.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
 import { safeUnder } from '../../lib/pathContainment.js';

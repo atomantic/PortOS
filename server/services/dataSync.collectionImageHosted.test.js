@@ -14,7 +14,7 @@ vi.mock('./instances.js', async () => ({
   getPeers: async () => peers.list,
 }));
 const streamPeer = vi.hoisted(() => vi.fn());
-vi.mock('../lib/peerHttpClient.js', () => ({ peerStreamRequest: streamPeer }));
+vi.mock('../lib/peer/peerHttpClient.js', () => ({ peerStreamRequest: streamPeer }));
 
 const dataSync = await import('./dataSync.js');
 const { markHosted, resolveMediaLocations, hostedAssetFallback, __resetPeerCooldown } = await import('./peer/peerHostedMedia.js');

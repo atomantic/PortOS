@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { EventEmitter } from 'events';
-import { RUN_TERMINAL_STATUSES } from '../../lib/creativeDirectorPresets.js';
+import { RUN_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 
 // The raw store read (tombstone-inclusive) these paths run on.
 const readRawMock = vi.fn(async () => null);

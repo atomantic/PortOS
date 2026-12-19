@@ -16,7 +16,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
-import { onDemandRequestMetadata } from '../../lib/quotaBurnOrigin.js';
+import { onDemandRequestMetadata } from '../../lib/quota/quotaBurnOrigin.js';
 import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
 import { isImprovementEnabled, loadState } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';

@@ -349,6 +349,31 @@ describe('Settings routes — theme mode', () => {
   });
 });
 
+describe('Settings routes — theme effects', () => {
+  beforeEach(() => {
+    store = { theme: 'kestrel-neon' };
+    vi.clearAllMocks();
+  });
+
+  it('round trips the theme effects preference through the settings API', async () => {
+    const app = buildApp();
+    expect((await request(app).get('/api/settings')).body.themeEffects).toBeUndefined();
+    for (const themeEffects of [false, true]) {
+      const put = await request(app).put('/api/settings').send({ themeEffects });
+      expect(put.status).toBe(200);
+      expect(put.body).toMatchObject({ themeEffects });
+      expect((await request(app).get('/api/settings')).body).toMatchObject({ themeEffects });
+    }
+  });
+
+  it.each(['off', null, 1])('rejects non-boolean theme effects %j before writing', async (themeEffects) => {
+    const response = await request(buildApp()).put('/api/settings').send({ themeEffects });
+    expect(response.status).toBe(400);
+    expect(store).toEqual({ theme: 'kestrel-neon' });
+    expect(updateSettingsWith).not.toHaveBeenCalled();
+  });
+});
+
 describe('Settings routes — apiAccess slice', () => {
   beforeEach(() => {
     store = {};

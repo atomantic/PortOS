@@ -25,7 +25,7 @@
 
 import { join } from 'path';
 import { atomicWrite, readJSONFile } from '../../server/lib/fileUtils.js';
-import { QUOTA_BURN_UNLIMITED_DISPATCHES } from '../../server/lib/quotaBurnConfig.js';
+import { QUOTA_BURN_UNLIMITED_DISPATCHES } from '../../server/lib/quota/quotaBurnConfig.js';
 
 /** The default this release replaces. Only this exact value is rewritten. */
 const PREVIOUS_DEFAULT_CAP = 5;

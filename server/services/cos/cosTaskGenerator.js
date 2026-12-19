@@ -21,7 +21,7 @@
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 import { isScheduledClaimBatchTask } from '../../lib/cos/scheduledClaimBatches.js';
-import { hasQuotaBurnProvenance, } from '../../lib/quotaBurnOrigin.js';
+import { hasQuotaBurnProvenance, } from '../../lib/quota/quotaBurnOrigin.js';
 import { isAutoApprovableInvestigation } from '../../lib/investigationTasks.js';
 import { loadState, saveState, withStateLock, isDaemonRunning } from './cosState.js';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
@@ -88,7 +88,7 @@ export function exceedsMaxSpawns(task) {
  *     quota burn exists to prevent. (Tasks queued before this stamp existed are
  *     back-filled by migration 225, so the predicate reads metadata only.) Read
  *     through `hasQuotaBurnProvenance` rather than the raw key so this gate stays
- *     tied to the one block definition in `lib/quotaBurnOrigin.js` — a task
+ *     tied to the one block definition in `lib/quota/quotaBurnOrigin.js` — a task
  *     written by any release, in either the flat or the block shape, is exempt.
  *
  * `metadata.perpetual` is a bare boolean set upstream, but rows stored before #16407 and peers on older versions

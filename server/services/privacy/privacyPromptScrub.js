@@ -4,7 +4,7 @@
 
 import { basename, join } from 'path';
 import { atomicWrite, PATHS, safeJSONParse } from '../../lib/fileUtils.js';
-import { COS_AGENT_ID_RE, COS_ARCHIVE_DATE_RE } from '../../lib/peerSyncValidation.js';
+import { COS_AGENT_ID_RE, COS_ARCHIVE_DATE_RE } from '../../lib/peer/peerSyncValidation.js';
 import { hasStoredPrivacyFacts, redactActivePrivateOutput, redactStoredPrivacyPrompt } from '../../lib/privacyPrompt.js';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { invalidateArchivedRecord } from '../cos/cosAgentIndex.js';

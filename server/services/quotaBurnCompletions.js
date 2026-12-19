@@ -14,7 +14,7 @@ import { atomicWrite, PATHS, readJSONFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
 import { notifyQuotaBurnChanged } from './provider/quotaBurnEvents.js';
-import { QUOTA_BURN_BOUNDS, QUOTA_BURN_FAMILIES, quotaBurnJobKey } from '../lib/quotaBurnConfig.js';
+import { QUOTA_BURN_BOUNDS, QUOTA_BURN_FAMILIES, quotaBurnJobKey } from '../lib/quota/quotaBurnConfig.js';
 
 const LEDGER_FILE = () => join(PATHS.cos, 'quota-burn-completions.json');
 

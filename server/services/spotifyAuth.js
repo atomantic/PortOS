@@ -26,7 +26,7 @@ import { rm, rmdir } from 'node:fs/promises';
 import { ensureSecureDir, writeSecureJson } from '../lib/secureAuthStore.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { getSelfHost } from '../lib/peerSelfHost.js';
+import { getSelfHost } from '../lib/peer/peerSelfHost.js';
 import { getHttpsEnabledAtBoot } from '../lib/httpsState.js';
 import { createOAuthStateStore, INVALID_OAUTH_STATE_MESSAGE } from '../lib/oauthState.js';
 import { createMutex } from '../lib/asyncMutex.js';

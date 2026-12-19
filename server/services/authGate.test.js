@@ -7,7 +7,7 @@ import { bindSettingsFile } from '../lib/settingsTestUtil.js';
 import { request } from '../lib/testHelper.js';
 import { callRoute, hostControlApp } from '../test/helpers/hostControlTestHarness.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
-import { PEER_AUTH_HEADER } from '../lib/peerHttpClient.js';
+import { PEER_AUTH_HEADER } from '../lib/peer/peerHttpClient.js';
 import { getRunningAgents } from './agent/agents.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-authgate-' });
@@ -56,7 +56,7 @@ vi.mock('./instanceIdentity.js', async () => ({
 // Hoisted doubles also cover the instances module retained by the global
 // no-peer mock across this suite's resetModules calls.
 const peerProbe = vi.hoisted(() => ({ fetch: vi.fn(), connect: vi.fn() }));
-vi.mock('../lib/peerHttpClient.js', async (importOriginal) => ({
+vi.mock('../lib/peer/peerHttpClient.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peerFetch: peerProbe.fetch,
 }));
@@ -1209,7 +1209,7 @@ describe('paired peer credential (#8356)', () => {
     id: 'peer-record', name: 'Example Peer', instanceId: PEER_ID, enabled: true, syncSecret: PAIR_SECRET, ...overrides,
   });
   const peerHeaders = async (instanceId = PEER_ID, secret = PAIR_SECRET) => {
-    const { derivePeerAuthToken } = await import('../lib/peerHttpClient.js');
+    const { derivePeerAuthToken } = await import('../lib/peer/peerHttpClient.js');
     return { 'X-PortOS-Instance-Id': instanceId, 'X-PortOS-Peer-Auth': derivePeerAuthToken(secret, instanceId) };
   };
   const buildApp = async () => {

@@ -5,7 +5,7 @@
  * Stores data in the shared daily-log.json under the `nicotine` key per entry.
  */
 
-import { ymdShift } from '../../lib/postStreak.js';
+import { ymdShift } from '../../lib/post/postStreak.js';
 import { createSubstanceLog } from './meatspaceSubstanceLog.js';
 
 const DEFAULT_PRODUCTS = [
