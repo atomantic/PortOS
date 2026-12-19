@@ -46,3 +46,62 @@ it('does no installation on import, coalesces pairing installs, and never publis
     else process.env.PORTOS_API_TOKEN = old;
   }
 });
+
+const sdkDir = join(temp, 'tools', 'message-bridges');
+const runSdk = async (type = 'telegram') => (await Promise.allSettled([loadBridgeSdk(type)]))[0].reason;
+
+it('logs one redacted stderr line with the exit code and carries the cause on a failed npm install', async () => {
+  const home = (await import('node:os')).homedir();
+  launch.mockResolvedValueOnce({ success: false, code: 7, signal: null, timedOut: false, stderr: `npm error log at ${home}/.npm/_logs/x.log\nnpm error 404` });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const reason = await runSdk();
+    expect(error).toHaveBeenCalledOnce();
+    const line = error.mock.calls[0][0];
+    expect(line).toContain('exit=7');
+    expect(line).not.toContain(home);
+    expect(line).not.toContain('\n');
+    expect(reason.context.cause).toBe('npm-failed');
+    expect(reason.message).toContain('registry.npmjs.org');
+  } finally { error.mockRestore(); }
+});
+
+it('reports a timeout and a full disk without blaming the registry', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    launch.mockResolvedValueOnce({ success: false, code: null, signal: 'SIGTERM', timedOut: true, stderr: '' });
+    const timeout = await runSdk();
+    expect(timeout.context.cause).toBe('timeout');
+    launch.mockResolvedValueOnce({ success: false, code: 228, stderr: 'npm error code ENOSPC' });
+    const disk = await runSdk('whatsapp');
+    expect(disk.context.cause).toBe('filesystem');
+    expect(disk.message).not.toContain('registry');
+    expect(error).toHaveBeenCalledTimes(2);
+  } finally { error.mockRestore(); }
+});
+
+it('prunes only superseded copies of the same type after a successful install', async () => {
+  const { mkdir, writeFile, symlink, utimes } = await import('node:fs/promises');
+  const stale = `telegram-${'a'.repeat(64)}`;
+  const otherType = `whatsapp-${'b'.repeat(64)}`;
+  const oldStaging = '.staging-old';
+  await Promise.all([stale, otherType, oldStaging, '.staging-fresh', 'telegram-notadigest'].map(name => mkdir(join(sdkDir, name), { recursive: true })));
+  await symlink(join(sdkDir, otherType), join(sdkDir, `telegram-${'c'.repeat(64)}`));
+  const past = new Date(Date.now() - 600_000);
+  await utimes(join(sdkDir, oldStaging), past, past);
+  launch.mockImplementationOnce(async (_cmd, _args, { cwd }) => {
+    await mkdir(join(cwd, 'node_modules'));
+    await writeFile(join(cwd, 'node_modules', 'sdk-marker'), '');
+    return { success: true };
+  });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    await Promise.allSettled([loadBridgeSdk('telegram')]);
+  } finally { log.mockRestore(); }
+  const remaining = await readdir(sdkDir);
+  expect(remaining).not.toContain(stale);
+  expect(remaining).not.toContain(oldStaging);
+  expect(remaining).toEqual(expect.arrayContaining([otherType, '.staging-fresh', 'telegram-notadigest', `telegram-${'c'.repeat(64)}`]));
+  expect(remaining.filter(name => /^telegram-[0-9a-f]{64}$/.test(name))).toHaveLength(2);
+  expect(await readdir(join(sdkDir, otherType))).toEqual([]);
+});

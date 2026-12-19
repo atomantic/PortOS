@@ -66,6 +66,12 @@ describe('BridgePairingPanel', () => {
     expect(screen.queryByRole('img')).toBeNull();
   });
 
+  it('shows the SDK preparing text while the runtime installs', () => {
+    renderPanel(account({ bridge: { paired: true }, bridgeStatus: { status: 'installing' } }));
+    expect(screen.getByText('Preparing Telegram SDK…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+  });
+
   it('points to the credential setting in place when the API ID is missing', async () => {
     api.pairBridgeAccount.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'TELEGRAM_API_CREDENTIAL_MISSING' }));
     renderPanel(account());
