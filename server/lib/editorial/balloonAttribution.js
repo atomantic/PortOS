@@ -46,10 +46,6 @@ import { escapeRegExp } from '../textUtils.js';
 export const OFFPANEL_OK_MODIFIER =
   /\b(SPEAKERS?|P\.?A\.?|BROADCAST|ANNOUNCE(?:D|S|MENT)?|ANNOUNCER|LOUDSPEAKER|OVERHEAD|INTERCOM|TANNOY|PAGING|STATIONWIDE|SHIPWIDE|OFF[\s-]?PANEL|OFF[\s-]?SCREEN|O\.?\s?S\.?|O\.?\s?P\.?|V\.?\s?O\.?|VOICE[\s-]?OVER|NARRATION|NARRATOR|EARPIECE|RADIO|COMMS?|TRANSMISSION|PHONE|HOLO|HOLOGRAM|TV|MONITOR|VIDEO|COMLINK|CHANNEL|PHONE|COMM[\s-]?LINK)\b/i;
 
-// The severity ranks a violation can take (most-severe first). Local copy so the
-// module stays self-contained.
-const ATTRIBUTION_SEVERITIES = ['high', 'medium', 'low'];
-
 // Split a `NAME (MODIFIER)` speaker token into { speaker, modifier }. Tolerates
 // stacked parentheticals by treating the whole inner-paren blob as the modifier.
 // Mirrors formatBalloon's split in visualStages.js.
@@ -144,5 +140,3 @@ export function analyzeBalloonAttribution(pages, { characterNames = [] } = {}) {
   });
   return violations;
 }
-
-export { ATTRIBUTION_SEVERITIES };
