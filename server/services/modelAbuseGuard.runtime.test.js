@@ -19,7 +19,8 @@ vi.mock('./modelAbuseGuardShadow.js', () => {
   return { runModelAbuseGuardShadow: mock.shadow };
 });
 vi.mock('../lib/fileUtils.js', async (original) => ({ ...await original(), ensureDir: vi.fn() }));
-vi.mock('../lib/pythonSetup.js', () => ({
+vi.mock('../lib/pythonSetup.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   detectVenvBasePythonSync: () => '/example/python3', createVenv: mock.createVenv, installLockedRuntime: mock.installLockedRuntime,
 }));
 vi.mock('../lib/hfCache.js', () => ({
@@ -262,6 +263,7 @@ describe('Prompt Guard setup diagnostics', () => {
   });
 
   it('retries a failed package probe on every status read unless the caller reuses the recent verdict', async () => {
+    const interpreterChecks = () => mock.execFile.mock.calls.filter(([, args]) => args[1].startsWith('import sys;')).length;
     const probes = () => mock.execFile.mock.calls.filter(([, args]) => !args[1].startsWith('import sys;')).length;
     mock.execFile.mockImplementation((...args) => {
       if (args[1][1].startsWith('import sys;')) return args.at(-1)(null, { stdout: 'supported' });
@@ -270,10 +272,35 @@ describe('Prompt Guard setup diagnostics', () => {
     const { getModelAbuseGuardStatus } = await import('./modelAbuseGuard.js');
     const first = await getModelAbuseGuardStatus();
     expect(first).toMatchObject({ ready: false, setupState: 'incomplete', runtimeIssue: { code: 'package-version-mismatch' } });
+    expect(interpreterChecks()).toBe(1);
     await getModelAbuseGuardStatus();
     expect(probes()).toBe(2);
+    expect(interpreterChecks()).toBe(2);
     await expect(getModelAbuseGuardStatus({ reuseProbe: true })).resolves.toMatchObject({ ready: false, runtimeIssue: first.runtimeIssue });
     expect(probes()).toBe(2);
+    expect(interpreterChecks()).toBe(2);
+  });
+
+  it('caches the interpreter check for 60 s on reuseProbe reads and bypasses it on install', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(60_001);
+      const interpreterChecks = () => mock.execFile.mock.calls.filter(([, args]) => args[1].startsWith('import sys;')).length;
+      const probes = () => mock.execFile.mock.calls.filter(([, args]) => !args[1].startsWith('import sys;')).length;
+      mock.execFile.mockImplementation((...args) => {
+        if (args[1][1].startsWith('import sys;')) return args.at(-1)(null, { stdout: 'supported' });
+        args.at(-1)(null, { stdout: '{"ready":false}' });
+      });
+      const { getModelAbuseGuardStatus, installModelAbuseGuard } = await import('./modelAbuseGuard.js');
+      await getModelAbuseGuardStatus({ reuseProbe: true });
+      await getModelAbuseGuardStatus({ reuseProbe: true });
+      expect(interpreterChecks()).toBe(1);
+      expect(probes()).toBe(1);
+      await installModelAbuseGuard();
+      expect(interpreterChecks()).toBeGreaterThan(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('retains the first package failure cause and exit code across status refreshes, then clears it on repair', async () => {

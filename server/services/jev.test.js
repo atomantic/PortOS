@@ -24,7 +24,8 @@ vi.mock('../lib/childProcess.js', () => ({ spawn, execFile }));
 vi.mock('../lib/hfCache.js', () => ({ findCachedRepoFiles, getHfCacheRoot: () => '/tmp/hf-cache-double' }));
 vi.mock('node:fs', async (importOriginal) => ({ ...(await importOriginal()), existsSync }));
 vi.mock('./hfDownload.js', () => ({ downloadHfRepo: vi.fn() }));
-vi.mock('../lib/pythonSetup.js', () => ({
+vi.mock('../lib/pythonSetup.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   createVenv: vi.fn(),
   detectVenvBasePythonSync: vi.fn(() => null),
   installLockedRuntime: vi.fn(),

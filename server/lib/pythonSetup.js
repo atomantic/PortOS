@@ -300,6 +300,31 @@ export const meetsMinVenvPython = (probed) =>
   !!probed && (probed.major > MIN_VENV_PYTHON[0]
     || (probed.major === MIN_VENV_PYTHON[0] && probed.minor >= MIN_VENV_PYTHON[1]));
 
+const BASE_PYTHON_SUPPORT_CACHE_TTL_MS = 60_000;
+const basePythonSupportCache = new Map();
+
+/**
+ * Whether an interpreter is Python 3.11+ and can host the pinned ML packages.
+ * Pass `cache: true` on observational status reads to reuse the last verdict
+ * for 60 s per interpreter path; installers omit it so they always probe fresh.
+ */
+export async function isBasePythonSupported(pythonPath, { env, cache = false } = {}) {
+  if (!pythonPath) return false;
+  if (cache) {
+    const cached = basePythonSupportCache.get(pythonPath);
+    if (cached && Date.now() - cached.checkedAt < BASE_PYTHON_SUPPORT_CACHE_TTL_MS) {
+      return cached.supported;
+    }
+  }
+  const supported = await execFileAsync(
+    pythonPath,
+    ['-c', 'import sys; print("supported" if sys.version_info >= (3, 11) else "unsupported")'],
+    safePythonChildOptions({ env, timeout: 5_000, maxBuffer: 1000 }),
+  ).then(({ stdout }) => stdout.trim() === 'supported').catch(() => false);
+  basePythonSupportCache.set(pythonPath, { checkedAt: Date.now(), supported });
+  return supported;
+}
+
 // venvBaseCandidatesSync() split by MIN_VENV_PYTHON, preserving its ordering
 // (the tier ranking in that function is about torch loading correctly, and
 // still decides which SUPPORTED base wins). `rejected` carries the version we
