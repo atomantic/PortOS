@@ -60,6 +60,11 @@ const payload = (assignments) => ({ providers: PROVIDERS, activeProvider: 'opena
 
 const renderTab = () => render(<MemoryRouter><AiAssignmentsTab /></MemoryRouter>);
 
+// Clean rows render a one-line summary; activate it to mount the row's selects.
+const openRow = async (label) => {
+  await userEvent.click(await screen.findByRole('button', { name: `Edit ${label}` }));
+};
+
 const WARNING = /recognized tool-calling model/i;
 
 beforeEach(() => {
@@ -89,6 +94,7 @@ describe('AiAssignmentsTab tool-use warning', () => {
       entry({ id: 'settings.creativeDirector.evaluation', label: 'Scene evaluation vision model', modelFilter: 'vision', providerId: 'ollama', model: 'gemma2:9b' }),
     ]));
     renderTab();
+    await openRow('Scene evaluation vision model');
     await waitFor(() => expect(screen.getByLabelText('Model for Scene evaluation vision model')).toBeTruthy());
     expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
   });
@@ -99,6 +105,7 @@ describe('AiAssignmentsTab tool-use warning', () => {
     ]));
     renderTab();
     await waitFor(() => expect(getToolUseModels).toHaveBeenCalled());
+    await openRow('Production planning model');
     await waitFor(() => expect(screen.getByLabelText('Model for Production planning model')).toBeTruthy());
     expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
   });
@@ -121,6 +128,7 @@ describe('AiAssignmentsTab tool-use warning', () => {
     ]));
     renderTab();
     await waitFor(() => expect(getToolUseModels).toHaveBeenCalled());
+    await openRow('Production planning model');
     await waitFor(() => expect(screen.getByLabelText('Model for Production planning model')).toBeTruthy());
     expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
   });
@@ -130,6 +138,7 @@ describe('AiAssignmentsTab tool-use warning', () => {
       entry({ id: 'settings.creativeDirector.plan', needsTools: true, providerId: 'ollama', model: 'qwen3.6:35b' }),
     ]));
     renderTab();
+    await openRow('Production planning model');
     const select = await screen.findByLabelText('Model for Production planning model');
     await waitFor(() => expect(select.textContent).toMatch(/🔧 tool use/));
     expect(select.textContent).toMatch(/⚠ no known tool use/);
@@ -140,6 +149,7 @@ describe('AiAssignmentsTab tool-use warning', () => {
       entry({ id: 'settings.messages.triage', area: 'Messages', label: 'Triage assistant', providerId: 'ollama', model: 'gemma2:9b' }),
     ]));
     renderTab();
+    await openRow('Triage assistant');
     const select = await screen.findByLabelText('Model for Triage assistant');
     await waitFor(() => expect(getToolUseModels).toHaveBeenCalled());
     expect(select.textContent).not.toMatch(/tool use/);
@@ -236,8 +246,9 @@ describe('AiAssignmentsTab assignment management', () => {
     render(<MemoryRouter initialEntries={['/settings/ai-assignments?q=Memory+extraction+model']}>
       <AiAssignmentsTab />
     </MemoryRouter>);
-    expect(await screen.findByLabelText('Provider for Memory extraction model')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Provider for Vector embeddings')).not.toBeInTheDocument();
+    await openRow('Memory extraction model');
+    expect(await screen.findByLabelText('Provider for Memory extraction model')).toHaveFocus();
+    expect(screen.queryByText('Vector embeddings')).not.toBeInTheDocument();
   });
 
   it('filters persisted assignments by assignment type', async () => {
@@ -324,6 +335,7 @@ describe('AiAssignmentsTab assignment management', () => {
     updateAiAssignment.mockResolvedValue({ providers, activeProvider: 'claude-code', assignments: [after] });
     renderTab();
 
+    await openRow('Scheduled job: Audit');
     await userEvent.selectOptions(await screen.findByLabelText('Effort for Scheduled job: Audit'), 'xhigh');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -357,6 +369,7 @@ describe('AiAssignmentsTab assignment management', () => {
     });
     renderTab();
 
+    await openRow('Scheduled job: Audit');
     expect(await screen.findByLabelText('Effort for Scheduled job: Audit')).toHaveValue('high');
   });
 
@@ -367,6 +380,7 @@ describe('AiAssignmentsTab assignment management', () => {
     getAiAssignments.mockResolvedValue(payload([entry({ id: 'settings.creativeDirector.plan', providerId: 'openai', model: 'gpt-4o' })]));
     renderTab();
 
+    await openRow('Production planning model');
     await userEvent.selectOptions(
       await screen.findByLabelText('Provider for Production planning model'),
       'ollama',
@@ -386,6 +400,7 @@ describe('AiAssignmentsTab assignment management', () => {
 
     // The picker is held until the capability scan settles — seeding from a
     // stale answer is what would leave a text-only default on a vision row.
+    await openRow('Scene evaluation vision model');
     const picker = await findEnabledByLabelText('Provider for Scene evaluation vision model');
     await userEvent.selectOptions(picker, 'ollama');
 
@@ -436,6 +451,46 @@ describe('AiAssignmentsTab assignment management', () => {
   });
 });
 
+describe('AiAssignmentsTab deferred row editors', () => {
+  const rows = [
+    entry({ id: 'a', label: 'Alpha row', providerId: 'ollama', model: 'gemma2:9b' }),
+    entry({ id: 'b', label: 'Bravo row', providerId: 'openai', model: 'gpt-4o' }),
+  ];
+
+  it('mounts no per-row selects until a row is activated, then closes it again', async () => {
+    getAiAssignments.mockResolvedValue(payload(rows));
+    renderTab();
+    await screen.findByRole('button', { name: 'Edit Alpha row' });
+    expect(screen.queryByLabelText('Provider for Alpha row')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Model for Bravo row')).not.toBeInTheDocument();
+    expect(screen.getByText('gemma2:9b')).toBeInTheDocument();
+
+    await openRow('Alpha row');
+    expect(screen.getByLabelText('Provider for Alpha row')).toHaveFocus();
+    expect(screen.queryByLabelText('Provider for Bravo row')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByLabelText('Provider for Alpha row')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit Alpha row' })).toHaveFocus();
+  });
+
+  it('keeps a row with unsaved changes open and editable across other rows, and closes it once saved', async () => {
+    getAiAssignments.mockResolvedValue(payload(rows));
+    updateAiAssignment.mockResolvedValue(payload([{ ...rows[0], providerId: 'openai', model: 'gpt-4o' }, rows[1]]));
+    renderTab();
+    await openRow('Alpha row');
+    await userEvent.selectOptions(screen.getByLabelText('Provider for Alpha row'), 'openai');
+    await openRow('Bravo row');
+    expect(screen.getByLabelText('Provider for Alpha row')).toHaveValue('openai');
+    expect(screen.getByLabelText('Provider for Bravo row')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Close' })[0]).toBeDisabled();
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(screen.queryByLabelText('Provider for Alpha row')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Provider for Bravo row')).toBeInTheDocument();
+  });
+});
+
 describe('AiAssignmentsTab responsive layout', () => {
   const stubViewport = (wide) => vi.stubGlobal('matchMedia', vi.fn(() => ({
     matches: wide,
@@ -459,6 +514,7 @@ describe('AiAssignmentsTab responsive layout', () => {
     updateAiAssignment.mockResolvedValue(payload([{ ...row, providerId: 'openai', model: 'gpt-4o' }]));
     renderTab();
 
+    await openRow('Production planning model');
     const provider = await screen.findByLabelText('Provider for Production planning model');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getAllByLabelText('Model for Production planning model')).toHaveLength(1);
@@ -478,6 +534,7 @@ describe('AiAssignmentsTab responsive layout', () => {
     getAiAssignments.mockResolvedValue(payload([row]));
     renderTab();
 
+    await openRow('Production planning model');
     await screen.findByLabelText('Provider for Production planning model');
     expect(screen.getByRole('table')).toBeInTheDocument();
     expect(screen.getAllByLabelText('Model for Production planning model')).toHaveLength(1);

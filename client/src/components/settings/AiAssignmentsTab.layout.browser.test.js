@@ -14,6 +14,8 @@ const PATH = 'settings/ai-assignments';
 
 async function loadAssignments(page, origin) {
   await page.goto(`${origin}${PATH}`, { waitUntil: 'domcontentloaded' });
+  // Clean rows are summaries; open one so its selects are measured.
+  await page.getByRole('button', { name: 'Edit Production planning model a' }).click();
   await page.getByLabel('Model for Production planning model a').waitFor({ state: 'visible' });
 }
 
