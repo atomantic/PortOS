@@ -135,18 +135,17 @@ export const synthesizePiper = (text, cfg, signal) => {
   });
 };
 
-// Return the curated catalog, annotated with `downloaded` plus both tilde
-// and resolved paths. Storing `path` in tilde form keeps voice.tts.piper.voicePath
-// portable across machines/users (the rest of the voice config uses `~/` too),
-// while `resolvedPath` is available for UI display or diagnostics.
+// Return the curated catalog, annotated with `downloaded` and the portable
+// tilde `path`. The absolute host path is used only for the local asset check
+// and is never returned: it discloses the host username and home directory on
+// open and public voice listings (#24421). Storing `path` in tilde form keeps
+// voice.tts.piper.voicePath portable across machines/users.
 export const listPiperVoices = async () => PIPER_VOICES.map((v) => {
   const tildePath = piperVoiceTildePath(v.id);
-  const resolvedPath = voicePathFor(v.id);
   return {
     name: v.id,
     path: tildePath,
-    resolvedPath,
-    downloaded: isVoiceAssetUsable(inspectVoiceAsset('piper', resolvedPath).state),
+    downloaded: isVoiceAssetUsable(inspectVoiceAsset('piper', voicePathFor(v.id)).state),
     gender: v.gender,
     accent: v.accent,
     note: v.note,
