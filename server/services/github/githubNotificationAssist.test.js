@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   providers: vi.fn(), decide: vi.fn(), laya: vi.fn(), feature: vi.fn(), jevStatus: vi.fn(), layaStatus: vi.fn(),
 }));
 vi.mock('../../lib/db.js', () => ({ query: mocks.query, withTransaction: async (run) => run({ query: mocks.tx }) }));
-vi.mock('./github.js', () => ({ execGh: mocks.gh }));
+vi.mock('./ghCli.js', () => ({ execGh: mocks.gh }));
 vi.mock('../modelAbuseGuard.js', () => ({ runModelAbuseScan: mocks.scan }));
 vi.mock('../settings.js', () => ({ readSettingsStrict: mocks.read }));
 vi.mock('../provider/providers.js', () => ({ getAllProviders: mocks.providers }));

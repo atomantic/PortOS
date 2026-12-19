@@ -28,7 +28,7 @@ import {
   toNotificationRecord,
   workflowRunHtmlUrl,
 } from '../../lib/githubNotificationParse.js';
-import { execGh } from './github.js';
+import { execGh } from './ghCli.js';
 import { getAccount, listAccounts, resolveGitHubAccountEnv } from './githubAccounts.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';
 import { createManagedAppsLoader, refreshOpenPullRequestStatus, triageAccountNotifications } from './githubNotificationTriage.js';

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ query: vi.fn(), accounts: vi.fn() }));
 vi.mock('../../lib/db.js', () => ({ query: mocks.query, withTransaction: async (run) => run({ query: mocks.query }) }));
-vi.mock('./github.js', () => ({ execGh: vi.fn() }));
+vi.mock('./ghCli.js', () => ({ execGh: vi.fn() }));
 vi.mock('./githubAccounts.js', () => ({ getAccount: vi.fn(), listAccounts: mocks.accounts, resolveGitHubAccountEnv: vi.fn() }));
 vi.mock('./githubNotificationTriage.js', () => ({
   createManagedAppsLoader: vi.fn(), refreshOpenPullRequestStatus: vi.fn(), triageAccountNotifications: vi.fn(),

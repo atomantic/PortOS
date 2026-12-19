@@ -17,7 +17,7 @@ import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'github-notifications-test-'));
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
-vi.mock('./github.js', async (importOriginal) => ({ ...(await importOriginal()), execGh: vi.fn() }));
+vi.mock('./ghCli.js', async (importOriginal) => ({ ...(await importOriginal()), execGh: vi.fn() }));
 vi.mock('../apps.js', () => ({ getAllApps: vi.fn(async () => []) }));
 // Assist's model boundary: the screened, tool-free analysis call.
 vi.mock('../provider/providers.js', async (importOriginal) => ({ ...(await importOriginal()), getAllProviders: vi.fn(async () => ({ providers: [] })) }));
@@ -38,7 +38,7 @@ vi.mock('../notifications.js', () => ({
   PRIORITY_LEVELS: { LOW: 'low' },
 }));
 
-const { execGh } = await import('./github.js');
+const { execGh } = await import('./ghCli.js');
 const { getAllApps } = await import('../apps.js');
 const { listExternalOpenPullRequests } = await import('../prReviewerSecurity.js');
 const { triggerOnDemandTask } = await import('../taskSchedule.js');

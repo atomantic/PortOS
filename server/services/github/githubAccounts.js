@@ -21,7 +21,8 @@ import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { execGh, classifyGhProbe, ghRemedy } from './github.js';
+import { execGh } from './ghCli.js';
+import { classifyGhProbe, ghRemedy } from './ghHealth.js';
 import {
   GITHUB_ACCOUNT_HOST_RE as HOST_RE,
   GITHUB_ACCOUNT_LOGIN_RE as LOGIN_RE,

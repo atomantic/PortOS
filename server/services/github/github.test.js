@@ -490,8 +490,14 @@ describe('execGh rate limit and call accounting', () => {
     const second = execGh(['pr', 'list'], 5000);
     secondChild.emit('close', 0);
     await second;
+    const issueChild = makeChild();
+    spawn.mockReturnValue(issueChild);
+    const issue = getIssueDispatchHint(1);
+    issueChild.stdout.emit('data', Buffer.from('{"labels":[]}'));
+    issueChild.emit('close', 0);
+    await expect(issue).resolves.toMatchObject({ status: 'known' });
     expect(ghCallAccountingSnapshot()).toEqual([
-      expect.objectContaining({ caller: expect.stringContaining('github.test.js'), api: 1, pr: 1, issue: 0, total: 2 }),
+      expect.objectContaining({ caller: expect.stringContaining('github.test.js'), api: 1, pr: 1, issue: 1, total: 3 }),
     ]);
   });
 
