@@ -53,6 +53,12 @@ export const mediaMakePrimarySchema = z.object({
   instanceId: z.string().min(1).max(128),
 }).strict();
 
+// POST /api/media/usages/lookup — the usage entries for just the visible cards' keys.
+export const MEDIA_USAGE_LOOKUP_MAX = 500;
+export const mediaUsageLookupSchema = z.object({
+  keys: z.array(z.string().min(1).max(512)).max(MEDIA_USAGE_LOOKUP_MAX),
+}).strict();
+
 // #16150: extend a hosted clip. The prompt is sent as written; a Music Video caller names the take it extends.
 export const videoExtendBodySchema = z.object({
   direction: z.enum(['after', 'before']).optional(),
