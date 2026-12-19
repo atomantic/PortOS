@@ -1,7 +1,6 @@
 /**
- * `[query, setQuery]` — the list search text, mirrored to the `q` URL param so a reload or shared
- * link keeps the filter. `setQuery` replaces the history entry (no Back-button spam while typing)
- * and clears the param when set to an empty string.
+ * `[query, setQuery]` for list search, mirrored to the `q` URL param so reloads keep the filter.
+ * `setQuery` replaces history (no Back spam while typing) and clears the param when set to ''.
  */
 
 import { useCallback } from 'react';
