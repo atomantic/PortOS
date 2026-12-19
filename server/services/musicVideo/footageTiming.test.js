@@ -10,13 +10,14 @@ import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeers, mockNoPeerSync } from '../../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeers, mockNoPeerSync, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
 import { waitForMusicVideoRenderDrain } from '../../test/musicVideoRenderDrain.js';
 
 const ROOT = () => lazyTempDataRoot('mv-footage-timing-test-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
-mockNoPeers();
-mockNoPeerSync();
+vi.mock('../instances.js', () => mockNoPeers());
+vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
+vi.mock('../instanceIdentity.js', () => mockTestIdentity());
 vi.mock('./productionReview.js', async (load) => ({ ...(await load()), assertProductionApproval: vi.fn() }));
 vi.mock('../mediaCollectionRules.js', () => ({ fileOwnedMediaBestEffort: vi.fn(async () => {}), videoItem: (id) => ({ kind: 'video', id }) }));
 vi.mock('../htmlComposition/encode.js', () => ({ encodeFileContactSheetAtTimes: vi.fn(async () => {}) }));
