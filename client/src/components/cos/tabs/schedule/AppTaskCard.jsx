@@ -60,6 +60,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
           is a div. Pointer clicks anywhere on it open the drawer as a convenience; the task
           title inside TaskHeader is the real keyboard-focusable trigger. Clicks on nested
           controls and text selection are ignored. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: pointer convenience only; the title button is the keyboard-operable equivalent */}
       <div
         onClick={handleBodyClick}
         className="flex-1 flex flex-col items-stretch gap-3 text-left p-4 rounded-t-lg cursor-pointer hover:bg-port-card/60 transition-colors"
