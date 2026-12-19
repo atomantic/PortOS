@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { Plus, FolderOpen, Inbox, Trash2, Image as ImageIcon, Film, Search, AlertTriangle } from '../components/icons';
+import { Plus, FolderOpen, Inbox, Trash2, Image as ImageIcon, Film, AlertTriangle } from '../components/icons';
+import SearchField from '../components/ui/SearchField';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import Banner from '../components/ui/Banner';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
@@ -391,18 +392,7 @@ export default function MediaCollections() {
       {/* Filter row. Stacks under `sm` so the search box keeps a usable width
           on a phone instead of sharing one line with the sort + toggle. */}
       <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-        <div className="relative flex-1">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-          <label htmlFor="collection-search" className="sr-only">Search collections</label>
-          <input
-            id="collection-search"
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search collections…"
-            className="w-full pl-9 pr-3 py-2 bg-port-card border border-port-border rounded-lg text-white text-sm focus:outline-none focus:border-port-accent"
-          />
-        </div>
+        <SearchField label="Search collections" value={query} onChange={setQuery} placeholder="Search collections…" className="flex-1 sm:max-w-none" />
         <label htmlFor="collection-sort" className="sr-only">Sort collections</label>
         <select
           id="collection-sort"
