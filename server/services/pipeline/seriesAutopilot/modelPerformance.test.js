@@ -1,15 +1,27 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { patchRunMetadata } = vi.hoisted(() => ({ patchRunMetadata: vi.fn() }));
+const {
+  getAllProviders, getSelectableProviders, listRuns, patchRunMetadata,
+} = vi.hoisted(() => ({
+  getAllProviders: vi.fn(),
+  getSelectableProviders: vi.fn(),
+  listRuns: vi.fn(),
+  patchRunMetadata: vi.fn(),
+}));
+
+vi.mock('../../provider/providers.js', () => ({
+  getAllProviders,
+  getSelectableProviders,
+}));
 
 vi.mock('../../runner.js', () => ({
   getRun: vi.fn(async () => ({ id: 'run-1' })),
-  listRuns: vi.fn(),
+  listRuns,
   patchRunMetadata,
 }));
 
 import {
-  MIN_QUALITY_RATE, MIN_QUALITY_SAMPLES, recordModelOutcome, summarizeModelPerformance,
+  MIN_QUALITY_RATE, MIN_QUALITY_SAMPLES, getModelPerformanceReport, recordModelOutcome, summarizeModelPerformance,
 } from './modelPerformance.js';
 
 const provider = (id, models, enabled = true) => ({ id, name: id, models, enabled });
@@ -106,5 +118,26 @@ describe('Series Autopilot model performance', () => {
     const runs = [run({ qualityOutcome: 'accepted' }), run({ qualityOutcome: 'accepted' })];
     expect(summarizeModelPerformance(runs, [provider('cloud', ['large'], false)]).recommendations).toEqual({});
     expect(summarizeModelPerformance(runs, [provider('cloud', ['other'])]).recommendations).toEqual({});
+  });
+
+  it('reads getSelectableProviders and excludes models stripped by entitlement narrowing', async () => {
+    getAllProviders.mockClear();
+    getSelectableProviders.mockResolvedValue({
+      providers: [provider('cloud', ['allowed'])],
+    });
+    listRuns.mockResolvedValue({
+      runs: [
+        run({ model: 'large', qualityOutcome: 'accepted' }),
+        run({ model: 'large', qualityOutcome: 'accepted', startTime: '2026-01-02T00:00:00.000Z' }),
+      ],
+    });
+
+    const report = await getModelPerformanceReport();
+
+    expect(getSelectableProviders).toHaveBeenCalledTimes(1);
+    expect(getAllProviders).not.toHaveBeenCalled();
+    expect(report.metrics).toHaveLength(1);
+    expect(report.metrics[0]).toMatchObject({ model: 'large', eligible: false });
+    expect(report.recommendations).toEqual({});
   });
 });
