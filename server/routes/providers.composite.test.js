@@ -9,14 +9,14 @@
  * payload gets, and which service each route reaches with what. One file for
  * both because they mount the same router (server/AGENTS.md "Import scoping").
  */
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-composite-routes-') }));
 afterAll(cleanupTempDataRoots);
 import express, { Router } from '../lib/http/index.js';
-import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
+import { errorEvents, errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
 const compositeService = vi.hoisted(() => ({ describeCompositeProvider: vi.fn(), buildProviderCatalog: vi.fn() }));
@@ -197,6 +197,26 @@ describe('POST /api/providers/:id/derive', () => {
     const res = await request(app()).post('/api/providers/claude-ollama/derive');
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'PRESET_NOT_DERIVABLE' });
+  });
+});
+
+describe('PUT /api/providers/:id on a composite id or a vanished record', () => {
+  const handleExpectedError = () => {};
+  beforeEach(() => errorEvents.on('error', handleExpectedError));
+  afterEach(() => errorEvents.off('error', handleExpectedError));
+
+  it('refuses a composite id with PRESET_ONLY and writes nothing', async () => {
+    const res = await request(app()).put('/api/providers/pi.tui@nvidia-nim-free').send({ effort: 'low' });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'PRESET_ONLY' });
+    expect(presetService.storableProviderRecord).not.toHaveBeenCalled();
+    expect(providerService.updateProvider).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when the record was deleted between the read and the write', async () => {
+    providerService.updateProvider.mockResolvedValueOnce(null);
+    const res = await request(app()).put('/api/providers/pi-tui-nvidia-nim-free').send({ effort: 'low' });
+    expect(res.status).toBe(404);
   });
 });
 

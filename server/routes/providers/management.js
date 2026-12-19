@@ -19,6 +19,7 @@ import { isCodexSubscriptionProvider } from '../../lib/codexAccount.js';
 import { peekCodexAccountReadiness, peekCodexModelCatalog } from '../../services/codexAppServer.js';
 import { isMaskedEnvVar } from '../../lib/credentialEnvVars.js';
 import { isDerivedPreset } from '../../lib/provider/providerGraphRecords.js';
+import { isCompositeProviderId, PRESET_ONLY_MESSAGE } from '../../lib/provider/providerRef.js';
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
 import { presentProvider } from './presenter.js';
 import { isUntrustedContentProvider } from '../../lib/untrustedContentSelection.js';
@@ -169,6 +170,8 @@ export function createProviderManagementRoutes(providerService, readProviders) {
   // still persist invalid types (timeout: "abc", non-object envVars) the
   // POST path now blocks.
   router.put('/:id', asyncHandler(async (req, res) => {
+    // A composite id resolves to an ephemeral record that has no stored entry to update.
+    if (isCompositeProviderId(req.params.id)) throw new ServerError(PRESET_ONLY_MESSAGE, { status: 400, code: 'PRESET_ONLY' });
     const existing = await providerService.getProviderById(req.params.id);
     if (!existing) throw new ServerError('Provider not found', { status: 404 });
 
@@ -200,6 +203,8 @@ export function createProviderManagementRoutes(providerService, readProviders) {
     const provider = Array.isArray(updates.models) && !isDerivedPreset(existing)
       ? await providerService.updateProvider(req.params.id, stored, { trackModelRemovals: true })
       : await providerService.updateProvider(req.params.id, stored);
+    // updateProvider answers null when the record was deleted between the pre-read and the write.
+    if (!provider) throw new ServerError('Provider not found', { status: 404 });
     res.json(presentProvider(withResolvedModelAccess(provider, existing), await detectSystemCapabilities()));
   }));
 

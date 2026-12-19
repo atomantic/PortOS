@@ -215,4 +215,10 @@ describe('derivePreset', () => {
     await expect(presets.derivePreset('claude-path')).rejects.toMatchObject({ status: 409, code: 'PRESET_NOT_DERIVABLE' });
     await expect(presets.derivePreset('nope')).rejects.toMatchObject({ status: 404 });
   });
+
+  it('refuses a composite id before resolving it or running a reconciliation pass', async () => {
+    store.applyReconciliation.mockClear();
+    await expect(presets.derivePreset('pi.tui@nvidia-nim-free')).rejects.toMatchObject({ status: 400, code: 'PRESET_ONLY' });
+    expect(store.applyReconciliation).not.toHaveBeenCalled();
+  });
 });
