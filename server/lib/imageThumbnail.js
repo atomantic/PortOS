@@ -4,9 +4,13 @@
 
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createConcurrencyGate } from './concurrencyGate.js';
 import { atomicWrite, PATHS } from './fileUtils.js';
 
 const pending = new Map();
+// Cap simultaneous sharp decodes/encodes so a cold gallery scroll doesn't flood
+// libvips threads and RAM at once.
+const transcodeGate = createConcurrencyGate(4);
 
 const optionalStat = async (path) => lstat(path).catch((error) => {
   if (error.code === 'ENOENT') return null;
@@ -38,11 +42,13 @@ async function ensureWebpThumbnail(filename, { sourceDir, exts, targetDir }) {
     const target = join(targetDir, filename);
     const targetStat = await optionalStat(target);
     if (!targetStat?.isFile() || targetStat.mtimeMs < sourceStat.mtimeMs) {
-      const { default: sharp } = await import('sharp');
-      const bytes = await sharp(source).rotate()
-        .resize({ width: 512, height: 512, fit: 'outside', withoutEnlargement: true })
-        .webp({ quality: 78 }).toBuffer();
-      await atomicWrite(target, bytes);
+      await transcodeGate.run(async () => {
+        const { default: sharp } = await import('sharp');
+        const bytes = await sharp(source).rotate()
+          .resize({ width: 512, height: 512, fit: 'outside', withoutEnlargement: true })
+          .webp({ quality: 78 }).toBuffer();
+        await atomicWrite(target, bytes);
+      });
     }
     return true;
   })();

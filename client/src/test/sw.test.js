@@ -131,4 +131,24 @@ describe('sw.js asset/static strategies — Cache Storage is optional', () => {
     const event = dispatchFetch(listeners, 'https://portos.example/assets/miss.js');
     await expect(event._responded).rejects.toThrow();
   });
+
+  it('serves self-hosted fonts cache-first without revalidating on repeat loads', async () => {
+    let calls = 0;
+    const { listeners } = createSwSandbox({ fetch: () => { calls += 1; return ok(); } });
+    const first = dispatchFetch(listeners, 'https://portos.example/fonts/inter.woff2');
+    await first._responded;
+    await Promise.all(first._waits);
+    const second = dispatchFetch(listeners, 'https://portos.example/fonts/inter.woff2');
+    await expect((await second._responded).text()).resolves.toBe('net');
+    await Promise.all(second._waits);
+    expect(calls).toBe(1);
+  });
+
+  it('caches /instance-icon/ responses in the static cache', async () => {
+    const { listeners, openCache } = createSwSandbox({ fetch: ok });
+    const event = dispatchFetch(listeners, 'https://portos.example/instance-icon/emerald/icon-192.png');
+    await expect((await event._responded).text()).resolves.toBe('net');
+    await Promise.all(event._waits);
+    expect(await openCache('portos-static-v1').match('https://portos.example/instance-icon/emerald/icon-192.png')).toBeTruthy();
+  });
 });

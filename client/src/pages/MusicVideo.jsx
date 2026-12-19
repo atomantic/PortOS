@@ -40,9 +40,11 @@ import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/
 import { applyMusicVideoEdit } from '../../../server/lib/musicVideo/musicVideoEditResult.js';
 import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
 
+const loadProjectWorkspace = () => import('../components/musicVideo/ProjectWorkspace.jsx');
+
 // The open-project workspace (and, through it, every stage) is its own chunk, so
 // the project list never downloads it (#16565).
-const ProjectWorkspace = lazyWithReload(() => import('../components/musicVideo/ProjectWorkspace.jsx'));
+const ProjectWorkspace = lazyWithReload(loadProjectWorkspace);
 
 // Automation first: a new project defaults to autopilot with the free tools.
 const emptyCreateForm = () => ({
@@ -77,6 +79,11 @@ export default function MusicVideo() {
   // link (/music-video/:projectId/:stage/dev/:artifactId, or the older
   // /music-video/:projectId/dev/:artifactId), the version from `?v=`.
   const { projectId: routeProjectId, artifactId: routeArtifactId, stage: routeStage, sceneId: routeSceneId } = useParams();
+  // Start loading the workspace chunk alongside the single-project GET when
+  // opening a project directly instead of waiting for the response first.
+  useEffect(() => {
+    if (routeProjectId) loadProjectWorkspace().catch(() => {});
+  }, [routeProjectId]);
   const [searchParams, setSearchParams] = useSearchParams();
   const newParam = searchParams.get('new');
   const createOpen = newParam === 'project';

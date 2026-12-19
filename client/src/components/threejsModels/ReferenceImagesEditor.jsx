@@ -61,6 +61,8 @@ export default function ReferenceImagesEditor({ value, onChange, disabled = fals
           {value.map((ref, index) => (
             <li key={`${ref.filename}-${index}`} className="flex items-center gap-2 rounded-lg border border-port-border bg-port-bg p-2">
               <MediaImage
+                thumbnail
+                loading="lazy"
                 src={`/data/images/${encodeURIComponent(ref.filename)}`}
                 alt={`Reference ${index + 1}`}
                 className="h-12 w-12 shrink-0 rounded object-cover"

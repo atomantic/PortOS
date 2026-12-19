@@ -143,7 +143,7 @@ describe('MediaCollections', () => {
 
     const unsorted = screen.getByTitle('Unsorted').closest('.bg-port-card');
     expect(within(unsorted).getByText('2')).toBeInTheDocument();
-    expect(within(unsorted).getByRole('img', { name: 'Unsorted' })).toHaveAttribute('src', '/data/images/cover.png');
+    expect(within(unsorted).getByRole('img', { name: 'Unsorted' })).toHaveAttribute('src', '/data/image-thumbnails/cover.webp');
     expect(listGalleryCollectionSummaries).toHaveBeenCalledTimes(2);
   });
 

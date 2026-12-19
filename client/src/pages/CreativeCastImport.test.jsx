@@ -90,7 +90,7 @@ describe('CreativeCastImport', () => {
     renderPage();
 
     expect(await screen.findByRole('link', { name: 'Example Video' })).toHaveAttribute('href', '/music-video/mv-1');
-    expect(screen.getByRole('img', { name: 'Ada' })).toHaveAttribute('src', '/data/images/ada.png');
+    expect(screen.getByRole('img', { name: 'Ada' })).toHaveAttribute('src', '/data/image-thumbnails/ada.webp');
     expect(screen.getByLabelText('What to do with Cal')).toHaveValue('link');
     fireEvent.change(screen.getByLabelText('What to do with Night diner'), { target: { value: 'local' } });
     fireEvent.click(screen.getByRole('button', { name: 'Import 2' }));

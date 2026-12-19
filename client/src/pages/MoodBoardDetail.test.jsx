@@ -883,9 +883,12 @@ describe('MoodBoardDetail layout', () => {
     expect(itemsSection.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(itemsSection.parentElement.className).toContain('@4xl/board:grid-cols-[minmax(0,1fr)_24rem]');
 
-    // Add is the default tool; the others stay mounted but hidden.
+    // Add is the default tool; other tools mount on first visit and stay mounted when hidden.
     expect(tools).toContainElement(screen.getByRole('button', { name: 'Pin to board' }));
     expect(screen.queryByRole('button', { name: 'Import pins' })).toBeNull();
+    expect(screen.queryByTestId('generate-more-panel')).toBeNull();
+    openTool('Generate');
+    expect(screen.getByTestId('generate-more-panel')).toBeInTheDocument();
     openTool('Import');
     expect(screen.getByRole('heading', { name: 'Import from Pinterest' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Import from an X post' })).toBeInTheDocument();

@@ -13,6 +13,7 @@
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import ScoreLink from '../music/studio/ScoreLink';
+import MediaImage from '../MediaImage';
 import { themeSeed } from '../music/studio/scoreStarters';
 import { Link } from '../../lib/router/index.js';
 import { ingredientPath } from '../../lib/creativeLibraries';
@@ -668,12 +669,14 @@ export default function CanonCard({
                 <button
                   type="button"
                   onClick={() => onPreview?.(ref)}
+                  aria-label={`Preview ${entry.name} reference`}
                   title={ref}
-                  className={`w-full h-full bg-port-bg rounded overflow-hidden border ${
+                  className={`w-full h-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 bg-port-bg rounded overflow-hidden border ${
                     isPrimary ? 'border-port-accent' : 'border-port-border hover:border-port-accent/50'
                   } cursor-zoom-in p-0`}
                 >
-                  <img
+                  <MediaImage
+                    thumbnail
                     src={`/data/images/${ref}`}
                     alt={`${entry.name} reference`}
                     className="w-full h-full object-cover"

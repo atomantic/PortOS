@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Copy } from '../icons';
+import MediaImage from '../MediaImage';
 import { copyToClipboard } from '../../lib/clipboard';
 
 /**
@@ -51,7 +52,7 @@ export default function SentPromptPanel({
           {opened && <div className="mt-1 space-y-2 rounded border border-port-border bg-port-bg p-2">
             <p className="whitespace-pre-wrap break-words text-port-text">{opened.text}</p>
             <div className="flex flex-wrap gap-2">
-              {opened.referenceImages?.map(filename => <img key={filename} src={`/data/images/${encodeURIComponent(filename)}`}
+              {opened.referenceImages?.map(filename => <MediaImage key={filename} thumbnail loading="lazy" src={`/data/images/${encodeURIComponent(filename)}`}
                 alt={filename} className="h-20 max-w-full rounded object-contain" />)}
               {opened.referenceUrls?.filter(url => /^\/api\/continuity\/reports\/[a-f0-9-]+\/frames\/[a-f0-9-]+-f[1-5]\.jpg$/.test(url))
                 .map(url => <img key={url} src={url} alt="Verified previous exit frame" className="h-20 max-w-full rounded object-contain" />)}

@@ -108,6 +108,11 @@ const withVoicemailDrafts = (plan, episodes) => {
 
 export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
   const [requestedSection, setSection] = useDrawerTab('section', 'arc', PLAN_SECTIONS.map(({ id }) => id));
+  const [visitedSections, setVisitedSections] = useState(() => new Set([requestedSection]));
+  useEffect(() => {
+    setVisitedSections((prev) => (prev.has(requestedSection) ? prev : new Set(prev).add(requestedSection)));
+  }, [requestedSection]);
+  const sectionMounted = (id) => requestedSection === id || visitedSections.has(id);
   const contentRef = useRef(null);
   const [plan, setPlan] = useState(() => normalizePlan(loom.seriesPlan));
   const [dirty, setDirty] = useState(false);
@@ -216,86 +221,101 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
       <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
         <div className="max-w-5xl mx-auto">
           <div hidden={requestedSection !== 'arc'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'arc')} id="series-section-arc" tabIndex={-1} className="rounded-lg border border-port-border bg-port-card p-4 focus:outline-none">
-            <SeriesDesignEditor
-              value={plan.seriesDesign}
-              onChange={(seriesDesign) => changePlan((current) => ({ ...current, seriesDesign }))}
-            />
-            <FormField
-              label="Story arc"
-              hint="The beginning-to-end dramatic movement, central conflict, and intended resolution."
-              className="mt-4"
-              labelClassName={labelClass}
-            >
-              <textarea
-                rows={7}
-                className={fieldClass}
-                value={plan.storyArc}
-                placeholder="What changes across the series, why it matters, and where the story lands…"
-                onChange={(event) => changePlan((current) => ({ ...current, storyArc: event.target.value }))}
-              />
-            </FormField>
+            {sectionMounted('arc') && (
+              <>
+                <SeriesDesignEditor
+                  value={plan.seriesDesign}
+                  onChange={(seriesDesign) => changePlan((current) => ({ ...current, seriesDesign }))}
+                />
+                <FormField
+                  label="Story arc"
+                  hint="The beginning-to-end dramatic movement, central conflict, and intended resolution."
+                  className="mt-4"
+                  labelClassName={labelClass}
+                >
+                  <textarea
+                    rows={7}
+                    className={fieldClass}
+                    value={plan.storyArc}
+                    placeholder="What changes across the series, why it matters, and where the story lands…"
+                    onChange={(event) => changePlan((current) => ({ ...current, storyArc: event.target.value }))}
+                  />
+                </FormField>
+              </>
+            )}
           </div>
 
           <div hidden={requestedSection !== 'challenges'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'challenges')} id="series-section-challenges" tabIndex={-1} className="focus:outline-none">
-            <PlanCollection
-              title="Plot points"
-              description="Order tentpoles and playable challenges, then assign each one to the episode where it must appear."
-              items={plan.plotPoints}
-              episodes={episodeOptions}
-              onAdd={() => changePlan((current) => ({ ...current, plotPoints: [...current.plotPoints, {
-                id: newItemId('plot'), kind: 'beat', title: '', description: '', episodeId: null,
-              }] }))}
-              onUpdate={(id, patch) => updateItem('plotPoints', id, patch)}
-              onAddChallenge={() => changePlan((current) => ({ ...current, plotPoints: [...current.plotPoints, {
-                id: newItemId('plot'), kind: 'challenge', title: '', description: CHALLENGE_DESCRIPTION_TEMPLATE, episodeId: null,
-              }] }))}
-              onRemove={(id) => removeItem('plotPoints', id)}
-              onMove={(index, direction) => moveItem('plotPoints', index, direction)}
-            />
+            {sectionMounted('challenges') && (
+              <PlanCollection
+                title="Plot points"
+                description="Order tentpoles and playable challenges, then assign each one to the episode where it must appear."
+                items={plan.plotPoints}
+                episodes={episodeOptions}
+                onAdd={() => changePlan((current) => ({ ...current, plotPoints: [...current.plotPoints, {
+                  id: newItemId('plot'), kind: 'beat', title: '', description: '', episodeId: null,
+                }] }))}
+                onUpdate={(id, patch) => updateItem('plotPoints', id, patch)}
+                onAddChallenge={() => changePlan((current) => ({ ...current, plotPoints: [...current.plotPoints, {
+                  id: newItemId('plot'), kind: 'challenge', title: '', description: CHALLENGE_DESCRIPTION_TEMPLATE, episodeId: null,
+                }] }))}
+                onRemove={(id) => removeItem('plotPoints', id)}
+                onMove={(index, direction) => moveItem('plotPoints', index, direction)}
+              />
+            )}
           </div>
 
           <div hidden={requestedSection !== 'quests'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'quests')} id="series-section-quests">
-          <PlanCollection
-            title="Side quests"
-            description="Track supporting threads without letting them disappear inside a single episode."
-            items={plan.sideQuests}
-            episodes={episodeOptions}
-            sideQuests
-            onAdd={() => changePlan((current) => ({ ...current, sideQuests: [...current.sideQuests, {
-              id: newItemId('quest'), title: '', description: '', status: 'idea', startEpisodeId: null, endEpisodeId: null,
-            }] }))}
-            onUpdate={(id, patch) => updateItem('sideQuests', id, patch)}
-            onRemove={(id) => removeItem('sideQuests', id)}
-            onMove={(index, direction) => moveItem('sideQuests', index, direction)}
-          />
-
+            {sectionMounted('quests') && (
+              <PlanCollection
+                title="Side quests"
+                description="Track supporting threads without letting them disappear inside a single episode."
+                items={plan.sideQuests}
+                episodes={episodeOptions}
+                sideQuests
+                onAdd={() => changePlan((current) => ({ ...current, sideQuests: [...current.sideQuests, {
+                  id: newItemId('quest'), title: '', description: '', status: 'idea', startEpisodeId: null, endEpisodeId: null,
+                }] }))}
+                onUpdate={(id, patch) => updateItem('sideQuests', id, patch)}
+                onRemove={(id) => removeItem('sideQuests', id)}
+                onMove={(index, direction) => moveItem('sideQuests', index, direction)}
+              />
+            )}
           </div>
           <div hidden={requestedSection !== 'cast'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'cast')} id="series-section-cast" tabIndex={-1} className="focus:outline-none">
-            <CastEvolutionPlan
-              loom={loom}
-              universe={universe}
-              entries={plan.characterEvolutions}
-              onChange={(characterEvolutions) => changePlan((current) => ({ ...current, characterEvolutions }))}
-            />
+            {sectionMounted('cast') && (
+              <CastEvolutionPlan
+                loom={loom}
+                universe={universe}
+                entries={plan.characterEvolutions}
+                onChange={(characterEvolutions) => changePlan((current) => ({ ...current, characterEvolutions }))}
+              />
+            )}
           </div>
 
           <div hidden={requestedSection !== 'episodes'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'episodes')} id="series-section-episodes">
-            <EpisodeBeatReadiness loom={loom} />
+            {sectionMounted('episodes') && <EpisodeBeatReadiness loom={loom} />}
           </div>
 
           <div hidden={requestedSection !== 'editorial'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'editorial')} id="series-section-editorial" tabIndex={-1} className="focus:outline-none">
-            <LoomEditorialAutomation loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} />
-            <details className="mt-4 rounded border border-port-border p-3"><summary className="min-h-11 cursor-pointer">Manual AI plan tools</summary>
-              <SeriesAiEditor loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} />
-            </details>
+            {sectionMounted('editorial') && (
+              <>
+                <LoomEditorialAutomation loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} />
+                <details className="mt-4 rounded border border-port-border p-3"><summary className="min-h-11 cursor-pointer">Manual AI plan tools</summary>
+                  <SeriesAiEditor loom={loom} dirty={dirty || saving} onLoomUpdate={adoptServerPlan} />
+                </details>
+              </>
+            )}
           </div>
 
           <div hidden={requestedSection !== 'handoffs'} role="tabpanel" aria-labelledby={tabButtonId('series-section', 'handoffs')} id="series-section-handoffs" tabIndex={-1} className="focus:outline-none">
-            <SeriesDeliveryPlan
-              plan={plan}
-              episodes={loom.episodes}
-              onChange={changePlan}
-            />
+            {sectionMounted('handoffs') && (
+              <SeriesDeliveryPlan
+                plan={plan}
+                episodes={loom.episodes}
+                onChange={changePlan}
+              />
+            )}
           </div>
         </div>
       </div>

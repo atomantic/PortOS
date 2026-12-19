@@ -15,14 +15,24 @@ import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { pluralize } from '../lib/textUtils.js';
 import { lazyWithReload } from '../lib/lazyWithReload';
 
+const TAB_LOADERS = {
+  inbox: () => import('../components/messages/InboxTab'),
+  config: () => import('../components/messages/ConfigTab'),
+  drafts: () => import('../components/messages/DraftsTab'),
+  sync: () => import('../components/messages/SyncTab'),
+  imessage: () => import('../components/messages/IMessageTab'),
+  signal: () => import('../components/messages/SignalTab'),
+  contacts: () => import('../components/messages/ContactsTab'),
+};
+
 // Each tab is its own chunk so the first view downloads one tab, not all eight.
-const InboxTab = lazyWithReload(() => import('../components/messages/InboxTab'));
-const ConfigTab = lazyWithReload(() => import('../components/messages/ConfigTab'));
-const DraftsTab = lazyWithReload(() => import('../components/messages/DraftsTab'));
-const SyncTab = lazyWithReload(() => import('../components/messages/SyncTab'));
-const IMessageTab = lazyWithReload(() => import('../components/messages/IMessageTab'));
-const SignalTab = lazyWithReload(() => import('../components/messages/SignalTab'));
-const ContactsTab = lazyWithReload(() => import('../components/messages/ContactsTab'));
+const InboxTab = lazyWithReload(TAB_LOADERS.inbox);
+const ConfigTab = lazyWithReload(TAB_LOADERS.config);
+const DraftsTab = lazyWithReload(TAB_LOADERS.drafts);
+const SyncTab = lazyWithReload(TAB_LOADERS.sync);
+const IMessageTab = lazyWithReload(TAB_LOADERS.imessage);
+const SignalTab = lazyWithReload(TAB_LOADERS.signal);
+const ContactsTab = lazyWithReload(TAB_LOADERS.contacts);
 
 // Presentation per tab id. The manifest (`tabGroup: 'messages'`) owns
 // id/label/order — this page owns how each tab looks and behaves.
@@ -74,9 +84,11 @@ export default function Messages() {
   const [loading, setLoading] = useState(true);
   const [accountsError, setAccountsError] = useState(null);
   const accountsRequest = useRef(0);
+  const accountsLoadedRef = useRef(false);
 
   const fetchAccounts = useCallback(async () => {
     const request = ++accountsRequest.current;
+    accountsLoadedRef.current = true;
     setLoading(true);
     await getMessageAccounts({ silent: true })
       .then((data) => {
@@ -99,9 +111,17 @@ export default function Messages() {
     setAccounts(prev => (typeof updater === 'function' ? updater(prev || []) : updater));
   }, []);
 
+  // Preload the active tab chunk in parallel with any account fetch, and skip
+  // fetching email-provider accounts on tabs (iMessage, Signal, Contacts) that
+  // don't use them.
   useEffect(() => {
+    TAB_LOADERS[activeTab]?.().catch(() => {});
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!ACCOUNT_TAB_IDS.has(activeTab) || accountsLoadedRef.current) return;
     fetchAccounts();
-  }, [fetchAccounts]);
+  }, [activeTab, fetchAccounts]);
 
   // Deep-link cleanup: only the tabs that declare `recordParam` use the shared
   // :chatKey segment. Drop a stale second segment if the user lands on e.g.

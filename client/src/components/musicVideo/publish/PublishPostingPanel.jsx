@@ -7,6 +7,7 @@ import { safeReadJsonStorage, safeRemoveStorage } from '../../../lib/safeStorage
 import { ExternalLink, X as XIcon, LogIn, Link as LinkIcon, Check, ChevronDown, ChevronRight, ImageOff, ImagePlus, Undo2 } from '../../icons';
 import PublishCard from './PublishCard.jsx';
 import GalleryImagePicker from '../../imageGen/GalleryImagePicker';
+import MediaImage from '../../MediaImage';
 import ListLoadError from '../../ui/ListLoadError.jsx';
 import { DISTROKID_GENRES, DISTROKID_REMEMBERED_OPTIONS, suggestDistrokidGenres } from '../../../../../server/lib/distrokidGenres.js';
 import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
@@ -152,7 +153,7 @@ function StoryImagePicker({ idFor, thumbnails, frame, galleryFile, onFrame, onGa
           {galleryFile ? (
             <button type="button" role="radio" aria-checked="true" tabIndex={roving === 'gallery' ? 0 : -1} aria-label="Gallery image" title={galleryFile}
               onClick={() => setPickerOpen(true)} className={tile(true)}>
-              <img src={`/data/images/${encodeURIComponent(galleryFile)}`} alt="" loading="lazy" className="w-full h-full object-cover" />
+              <MediaImage thumbnail src={`/data/images/${encodeURIComponent(galleryFile)}`} alt="" loading="lazy" className="w-full h-full object-cover" />
               {mark}
             </button>
           ) : null}

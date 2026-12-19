@@ -2,9 +2,13 @@ import { memo, useState, useEffect, useCallback, useMemo, useRef, Suspense } fro
 import { Link } from '../lib/router/index.js';
 import BrailleSpinner from '../components/BrailleSpinner';
 import LayoutPicker from '../components/dashboard/LayoutPicker';
-import LayoutEditor from '../components/dashboard/LayoutEditor';
 import DashboardGrid, { readingOrderIds, reconcileGrid, synthesizeGrid } from '../components/dashboard/DashboardGrid.jsx';
-import DashboardDockView from '../components/dashboard/DashboardDockView.jsx';
+import { lazyWithReload } from '../lib/lazyWithReload';
+
+// Keep the layout editor modal and dock workspace out of the default grid
+// dashboard chunk until the user opens layout editing or switches to dock view.
+const LayoutEditor = lazyWithReload(() => import('../components/dashboard/LayoutEditor'));
+const DashboardDockView = lazyWithReload(() => import('../components/dashboard/DashboardDockView.jsx'));
 import { WIDGETS_BY_ID, FALLBACK_LAYOUT } from '../components/dashboard/widgetRegistry.jsx';
 import { readLayoutCache, streamsForWidgets, writeLayoutCache } from '../components/dashboard/dashboardBoot.js';
 import WidgetSkeleton from '../components/dashboard/WidgetSkeleton';
@@ -515,15 +519,17 @@ export default function Dashboard() {
 
       {visibleWidgets.length > 0 && (
         showDock ? (
-          <DashboardDockView
-            key={activeLayout?.id}
-            layoutId={activeLayout?.id}
-            grid={renderGrid}
-            layoutName={activeLayout?.name}
-            menuHost={dockMenuHost}
-            visibleWidgets={visibleWidgets}
-            renderWidget={renderWidget}
-          />
+          <Suspense fallback={<div className="flex items-center justify-center h-24"><BrailleSpinner text="Loading dock view" /></div>}>
+            <DashboardDockView
+              key={activeLayout?.id}
+              layoutId={activeLayout?.id}
+              grid={renderGrid}
+              layoutName={activeLayout?.name}
+              menuHost={dockMenuHost}
+              visibleWidgets={visibleWidgets}
+              renderWidget={renderWidget}
+            />
+          </Suspense>
         ) : (
           <>
             {editingGrid && (
@@ -559,15 +565,17 @@ export default function Dashboard() {
       )}
 
       {editorOpen && layoutsConfirmed && layouts.length > 0 && (
-        <LayoutEditor
-          layouts={layouts}
-          activeLayoutId={activeLayoutId}
-          limits={layoutLimits}
-          onClose={() => setEditorOpen(false)}
-          onSave={saveLayout}
-          onDelete={deleteLayoutById}
-          onDuplicate={duplicateLayout}
-        />
+        <Suspense fallback={null}>
+          <LayoutEditor
+            layouts={layouts}
+            activeLayoutId={activeLayoutId}
+            limits={layoutLimits}
+            onClose={() => setEditorOpen(false)}
+            onSave={saveLayout}
+            onDelete={deleteLayoutById}
+            onDuplicate={duplicateLayout}
+          />
+        </Suspense>
       )}
     </PageLayout>
   );

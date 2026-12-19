@@ -28,7 +28,7 @@ it('shows inherited details and mutes only the selected shot', async () => {
   fireEvent.click(marker.closest('summary'));
   expect(screen.getByText('Keep the tire flat')).toBeInTheDocument();
   expect(screen.queryByText('Use a spare')).not.toBeInTheDocument();
-  expect(screen.getByRole('img', { name: 'tire.png' })).toHaveAttribute('src', '/data/images/tire.png');
+  expect(screen.getByRole('img', { name: 'tire.png' })).toHaveAttribute('src', '/data/image-thumbnails/tire.webp');
   fireEvent.click(screen.getByRole('button', { name: 'Mute shot' }));
   await waitFor(() => expect(saveContinuityBinding).toHaveBeenCalledWith(scope, 'second', 'tire', {
     range: { kind: 'shot' }, fromSeconds: null, muted: true, override: null,

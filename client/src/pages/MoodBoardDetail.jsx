@@ -1,5 +1,5 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
-import { useState, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, useSearchParams, useLocation, Link } from '../lib/router/index.js';
 import { ArrowLeft, Download, ImageIcon, LayoutGrid, Palette, Plus, Save, Sparkles } from '../components/icons';
@@ -133,6 +133,14 @@ function MoodBoardEditor({ id }) {
   const location = useLocation();
   const sheetEntry = Boolean(location.state?.boardToolSheet);
   const sheetOpen = !wide && Boolean(urlTool) && sheetEntry;
+  const toolsVisible = wide || sheetOpen;
+  // Mount each tool panel only when first revealed (on desktop rail or opened
+  // phone sheet), then keep it mounted so drafts and uploads survive switching.
+  const [visitedTools, setVisitedTools] = useState(() => new Set());
+  useEffect(() => {
+    if (!toolsVisible || visitedTools.has(activeTool)) return;
+    setVisitedTools((prev) => new Set(prev).add(activeTool));
+  }, [toolsVisible, activeTool, visitedTools]);
   const selectTool = useCallback((tool) => {
     setLastTool(tool);
     safeWriteStorage(BOARD_TOOL_STORAGE_KEY, tool);
@@ -240,12 +248,15 @@ function MoodBoardEditor({ id }) {
   const analyzedCount = items.filter(isMoodBoardItemAnalyzed).length;
   const posterSrc = moodBoardPosterSrc(board);
 
-  const toolPanels = {
-    add: <MoodBoardAddPanel id={id} onItemAdded={addItem} />,
-    import: <MoodBoardImportPanel board={board} onBoardChange={setBoard} />,
-    style: <MoodBoardStylePanel board={board} onBoardChange={setBoard} />,
-    generate: <MoodBoardGeneratePanel key={id} board={board} disabled={Boolean(metaDirty || savingMeta)} embedded />,
-    collage: <MoodBoardCollagePanel board={board} onBoardChange={setBoard} />,
+  const renderToolPanel = (toolId) => {
+    switch (toolId) {
+      case 'add': return <MoodBoardAddPanel id={id} onItemAdded={addItem} />;
+      case 'import': return <MoodBoardImportPanel board={board} onBoardChange={setBoard} />;
+      case 'style': return <MoodBoardStylePanel board={board} onBoardChange={setBoard} />;
+      case 'generate': return <MoodBoardGeneratePanel key={id} board={board} disabled={Boolean(metaDirty || savingMeta)} embedded />;
+      case 'collage': return <MoodBoardCollagePanel board={board} onBoardChange={setBoard} />;
+      default: return null;
+    }
   };
 
   return (
@@ -410,11 +421,15 @@ function MoodBoardEditor({ id }) {
               ariaLabel="Board tool"
               controlsIdPrefix="board-tool"
             />
-            {BOARD_TOOLS.map(({ id: toolId }) => (
-              <div key={toolId} id={`board-tool-${toolId}`} role="tabpanel" aria-labelledby={tabButtonId('board-tool', toolId)} hidden={activeTool !== toolId}>
-                {toolPanels[toolId]}
-              </div>
-            ))}
+            {BOARD_TOOLS.map(({ id: toolId }) => {
+              const isCurrent = activeTool === toolId;
+              const mounted = (toolsVisible && isCurrent) || visitedTools.has(toolId);
+              return (
+                <div key={toolId} id={`board-tool-${toolId}`} role="tabpanel" aria-labelledby={tabButtonId('board-tool', toolId)} hidden={!isCurrent}>
+                  {mounted ? renderToolPanel(toolId) : null}
+                </div>
+              );
+            })}
           </div>
         </BoardToolSurface>
       </div>
