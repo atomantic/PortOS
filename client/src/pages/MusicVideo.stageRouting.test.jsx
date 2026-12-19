@@ -1,6 +1,6 @@
 import { openProject, openStage, stagePreloads } from './MusicVideo.testFixtures.jsx';
 import { openDisclosure } from '../test/openDisclosure.js';
-import { beforeAll, describe, it, expect } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, it, expect } from 'vitest';
 import { PROJECT_WITH_CLIP, providerModelsState, PROJECT_NO_CLIP, PROJECT_ANALYZED, MV_ROUTES, settle, STAGE_TABS, openSettings, closeSettings, LocationProbe, NavTo, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
 import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
@@ -56,6 +56,13 @@ describe('MusicVideo stage-only nav URLs (#10303)', () => {
 });
 
 describe('MusicVideo stage tabs (#9243)', () => {
+  // The dock leaves its players unmounted while folded below xl; these tests drive the desktop dock.
+  const realMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = (query) => ({ matches: !query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {} });
+  });
+  afterEach(() => { window.matchMedia = realMatchMedia; });
+
   const renderAt = (path) => render(
     <MemoryRouter initialEntries={[path]}>
       <LocationProbe />
@@ -434,6 +441,14 @@ describe('MusicVideo stage tabs (#9243)', () => {
       }
       await openStage('board', false);
       expect(screen.queryByRole('button', { name: 'Expand preview into main area' })).toBeNull();
+    });
+
+    // Uniquely catches a CSS-hidden folded dock still downloading its media below xl (#24341).
+    it('mounts no player in the folded dock below xl', async () => {
+      window.matchMedia = (query) => ({ matches: query.includes('max-width'), media: query, addEventListener() {}, removeEventListener() {} });
+      await openProject({ ...PROJECT_WITH_CLIP, renderHistoryId: 'rh-9' }, 'setup');
+      expect(await screen.findByLabelText('Preview source')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Final render preview')).toBeNull();
     });
 
     it('plays the final render first and keeps a picked draft across stage tabs', async () => {

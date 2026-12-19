@@ -176,7 +176,7 @@ const incomingOpacity = (effect, t, fps) => {
   return Math.min(1, (t - effect.windowStartSec) / (effect.cutSec - effect.windowStartSec + 1 / fps));
 };
 
-function ToggleClip({ scene, projectId, toggle, audioRef, time, layered, fps, beats = [] }) {
+function ToggleClip({ scene, projectId, toggle, audioRef, time, layered, fps, beats = [], touched = false }) {
   const mediaRef = useRef(null);
   const still = sceneVisualLayer(scene, { layered }) === 'still';
   const file = useVideoFileSrc(!still ? scene.videoHistoryId || null : null);
@@ -207,7 +207,7 @@ function ToggleClip({ scene, projectId, toggle, audioRef, time, layered, fps, be
   if (src) {
     return (
       <PreviewVideo key={src} videoRef={mediaRef} audioRef={audioRef} active={time >= toggle.windowStartSec && time < toggle.cutSec}
-        src={src} muted playsInline preload="auto" onLoadedMetadata={() => apply(audioRef.current?.currentTime || 0)}
+        src={src} muted playsInline preload={touched ? 'auto' : 'none'} onLoadedMetadata={() => apply(audioRef.current?.currentTime || 0)}
         data-testid="beat-toggle-clip" style={{ opacity: 0 }} className={className} />
     );
   }
@@ -313,7 +313,7 @@ function AnimaticPictures({ project, playback }) {
         const incoming = playedScene(scenes.find((scene) => scene.sceneId === toggle.toSceneId), allScenes);
         return incoming ? (
           <ShotColorMatchFrame key={`toggle:${toggle.toSceneId}:${incoming.videoHistoryId || ''}`} project={project} scene={incoming} className="pointer-events-none absolute inset-0 h-full w-full">
-            <ToggleClip scene={incoming} projectId={project?.id} toggle={toggle} audioRef={audioRef} time={time} layered={layered} fps={stillFps} beats={beats} />
+            <ToggleClip scene={incoming} projectId={project?.id} toggle={toggle} audioRef={audioRef} time={time} layered={layered} fps={stillFps} beats={beats} touched={touched} />
           </ShotColorMatchFrame>
         ) : null;
       })}
