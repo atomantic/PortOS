@@ -16,7 +16,7 @@ export const createProvider = (data, options = {}) => request('/providers', {
   body: JSON.stringify(data),
   ...options,
 }).then(invalidateAfter);
-export const deleteProvider = (id) => request(`/providers/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(invalidateAfter);
+export const deleteProvider = (id, options = {}) => request(`/providers/${encodeURIComponent(id)}`, { method: 'DELETE', ...options }).then(invalidateAfter);
 // Mint the TUI half of an existing CLI provider's harness. No body: the sibling
 // is built from the stored record plus the harness recipe's interactive argv,
 // so the connection details never get retyped (and never get retyped WRONG,
@@ -49,7 +49,7 @@ export const createProviderPreset = (body, options) => request('/providers/prese
   body: JSON.stringify(body),
   ...options,
 }).then(invalidateAfter);
-export const testProvider = (id) => request(`/providers/${encodeURIComponent(id)}/test`, { method: 'POST' });
+export const testProvider = (id, options = {}) => request(`/providers/${encodeURIComponent(id)}/test`, { method: 'POST', ...options });
 
 // Vision diagnostics run only after an explicit user action.
 export const getProviderVisionHealth = (id, options) => request(`/providers/${encodeURIComponent(id)}/vision-health`, options);

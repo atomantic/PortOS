@@ -60,7 +60,7 @@ export const SOFTWARE_API_CONTRACTS = {
     get: summarized('List AI providers', 'Providers with derived readiness, scoped models and redacted secrets, plus the active provider id', { schema: providerListResponse }),
   },
   '/api/providers/active': {
-    get: summarized('Read the active provider', 'The active provider with redacted secrets; the body is empty when none is configured', { schema: providerRecord }),
+    get: summarized('Read the active provider', 'The active provider with redacted secrets; the body is JSON null when none is configured', { schema: providerRecord.nullable() }),
     put: summarized('Set the active provider', 'The newly active provider', { schema: providerRecord, errors: { ...validationFailure('Invalid body'), ...providerNotFound } }),
   },
   '/api/providers/samples': {

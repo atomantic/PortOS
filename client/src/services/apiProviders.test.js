@@ -88,3 +88,17 @@ describe('provider id paths', () => {
     ]);
   });
 });
+
+describe('option forwarding (#24436)', () => {
+  it('forwards options from deleteProvider, testProvider and setActiveProvider to request', async () => {
+    request.mockResolvedValue({});
+    const api = await import('./apiProviders.js');
+    const signal = new AbortController().signal;
+    await api.deleteProvider('p1', { silent: true, signal });
+    await api.testProvider('p1', { silent: true });
+    await api.setActiveProvider('p1', { silent: true });
+    expect(request.mock.calls[0][1]).toMatchObject({ method: 'DELETE', silent: true, signal });
+    expect(request.mock.calls[1][1]).toMatchObject({ method: 'POST', silent: true });
+    expect(request.mock.calls[2][1]).toMatchObject({ method: 'PUT', body: JSON.stringify({ id: 'p1' }), silent: true });
+  });
+});

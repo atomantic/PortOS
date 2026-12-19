@@ -106,3 +106,14 @@ describe('GET /api/api-docs/openapi.json', () => {
     expect(res.body.errors.some((error) => error.code === 'VALIDATION_ERROR')).toBe(true);
   });
 });
+
+describe('GET /api/api-docs/internal/openapi.json — provider contracts (#24436)', () => {
+  it('publishes the active provider as nullable and PUT /bootstraps with a request body', async () => {
+    const res = await request(buildApp()).get('/api/api-docs/internal/openapi.json');
+    const active = res.body.paths['/api/providers/active'].get.responses[200].content['application/json'].schema;
+    expect(active.nullable).toBe(true);
+    const bootstraps = res.body.paths['/api/providers/bootstraps'].put;
+    expect(bootstraps.requestBody.required).toBe(true);
+    expect(bootstraps.requestBody.content['application/json'].schema).toBeDefined();
+  });
+});

@@ -215,6 +215,16 @@ export const credentialBootstrapsSettingsSchema = z.record(
 );
 
 /**
+ * `PUT /api/providers/bootstraps` body: the `{ bootstraps }` wrapper (strict, so
+ * stray top-level keys are refused) or the bare slug map. Both forms are checked
+ * in one schema so the route can validate `req.body` whole and OpenAPI publishes it.
+ */
+export const credentialBootstrapsBodySchema = z.union([
+  z.object({ bootstraps: credentialBootstrapsSettingsSchema }).strict(),
+  credentialBootstrapsSettingsSchema,
+]);
+
+/**
  * `POST /api/providers/presets` (#7565) — "Save as preset": a composite id
  * becomes a stored, derived preset. The composite's own grammar is checked
  * here; whether it is RUNNABLE (harness enabled, service known, compatible) is
