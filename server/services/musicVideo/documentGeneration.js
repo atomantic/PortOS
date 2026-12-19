@@ -18,7 +18,7 @@ import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { withCreativeLatitude } from '../../lib/creativeLatitude.js';
 import { createRequire } from 'node:module';
 import { ServerError } from '../../lib/errorHandler.js';
-import { getFilmStyleGrammar, renderFilmStyleGrammarPrompt } from '../../lib/filmStyleGrammars.js';
+import { getFilmStyleGrammar, renderFilmStyleGrammarPrompt } from '../../lib/film/filmStyleGrammars.js';
 import { resolveNarrativeEvents } from '../../lib/musicVideo/musicVideoNarrativeEvents.js';
 import { isDeterministicCodeSource, MUSIC_VIDEO_CODE_SOURCE_MAX } from '../../lib/musicVideo/musicVideoValidation.js';
 import { summarizeMusicVideoMediumPlan } from '../../lib/musicVideo/musicVideoMediumPlan.js';

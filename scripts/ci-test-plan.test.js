@@ -641,8 +641,10 @@ it('projects transitive browser consumers through the planner CLI without replac
     write(leaf, 'export const value = 1;\n');
     write(unrelated, 'export const value = 2;\n');
     write('server/services/bridge.js', "export { value } from './example/leaf';\n");
-    write(staticSuite, "import '../services/bridge.js';\n");
-    write(deferredSuite, "export const load = () => import('../services/bridge.js');\n");
+    // Resolve the bridge from each suite's own directory: the registry decides how deep a suite sits.
+    const bridgeFrom = (suite) => posix.relative(posix.dirname(suite), 'server/services/bridge.js');
+    write(staticSuite, `import '${bridgeFrom(staticSuite)}';\n`);
+    write(deferredSuite, `export const load = () => import('${bridgeFrom(deferredSuite)}');\n`);
     write(independentSuite, [
       '// import (#2120)',
       'const fixture = `export * from "./ProbeBarrel"; import(unknown)`;',

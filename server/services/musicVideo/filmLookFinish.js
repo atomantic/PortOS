@@ -2,7 +2,7 @@
  * Film-look finishing pass for footage renders.
  *
  * A composed or plain-cut music video is an ffmpeg encode, so the project's
- * film look (lib/filmLook.js) cannot be installed in a page the way a
+ * film look (lib/film/filmLook.js) cannot be installed in a page the way a
  * composition-document render installs it (documentRenderInitScripts). This
  * pass gives those encoders the identical filter after the fact: the finished
  * MP4 plays full-frame in a one-video page in the composition browser, the
@@ -13,7 +13,7 @@
  * The pass changes only what the look changes: the render plays with its
  * levels as encoded (stageRender) over a black base (BLACK_BASE).
  * Chrome draws that filter on the CPU (seconds a frame), so the pass first
- * checks a frame of the WebGL2 port (lib/filmLookGpu.js) against it and uses
+ * checks a frame of the WebGL2 port (lib/film/filmLookGpu.js) against it and uses
  * the GPU only when the two match and the GPU is faster.
  *
  * A steady title card (lib/musicVideo/musicVideoTitleCard.js) must not be in the picture
@@ -26,8 +26,8 @@ import { copyFile, link, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filmLookRuntimeSource, hasFilmLookDisplay, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
-import { filmLookGpuRuntimeSource } from '../../lib/filmLookGpu.js';
+import { filmLookRuntimeSource, hasFilmLookDisplay, isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { filmLookGpuRuntimeSource } from '../../lib/film/filmLookGpu.js';
 import { normalizeTitleCard, titleCardVisible, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
 import { shotCamera, shotFilmLook } from '../../lib/musicVideo/musicVideoFilmLook.js';
 import { admitFilmLookWeb, encodeFilmLookWeb } from './filmLookWebEncoder.js';
@@ -67,7 +67,7 @@ function filmLookWindows(project, { fps, frames, offsetSec }) {
  *
  * The look is drawn by the SVG filter the runtime init script installs, until
  * `__portosFilmLookFinish.useGpu(true)` hands it to the WebGL2 renderer
- * (lib/filmLookGpu.js): the SVG filter comes off, a canvas over the video
+ * (lib/film/filmLookGpu.js): the SVG filter comes off, a canvas over the video
  * shows the same picture, and every seek redraws it for its song frame before
  * resolving.
  *

@@ -7,7 +7,7 @@
  * does (three-box blurs, Skia's feTurbulence, 8-bit premultiplied intermediates), for the footage
  * film-look finishing pass.
  *
- * Film look on the GPU — the same picture `filmLookFilterMarkup` (lib/filmLook.js)
+ * Film look on the GPU — the same picture `filmLookFilterMarkup` (lib/film/filmLook.js)
  * describes, drawn with WebGL2 fragment shaders instead of Chrome's CPU SVG
  * filter, so the footage finishing pass costs milliseconds a frame instead of
  * seconds.

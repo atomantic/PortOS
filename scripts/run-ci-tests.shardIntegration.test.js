@@ -243,7 +243,7 @@ it('partitions complete browser profiles before per-shard memo reuse and preserv
     const animaticOwner = owner('services/musicVideo/animaticCapture.browser.test.js');
     expect(animaticOwner).toBe(owner('services/musicVideo/documentTemplateParity.browser.test.js'));
     expect(animaticOwner).not.toBe(owner('routes/musicVideoRichAuthoring.browser.test.js'));
-    const gpu = 'lib/filmLookGpu.browser.test.js';
+    const gpu = 'lib/film/filmLookGpu.browser.test.js';
     expect(owner(gpu)).toBe(0);
     expect(selections.smoke[1]).toContain(gpu);
     expect(selections.smoke[0]).toContain('services/musicVideo/animaticCapture.browser.test.js');
@@ -388,7 +388,7 @@ it('keeps explicit DB selectors with the DB runner (#13455)', async () => {
 
 it('rejects empty browser coverage except explicitly deferred smoke-only inputs', () => {
   for (const [profile, files, expected] of [
-    ['fidelity', [], 1], ['fidelity', ['server/lib/filmLook.browser.test.js'], 1],
+    ['fidelity', [], 1], ['fidelity', ['server/lib/film/filmLook.browser.test.js'], 1],
     ['full', [], 1], ['smoke', [], 1],
     ['smoke', ['server/routes/musicVideoRichAuthoring.browser.test.js'], 0],
   ]) {

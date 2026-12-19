@@ -6,8 +6,8 @@
 // project elapsed time.
 
 const BROWSER_SUITE_OWNERS = {
-  'server/lib/filmLook.browser.test.js': 1,
-  'server/lib/filmLookGpu.browser.test.js': 1,
+  'server/lib/film/filmLook.browser.test.js': 1,
+  'server/lib/film/filmLookGpu.browser.test.js': 1,
   'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 1,
   'server/routes/catalogGreyboxViewer.browser.test.js': 2,
   'server/routes/musicVideoProductionReview.browser.test.js': 2,
@@ -62,8 +62,8 @@ export const FULL_BROWSER_SHARD_COUNT = 7;
 // animatic capture across the four runners. Pair template parity with
 // audio/timeline and keep the split effects suite on another runner.
 const FOUR_SHARD_OWNERS = {
-  'server/lib/filmLook.browser.test.js': 2,
-  'server/lib/filmLookGpu.browser.test.js': 3,
+  'server/lib/film/filmLook.browser.test.js': 2,
+  'server/lib/film/filmLookGpu.browser.test.js': 3,
   'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 4,
   'server/routes/catalogGreyboxViewer.browser.test.js': 4,
   'server/routes/musicVideoProductionReview.browser.test.js': 4,
@@ -111,8 +111,8 @@ const FOUR_SHARD_OWNERS = {
 // spread the audio/timeline shard's other captures onto quieter runners.
 // Run 46040128104 also put too many serial captures on shards 2 and 3.
 const FULL_SHARD_OWNERS = {
-  'server/lib/filmLook.browser.test.js': 7,
-  'server/lib/filmLookGpu.browser.test.js': 6,
+  'server/lib/film/filmLook.browser.test.js': 7,
+  'server/lib/film/filmLookGpu.browser.test.js': 6,
   'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 2,
   'server/routes/catalogGreyboxViewer.browser.test.js': 2,
   'server/routes/musicVideoProductionReview.browser.test.js': 1,
@@ -159,14 +159,14 @@ const FULL_SHARD_OWNERS = {
 // the 106s animatic capture. Four-shard smoke already
 // separates GPU film look from animatic capture and shares the full owners.
 const TWO_SHARD_SMOKE_OVERRIDES = {
-  'server/lib/filmLookGpu.browser.test.js': 2,
+  'server/lib/film/filmLookGpu.browser.test.js': 2,
 };
 
 // Cold smoke run 45947826202 had no rich authoring, and serial templates
 // extended the parallel parity shard. Keep this override small so only
 // moved suites need a second full-run memo partition.
 const SEVEN_SHARD_SMOKE_OVERRIDES = {
-  'server/lib/filmLookGpu.browser.test.js': 5,
+  'server/lib/film/filmLookGpu.browser.test.js': 5,
   'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 1,
   'server/routes/musicVideoProductionReview.browser.test.js': 5,
   'server/services/codeAnimation/poster.realBrowser.test.js': 6,

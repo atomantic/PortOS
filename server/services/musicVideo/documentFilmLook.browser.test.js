@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium } from 'playwright-core';
 import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
 import { browserSuiteCanRun, resolveTestChrome } from '../../lib/browserSuiteGate.js';
-import { filmLookPreset } from '../../lib/filmLook.js';
+import { filmLookPreset } from '../../lib/film/filmLook.js';
 import { documentRenderInitScripts } from './documentRender.js';
 
 const chrome = resolveTestChrome();

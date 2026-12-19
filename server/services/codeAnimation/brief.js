@@ -29,7 +29,7 @@ import { extractJson } from '../../lib/jsonExtract.js';
 import { renderCanonForPrompt } from '../../lib/universePromptRenderers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { moodBoardSection, universeStyleLines } from '../../lib/styleSourcePrompt.js';
-import { getFilmStyleGrammar } from '../../lib/filmStyleGrammars.js';
+import { getFilmStyleGrammar } from '../../lib/film/filmStyleGrammars.js';
 import { CODE_ANIMATION_LIMITS, PACING_RULE } from './prompt.js';
 
 // What separates a studio short from a moving screensaver, distilled from how

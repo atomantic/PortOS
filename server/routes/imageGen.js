@@ -105,7 +105,7 @@ const imageGenUploads = optionalUploadFields(IMAGE_UPLOAD_FIELDS, {
   fileFilter: (_req, file, cb) => cb(null, ACCEPTED_INIT_IMAGE_MIME.has((file.mimetype || '').toLowerCase())),
 });
 
-// Film look (lib/filmLook.js) baked into a new copy of a gallery still — the
+// Film look (lib/film/filmLook.js) baked into a new copy of a gallery still — the
 // same SVG filter the music-video preview and final render apply, rendered in
 // the composition browser at the image's own size. Synchronous like Clean:
 // writes a `_look-<preset>-<id>.png` variant + sidecar beside the untouched

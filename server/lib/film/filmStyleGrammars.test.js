@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FILM_STYLE_GRAMMARS, FILM_STYLE_PROMPT_MAX_CHARS, renderFilmStyleGrammarPrompt } from './filmStyleGrammars.js';
 import { FILM_STYLE_PARTS, filmStyleGrammarSchema } from './filmStyleGrammarValidation.js';
-import { PII_PATTERNS } from './piiRedactionPatterns.js';
+import { PII_PATTERNS } from '../piiRedactionPatterns.js';
 
 const SECTION_HEADINGS = {
   essence: 'Essence:', rendering: 'Rendering:', colourLogic: 'Colour:', type: 'Type:', motion: 'Motion:',

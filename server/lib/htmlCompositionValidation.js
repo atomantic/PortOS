@@ -5,7 +5,7 @@
  */
 
 import { z } from './schema/index.js';
-import { knownFilmStyleIdSchema } from './filmStyleGrammars.js';
+import { knownFilmStyleIdSchema } from './film/filmStyleGrammars.js';
 import { DEFAULT_LAUNCH_VIDEO_TONE, LAUNCH_VIDEO_TONE_IDS } from './launchVideoTones.js';
 
 export const appLaunchVideoPublishSchema = z.object({

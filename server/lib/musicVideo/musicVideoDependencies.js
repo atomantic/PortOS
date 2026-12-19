@@ -4,7 +4,7 @@
  * Versioned take/evidence provenance, dependency comparisons and bounded selective-repair previews.
  */
 import { canonicalSnapshotChecksum } from '../snapshotChecksum.js';
-import { isFilmLookNeutral } from '../filmLook.js';
+import { isFilmLookNeutral } from '../film/filmLook.js';
 import { musicVideoOverscan } from './musicVideoFilmLook.js';
 import { activeShotColorMatch } from '../shotColorMatch.js';
 import { shotImageTreatment } from './musicVideoImageTreatments.js';

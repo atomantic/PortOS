@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished } from 'vitest';
 import sharp from 'sharp';
 import { browserSuiteCanRun } from '../../lib/browserSuiteGate.js';
-import { filmLookPreset } from '../../lib/filmLook.js';
+import { filmLookPreset } from '../../lib/film/filmLook.js';
 import { prerequisites, project, still, useAnimaticCaptureBrowserFixture } from './animaticCapture.browser.test.fixture.js';
 
 const canRun = browserSuiteCanRun('animatic overlay frame capture', prerequisites);

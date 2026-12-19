@@ -17,9 +17,9 @@
  * Pure leaf: data + renderer, no I/O. The record contract lives in
  * `filmStyleGrammarValidation.js`.
  */
-import { deepFreeze } from './deepFreeze.js';
-import { ServerError } from './errorHandler.js';
-import { trimTo } from './textUtils.js';
+import { deepFreeze } from '../deepFreeze.js';
+import { ServerError } from '../errorHandler.js';
+import { trimTo } from '../textUtils.js';
 import { FILM_STYLE_PARTS, filmStyleIdSchema, filmStylePartsSchema } from './filmStyleGrammarValidation.js';
 
 /** Upper bound for one rendered grammar prompt section, in characters. */

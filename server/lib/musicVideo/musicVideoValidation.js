@@ -27,7 +27,7 @@ import { GROK_VIDEO_DURATIONS } from '../grokVideoClip.js';
 import { hostedClipFieldSchemas } from '../hostedVideoClipFields.js';
 import { HIGGSFIELD_VIDEO_RESOLUTIONS } from '../higgsfieldVideoModels.js';
 import { GOOGLE_VIDEO_RESOLUTIONS } from '../googleVideoModels.js';
-import { knownFilmStyleIdSchema } from '../filmStyleGrammars.js';
+import { knownFilmStyleIdSchema } from '../film/filmStyleGrammars.js';
 import { NARRATIVE_EVENT_KINDS } from './musicVideoNarrativeEvents.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, MUSIC_VIDEO_FRAME_FITS, MUSIC_VIDEO_LYRIC_ROLES, MUSIC_VIDEO_LYRIC_SIZES, MUSIC_VIDEO_STILL_MOVES, MUSIC_VIDEO_TEXT_ZONES, MUSIC_VIDEO_VISUAL_LAYERS } from './musicVideoLayers.js';
 import { IMAGE_EFFECT_SEC_RANGE, MUSIC_VIDEO_IMAGE_EFFECTS, PHOTO_LAYOUT_RANGES, PHOTO_SEQUENCE_LIMIT, PHOTO_SEQUENCE_OVERLAP_MAX_FRAMES, PHOTO_SEQUENCE_RATES } from './musicVideoImageEffects.js';

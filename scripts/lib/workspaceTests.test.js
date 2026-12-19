@@ -100,10 +100,10 @@ describe('workspace test enumeration', () => {
 
   it('drops the registered browser suites for an explicit unit owner on every platform', () => {
     const all = listWorkspaceTests('server', { repoRoot: REPO_ROOT, platform: 'linux', env: {} });
-    expect(all).toContain('lib/filmLook.browser.test.js');
+    expect(all).toContain('lib/film/filmLook.browser.test.js');
     for (const platform of ['linux', 'darwin', 'win32']) {
       const owned = listWorkspaceTests('server', { repoRoot: REPO_ROOT, platform, env: { PORTOS_CI_BROWSER_OWNER: 'unit' } });
-      expect(owned).not.toContain('lib/filmLook.browser.test.js');
+      expect(owned).not.toContain('lib/film/filmLook.browser.test.js');
     }
     expect(listWorkspaceTests('server', { repoRoot: REPO_ROOT, platform: 'darwin', env: {} })).toEqual(all);
   });

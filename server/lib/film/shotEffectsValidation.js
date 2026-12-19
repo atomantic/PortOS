@@ -1,7 +1,7 @@
 // Shared Zod schemas for per-shot film look, cut transitions, wipes, cut handovers and in-shot glitches across Music Video and Film projects.
 
 import { z } from '../schema/index.js';
-import { filmLookSchema } from '../filmLookValidation.js';
+import { filmLookSchema } from './filmLookValidation.js';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC,
   MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS,
@@ -38,7 +38,7 @@ export const shotCutEffectSchema = z.object({
 
 // Per-shot finishing fields shared by Music Video scenes and Film draft shots.
 export const shotFinishingFields = {
-  // The shot's own film look (lib/filmLook.js); null follows the camera/project look.
+  // The shot's own film look (lib/film/filmLook.js); null follows the camera/project look.
   filmLook: filmLookSchema.nullable().optional(),
   // A glitch over the cut into / out of this shot (musicVideoTransitions.js); null clears it.
   transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional(),

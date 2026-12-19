@@ -8,7 +8,7 @@ import { IMAGE_GEN_MODES } from './generationModes.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX } from './imageGenCapabilities.js';
 import { musicVideoCastInputsSchema } from './musicVideo/musicVideoValidation.js';
 import { universeVisualProfileSchema } from './universeVisualProfileValidation.js';
-import { filmLookBakeSchema } from './filmLookValidation.js';
+import { filmLookBakeSchema } from './film/filmLookValidation.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { continuityShotSchema } from './continuityValidation.js';
 import { promptAdditionsSchema } from './modelInput.js';

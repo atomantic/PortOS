@@ -3,7 +3,7 @@
 import { voiceOverLinesSchema } from '../../projectVoiceOver.js';
 import { z } from '../../schema/index.js';
 import { recordRenderPinFields } from '../../sharedSchemas.js';
-import { filmLookSchema } from '../../filmLookValidation.js';
+import { filmLookSchema } from '../../film/filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greyboxVocabulary.js';
 import { MUSCRIPTOR_MODELS } from '../../muscriptorModels.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
@@ -614,7 +614,7 @@ export const musicVideoProjectCreateSchema = z.object({
   composition: musicVideoCompositionSchema.nullable().optional(),
   voiceOverLines: voiceOverLinesSchema.optional(),
   soundBed: musicVideoSoundBedSchema.nullable().optional(),
-  // The finishing film look (lib/filmLook.js); null = none.
+  // The finishing film look (lib/film/filmLook.js); null = none.
   filmLook: filmLookSchema.nullable().optional(),
   templateEffects: musicVideoTemplateEffectsSchema.nullable().optional(),
   // Percent cropped from each edge of the picture before the matte and the look (0–8). Null crops nothing.
@@ -671,7 +671,7 @@ export const musicVideoProjectUpdateSchema = z.object({
   voiceOverLines: voiceOverLinesSchema.optional(),
   soundBed: musicVideoSoundBedSchema.nullable().optional(),
   audioLayers: z.array(musicVideoAudioLayerPatchSchema).max(MUSIC_VIDEO_AUDIO_LAYER_LIMIT).optional(),
-  // The finishing film look (lib/filmLook.js); null = none.
+  // The finishing film look (lib/film/filmLook.js); null = none.
   filmLook: filmLookSchema.nullable().optional(),
   templateEffects: musicVideoTemplateEffectsSchema.nullable().optional(),
   // Percent cropped from each edge of the picture before the matte and the look (0–8). Null crops nothing.

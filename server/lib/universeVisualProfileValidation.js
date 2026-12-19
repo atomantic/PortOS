@@ -3,7 +3,7 @@
  */
 
 import { z } from './schema/index.js';
-import { filmLookSchema } from './filmLookValidation.js';
+import { filmLookSchema } from './film/filmLookValidation.js';
 import { PHOTOGRAPHY_FIELDS, VISUAL_PROFILE_TEXT_MAX } from './universeVisualProfile.js';
 
 const text = z.string().max(VISUAL_PROFILE_TEXT_MAX).refine(value => !value.includes('\0'), 'Photography direction cannot contain NUL').optional();

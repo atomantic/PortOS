@@ -296,7 +296,7 @@ export const FEATURE_AREAS = Object.freeze([
     codeGlobs: [
       'server/routes/{musicVideo,filmRoutes,filmStyles,continuousVideoEpisode}*',
       'server/routes/musicVideo/**',
-      'server/lib/{musicVideo,filmLook,filmStyle,shot,previousShotNote}*',
+      'server/lib/{musicVideo,shot,previousShotNote}*',
       'server/lib/musicVideo/**',
       'server/services/{musicVideo,film,previz}*',
       'server/services/{musicVideo,film}/**',

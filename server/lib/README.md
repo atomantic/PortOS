@@ -42,7 +42,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `egress/` | Confinement for fetches made by external programs: a per-job loopback proxy that only reaches vetted public hosts, and log-safe rendering of the URLs they were given. |
 | `eidoverse/` | Eidoverse world, city, foundation, observation, and loopback helpers. Orchestration lives in `server/services/eidoverse/`. |
 | `fableLoom/` | Fable Loom graph, playback, validation, and production helpers. Orchestration lives in `server/services/fableLoom/`. |
-| `film/` | Shared finishing and per-shot effect validation schemas reused across Film and Music Video projects. |
+| `film/` | Film look (SVG and WebGL2 finishing filter), film style grammars, previz, script, and shared finishing and per-shot effect validation schemas reused across Film and Music Video projects. |
 | `github/` | Pull-request actions shared by the GitHub inbox and notification automation. |
 | `grok/` | Isolated Grok media invocation and scoped output handling. |
 | `humanActivity/` | Pure normalizers and candidate builders for the human activity timeline. |

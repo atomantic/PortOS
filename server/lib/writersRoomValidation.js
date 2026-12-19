@@ -23,7 +23,7 @@ import {
   PSYCHOLOGY_DRIVE_AXES,
 } from './characterFramework.js';
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
-import { filmLookSchema } from './filmLookValidation.js';
+import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { nullishString } from './sharedSchemas.js';
 

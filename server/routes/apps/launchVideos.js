@@ -11,7 +11,7 @@ import { copyFileGuarded } from '../../lib/fileCore.js';
 import { PORTOS_API_URL_TOKEN } from '../../lib/portosUrls.js';
 import { APP_LAUNCH_VIDEO_PROMPT } from '../../services/taskPromptDefaults/appLaunchVideo.js';
 import { APP_LAUNCH_VIDEO_PUBLISH_PROMPT } from '../../services/taskPromptDefaults/appLaunchVideoPublish.js';
-import { renderFilmStyleGrammarPrompt } from '../../lib/filmStyleGrammars.js';
+import { renderFilmStyleGrammarPrompt } from '../../lib/film/filmStyleGrammars.js';
 import { renderLaunchVideoTonePrompt } from '../../lib/launchVideoTones.js';
 import { loadApp, pathExists } from './shared.js';
 import { installMotionKit, MOTION_KIT_FILENAME } from '../../services/htmlComposition/motionKit.js';

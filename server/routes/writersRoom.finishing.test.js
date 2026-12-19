@@ -4,7 +4,7 @@ import { makePathsProxy, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
-import { filmLookPreset } from '../lib/filmLook.js';
+import { filmLookPreset } from '../lib/film/filmLook.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-finishing-') }));

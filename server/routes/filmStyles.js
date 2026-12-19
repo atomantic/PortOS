@@ -1,10 +1,10 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { filmStyleParamsSchema } from '../lib/filmStyleGrammarValidation.js';
+import { filmStyleParamsSchema } from '../lib/film/filmStyleGrammarValidation.js';
 import {
   FILM_STYLE_GRAMMARS, getFilmStyleGrammar, summarizeFilmStyleGrammar,
-} from '../lib/filmStyleGrammars.js';
+} from '../lib/film/filmStyleGrammars.js';
 
 // Read-only film style grammar catalog (#10252). The list is the picker
 // projection; `/:id` returns the full record; `/:id/prompt` previews the

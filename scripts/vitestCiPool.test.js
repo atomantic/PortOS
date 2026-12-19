@@ -124,7 +124,7 @@ it.each([1, 2])('runs parallel units before exclusive, nonduplicated captures an
       });`);
     }
     for (const [name, path] of [
-      ['film-look', 'lib/filmLook.browser.test.js'],
+      ['film-look', 'lib/film/filmLook.browser.test.js'],
       ['animatic', 'services/musicVideo/animaticCapture.browser.test.js'],
       ['greybox', 'routes/catalogGreyboxViewer.browser.test.js'],
       ['poster', 'services/codeAnimation/poster.realBrowser.test.js'],

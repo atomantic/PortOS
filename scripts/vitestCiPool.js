@@ -48,8 +48,8 @@ export const EXCLUSIVE_CAPTURE_TESTS = [
   // The 96-frame ASCII export also shares capture and encoder resources.
   'services/codeAnimation/export.realBrowser.test.js',
   // Exact SVG-filter screenshots hit the 30s CI budget alongside parallel tests.
-  'lib/filmLook.browser.test.js',
-  'lib/filmLookGpu.browser.test.js',
+  'lib/film/filmLook.browser.test.js',
+  'lib/film/filmLookGpu.browser.test.js',
   // Save-frame pixel parity uses the same exact SVG film look and two-second
   // paused-video settle contract; keep unrelated browser work out of its budget.
   'services/musicVideo/animaticCapture.browser.test.js',

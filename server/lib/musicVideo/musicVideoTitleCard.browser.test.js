@@ -6,7 +6,7 @@ import { pathWithin } from '../../../lib/pathWithin.js';
 import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
 import sharp from 'sharp';
 import { browserSuiteCanRun, resolveTestChrome } from '../browserSuiteGate.js';
-import { filmLookRuntimeSource } from '../filmLook.js';
+import { filmLookRuntimeSource } from '../film/filmLook.js';
 import { TITLE_CARD_FONT_FACES, titleCardRuntimeSource } from './musicVideoTitleCard.js';
 
 /**

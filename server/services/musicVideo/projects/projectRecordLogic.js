@@ -28,7 +28,7 @@ import { ensureSceneTakes } from '../takes.js';
 import { normalizeComposition, invalidateCompositionTiming, withStoredCompositionDocument } from '../composition.js';
 import { normalizeSoundBed } from '../soundBed.js';
 import { applyAudioLayersPatch, normalizeAudioLayers } from '../audioLayers.js';
-import { normalizeFilmLook } from '../../../lib/filmLook.js';
+import { normalizeFilmLook } from '../../../lib/film/filmLook.js';
 import { DEFAULT_NEW_PROJECT_TEMPLATE_EFFECTS, normalizeTemplateEffects } from '../../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { normalizeOverscan } from '../../../lib/musicVideo/musicVideoFilmLook.js';
 import { normalizeProductionMedium } from '../../../lib/musicVideo/musicVideoProductionMedium.js';
