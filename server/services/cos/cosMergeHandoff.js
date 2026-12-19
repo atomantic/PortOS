@@ -77,7 +77,7 @@ function reviewEvidenceAccepted({ status, head: reviewedHead, delivery }, head, 
 /** Read-only target check shared by orphan review and its eventual workspace launch.
  * This is permission to inspect one head, never merge admission or proof of review.
  */
-export async function validateCleanupReviewTarget({ target, workspacePath, requireCheckout = false, launchTaskId = null }) {
+export async function validateCleanupReviewTarget({ target, workspacePath, requireCheckout = false, launchTaskId = null, inspectExhaustedRepair = false }) {
   if (!isPlainObject(target) || target.version !== 1 || !SHA_PATTERN.test(target.headSha || '')
     || !target.branch || !target.repoPath || !target.repository) return 'review-target-invalid';
   const pr = parsePullRequestUrl(target.prUrl);
@@ -92,7 +92,9 @@ export async function validateCleanupReviewTarget({ target, workspacePath, requi
   const ownerTask = await getTaskById(target.ownerTaskId).catch(() => null);
   if (!ownerTask || prHeldForOperator(ownerTask)
     || resolvePrCompletion(ownerTask.metadata) !== target.prCompletion) return 'review-policy-held';
-  if (ownerTask.status !== 'completed' && !(ownerTask.id === launchTaskId && ['pending', 'in_progress'].includes(ownerTask.status))) return 'review-task-not-completed';
+  const exhaustedRepair = inspectExhaustedRepair && !launchTaskId && isExhaustedMergeOnGreen(ownerTask, target.ownerId);
+  if (!exhaustedRepair && ownerTask.status !== 'completed'
+    && !(ownerTask.id === launchTaskId && ['pending', 'in_progress'].includes(ownerTask.status))) return 'review-task-not-completed';
   const { getAppById } = await import('../apps.js');
   const app = ownerTask.metadata?.app ? await getAppById(ownerTask.metadata.app).catch(() => null) : null;
   if (ownerTask.metadata?.app && (!app || !samePath(app.repoPath, target.repoPath))) return 'review-app-changed';
@@ -110,7 +112,8 @@ export async function validateCleanupReviewTarget({ target, workspacePath, requi
   // an operator hold arriving while those reads run must win before dispatch.
   const currentOwnerTask = await getTaskById(target.ownerTaskId).catch(() => null);
   if (!currentOwnerTask || currentOwnerTask.status !== ownerTask.status || currentOwnerTask.metadata?.app !== ownerTask.metadata?.app
-    || prHeldForOperator(currentOwnerTask) || resolvePrCompletion(currentOwnerTask.metadata) !== target.prCompletion) return 'review-policy-held';
+    || prHeldForOperator(currentOwnerTask) || resolvePrCompletion(currentOwnerTask.metadata) !== target.prCompletion
+    || (exhaustedRepair && !isExhaustedMergeOnGreen(currentOwnerTask, target.ownerId))) return 'review-policy-held';
   if (launchTaskId) {
     const launchTask = await getTaskById(launchTaskId).catch(() => null);
     const saved = launchTask?.metadata?.cleanupReviewTarget;
@@ -119,6 +122,12 @@ export async function validateCleanupReviewTarget({ target, workspacePath, requi
   }
   return null;
 }
+
+// Reconciliation can repair the delivery without retrying the old task.
+const isExhaustedMergeOnGreen = (task, ownerId) => task?.status === 'blocked'
+  && task.metadata?.blockedCategory === 'task-recovery-exhausted' && !task.metadata.blocker
+  && task.metadata.deliveryDecisionAgentId === ownerId
+  && resolvePrCompletion(task.metadata) === PR_COMPLETIONS.MERGE_ON_GREEN;
 
 const lowerLogin = (value) => String(value ?? '').replace(/^@+/, '').toLowerCase();
 
@@ -176,7 +185,7 @@ async function forgeReviewSubmittedOnHead(target, logins, forgeAccount) {
  * owner into merge admission. Ambiguous history and optional/no-review policies
  * retain the branch; pending CI by itself never creates cognitive work.
  */
-export async function inspectCompletedOwnerReview({ agentId = null, repoPath, branch, prUrl, headSha, worktreePath }) {
+export async function inspectCompletedOwnerReview({ agentId = null, repoPath, branch, prUrl, headSha, worktreePath, repairEvidence = null }) {
   const held = reason => ({ disposition: 'held', reason });
   const { readBranchCompletionPolicies, readBranchCompletionHold } = await import('../branchCompletionPolicy.js');
   const agents = await readBranchCompletionPolicies({ repairIndex: false }).catch(() => null);
@@ -195,7 +204,9 @@ export async function inspectCompletedOwnerReview({ agentId = null, repoPath, br
   const task = await getTaskById(agent.taskId).catch(() => undefined);
   if (task === undefined) return held('review-task-unavailable');
   if (!task) return held('review-task-missing');
-  if (task.id !== agent.taskId || task.status !== 'completed') return held('review-task-not-completed');
+  const exhaustedRepair = isExhaustedMergeOnGreen(task, agent.id) && repairEvidence?.head === headSha
+    && (repairEvidence.conflicts === true || repairEvidence.changesRequested === true || repairEvidence.checks?.length > 0);
+  if (task.id !== agent.taskId || (task.status !== 'completed' && !exhaustedRepair)) return held('review-task-not-completed');
   const policy = resolvePrCompletion(task.metadata);
   if (agentPrHeldForOperator(agent, task)) return held('review-policy-held');
   const policyHold = await readBranchCompletionHold({ repoPath, branch, prUrl, tip: headSha, agents });
@@ -215,7 +226,7 @@ export async function inspectCompletedOwnerReview({ agentId = null, repoPath, br
   if (recordedPr && prIdentity(recordedPr) !== prIdentity(prUrl)) return held('review-owner-pr-mismatch');
   const target = { version: 1, repository, repoPath, branch, prUrl, headSha, worktreePath,
     ownerId: agent.id, ownerStartedAt: agent.startedAt, ownerTaskId: task.id, prCompletion: policy };
-  const invalid = await validateCleanupReviewTarget({ target, workspacePath: worktreePath, requireCheckout: true });
+  const invalid = await validateCleanupReviewTarget({ target, workspacePath: worktreePath, requireCheckout: true, inspectExhaustedRepair: exhaustedRepair });
   if (invalid) return held(invalid);
   const { readClaimOwnershipAgents } = await import('./cosClaimOwnership.js');
   const { claimCheckoutOwnerReason } = await import('../../lib/claimContinuation.js');
@@ -240,6 +251,7 @@ export async function inspectCompletedOwnerReview({ agentId = null, repoPath, br
     && entry.handoff?.headSha === headSha && entry.handoff?.agentId === agent.id && entry.handoff?.taskId === task.id
     && entry.handoff?.startedAt === agent.startedAt && entry.handoff?.repository === repository && entry.handoff?.receiptId);
   if (handoff) return { disposition: 'join-existing', reason: 'review-handoff-exists', appId: app.id };
+  if (exhaustedRepair) return { disposition: 'reconcile-repair', reason: 'review-task-recovery-exhausted', reviewTarget: target };
   if (policy === PR_COMPLETIONS.MERGE_ON_GREEN) return { ...held('review-not-required'), agentId: agent.id, originalTask: task,
     roster: await followUpRoster(task, policy), reviewTarget: target };
   const roster = await followUpRoster(task, PR_COMPLETIONS.REVIEW_THEN_MERGE);

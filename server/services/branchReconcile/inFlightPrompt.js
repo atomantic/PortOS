@@ -304,6 +304,9 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
       const { localHead, publishedHead } = b.unpublishedFastForward;
       lines.push(`- Unpublished fast-forward: the local branch head \`${localHead}\` is strictly ahead of the PR's published head \`${publishedHead}\` and no owner remains to publish it. Verify before publishing (run the repository's pre-push gate, e.g. \`npm run pregate\` where it exists, plus the touched workspaces' tests), then push with \`git push --force-with-lease=${b.branch}:${publishedHead} origin ${b.branch}\`. If the lease is refused or the published head is no longer \`${publishedHead}\`, do not force it: stop and report the branch as held (delivery-head-moved). Once published, continue with this branch's Do line.`);
     }
+    if (b.deliveryRepair) {
+      lines.push(`- Delivery repair at scanned head ${b.deliveryRepair.head}: recheck the head and inspect failed checks, conflicts or requested changes before editing. Fix and test the cause, not just rerun unchanged failures. Follow required checks and reviews to merge, then verify cleanup. Do not reset the original task's retry budget.`);
+    }
     if (typeof b.behind === 'number') {
       lines.push(`- Drift: ${b.behind} commit(s) behind \`${defaultBranch}\`${typeof b.ahead === 'number' ? `, ${b.ahead} ahead` : ''}`);
     }
