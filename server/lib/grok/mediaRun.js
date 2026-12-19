@@ -100,6 +100,21 @@ function mediaEnv(grokHome) {
   };
 }
 
+// Restricted macOS builds with a verified output failure (#23709, #24235). Match the
+// exact reproduced version and tool selection so other builds and tools run normally.
+// Both messages mean nothing was submitted, unlike a post-submission save failure.
+const OUTPUT_UNAVAILABLE_ADVICE = 'Choose another renderer or import an existing clip; upgrading Grok has not restored this.';
+function restrictedOutputUnavailable({ version, tools, inputs }) {
+  if (!inputs.length || tools.length !== 1) return null;
+  if ((version === '2.0.21' || version === '2.0.25') && tools[0] === 'image_to_video') {
+    return `Grok ${version} on macOS cannot save a restricted image-to-video clip. No generation was submitted. ${OUTPUT_UNAVAILABLE_ADVICE}`;
+  }
+  if (version === '2.0.21' && tools[0] === 'reference_to_video') {
+    return `Grok 2.0.21 on macOS cannot confirm output for a restricted cast-reference video, which previously ended with no clip. No generation was submitted. ${OUTPUT_UNAVAILABLE_ADVICE}`;
+  }
+  return null;
+}
+
 /**
  * Prepare and inspect exactly the home, workspace and enforced profile used at launch.
  * `catalog` is the CLI's detected tool catalog; `inputs` are the job's staged
@@ -147,15 +162,10 @@ export async function prepareGrokMediaRun({ bin, scratchDir, tools, prompt, cata
     throw scopeError(coding ? 'the CLI could not inspect the operator workspace' : 'the CLI could not enforce the media sandbox');
   }
   const version = assertGrokMediaInspection(result.stdout, cwd);
-  // #23709: the macOS 2.0.21 native tool reads the frame but then fails
-  // saving the paid result, even with a job-specific project asset grant.
-  // Limit this to the verified failing path so fixed builds can run normally.
-  if (!coding && !legacy && process.platform === 'darwin' && version === '2.0.21'
-    && inputs.length && tools.length === 1 && tools[0] === 'image_to_video') {
-    throw new ServerError(
-      'Grok 2.0.21 on macOS cannot save a restricted image-to-video clip. No generation was submitted. Update Grok, choose another renderer or import an existing clip.',
-      { status: 503, code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE' },
-    );
+  const unavailable = !coding && !legacy && process.platform === 'darwin'
+    ? restrictedOutputUnavailable({ version, tools, inputs }) : null;
+  if (unavailable) {
+    throw new ServerError(unavailable, { status: 503, code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE' });
   }
   const allowed = [...new Set([...tools, ...(coding ? OPERATOR_TOOLS : [])])];
   const scopedArgs = [
@@ -206,13 +216,13 @@ const RESTRICTED_TOOL_ERRORS = {
     unread: /^Could not read .*\. No video was generated\./i,
     unreadMessage: 'Restricted Grok render could not read the source frame: this Grok CLI refused the job\'s scoped read of its staged input. Update the Grok CLI; PortOS did not widen file access.',
     unsaved: /^Failed to save generated video: permission denied/i,
-    unsavedMessage: 'Restricted Grok render could not save the clip. Check the gallery and usage before retrying. Update Grok or choose another renderer.',
+    unsavedMessage: 'Restricted Grok render could not save the clip. The request was submitted: check usage and history before retrying. Choose another renderer or import an existing clip; upgrading Grok has not restored this.',
   },
   image: {
     unread: /^Could not read .*\. No image was generated\./i,
     unreadMessage: 'Restricted Grok render could not read a staged input image: this Grok CLI refused the job\'s scoped read of its staged input. Update the Grok CLI; PortOS did not widen file access.',
     unsaved: /^Failed to save generated image: permission denied/i,
-    unsavedMessage: 'Restricted Grok render could not save the image. Check the gallery and usage before retrying. Update Grok or choose another renderer.',
+    unsavedMessage: 'Restricted Grok render could not save the image. The request was submitted: check usage and history before retrying. Choose another renderer or import an existing image; upgrading Grok has not restored this.',
   },
 };
 
@@ -227,17 +237,20 @@ const RESTRICTED_TOOL_ERRORS = {
 export function restrictedGrokMediaError(tail, kind) {
   const known = RESTRICTED_TOOL_ERRORS[kind];
   if (!known) return null;
+  let later = false;
   for (const line of String(tail ?? '').split('\n').reverse()) {
     let event;
     try { event = JSON.parse(line); } catch { continue; }
-    if (event?.type === 'tool_call') return null;
+    if (event?.type === 'tool_call') { later = true; continue; }
     if (event?.type !== 'tool_call_update' || !event.status) continue;
+    // A later successful result means a retry worked; only failures are explained.
     if (event.status !== 'failed') return null;
     const reason = event.content?.[0]?.content?.text;
-    if (typeof reason !== 'string') return null;
-    if (known.unread.test(reason)) return known.unreadMessage;
-    if (known.unsaved.test(reason)) return known.unsavedMessage;
-    return null;
+    // Callers consult this only when no artifact exists, so a save denial stays
+    // actionable even if another tool call or a turn limit followed it.
+    if (typeof reason === 'string' && known.unsaved.test(reason)) return known.unsavedMessage;
+    if (!later && typeof reason === 'string' && known.unread.test(reason)) return known.unreadMessage;
+    later = true;
   }
   return null;
 }

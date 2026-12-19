@@ -141,6 +141,7 @@ beforeEach(async () => {
   vi.stubEnv('GROK_HOME', TEST_ROOT);
   spawnCalls.length = 0;
   catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.unified);
+  catalogProbe.version.mockReset();
   videoGenEvents.removeAllListeners();
   grok._internals.setHarvestTimeoutForTests(10);
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
@@ -182,26 +183,83 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     if (code) expect(error).toContain('Max turns reached');
   });
 
-  it('preflights the macOS native save denial before a paid run, retaining operator and other build support', async () => {
+  it.each([
+    ['2.0.21', 'image_to_video', {}, /image-to-video clip. No generation was submitted/],
+    ['2.0.25', 'image_to_video', {}, /Grok 2\.0\.25 on macOS cannot save a restricted image-to-video clip. No generation was submitted/],
+    ['2.0.21', 'reference_to_video', { castReferences: [{ path: 'CAST', label: 'Example Cast' }] }, /cast-reference video.*No generation was submitted/],
+  ])('preflights restricted macOS output on %s with %s before a paid run', async (version, _tool, extra, message) => {
     const restore = pinPlatform('darwin');
     try {
-      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false };
-      catalogProbe.version.mockReturnValueOnce('2.0.21').mockReturnValueOnce('2.0.21').mockReturnValueOnce('2.0.22');
-      const refused = grok.generateVideo({ ...input, jobId: 'mac-save' });
+      const cast = join(TEST_ROOT, 'cast.png');
+      await writeFile(cast, 'synthetic cast');
+      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false, jobId: `mac-${version}-${_tool}` };
+      if (extra.castReferences) input.castReferences = [{ path: cast, label: 'Example Cast' }];
+      catalogProbe.version.mockReturnValue(version);
+      const refused = grok.generateVideo(input);
       await expect(refused).rejects.toMatchObject({ code: 'GROK_MEDIA_OUTPUT_UNAVAILABLE', status: 503 });
-      await expect(refused).rejects.toThrow(/No generation was submitted. Update Grok/);
+      await expect(refused).rejects.toThrow(message);
+      await expect(refused).rejects.not.toThrow(/Update Grok/);
       await expect(refused).rejects.not.toThrow(TEST_ROOT);
       expect(spawnCalls).toHaveLength(0);
-      expect(existsSync(scratchDirFor('mac-save'))).toBe(false);
-      await grok.generateVideo({ ...input, grokOperatorRender: true });
-      expect(spawnCalls[0].args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
-      await closeChild();
-      await grok.generateVideo(input);
-      expect(spawnCalls[1].args).toContain('dontAsk');
-      await closeChild(1);
+      expect(existsSync(scratchDirFor(input.jobId))).toBe(false);
     } finally {
       restore();
     }
+  });
+
+  it('keeps operator, other builds and other tools running on macOS', async () => {
+    const restore = pinPlatform('darwin');
+    try {
+      const cast = join(TEST_ROOT, 'cast.png');
+      await writeFile(cast, 'synthetic cast');
+      const input = { prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false };
+      const withCast = { ...input, castReferences: [{ path: cast, label: 'Example Cast' }] };
+      catalogProbe.version.mockReturnValue('2.0.21');
+      await grok.generateVideo({ ...input, grokOperatorRender: true });
+      expect(spawnCalls[0].args.slice(0, 2)).toEqual(['--sandbox', 'disabled']);
+      await closeChild(0, 1);
+      // 2.0.25 reference_to_video is not a reproduced failure.
+      catalogProbe.version.mockReturnValue('2.0.25');
+      await grok.generateVideo(withCast);
+      expect(spawnCalls[1].args).toContain('dontAsk');
+      await closeChild(1, 1);
+      catalogProbe.version.mockReturnValue('2.0.22');
+      await grok.generateVideo(input);
+      expect(spawnCalls[2].args).toContain('dontAsk');
+      await closeChild(2, 1);
+      expect(spawnCalls).toHaveLength(3);
+    } finally {
+      restore();
+    }
+  });
+
+  it.each(['linux', 'win32'])('does not preflight 2.0.25 image-to-video on %s', async (platform) => {
+    const restore = pinPlatform(platform);
+    try {
+      catalogProbe.version.mockReturnValue('2.0.25');
+      await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME, grokOperatorRender: false });
+      expect(spawnCalls[0].args).toContain('dontAsk');
+      await closeChild(0, 1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('keeps a native save denial actionable when another tool call and a turn limit follow', async () => {
+    const failed = vi.fn();
+    videoGenEvents.on('failed', failed);
+    grok._internals.setHarvestTimeoutForTests(1);
+    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
+    const { child } = spawnCalls[0];
+    const denied = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated video: permission denied /private/out.mp4' } }] };
+    child.stdout.emit('data', Buffer.from(`${JSON.stringify(denied)}\n${JSON.stringify({ type: 'tool_call', name: 'image_to_video' })}\n`));
+    child.stderr.emit('data', Buffer.from('Max turns reached /private/input.png\n'));
+    await closeChild(0, 1);
+    const error = failed.mock.calls[0][0].error;
+    expect(error).toContain('could not save the clip');
+    expect(error).toContain('check usage and history');
+    expect(error).toContain('Max turns reached');
+    expect(error).not.toMatch(/\/private\/|Update Grok/);
   });
 
   // A delegated POST /api/video-gen reaches the provider with grokOperatorRender false (#23709).
