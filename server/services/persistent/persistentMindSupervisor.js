@@ -14,9 +14,9 @@ import { randomUUID } from 'crypto';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
 import {
   PERSISTENT_MIND_LIMITS,
+  endActiveTurn,
   nextPersistentMindWakeAt,
   normalizePersistentMindState,
-  persistentMindBackoffMs,
   persistentMindTurnIsStale,
 } from '../../lib/persistent/persistentMind.js';
 import { isDaemonRunning, loadState, saveState, withStateLock } from '../cos/cosState.js';
@@ -32,7 +32,7 @@ import { createUsageLimitRecovery, turnHasLiveCall } from './persistentMindRecov
 import { createLocalRuntimeRecovery } from './persistentMindLocalRuntimeRecovery.js';
 import { activeLocalRuntimeWait } from '../../lib/persistent/persistentMindLocalRuntimeWait.js';
 import { localRuntimeReadyEvents } from '../localLlm/localRuntimeReadyEvents.js';
-import { createPersistentMindTurnRunner, quietSelfWake, releaseClaimedWake, turnElapsedMs } from './persistentMindTurnRunner.js';
+import { createPersistentMindTurnRunner, quietSelfWake } from './persistentMindTurnRunner.js';
 
 export { createPersistentMindAttachment, deletePersistentMindAttachment } from './persistentMindAttachments.js';
 export { PERSISTENT_MIND_USAGE_LIMIT_PROBE_EVENT_ID, persistentMindUsageLimitRetryAt } from './persistentMindRecoveryProbes.js';
@@ -330,20 +330,15 @@ export async function stopPersistentMind({ waitForTurn = false } = {}) {
   const endedAt = new Date().toISOString();
   const result = await mutateMindState((mind) => {
     const wasStarted = mind.started;
-    const interruptedTurnId = mind.activeTurn?.id || null;
-    const interruptedStartedAt = mind.activeTurn?.startedAt || null;
-    let next = mind;
-    if (mind.activeTurn) next = releaseClaimedWake(next, mind.activeTurn.wake);
+    const status = mind.enabled ? 'idle' : 'disabled';
+    const ended = endActiveTurn(mind, { status, reason: 'Persistent mind stopped', endedAt });
     return {
       mind: {
-        ...next,
+        ...ended.mind,
         started: false,
-        status: mind.enabled ? 'idle' : 'disabled',
-        activeTurn: null,
         pauseReason: null,
-        nextEligibleWakeAt: null,
       },
-      value: { wasStarted, interruptedTurnId, interruptedStartedAt, mindId: mind.mindId },
+      value: { wasStarted, interruptedTurnId: ended.turn?.id || null, elapsedMs: ended.event.elapsedMs, mindId: mind.mindId },
     };
   });
   if (result.value.wasStarted || result.value.interruptedTurnId) {
@@ -357,7 +352,7 @@ export async function stopPersistentMind({ waitForTurn = false } = {}) {
         status: result.state.status,
         error: 'Persistent mind stopped',
         ...(result.value.interruptedTurnId
-          ? { elapsedMs: turnElapsedMs(result.value.interruptedStartedAt, endedAt) }
+          ? { elapsedMs: result.value.elapsedMs }
           : {}),
       },
     });
@@ -417,24 +412,27 @@ export async function checkPersistentMindWatchdog(now = Date.now()) {
   return { interrupted: result.interrupted };
 }
 
+const RECOVERED_TURN_REASON = 'Recovered an orphaned persistent mind turn after restart';
+
 export async function initializePersistentMindSupervisor() {
   runtime.stopping = false;
   await cleanupPersistentMindAttachments();
   const recovered = await mutateMindState((mind, root) => {
     if (!mind.enabled || !mind.started) return { mind };
     let next = mind;
-    const orphanedTurnId = mind.activeTurn?.id || null;
+    const recoveredAt = new Date().toISOString();
+    // Restart recovery: runtime is the last recorded heartbeat, never the downtime.
+    const ended = endActiveTurn(mind, {
+      status: 'interrupted', reason: RECOVERED_TURN_REASON, retry: true, endedAt: recoveredAt, recovered: true,
+    });
+    const orphanedTurnId = ended?.turn?.id || null;
+    let recoveredEvent = null;
     if (mind.activeTurn) {
-      next = releaseClaimedWake(next, mind.activeTurn.wake);
-      const failureCount = next.failureCount + 1;
+      recoveredEvent = ended.event;
       next = {
-        ...next,
-        activeTurn: null,
-        status: 'interrupted',
-        pauseReason: 'Recovered an orphaned persistent mind turn after restart',
-        failureCount,
-        lastError: 'Recovered an orphaned persistent mind turn after restart',
-        nextEligibleWakeAt: new Date(Date.now() + persistentMindBackoffMs(failureCount)).toISOString(),
+        ...ended.mind,
+        pauseReason: RECOVERED_TURN_REASON,
+        lastError: RECOVERED_TURN_REASON,
       };
     } else if (next.queuedMessages.length === 0 && !next.selfWake) {
       const base = next.lastCompletedAt ? Date.parse(next.lastCompletedAt) : Date.now();
@@ -447,7 +445,7 @@ export async function initializePersistentMindSupervisor() {
         ),
       };
     }
-    return { mind: next, value: { orphanedTurnId, mindId: mind.mindId } };
+    return { mind: next, value: { orphanedTurnId, recoveredEvent, mindId: mind.mindId } };
   });
   if (recovered.value?.orphanedTurnId) {
     await appendMindEvent({
@@ -455,9 +453,13 @@ export async function initializePersistentMindSupervisor() {
       mindId: recovered.value.mindId,
       turnId: recovered.value.orphanedTurnId,
       eventId: `mind-restart-recovered:${recovered.value.orphanedTurnId}`,
+      at: recovered.value.recoveredEvent.at,
       data: {
-        status: 'interrupted',
-        error: 'Recovered an orphaned persistent mind turn after restart',
+        status: recovered.value.recoveredEvent.status,
+        error: recovered.value.recoveredEvent.reason,
+        ...(recovered.value.recoveredEvent.elapsedUnknown
+          ? { elapsedUnknown: true }
+          : { elapsedMs: recovered.value.recoveredEvent.elapsedMs }),
       },
     });
   }

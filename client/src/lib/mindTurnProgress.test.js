@@ -203,6 +203,13 @@ describe('mindTurnActivityRuntimeMs', () => {
     expect(mindTurnActivityRuntimeMs(activity)).toBe(185_000);
   });
 
+  it('reports unknown, not a downtime-inclusive span, for a turn recovered after restart', () => {
+    expect(mindTurnActivityRuntimeMs([
+      { kind: 'mind.wake', at: '2026-09-01T00:00:00.000Z' },
+      { kind: 'mind.failed', at: '2026-09-01T09:00:00.000Z', data: { elapsedUnknown: true } },
+    ])).toBeNull();
+  });
+
   it('derives runtime from wake/request to terminal timestamps for historical turns', () => {
     expect(mindTurnActivityRuntimeMs([
       { kind: 'mind.wake', at: '2026-09-01T00:00:00.000Z' },

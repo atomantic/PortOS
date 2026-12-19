@@ -8,13 +8,13 @@ import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { isPersistentMindCallDenial } from '../../lib/persistent/persistentMindTrajectory.js';
 import {
   PERSISTENT_MIND_LIMITS,
-  holdPersistentMindWake,
+  endActiveTurn,
   normalizePersistentMindState,
   persistentMindMessageReceipt,
   persistentMindBackoffMs,
-  persistentMindWakeConsumesAttempt,
-  requeuePersistentMindWake,
+  releaseClaimedWake,
   takeNextPersistentMindWake,
+  turnElapsedMs,
 } from '../../lib/persistent/persistentMind.js';
 import { isDaemonRunning, loadState } from '../cos/cosState.js';
 import { emitLog } from '../cos/cosEvents.js';
@@ -49,11 +49,7 @@ import { nowIso } from '../../lib/primitives/nowIso.js';
 const errorMessage = (error) => String(error?.message || error || 'Persistent mind turn failed')
   .slice(0, PERSISTENT_MIND_LIMITS.MAX_REASON_CHARS);
 
-export function turnElapsedMs(startedAt, endedAt) {
-  const start = Date.parse(startedAt);
-  const end = Date.parse(endedAt);
-  return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
-}
+export { releaseClaimedWake, turnElapsedMs };
 
 const QUIET_SELF_WAKE_REASON = 'maximum quiet period elapsed';
 
@@ -68,21 +64,6 @@ export function quietSelfWake(turnId, quietPeriodMs = PERSISTENT_MIND_LIMITS.MAX
     notBefore: new Date(baseAt + quietPeriodMs).toISOString(),
   };
 }
-
-/**
- * Hand a claimed wake back to durable state when its turn is abandoned.
- *
- * An interrupted temporary thinking session is an uncertain consumed attempt:
- * the abort races whatever the provider already started, and no durable record
- * can say whether that call was billed. Every such wake is retired rather than
- * requeued, so resuming it stays an explicit user decision; an ordinary message
- * or self-wake keeps its free automatic retry.
- */
-export const releaseClaimedWake = (mind, wake) => (
-  persistentMindWakeConsumesAttempt(wake)
-    ? holdPersistentMindWake(mind, wake)
-    : requeuePersistentMindWake(mind, wake)
-);
 
 function resolveTurnProfile({ selfThinkingRequest, thinkingPresetId, thinkingSelection, config }) {
   if (selfThinkingRequest) return resolvePersistentMindSelfThinkingRequest({ request: selfThinkingRequest, config });
@@ -273,36 +254,29 @@ export function createPersistentMindTurnRunner({
     }
     const endedAt = nowIso();
     const result = await mutateMindState((mind, root) => {
-      if (mind.activeTurn?.id !== turnId) return { mind, value: null };
-      const startedAt = mind.activeTurn.startedAt;
       // Transport/slot waits may retry; a revoked route or uncertain inference
       // requires a fresh user submission.
-      const held = (consumedAttempt || retireWake || Boolean(mind.activeTurn.wake.thinkingRequest)) && persistentMindWakeConsumesAttempt(mind.activeTurn.wake);
-      const next = held
-        ? holdPersistentMindWake(mind, mind.activeTurn.wake)
-        : requeuePersistentMindWake(mind, mind.activeTurn.wake);
+      const retire = consumedAttempt || retireWake || Boolean(mind.activeTurn?.wake.thinkingRequest);
       // A hard usage-limit autopause mirrors pausePersistentMind: no backoff gate
       // and no failureCount climb. Auto-recovery probes (not ordinary wakes) clear
       // only this pause reason when the pinned provider is usable again.
-      const failureCount = paused ? next.failureCount : next.failureCount + 1;
+      const ended = endActiveTurn(mind, {
+        turnId, status, reason, retry: !paused, endedAt, wake: retire ? 'release' : 'requeue',
+      });
+      if (!ended) return { mind, value: null };
       return {
         mind: {
-          ...next,
-          activeTurn: null,
-          status,
+          ...ended.mind,
           pauseReason: reason,
-          failureCount,
           lastError: reason,
-          nextEligibleWakeAt: paused
-            ? null
-            : (retryAt || new Date(Date.now() + persistentMindBackoffMs(failureCount)).toISOString()),
+          nextEligibleWakeAt: paused ? null : (retryAt || ended.mind.nextEligibleWakeAt),
           // Fingerprinted under the same lock, so recovery can prove it resumes
           // on the route, role and grants this wake was refused under.
           localRuntimeWait: paused && localRuntimeWait
             ? { ...localRuntimeWait, fingerprint: persistentMindLocalRuntimeWaitFingerprint(root?.config), since: endedAt }
             : null,
         },
-        value: { held, startedAt },
+        value: { held: ended.wakeRetired, event: ended.event },
       };
     });
     // A superseded turn (interrupted, then possibly resumed) no longer owns the
@@ -322,7 +296,7 @@ export function createPersistentMindTurnRunner({
         retryAt: paused ? null : retryAt,
         consumedAttempt: consumedAttempt && held,
         requiresResubmission: held,
-        elapsedMs: turnElapsedMs(result.value?.startedAt, endedAt),
+        elapsedMs: result.value.event.elapsedMs,
       },
     });
     emitMindStatus(result.state);
@@ -435,8 +409,11 @@ export function createPersistentMindTurnRunner({
     if (generation !== runtime.generation) return;
     const completedAt = nowIso();
     const updated = await mutateMindState((mind, root) => {
-      if (mind.activeTurn?.id !== turnId) return { mind, value: null };
-      const startedAt = mind.activeTurn.startedAt;
+      const hasQueuedMessages = mind.queuedMessages.length > 0;
+      const ended = endActiveTurn(mind, {
+        turnId, status: hasQueuedMessages ? 'waiting' : 'idle', endedAt: completedAt, wake: 'consume',
+      });
+      if (!ended) return { mind, value: null };
       const messageId = mind.activeTurn.wake.kind === 'message'
         ? mind.activeTurn.wake.message.id
         : null;
@@ -469,11 +446,9 @@ export function createPersistentMindTurnRunner({
             )).toISOString(),
           }
         : quietSelfWake(turnId, quietPeriodMs, Date.parse(completedAt));
-      const hasQueuedMessages = mind.queuedMessages.length > 0;
       return {
         mind: {
-          ...mind,
-          activeTurn: null,
+          ...ended.mind,
           recentMessageIds,
           recentMessageFingerprints,
           selfWake: requestedWake,
@@ -482,10 +457,9 @@ export function createPersistentMindTurnRunner({
           nextEligibleWakeAt: null,
           failureCount: 0,
           lastError: null,
-          status: hasQueuedMessages ? 'waiting' : 'idle',
           pauseReason: null,
         },
-        value: { startedAt },
+        value: { event: ended.event },
       };
     });
     if (!updated.value) return;
@@ -502,7 +476,7 @@ export function createPersistentMindTurnRunner({
         effort: result?.effort || null,
         thinkingPresetId: result?.thinkingPresetId || null,
         summaryText: typeof result?.summary === 'string' ? result.summary : null,
-        elapsedMs: turnElapsedMs(updated.value.startedAt, completedAt),
+        elapsedMs: updated.value.event.elapsedMs,
       },
     });
     emitMindStatus(updated.state);
@@ -890,29 +864,17 @@ export function createPersistentMindTurnRunner({
   async function interruptActiveTurn(reason, status, { retry = false, expectedTurnId = null } = {}) {
     const endedAt = nowIso();
     const result = await mutateMindState((mind) => {
-      if (expectedTurnId && mind.activeTurn?.id !== expectedTurnId) {
-        return { mind, value: false };
-      }
-      const interrupted = Boolean(mind.activeTurn);
-      const startedAt = mind.activeTurn?.startedAt || null;
-      let next = mind;
-      if (mind.activeTurn) next = releaseClaimedWake(next, mind.activeTurn.wake);
-      const failureCount = retry ? next.failureCount + 1 : next.failureCount;
+      const ended = endActiveTurn(mind, { turnId: expectedTurnId, status, reason, retry, endedAt });
+      if (!ended) return { mind, value: { interrupted: false } };
       return {
         mind: {
-          ...next,
-          activeTurn: null,
-          status,
+          ...ended.mind,
           pauseReason: reason,
-          failureCount,
           // A pause or global hold is not a wake failure: keep the real last
           // error (OOM kill, canceled run, ...) visible next to the pause reason.
-          lastError: status === 'paused' || status === 'waiting' ? next.lastError : reason,
-          nextEligibleWakeAt: retry
-            ? new Date(Date.now() + persistentMindBackoffMs(failureCount)).toISOString()
-            : null,
+          lastError: status === 'paused' || status === 'waiting' ? ended.mind.lastError : reason,
         },
-        value: { interrupted, turnId: mind.activeTurn?.id || null, startedAt, mindId: mind.mindId },
+        value: { interrupted: Boolean(ended.turn), turnId: ended.turn?.id || null, mindId: mind.mindId, event: ended.event },
       };
     });
     if (result.value?.interrupted) {
@@ -927,7 +889,7 @@ export function createPersistentMindTurnRunner({
         data: {
           status,
           error: reason,
-          elapsedMs: turnElapsedMs(result.value.startedAt, endedAt),
+          elapsedMs: result.value.event.elapsedMs,
         },
       });
     }
