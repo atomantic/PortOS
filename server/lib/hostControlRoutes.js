@@ -79,7 +79,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/browser': 'open',
   // Messages, calendar, contacts and Tribe hold the operator's private records (#23134).
   '/api/calendar': 'operator',
-  '/api/capabilities': 'open',
+  // Setup posture probes tailscale, PM2 and provider CLIs and reports genome, account and network metadata (#24418).
+  '/api/capabilities': 'operator',
   '/api/catalog': 'open',
   '/api/character': 'open',
   '/api/code-animation': 'open',
@@ -431,7 +432,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Spawns `pm2 logs` per request or streams live PM2 output (#18224).
   'GET /api/apps/:id/logs',
   // Host runtime probes and repository inspection (#19025).
-  'GET /api/capabilities/getting-started',
   'GET /api/image-gen/setup/moss-install',
   'GET /api/voice/facetime/status',
   'GET /api/voice/avatar/status',
