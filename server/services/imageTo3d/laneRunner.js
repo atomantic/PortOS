@@ -21,6 +21,7 @@
 import { execFile, spawn } from '../../lib/childProcess.js';
 import { sleep as defaultSleep } from '../../lib/fileUtils.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
+import { retryWithBackoff } from '../../lib/retryWithBackoff.js';
 import { createLineReader } from '../../lib/streamLines.js';
 
 /** The one-liner the module probe runs; `find_spec` resolves without importing. */
@@ -184,33 +185,38 @@ export function runInstallSteps({
   });
 
   const runStepWithRetry = async (step) => {
-    for (let attempt = 0; ; attempt += 1) {
-      if (canceled) throw canceledError();
-      try {
-        await runStep(step);
-        return;
-      } catch (err) {
-        const failedStep = err?.code === `${codePrefix}_INSTALL_FAILED`;
-        const canRetry = failedStep && err.transient && attempt < maxRetries && !canceled;
-        if (!canRetry) {
-          if (step.optional && failedStep) {
+    try {
+      await retryWithBackoff(
+        async () => {
+          if (canceled) throw canceledError();
+          await runStep(step);
+        },
+        {
+          attempts: maxRetries + 1,
+          baseMs: 2000,
+          maxMs: 30000,
+          sleep,
+          retryIf: (err) => err?.code === `${codePrefix}_INSTALL_FAILED` && Boolean(err.transient) && !canceled,
+          onRetry: (_err, { attempt, delayMs }) => {
             onEvent({
               type: 'log',
               stage: step.stage,
-              message: `⚠️ Optional step '${step.stage}' failed (${err.message}) — continuing; output may be reduced quality.`,
+              message: `⚠️ Transient network error — retrying in ${Math.round(delayMs / 1000)}s (attempt ${attempt + 2}/${maxRetries + 1})…`,
             });
-            return;
-          }
-          throw err;
-        }
-        const backoffMs = Math.min(30000, 2000 * 2 ** attempt);
+          },
+        },
+      );
+    } catch (err) {
+      const failedStep = err?.code === `${codePrefix}_INSTALL_FAILED`;
+      if (step.optional && failedStep && !canceled) {
         onEvent({
           type: 'log',
           stage: step.stage,
-          message: `⚠️ Transient network error — retrying in ${Math.round(backoffMs / 1000)}s (attempt ${attempt + 2}/${maxRetries + 1})…`,
+          message: `⚠️ Optional step '${step.stage}' failed (${err.message}) — continuing; output may be reduced quality.`,
         });
-        await sleep(backoffMs);
+        return;
       }
+      throw err;
     }
   };
 

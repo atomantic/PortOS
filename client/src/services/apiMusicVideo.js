@@ -1,4 +1,4 @@
-/** Compatibility exports for apiMusicVideo. */
+/** Music Video client API facade covering projects, planning, shots, Blender film builds, renders, reviews, and exports. */
 
 import { request, uploadBody } from './apiCore.js';
 

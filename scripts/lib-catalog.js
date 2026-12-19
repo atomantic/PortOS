@@ -158,8 +158,48 @@ export function searchCatalog(terms, { root = ROOT, dirs = defaultSearchDirs(roo
     .map(({ entry }) => counts.has(entry.path) ? { ...entry, importers: counts.get(entry.path) } : entry);
 }
 
-export const formatEntry = ({ path, summary, exports, importers }) =>
-  `${path} — ${summary || '(no summary)'} — ${exports.join(', ') || '(no exports)'}${importers === undefined ? '' : ` — ${importers} importers`}`;
+const DEFAULT_OTHER_EXPORTS = 8;
+const TARGET_LINE_LENGTH = 230;
+const MAX_LINE_LENGTH = 400;
+
+export function formatEntry(
+  { path, summary, exports, importers },
+  { terms = [], allExports = false, maxLineLength = MAX_LINE_LENGTH } = {},
+) {
+  const prefix = `${path} — ${summary || '(no summary)'} — `;
+  const suffix = importers === undefined ? '' : ` — ${importers} importers`;
+  let exportsText = '(no exports)';
+  if (exports.length) {
+    if (allExports) {
+      exportsText = exports.join(', ');
+    } else {
+      const needles = terms.flatMap((term) => term.toLowerCase().split(/\s+/)).filter(Boolean);
+      const matching = needles.length
+        ? exports.filter((name) => needles.some((needle) => name.toLowerCase().includes(needle)))
+        : [];
+      const matchedSet = new Set(matching);
+      const others = exports.filter((name) => !matchedSet.has(name)).slice(0, DEFAULT_OTHER_EXPORTS);
+      const candidates = [...matching, ...others];
+      const shown = [];
+      for (const name of candidates) {
+        const next = shown.length ? `${shown.join(', ')}, ${name}` : name;
+        const remaining = exports.length - (shown.length + 1);
+        const tail = remaining > 0 ? ` (+${remaining} more, --exports for all)` : '';
+        if (shown.length > 0 && prefix.length + next.length + tail.length + suffix.length > TARGET_LINE_LENGTH) break;
+        shown.push(name);
+      }
+      const omitted = exports.length - shown.length;
+      exportsText = omitted > 0
+        ? `${shown.join(', ')} (+${omitted} more, --exports for all)`
+        : shown.join(', ');
+    }
+  }
+  const line = `${prefix}${exportsText}${suffix}`;
+  if (!allExports && maxLineLength && line.length > maxLineLength) {
+    return `${line.slice(0, maxLineLength - 1)}…`;
+  }
+  return line;
+}
 
 async function runAreaDiscovery(query) {
   const { FEATURE_AREAS, getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
@@ -248,9 +288,13 @@ function runModuleSearch(args) {
   const dirs = [];
   const terms = [];
   let all = false;
+  let allExports = false;
+  let json = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--dir') dirs.push(args[++i]?.replace(/\/+$/, ''));
     else if (args[i] === '--all') all = true;
+    else if (args[i] === '--exports') allExports = true;
+    else if (args[i] === '--json') json = true;
     else if (args[i] !== '--services') terms.push(args[i]);
   }
   const known = defaultSearchDirs();
@@ -262,13 +306,17 @@ function runModuleSearch(args) {
   const searched = dirs.length ? dirs : known;
   const matches = searchCatalog(terms, { dirs: searched });
   const shown = all ? matches : matches.slice(0, 25);
-  for (const entry of shown) console.log(formatEntry(entry));
+  if (json) {
+    console.log(JSON.stringify({ total: matches.length, entries: shown }, null, 2));
+    return matches.length ? 0 : 1;
+  }
+  for (const entry of shown) console.log(formatEntry(entry, { terms, allExports }));
   if (shown.length < matches.length) console.log(`${matches.length - shown.length} more: narrow the query or pass --all`);
   return matches.length ? 0 : 1;
 }
 
 const USAGE = `Usage:
-  lib-catalog.js [term ...] [--dir <search dir>] [--all]   search shared modules (all terms must match)
+  lib-catalog.js [term ...] [--dir <search dir>] [--all] [--exports] [--json]   search shared modules (all terms must match)
   lib-catalog.js --routes [term ...]                       list HTTP mounts
   lib-catalog.js --nav [term ...]                          list UI destinations
   lib-catalog.js --area <id|file>                          show feature ownership

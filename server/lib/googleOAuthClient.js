@@ -12,13 +12,13 @@
  * previous credentials in place.
  */
 
+import { retryWithBackoff } from './retryWithBackoff.js';
+
 const EAGER_REFRESH_MS = 300_000;
 const IDEMPOTENT_METHODS = ['GET', 'HEAD', 'PUT', 'OPTIONS', 'DELETE'];
 const TOKEN_METHODS = [...IDEMPOTENT_METHODS, 'POST'];
 const NO_RESPONSE_RETRIES = 2;
 const STATUS_RETRIES = 3;
-
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 function formFields(fields) {
   const body = new URLSearchParams();
@@ -180,31 +180,33 @@ export function createGoogleOAuthClient(options = {}) {
       }
     }
     const url = resolveUrl(opts.url, opts.params);
-    let attempt = 0;
-    for (;;) {
-      const timeout = opts.timeout ?? defaults.timeout;
-      const prepared = {
-        url,
-        method,
-        headers,
-        body,
-        timeout,
-        retry: opts.retry,
-        signal: attemptSignal(timeout, opts.signal ?? defaults.signal),
-        fetchImplementation: defaults.fetchImplementation,
-      };
-      try {
-        return typeof defaults.adapter === 'function'
-          ? await defaults.adapter(prepared, fetchOnce)
-          : await fetchOnce(prepared);
-      } catch (error) {
-        const wrapped = asTransportError(error);
-        if (!shouldRetry(wrapped, attempt, method, retryEnabled, methods)) throw wrapped;
-        const wait = retryDelay(attempt);
-        attempt += 1;
-        await sleep(wait);
-      }
-    }
+    return retryWithBackoff(
+      async () => {
+        const timeout = opts.timeout ?? defaults.timeout;
+        const prepared = {
+          url,
+          method,
+          headers,
+          body,
+          timeout,
+          retry: opts.retry,
+          signal: attemptSignal(timeout, opts.signal ?? defaults.signal),
+          fetchImplementation: defaults.fetchImplementation,
+        };
+        try {
+          return typeof defaults.adapter === 'function'
+            ? await defaults.adapter(prepared, fetchOnce)
+            : await fetchOnce(prepared);
+        } catch (error) {
+          throw asTransportError(error);
+        }
+      },
+      {
+        attempts: STATUS_RETRIES + 1,
+        retryIf: (error, attempt) => shouldRetry(error, attempt, method, retryEnabled, methods),
+        delayFn: retryDelay,
+      },
+    );
   }
 
   function refreshFlight(refreshToken) {
