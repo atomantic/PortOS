@@ -1051,6 +1051,28 @@ describe.skipIf(!runDb)('saved X post watch', () => {
       .toMatchObject({ state: 'new', triageTaskId: 'task-triage-orphan' });
   });
 
+  it('notifies subscribers once when a check releases finished triage, and not when nothing changed', async () => {
+    const remoteId = '513';
+    await xSaved.addSavedPost(accountId, `https://x.com/example_author/status/${remoteId}`);
+    browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+    await xSaved.checkSavedPosts(accountId);
+    await query(`UPDATE x_saved_posts SET state = 'triaging', triage_task_id = 'task-triage-release' WHERE account_id = $1 AND remote_id = $2`, [accountId, remoteId]);
+    cos.getTaskById.mockImplementation(async (id) => (id === 'task-triage-release' ? { id, status: 'completed' } : { id, status: 'pending' }));
+    const changed = vi.fn();
+    const unsubscribe = xSaved.onXSavedChanged(changed);
+    try {
+      await xSaved.checkSavedPosts(accountId);
+      expect(changed).toHaveBeenCalledExactlyOnceWith(accountId);
+      const [row] = (await query('SELECT state FROM x_saved_posts WHERE account_id = $1 AND remote_id = $2', [accountId, remoteId])).rows;
+      expect(row.state).toBe('new');
+      changed.mockClear();
+      await xSaved.checkSavedPosts(accountId);
+      expect(changed).not.toHaveBeenCalled();
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('adds a post by URL and puts a baseline post back in the queue', async () => {
     const added = await xSaved.addSavedPost(accountId, 'https://x.com/example_author/status/101?s=46');
     expect(added).toMatchObject({ remoteId: '101', state: 'new', triageTaskId: null });

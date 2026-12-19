@@ -253,7 +253,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   for (const { remote_id: remoteId } of [...inspections, ...baselineInspections]) {
     if (await enrichPost(accountId, remoteId, { check: true })) enriched += 1;
   }
-  await releaseFinishedTriage(accountId);
+  const released = await releaseFinishedTriage(accountId);
   await settleOpenTaskActions(accountId);
   await prune(accountId);
   // Every check drains pending work, so a batch above the cap continues on the
@@ -270,7 +270,7 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
   ) : { rows: [] };
   const triage = await dispatchTriage(accountId, account, watch, fresh);
   console.log(`🐦 X saved check @${account.username} (${trigger}): ${fresh.length} new, ${recorded.length} baseline${errors.length ? ` · ${errors.length} read error(s)` : ''}`);
-  const changed = added.length > 0 || recorded.length > 0 || promoted.length > 0 || enriched > 0 || Boolean(triage?.queued);
+  const changed = added.length > 0 || recorded.length > 0 || promoted.length > 0 || enriched > 0 || released > 0 || Boolean(triage?.queued);
   if (changed) notify(accountId);
   if (!succeeded) throw new ServerError(errors[0] || 'Could not read X in the PortOS browser', { status: 502, code: 'X_SAVED_READ_FAILED' });
   return { added: fresh.length, baseline: recorded.length, errors, triage };
