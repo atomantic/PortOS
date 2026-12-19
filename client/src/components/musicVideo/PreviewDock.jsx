@@ -174,8 +174,8 @@ export default function PreviewDock({ project, sources, audioUrl, seekRequest, c
   const Chevron = collapsed ? ChevronDown : ChevronUp;
   const SizeIcon = expanded ? Minimize2 : Maximize2;
   // Below xl a folded dock is CSS-hidden; its players are left unmounted so they fetch no media.
-  const wide = useMediaQuery('(min-width: 1280px)');
-  const foldedAway = collapsed && !wide;
+  const belowXl = useMediaQuery('(max-width: 1279.98px)');
+  const foldedAway = collapsed && belowXl;
   const pickerId = `mv-preview-source-${project.id}`;
   const documentPlayback = useDocumentPlayback(project);
   const film = project.composition?.mode === 'blender';
