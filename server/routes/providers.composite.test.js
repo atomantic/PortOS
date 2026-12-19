@@ -140,6 +140,33 @@ describe('harnesses and bootstraps', () => {
   });
 });
 
+describe('PUT /api/providers/bootstraps body contract (#24436)', () => {
+  const corp = { label: 'Corp auth', command: 'corp-auth', args: ['run'] };
+
+  beforeEach(() => {
+    bootstrapService.saveCredentialBootstraps.mockImplementation(async (value) => value);
+  });
+
+  it('accepts the wrapper form and the bare slug map, saving the same table', async () => {
+    expect((await request(app()).put('/api/providers/bootstraps').send({ bootstraps: { 'corp-auth': corp } })).status).toBe(200);
+    expect(bootstrapService.saveCredentialBootstraps).toHaveBeenLastCalledWith({ 'corp-auth': corp });
+    expect((await request(app()).put('/api/providers/bootstraps').send({ 'corp-auth': corp })).status).toBe(200);
+    expect(bootstrapService.saveCredentialBootstraps).toHaveBeenLastCalledWith({ 'corp-auth': corp });
+  });
+
+  it('treats a slug literally named bootstraps as a bare map, not as the wrapper', async () => {
+    const res = await request(app()).put('/api/providers/bootstraps').send({ bootstraps: corp });
+    expect(res.status).toBe(200);
+    expect(bootstrapService.saveCredentialBootstraps).toHaveBeenLastCalledWith({ bootstraps: corp });
+  });
+
+  it('refuses a null table and a wrapper with stray top-level keys without saving', async () => {
+    expect((await request(app()).put('/api/providers/bootstraps').send({ bootstraps: null })).status).toBe(400);
+    expect((await request(app()).put('/api/providers/bootstraps').send({ bootstraps: {}, extra: 1 })).status).toBe(400);
+    expect(bootstrapService.saveCredentialBootstraps).not.toHaveBeenCalled();
+  });
+});
+
 describe('GET /api/providers — preset structure (#7565)', () => {
   it('decorates every record with its preset kind and whether it can be converted', async () => {
     providerService.getAllProviders.mockResolvedValue({ activeProvider: 'claude-ollama', providers: [DERIVED, LEGACY] });

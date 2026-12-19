@@ -6,6 +6,7 @@ import {
   executionOptionSelectionSchema,
   providerExecutionOptionsQuerySchema,
   providerPresetCreateSchema,
+  credentialBootstrapsBodySchema,
   credentialBootstrapsSettingsSchema,
   harnessEnablementUpdateSchema,
   harnessIdParamSchema,
@@ -53,7 +54,11 @@ export function createHarnessAndPresetRoutes(providerService, readProviders) {
   }));
 
   router.put('/bootstraps', asyncHandler(async (req, res) => {
-    const bootstraps = validateRequest(credentialBootstrapsSettingsSchema, req.body?.bootstraps ?? req.body ?? {});
+    const body = validateRequest(credentialBootstrapsBodySchema, req.body ?? {});
+    // A bare slug map whose slug is literally `bootstraps` fails the settings schema
+    // (its value is one app, not a map of apps), so only the wrapper form passes here.
+    const wrapped = Object.hasOwn(body, 'bootstraps') && credentialBootstrapsSettingsSchema.safeParse(body.bootstraps).success;
+    const bootstraps = wrapped ? body.bootstraps : body;
     const { saveCredentialBootstraps } = await import('../../services/credentialBootstrapApps.js');
     res.json({ bootstraps: await saveCredentialBootstraps(bootstraps) });
   }));
