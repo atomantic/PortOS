@@ -295,7 +295,7 @@ export default function MediaCollections() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 items-center">
-        <form onSubmit={handleCreate} className="flex flex-1 min-w-0 gap-2 items-center">
+        <form onSubmit={handleCreate} className="flex basis-full sm:basis-auto flex-1 min-w-0 gap-2 items-center">
           <input
             ref={nameInputRef}
             type="text"

@@ -24,7 +24,11 @@ describe('RouteTabsHeader', () => {
     for (const tab of within(bar).getAllByRole('tab')) {
       // Item icons load as a lazy chunk; the placeholder swaps to the svg once it arrives.
       await waitFor(() => expect(tab.querySelector('svg')).toBeTruthy());
-      expect(tab.querySelector('.max-sm\\:sr-only')).toBeTruthy();
+      if (tab.getAttribute('aria-selected') === 'true') {
+        expect(tab.querySelector('.max-sm\\:sr-only')).toBeNull();
+      } else {
+        expect(tab.querySelector('.max-sm\\:sr-only')).toBeTruthy();
+      }
     }
   });
 

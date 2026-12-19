@@ -198,7 +198,8 @@ describe('AIProviders page load error handling', () => {
     expect(screen.queryByText(/uploads your entire working repo/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/disable_codebase_upload/i)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     expect(await screen.findByRole('heading', { name: 'Edit Provider' })).toBeInTheDocument();
     expect(screen.queryByText(/uploads your entire working repo/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/disable_codebase_upload/i)).not.toBeInTheDocument();
@@ -402,27 +403,32 @@ it('drops repeated provider toggles and deletes and releases the lock after reje
   api.deleteProvider.mockReturnValueOnce(deleteRequest.promise);
   await renderPage();
 
-  const toggle = await screen.findByRole('button', { name: 'Disable' });
+  const more = await screen.findByRole('button', { name: /^More actions for / });
+  fireEvent.click(more);
+  const toggle = screen.getByRole('menuitem', { name: 'Disable' });
   act(() => {
     fireEvent.click(toggle);
     fireEvent.click(toggle);
   });
   expect(api.updateProvider).toHaveBeenCalledExactlyOnceWith('example', { enabled: false });
   await act(async () => toggleRequest.reject(new Error('offline')));
-  expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled();
+  fireEvent.click(more);
+  expect(screen.getByRole('menuitem', { name: 'Disable' })).toBeEnabled();
+  fireEvent.click(more);
 
   const confirmDelete = () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete provider' }));
   };
-  confirmDelete();
   confirmDelete();
   expect(api.deleteProvider).toHaveBeenCalledExactlyOnceWith('example');
   await act(async () => deleteRequest.reject(new Error('offline')));
   expect(screen.getByRole('heading', { name: 'Example' })).toBeInTheDocument();
 
   api.deleteProvider.mockResolvedValueOnce({});
-  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  fireEvent.click(screen.getByRole('button', { name: /^More actions for / }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete provider' })));
   expect(api.deleteProvider).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole('heading', { name: 'Example' })).not.toBeInTheDocument();
@@ -581,7 +587,8 @@ describe('provider reasoning defaults', () => {
 
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     await act(async () => { await openEditorTab('Models'); });
 
     const effort = await screen.findByLabelText('Default Effort');
@@ -620,7 +627,8 @@ describe('provider reasoning defaults', () => {
 
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     await openEditorTab('Models');
 
     const effort = await screen.findByLabelText('Default Effort');
@@ -662,7 +670,8 @@ describe('provider reasoning defaults', () => {
 
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     await openEditorTab('Models');
 
     fireEvent.change(await screen.findByLabelText('Default Effort'), { target: { value: 'high' } });
@@ -700,7 +709,8 @@ describe('provider reasoning defaults', () => {
 
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     await openEditorTab('Generation');
 
     expect(await screen.findByLabelText('Temperature')).toHaveValue(null);
@@ -733,7 +743,8 @@ describe('provider reasoning defaults', () => {
 
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     await openEditorTab('Generation');
 
     expect(await screen.findByLabelText('Thinking mode')).toBeInTheDocument();
@@ -767,7 +778,8 @@ describe('provider reasoning defaults', () => {
 
     await renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
     await openEditorTab('Generation');
 
     expect(screen.queryByLabelText('Temperature')).toBeNull();
@@ -979,7 +991,8 @@ describe('Local num_ctx field', () => {
   const openEditorFor = async (provider) => {
     api.getProviders.mockResolvedValue({ providers: [provider], activeProvider: provider.id });
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^More actions for / }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
   };
 
   // An Ollama-backed TUI reaches the daemon itself, so num_ctx is the ONLY way

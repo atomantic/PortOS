@@ -17,8 +17,12 @@ describe('<MediaGen>', () => {
     const bar = screen.getByRole('tablist', { name: 'Media Gen sections' });
     const tabs = within(bar).getAllByRole('tab');
     expect(tabs).toHaveLength(TABS.length);
-    // Each tab still carries its icon and its name; only the visible label goes.
-    expect(tabs.every((tab) => tab.querySelector('svg') && tab.querySelector('.max-sm\\:sr-only'))).toBe(true);
+    // Each tab carries its icon and name; the active tab keeps its label visible on phones.
+    expect(tabs.every((tab) => tab.querySelector('svg') && (
+      tab.getAttribute('aria-selected') === 'true'
+        ? !tab.querySelector('.max-sm\\:sr-only')
+        : Boolean(tab.querySelector('.max-sm\\:sr-only'))
+    ))).toBe(true);
     expect(within(bar).getByRole('tab', { name: 'Image' })).toHaveAttribute('aria-selected', 'true');
   });
 
