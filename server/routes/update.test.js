@@ -733,9 +733,9 @@ describe.each([
   },
   {
     path: '/software/blender', operation: startBlenderInstall, status: 202,
-    input: { acknowledgeBusy: true },
-    invalid: { acknowledgeBusy: 'true' },
-    expected: { acknowledgeBusy: true },
+    input: { acknowledgeBusy: true, expectedVersion: '5.2.6' },
+    invalid: { expectedVersion: 'latest' },
+    expected: { acknowledgeBusy: true, expectedVersion: '5.2.6' },
   },
   {
     path: '/software/homebrew/upgrade', operation: startHomebrewJob, status: 202,
