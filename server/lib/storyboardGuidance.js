@@ -15,6 +15,10 @@
  * Browser-safe (no zod), like the other lib modules the client may import.
  */
 
+import { falReferenceImageName } from './falVideoModels.js';
+
+export { falReferenceImageName };
+
 export const STORYBOARD_GUIDANCE_ADDITION_ID = 'storyboard-guidance';
 // Storyboard-guided clips reserve their own reference budget for the video model.
 export const STORYBOARD_GUIDANCE_MAX_REFERENCES = 4;
@@ -45,12 +49,6 @@ export const storyboardFirstFrameFile = (result) => (typeof result?.firstFrameFi
 /** The labeled addition a storyboard-guided render records and the compose screen shows. */
 // The modelInput.promptAddition shape, built here so the module stays browser-safe (it imports no zod).
 export const storyboardGuidanceAddition = (text) => ({ id: STORYBOARD_GUIDANCE_ADDITION_ID, label: 'Storyboard panel as guidance', text: text.trim() });
-
-/** The name a fal reference model knows its `index`-th (0-based) reference image by (@Image1 or "Image 1"), or null when it takes none. */
-export function falReferenceImageName(model, index) {
-  if (!model?.referenceImages) return null;
-  return (model.referenceImages.promptName ?? 'Image 1').replace(/1$/, String(index + 1));
-}
 
 /** A clip's reference labels, in the same order as the provider's image list. */
 export function falClipReferenceAddition(model, references = [], { hasImage = true, prompt = '' } = {}) {

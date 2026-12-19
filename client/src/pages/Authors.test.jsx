@@ -22,12 +22,6 @@ vi.mock('../services/apiAuthors.js', () => ({
   createAuthor: vi.fn(),
   updateAuthor: vi.fn(),
   deleteAuthor: vi.fn(),
-  AUTHOR_NAME_MAX: 120,
-  AUTHOR_WRITING_STYLE_MAX: 4000,
-  AUTHOR_BIO_MAX: 4000,
-  AUTHOR_PHYSICAL_DESCRIPTION_MAX: 2000,
-  AUTHOR_HEADSHOT_STYLE_MAX: 2000,
-  AUTHOR_HEADSHOT_IMAGE_URL_MAX: 1000,
 }));
 vi.mock('../services/apiImageVideo.js', () => ({
   generateImage: (...a) => generateImage(...a),

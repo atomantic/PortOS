@@ -6,8 +6,7 @@ import { sequenceTakeLabel, sequenceTakeSummary } from '../../../../../server/li
 import { takePreviewKey, takeImageUrl, takeClipUrl, takeControl } from '../../../lib/musicVideoTakes.js';
 import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
 import AssetReferenceActions from '../../media/AssetReferenceActions.jsx';
-import { plateVerdict } from '../PlateComparison.jsx';
-import SceneTakeWarnings, { SceneTakeVerdict, SceneTakeVerdictIssues } from './SceneTakeWarnings.jsx';
+import SceneTakeWarnings, { plateVerdict, SceneTakeVerdict, SceneTakeVerdictIssues } from './SceneTakeWarnings.jsx';
 import TakeExtend from '../TakeExtend.jsx';
 
 async function videoTakeUrl(take) {

@@ -1,8 +1,57 @@
 import ListLoadError from '../../ui/ListLoadError';
-import { BellRing, Brain, CirclePause, CirclePlay, PhoneCall, PhoneOff, Play, RefreshCw, Settings2, ShieldCheck, Square } from '../../icons';
+import { AlertTriangle, BellRing, Brain, CirclePause, CirclePlay, PhoneCall, PhoneOff, Play, RefreshCw, Settings2, ShieldCheck, Square } from '../../icons';
 import Banner from '../../ui/Banner';
-import { PersistentMindThoughtStatus } from '../PersistentMindRuntimePanel';
-import { mindTurnRuntimeSnapshot } from '../../../lib/mindTurnProgress.js';
+import { timeUntil } from '../../../lib/formatters.js';
+import { describeMindTurnProgress, mindTurnHeadline, mindTurnRuntimeSnapshot } from '../../../lib/mindTurnProgress.js';
+
+const STATUS_HEADLINES = {
+  waiting: 'Waiting for the next wake',
+  paused: 'Mind paused',
+  idle: 'Mind idle',
+  disabled: 'Mind disabled',
+};
+
+function PersistentMindThoughtStatus({ state, model, progress }) {
+  // A caller with no /mind/runtime snapshot (the CoS Config tab) still gets the
+  // state-only reading: the quota/retry phase resolves from the public state
+  // alone, while elapsed and heartbeat freshness stay absent rather than guessed.
+  const turn = progress || describeMindTurnProgress({ state });
+  const scheduled = state?.started && state?.nextWakeAt && ['idle', 'waiting'].includes(state.status);
+  const headline = mindTurnHeadline(turn, timeUntil)
+    || (turn.phase === 'thinking' ? `Thinking${model ? ` with ${model}` : ''}`
+      : scheduled ? `Waiting · next wake ${timeUntil(state.nextWakeAt)}`
+        : STATUS_HEADLINES[state?.status] || 'Mind status unknown');
+  // The stage answers "is it actually processing?", the durations answer "for
+  // how long?" — a bare headline could not distinguish either from a hang.
+  const label = [headline, turn.stage, turn.detail].filter(Boolean).join(' · ');
+  const attention = turn.phase === 'stalled' || turn.phase === 'blocked';
+
+  return (
+    <span
+      data-testid="mind-thought-status"
+      data-phase={turn.phase}
+      role="status"
+      aria-busy={turn.busy}
+      className={`inline-flex min-w-0 max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${attention ? 'border-port-warning/60 bg-port-warning/10 text-port-warning' : turn.busy ? 'border-port-accent/60 bg-port-accent/10 text-port-accent' : 'border-port-border text-port-text-muted'}`}
+    >
+      {attention
+        ? <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
+        : <Brain size={14} className={turn.busy ? 'shrink-0 animate-pulse motion-reduce:animate-none' : 'shrink-0'} aria-hidden="true" />}
+      <span className="truncate" title={label}>{label}</span>
+      {turn.phase === 'thinking' && (
+        <span className="inline-flex shrink-0 gap-0.5" aria-hidden="true">
+          {[0, 1, 2].map((index) => (
+            <span
+              key={index}
+              className="h-1 w-1 animate-bounce rounded-full bg-current motion-reduce:animate-none"
+              style={{ animationDelay: `${index * 120}ms` }}
+            />
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
 function MindIconAction({ label, icon: Icon, pending = false, disabled = false, describedBy, onClick }) {
   const title = pending ? `${label}…` : label;
   return (

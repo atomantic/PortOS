@@ -8,13 +8,15 @@ import {
   createAuthor,
   updateAuthor,
   deleteAuthor,
-  AUTHOR_NAME_MAX,
-  AUTHOR_WRITING_STYLE_MAX,
-  AUTHOR_BIO_MAX,
-  AUTHOR_PHYSICAL_DESCRIPTION_MAX,
-  AUTHOR_HEADSHOT_STYLE_MAX,
-  AUTHOR_HEADSHOT_IMAGE_URL_MAX,
 } from '../services/apiAuthors.js';
+import {
+  NAME_MAX as AUTHOR_NAME_MAX,
+  WRITING_STYLE_MAX as AUTHOR_WRITING_STYLE_MAX,
+  BIO_MAX as AUTHOR_BIO_MAX,
+  PHYSICAL_DESCRIPTION_MAX as AUTHOR_PHYSICAL_DESCRIPTION_MAX,
+  HEADSHOT_STYLE_MAX as AUTHOR_HEADSHOT_STYLE_MAX,
+  HEADSHOT_IMAGE_URL_MAX as AUTHOR_HEADSHOT_IMAGE_URL_MAX,
+} from '../../../server/lib/authorLimits.js';
 
 const FIELDS = [
   { key: 'name', label: 'Name', placeholder: 'Jane Doe', maxLength: AUTHOR_NAME_MAX },

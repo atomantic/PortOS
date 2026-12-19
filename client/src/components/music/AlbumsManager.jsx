@@ -33,12 +33,14 @@ import {
   createAlbum,
   updateAlbum,
   deleteAlbum,
-  ALBUM_TITLE_MAX,
-  ALBUM_DESCRIPTION_MAX,
-  ALBUM_GENRE_MAX,
-  ALBUM_RELEASE_YEAR_MIN,
-  ALBUM_RELEASE_YEAR_MAX,
 } from '../../services/apiAlbums.js';
+import {
+  TITLE_MAX as ALBUM_TITLE_MAX,
+  DESCRIPTION_MAX as ALBUM_DESCRIPTION_MAX,
+  GENRE_MAX as ALBUM_GENRE_MAX,
+  RELEASE_YEAR_MIN as ALBUM_RELEASE_YEAR_MIN,
+  RELEASE_YEAR_MAX as ALBUM_RELEASE_YEAR_MAX,
+} from '../../../../server/lib/albumLimits.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 
 // Cap cover uploads so the base64 round-trip stays small. Enforced by

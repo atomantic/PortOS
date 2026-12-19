@@ -1,5 +1,6 @@
 import useFieldDraft from '../../../../hooks/useFieldDraft';
-import { ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, ISSUE_MIN_AGE_DEFAULT, ISSUE_MIN_AGE_OPTIONS, MAX_SELF_MANAGED_PR_AUTHORS, normalizeSelfManagedPrAuthors, PR_AUTHOR_FILTER_OPTIONS, SELF_MANAGED_PR_STALE_MINUTES_DEFAULT, SELF_MANAGED_PR_STALE_MINUTES_MAX } from '../../constants';
+import { MAX_SELF_MANAGED_PR_AUTHORS, normalizeSelfManagedPrAuthors, SELF_MANAGED_PR_STALE_MINUTES_DEFAULT, SELF_MANAGED_PR_STALE_MINUTES_MAX } from '../../../../../../server/lib/selfManagedPrAuthors.js';
+import { ISSUE_AUTHOR_FILTER_OPTIONS, ISSUE_AUTHOR_FILTER_TASK_TYPES, ISSUE_MIN_AGE_DEFAULT, ISSUE_MIN_AGE_OPTIONS, PR_AUTHOR_FILTER_OPTIONS } from '../../constants';
 import TaskOverrides from './TaskOverrides';
 
 const splitList = (text) => text.split(',').map((s) => s.trim()).filter(Boolean);

@@ -695,3 +695,9 @@ function buildCatalogVideoRequest(model, options) {
     }),
   };
 }
+
+/** The name a fal reference model knows its `index`-th (0-based) reference image by (@Image1 or "Image 1"), or null when it takes none. */
+export function falReferenceImageName(model, index) {
+  if (!model?.referenceImages) return null;
+  return (model.referenceImages.promptName ?? 'Image 1').replace(/1$/, String(index + 1));
+}
