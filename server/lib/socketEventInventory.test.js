@@ -60,7 +60,7 @@ describe('Socket.IO event inventory', () => {
   });
 
   it('every server-to-client event emitted by server/ has a client listener or an explicit exemption', async () => {
-    const { events } = await buildSocketEventInventory();
+    const { events } = await getSocketEventInventory();
     expect(events.find(event => event.event === 'cos:jobs:changed')).toMatchObject({
       serverEmitted: true, clientReferenced: true,
     });
@@ -212,7 +212,7 @@ describe('Socket.IO event inventory', () => {
   });
 
   it('derives a unique current inventory with representative lifecycle events', async () => {
-    const inventory = await buildSocketEventInventory();
+    const inventory = await getSocketEventInventory();
     expect(inventory.stats.events).toBeGreaterThan(100);
     expect(new Set(inventory.events.map((event) => event.event)).size).toBe(inventory.events.length);
     const names = new Set(inventory.events.map((event) => event.event));

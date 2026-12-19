@@ -92,8 +92,11 @@ describe('Owned JSON Schema generation', () => {
     expect(JSON.parse(JSON.stringify(peerId))).toStrictEqual({ type: 'string', maxLength: 10 });
   });
 
+  let cachedLiveContracts;
+  const getLiveContracts = () => (cachedLiveContracts ??= liveContracts());
+
   it('keeps every generated schema in the published contracts structurally valid without pinning their keys', async () => {
-    const contracts = await liveContracts();
+    const contracts = await getLiveContracts();
     for (const [group, contract] of Object.entries(contracts)) {
       const schemas = collectGeneratedSchemas(contract, group);
       expect(schemas.length, `${group} publishes generated schemas`).toBeGreaterThan(0);
@@ -105,7 +108,7 @@ describe('Owned JSON Schema generation', () => {
   });
 
   it('keeps generated socket schemas, including those in mixed contracts', async () => {
-    const { sockets } = await liveContracts();
+    const { sockets } = await getLiveContracts();
     const schemas = Object.fromEntries(collectGeneratedSchemas(sockets, 'sockets'));
 
     expect(schemas['sockets.app:deploy.payloadSchema']).toMatchObject({ type: 'object' });

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  LOCAL_MAX_ENTRIES_PER_TEST,
   LOCAL_PRUNE_INTERVAL_MS,
   MEMO_UNRECORDED_LINE_LIMIT,
   VITEST_PROJECT_NAMES,
@@ -970,10 +971,10 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(trusted.options.testExists('server', 'server/lib/a.test.js')).toBe(true);
     expect(trusted.options.testExists('server', 'server/lib/deleted.test.js')).toBe(false);
 
-    // Local: age only, never the existence check (another worktree may own the test), then throttled.
+    // Local: age + bounded per-test cap, never the existence check (another worktree may own the test), then throttled.
     calls.length = 0;
     expect(pruneTestMemo({ memoDir, repoRoot: root, trustedCi: false, now, prune })).not.toBeNull();
-    expect(calls).toEqual([{ dir: memoDir, options: { now, maxEntriesPerTest: Number.POSITIVE_INFINITY } }]);
+    expect(calls).toEqual([{ dir: memoDir, options: { now, maxEntriesPerTest: LOCAL_MAX_ENTRIES_PER_TEST } }]);
     expect(readFileSync(join(memoDir, 'pruned-at'), 'utf8')).toBe(new Date(now).toISOString());
     expect(pruneTestMemo({ memoDir, repoRoot: root, trustedCi: false, now: now + LOCAL_PRUNE_INTERVAL_MS - 1, prune })).toBeNull();
     expect(pruneTestMemo({ memoDir, repoRoot: root, trustedCi: false, now: now + LOCAL_PRUNE_INTERVAL_MS, prune })).not.toBeNull();

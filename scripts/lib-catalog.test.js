@@ -4,9 +4,24 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverSearchDirs, exportedNames, formatEntry, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
+
+/** Invoke runCli in-process with captured stdout/stderr so CLI behavior tests skip cold Node startup. */
+async function execCli(...args) {
+  const out = [];
+  const err = [];
+  const status = await runCli(args, {
+    log: (...parts) => out.push(parts.join(' ')),
+    error: (...parts) => err.push(parts.join(' ')),
+  });
+  return {
+    status,
+    stdout: out.length ? `${out.join('\n')}\n` : '',
+    stderr: err.length ? `${err.join('\n')}\n` : '',
+  };
+}
 
 describe('moduleSummary', () => {
   it.each([
@@ -131,41 +146,41 @@ it('prints `path — summary — exports` from the CLI and exits 1 on no match',
   expect(bad.status).toBe(2);
 });
 
-it.each(['--help', '-h'])('prints usage for %s and exits 0', (flag) => {
-  const help = spawnSync(process.execPath, [SCRIPT, flag], { encoding: 'utf8' });
+it.each(['--help', '-h'])('prints usage for %s and exits 0', async (flag) => {
+  const help = await execCli(flag);
   expect(help.status, help.stderr).toBe(0);
   expect(help.stdout).toMatch(/^Usage:/);
   for (const mode of ['--routes', '--nav', '--area', '--dir', '--all']) expect(help.stdout).toContain(mode);
 });
 
 describe('repository discovery from the CLI', () => {
-  const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
+  const run = (...args) => execCli(...args);
 
-  it('finds a mounted route by method and path, including its source file', () => {
-    const hit = run('--routes', 'get', '/API/AUTH/STATUS');
+  it('finds a mounted route by method and path, including its source file', async () => {
+    const hit = await run('--routes', 'get', '/API/AUTH/STATUS');
     expect(hit.status, hit.stderr).toBe(0);
     expect(hit.stdout.trim()).toBe('GET /api/auth/status — server/routes/auth.js');
   });
 
-  it('finds navigation commands by label and section and lists them without a filter', () => {
-    const hit = run('--nav', 'Review Hub', 'main');
+  it('finds navigation commands by label and section and lists them without a filter', async () => {
+    const hit = await run('--nav', 'Review Hub', 'main');
     expect(hit.status, hit.stderr).toBe(0);
     expect(hit.stdout.trim()).toBe('nav.review-hub — /review — Main — Review Hub');
-    const all = run('--nav');
+    const all = await run('--nav');
     expect(all.status, all.stderr).toBe(0);
     expect(all.stdout).toContain('nav.dashboard — / — Main — Dashboard');
     expect(all.stdout).toContain(hit.stdout);
   });
 
-  it('finds navigation commands by shared aliases and keywords while printing the usual row', () => {
-    const hit = run('--nav', 'slack');
+  it('finds navigation commands by shared aliases and keywords while printing the usual row', async () => {
+    const hit = await run('--nav', 'slack');
     expect(hit.status, hit.stderr).toBe(0);
     expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Config');
   });
 
-  it('prints the same ownership patterns for an area ID and a file it owns', () => {
-    const byId = run('--area', 'post');
-    const byFile = run('--area', '.\\client\\src\\pages\\Post.jsx');
+  it('prints the same ownership patterns for an area ID and a file it owns', async () => {
+    const byId = await run('--area', 'post');
+    const byFile = await run('--area', '.\\client\\src\\pages\\Post.jsx');
     expect(byId.status, byId.stderr).toBe(0);
     expect(byFile.status, byFile.stderr).toBe(0);
     expect(byId.stdout).toMatch(/^post — POST\n/);
@@ -175,8 +190,8 @@ describe('repository discovery from the CLI', () => {
 
   it.each([['--routes', 'catalogCliMissingProbe'], ['--nav', 'catalogCliMissingProbe']])(
     'exits 1 when %s finds no match',
-    (...args) => {
-      const result = run(...args);
+    async (...args) => {
+      const result = await run(...args);
       expect(result.status, result.stderr).toBe(1);
       expect(result.stdout).toBe('');
     },
@@ -186,22 +201,22 @@ describe('repository discovery from the CLI', () => {
     ['server/services/xSaved.js', 'x — X'],
     ['server/services/persistent/persistentMindAdapter.js', 'persistent-mind — Persistent Mind'],
     ['server/routes/localLlmRuntimes.js', 'local-llm-runtimes — Local LLM Runtimes'],
-  ])('prints the owner of %s', (file, owner) => {
-    const result = run('--area', file);
+  ])('prints the owner of %s', async (file, owner) => {
+    const result = await run('--area', file);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.split('\n')[0]).toBe(owner);
   });
 
-  it('identifies tracked files shared across feature areas', () => {
-    const result = run('--area', 'AGENTS.md');
+  it('identifies tracked files shared across feature areas', async () => {
+    const result = await run('--area', 'AGENTS.md');
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe('shared code: no feature area (server/lib/featureAreas.js)');
   });
 
   it.each(['server/services/xSavedNotTracked.js', 'server/services/xSaved*', '../outside.js'])(
     'reports %s as an invalid tracked-file lookup',
-    (file) => {
-      const result = run('--area', file);
+    async (file) => {
+      const result = await run('--area', file);
       expect(result.status).toBe(1);
       expect(result.stdout).toBe('');
       expect(result.stderr.trim()).toBe(`Not a tracked file: ${JSON.stringify(file)}`);
@@ -210,30 +225,30 @@ describe('repository discovery from the CLI', () => {
 
   it.each([['--area', 'post', 'extra'], ['--routes', '--nav'], ['term', '--nav']])(
     'exits 2 for invalid discovery arguments starting with %s',
-    (...args) => {
-      const result = run(...args);
+    async (...args) => {
+      const result = await run(...args);
       expect(result.status).toBe(2);
       expect(result.stderr).toContain('Usage:');
     },
   );
 
-  it('reports area ownership counts for tracked directories', () => {
-    const result = run('--area', 'server/services/persistent');
+  it('reports area ownership counts for tracked directories', async () => {
+    const result = await run('--area', 'server/services/persistent');
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/persistent-mind — Persistent Mind: \d+ files/);
   });
 
-  it('lists feature areas and suggests matching ids for unknown terms', () => {
-    const list = spawnSync(process.execPath, [SCRIPT, '--area'], { encoding: 'utf8' });
+  it('lists feature areas and suggests matching ids for unknown terms', async () => {
+    const list = await run('--area');
     expect(list.status).toBe(0);
     expect(list.stdout).toContain('story-studio —');
-    const unknown = spawnSync(process.execPath, [SCRIPT, '--area', 'sharing'], { encoding: 'utf8' });
+    const unknown = await run('--area', 'sharing');
     expect(unknown.stdout).toContain('story-studio —');
     expect(unknown.stdout).toContain('sync —');
   });
 
-  it('reports feature ownership counts for tracked directories', () => {
-    const result = spawnSync(process.execPath, [SCRIPT, '--area', 'client/src/components/dashboard'], { encoding: 'utf8' });
+  it('reports feature ownership counts for tracked directories', async () => {
+    const result = await run('--area', 'client/src/components/dashboard');
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/dashboard — .*: \d+ files/i);
   });
@@ -268,33 +283,32 @@ describe('auto-discovery', () => {
     }
   });
 
-  it('finds modules in root lib, nested dirs, and scripts/lib from the CLI', () => {
-    const shared = spawnSync(process.execPath, [SCRIPT, 'sidecarAuthGate'], { encoding: 'utf8' });
+  it('finds modules in root lib, nested dirs, and scripts/lib from the CLI', async () => {
+    const shared = await execCli('sidecarAuthGate');
     expect(shared.status, shared.stderr).toBe(0);
     expect(shared.stdout).toMatch(/^lib\/sidecarAuthGate\.js — /m);
-    const hit = spawnSync(process.execPath, [SCRIPT, 'directInvocation', '--dir', 'scripts/lib'], { encoding: 'utf8' });
+    const hit = await execCli('directInvocation', '--dir', 'scripts/lib');
     expect(hit.status, hit.stderr).toBe(0);
     expect(hit.stdout).toMatch(/^scripts\/lib\/directInvocation\.js — /m);
-    const nested = spawnSync(process.execPath, [SCRIPT, '', '--dir', 'server/lib/editorial'], { encoding: 'utf8' });
+    const nested = await execCli('', '--dir', 'server/lib/editorial');
     expect(nested.status, nested.stderr).toBe(0);
     expect(nested.stdout).toMatch(/^server\/lib\/editorial\//m);
   });
 
-  it('searches server/services by default and accepts the legacy option', () => {
-    const run = (...args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
-    const unscoped = run('modelPinAuditNotifier');
+  it('searches server/services by default and accepts the legacy option', async () => {
+    const unscoped = await execCli('modelPinAuditNotifier');
     expect(unscoped.status, unscoped.stderr).toBe(0);
     expect(unscoped.stdout).toMatch(/^server\/services\/modelPinAuditNotifier\.js — /m);
-    const scoped = run('cos', '--dir', 'server/services');
+    const scoped = await execCli('cos', '--dir', 'server/services');
     expect(scoped.status, scoped.stderr).toBe(0);
-    expect(run('cos', '--services', '--dir', 'server/services').stdout).toBe(scoped.stdout);
+    expect((await execCli('cos', '--services', '--dir', 'server/services')).stdout).toBe(scoped.stdout);
   });
 
-  it('finds the shared toggle and modal components near the top', () => {
-    const toggle = spawnSync(process.execPath, [SCRIPT, 'toggle', 'switch'], { encoding: 'utf8' });
+  it('finds the shared toggle and modal components near the top', async () => {
+    const toggle = await execCli('toggle', 'switch');
     expect(toggle.status, toggle.stderr).toBe(0);
     expect(toggle.stdout).toMatch(/^client\/src\/components\/ToggleSwitch\.jsx — [^\n]+ — \d+ importers\n/);
-    const modal = spawnSync(process.execPath, [SCRIPT, 'modal'], { encoding: 'utf8' });
+    const modal = await execCli('modal');
     expect(modal.status, modal.stderr).toBe(0);
     const paths = modal.stdout.split('\n').slice(0, 5).map((line) => line.split(' — ')[0]);
     expect(paths).toEqual(expect.arrayContaining([
@@ -302,10 +316,9 @@ describe('auto-discovery', () => {
     ]));
   });
 
-  it('limits whole-token SSE matches and prints the omitted count', () => {
-    const run = (...args) => spawnSync(process.execPath, [SCRIPT, 'sse', ...args], { encoding: 'utf8' });
-    const all = run('--all');
-    const capped = run();
+  it('limits whole-token SSE matches and prints the omitted count', async () => {
+    const all = await execCli('sse', '--all');
+    const capped = await execCli('sse');
     expect(capped.status, capped.stderr).toBe(0);
     expect(all.status, all.stderr).toBe(0);
     const rows = all.stdout.trim().split('\n');
@@ -316,7 +329,7 @@ describe('auto-discovery', () => {
     expect(shown.some((row) => row.startsWith('server/lib/mimeTypes.js — '))).toBe(false);
   });
 
-  it('caps export lists and line length by default, and supports --exports and --json', () => {
+  it('caps export lists and line length by default, and supports --exports and --json', async () => {
     const entry = {
       path: 'server/lib/demo.js',
       summary: 'Demo module.',
@@ -331,14 +344,14 @@ describe('auto-discovery', () => {
     expect(full).toContain('a10');
     expect(full).not.toContain('--exports for all');
 
-    const cliCompact = spawnSync(process.execPath, [SCRIPT, 'upload', 'file'], { encoding: 'utf8' });
+    const cliCompact = await execCli('upload', 'file');
     expect(cliCompact.status, cliCompact.stderr).toBe(0);
     expect(Buffer.byteLength(cliCompact.stdout, 'utf8')).toBeLessThan(6000);
     for (const line of cliCompact.stdout.trim().split('\n')) {
       expect(line.length).toBeLessThanOrEqual(400);
     }
 
-    const cliJson = spawnSync(process.execPath, [SCRIPT, 'abortTimeout', '--dir', 'server/lib', '--json'], { encoding: 'utf8' });
+    const cliJson = await execCli('abortTimeout', '--dir', 'server/lib', '--json');
     expect(cliJson.status, cliJson.stderr).toBe(0);
     const parsed = JSON.parse(cliJson.stdout);
     expect(parsed.total).toBeGreaterThanOrEqual(1);

@@ -19,6 +19,10 @@ import { appListResponse, authSessionsResponse, cosStatusResponse, whoamiRespons
 
 const exposed = (apiAccess) => ({ apiAccess });
 
+// Share the default internal OpenAPI document across read-only assertions instead of rebuilding 15 times.
+let cachedInternalSpec;
+const getInternalSpec = () => (cachedInternalSpec ??= buildInternalOpenApiSpec({}, {}));
+
 describe('buildOpenApiSpec', () => {
   it('produces a valid 3.1 envelope with security schemes', () => {
     const spec = buildOpenApiSpec({}, { baseUrl: 'https://host:5555', version: '1.2.3' });
@@ -30,7 +34,7 @@ describe('buildOpenApiSpec', () => {
   });
 
   it('documents selected merged cleanup and its fail-closed request scope', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const body = spec.paths['/api/git/cleanup-merged'].post.requestBody.content['application/json'].schema;
     expect(body.properties.branches).toMatchObject({ type: 'array', minItems: 1, maxItems: 100, items: { type: 'string' } });
     expect(body.required).toEqual(['path']);
@@ -106,7 +110,7 @@ describe('buildInternalOpenApiSpec', () => {
   });
 
   it('distinguishes detailed contracts from generated inventory', async () => {
-    const spec = await buildInternalOpenApiSpec({}, {});
+    const spec = await getInternalSpec();
     expect(spec.paths['/api/voice/public/synthesize'].post['x-portos-contract-status']).toBe('modeled');
     expect(spec.paths['/api/voice/public/synthesize'].post.requestBody).toBeDefined();
     expect(spec.paths['/api/cos/mind/runtime'].get['x-portos-contract-status']).toBe('generated');
@@ -114,7 +118,7 @@ describe('buildInternalOpenApiSpec', () => {
   });
 
   it('documents the settings PATCH input envelope and allowed slice paths', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const body = spec.paths['/api/settings/slice'].patch.requestBody.content['application/json'].schema;
     expect(body.required).toEqual(['slicePath', 'partial']);
     expect(body.properties.slicePath.enum).toContain('videoGen.google');
@@ -134,7 +138,7 @@ describe('buildInternalOpenApiSpec', () => {
   });
 
   it('models log endpoints with required path params, query params, pm2 schema, and error codes', async () => {
-    const spec = await buildInternalOpenApiSpec({}, {});
+    const spec = await getInternalSpec();
     const pm2Pattern = z.toJSONSchema(pm2ProcessNameSchema).pattern;
 
     const processLogs = spec.paths['/api/logs/{processName}'].get;
@@ -163,7 +167,7 @@ describe('buildInternalOpenApiSpec', () => {
   });
 
   it('documents the review queue query from its route schema', async () => {
-    const spec = await buildInternalOpenApiSpec({}, {});
+    const spec = await getInternalSpec();
     const reviewQueue = spec.paths['/api/review/queue'].get;
     expect(reviewQueue.parameters).toContainEqual(expect.objectContaining({
       name: 'view', in: 'query', required: false,
@@ -174,7 +178,7 @@ describe('buildInternalOpenApiSpec', () => {
   });
 
   it('documents refusal responses on the voice synthesize endpoint', async () => {
-    const spec = await buildInternalOpenApiSpec({}, {});
+    const spec = await getInternalSpec();
     expect(spec.paths['/api/voice/public/synthesize'].post.responses[403]).toMatchObject({
       'x-portos-error-codes': ['HOST_CONTROL_FORBIDDEN'],
     });
@@ -192,7 +196,7 @@ describe('modeled 2xx response schemas', () => {
     .find(Boolean);
 
   it(`publishes at least ${MODELED_RESPONSE_FLOOR} JSON success schemas for core operations`, async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const modeled = Object.entries(spec.paths).flatMap(([path, item]) => Object.entries(item)
       .filter(([, operation]) => successSchema(operation))
       .map(([method]) => `${method.toUpperCase()} ${path}`));
@@ -204,7 +208,7 @@ describe('modeled 2xx response schemas', () => {
   });
 
   it('publishes the schema objects the route tests parse real responses with', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const published = (schema) => toOpenApi30Schema(toJsonSchema(schema, { io: 'output', unrepresentable: 'any' }));
     expect(successSchema(spec.paths['/api/auth/whoami'].get)).toEqual(published(whoamiResponse));
     expect(successSchema(spec.paths['/api/auth/sessions'].get)).toEqual(published(authSessionsResponse));
@@ -213,7 +217,7 @@ describe('modeled 2xx response schemas', () => {
   });
 
   it('marks fields a handler can omit as optional and keeps responses open to additions', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const sessions = successSchema(spec.paths['/api/auth/sessions'].get).properties.sessions.items;
     expect(sessions.required).toEqual(['id', 'expiresAt']);
     expect(sessions.additionalProperties).toEqual({});
@@ -221,7 +225,7 @@ describe('modeled 2xx response schemas', () => {
   });
 
   it('keeps an operation with no body documented without a schema', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     expect(spec.paths['/api/apps/{id}'].delete.responses[204]).toEqual({ description: expect.any(String) });
   });
 });
@@ -248,7 +252,7 @@ describe('route-derived request contracts', () => {
   });
 
   it('publishes the validated request of every core CoS, Mind, media, Music Video and local runtime route', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const { contracts } = await loadRouteInputContracts();
     const missing = [];
     const unpublished = [];
@@ -280,7 +284,7 @@ describe('route-derived request contracts', () => {
   });
 
   it('publishes the same schema objects the routes validate with', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const body = (key) => operation(spec, key).requestBody.content['application/json'].schema;
     expect(body('POST /api/cos/jobs')).toEqual(published(createCosJobSchema));
     expect(body('POST /api/music-video')).toEqual(published(musicVideoProjectCreateRequestSchema));
@@ -291,13 +295,13 @@ describe('route-derived request contracts', () => {
   });
 
   it('publishes the gallery lookup body its factory handler validates', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     expect(operation(spec, 'POST /api/image-gen/gallery/lookup').requestBody.content['application/json'].schema)
       .toEqual(published(galleryLookupSchema));
   });
 
   it('labels derived operations honestly and keeps hand-written summaries over them', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const derivedOnly = operation(spec, 'POST /api/cos/mind/annotations');
     expect(derivedOnly['x-portos-contract-status']).toBe('modeled');
     expect(derivedOnly.responses.default.description).toBe('Response shape is not yet modeled.');
@@ -308,7 +312,7 @@ describe('route-derived request contracts', () => {
   });
 
   it('agrees with the catalog about which operations are modeled', async () => {
-    const spec = await buildInternalOpenApiSpec({});
+    const spec = await getInternalSpec();
     const disagreements = buildApiCatalog({}).operations
       .filter((entry) => (operation(spec, `${entry.method} ${entry.path}`)['x-portos-contract-status'] === 'modeled') !== (entry.contractStatus === 'modeled'))
       .map((entry) => `${entry.method} ${entry.path}`);

@@ -1,8 +1,8 @@
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execGit } from '../lib/execGit.js';
 import { destroyGitSandbox, makeGitSandbox } from '../lib/gitTestRepo.js';
-import { getDefaultBranch, getRepoBranches } from './git.js';
+import { getDefaultBranch, getRepoBranches, suggestPRTitle } from './git.js';
 
 let sandbox;
 const git = args => execGit(args, sandbox.repo);
@@ -44,4 +44,28 @@ it('prefers a verified remote HEAD and falls back when that ref disappears', asy
   expect(await getDefaultBranch(sandbox.repo, { allowRemote: false, strict: true })).toBeNull();
   expect(await getDefaultBranch(sandbox.repo, { allowRemote: false })).toBe('feature/example');
   expect(await getRepoBranches(sandbox.repo)).toEqual({ baseBranch: null, devBranch: null });
+});
+
+describe('PR title provenance with real git history', () => {
+  it('excludes already-published commits despite stale local main and preserves quoted subjects', async () => {
+    const fixture = await makeGitSandbox({ origin: true });
+    try {
+      const { repo } = fixture;
+      await execGit(['checkout', '-b', 'audit'], repo);
+      await execGit(['commit', '--allow-empty', '-m', 'chore: publish PortOS quality snapshot'], repo);
+      await execGit(['push', 'origin', 'HEAD:main'], repo);
+      await execGit(['commit', '--allow-empty', '-m', 'fix: preserve "unknown" call status'], repo);
+      await execGit(['commit', '--allow-empty', '-m', 'test: cover follow-up'], repo);
+      expect(await suggestPRTitle(repo, 'main', 'audit', 'fallback')).toBe('fix: preserve "unknown" call status');
+    } finally {
+      await destroyGitSandbox(fixture.scratch);
+    }
+  });
+
+  it('supports local-only repositories and falls back when the branch has no commits', async () => {
+    expect(await suggestPRTitle(sandbox.repo, 'main', 'main', 'Audit task\nMore detail')).toBe('Audit task');
+    await git(['checkout', '-b', 'audit']);
+    await git(['commit', '--allow-empty', '-m', 'fix: local task']);
+    expect(await suggestPRTitle(sandbox.repo, 'main', 'audit', 'fallback')).toBe('fix: local task');
+  });
 });

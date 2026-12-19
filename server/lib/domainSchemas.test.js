@@ -378,50 +378,21 @@ describe('domain validation schemas', () => {
 
   describe('processSchema', () => {
     it('should validate a complete process object', () => {
-      const process = {
-        name: 'test-process',
-        port: 3000,
-        description: 'A test process'
-      };
+      const process = { name: 'test-process', port: 3000, description: 'A test process' };
       const result = processSchema.safeParse(process);
       expect(result.success).toBe(true);
       expect(result.data).toEqual(process);
     });
 
-    it('should allow port to be null', () => {
-      const process = { name: 'test-process', port: null };
-      const result = processSchema.safeParse(process);
-      expect(result.success).toBe(true);
-    });
-
-    it('should allow port to be omitted', () => {
-      const process = { name: 'test-process' };
-      const result = processSchema.safeParse(process);
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject empty name', () => {
-      const process = { name: '' };
-      const result = processSchema.safeParse(process);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject invalid port (below 1)', () => {
-      const process = { name: 'test', port: 0 };
-      const result = processSchema.safeParse(process);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject invalid port (above 65535)', () => {
-      const process = { name: 'test', port: 70000 };
-      const result = processSchema.safeParse(process);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject non-integer port', () => {
-      const process = { name: 'test', port: 3000.5 };
-      const result = processSchema.safeParse(process);
-      expect(result.success).toBe(false);
+    it.each([
+      ['port null', { name: 'test-process', port: null }, true],
+      ['port omitted', { name: 'test-process' }, true],
+      ['empty name', { name: '' }, false],
+      ['port below 1', { name: 'test', port: 0 }, false],
+      ['port above 65535', { name: 'test', port: 70000 }, false],
+      ['non-integer port', { name: 'test', port: 3000.5 }, false],
+    ])('handles %s (%s)', (_label, input, expected) => {
+      expect(processSchema.safeParse(input).success).toBe(expected);
     });
   });
 
@@ -465,40 +436,15 @@ describe('domain validation schemas', () => {
       expect(result.success).toBe(true);
     });
 
-    it('should reject empty name', () => {
-      const app = { name: '', repoPath: '/path' };
-      const result = appSchema.safeParse(app);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject name over 100 characters', () => {
-      const app = { name: 'a'.repeat(101), repoPath: '/path' };
-      const result = appSchema.safeParse(app);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject empty repoPath', () => {
-      const app = { name: 'Test', repoPath: '' };
-      const result = appSchema.safeParse(app);
-      expect(result.success).toBe(false);
-    });
-
-    it('should reject invalid uiUrl', () => {
-      const app = { name: 'Test', repoPath: '/path', uiUrl: 'not-a-url' };
-      const result = appSchema.safeParse(app);
-      expect(result.success).toBe(false);
-    });
-
-    it('should allow icon to be null', () => {
-      const app = { name: 'Test', repoPath: '/path', icon: null };
-      const result = appSchema.safeParse(app);
-      expect(result.success).toBe(true);
-    });
-
-    it('should allow ports to be null', () => {
-      const app = { name: 'Test', repoPath: '/path', uiPort: null, apiPort: null };
-      const result = appSchema.safeParse(app);
-      expect(result.success).toBe(true);
+    it.each([
+      ['empty name', { name: '', repoPath: '/path' }, false],
+      ['name over 100 chars', { name: 'a'.repeat(101), repoPath: '/path' }, false],
+      ['empty repoPath', { name: 'Test', repoPath: '' }, false],
+      ['invalid uiUrl', { name: 'Test', repoPath: '/path', uiUrl: 'not-a-url' }, false],
+      ['null icon', { name: 'Test', repoPath: '/path', icon: null }, true],
+      ['null ports', { name: 'Test', repoPath: '/path', uiPort: null, apiPort: null }, true],
+    ])('handles %s', (_label, input, expected) => {
+      expect(appSchema.safeParse(input).success).toBe(expected);
     });
 
     it('accepts nullable managed-app feature overrides and rejects unknown features', () => {

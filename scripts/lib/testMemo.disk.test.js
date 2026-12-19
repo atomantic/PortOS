@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { listRepositoryFiles } from './testMemoRunner.js';
+import { createFactsCache } from './testMemo/factsCache.js';
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,8 @@ import { WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createDiskFs, createTes
 describe('blender starter reads stay inside py/starter (#17618)', () => {
   const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
   const disk = createDiskFs(repoRoot, nodeFs, nodePath);
+  const repoFiles = listRepositoryFiles(repoRoot);
+  const factsCache = createFactsCache();
   // Match a fresh base install, even in a worktree sharing older node_modules.
   const bridgeSdkManifest = /(?:^|\/)node_modules\/(?:@mtcute\/core|@fuman\/node|@whiskeysockets\/baileys)\/package\.json$/;
   const analyzerFor = (fs = disk) => createTestMemoAnalyzer({
@@ -20,7 +23,8 @@ describe('blender starter reads stay inside py/starter (#17618)', () => {
     toolVersion: () => null,
     caseFilter: [],
     acceptVerdictsFrom: [],
-    listFiles: () => listRepositoryFiles(repoRoot),
+    listFiles: () => repoFiles,
+    factsCache,
   });
 
   it('memoizes suites whose only starter refusal was the unbounded recursive read', () => {

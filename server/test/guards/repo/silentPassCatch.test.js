@@ -72,7 +72,9 @@ describe('silent-pass catch assertions', () => {
   it('finds none in the tracked tests', () => {
     const offenders = trackedFiles(REPO_ROOT, ['*.test.js', '*.test.jsx', '*.test.mjs']).flatMap((rel) => {
       const source = readText(join(REPO_ROOT, rel));
-      return /\bcatch\b/.test(source) ? silentPassCatches(source, rel.endsWith('.jsx') || rel.startsWith('client/') ? ['jsx'] : []).map((line) => `${rel}:${line}`) : [];
+      // Only a `try { ... } catch` in a file that calls `expect(` can trip this rule.
+      if (!/\btry\s*\{/.test(source) || !/\bcatch\b/.test(source) || !/\bexpect\s*\(/.test(source)) return [];
+      return silentPassCatches(source, rel.endsWith('.jsx') || rel.startsWith('client/') ? ['jsx'] : []).map((line) => `${rel}:${line}`);
     });
     expect(offenders).toEqual([]);
   });

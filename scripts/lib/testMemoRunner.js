@@ -507,18 +507,23 @@ export function recordTestMemo({ scope, repoRoot, memoDir, plan, passed, depende
   return { written, unrecorded };
 }
 
-/** How often the developer's shared store drops its expired entries (`pruneTestMemo`). */
+/** How often the developer's shared store drops expired or excess entries (`pruneTestMemo`). */
 export const LOCAL_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/** Max cached entries per `(workspace, test)` kept in the local store across branches/worktrees. */
+export const LOCAL_MAX_ENTRIES_PER_TEST = 8;
 
 /**
  * Bound the store at the end of a run that may publish it (`pruneMemoStore`).
  * A trusted CI job owns its store outright: drop expired entries, keep the
  * newest few per test and forget test files this checkout no longer has, so
  * the cache it saves stays the size of the suite rather than of its history.
- * The developer's store is shared by every worktree and branch, so only
- * expired entries go, and at most once per `LOCAL_PRUNE_INTERVAL_MS`
- * (a `pruned-at` stamp in the store). Returns the prune counts, or null
- * when nothing was pruned.
+ * The developer's store is shared by every worktree and branch, so it skips
+ * the existence check (another worktree may own the test) but still caps
+ * per-test history (`LOCAL_MAX_ENTRIES_PER_TEST`) and drops expired entries
+ * at most once per `LOCAL_PRUNE_INTERVAL_MS` (a `pruned-at` stamp in the store),
+ * preventing tens of thousands of stale JSON files from accumulating on disk.
+ * Returns the prune counts, or null when nothing was pruned.
  */
 export function pruneTestMemo({ memoDir, repoRoot, trustedCi, now = Date.now(), prune = pruneMemoStore }) {
   if (!memoDir) return null;
@@ -530,7 +535,7 @@ export function pruneTestMemo({ memoDir, repoRoot, trustedCi, now = Date.now(), 
   let last = Number.NaN;
   try { last = Date.parse(readFileSync(stampPath, 'utf8').trim()); } catch { /* never pruned */ }
   if (Number.isFinite(last) && last <= now && now - last < LOCAL_PRUNE_INTERVAL_MS) return null;
-  const counts = prune(root, { now, maxEntriesPerTest: Number.POSITIVE_INFINITY });
+  const counts = prune(root, { now, maxEntriesPerTest: LOCAL_MAX_ENTRIES_PER_TEST });
   try {
     nodeFs.mkdirSync(root, { recursive: true });
     writeFileSync(stampPath, new Date(now).toISOString());

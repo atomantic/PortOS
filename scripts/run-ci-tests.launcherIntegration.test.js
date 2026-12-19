@@ -397,12 +397,12 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
     // SIGTERM shares cancel('SIGTERM') and its 143 status with the SIGUSR2
     // abort case (and the runNpm abort contract above), so it is not repeated.
     for (const signal of ['SIGINT', 'SIGUSR2']) {
-      it(`${signal} fails the stage, stops descendants, and removes the report root`, async () => {
+      it.concurrent(`${signal} fails the stage, stops descendants, and removes the report root`, async () => {
         const host = mkdtempSync(join(tmpdir(), 'rcl-'));
         let run;
         let pids;
         try {
-          run = launch(host, 'cancel', { blocking: true, abortOnSignal: signal === 'SIGUSR2', startupDelayMs: 150 });
+          run = launch(host, 'cancel', { blocking: true, abortOnSignal: signal === 'SIGUSR2', startupDelayMs: 40 });
           await waitFor(() => existsSync(run.ready), 'test worker did not start');
           run.timing('worker ready');
           pids = JSON.parse(readFileSync(run.ready, 'utf8'));
@@ -432,22 +432,22 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
         if (name.endsWith('-old')) utimesSync(join(host, name), old, old);
       }
       const live = launch(host, 'live', { blocking: true });
-      runs.push(live);
-      await waitFor(() => existsSync(live.ready), 'live worker did not start');
-      live.timing('worker ready');
-      const livePids = JSON.parse(readFileSync(live.ready, 'utf8'));
-      descendants.push(livePids.worker, livePids.descendant);
-      const liveRoot = ownedRoot(host, live.child.pid);
-      expect(liveRoot).toBeTruthy();
-      utimesSync(liveRoot, old, old);
       const doomed = launch(host, 'doomed', { blocking: true });
-      runs.push(doomed);
-      await waitFor(() => existsSync(doomed.ready), 'doomed worker did not start');
+      runs.push(live, doomed);
+      await Promise.all([
+        waitFor(() => existsSync(live.ready), 'live worker did not start'),
+        waitFor(() => existsSync(doomed.ready), 'doomed worker did not start'),
+      ]);
+      live.timing('worker ready');
       doomed.timing('worker ready');
+      const livePids = JSON.parse(readFileSync(live.ready, 'utf8'));
       const doomedPids = JSON.parse(readFileSync(doomed.ready, 'utf8'));
-      descendants.push(doomedPids.worker, doomedPids.descendant);
+      descendants.push(livePids.worker, livePids.descendant, doomedPids.worker, doomedPids.descendant);
+      const liveRoot = ownedRoot(host, live.child.pid);
       const deadRoot = ownedRoot(host, doomed.child.pid);
+      expect(liveRoot).toBeTruthy();
       expect(deadRoot).toBeTruthy();
+      utimesSync(liveRoot, old, old);
       // Abruptly kill only this fixture's launcher/tree. Its finally cannot run.
       if (process.platform === 'win32') killProcessTree(doomed.child, 'SIGKILL');
       else {
@@ -497,14 +497,14 @@ describe('launcher wall-clock deadline (#18636)', () => {
       const started = Date.now();
       const result = spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
         encoding: 'utf8', timeout: 60000,
-        env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, PORTOS_CI_TEST_DEADLINE_MINUTES: '0.03',
+        env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, PORTOS_CI_TEST_DEADLINE_MINUTES: '0.008',
           CI_TEST_MODE: 'full', CI_TEST_FILES: '[]', CI_TEST_SOURCES: '[]', PORTOS_TEST_MEMO: 'off', PORTOS_TEST_MEMO_DIR: '',
           CI_SHARD: '', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
       if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ Never-exiting launcher returned: ${Date.now() - started}ms`);
       expect(result.status).not.toBe(0);
       expect(result.status).not.toBeNull();
-      expect(result.stderr).toContain('Test launcher deadline of 0.03 minute(s) (PORTOS_CI_TEST_DEADLINE_MINUTES) expired');
+      expect(result.stderr).toContain('Test launcher deadline of 0.008 minute(s) (PORTOS_CI_TEST_DEADLINE_MINUTES) expired');
       expect(result.stderr).toContain('Vitest output tail');
       expect(result.stderr).toContain('LAST_OUTPUT_BEFORE_HANG');
       expect(result.stdout).toContain('DEADLINE_SEEN=undefined');

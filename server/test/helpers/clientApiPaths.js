@@ -838,39 +838,57 @@ export function findWrapperCallsPassingMethod({ repoRoot, sources } = {}) {
     .map(([file, source]) => [file, stripComments(source)]);
   const optionsAt = wrapperOptionsIndexes(files);
   const declaredIn = new Map();
+  const declaredByFile = new Map();
   for (const [file, source] of files) {
     if (!isScannedWrapper(file)) continue;
-    for (const name of optionsAt.keys()) {
-      if (new RegExp(`\\bexport\\s+(?:const|(?:async\\s+)?function)\\s+${escapeRegExp(name)}\\b`).test(source)) declaredIn.set(name, file);
+    for (const [, name] of source.matchAll(/\bexport\s+(?:const|(?:async\s+)?function)\s+([\w$]+)\b/g)) {
+      if (!optionsAt.has(name)) continue;
+      declaredIn.set(name, file);
+      if (!declaredByFile.has(file)) declaredByFile.set(file, []);
+      declaredByFile.get(file).push(name);
     }
   }
   const found = [];
+  const checkCall = (file, source, name, matchIndex, argsStart) => {
+    const args = splitArguments(scanTo(source, argsStart, []).text);
+    if (optionsMayCarryMethod(args[optionsAt.get(name)] ?? '', source)) {
+      found.push({ file: `${CLIENT_SRC_DIR}/${file}`, line: lineOf(source, matchIndex), call: name });
+    }
+  };
   for (const [file, source] of files) {
-    // Call pattern per local spelling -> the wrapper name it stands for.
-    const spellings = new Map();
+    // Direct local identifier -> wrapper name (named imports + wrappers declared in this module).
+    const localNames = new Map();
     for (const [, names, module] of source.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
       if (!/(?:^|\/)api[\w-]*(?:\.js)?$/.test(module)) continue;
       for (const part of names.split(',')) {
         const [original, local = original] = part.trim().split(/\s+as\s+/);
-        if (optionsAt.has(original)) spellings.set(`(?<![.\\w$])${escapeRegExp(local)}`, original);
+        if (optionsAt.has(original)) localNames.set(local, original);
       }
     }
-    for (const [, namespace, module] of source.matchAll(/\bimport\s*\*\s*as\s+([\w$]+)\s+from\s*['"]([^'"]+)['"]/g)) {
-      if (!/(?:^|\/)api[\w-]*(?:\.js)?$/.test(module)) continue;
-      for (const name of optionsAt.keys()) spellings.set(`(?<![\\w$.])${escapeRegExp(namespace)}\\.${escapeRegExp(name)}`, name);
+    for (const name of declaredByFile.get(file) ?? []) {
+      localNames.set(name, name);
     }
-    if (isScannedWrapper(file)) {
-      for (const [name, declaringFile] of declaredIn) if (declaringFile === file) spellings.set(`(?<![.\\w$])${escapeRegExp(name)}`, name);
-    }
-    for (const [pattern, name] of spellings) {
-      const sameModule = declaredIn.get(name) === file;
-      for (const call of source.matchAll(new RegExp(`${pattern}\\s*\\(`, 'g'))) {
+    if (localNames.size > 0) {
+      const pattern = new RegExp(`(?<![.\\w$])(${[...localNames.keys()].map(escapeRegExp).join('|')})\\s*\\(`, 'g');
+      for (const call of source.matchAll(pattern)) {
+        const name = localNames.get(call[1]);
+        const sameModule = declaredIn.get(name) === file;
         // The wrapper's own declaration also matches `name(`: it has parameters, never an options value.
         if (sameModule && /\b(?:function\s+|const\s+)[\w$]*\s*$/.test(source.slice(Math.max(0, call.index - 12), call.index + 1))) continue;
-        const args = splitArguments(scanTo(source, call.index + call[0].length, []).text);
-        if (optionsMayCarryMethod(args[optionsAt.get(name)] ?? '', source)) {
-          found.push({ file: `${CLIENT_SRC_DIR}/${file}`, line: lineOf(source, call.index), call: name });
-        }
+        checkCall(file, source, name, call.index, call.index + call[0].length);
+      }
+    }
+    const namespaces = [];
+    for (const [, namespace, module] of source.matchAll(/\bimport\s*\*\s*as\s+([\w$]+)\s+from\s*['"]([^'"]+)['"]/g)) {
+      if (/(?:^|\/)api[\w-]*(?:\.js)?$/.test(module)) namespaces.push(namespace);
+    }
+    if (namespaces.length > 0) {
+      // Single pass per file instead of compiling one regex per exported wrapper per namespace.
+      const nsPattern = new RegExp(`(?<![\\w$.])(?:${namespaces.map(escapeRegExp).join('|')})\\.([\\w$]+)\\s*\\(`, 'g');
+      for (const call of source.matchAll(nsPattern)) {
+        const name = call[1];
+        if (!optionsAt.has(name)) continue;
+        checkCall(file, source, name, call.index, call.index + call[0].length);
       }
     }
   }

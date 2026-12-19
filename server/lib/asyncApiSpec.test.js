@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { buildAsyncApiSpec } from './asyncApiSpec.js';
 
 describe('AsyncAPI spec', () => {
+  // Build once across the suite instead of rescanning the repo three times.
+  let cachedSpec;
+  const getSpec = () => (cachedSpec ??= buildAsyncApiSpec({ baseUrl: 'https://portos.example.test', version: '1.2.3' }));
+
   it('builds AsyncAPI 3 channels and direction-aware operations from the socket catalog', async () => {
-    const spec = await buildAsyncApiSpec({ baseUrl: 'https://portos.example.test', version: '1.2.3' });
+    const spec = await getSpec();
     expect(spec.asyncapi).toBe('3.0.0');
     expect(spec.info.version).toBe('1.2.3');
     expect(spec.servers.local).toMatchObject({ host: 'portos.example.test', protocol: 'socket.io', pathname: '/socket.io' });
@@ -16,7 +20,7 @@ describe('AsyncAPI spec', () => {
   });
 
   it('declares every dynamic channel address parameter', async () => {
-    const spec = await buildAsyncApiSpec({ baseUrl: 'http://example.com', version: '1.2.3' });
+    const spec = await getSpec();
     for (const channel of Object.values(spec.channels)) {
       const names = [...channel.address.matchAll(/\{([A-Za-z_$][\w$]*)\}/g)].map((match) => match[1]);
       expect(Object.keys(channel.parameters || {}).sort()).toEqual([...new Set(names)].sort());
@@ -24,7 +28,7 @@ describe('AsyncAPI spec', () => {
   });
 
   it('omits comment/TCP/transport false positives and publishes both directions for bidirectional realtime voice events', async () => {
-    const spec = await buildAsyncApiSpec({ baseUrl: 'http://example.com', version: '1.2.3' });
+    const spec = await getSpec();
     const addresses = new Set(Object.values(spec.channels).map((channel) => channel.address));
     for (const bogus of ['literal', 'close', 'end', 'timeout', 'error', 'connect', 'connect_error', 'disconnect']) {
       expect(addresses.has(bogus), bogus).toBe(false);
