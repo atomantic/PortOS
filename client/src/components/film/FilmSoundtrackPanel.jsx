@@ -134,7 +134,12 @@ export default function FilmSoundtrackPanel({ soundtrack, missing }) {
   return (
     <div className="space-y-2">
       <p role="status" className="text-[11px] text-port-text-muted">
-        {soundtrack.uploading ? 'Importing audio…' : soundtrack.busy ? 'Saving soundtrack…' : 'Tracks save with this draft version and play on the picture clock.'}
+        {soundtrack.uploading ? 'Importing audio…' : soundtrack.error ? `Not saved: ${soundtrack.error}` : soundtrack.busy ? 'Saving soundtrack…' : 'Tracks save with this draft version and play on the picture clock.'}
+        {soundtrack.error && (
+          <button type="button" onClick={soundtrack.retry} className="ml-2 min-h-[44px] px-3 rounded border border-port-border text-white hover:bg-port-border/50 focus:outline-none focus:ring-2 focus:ring-port-accent">
+            Retry
+          </button>
+        )}
       </p>
       <ul className="space-y-2">
         {SOUNDTRACK_ROLES.map(({ role, label }) => (
