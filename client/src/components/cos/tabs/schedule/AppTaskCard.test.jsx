@@ -223,9 +223,28 @@ describe('AppTaskCard', () => {
   it('opens the drawer from the card body, which is the only configure control', () => {
     const { onConfigure } = renderCard();
     expect(screen.queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
-    // The body is a native button, so it stays keyboard-operable.
-    fireEvent.click(screen.getByText('App coverage').closest('button'));
+    fireEvent.click(screen.getByText('App coverage'));
     expect(onConfigure).toHaveBeenCalledWith('code-review');
+  });
+
+  it('exposes the title as the keyboard trigger with no block or meter content inside any button', () => {
+    const { onConfigure } = renderCard({ description: 'Reviews code', recommendedAudits: { items: ['a', 'b'] } });
+    const title = screen.getByRole('button', { name: 'code-review' });
+    fireEvent.click(title);
+    expect(onConfigure).toHaveBeenCalledTimes(1);
+    for (const b of screen.getAllByRole('button')) {
+      expect(b.querySelector('p, ol, ul, li, div, [role="meter"]')).toBeNull();
+    }
+  });
+
+  it('ignores body clicks that land on nested controls or follow a text selection', () => {
+    const { onConfigure } = renderCard({ programmatic: true });
+    fireEvent.click(screen.getByRole('button', { name: /Run Now/i }));
+    expect(onConfigure).not.toHaveBeenCalled();
+    const spy = vi.spyOn(window, 'getSelection').mockReturnValue({ isCollapsed: false });
+    fireEvent.click(screen.getByText('App coverage'));
+    spy.mockRestore();
+    expect(onConfigure).not.toHaveBeenCalled();
   });
 
   it('runs with app context via the app picker when the task targets apps', () => {
@@ -393,7 +412,7 @@ describe('AppTaskCard', () => {
       expect(screen.queryByLabelText('Provider')).toBeNull();
       expect(screen.getByText('Provider/model is set per stage (2)')).toBeTruthy();
       expect(screen.queryByRole('button', { name: /per stage/ })).toBeNull();
-      fireEvent.click(screen.getByText('App coverage').closest('button'));
+      fireEvent.click(screen.getByText('App coverage'));
       expect(onConfigure).toHaveBeenCalledWith('code-review');
     });
   });

@@ -48,20 +48,23 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
   // would be ignored, so point at the drawer instead of offering one.
   const stageCount = pipelineStages(config).length;
 
+  const handleBodyClick = (e) => {
+    if (e.target.closest('button, a, input, select, textarea, [role="button"]')) return;
+    if (!window.getSelection()?.isCollapsed) return;
+    onConfigure(taskType);
+  };
+
   return (
     <div role="group" aria-label={recordLabel} className="flex flex-col border border-port-border rounded-lg bg-port-card hover:border-port-border/60 transition-colors">
-      {/* `flex flex-col items-stretch` is load-bearing: a stretched <button> centers its
-          content box vertically, which floats a short card's body to the middle of the
-          card and breaks the top alignment across a row. */}
-      {/* The card body is the single configure affordance (a native button, so it stays
-          keyboard-operable). The app-scoped variant also exposes its expanded state here. */}
-      <button
-        type="button"
-        onClick={() => onConfigure(taskType)}
-        aria-expanded={appContext ? appContext.expanded : undefined}
-        className="flex-1 flex flex-col items-stretch gap-3 text-left p-4 rounded-t-lg hover:bg-port-card/60 transition-colors"
+      {/* Block content (paragraphs, meter, list) cannot live inside a <button>, so the body
+          is a div. Pointer clicks anywhere on it open the drawer as a convenience; the task
+          title inside TaskHeader is the real keyboard-focusable trigger. Clicks on nested
+          controls and text selection are ignored. */}
+      <div
+        onClick={handleBodyClick}
+        className="flex-1 flex flex-col items-stretch gap-3 text-left p-4 rounded-t-lg cursor-pointer hover:bg-port-card/60 transition-colors"
       >
-        <TaskHeader taskType={taskType} config={displayConfig} orderStep={orderStep} />
+        <TaskHeader taskType={taskType} config={displayConfig} orderStep={orderStep} onTitleClick={() => onConfigure(taskType)} titleExpanded={appContext ? appContext.expanded : undefined} />
 
         <TaskNextRun config={config} appCadence={appContext?.cadence} appScoped={!!appContext} />
 
@@ -109,7 +112,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
             </div>
           )}
         </div>}
-      </button>
+      </div>
 
       {taskType === 'branch-reconcile' && !appContext && (
         <BranchReconcileOutcome outcomes={config.reconcileOutcomes} apps={apps} />
