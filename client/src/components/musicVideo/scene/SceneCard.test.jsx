@@ -44,7 +44,9 @@ it.each([
   render(<SceneCard scene={scene} project={project} position={{ index: 0 }}
     actions={{ onGenerateEndFrame: vi.fn(), onReviewTake: vi.fn(), onSelectTake: vi.fn(), onMoveTake, onEditLocal: vi.fn(), onSave: vi.fn() }} />);
   show(tab);
-  fireEvent.click(screen.getByRole('button', { name: 'Move', exact: true }));
+  const alternateCard = screen.getByRole('button', { name: 'Use' }).closest('li');
+  fireEvent.click(within(alternateCard).getByRole('button', { name: 'More take actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Move', exact: true }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Move take to shot' }), { target: { value: 's2' } });
   expect(onMoveTake).toHaveBeenCalledWith(scene, expect.objectContaining({ takeId: 'alternate', kind }), 's2');
 });

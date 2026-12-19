@@ -268,7 +268,8 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
       // for unrelated preview media to finish loading before exercising them.
       await page.goto(`${fixture.origin}shot-editor-test?width=390&drawer=1&refine=1`, { waitUntil: 'domcontentloaded' });
       // Selectable alternate is second in the synthetic strip; do not click Use.
-      await page.getByRole('button', { name: 'Refine clip', exact: true }).nth(1).click();
+      await page.getByRole('button', { name: 'More take actions', exact: true }).nth(1).click();
+      await page.getByRole('menuitem', { name: 'Refine clip', exact: true }).click();
       const form = page.getByRole('dialog', { name: 'Refine clip', exact: true });
       await form.getByRole('button', { name: 'Add reference images' }).click();
       await page.getByRole('button', { name: 'Bike', exact: true }).click();

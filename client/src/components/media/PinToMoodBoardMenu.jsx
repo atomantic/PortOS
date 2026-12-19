@@ -36,10 +36,17 @@ const boardName = (board) => board.name;
 // Rows are `{ id, name, pinnedItemId }`: the server finds the board item this asset is pinned as —
 // by mediaKey when we have a real one, else by the imageUrl we pinned it under — so the menu never
 // downloads the boards' items.
-export default function PinToMoodBoardMenu({ item, size = 'sm' }) {
-  const [open, setOpen] = useState(false);
+export default function PinToMoodBoardMenu({ item, size = 'sm', open: openProp, onOpenChange, anchorRef: externalAnchorRef, hideTrigger = false }) {
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = openProp ?? innerOpen;
+  const setOpen = useCallback((next) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) onOpenChange(value);
+    else setInnerOpen(value);
+  }, [onOpenChange, open]);
   const [busyId, setBusyId] = useState(null);
   const triggerRef = useRef(null);
+  const pickerAnchorRef = externalAnchorRef || triggerRef;
 
   const { mediaKey = null, thumbUrl = null } = resolveMoodBoardPin(item) ?? {};
   // The board item payload: a real media-key for source linkage + dedup when we
@@ -134,18 +141,20 @@ export default function PinToMoodBoardMenu({ item, size = 'sm' }) {
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={handleToggleOpen}
-        className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${sizeCls.button} bg-port-border hover:bg-port-border/70 text-white rounded flex items-center justify-center`}
-        title="Pin to mood board" aria-label="Pin to mood board"
-        aria-expanded={open}
-      >
-        <LayoutGrid className={sizeCls.icon} />
-      </button>
+      {!hideTrigger && (
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={handleToggleOpen}
+          className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${sizeCls.button} bg-port-border hover:bg-port-border/70 text-white rounded flex items-center justify-center`}
+          title="Pin to mood board" aria-label="Pin to mood board"
+          aria-expanded={open}
+        >
+          <LayoutGrid className={sizeCls.icon} />
+        </button>
+      )}
       <CollectionPickerShell
-        anchorRef={triggerRef}
+        anchorRef={pickerAnchorRef}
         open={open}
         onClose={() => setOpen(false)}
         title="Mood boards"

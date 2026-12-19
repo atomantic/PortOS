@@ -599,18 +599,23 @@ describe.skipIf(!chrome)('MediaLightbox native video keyboard controls', () => {
       }
       expect(await card.getByRole('button', { name: 'Remix' }).innerText()).toBe('Remix');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const moreTrigger = card.getByRole('button', { name: 'More actions', exact: true });
       for (const name of ['Add to collection', 'Pin to mood board']) {
-        const trigger = card.getByRole('button', { name, exact: true });
-        await trigger.click();
+        await moreTrigger.click();
+        const menuItem = page.getByRole('menuitem', { name, exact: true });
+        await menuItem.waitFor();
+        expect((await menuItem.boundingBox()).height).toBeGreaterThanOrEqual(43.99);
+        await menuItem.click();
         const row = page.getByRole('button', { name: 'Synthetic organization', exact: true });
         await row.waitFor();
         expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(43.99);
         await row.focus();
         await page.keyboard.press('Escape');
         await row.waitFor({ state: 'detached' });
-        expect(await trigger.evaluate(el => document.activeElement === el)).toBe(true);
+        expect(await moreTrigger.evaluate(el => document.activeElement === el)).toBe(true);
       }
-      await card.getByRole('button', { name: 'Delete', exact: true }).click();
+      await moreTrigger.click();
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await card.getByText('Delete this image?').waitFor();
       expect(writes).toBe(0);
     } finally {
