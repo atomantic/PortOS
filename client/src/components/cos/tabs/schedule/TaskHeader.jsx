@@ -6,7 +6,7 @@ import MusicVideoAutopilotBlocker from './MusicVideoAutopilotBlocker';
 // Shared task identity row — status dot, monospace name, pipeline + swarm
 // badges, and interval badge. Used by both the schedule card and the config
 // drawer so the header stays consistent in one place.
-export default function TaskHeader({ taskType, config, orderStep }) {
+export default function TaskHeader({ taskType, config, orderStep, onTitleClick, titleExpanded }) {
   const group = getTaskStatusGroup(config);
   const stages = pipelineStages(config);
   const invocation = config.invocation;
@@ -27,7 +27,21 @@ export default function TaskHeader({ taskType, config, orderStep }) {
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0">
         <div className="flex items-center gap-2 min-w-fit max-w-full flex-1">
           <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(group)}`} title={group} aria-hidden="true" />
-          <span className="font-mono text-sm text-white truncate leading-tight" title={config.displayName || taskType}>{config.displayName || taskType}</span>
+          {onTitleClick ? (
+            // The one keyboard-focusable configure trigger on the card; the rest of
+            // the card body only forwards pointer clicks (see AppTaskCard).
+            <button
+              type="button"
+              onClick={onTitleClick}
+              aria-expanded={titleExpanded}
+              className="font-mono text-sm text-white truncate leading-tight text-left min-w-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
+              title={config.displayName || taskType}
+            >
+              {config.displayName || taskType}
+            </button>
+          ) : (
+            <span className="font-mono text-sm text-white truncate leading-tight" title={config.displayName || taskType}>{config.displayName || taskType}</span>
+          )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
           {automationOnly && (
