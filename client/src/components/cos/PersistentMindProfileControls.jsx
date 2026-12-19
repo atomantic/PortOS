@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import useProviderModels from '../../hooks/useProviderModels';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import useLocalModels from '../../hooks/useLocalModels';
@@ -90,7 +90,9 @@ export default function PersistentMindProfileControls({
   // Keeps the provider hook's selection on the draft, whether the change was an
   // edit, a rollback or an adopted server value. The setters are deliberately not
   // dependencies: simple host-page test mocks return fresh functions every render.
-  useEffect(() => {
+  // A layout effect, so the hook's selection is in step with the draft the
+  // selectors render, never one commit behind it.
+  useLayoutEffect(() => {
     setSelectedProviderId(draft.providerId);
     setSelectedModel(draft.model);
   }, [draft.providerId, draft.model]);
