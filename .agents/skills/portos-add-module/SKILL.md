@@ -23,3 +23,7 @@ Use the shared boundaries: the clipboard helpers (insecure-origin support), `use
 Search first with `node scripts/lib-catalog.js <term> [--dir <dir>] [--all]`. Results match every query word and show the module path, summary, and exports. Search covers `lib/`, `server/lib/`, `scripts/lib/`, `client/src/lib/`, `client/src/hooks/`, and `client/src/services/`, followed by `server/services/`. It also searches the immediate files in `client/src/components/` and `client/src/components/ui/`, with their importer counts. Search skips tests, fixtures, and vendored code. Use `--all` to show more than 25 matches.
 
 A new module in a registered summary directory opens with a comment whose first paragraph is a one-sentence summary of at most 200 characters, followed by any longer rationale in the same comment. The structural guard `server/test/guards/modules/moduleSummaries.test.js` fails on a missing or over-length summary in every discovered directory, so a new directory needs no registration. Import modules directly.
+
+## Moving a module
+
+Move or regroup modules with `node scripts/move-module.js <from> <to> [--dry-run]` (or `--map moves.json` for a family). It `git mv`s the file with its colocated tests, snapshots and fixtures, rewrites every import, `import()`, `require()`, `vi.mock`-family and `new URL(…, import.meta.url)` specifier, and the repo path in rule tables, docs and skills, then fails on any specifier that no longer resolves. Review the leftovers it lists. Never hand-edit a move: a missed `vi.mock` path silently stops applying.
