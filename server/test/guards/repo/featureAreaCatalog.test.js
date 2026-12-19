@@ -23,7 +23,7 @@ import {
 const files = trackedFiles(REPO_ROOT);
 const sourceFiles = files.filter((file) => /\.(js|jsx|mjs)$/.test(file)
   && !/\.(test|spec|fixture|testFixtures)\.|\/(__tests__|__mocks__|fixtures|__fixtures__)\//.test(file));
-const featureRoots = ['server/routes/', 'server/services/', 'client/src/components/'];
+const featureRoots = ['server/routes/', 'server/services/', 'server/sockets/', 'client/src/components/', 'client/src/routes/'];
 // Compare whole name segments across PascalCase, camelCase and kebab-case.
 const nameWords = (name) => name.split('.')[0]
   .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -112,6 +112,11 @@ describe('feature area catalog', () => {
     ['server/routes/cosMindRoutes.js', 'persistent-mind'],
     ['server/services/persistent/persistentMindRuntime.js', 'persistent-mind'],
     ['client/src/components/cos/tabs/MindTab.jsx', 'persistent-mind'],
+    ['client/src/themes/portosThemes.js', 'settings-core'],
+    ['server/sockets/apps.js', 'apps-devtools'],
+    ['server/sockets/fableLoomHosted.js', 'story-studio'],
+    ['autofixer/server.js', 'cos'],
+    ['browser/server.js', 'browser'],
     ['server/routes/localLlmRuntimes.js', 'local-llm-runtimes'],
     ['server/services/ollamaManager.js', 'local-llm-runtimes'],
     ['client/src/components/settings/LocalLlmRuntimesView.jsx', 'local-llm-runtimes'],
