@@ -8,9 +8,9 @@ import { useSocketResource } from './useSocketResource.js';
 
 const EVENTS = ['provider-quota:updated'];
 
-/** The caller owns its entry read; reconcile later cache completions and missed events. */
-export function useQuotaUpdates(reload) {
+/** The caller owns its entry read; `events` must be a stable (module-level) array; reconcile later cache completions and missed events. */
+export function useQuotaUpdates(reload, events = EVENTS) {
   // Do not pass the resource request object as a legacy load(refresh) argument:
   // it would force another scrape on every completion and loop indefinitely.
-  useSocketResource(() => reload(), { events: EVENTS, immediate: false });
+  useSocketResource(() => reload(), { events, immediate: false });
 }

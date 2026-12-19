@@ -13,6 +13,7 @@ import { join } from 'path';
 import { atomicWrite, PATHS, readJSONFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
+import { notifyQuotaBurnChanged } from './provider/quotaBurnEvents.js';
 import { QUOTA_BURN_BOUNDS, QUOTA_BURN_FAMILIES, quotaBurnJobKey } from '../lib/quotaBurnConfig.js';
 
 const LEDGER_FILE = () => join(PATHS.cos, 'quota-burn-completions.json');
@@ -58,6 +59,7 @@ const writeLedger = (mutate) => writeQueue(async () => {
   const next = mutate({ ...ledger });
   if (!next) return null;
   await atomicWrite(LEDGER_FILE(), next);
+  notifyQuotaBurnChanged();
   return next;
 });
 
