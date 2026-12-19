@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const navigateToUrlPinned = vi.fn();
 vi.mock('../../services/browserService.js', () => ({ navigateToUrlPinned }));
 
-const { readLatest, readPeople, readProfile, readSaved, savedExpression } = await import('./browserReader.js');
+const { PROFILE_EXPRESSION, readLatest, readPeople, readProfile, readSaved, savedExpression } = await import('./browserReader.js');
 
 const page = (url, evalResult) => ({ id: 'page-1', url, evalResult });
 
@@ -140,4 +140,164 @@ describe('saved timeline overlap', () => {
       expect(scrollBy).toHaveBeenCalledTimes(5);
     },
   );
+});
+
+const makeLink = (href, textContent, { ariaLabel = '', inArticle = false } = {}) => ({
+  textContent,
+  getAttribute: (name) => (name === 'href' ? href : name === 'aria-label' ? ariaLabel : null),
+  closest: (selector) => (inArticle && selector.includes('article') ? {} : null),
+});
+
+const makeButton = (ariaLabel, textContent = '') => ({
+  textContent,
+  getAttribute: (name) => (name === 'aria-label' ? ariaLabel : null),
+});
+
+function runProfileExpression({
+  url = 'https://x.com/viewed_profile',
+  pageText = 'Viewed Profile\n1,234 posts',
+  headings = ['Viewed Profile'],
+  sidebarLinks = [makeLink('/signed_in_user', '@signed_in_user')],
+  primaryLinks = [],
+  userName = null,
+  bio = 'Public profile bio',
+  articles = [],
+} = {}) {
+  const primaryColumn = {
+    querySelector: (selector) => {
+      if (selector === '[data-testid="UserName"]') return userName;
+      if (selector === '[data-testid="UserDescription"]') return bio ? { innerText: bio } : null;
+      return null;
+    },
+    querySelectorAll: (selector) => (selector === 'a[href]' ? primaryLinks : []),
+  };
+  const document = {
+    body: { innerText: pageText },
+    querySelector: (selector) => {
+      if (selector === '[data-testid="primaryColumn"]') return primaryColumn;
+      if (selector === '[data-testid="UserName"]') return userName;
+      return null;
+    },
+    querySelectorAll: (selector) => {
+      if (selector === 'a[href]') return [...sidebarLinks, ...primaryLinks];
+      if (selector === 'main h2') return headings.map((innerText) => ({ innerText }));
+      if (selector === 'article') return articles;
+      return [];
+    },
+  };
+  return runInNewContext(PROFILE_EXPRESSION, { document, location: new URL(url), URL });
+}
+
+function makeArticle({ id, authorHandle = 'viewed_profile', body = 'Hello world', links = [], buttons = [], groups = [] }) {
+  const statusLink = makeLink(`/${authorHandle}/status/${id}`, '1h', { inArticle: true });
+  const handleLink = makeLink(`/${authorHandle}`, `@${authorHandle}`, { inArticle: true });
+  const allLinks = [handleLink, statusLink, ...links];
+  return {
+    innerText: body,
+    querySelector: () => null,
+    querySelectorAll: (selector) => {
+      if (selector === 'a[href]') return allLinks;
+      if (selector === 'button, a') return [...buttons, ...allLinks];
+      if (selector === '[role="group"][aria-label]') return groups;
+      if (selector === '[data-testid="tweetText"]') return [{ innerText: body }];
+      return [];
+    },
+  };
+}
+
+describe('PROFILE_EXPRESSION', () => {
+  it('reads the viewed profile handle from UserName instead of the signed-in sidebar or reposts', () => {
+    const result = runProfileExpression({
+      sidebarLinks: [
+        makeLink('/signed_in_user', '@signed_in_user'),
+        makeLink('/suggested_user', '@suggested_user'),
+      ],
+      primaryLinks: [
+        makeLink('/reposted_user', '@reposted_user', { inArticle: true }),
+        makeLink('/viewed_profile/following', '321 Following'),
+        makeLink('/viewed_profile/verified_followers', '1.5K Followers'),
+      ],
+      userName: {
+        innerText: 'Viewed Profile\n@viewed_profile',
+        querySelectorAll: () => [{ textContent: 'Viewed Profile' }, { textContent: '@viewed_profile' }],
+      },
+    });
+
+    expect(result.profile).toMatchObject({
+      displayName: 'Viewed Profile',
+      username: 'viewed_profile',
+      bio: 'Public profile bio',
+      followers: 1500,
+      following: 321,
+      postCount: 1234,
+    });
+  });
+
+  it('picks the actual handle when the display name inside UserName starts with @', () => {
+    const result = runProfileExpression({
+      userName: {
+        innerText: '@brand_alias\n@viewed_profile',
+        querySelectorAll: () => [{ textContent: '@brand_alias' }, { textContent: '@viewed_profile' }],
+      },
+    });
+
+    expect(result.profile.username).toBe('viewed_profile');
+  });
+
+  it('falls back to the profile follower link href when UserName is absent', () => {
+    const result = runProfileExpression({
+      primaryLinks: [
+        makeLink('/reposted_user', '@reposted_user', { inArticle: true }),
+        makeLink('/viewed_profile/verified_followers', '420 Followers'),
+      ],
+      userName: null,
+    });
+
+    expect(result.profile.username).toBe('viewed_profile');
+    expect(result.profile.followers).toBe(420);
+  });
+
+  it('returns an empty username on an unread shell instead of leaking the signed-in sidebar handle', () => {
+    const result = runProfileExpression({
+      sidebarLinks: [makeLink('/signed_in_user', '@signed_in_user')],
+      primaryLinks: [],
+      userName: null,
+      bio: '',
+    });
+
+    expect(result.profile.username).toBe('');
+  });
+
+  it('extracts post impressions from analytics links, view buttons, and action-group labels', () => {
+    const result = runProfileExpression({
+      userName: { innerText: 'Viewed Profile\n@viewed_profile', querySelectorAll: () => [{ textContent: '@viewed_profile' }] },
+      articles: [
+        makeArticle({
+          id: '101',
+          links: [makeLink('/viewed_profile/status/101/analytics', '382', { ariaLabel: 'View post analytics', inArticle: true })],
+          buttons: [makeButton('5 Likes. Like')],
+        }),
+        makeArticle({
+          id: '102',
+          buttons: [makeButton('1.2K views'), makeButton('9 Likes. Like')],
+        }),
+        makeArticle({
+          id: '103',
+          buttons: [makeButton('4 Likes. Like')],
+          groups: [makeButton('1 reply, 2 reposts, 4 likes, 5.4K views')],
+        }),
+        makeArticle({
+          id: '104',
+          buttons: [makeButton('7 Likes. Like')],
+        }),
+      ],
+    });
+
+    expect(result.posts.map(({ remoteId, impressions, likes }) => ({ remoteId, impressions, likes }))).toEqual([
+      { remoteId: '101', impressions: 382, likes: 5 },
+      { remoteId: '102', impressions: 1200, likes: 9 },
+      { remoteId: '103', impressions: 5400, likes: 4 },
+      { remoteId: '104', impressions: null, likes: 7 },
+    ]);
+  });
 });
