@@ -101,7 +101,7 @@ export default function FilmLookPane({ item, draft, onBack, onComplete, projectL
       </div>
       <footer className="flex shrink-0 flex-wrap gap-2 border-t border-port-border p-2">
         <button type="button" onClick={saveCopy} disabled={saving || neutral || waiting} title={neutral ? 'Move a control first' : 'Render this look into a new image; the original stays as it is'}
-          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded bg-port-accent px-3 text-xs text-white disabled:opacity-50">
+          className="port-studio-btn port-studio-btn-primary min-h-[44px] flex-1 gap-1.5">
           <Save className="h-3.5 w-3.5" aria-hidden="true" /> {saving ? 'Saving…' : 'Save filtered copy'}
         </button>
         {projectLook?.onSave && (

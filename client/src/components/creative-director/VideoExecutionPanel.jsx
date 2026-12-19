@@ -80,7 +80,7 @@ export default function VideoExecutionPanel({ project, onChange, basePath }) {
       {uncertain.map(attempt => <div key={attempt.id} className="text-sm">
         <label htmlFor={`retry-${attempt.id}`} className="flex gap-2 items-start"><input id={`retry-${attempt.id}`} type="checkbox" checked={retryAttemptIds.includes(attempt.id)} onChange={event => setRetryAttemptIds(previous => event.target.checked ? [...previous, attempt.id] : previous.filter(id => id !== attempt.id))} />Authorize another attempt for {attempt.sceneId || attempt.stepId || attempt.kind}. The earlier submission is uncertain and retrying may charge again{attempt.jobId ? ` (job ${attempt.jobId})` : ''}.</label>
       </div>)}
-      <button onClick={start} disabled={active || pending || !preview.canStart || !valid || uncertain.some(attempt => !retryAttemptIds.includes(attempt.id))} className="rounded bg-port-accent px-3 py-2 text-white disabled:opacity-40">{pending ? 'Starting…' : project.status === 'draft' ? 'Start production' : 'Resume production'}</button>
+      <button onClick={start} disabled={active || pending || !preview.canStart || !valid || uncertain.some(attempt => !retryAttemptIds.includes(attempt.id))} className="port-btn port-btn-primary">{pending ? 'Starting…' : project.status === 'draft' ? 'Start production' : 'Resume production'}</button>
     </>}
     <div className="flex flex-col items-start gap-2 border-t border-port-border pt-3">
       <button className="rounded border border-port-border px-3 py-2 text-sm disabled:opacity-40" aria-describedby="video-recheck-help" onClick={() => setReload(value => value + 1)} disabled={pending}>Recheck production setup</button>

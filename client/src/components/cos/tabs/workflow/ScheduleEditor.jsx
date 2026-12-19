@@ -142,7 +142,7 @@ function JobScheduleForm({ node, timezone, onSaved }) {
         <input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} className="h-4 w-4 accent-port-accent" />
       </label>
       <ScheduleFields data={form} timezone={timezone} onChange={(key, value) => setForm(current => ({ ...current, [key]: value }))} />
-      <button type="button" onClick={handleSave} disabled={saving} className="flex w-full items-center justify-center gap-2 rounded bg-port-accent px-3 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:opacity-50">
+      <button type="button" onClick={handleSave} disabled={saving} className="port-btn port-btn-primary flex w-full gap-2">
         {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
         Save schedule
       </button>

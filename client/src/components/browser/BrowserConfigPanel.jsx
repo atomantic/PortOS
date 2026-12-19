@@ -105,7 +105,7 @@ export function BrowserConfigPanel({ configDraft, setConfigDraft, status, isolat
       <div className="mt-4 flex justify-end">
         <button
           onClick={handleSaveConfig}
-          className="px-3 py-1.5 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 transition-colors"
+          className="port-btn port-btn-primary"
         >
           Save Config
         </button>

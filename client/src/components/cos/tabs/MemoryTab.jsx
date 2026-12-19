@@ -340,7 +340,7 @@ export default function MemoryTab({ apps = [] }) {
         />
         <button
           onClick={handleSearch}
-          className="px-3 py-1.5 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+          className="port-btn port-btn-primary"
         >
           Search
         </button>
@@ -533,7 +533,7 @@ export default function MemoryTab({ apps = [] }) {
                       <button
                         type="button"
                         onClick={fetchData}
-                        className="mt-3 px-4 py-2 min-h-[40px] text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+                        className="port-btn port-btn-primary mt-3 min-h-[40px]"
                       >
                         Retry
                       </button>

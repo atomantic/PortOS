@@ -460,7 +460,7 @@ export default function EnrichTab({ onRefresh }) {
               <button
                 onClick={submitAnswer}
                 disabled={submitting || (currentQuestion?.questionType === 'scale' ? scaleValue == null : !answer.trim())}
-                className="flex items-center justify-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
               >
                 {submitting ? (
                   <>
@@ -692,7 +692,7 @@ export default function EnrichTab({ onRefresh }) {
               <button
                 onClick={analyzeWriting}
                 disabled={analyzingWriting}
-                className="px-4 py-3 min-h-[44px] bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50 flex items-center justify-center gap-2"
+                className="port-btn port-btn-primary min-h-[44px] flex gap-2 py-3"
               >
                 {analyzingWriting ? (
                   <>

@@ -212,7 +212,7 @@ export default function VideoFramePicker({ src, poster, busy = false, onAdd, onC
           type="button"
           onClick={() => onAdd(picked)}
           disabled={!picked.length || busy}
-          className="min-h-[44px] px-4 rounded bg-port-accent text-white text-sm font-medium disabled:opacity-40"
+          className="port-btn port-btn-primary min-h-[44px]"
         >
           {busy ? 'Adding…' : picked.length ? `Add ${picked.length} frame${picked.length === 1 ? '' : 's'} to board` : 'Add frames to board'}
         </button>

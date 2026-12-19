@@ -183,7 +183,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
           <h2 className="text-lg font-semibold text-white">Calendar Accounts</h2>
           <button
             onClick={() => setShowForm(!showForm)}
-            className="flex items-center gap-2 px-3 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 transition-colors"
+            className="port-btn port-btn-primary flex gap-2"
           >
             <Plus size={16} />
             Add Account
@@ -224,7 +224,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
               <button
                 onClick={handleCreate}
                 disabled={saving}
-                className="px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 transition-colors disabled:opacity-50"
+                className="port-btn port-btn-primary"
               >
                 {saving ? 'Creating...' : 'Create'}
               </button>

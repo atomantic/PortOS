@@ -201,7 +201,7 @@ export default function UntrustedContentPolicyPanel({ onActorPresetsSaved } = {}
             </details>
           </fieldset>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={saving || JSON.stringify(config) === saved || !actorPresetsValid(config.actorPresets)} className="px-3 py-2 text-xs rounded bg-port-accent text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save content policies'}</button>
+            <button type="submit" disabled={saving || JSON.stringify(config) === saved || !actorPresetsValid(config.actorPresets)} className="port-studio-btn port-studio-btn-primary">{saving ? 'Saving…' : 'Save content policies'}</button>
             {source !== 'defaults' && <button type="button" disabled={saving || !config.sources?.[source]} onClick={() => setConfig(current => {
               const sources = { ...current.sources };
               delete sources[source];

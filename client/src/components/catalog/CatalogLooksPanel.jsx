@@ -45,7 +45,7 @@ function LookForm({ formId, initial, busy, onSubmit, onCancel }) {
       </div>
       <div className="flex items-center gap-2 flex-wrap">
         <button type="submit" disabled={busy || !name.trim() || descriptionOverLimit}
-          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium">
+          className="port-studio-btn port-studio-btn-primary gap-1.5 min-h-[36px]">
           {busy && <Loader2 size={12} className="animate-spin" aria-hidden="true" />} Save look
         </button>
         <button type="button" onClick={onCancel} disabled={busy} className="px-3 py-1.5 text-xs text-gray-400 hover:text-white">Cancel</button>
@@ -142,7 +142,7 @@ function LookGenerate({ ingredientId, wardrobe, initialUniverseId, blockedReason
       {renderBlocked && <p className="text-xs text-port-warning" role="status">{renderBlocked}</p>}
       <div className="flex items-center gap-2 flex-wrap">
         <button type="button" onClick={handleRender} disabled={busy || directionOverLimit || !!renderBlocked} title={renderBlocked || undefined}
-          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium">
+          className="port-studio-btn port-studio-btn-primary gap-1.5 min-h-[36px]">
           {busy ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Sparkles size={12} aria-hidden="true" />}
           {pending ? 'Rendering…' : 'Render look'}
         </button>

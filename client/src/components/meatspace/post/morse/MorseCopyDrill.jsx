@@ -221,7 +221,7 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
         {playbackError && <p role="alert" className="text-sm text-port-error">{playbackError}</p>}
         <button
           onClick={startRound}
-          className="px-6 py-3 bg-port-accent hover:bg-port-accent/80 text-white font-medium rounded-lg transition-colors inline-flex items-center gap-2"
+          className="port-btn port-btn-primary gap-2 px-6 py-3"
         >
           <Play size={16} /> Start Round
         </button>
@@ -311,7 +311,7 @@ export default function MorseCopyDrill({ prefs, progress, updatePrefs, ensureCtx
       {verdictOpen && (
         <button
           onClick={nextQuestion}
-          className="w-full px-6 py-3 bg-port-accent hover:bg-port-accent/80 text-white font-medium rounded-lg transition-colors"
+          className="port-btn port-btn-primary w-full px-6 py-3"
         >
           {results.length >= ROUND_SIZE ? 'See Results' : 'Next'}
         </button>

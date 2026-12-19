@@ -76,7 +76,7 @@ export default function LightboxRegenControls({ item, onClose, onRegenerate, ope
         type="button"
         disabled={regenerating || lightRegenerating}
         onClick={runRegen}
-        className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs bg-port-accent text-white hover:opacity-90 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+        className="port-studio-btn port-studio-btn-primary w-full flex gap-1.5"
       >
         <Wand2 className="w-3.5 h-3.5" /> {regenerating ? 'Queuing…' : strengthTouched ? `Regenerate at ${regenStrength.toFixed(2)}` : 'Regenerate'}
       </button>

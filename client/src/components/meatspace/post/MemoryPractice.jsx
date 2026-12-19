@@ -67,7 +67,7 @@ export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectM
         </p>
         <button
           onClick={onBack}
-          className="px-4 py-2 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+          className="port-btn port-btn-primary"
         >
           Back to Memory Builder
         </button>
@@ -504,7 +504,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           {showResult ? (
             <button
               onClick={advanceSpaced}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+              className="port-btn port-btn-primary flex-1 flex gap-2"
             >
               Next
             </button>
@@ -513,7 +513,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               <button
                 onClick={() => handleCheckSpacedAnswer(currentLine.text, currentChunk.id)}
                 disabled={!answer.trim()}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded-lg transition-colors"
+                className="port-btn port-btn-primary flex-1 flex gap-2"
               >
                 <Check size={16} />
                 Check
@@ -573,7 +573,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           {currentIdx < lines.length - 1 ? (
             <button
               onClick={() => setCurrentIdx(prev => prev + 1)}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+              className="port-btn port-btn-primary flex-1 flex gap-2"
             >
               Next Line
             </button>
@@ -650,7 +650,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           {showResult ? (
             <button
               onClick={nextSequenceQuestion}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+              className="port-btn port-btn-primary flex-1 flex gap-2"
             >
               {currentIdx + 1 < lines.length - 1 ? 'Next' : 'Finish'}
             </button>
@@ -659,7 +659,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               <button
                 onClick={() => handleCheckSequenceAnswer(expectedLine.text)}
                 disabled={!answer.trim()}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded-lg transition-colors"
+                className="port-btn port-btn-primary flex-1 flex gap-2"
               >
                 <Check size={16} />
                 Check
@@ -734,7 +734,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
           {showResult ? (
             <button
               onClick={nextFillBlank}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+              className="port-btn port-btn-primary flex-1 flex gap-2"
             >
               {currentIdx + 1 < lines.length ? 'Next' : 'Finish'}
             </button>
@@ -743,7 +743,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
               <button
                 onClick={() => handleCheckFillBlank(blankWords)}
                 disabled={!answer.trim()}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded-lg transition-colors"
+                className="port-btn port-btn-primary flex-1 flex gap-2"
               >
                 <Check size={16} />
                 Check

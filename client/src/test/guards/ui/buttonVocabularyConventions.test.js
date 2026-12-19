@@ -20,7 +20,7 @@ const BASELINE_PATH = join(CLIENT_ROOT, 'src/test/buttonVocabularyBaseline.json'
 const BASELINE = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'));
 const BASELINE_SET = new Set(BASELINE);
 // Lower this as files migrate; it only ever goes down.
-const BASELINE_CEILING = 485;
+const BASELINE_CEILING = 287;
 
 const INK_TOKENS = ['text-white', 'text-port-bg'];
 

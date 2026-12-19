@@ -205,7 +205,7 @@ export default function IntakeForm({
           type="button"
           onClick={onAnalyze}
           disabled={!intakeValid || analyzing}
-          className="bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-2 rounded text-sm font-medium flex shrink-0 items-center gap-2"
+          className="port-btn port-btn-primary flex shrink-0 gap-2"
         >
           {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileInput className="w-4 h-4" />}
           {analyzing ? 'Analyzing…' : 'Analyze'}

@@ -50,7 +50,7 @@ export default function LoomShotPlanner({ loom, episode, route, guidance, disabl
     {readError && <ListLoadError what="shot planning status" error={readError} onRetry={retry} retrying={readState === 'loading'} />}
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy || !episode.nodes.length} onClick={() => run(false)} className="min-h-11 rounded border border-port-border px-3 text-sm disabled:opacity-50">{running ? <Loader2 size={14} className="inline animate-spin mr-2" /> : null}Preview shot split</button>
-      <button type="button" disabled={busy || !episode.nodes.length} onClick={() => setConfirmation('autopilot')} className="min-h-11 rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50">Run shot autopilot</button>
+      <button type="button" disabled={busy || !episode.nodes.length} onClick={() => setConfirmation('autopilot')} className="port-btn port-btn-primary min-h-11">Run shot autopilot</button>
     </div>
     {shotRun && <div role="status" className="text-xs space-y-2">
       <p>{shotRun.message}</p>
@@ -70,7 +70,7 @@ export default function LoomShotPlanner({ loom, episode, route, guidance, disabl
     {timing.issues.map((issue) => <p key={`${issue.nodeId}-${issue.code}`} className="text-xs text-port-error">{issue.message}</p>)}
     {plan ? <div className="space-y-2">
       <p className="text-xs">{plan.review.summary}</p>
-      {!plan.loom ? <button type="button" disabled={busy} onClick={() => setConfirmation('apply')} className="min-h-11 rounded bg-port-accent px-3 text-sm text-white">Apply reviewed shots</button> : null}
+      {!plan.loom ? <button type="button" disabled={busy} onClick={() => setConfirmation('apply')} className="port-btn port-btn-primary min-h-11">Apply reviewed shots</button> : null}
       {plan.groups.map((group) => <details key={group.sceneId} className="rounded border border-port-border p-2">
         <summary className="cursor-pointer min-h-11 text-sm">{episode.nodes.find((node) => node.id === group.sceneId)?.shot?.dramaticSceneTitle || episode.nodes.find((node) => node.id === group.sceneId)?.title || 'Dramatic scene'} · {group.shots.length} shots</summary>
         {group.shots.map((shot, index) => <div key={`${group.sceneId}-${index}`} className="border-t border-port-border py-2 text-xs space-y-1">

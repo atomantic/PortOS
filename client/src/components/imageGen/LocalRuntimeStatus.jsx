@@ -104,7 +104,7 @@ export default function LocalRuntimeStatus({
               <button
                 type="button"
                 onClick={() => setInstallKind(remedy.kind)}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-port-accent px-3 py-2 text-sm text-white hover:bg-port-accent/80"
+                className="port-btn port-btn-primary min-h-[40px] gap-2"
               >
                 <Download size={14} aria-hidden="true" /> {remedy.label}
               </button>

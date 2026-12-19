@@ -321,7 +321,7 @@ export default function AlcoholTab() {
                 <button
                   type="submit"
                   disabled={!buttonForm.name || !buttonForm.oz || buttonForm.abv === '' || isNaN(parseFloat(buttonForm.abv))}
-                  className="flex items-center gap-1 px-2 py-1.5 text-xs bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50"
+                  className="port-studio-btn port-studio-btn-primary flex gap-1"
                 >
                   <Plus size={12} />
                   Add
@@ -396,7 +396,7 @@ export default function AlcoholTab() {
           <button
             type="submit"
             disabled={logging || !oz || !abv}
-            className="col-span-2 md:col-span-1 flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] pointer-coarse:min-h-11 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="port-btn port-btn-primary col-span-2 md:col-span-1 flex gap-2 min-h-[40px] pointer-coarse:min-h-11"
           >
             {logging ? <BrailleSpinner /> : <Plus size={16} />}
             Log

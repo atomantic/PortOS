@@ -212,7 +212,7 @@ export default function LoomSeriesPlan({ loom, universe, onLoomUpdate }) {
       <div className="shrink-0 border-b border-port-border bg-port-bg p-3 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div><h2 className="font-semibold">Series plan</h2><p className="text-xs text-port-text-muted">{dirty ? 'Unsaved changes' : 'All changes saved'}</p></div>
-          <button type="button" onClick={save} disabled={!dirty || saving || overLimit} className="flex min-h-[44px] items-center gap-2 rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50">
+          <button type="button" onClick={save} disabled={!dirty || saving || overLimit} className="port-btn port-btn-primary flex min-h-[44px] gap-2">
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}{saving ? 'Saving…' : 'Save plan'}
           </button>
         </div>
@@ -503,7 +503,7 @@ function SeriesAiEditor({ loom, dirty, onLoomUpdate }) {
           type="button"
           onClick={() => (hasPlan ? regenerateConfirm.requestDelete('series-plan') : generatePlan())}
           disabled={busy || dirty}
-          className="flex items-center justify-center gap-2 w-full px-3 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+          className="port-btn port-btn-primary flex gap-2 w-full"
         >
           {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
           {generating ? 'Drafting full plan…' : hasPlan ? 'Regenerate full plan' : 'Draft full plan'}
@@ -557,7 +557,7 @@ function SeriesAiEditor({ loom, dirty, onLoomUpdate }) {
         type="button"
         onClick={applyFeedback}
         disabled={busy || dirty || !feedback.trim()}
-        className="flex items-center justify-center gap-2 w-full px-3 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+        className="port-btn port-btn-primary flex gap-2 w-full"
       >
         {applying ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
         {applying ? 'Updating series plan…' : 'Apply guidance to plan'}

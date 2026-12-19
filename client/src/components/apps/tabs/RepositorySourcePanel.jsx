@@ -48,7 +48,7 @@ function RepositorySourceActions({
         <button
           onClick={() => onUpdate({ syncFork: forkNeedsSync })}
           disabled={!canUpdate || disabled || updateRequested}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:bg-port-accent/80 disabled:opacity-50"
+          className="port-btn port-btn-primary flex min-h-[40px] gap-1.5"
         >
           {updating ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
           {updating ? 'Updating...' : updateRequested ? 'Reload to update again' : primaryLabel}

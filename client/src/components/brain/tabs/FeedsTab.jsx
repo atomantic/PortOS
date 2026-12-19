@@ -214,7 +214,7 @@ export default function FeedsTab({ onRefresh }) {
           <button
             type="submit"
             disabled={adding || !inputUrl.trim()}
-            className="px-4 py-3 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 min-h-[48px]"
+            className="port-btn port-btn-primary flex gap-2 min-h-[48px] py-3"
             aria-label={adding ? 'Subscribing...' : 'Subscribe to feed'}
             title={adding ? 'Subscribing...' : 'Subscribe to feed'}
           >

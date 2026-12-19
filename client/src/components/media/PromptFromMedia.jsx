@@ -30,7 +30,7 @@ const LS_KEY_PROVIDER = 'portos_prompt_from_media_provider';
 const LS_KEY_MODEL = 'portos_prompt_from_media_model';
 const LS_KEY_EFFORT = 'portos_prompt_from_media_effort';
 const secondaryAction = 'min-h-[36px] rounded-lg border border-port-border px-3 py-1.5 text-xs text-gray-300 hover:bg-port-border/50 focus-visible:outline-port-accent disabled:opacity-50';
-const primaryAction = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 min-h-[36px]';
+const primaryAction = 'port-studio-btn port-studio-btn-primary gap-1.5 min-h-[36px]';
 
 const visionProviderFilter = (p) => p.enabled && (p.type === 'api' || isVisionCapableCliProvider(p) || isVisionCapableCodexTuiProvider(p));
 

@@ -395,7 +395,7 @@ export default function VideoEraseDrawer({
             type="button"
             onClick={handleSubmit}
             disabled={submitting || blocked || !hasTarget}
-            className="px-3 py-1.5 text-xs rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            className="port-studio-btn port-studio-btn-primary flex gap-1.5"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             {method === 'fal-bria' ? 'Start Bria erase' : 'Start VOID erase'}

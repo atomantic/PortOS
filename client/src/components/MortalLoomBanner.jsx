@@ -39,7 +39,7 @@ export default function MortalLoomBanner({ section = 'this data' }) {
             href={APP_STORE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 pointer-coarse:min-h-11 text-xs px-3 py-1 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 transition-colors"
+            className="port-studio-btn port-studio-btn-primary gap-1 pointer-coarse:min-h-11"
           >
             Install on App Store
             <ExternalLink size={10} />

@@ -84,7 +84,7 @@ export default function CombineMoodBoards({ boards, onClose, onCreated }) {
         {error ? <p role="alert" className="text-sm text-port-error">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className="min-h-[44px] px-3 text-sm text-gray-400">Cancel</button>
-          <button type="submit" disabled={!canSubmit} className="min-h-[44px] px-3 rounded bg-port-accent text-white text-sm disabled:opacity-50">
+          <button type="submit" disabled={!canSubmit} className="port-btn port-btn-primary min-h-[44px]">
             {busy ? 'Analyzing and combining…' : 'Create composite board'}
           </button>
         </div>

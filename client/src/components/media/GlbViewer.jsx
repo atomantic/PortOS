@@ -433,7 +433,7 @@ export default function GlbViewer({
         <a
           href={href}
           download={download}
-          className="inline-flex items-center gap-1.5 rounded-md bg-port-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-600"
+          className="port-studio-btn port-studio-btn-primary gap-1.5"
         >
           <Download className="h-3.5 w-3.5" /> Download .glb
         </a>

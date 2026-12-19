@@ -265,7 +265,7 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
           <button
             onClick={() => setCurrentStep(Math.min(WIZARD_STEPS.length - 1, currentStep + 1))}
             disabled={!canProceed()}
-            className="flex items-center justify-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
           >
             Next
             <ChevronRight size={18} />

@@ -158,7 +158,7 @@ function AccountForm({ form, setForm, onSubmit, onCancel, saving, submitLabel })
         </FormField>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={saving || !form.host.trim()} className="px-4 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50">
+        <button type="submit" disabled={saving || !form.host.trim()} className="port-btn port-btn-primary">
           {saving ? 'Saving…' : submitLabel}
         </button>
         <button type="button" onClick={onCancel} disabled={saving} className="px-4 py-2 rounded border border-port-border text-gray-300 text-sm">
@@ -183,7 +183,7 @@ function AccountStatus({ status, onRecheck }) {
       </div>
       {status.remedy && <p className="text-xs text-gray-400 break-words">{status.remedy}</p>}
       {status.command && (
-        <Link to={`/shell?cmd=${encodeURIComponent(status.command)}`} className="inline-block rounded bg-port-accent px-3 py-1.5 text-xs text-white">
+        <Link to={`/shell?cmd=${encodeURIComponent(status.command)}`} className="port-studio-btn port-studio-btn-primary inline-block">
           Sign in on {status.host}
         </Link>
       )}
@@ -266,7 +266,7 @@ export default function GitHubAccountsTab() {
           <button
             type="button"
             onClick={() => { setForm(emptyForm()); setAdding(true); }}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded bg-port-accent px-3 py-2 text-sm text-white"
+            className="port-btn port-btn-primary shrink-0 gap-1.5"
           >
             <Plus size={14} aria-hidden="true" /> Add account
           </button>

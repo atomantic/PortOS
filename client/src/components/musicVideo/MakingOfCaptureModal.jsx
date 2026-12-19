@@ -249,7 +249,7 @@ export default function MakingOfCaptureModal({ open, projectId, draft, story, on
             Cancel
           </button>
           <button type="submit" disabled={saving || noteOverLimit || (postId === '__new__' && !newPostTitle.trim())}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[34px]">
+            className="port-btn port-btn-primary min-h-[44px] gap-1.5 pointer-fine:sm:min-h-[34px]">
             {isEditing ? <Check size={14} aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
             {saving ? 'Saving…' : isEditing ? 'Save changes' : 'Save to Making Of'}
           </button>

@@ -68,7 +68,7 @@ export default function ReleaseStatusPanel({ appName, repoPath, gitInfo, branchC
         <button
           onClick={() => setShowReleaseConfirm(true)}
           disabled={releasing}
-          className="flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm disabled:opacity-50"
+          className="port-btn port-btn-primary flex gap-2"
         >
           <Rocket size={16} />
           {releasing ? 'Creating Release Task...' : 'Create Release PR'}

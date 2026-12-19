@@ -727,14 +727,14 @@ function LearnMode({ item, onBack, onComplete }) {
         {revealedLines < lines.length ? (
           <button
             onClick={() => setRevealedLines(prev => prev + 1)}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+            className="port-btn port-btn-primary flex-1 flex gap-2"
           >
             Reveal Next Line
           </button>
         ) : currentChunk < chunks.length - 1 ? (
           <button
             onClick={() => { setCurrentChunk(prev => prev + 1); setRevealedLines(1); }}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+            className="port-btn port-btn-primary flex-1 flex gap-2"
           >
             Next Verse
           </button>
@@ -925,7 +925,7 @@ function ElementStudyMode({ item, mastery, onBack, onComplete }) {
       ) : (
         <button
           onClick={() => setFlipped(true)}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+          className="port-btn port-btn-primary w-full flex gap-2"
         >
           Reveal
         </button>
@@ -1113,7 +1113,7 @@ function ElementFlashMode({ item, mastery, onBack, onComplete }) {
 
       <div className="flex gap-3">
         {showResult ? (
-          <button onClick={next} className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors">
+          <button onClick={next} className="port-btn port-btn-primary flex-1 flex gap-2">
             Next
           </button>
         ) : (
@@ -1121,7 +1121,7 @@ function ElementFlashMode({ item, mastery, onBack, onComplete }) {
             <button
               onClick={() => check()}
               disabled={!answer.trim()}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded-lg transition-colors"
+              className="port-btn port-btn-primary flex-1 flex gap-2"
             >
               <Check size={16} /> Check
             </button>
@@ -1292,7 +1292,7 @@ function FillBlankMode({ item, onBack, onComplete }) {
 
       <div className="flex gap-3">
         {showResult ? (
-          <button onClick={next} className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors">
+          <button onClick={next} className="port-btn port-btn-primary flex-1 flex gap-2">
             {idx + 1 < lines.length ? 'Next' : 'Finish'}
           </button>
         ) : (
@@ -1300,7 +1300,7 @@ function FillBlankMode({ item, onBack, onComplete }) {
             <button
               onClick={() => check()}
               disabled={!answer.trim()}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded-lg transition-colors"
+              className="port-btn port-btn-primary flex-1 flex gap-2"
             >
               <Check size={16} /> Check
             </button>

@@ -106,7 +106,7 @@ export default function BucketBoard({ links, buckets, setBuckets, onAssignLink, 
               <button
                 type="submit"
                 disabled={!newName.trim()}
-                className="flex items-center gap-1 px-3 py-1.5 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded transition-colors disabled:opacity-40"
+                className="port-btn port-btn-primary flex gap-1"
               >
                 <Plus size={14} /> Create
               </button>

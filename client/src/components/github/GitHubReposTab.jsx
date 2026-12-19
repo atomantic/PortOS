@@ -262,7 +262,7 @@ export default function GitHubReposTab() {
             {!authStatusUnavailable && !environmentCredential && authStatus?.status !== 'not-installed' && (
               <Link
                 to={`/shell?cmd=${encodeURIComponent(GITHUB_LOGIN_COMMAND)}`}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 pointer-fine:sm:min-h-0"
+                className="port-btn port-btn-primary min-h-[44px] shrink-0 pointer-fine:sm:min-h-0"
               >
                 Sign in with GitHub
               </Link>
@@ -271,7 +271,7 @@ export default function GitHubReposTab() {
               <button
                 type="button"
                 onClick={loadData}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 pointer-fine:sm:min-h-0"
+                className="port-btn port-btn-primary min-h-[44px] shrink-0 pointer-fine:sm:min-h-0"
               >
                 Retry
               </button>
@@ -370,7 +370,7 @@ export default function GitHubReposTab() {
               <button
                 onClick={handleSync}
                 disabled={syncing || authStatus?.authenticated !== true}
-                className="rounded bg-port-accent px-4 py-2 text-sm text-white hover:bg-port-accent/80 disabled:opacity-50"
+                className="port-btn port-btn-primary"
               >
                 {syncing ? 'Syncing...' : 'Sync Repos'}
               </button>
@@ -549,7 +549,7 @@ export default function GitHubReposTab() {
                     <button
                       onClick={() => handleSyncSecret(name)}
                       disabled={syncingSecret === name || !meta.hasValue || !cachedAccountMatches}
-                      className="self-start px-3 py-1 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded disabled:opacity-50"
+                      className="port-btn port-btn-primary self-start"
                     >
                       {syncingSecret === name ? 'Syncing...' : 'Sync to Repos'}
                     </button>

@@ -96,7 +96,7 @@ export default function EditorialRunControls({
           type="button"
           onClick={remediate}
           disabled={blocked || busy}
-          className="flex min-h-11 items-center justify-center gap-2 rounded bg-port-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="port-btn port-btn-primary flex min-h-11 gap-2"
         >
           {remediating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
           {remediating ? 'Remediating…' : 'Evaluate & remediate series'}

@@ -353,7 +353,7 @@ export default function ImportTab() {
           <button
             onClick={handleAnalyze}
             disabled={!fileContent || analyzing}
-            className="w-full px-6 py-3 bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className="port-btn port-btn-primary w-full flex gap-2 px-6 py-3"
           >
             {analyzing ? (
               <>
@@ -550,7 +550,7 @@ export default function ImportTab() {
                       <button
                         onClick={() => handleSaveDocument(doc)}
                         disabled={saving}
-                        className="px-3 py-1.5 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50 flex items-center gap-1"
+                        className="port-btn port-btn-primary flex gap-1"
                       >
                         <Save className="w-4 h-4" />
                         Save

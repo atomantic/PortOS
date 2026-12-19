@@ -178,7 +178,7 @@ export default function PersistentMindPortabilityPanel() {
             type="button"
             onClick={exportBundle}
             disabled={pending || !ready}
-            className="inline-flex min-h-10 items-center justify-center gap-2 rounded bg-port-accent px-4 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+            className="port-btn port-btn-primary min-h-10 gap-2"
           >
             <Download size={16} className={pending ? 'animate-pulse' : ''} aria-hidden="true" /> {pending ? 'Sealing…' : 'Download sealed bundle'}
           </button>

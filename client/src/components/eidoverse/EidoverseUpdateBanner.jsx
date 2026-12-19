@@ -130,7 +130,7 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
             {/* A short visible label keeps both actions on one row at 360px;
                 the accessible name still says what is being updated. */}
             {syncFork ? (
-              <Link to={`/apps/${appId}/git`} className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-port-accent px-2 py-2 text-xs text-white hover:bg-port-accent/80 pointer-fine:lg:min-h-0 lg:py-1">
+              <Link to={`/apps/${appId}/git`} className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1.5 pointer-fine:lg:min-h-0 lg:py-1">
                 Review fork sync
               </Link>
             ) : (
@@ -138,7 +138,7 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
                 type="button"
                 aria-label={`Update ${appName}`}
                 onClick={() => startUpdate(appId, appName, { syncFork: false })}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-port-accent px-2 py-2 text-xs text-white hover:bg-port-accent/80 pointer-fine:lg:min-h-0 lg:py-1"
+                className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1.5 pointer-fine:lg:min-h-0 lg:py-1"
               >
                 <Download size={13} aria-hidden="true" />
                 Update

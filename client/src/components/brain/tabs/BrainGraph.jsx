@@ -369,7 +369,7 @@ export default function BrainGraph() {
     return (
       <div className="text-center py-12 space-y-3">
         <p role="alert" className="text-port-error">Could not load the Brain graph. Please try again.</p>
-        <button type="button" onClick={loadOverview} className="min-h-[44px] px-4 py-2 rounded-lg bg-port-accent text-white">
+        <button type="button" onClick={loadOverview} className="port-btn port-btn-primary min-h-[44px]">
           Retry
         </button>
       </div>

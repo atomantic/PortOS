@@ -43,7 +43,7 @@ export default function RepositoryUpdateModal({
         <button
           onClick={onConfirm}
           disabled={confirmDisabled}
-          className="flex items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:bg-port-accent/80"
+          className="port-btn port-btn-primary flex gap-2"
         >
           <Download size={16} />
           {syncFork ? 'Sync fork and update' : 'Update app'}

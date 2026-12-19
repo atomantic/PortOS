@@ -580,7 +580,7 @@ export default function NotesTab() {
               <button
                 onClick={handleCreateNote}
                 disabled={creating || !newNotePath.trim()}
-                className="px-3 min-h-[44px] min-w-[44px] shrink-0 rounded bg-port-accent text-white text-xs disabled:opacity-50"
+                className="port-studio-btn port-studio-btn-primary min-h-[44px] min-w-[44px] shrink-0"
               >
                 {creating ? '...' : 'Create'}
               </button>
@@ -856,7 +856,7 @@ function VaultSetup({ detectedVaults, detectState, vaults, customPath, setCustom
                     <button
                       onClick={() => onAdd(dv.name, dv.path)}
                       disabled={adding}
-                      className="shrink-0 px-3 py-1 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+                      className="port-btn port-btn-primary shrink-0"
                     >
                       {adding ? '...' : 'Connect'}
                     </button>
@@ -917,7 +917,7 @@ function VaultSetup({ detectedVaults, detectState, vaults, customPath, setCustom
               }
             }}
             disabled={adding || !customPath.trim()}
-            className="px-4 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+            className="port-btn port-btn-primary"
           >
             Add
           </button>

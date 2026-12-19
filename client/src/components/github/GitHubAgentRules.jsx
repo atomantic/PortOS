@@ -142,7 +142,7 @@ function RuleForm({ rule, repos, rules, account, takenKeys, onCancel, onSubmit, 
       )}
       {clash && <p role="alert" className="text-xs text-port-error">There is already a rule for this kind of notification in {repoLabel(repo)}.</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={saving || !repoValid || clash || (agent && picker.loading)} className="rounded bg-port-accent px-3 py-1.5 text-xs text-white disabled:opacity-50">
+        <button type="submit" disabled={saving || !repoValid || clash || (agent && picker.loading)} className="port-studio-btn port-studio-btn-primary">
           {saving ? 'Saving…' : 'Save rule'}
         </button>
         <button type="button" onClick={onCancel} className="rounded border border-port-border px-3 py-1.5 text-xs text-gray-300">Cancel</button>

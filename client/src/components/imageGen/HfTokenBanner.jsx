@@ -115,7 +115,7 @@ export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved 
           type="button"
           onClick={handleSave}
           disabled={saving || !token.trim()}
-          className="whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80 disabled:opacity-50"
+          className="port-studio-btn port-studio-btn-primary whitespace-nowrap gap-1.5"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Key size={14} />}
           {saving ? 'Saving…' : 'Save token'}

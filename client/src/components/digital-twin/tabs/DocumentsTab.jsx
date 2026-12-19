@@ -513,7 +513,7 @@ export default function DocumentsTab({ onRefresh }) {
           <button
             onClick={handleCreate}
             disabled={saving}
-            className="px-4 py-3 min-h-[44px] bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50"
+            className="port-btn port-btn-primary min-h-[44px] py-3"
           >
             {saving ? 'Creating...' : 'Create'}
           </button>

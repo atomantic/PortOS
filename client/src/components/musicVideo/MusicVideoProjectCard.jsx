@@ -124,7 +124,7 @@ export default function MusicVideoProjectCard({
             type="button"
             onClick={onReview || onSelect}
             aria-label={`${entryLabel} ${project.name}`}
-            className="bg-port-accent hover:bg-port-accent/80 text-white rounded px-2.5 py-1 text-xs font-medium flex items-center gap-1 min-h-[44px] transition-colors"
+            className="port-studio-btn port-studio-btn-primary flex gap-1 min-h-[44px]"
           >
             {entryLabel} <ArrowUpRight size={13} aria-hidden="true" />
           </button>

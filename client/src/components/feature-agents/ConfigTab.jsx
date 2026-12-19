@@ -268,7 +268,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
         <button
           type="submit"
           disabled={saving || !!scheduleError || invalidQuietHours}
-          className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50"
+          className="port-btn port-btn-primary flex gap-2"
         >
           <Save size={16} />
           {saving ? 'Saving...' : isCreate ? (willStart ? 'Create & start agent' : 'Create Agent') : 'Save Config'}

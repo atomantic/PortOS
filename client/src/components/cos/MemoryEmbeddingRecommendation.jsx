@@ -32,7 +32,7 @@ export default function MemoryEmbeddingRecommendation({ onSelect, disabled, sour
           </span>
         ) : <button type="button" disabled={installing || selecting || disabled}
           onClick={() => installed ? select() : install()}
-          className="inline-flex items-center gap-2 rounded-lg bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">
+          className="port-btn port-btn-primary gap-2">
           <Download size={14} aria-hidden="true" />
           {installing ? 'Downloading nomic-embed-text…' : selecting ? 'Saving…' : installed ? 'Use for embeddings' : 'Download nomic-embed-text'}
         </button>}

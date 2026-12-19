@@ -83,7 +83,7 @@ export default function PromptEditor({ config, promptValue, setPromptValue, edit
               placeholder="Enter task prompt"
             />
             <div className="flex gap-2">
-              <button onClick={handleSavePrompt} disabled={updating} className="px-3 py-1.5 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded transition-colors">Save Prompt</button>
+              <button onClick={handleSavePrompt} disabled={updating} className="port-btn port-btn-primary">Save Prompt</button>
               <button onClick={() => { setPromptValue(config.prompt || ''); setEditingPrompt(false); }} disabled={updating} className="px-3 py-1.5 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors">Cancel</button>
             </div>
             {activeApps.length > 0 && (

@@ -368,7 +368,7 @@ function StepInstructions({ onNext }) {
         </a>
         <button
           onClick={onNext}
-          className="px-4 py-2 bg-port-accent text-white text-sm font-medium rounded hover:bg-port-accent/90 flex items-center gap-1 min-h-[40px]"
+          className="port-btn port-btn-primary flex gap-1 min-h-[40px]"
         >
           I have the file <ArrowRight size={14} aria-hidden="true" />
         </button>
@@ -577,7 +577,7 @@ function StepDone({ result, onExit, navigate }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <button
           onClick={() => navigate('/brain/memory')}
-          className="px-4 py-3 bg-port-accent text-white text-sm font-medium rounded hover:bg-port-accent/90 min-h-[44px]"
+          className="port-btn port-btn-primary min-h-[44px] py-3"
         >
           View in Memory
         </button>

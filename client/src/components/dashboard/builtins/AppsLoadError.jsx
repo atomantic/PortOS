@@ -8,7 +8,7 @@ export default function AppsLoadError({ message, onRetry, title = 'Apps' }) {
       <button
         type="button"
         onClick={onRetry}
-        className="px-3 py-2 min-h-10 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm transition-colors"
+        className="port-btn port-btn-primary min-h-10"
       >
         Retry
       </button>

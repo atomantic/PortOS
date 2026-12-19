@@ -301,7 +301,7 @@ export default function PersistentMindThinkingPresets({
             <button
               type="submit"
               disabled={disabled || saving || !draft.providerId || !draft.model || Boolean(draftProvider && !selectionPolicy.provider(draftProvider))}
-              className="flex min-h-[36px] items-center gap-1.5 rounded bg-port-accent px-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="port-btn port-btn-primary flex min-h-[36px] gap-1.5"
             >
               <Check size={15} aria-hidden="true" /> {saving ? 'Saving…' : draft.id ? 'Save preset' : 'Add preset'}
             </button>

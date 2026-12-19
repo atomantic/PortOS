@@ -82,7 +82,7 @@ export default function VideoReviewPanel({ project, onChange }) {
             </label>
           </>}
           <div className="flex flex-wrap gap-2 text-xs">
-            <button disabled={disabled || checkpoint.status !== 'awaiting-review' || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} onClick={() => act(checkpoint, 'approve')} className="rounded bg-port-accent px-2 py-1 text-white disabled:opacity-40">Approve {checkpoint.label}</button>
+            <button disabled={disabled || checkpoint.status !== 'awaiting-review' || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} onClick={() => act(checkpoint, 'approve')} className="port-btn port-btn-primary">Approve {checkpoint.label}</button>
             <button disabled={disabled || !notes[checkpoint.stage]?.trim() || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} onClick={() => act(checkpoint, 'request-revision')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">Request revision</button>
             <button disabled={disabled || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} aria-label={`Thumbs up ${checkpoint.label}`} onClick={() => act(checkpoint, 'feedback', 'up')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">👍</button>
             <button disabled={disabled || isTextOverLimit(notes[checkpoint.stage], REVIEW_NOTE_LIMIT)} aria-label={`Thumbs down ${checkpoint.label}`} onClick={() => act(checkpoint, 'feedback', 'down')} className="rounded border border-port-border px-2 py-1 disabled:opacity-40">👎</button>

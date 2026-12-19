@@ -283,7 +283,7 @@ export default function ListEnrichment({
           <button
             onClick={analyzeList}
             disabled={analyzing || getValidItems().length === 0}
-            className="px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 sm:self-end"
+            className="port-btn port-btn-primary min-h-[48px] flex gap-2 sm:self-end px-6 py-3"
           >
             {analyzing ? (
               <>

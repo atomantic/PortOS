@@ -51,7 +51,7 @@ export default function RelationsPanel({ record, relations, evidence, onAdd, onR
             {kinds.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
           <button type="button" onClick={() => setPickerOpen(true)} disabled={readOnly}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent hover:bg-port-accent/90 text-white text-xs font-medium">
+            className="port-studio-btn port-studio-btn-primary gap-1.5">
             <Plus size={12} aria-hidden="true" /> Add relation
           </button>
         </div>

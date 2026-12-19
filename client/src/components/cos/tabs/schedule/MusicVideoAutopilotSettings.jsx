@@ -223,7 +223,7 @@ export default function MusicVideoAutopilotSettings({ taskType, config, onUpdate
         disabled={updating}
       />
 
-      <button type="submit" disabled={updating || overLimit} className="w-full bg-port-accent text-white rounded px-2 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
+      <button type="submit" disabled={updating || overLimit} className="port-btn port-btn-primary w-full min-h-[44px] pointer-fine:sm:min-h-0">
         {updating ? 'Saving…' : 'Save settings'}
       </button>
     </form>

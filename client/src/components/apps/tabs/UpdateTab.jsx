@@ -509,7 +509,7 @@ function ReleaseUpdateActions({
           <button
             onClick={onSyncAndUpdate}
             disabled={busy}
-            className="px-4 py-2 bg-port-accent text-white rounded-lg text-sm flex items-center gap-2 hover:bg-port-accent/80 disabled:opacity-50"
+            className="port-btn port-btn-primary flex gap-2"
             title={`Fast-forwards ${remote?.fullName} main from ${upstreamName} via gh repo sync, then runs the local update including pinned submodules. Refuses to overwrite divergent fork commits.`}
           >
             <GitFork size={14} className={syncingFork ? 'animate-pulse' : ''} />
@@ -538,7 +538,7 @@ function ReleaseUpdateActions({
         <button
           onClick={onUpdate}
           disabled={updating || polling}
-          className="px-4 py-2 bg-port-accent text-white rounded-lg text-sm flex items-center gap-2 hover:bg-port-accent/80 disabled:opacity-50"
+          className="port-btn port-btn-primary flex gap-2"
           title="Pull PortOS, sync pinned submodules, install dependencies, rebuild, run migrations, and restart."
         >
           {updating ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}

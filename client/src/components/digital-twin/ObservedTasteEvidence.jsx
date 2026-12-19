@@ -258,7 +258,7 @@ export default function ObservedTasteEvidence() {
             <button
               onClick={handleInterpret}
               disabled={interpreting || providers.length === 0}
-              className="flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] text-sm bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
               title={selectedProvider ? `Runs ${selectedProvider.name || selectedProvider.id}` : undefined}
             >
               {interpreting ? <BrailleSpinner /> : <Sparkles size={15} />}

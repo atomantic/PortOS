@@ -190,7 +190,7 @@ export default function MoodBoardDemoRefine({ board, onBoardChange, onDone }) {
           type="button"
           onClick={refine}
           disabled={!trimmed || running || overLimit}
-          className="min-h-[36px] rounded bg-port-accent px-3 text-white hover:bg-port-accent/80 disabled:opacity-50"
+          className="port-btn port-btn-primary min-h-[36px]"
         >
           {running ? 'Refining…' : 'Refine demo'}
         </button>

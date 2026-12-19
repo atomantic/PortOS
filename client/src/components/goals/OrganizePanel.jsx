@@ -101,7 +101,7 @@ export default function OrganizePanel({ suggestion, goals, onApply, onClose, app
           type="button"
           onClick={onApply}
           disabled={applying}
-          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 min-h-[40px]"
+          className="port-btn port-btn-primary flex-1 flex gap-1.5 min-h-[40px]"
         >
           <Check className="w-4 h-4" aria-hidden="true" />
           {applying ? 'Applying...' : 'Apply Changes'}

@@ -109,7 +109,7 @@ export default function NetworkSetupGuide({ networkExposure, compact = false }) 
             type="button"
             onClick={provision}
             disabled={provisioning}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-port-accent px-3 py-2 text-xs font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-40 pointer-fine:sm:min-h-0"
+            className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1.5 pointer-fine:sm:min-h-0"
           >
             <Lock size={12} />
             {provisioning ? 'Provisioning…' : action.label}
@@ -123,7 +123,7 @@ export default function NetworkSetupGuide({ networkExposure, compact = false }) 
           type="button"
           onClick={() => restartPortos(action.targetUrl)}
           disabled={restarting || !action.targetUrl}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-port-accent px-3 py-2 text-xs font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-40 pointer-fine:sm:min-h-0"
+          className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1.5 pointer-fine:sm:min-h-0"
         >
           <RefreshCw size={12} className={restarting ? 'animate-spin' : ''} />
           {restarting ? 'Restarting…' : action.label}

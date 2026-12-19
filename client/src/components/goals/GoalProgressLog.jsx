@@ -66,7 +66,7 @@ export default function GoalProgressLog({
             <button
               onClick={handleAddProgress}
               disabled={progressSubmitting || !progressForm.note.trim()}
-              className="px-2 py-1 text-xs rounded bg-port-accent text-white disabled:opacity-50"
+              className="port-studio-btn port-studio-btn-primary"
             >
               Log
             </button>

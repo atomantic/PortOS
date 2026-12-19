@@ -26,7 +26,7 @@ export default function GitHubAgentPinForm({ pin, label, submitLabel, busy = fal
       {children}
       <div className="flex flex-wrap gap-2">
         {/* Submitting before the catalog loads would send Auto over the saved pin. */}
-        <button type="submit" disabled={busy || picker.loading} className="inline-flex min-h-[36px] items-center rounded bg-port-accent px-3 py-1.5 text-xs text-white disabled:opacity-50">
+        <button type="submit" disabled={busy || picker.loading} className="port-studio-btn port-studio-btn-primary min-h-[36px]">
           {submitLabel}
         </button>
         <button type="button" onClick={onCancel} className="inline-flex min-h-[36px] items-center rounded border border-port-border px-3 py-1.5 text-xs text-gray-300">Cancel</button>

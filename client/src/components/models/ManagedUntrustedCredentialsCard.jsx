@@ -165,7 +165,7 @@ export default function ManagedUntrustedCredentialsCard({ savedPresetIds } = {})
             Allow repository malware scans (each scan queues a Chief of Staff agent)
           </label>
         </fieldset>
-        <button type="submit" data-testid="managed-untrusted-issue" disabled={busy || !canIssue} className="px-3 py-2 text-xs rounded bg-port-accent text-white disabled:opacity-50">
+        <button type="submit" data-testid="managed-untrusted-issue" disabled={busy || !canIssue} className="port-studio-btn port-studio-btn-primary">
           {credentials?.some(entry => entry.appId === appId) ? 'Rotate credential' : 'Issue credential'}
         </button>
       </form>

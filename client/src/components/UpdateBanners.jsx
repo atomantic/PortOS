@@ -68,7 +68,7 @@ export default function UpdateBanners() {
               <button
                 type="button"
                 onClick={() => { dismissUpdate(); goToUpdate(); }}
-                className="min-h-[44px] px-2 py-2 bg-port-accent text-white text-xs rounded hover:bg-port-accent/80 pointer-fine:lg:min-h-0 lg:py-1"
+                className="port-studio-btn port-studio-btn-primary min-h-[44px] pointer-fine:lg:min-h-0 lg:py-1"
               >
                 Update
               </button>

@@ -108,7 +108,7 @@ export default function ProductionProjectForm({ project, onSave, busy, onDirtyCh
         {Object.entries({ iterations: 'Iterations', timeSeconds: 'Elapsed time (seconds)', tokens: 'Tokens', renderSeconds: 'Render time (seconds)', diskBytes: 'Retained source and render disk (bytes)' }).map(([name, label]) =>
           field(name, label, limits[name], value => setLimits(previous => ({ ...previous, [name]: value })), 'number', { required: true, min: 1, step: 1 }))}
       </div>
-      <button type="submit" disabled={overLimit} className="rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">{busy ? 'Saving…' : project ? 'Save project settings' : 'Create Production project'}</button>
+      <button type="submit" disabled={overLimit} className="port-btn port-btn-primary">{busy ? 'Saving…' : project ? 'Save project settings' : 'Create Production project'}</button>
     </fieldset>
   </form>;
 }

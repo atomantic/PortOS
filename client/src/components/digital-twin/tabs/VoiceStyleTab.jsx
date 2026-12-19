@@ -202,7 +202,7 @@ export default function VoiceStyleTab({ onRefresh }) {
             <button
               onClick={handleCompare}
               disabled={comparing || overLimit || transcript.trim().length < MIN_TRANSCRIPT}
-              className="flex items-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
             >
               {comparing ? (
                 <><RefreshCw size={18} className="animate-spin" /> Comparing...</>
@@ -277,7 +277,7 @@ export default function VoiceStyleTab({ onRefresh }) {
               <button
                 onClick={handleApply}
                 disabled={applying || applied}
-                className="flex items-center gap-2 px-4 py-2 min-h-[44px] bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="port-btn port-btn-primary flex gap-2 min-h-[44px]"
               >
                 {applied ? (
                   <><Check size={16} /> Applied</>

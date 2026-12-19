@@ -149,7 +149,7 @@ export default function CatalogSelectionBar({ count, activePopover, onPopoverCha
             onClick={() => togglePopover('remix')}
             aria-expanded={remixMenuOpen}
             aria-label="Remix into…"
-            className="inline-flex w-full sm:w-auto items-center justify-center gap-2 px-3 py-2 min-h-[40px] rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium"
+            className="port-btn port-btn-primary w-full sm:w-auto gap-2 min-h-[40px]"
           >
             <Wand2 size={16} className="shrink-0" aria-hidden="true" />
             <span className="truncate">Remix<span className="hidden sm:inline"> into…</span></span>

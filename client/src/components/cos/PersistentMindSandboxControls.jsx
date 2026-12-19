@@ -102,7 +102,7 @@ export default function PersistentMindSandboxControls({ capabilities, disabled, 
       edit((current) => ({ workers: [...current.workers, { key, route: { providerId: '', model: '' } }] }));
     }}>Add worker</button>
     {enabled && incomplete && <p className="text-xs text-port-warning">Select at least one worker and a different trusted evaluator before enabling.</p>}
-    <button type="button" disabled={saveDisabled} className="min-h-10 rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50" onClick={save}>{saving ? 'Saving…' : 'Save delegation access'}</button>
+    <button type="button" disabled={saveDisabled} className="port-btn port-btn-primary min-h-10" onClick={save}>{saving ? 'Saving…' : 'Save delegation access'}</button>
     {form.isDirty && <button type="button" disabled={disabled || saving} className="min-h-10 rounded border border-port-border px-3 text-sm text-port-text" onClick={() => {
       form.discard();
       setError(null);

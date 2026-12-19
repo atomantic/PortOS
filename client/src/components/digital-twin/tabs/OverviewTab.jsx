@@ -207,7 +207,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
           <button
             onClick={() => setShowWizard(true)}
-            className="px-6 py-3 min-h-[44px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 transition-colors"
+            className="port-btn port-btn-primary min-h-[44px] px-6 py-3"
           >
             Start Wizard
           </button>
@@ -357,7 +357,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
               <button
                 onClick={handleSaveSettings}
                 disabled={saving || !validTokens}
-                className="px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50"
+                className="port-btn port-btn-primary"
               >
                 {saving ? 'Saving...' : 'Save Settings'}
               </button>
@@ -514,7 +514,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           <button
             onClick={checkContradictions}
             disabled={checkingContradictions}
-            className="px-4 py-3 min-h-[44px] bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50 flex items-center justify-center gap-2"
+            className="port-btn port-btn-primary min-h-[44px] flex gap-2 py-3"
           >
             {checkingContradictions ? (
               <>

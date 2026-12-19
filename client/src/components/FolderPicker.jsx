@@ -251,7 +251,7 @@ export default function FolderPicker({ value, onChange, defaultPath, mode = 'dir
               type="button"
               onClick={handleSelect}
               disabled={mode === 'file' || !currentPath || loading || !!error}
-              className="flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="port-btn port-btn-primary flex gap-2"
             >
               <Check size={18} />
               {mode === 'file' ? 'Choose a file above' : 'Select This Folder'}

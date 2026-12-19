@@ -362,7 +362,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
             <button
               onClick={handleCreateDraft}
               disabled={needsReplyEmail && !recipientEmail}
-              className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 transition-colors disabled:opacity-50"
+              className="port-btn port-btn-primary flex gap-2"
             >
               <Send size={16} /> Save Draft
             </button>

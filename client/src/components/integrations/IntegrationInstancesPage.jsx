@@ -176,7 +176,7 @@ export default function IntegrationInstancesPage({
         title={title}
         actions={<>
           {headerActions}
-          {!editingInstance && <button onClick={handleCreate} className="px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded">+ Add {title} Instance</button>}
+          {!editingInstance && <button onClick={handleCreate} className="port-btn port-btn-primary">+ Add {title} Instance</button>}
         </>}
       />
       <div className="@container/page min-w-0 flex-1 min-h-0 overflow-auto p-4 md:p-6">
@@ -241,7 +241,7 @@ export default function IntegrationInstancesPage({
               <div className="flex flex-col gap-4">
                 <div className="flex-1 min-w-0"><h2 className="text-lg font-bold text-white truncate">{instance.name}</h2>{summarize(instance)}</div>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={() => handleTest(instance.id)} disabled={testingInstance === instance.id} className="flex-1 sm:flex-none px-3 py-2 sm:py-1 bg-port-accent hover:bg-port-accent/80 text-white text-sm rounded disabled:opacity-50">{testingInstance === instance.id ? 'Testing...' : 'Test'}</button>
+                  <button onClick={() => handleTest(instance.id)} disabled={testingInstance === instance.id} className="port-btn port-btn-primary flex-1 sm:flex-none sm:py-1">{testingInstance === instance.id ? 'Testing...' : 'Test'}</button>
                   <button onClick={() => handleEdit(instance)} className="flex-1 sm:flex-none px-3 py-2 sm:py-1 bg-port-warning hover:bg-port-warning/80 text-white text-sm rounded">Edit</button>
                   <button onClick={() => setDeleteConfirm(instance.id)} className="flex-1 sm:flex-none px-3 py-2 sm:py-1 bg-port-error hover:bg-port-error/80 text-white text-sm rounded">Delete</button>
                 </div>

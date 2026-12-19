@@ -32,7 +32,7 @@ const LAUNCH_VIDEO_EVENTS = ['video-gen:completed'];
 const fetchTracks = () => listPipelineMusicLibrary({ silent: true }).then(result => result.tracks);
 const fetchSkillPacks = () => getMotionToolkit({ silent: true }).then(result => result.skillPacks);
 const inputClass = 'w-full rounded border border-port-border bg-port-bg p-2 text-port-text';
-const buttonClass = 'rounded bg-port-accent px-3 py-2 text-white disabled:opacity-50';
+const buttonClass = 'port-btn port-btn-primary';
 const videoUrl = video => `/data/videos/${encodeURIComponent(video.filename)}`;
 const posterUrl = video => `/data/video-thumbnails/${encodeURIComponent(video.thumbnail)}`;
 // One run can render the same timeline in several frames (#8960); the order is

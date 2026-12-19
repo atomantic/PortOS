@@ -222,7 +222,7 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
           <p className="text-sm text-port-text-muted">Use local Demucs htdemucs_ft to create a vocal stem, then align your lyrics with MMS_FA. The first run installs their private Python environments and downloads model weights. Your audio stays on this machine.</p>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="min-h-[44px] px-3 text-port-text-muted" onClick={() => setSeparationConsent(null)}>Cancel</button>
-            <button type="button" className="min-h-[44px] px-3 rounded bg-port-accent text-white" onClick={() => runAlign(separationConsent.cueId, true)}>Separate and align</button>
+            <button type="button" className="port-btn port-btn-primary min-h-[44px]" onClick={() => runAlign(separationConsent.cueId, true)}>Separate and align</button>
           </div>
         </div>
       </Modal>
@@ -273,7 +273,7 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
               </select>
             </div>
             <button type="button" onClick={submitImport} disabled={importing || !importText.trim()}
-              className="flex items-center gap-1 bg-port-accent text-white rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
+              className="port-btn port-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0">
               <Upload size={13} /> {importing ? 'Importing…' : 'Import lyrics'}
             </button>
           </div>

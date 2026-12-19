@@ -151,7 +151,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
           )}
           <button
             onClick={() => setShowForm(!showForm)}
-            className="flex items-center gap-2 px-4 py-2 min-h-[40px] bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80"
+            className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
           >
             <Plus size={16} />
             New Snapshot
@@ -194,7 +194,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
               <button
                 onClick={handleCreate}
                 disabled={!label.trim() || creating}
-                className="flex items-center gap-2 px-4 py-2 min-h-[40px] bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
               >
                 {creating ? <BrailleSpinner /> : <Archive size={14} />}
                 {creating ? 'Creating...' : 'Create Snapshot'}
@@ -220,7 +220,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
             <button
               onClick={handleCompare}
               disabled={compareIds.length !== 2 || comparing}
-              className="flex items-center gap-2 px-4 py-1.5 min-h-[36px] bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="port-btn port-btn-primary flex gap-2 min-h-[36px]"
             >
               {comparing ? <BrailleSpinner /> : <GitCompare size={14} />}
               Compare
@@ -280,7 +280,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
           </p>
           <button
             onClick={() => setShowForm(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80"
+            className="port-btn port-btn-primary gap-2 min-h-[40px]"
           >
             <Plus size={16} />
             Create First Snapshot

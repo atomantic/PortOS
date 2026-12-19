@@ -328,7 +328,7 @@ function SuggestionCard({ card, installedFilenames, installingSuggestionKey, onI
                 type="button"
                 onClick={() => onInstall(card, card.installUrl, card.versionId)}
                 disabled={isInstalling(card.versionId)}
-                className="flex-1 bg-port-accent text-white px-3 py-1.5 rounded text-xs font-medium hover:bg-port-accent/90 disabled:opacity-50"
+                className="port-studio-btn port-studio-btn-primary flex-1"
               >
                 {isInstalling(card.versionId) ? 'Installing…' : 'Quick install'}
               </button>

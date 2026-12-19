@@ -136,7 +136,7 @@ export default function LoomWorkflowPanel({
           <button
             type="button"
             onClick={() => onAction?.(current.action)}
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded bg-port-accent px-3 py-2 text-sm font-medium text-white hover:bg-port-accent/90"
+            className="port-btn port-btn-primary flex min-h-11 w-full gap-2"
           >
             {ACTION_LABELS[current.action] || 'Open current step'}
             <MoveRight size={14} />
