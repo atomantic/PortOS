@@ -85,6 +85,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `skills/` | Skill applicability, linting, and registry metadata. |
 | `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |
 | `apiContracts/` | Domain-owned OpenAPI operation contracts composed by `apiOperationContracts.js`, and the loader that publishes each route's own request schema (`routeInputs.js`). |
+| `image/` | Pure Image Gen helpers and request schemas (`image*.js`): generation capabilities, limits and runtime remedies, cleaning and watermark removal, frame statistics, RGBA decoding, thumbnails, input provenance, quota signals, render-quality and review-provider criteria, the Image Verifier, and image-to-3D bounds. Orchestration stays in `server/services/imageGen/` and its sibling services. |
 | `video/` | Pure Video Gen and Video Timeline helpers and request schemas (`video*.js`): model offer, mode, duration, speed, finish and streaming profiles, continuity and continuation provenance, reference modes, text encoders, tiling, resolution, failure summaries, scene cuts, prompt linting, timeline spans and fades. Orchestration stays in `server/services/videoGen/` and `server/services/videoTimeline/`. |
 | `voice/` | Voice request schemas, transceiver channels, TTS engine metadata, client config projection, model asset and LLM catalogs, echo and clock-question detection, voice UI commands and theme aliases, source routes, source cards, and UI text bounds. |
 

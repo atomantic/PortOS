@@ -11,10 +11,10 @@
  * (Music Video frame checks, #15576). Pure over the provider record, so the
  * providers route can report it and the Frame check picker can filter on it.
  */
-import { canReadImagesOneShot, isAuthoringOneShotProvider, isToolFreeOneShotProvider } from './provider/providerVendors.js';
-import { isCodexProvider } from './provider/providerModels.js';
-import { isCodexSubscriptionProvider } from './codexAccount.js';
-import { isVisionCapableCliProvider } from './localModelHeuristics.js';
+import { canReadImagesOneShot, isAuthoringOneShotProvider, isToolFreeOneShotProvider } from '../provider/providerVendors.js';
+import { isCodexProvider } from '../provider/providerModels.js';
+import { isCodexSubscriptionProvider } from '../codexAccount.js';
+import { isVisionCapableCliProvider } from '../localModelHeuristics.js';
 
 // Codex on its subscription attaches the image with `codex exec -i` and runs the
 // one-shot in a read-only sandbox, so image text cannot reach a host-writing tool.

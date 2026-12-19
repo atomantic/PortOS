@@ -2,8 +2,8 @@
  * Shared resolution presets for image generation.
  */
 
-import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../../server/lib/imageLimits.js';
-export { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../../server/lib/imageLimits.js';
+import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../../server/lib/image/imageLimits.js';
+export { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../../server/lib/image/imageLimits.js';
 // Shared resolution presets for image generation. Used by the standalone
 // Image Gen page and the Universe Builder batch render so the size dropdown
 // stays consistent everywhere.

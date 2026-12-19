@@ -120,7 +120,7 @@ export async function renderStatsOutroClip({ project, outputPath, width, height,
   if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jobId)) throw new Error('Invalid outro job id');
   const { openComposition } = await import('../htmlComposition/browser.js');
   const { encodeComposition } = await import('../htmlComposition/encode.js');
-  const { ensureImageThumbnail } = await import('../../lib/imageThumbnail.js');
+  const { ensureImageThumbnail } = await import('../../lib/image/imageThumbnail.js');
   const durationSec = parts.reduce((sum, part) => sum + part.durationSec, 0);
   const floorOn = parts.some((part) => part.kind === 'floor');
   const stats = !floorOn ? NO_STATS : knownStats || await getMusicVideoOutroStats(project);

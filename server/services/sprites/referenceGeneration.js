@@ -4,7 +4,7 @@ import { join } from 'path';
 import { pathExists, resolveGalleryImage, rmGuarded } from '../../lib/fileUtils.js';
 import { importFileToDir } from '../../lib/uploads.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { resolveImageCleaners } from '../../lib/imageCleanDefaults.js';
+import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import { imageModeCandidates, pickUsableMode } from '../../lib/renderModeLadder.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';

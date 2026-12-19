@@ -8,7 +8,7 @@
  * tracked by DataManager and shown here too.
  */
 
-import { availabilitySchema, supportRequestSchema, hfAddModelSchema, patchModelSchema } from '../lib/imageVideoModelsValidation.js';
+import { availabilitySchema, supportRequestSchema, hfAddModelSchema, patchModelSchema } from '../lib/image/imageVideoModelsValidation.js';
 import { Router } from '../lib/http/index.js';
 import { existsSync } from 'fs';
 import { join } from 'path';

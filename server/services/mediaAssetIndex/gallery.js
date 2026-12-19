@@ -5,7 +5,7 @@ import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { listAssets, countAssets, galleryFacets, listMixedGalleryPage, collectionCovers, visibleImageCollections, listGalleryImageRefs } from './db.js';
 import { resolveCollectionVideoFilename } from '../collectionVideoFiles.js';
 import { compactGalleryRecord } from './logic.js';
-import { projectImageInputProvenance } from '../../lib/imageInputProvenance.js';
+import { projectImageInputProvenance } from '../../lib/image/imageInputProvenance.js';
 
 const keyFor = ({ kind, data }) => `${kind}:${kind === 'image' ? data.filename : data.id}`;
 const sqlKeys = keys => keys && [...keys];

@@ -394,7 +394,7 @@ describe('late input-image check', () => {
   it('re-resolves to exactly the backend an image-input request reaches from the start', async () => {
     const { resolveRenderTargetConfig } = await import('./cloudProviderConfig.js');
     const { RENDER_TARGET } = await import('../../lib/renderTargets.js');
-    const { resolveDefaultImageMode } = await import('../../lib/imageGenCapabilities.js');
+    const { resolveDefaultImageMode } = await import('../../lib/image/imageGenCapabilities.js');
     const settings = { imageGen: { ...SD_URL, fal: { enabled: true, apiKey: 'example-key' } } };
     getSettings.mockResolvedValue(settings);
     getUniverseRenderPin.mockResolvedValue({ id: 'uni-1' });

@@ -1,7 +1,7 @@
 /** Image Gen connection probes, provider snapshots and avatar prompt defaults. */
 
 import { getSettings } from '../settings.js';
-import { resolveImageCleaners } from '../../lib/imageCleanDefaults.js';
+import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import * as external from './external.js';
 import * as local from './local.js';
 import * as codex from './codex.js';
@@ -16,8 +16,8 @@ import {
   IMAGE_GEN_MODE, IMAGE_GEN_MODES, CLOUD_IMAGE_GEN_MODES,
 } from './modes.js';
 import { resolveCloudProviderConfig } from './cloudProviderConfig.js';
-import { IMAGE_RUNTIME_READINESS } from '../../lib/imageRuntimeRemedies.js';
-import { resolveDefaultImageMode } from '../../lib/imageGenCapabilities.js';
+import { IMAGE_RUNTIME_READINESS } from '../../lib/image/imageRuntimeRemedies.js';
+import { resolveDefaultImageMode } from '../../lib/image/imageGenCapabilities.js';
 
 const CLOUD_PROVIDERS = {
   [IMAGE_GEN_MODE.CODEX]: codex,

@@ -4,7 +4,7 @@
 
 import { activeMusicVideoSubjects } from './musicVideoCastSelection.js';
 import { shotCameraRuleText, shotOmitsOwnedCameraDetail } from './musicVideoShotSheet.js';
-import { RENDER_DEFECTS } from '../imageRenderQuality.js';
+import { RENDER_DEFECTS } from '../image/imageRenderQuality.js';
 /** Asset-bound still-image admission for authored shots. Shared with the comparison UI. */
 import { extractJson } from '../jsonExtract.js';
 import { canonicalStringify } from '../objects.js';

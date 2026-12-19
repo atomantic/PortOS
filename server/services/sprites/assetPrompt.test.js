@@ -29,7 +29,7 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   enqueueJob: () => ({ jobId: 'job-x', position: 0, status: 'queued' }),
   mediaJobEvents: { on: () => {}, off: () => {} },
 }));
-vi.mock('../../lib/imageCleanDefaults.js', () => ({
+vi.mock('../../lib/image/imageCleanDefaults.js', () => ({
   resolveImageCleaners: () => ({ cleanC2PA: false, denoise: false }),
 }));
 vi.mock('../settings.js', () => ({ getSettings: async () => ({ imageGen: { mode: 'codex' } }) }));

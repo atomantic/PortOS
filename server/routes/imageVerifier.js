@@ -2,7 +2,7 @@
  * imageVerifier.js — HTTP endpoints for on-demand image evaluation and operator overrides.
  */
 
-import { verifyRequestSchema, overrideRequestSchema } from '../lib/imageVerifierValidation.js';
+import { verifyRequestSchema, overrideRequestSchema } from '../lib/image/imageVerifierValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { onClientDisconnect } from '../lib/sseDownload.js';

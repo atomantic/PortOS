@@ -12,7 +12,7 @@ import { assertGalleryFilename } from './imageGen/local.js';
 import { getSettings } from './settings.js';
 import { editImageSidecar, readImageSidecar } from './imageGen/sidecarStore.js';
 import { runCancellablePrompt } from './cancellablePrompt.js';
-import { canReviewImages, isCodexVisionReviewer } from '../lib/imageReviewProviders.js';
+import { canReviewImages, isCodexVisionReviewer } from '../lib/image/imageReviewProviders.js';
 import { applyModelAccess } from '../lib/aiToolkit/internal/modelAccess.js';
 import { isOllamaBackedProvider } from '../lib/aiToolkit/internal/ollamaBacked.js';
 import {
@@ -22,7 +22,7 @@ import {
   buildBatchDefectConfirmationPrompt,
   parseVerificationResponse,
   parseBatchConfirmationResponse,
-} from '../lib/imageVerification.js';
+} from '../lib/image/imageVerification.js';
 
 export const isAdvisoryVisionReviewer = isOllamaBackedProvider;
 export const imageVerifierEvents = new EventEmitter();

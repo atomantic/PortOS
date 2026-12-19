@@ -5,7 +5,7 @@
  */
 import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { ServerError } from './errorHandler.js';
-import { stripImageMetadataPreservingOrientation } from './imageClean.js';
+import { stripImageMetadataPreservingOrientation } from './image/imageClean.js';
 import { detectImageFormat } from './mimeTypes.js';
 import {
   REACTOR_DEFAULT_ASPECT, nearestReactorAspect, reactorCanvas,

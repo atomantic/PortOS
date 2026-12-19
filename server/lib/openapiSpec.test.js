@@ -6,7 +6,7 @@ import { getApiRouteInputs } from './apiRouteGraph.js';
 import { loadRouteInputContracts } from './apiContracts/routeInputs.js';
 import { cosJobListQuerySchema, createCosJobSchema } from './cos/cosValidation.js';
 import { localLlmLlamaServerStartSchema } from './mediaValidation.js';
-import { galleryLookupSchema } from './imageGalleryReadValidation.js';
+import { galleryLookupSchema } from './image/imageGalleryReadValidation.js';
 import { musicVideoProjectCreateRequestSchema } from './musicVideo/routeValidation/project.js';
 import { toOpenApi30Schema } from './openapiDowngrade.js';
 import { API_OPERATION_CONTRACTS } from './apiOperationContracts.js';

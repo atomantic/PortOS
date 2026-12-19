@@ -23,7 +23,7 @@ import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { stripImageMetadataPreservingOrientation } from '../lib/imageClean.js';
+import { stripImageMetadataPreservingOrientation } from '../lib/image/imageClean.js';
 import { detectImageFormat } from '../lib/mimeTypes.js';
 
 export const HIGGSFIELD_API_BASE = 'https://api.higgsfield.ai';

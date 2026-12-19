@@ -18,7 +18,7 @@ vi.mock('../settings.js', () => ({
     }
   },
 }));
-vi.mock('../../lib/imageCleanDefaults.js', () => ({
+vi.mock('../../lib/image/imageCleanDefaults.js', () => ({
   resolveImageCleaners: vi.fn(() => ({ cleanC2PA: true, denoise: false })),
 }));
 vi.mock('../imageGen/prepareParams.js', () => ({

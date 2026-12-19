@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { IMAGE_GEN_MODE, METERED_IMAGE_GEN_MODES } from '../lib/generationModes.js';
-import { resolveDefaultImageMode } from '../lib/imageGenCapabilities.js';
+import { resolveDefaultImageMode } from '../lib/image/imageGenCapabilities.js';
 import { FAMILIES, SHAPES, callerTable, callersFrom } from './imageBackendCallers.js';
 
 const MAIN = JSON.parse(readFileSync(new URL('./imageBackendCallers.main.json', import.meta.url), 'utf8'));
@@ -129,7 +129,7 @@ describe('unpinned image backend: every caller matches main except the listed ce
     const [ladder, capabilities, modes, cloudProviderConfig, fableLoomProduction, creativeMediaTools, autoReviewDispatch,
       castAndSetsDispatch, coverArtShared] = await Promise.all([
       import('../lib/renderModeLadder.js'),
-      import('../lib/imageGenCapabilities.js'),
+      import('../lib/image/imageGenCapabilities.js'),
       import('../services/imageGen/modes.js'),
       import('../services/imageGen/cloudProviderConfig.js'),
       import('../services/fableLoom/production.js'),

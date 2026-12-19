@@ -39,7 +39,7 @@ import { sha256Buffer } from './walkPostprocess.js';
 import { WALK_TRACK, getAnimationTrack } from './animationTracks.js';
 import { getEffectiveAnimationTracks } from './animationTrackStore.js';
 import { trackColumnLabels } from './atlasGrid.js';
-import { describeFrameStats, isDegenerateFrame } from '../../lib/imageFrameStats.js';
+import { describeFrameStats, isDegenerateFrame } from '../../lib/image/imageFrameStats.js';
 
 const compileFrameError = (message) =>
   new ServerError(message, { status: 422, code: 'ATLAS_COMPILE_INVALID' });

@@ -41,7 +41,7 @@ import {
   nearestAgyAspectRatio, visualReferenceRole,
 } from './modes.js';
 import { cliPromptImageNames, resolveInputImages, stageCliPromptImages } from './inputImages.js';
-import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/imageInputProvenance.js';
+import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/image/imageInputProvenance.js';
 import { assertSnapshotForAdapter } from './reviewedReference.js';
 import { cloudPromptRequired } from './cloudProviderConfig.js';
 import { agentInstructionsAddition, carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';

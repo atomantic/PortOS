@@ -11,7 +11,7 @@ import { getSettings } from '../../settings.js';
 import { IMAGE_GEN_MODE, resolveQueueImageMode } from '../../imageGen/modes.js';
 import { renderTargetDefaults, resolveRenderTargetConfig } from '../../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
-import { requestTakesInputImages } from '../../../lib/imageGenCapabilities.js';
+import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
 import { CLOUD_VIDEO_GEN_MODES } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels.js';

@@ -25,7 +25,7 @@
 // Never auto-applied. The corner box defaults to the sparkle's typical
 // footprint but the caller may override `region` for off-spec placements.
 
-import { ServerError } from './errorHandler.js';
+import { ServerError } from '../errorHandler.js';
 
 // Cap decoded pixels to guard against decompression-bomb inputs (mirrors the
 // limit in imageClean.js — the patch extract reads from the same decode).

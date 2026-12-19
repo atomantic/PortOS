@@ -55,7 +55,7 @@ const { recordAgyImageUsage } = vi.hoisted(() => ({ recordAgyImageUsage: vi.fn(a
 vi.mock('../agyMediaUsage.js', () => ({ recordAgyImageUsage }));
 
 const agy = await import('./agy.js');
-const { AGY_IMAGEGEN_DEFAULT_MODEL } = await import('../../lib/imageGenCapabilities.js');
+const { AGY_IMAGEGEN_DEFAULT_MODEL } = await import('../../lib/image/imageGenCapabilities.js');
 const { imageGenEvents } = await import('../imageGenEvents.js');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const stagingPathFor = (jobId) => join(tmpdir(), `portos-agy-${jobId}`, 'output.png');

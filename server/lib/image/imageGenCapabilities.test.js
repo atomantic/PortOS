@@ -8,7 +8,7 @@ import {
   CODEX_IMAGEGEN_DEFAULT_MODEL,
   LOCAL_IMAGEGEN_DEFAULT_MODEL,
 } from './imageGenCapabilities.js';
-import { pickAntigravityRelayModel } from './provider/providerModels.js';
+import { pickAntigravityRelayModel } from '../provider/providerModels.js';
 
 // The cheap-tier pins here are code-level defaults: no migration carries them,
 // so nothing forces them to move when a vendor retires a model id, and they
@@ -24,7 +24,7 @@ import { pickAntigravityRelayModel } from './provider/providerModels.js';
 // module pulls the whole provider subtree, and this is a two-value check (see
 // the server suite import budget in `importScoping.test.js`).
 describe('shipped image-gen defaults stay in the seeded catalogs', () => {
-  const SEED_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../data.reference/providers.json');
+  const SEED_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../../data.reference/providers.json');
   const seeded = JSON.parse(readFileSync(SEED_PATH, 'utf8')).providers || {};
   const modelsFor = (id) => (Array.isArray(seeded[id]?.models) ? seeded[id].models : []);
 
@@ -50,7 +50,7 @@ describe('shipped image-gen defaults stay in the seeded catalogs', () => {
   });
 
   it('local image default remains in the loaded registry', async () => {
-    const { loadMediaModels } = await import('./mediaModels.js');
+    const { loadMediaModels } = await import('../mediaModels.js');
     const registry = loadMediaModels();
     expect(registry.image.some((model) => model.id === LOCAL_IMAGEGEN_DEFAULT_MODEL)).toBe(true);
     expect(LOCAL_IMAGEGEN_DEFAULT_MODEL).toBe('qwen-image-2.1');

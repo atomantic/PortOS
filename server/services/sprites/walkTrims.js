@@ -22,7 +22,7 @@ import {
 } from '../../lib/fileUtils.js';
 import { FFMPEG_SCAN_TIMEOUT_MS, findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { decodeRgbaFrame, encodePng } from '../../lib/imageRgba.js';
+import { decodeRgbaFrame, encodePng } from '../../lib/image/imageRgba.js';
 import { resolveSpriteAssetPath, spriteDir, toRecordRelativeAssetPath } from './paths.js';
 import { requireCharacter } from './reference.js';
 import { withAnimationWriteTail as withWalkWriteTail } from './animationWorkflow.js';

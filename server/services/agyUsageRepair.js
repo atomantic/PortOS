@@ -5,7 +5,7 @@
  * do not prove execution or output and cannot establish measured image usage.
  */
 
-import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/imageGenCapabilities.js';
+import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/image/imageGenCapabilities.js';
 import { galleryImageUsageEvent as buildGalleryEvent } from './usage/galleryUsageRepair.js';
 
 export function galleryAgyImageUsageEvent(meta) {

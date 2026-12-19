@@ -20,7 +20,7 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 
 import { enqueueUnattendedMediaJob, hasConfiguredMediaRoute } from '../federatedMedia/defaultRouting.js';
 import { getSettings } from '../settings.js';
-import { resolveImageCleaners } from '../../lib/imageCleanDefaults.js';
+import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { resolveLocalImageModel } from '../imageGen/prepareParams.js';

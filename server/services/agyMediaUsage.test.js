@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/imageGenCapabilities.js';
+import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/image/imageGenCapabilities.js';
 import { agyUsageProviderIdFromList, recordAgyImageUsage } from './agyMediaUsage.js';
 
 const mockAddDatedUsage = vi.fn(async () => true);

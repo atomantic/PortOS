@@ -29,7 +29,7 @@ import {
 } from '../../lib/borderKey.js';
 import { ensureDir, atomicWrite, sha256File, rmGuarded } from '../../lib/fileUtils.js';
 import { findFfmpeg, runFfmpegProcess, FFMPEG_FRAME_TIMEOUT_MS } from '../../lib/ffmpeg.js';
-import { decodeRgbaFrame, encodePng } from '../../lib/imageRgba.js';
+import { decodeRgbaFrame, encodePng } from '../../lib/image/imageRgba.js';
 import { keyChannelSplit, keyness, keyShareFn, hexToRgb } from './chromaKey.js';
 
 // Authoring bounds + pure label/clamp helpers live in a sharp-free leaf module

@@ -7,7 +7,7 @@ import { basename, join, relative } from 'node:path';
 import { PATHS } from './paths.js';
 import { isSafeFilename, resolveImageInputPath } from './pathSafety.js';
 import { MAX_CAST_GUIDES, isLeftOutOfLikeness, pickGuideMedia, rejectedReferenceKeys, matchesReferenceVariant } from './catalog/catalogMediaLibrary.js';
-import { maxInputImages } from './imageGenCapabilities.js';
+import { maxInputImages } from './image/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE } from './generationModes.js';
 import { localImageInputLimits } from './localImageInputRules.js';
 

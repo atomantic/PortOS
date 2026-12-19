@@ -18,7 +18,7 @@ import { atomicWrite } from '../../../lib/fileCore.js';
 import { basename, extname } from 'path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../../lib/generationModes.js';
-import { requestTakesInputImages } from '../../../lib/imageGenCapabilities.js';
+import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
 import { resolveGalleryImage, resolveImageRef, resolveTemplateAsset } from '../../../lib/pathSafety.js';
 import { musicVideoReferenceCapacity } from '../../../lib/musicVideo/musicVideoConditioning.js';
 import { mediaRecoveryPending } from '../../../lib/mediaRecoveryActivity.js';
@@ -349,7 +349,7 @@ async function referencePaths(stage, item) {
 export async function imageJobParams(settings, route, common) {
   const [{ resolveRenderTargetConfig }, { resolveImageCleaners }, { resolveLocalImageModel }] = await Promise.all([
     import('../../imageGen/cloudProviderConfig.js'),
-    import('../../../lib/imageCleanDefaults.js'),
+    import('../../../lib/image/imageCleanDefaults.js'),
     import('../../imageGen/prepareParams.js'),
   ]);
   const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, {

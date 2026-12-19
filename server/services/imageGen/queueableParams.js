@@ -12,7 +12,7 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
-import { requestTakesInputImages } from '../../lib/imageGenCapabilities.js';
+import { requestTakesInputImages } from '../../lib/image/imageGenCapabilities.js';
 
 /**
  * @param {object} settings - getSettings() result
@@ -23,7 +23,7 @@ import { requestTakesInputImages } from '../../lib/imageGenCapabilities.js';
 export async function queueableImageParams(settings, { mode = null, model = null, target = null }, common, refusal) {
   const [{ resolveRenderTargetConfig }, { resolveImageCleaners }] = await Promise.all([
     import('./cloudProviderConfig.js'),
-    import('../../lib/imageCleanDefaults.js'),
+    import('../../lib/image/imageCleanDefaults.js'),
   ]);
   const resolved = resolveRenderTargetConfig(settings, target, {
     mode, model, usableInstallFallback: true, needsInputImages: requestTakesInputImages(common),

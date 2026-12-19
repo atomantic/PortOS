@@ -6,7 +6,7 @@
  */
 
 import { ServerError } from './errorHandler.js';
-import { IMAGE_RUNTIME } from './imageRuntimeRemedies.js';
+import { IMAGE_RUNTIME } from './image/imageRuntimeRemedies.js';
 import { localImageInputProblem, localImageRequestInputs } from './localImageInputRules.js';
 import { isFlux2 } from './runners.js';
 

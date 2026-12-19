@@ -10,7 +10,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { cliExitFailure, cliProcessExited, createCliMediaJobRunner, harvestStagedFile } from '../../lib/cliMediaJobRunner.js';
 import { atomicWrite, copyFileGuarded, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
-import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
+import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
 import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';

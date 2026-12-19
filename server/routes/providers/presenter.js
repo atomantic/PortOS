@@ -16,7 +16,7 @@ import { isAutofixerProvider } from '../../lib/provider/providerOneShotArgs.js';
 import { buildTuiShellLaunch } from '../../lib/tuiShellLaunch.js';
 import { sanitizeProvider } from '../../lib/provider/sanitizeProvider.js';
 import { presetDerivable, presetKind } from '../../lib/provider/providerPresets.js';
-import { canReviewImages } from '../../lib/imageReviewProviders.js';
+import { canReviewImages } from '../../lib/image/imageReviewProviders.js';
 import {
   captureSystemCapabilities,
   withProviderHardwareCompatibility,

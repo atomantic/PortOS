@@ -5,7 +5,7 @@ import { evaluateHardwareRequirements } from '../../lib/systemCapabilities.js';
 import { supportsSourceAudioWindow } from './sourceAudio.js';
 import { findCachedRepoFiles, inspectModelCache } from '../../lib/hfCache.js';
 import { getImageModels, getVideoModels, isEditOnly, isFlux2, repoForModel, requiredModelCacheGroups } from '../../lib/mediaModels.js';
-import { IMAGE_RUNTIME_REMEDY } from '../../lib/imageRuntimeRemedies.js';
+import { IMAGE_RUNTIME_REMEDY } from '../../lib/image/imageRuntimeRemedies.js';
 import { imageRuntimeFor } from '../imageGen/isolatedRuntimes.js';
 import { usesDiffusersRunner } from '../../lib/runners.js';
 import {

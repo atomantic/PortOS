@@ -3,19 +3,19 @@
  * `isEditCapableMode`, and the derived `I2I_CAPABLE_MODES`.
  */
 
-import { getRunwayImageModel } from './runwayImageModels.js';
+import { getRunwayImageModel } from '../runwayImageModels.js';
 // Shared by server and browser: import only dependency-free catalogs (a service module pulls
 // `lib/errorHandler.js` and Node's `events`, which the client cannot load).
 
-import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, IMAGE_GEN_MODES, configuredSdUrl } from './generationModes.js';
-import { FAL_IMAGE_MIN_INPUT_IMAGES, falImageFamily } from './falImageModels.js';
-import { HIGGSFIELD_IMAGE_MAX_INPUT_IMAGES, higgsfieldImageFamily } from './higgsfieldImageModels.js';
-import { GOOGLE_IMAGE_MAX_INPUT_IMAGES, googleImageFamily } from './googleImageModels.js';
-import { GEMINI_WEB_IMAGE_MAX_INPUT_IMAGES } from './geminiWebImage.js';
+import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, IMAGE_GEN_MODES, configuredSdUrl } from '../generationModes.js';
+import { FAL_IMAGE_MIN_INPUT_IMAGES, falImageFamily } from '../falImageModels.js';
+import { HIGGSFIELD_IMAGE_MAX_INPUT_IMAGES, higgsfieldImageFamily } from '../higgsfieldImageModels.js';
+import { GOOGLE_IMAGE_MAX_INPUT_IMAGES, googleImageFamily } from '../googleImageModels.js';
+import { GEMINI_WEB_IMAGE_MAX_INPUT_IMAGES } from '../geminiWebImage.js';
 import { isSelfManagedLocalImageModelId } from './imageRuntimeRemedies.js';
 
 // Defined in the dependency-free leaf so schema-only callers skip this module.
-export { IMAGE_REFERENCE_REQUEST_LIMIT } from './referenceLimits.js';
+export { IMAGE_REFERENCE_REQUEST_LIMIT } from '../referenceLimits.js';
 
 export const REGEN_STRENGTH_MIN = 0.02;
 export const REGEN_STRENGTH_MAX = 0.6;

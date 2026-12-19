@@ -1,7 +1,7 @@
 import { it, expect, vi, beforeEach } from 'vitest';
 import { RUNNER_FAMILIES } from '../../lib/runners.js';
 
-vi.mock('../../lib/imageCleanDefaults.js', () => ({
+vi.mock('../../lib/image/imageCleanDefaults.js', () => ({
   resolveImageCleaners: vi.fn(() => ({ cleanC2PA: false, denoise: false })),
 }));
 

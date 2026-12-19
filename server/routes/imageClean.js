@@ -1,4 +1,4 @@
-// HTTP wrapper around the core cleaning primitives in server/lib/imageClean.js.
+// HTTP wrapper around the core cleaning primitives in server/lib/image/imageClean.js.
 // All sharp/PNG-walker logic lives in the lib so services can call it directly
 // (services importing from routes would be a layering violation).
 //
@@ -8,12 +8,12 @@
 // express.json() parser in server/index.js is a no-op here because the request
 // content-type is image/*, so this route's express.raw() owns the body.
 
-import { cleanQuerySchema, jobIdSchema } from '../lib/imageCleanValidation.js';
+import { cleanQuerySchema, jobIdSchema } from '../lib/image/imageCleanValidation.js';
 import { Router, raw } from '../lib/http/index.js';
 import sharp from 'sharp';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { cleanImageBuffer, CLEAN_LEVELS, compositeIgnoreZone } from '../lib/imageClean.js';
+import { cleanImageBuffer, CLEAN_LEVELS, compositeIgnoreZone } from '../lib/image/imageClean.js';
 import { applyLightRegen, computePixelDelta } from '../services/imageGen/regen.js';
 import { enqueueGpuClean, readGpuCleanResult, getGpuCleanStatus, saveGpuCleanToGallery } from '../services/imageGen/cleanGpu.js';
 

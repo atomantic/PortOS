@@ -45,7 +45,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, ensureDir, resolveGalleryImage, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { getSettings } from '../settings.js';
-import { resolveImageCleaners } from '../../lib/imageCleanDefaults.js';
+import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import { IMAGE_GEN_MODE, LOCAL_IMAGEGEN_DEFAULT_MODEL, editIncapableModeError, isEditCapableMode, modeLabel } from './modes.js';
 import {
   cloudPromptRequired, maxInputImages, resolveCloudProviderConfig, resolveRenderTargetConfig,
@@ -56,11 +56,11 @@ import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
 import { getUniverseRenderPin, getUniverseVisualProfile } from '../universeBuilder/crud.js';
 import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/systemCapabilities.js';
-import { usesTorchVenv } from '../../lib/imageRuntimeRemedies.js';
+import { usesTorchVenv } from '../../lib/image/imageRuntimeRemedies.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { QUICK_EDIT_PREFIX, QUICK_EDIT_PREFIX_WITH_REFERENCES } from '../../lib/quickEditPrompt.js';
-import { IMAGE_REFERENCE_REQUEST_LIMIT, resolveDefaultImageMode } from '../../lib/imageGenCapabilities.js';
+import { IMAGE_REFERENCE_REQUEST_LIMIT, resolveDefaultImageMode } from '../../lib/image/imageGenCapabilities.js';
 import { reviewedReferenceDigest } from './reviewedReference.js';
 import { reconcileInputImageRoute } from './inputImageRoute.js';
 

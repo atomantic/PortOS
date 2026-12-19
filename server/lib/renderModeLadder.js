@@ -13,7 +13,7 @@ import {
   QUEUEABLE_IMAGE_MODES,
   configuredSdUrl,
 } from './generationModes.js';
-import { isEditCapableMode, resolveDefaultImageMode } from './imageGenCapabilities.js';
+import { isEditCapableMode, resolveDefaultImageMode } from './image/imageGenCapabilities.js';
 import { RENDER_TARGET, normalizeRenderPinValue, recordRenderPin } from './renderTargets.js';
 
 /** Hosted backends require opt-in. External uses the configured SD API endpoint. */

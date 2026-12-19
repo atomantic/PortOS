@@ -16,7 +16,7 @@
 
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { GROK_ASPECT_RATIOS, GROK_UNIFIED_ASPECT_RATIOS } from '../../lib/imageGenCapabilities.js';
+import { GROK_ASPECT_RATIOS, GROK_UNIFIED_ASPECT_RATIOS } from '../../lib/image/imageGenCapabilities.js';
 
 const DEFAULT_BIN = 'grok';
 const VERSION_RE = /(\d+)\.(\d+)\.(\d+)/;

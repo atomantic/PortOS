@@ -1,7 +1,7 @@
 /**
  * Image Gen — SynthID-defeat regeneration.
  *
- * The plain cleaner (`server/lib/imageClean.js`) only strips the C2PA `caBX` chunk and runs median+sharpen, which
+ * The plain cleaner (`server/lib/image/imageClean.js`) only strips the C2PA `caBX` chunk and runs median+sharpen, which
  * SynthID survives by design. The only honest defeat path is to round-trip the pixels through a generative model:
  * a short-step img2img pass on a LOCAL FLUX runner at low–moderate denoise so composition holds but the
  * per-pixel watermark signal is overwritten by fresh sampling.
@@ -22,11 +22,11 @@ import { getSettings } from '../settings.js';
 import { getImageModels, isFlux2 } from '../../lib/mediaModels.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { usesDiffusersRunner } from '../../lib/runners.js';
-import { usesTorchVenv } from '../../lib/imageRuntimeRemedies.js';
+import { usesTorchVenv } from '../../lib/image/imageRuntimeRemedies.js';
 import { isFlux2VenvHealthy } from '../../lib/pythonSetup.js';
 import { IMAGE_GEN_MODE } from './modes.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX } from '../../lib/imageGenCapabilities.js';
+import { REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX } from '../../lib/image/imageGenCapabilities.js';
 
 export { REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX };
 

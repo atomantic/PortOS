@@ -4,8 +4,8 @@
 
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createConcurrencyGate } from './concurrencyGate.js';
-import { atomicWrite, PATHS } from './fileUtils.js';
+import { createConcurrencyGate } from '../concurrencyGate.js';
+import { atomicWrite, PATHS } from '../fileUtils.js';
 
 const pending = new Map();
 // Cap simultaneous sharp decodes/encodes so a cold gallery scroll doesn't flood

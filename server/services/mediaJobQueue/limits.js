@@ -8,7 +8,7 @@
 
 import { getSettings } from '../settings.js';
 import { formatClockWithZone } from '../../lib/timezone.js';
-import { parseQuotaDeferral, formatDeferral } from '../../lib/imageQuotaSignal.js';
+import { parseQuotaDeferral, formatDeferral } from '../../lib/image/imageQuotaSignal.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import { isLocalFinishReplay, jobLane, jobSwimlane } from './jobLane.js';
 import { wakeWorker } from './workerSignal.js';

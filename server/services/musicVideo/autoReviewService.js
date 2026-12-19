@@ -36,7 +36,7 @@ import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { execFile } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { findFfmpeg, findFfprobe, probeVideoStreamInfo, safeUnder } from '../../lib/ffmpeg.js';
-import { canShowImagesToolFree } from '../../lib/imageReviewProviders.js';
+import { canShowImagesToolFree } from '../../lib/image/imageReviewProviders.js';
 import { getProject, mutateProjectRecord as mutateRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
 const mutateProjectRecord = (id, transform) => mutateRecord(id, transform, { source: 'auto-review' });

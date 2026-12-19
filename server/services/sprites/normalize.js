@@ -29,7 +29,7 @@
 
 import { tryReadFile, copyFileGuarded } from '../../lib/fileUtils.js';
 import { hexToRgb, keyChannelSplit, keyShareFn } from './chromaKey.js';
-import { describeFrameStats, isDegenerateFrame } from '../../lib/imageFrameStats.js';
+import { describeFrameStats, isDegenerateFrame } from '../../lib/image/imageFrameStats.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 const FRAME_HEIGHT_FRAC = 0.80;

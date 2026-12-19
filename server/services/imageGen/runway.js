@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises';
 import { basename } from 'path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
-import { stripImageMetadataPreservingOrientation } from '../../lib/imageClean.js';
+import { stripImageMetadataPreservingOrientation } from '../../lib/image/imageClean.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {

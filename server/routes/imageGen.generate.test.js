@@ -15,7 +15,7 @@ import {
 } from './fixtures/imageGen.testFixtures.js';
 import { basename, join as pathJoin } from 'path';
 import { request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
-import { AGY_IMAGEGEN_DEFAULT_MODEL } from '../lib/imageGenCapabilities.js';
+import { AGY_IMAGEGEN_DEFAULT_MODEL } from '../lib/image/imageGenCapabilities.js';
 
 describe('Image Gen Routes', () => {
   describe('POST /api/image-gen/generate', () => {

@@ -12,7 +12,7 @@ import { atomicWrite, PATHS, safeJSONParse, tryReadFile } from '../../lib/fileUt
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
-import { projectImageInputProvenance } from '../../lib/imageInputProvenance.js';
+import { projectImageInputProvenance } from '../../lib/image/imageInputProvenance.js';
 
 // Returns `{ path, metadata }`. `path` is the resolved sidecar location, or
 // the preferred Portos location on miss — callers writing back land at the

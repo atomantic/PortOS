@@ -6,7 +6,7 @@
 
 import { basename } from 'path';
 import { tryReadFile, unlinkGuarded } from '../../lib/fileUtils.js';
-import { describeFrameStats, isDegenerateFrame } from '../../lib/imageFrameStats.js';
+import { describeFrameStats, isDegenerateFrame } from '../../lib/image/imageFrameStats.js';
 import { describeDegenerateFrame } from './noImageReason.js';
 
 /**

@@ -2,7 +2,7 @@
 import { CAST_SETS_MAX_KEY_NOTES, CAST_SETS_MAX_IMAGE_HISTORY } from './castAndSets.js';
 import { randomUUID } from 'node:crypto';
 import { buildCastSetsImageEditPrompt } from '../../../lib/musicVideo/musicVideoCastSetsImageEdit.js';
-import { isEditCapableMode, maxInputImages } from '../../../lib/imageGenCapabilities.js';
+import { isEditCapableMode, maxInputImages } from '../../../lib/image/imageGenCapabilities.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { castSetsInspectionInputs, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
