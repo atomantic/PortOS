@@ -471,10 +471,12 @@ function condaRows({ resolve = resolveCondaEnvPython, platform = process.platfor
   });
 }
 
+const managedRuntimeHome = (id) => ({ ...HOMES.localLlm, path: `${HOMES.localLlm.path}/${id}` });
+
 const MANAGED_SOFTWARE_RUNTIMES = [
-  { id: 'splash', name: 'Splash', home: HOMES.localLlm,
+  { id: 'splash', name: 'Splash', home: managedRuntimeHome('splash'),
     readStatus: async () => (await import('./splashRuntimeStatus.js')).getSplashRuntimeStatus({ includeLogs: false }) },
-  { id: 'omlx', name: 'oMLX', home: null,
+  { id: 'omlx', name: 'oMLX', home: managedRuntimeHome('omlx'),
     readStatus: async () => (await import('./omlxServerManager.js')).getOmlxRuntimeStatus() },
 ];
 
@@ -485,15 +487,15 @@ function managedRuntimeRow({ id, name, home }, runtime) {
   const unknown = ['unavailable', 'unknown'].includes(runtime.state);
   const state = unknown ? 'unknown' : !supported ? 'unsupported' : updateAvailable ? 'update'
     : external ? 'attention' : installed ? 'current' : 'missing';
-  const verb = managed ? 'stop' : updateAvailable ? 'upgrade' : installed ? 'start' : 'install';
-  const label = { stop: `Stop ${name}`, upgrade: `Update to ${targetVersion}`, start: `Start ${name}`, install: `Install ${name}` }[verb];
+  const verb = !managed && (updateAvailable ? 'upgrade' : !installed ? 'install' : null);
+  const label = verb === 'upgrade' ? `Update to ${targetVersion}` : `Install ${name}`;
   const summary = runtime.reason || (external ? 'An external server is using this port. PortOS will not replace it.'
-    : busy ? null : updateAvailable && managed ? 'Stop this runtime before applying the update.'
+    : busy ? null : updateAvailable && managed ? 'Stop this runtime in Model runtimes before applying the update.'
     : id === 'omlx' && !installed ? 'Installs the pinned vendor bundle. Models are added separately.'
     : managed ? 'Managed server running.' : installed ? 'Managed server stopped.' : null);
   return entry({
     id, name, group: 'Local AI', home, installed, version, latest: targetVersion, busy, state, summary,
-    action: supported && !unknown && !busy && !external ? { kind: 'managed-local-runtime', runtime: id, verb, label, restarts: false } : null,
+    action: verb && supported && !unknown && !busy && !external ? { kind: 'managed-local-runtime', runtime: id, verb, label, restarts: false } : null,
   });
 }
 
@@ -554,7 +556,13 @@ function inventorySnapshot(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (!Array.isArray(value.components) || !value.components.every((row) => row && typeof row === 'object' && !Array.isArray(row))) return null;
   if (!Array.isArray(value.groups) || typeof value.checkedAt !== 'string' || Number.isNaN(Date.parse(value.checkedAt))) return null;
-  return { components: value.components, groups: value.groups, checkedAt: value.checkedAt };
+  // Older snapshots may still offer lifecycle controls before the next probe.
+  const components = value.components.map((row) => (
+    row.action?.kind === 'managed-local-runtime' && ['start', 'stop'].includes(row.action.verb)
+      ? { ...row, action: null, home: managedRuntimeHome(row.id) }
+      : row
+  ));
+  return { components, groups: value.groups, checkedAt: value.checkedAt };
 }
 
 const snapshotIsStale = (snapshot, now, ttlMs) => {
