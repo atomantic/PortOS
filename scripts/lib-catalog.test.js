@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverSearchDirs, exportedNames, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { discoverSearchDirs, exportedNames, formatEntry, moduleSummary, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 
@@ -314,5 +314,34 @@ describe('auto-discovery', () => {
     expect(shown.at(-1)).toBe(`${rows.length - 25} more: narrow the query or pass --all`);
     expect(rows.some((row) => row.startsWith('server/lib/sseDownload.js — '))).toBe(true);
     expect(shown.some((row) => row.startsWith('server/lib/mimeTypes.js — '))).toBe(false);
+  });
+
+  it('caps export lists and line length by default, and supports --exports and --json', () => {
+    const entry = {
+      path: 'server/lib/demo.js',
+      summary: 'Demo module.',
+      exports: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'uploadWidget', 'a10'],
+    };
+    const compact = formatEntry(entry, { terms: ['upload'] });
+    expect(compact).toContain('uploadWidget');
+    expect(compact).toContain('(+2 more, --exports for all)');
+    expect(compact.length).toBeLessThanOrEqual(400);
+
+    const full = formatEntry(entry, { terms: ['upload'], allExports: true });
+    expect(full).toContain('a10');
+    expect(full).not.toContain('--exports for all');
+
+    const cliCompact = spawnSync(process.execPath, [SCRIPT, 'upload', 'file'], { encoding: 'utf8' });
+    expect(cliCompact.status, cliCompact.stderr).toBe(0);
+    expect(Buffer.byteLength(cliCompact.stdout, 'utf8')).toBeLessThan(6000);
+    for (const line of cliCompact.stdout.trim().split('\n')) {
+      expect(line.length).toBeLessThanOrEqual(400);
+    }
+
+    const cliJson = spawnSync(process.execPath, [SCRIPT, 'abortTimeout', '--dir', 'server/lib', '--json'], { encoding: 'utf8' });
+    expect(cliJson.status, cliJson.stderr).toBe(0);
+    const parsed = JSON.parse(cliJson.stdout);
+    expect(parsed.total).toBeGreaterThanOrEqual(1);
+    expect(parsed.entries[0].path).toBe('server/lib/abortTimeout.js');
   });
 });

@@ -54,6 +54,8 @@
     "test:fast": "npm run test:fast --prefix server && npm test --prefix client",
     "audit:health": "node scripts/repo-health-audit.js",
     "audit:areas": "node scripts/audit/areas.js",
+    "audit:exports": "node scripts/audit/exports.js",
+    "audit:docs-paths": "node scripts/audit/docsPaths.js",
     "audit:fixes": "node scripts/audit/fixes.js",
     "audit:runs": "node scripts/audit/runs.js",
     "audit:logs": "node scripts/audit/logs.js",

@@ -1,3 +1,5 @@
+/** Fable Loom service barrel re-exporting story looms, episodes, nodes, transitions, media generation, and playback helpers. */
+
 export {
   LOOM_LIMITS,
   addEpisode,
