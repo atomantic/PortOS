@@ -24,7 +24,7 @@ const STYLES_PLACEHOLDER = 'textarea[placeholder*="style" i]';
 
 /**
  * A just-enough Playwright page: tracks fills/clicks and exposes song links that appear after Create.
- * `options` models the Advanced form's optional controls (version menu, More Options, vocal gender);
+ * `options` models the Advanced form's controls (version dialog/menu, More Options, vocal gender, Max Mode radios/buttons);
  * null is an older UI that has none of them.
  */
 function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = true, labelled = modern, newTitleMatches = true, afterCreate = [NEW_A, NEW_B], onCreate, refusalSignals = { inspected: true, captcha: false, credits: false, signIn: false, contentPolicy: false }, options = null, render = null } = {}) {
@@ -32,7 +32,9 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
   const actions = [];
   const events = new EventEmitter();
   let created = false;
+  let dialogOpen = false;
   const stylesSelector = labelled ? STYLES_LABELLED : modern ? STYLES_UNLABELLED : STYLES_PLACEHOLDER;
+  const versionControl = options ? (options.versionControl ?? (options.version !== undefined ? 'menu' : 'none')) : 'none';
   const count = (selector) => {
     if (selector === 'textarea') return hasForm ? 1 : 0;
     if ([STYLES_LABELLED, STYLES_UNLABELLED, STYLES_PLACEHOLDER].includes(selector)) return Number(selector === stylesSelector);
@@ -40,32 +42,156 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
     if (selector === 'input[placeholder="Exclude styles"]:visible') return options?.expanded ? 1 : 0;
     // The current page's More Options toggle carries aria-expanded; older builds have none.
     if (selector === '[aria-expanded]') return options?.toggle ? 1 : 0;
-    if (selector === 'input[placeholder="Exclude styles"]' || selector === 'button[aria-haspopup="menu"]') return options ? 1 : 0;
+    if (selector === 'input[placeholder="Exclude styles"]') return options ? 1 : 0;
     return 1;
   };
-  const locator = (selector) => {
-    const row = /span:text-is\("([^"]+)"\)/.exec(selector);
-    if (row) {
-      const label = row[1];
-      const present = options && (label === 'Vocal Gender' ? options.gender !== undefined : label === 'Max Mode' ? options.maxMode !== undefined : false);
-      const rowHandle = {
-        count: async () => (present ? 1 : 0),
-        locator: () => ({ filter: ({ hasText: name }) => {
-          const choice = ['male', 'female', 'on', 'off'].find((c) => name.test(c));
-          const selected = () => (label === 'Vocal Gender' ? options.gender : options.maxMode) === choice;
-          const btn = {
-            // The current page marks the choice with data-selected; older builds with the button variant class.
-            getAttribute: async (attr) => (options.attrUi
-              ? (attr === (typeof options.attrUi === 'string' ? options.attrUi : 'data-selected') ? String(selected()) : attr === 'class' ? 'hxc-btn-base hxc-btn-variant-standard-legacy' : null)
-              : attr === 'class' ? (selected() ? 'hxc-btn-base hxc-btn-variant-standard-legacy' : 'hxc-btn-base hxc-btn-variant-tertiary-legacy') : null),
-            click: async () => { if (label === 'Vocal Gender') options.gender = choice; else options.maxMode = choice; actions.push(`${label === 'Vocal Gender' ? 'gender' : 'max'}:${choice}`); },
-          };
-          return { count: async () => 1, first: () => btn };
-        } }),
-      };
-      // Only the visible copy of a row is used; the page also renders a hidden one.
-      return { filter: ({ visible }) => (visible ? { last: () => rowHandle } : { last: () => ({ count: async () => 0 }) }) };
+  const makeVersionTrigger = (visibleOnly = false, textFilter = null) => {
+    const triggers = [];
+    if (options?.hiddenVersion) triggers.push({ visible: false, popup: versionControl === 'none' ? 'dialog' : versionControl, text: () => `  ${options.hiddenVersion}  ` });
+    if (versionControl === 'dialog' || versionControl === 'menu') {
+      triggers.push({ visible: true, popup: versionControl, text: () => `  ${options.version}  ` });
     }
+    const matching = () => triggers.filter((t) => (!visibleOnly || t.visible) && (!textFilter || textFilter.test(t.text())));
+    const handle = {
+      count: async () => matching().length,
+      innerText: async () => {
+        const found = matching()[0];
+        if (!found) throw new Error('No matching version trigger');
+        return found.text();
+      },
+      getAttribute: async (attr) => {
+        const found = matching()[0];
+        if (!found) return null;
+        return attr === 'aria-haspopup' ? found.popup : null;
+      },
+      click: async () => {
+        const found = matching()[0];
+        if (!found) throw new Error('No matching version trigger');
+        if (found.popup === 'dialog') {
+          dialogOpen = true;
+          actions.push('open-version-dialog');
+        } else {
+          actions.push('open-version-menu');
+        }
+      },
+    };
+    return {
+      ...handle,
+      first: () => handle,
+      filter: ({ visible, hasText } = {}) => makeVersionTrigger(visibleOnly || Boolean(visible), hasText ?? textFilter),
+    };
+  };
+  const makeOptionRow = (label) => {
+    const present = options && (label === 'Vocal Gender' ? options.gender !== undefined : label === 'Max Mode' ? options.maxMode !== undefined || options.maxModeControl === 'tooltip-only' : false);
+    const maxControl = label === 'Max Mode' ? (options?.maxModeControl ?? 'button') : 'button';
+    const emptyHandle = { count: async () => 0, first: () => ({ click: async () => { throw new Error('No match'); }, isChecked: async () => false, getAttribute: async () => null }), locator: () => emptyHandle, filter: () => emptyHandle };
+    const makeRadioHandle = (choice) => {
+      const radio = {
+        isChecked: async () => options.maxMode === choice,
+        getAttribute: async (attr) => (attr === 'id' ? (options.maxModeRadioIds?.[choice] ?? null) : null),
+        click: async () => {
+          if (options.radioInputHidden) throw new Error('Radio input is visually hidden; click its label');
+          if (options.maxModeClickEffective !== false) options.maxMode = choice;
+          actions.push(`max-radio:${choice}`);
+        },
+      };
+      return { count: async () => 1, first: () => radio };
+    };
+    const rowHandle = {
+      count: async () => (present ? 1 : 0),
+      locator: (subSelector) => {
+        if (!present) return emptyHandle;
+        const radioValueMatch = /^input\[type="radio"\]\[value="(on|off)" i\]$/i.exec(subSelector);
+        if (radioValueMatch) {
+          if (maxControl !== 'radio') return emptyHandle;
+          const choice = radioValueMatch[1].toLowerCase();
+          if (options.missingMaxChoice === choice) return emptyHandle;
+          return makeRadioHandle(choice);
+        }
+        const wrappingLabelMatch = /^label:has\(input\[type="radio"\]\[value="(on|off)" i\]\)$/i.exec(subSelector);
+        if (wrappingLabelMatch) {
+          if (maxControl !== 'radio' || options.maxModeLabelStyle === 'for' || options.maxModeLabelStyle === 'none') return emptyHandle;
+          const choice = wrappingLabelMatch[1].toLowerCase();
+          if (options.missingMaxChoice === choice) return emptyHandle;
+          const labelEl = {
+            click: async () => {
+              if (options.maxModeClickEffective !== false) options.maxMode = choice;
+              actions.push(`max-label:${choice}`);
+            },
+          };
+          return { count: async () => 1, first: () => labelEl };
+        }
+        const forLabelMatch = /^label\[for="([^"]+)"\]$/.exec(subSelector);
+        if (forLabelMatch) {
+          if (maxControl !== 'radio' || options.maxModeLabelStyle !== 'for') return emptyHandle;
+          const id = forLabelMatch[1];
+          const choice = Object.entries(options.maxModeRadioIds || {}).find(([, val]) => val === id)?.[0];
+          if (!choice) return emptyHandle;
+          const labelEl = {
+            click: async () => {
+              if (options.maxModeClickEffective !== false) options.maxMode = choice;
+              actions.push(`max-for-label:${choice}`);
+            },
+          };
+          return { count: async () => 1, first: () => labelEl };
+        }
+        if (subSelector === 'label') {
+          if (maxControl !== 'radio' || options.maxModeLabelStyle === 'none') return emptyHandle;
+          return {
+            filter: ({ hasText: name } = {}) => {
+              const choice = ['on', 'off'].find((c) => name?.test(c));
+              if (!choice || options.missingMaxChoice === choice) return emptyHandle;
+              return {
+                count: async () => 1,
+                first: () => ({
+                  click: async () => {
+                    if (options.maxModeClickEffective !== false) options.maxMode = choice;
+                    actions.push(`max-label:${choice}`);
+                  },
+                }),
+                locator: (inner) => (inner === 'input[type="radio"]' ? makeRadioHandle(choice) : emptyHandle),
+              };
+            },
+          };
+        }
+        if (subSelector === 'button') {
+          return {
+            filter: ({ hasText: name } = {}) => {
+              // In radio or tooltip-only mode, the only button in the Max Mode row is an empty info tooltip.
+              if (label === 'Max Mode' && maxControl !== 'button') return emptyHandle;
+              const choice = ['male', 'female', 'on', 'off'].find((c) => name?.test(c));
+              if (!choice) return emptyHandle;
+              const selected = () => (label === 'Vocal Gender' ? options.gender : options.maxMode) === choice;
+              const btn = {
+                // The current page marks the choice with data-selected; older builds with the button variant class.
+                getAttribute: async (attr) => (options.attrUi
+                  ? (attr === (typeof options.attrUi === 'string' ? options.attrUi : 'data-selected') ? String(selected()) : attr === 'class' ? 'hxc-btn-base hxc-btn-variant-standard-legacy' : null)
+                  : attr === 'class' ? (selected() ? 'hxc-btn-base hxc-btn-variant-standard-legacy' : 'hxc-btn-base hxc-btn-variant-tertiary-legacy') : null),
+                click: async () => {
+                  if (label === 'Vocal Gender') {
+                    options.gender = choice;
+                    actions.push(`gender:${choice}`);
+                  } else {
+                    if (options.maxModeClickEffective !== false) options.maxMode = choice;
+                    actions.push(`max:${choice}`);
+                  }
+                },
+              };
+              return { count: async () => 1, first: () => btn };
+            },
+          };
+        }
+        return emptyHandle;
+      },
+    };
+    return { filter: ({ visible } = {}) => (visible ? { last: () => rowHandle } : { last: () => ({ count: async () => 0 }) }) };
+  };
+  const locator = (selector) => {
+    if (selector === 'button[aria-haspopup="dialog"],button[aria-haspopup="menu"]') {
+      return makeVersionTrigger(false, null);
+    }
+    const row = /span:text-is\("([^"]+)"\)/.exec(selector);
+    if (row) return makeOptionRow(row[1]);
     const handle = {
       count: async () => count(selector),
       waitFor: async () => {},
@@ -74,7 +200,6 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
         fills[selector] = v;
       },
       click: async () => {
-        if (selector === 'button[aria-haspopup="menu"]') actions.push('open-version-menu');
         if (selector === '[aria-expanded]') { options.expanded = true; actions.push('more-options'); }
       },
       innerText: async () => `  ${options?.version}  `,
@@ -82,13 +207,52 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
     };
     return { ...handle, first: () => handle, filter: () => ({ ...handle, first: () => handle }) };
   };
+  const makeChoiceLocator = (items, expectedRole, onPick) => {
+    const build = (roles, name) => {
+      const match = () => (roles.includes(expectedRole) ? items.find((entry) => name.test(entry)) : undefined);
+      const item = {
+        waitFor: async () => { if (!match()) throw new Error('choice timeout'); },
+        click: async () => {
+          const picked = match();
+          if (!picked) throw new Error('choice missing');
+          onPick(picked);
+        },
+      };
+      return {
+        count: async () => (match() ? 1 : 0),
+        first: () => item,
+        or: (other) => build([...roles, ...(other._roles || [])], name),
+        _roles: roles,
+      };
+    };
+    return build;
+  };
   const button = (role, options_) => {
+    if (role === 'dialog') {
+      const dialogItems = () => (dialogOpen ? (options?.dialogItems || []) : []);
+      const dialogRole = options?.dialogItemRole || 'button';
+      const dialogHandle = {
+        waitFor: async () => { if (!dialogOpen) throw new Error('dialog timeout'); },
+        getByRole: (childRole, childOpts) => {
+          const active = makeChoiceLocator(dialogItems(), dialogRole, (picked) => {
+            const token = picked.trim().split(/\s+/)[0];
+            if (options.versionClickEffective !== false) options.version = token;
+            dialogOpen = false;
+            actions.push(`dialog-model:${token}`);
+          });
+          return active([childRole], childOpts.name);
+        },
+      };
+      return { filter: ({ visible } = {}) => (visible ? { last: () => dialogHandle } : { last: () => ({ waitFor: async () => { throw new Error('hidden'); } }) }) };
+    }
     if (role === 'menuitemradio' || role === 'menuitem') {
       // Real entries read "v6 Pro Powerful. Versatile. Refined." / "v6-wild Pro Best for experimental ideas.".
-      const match = () => role === 'menuitemradio' ? (options?.menuItems || []).find((name) => options_.name.test(name)) : undefined;
-      const item = { waitFor: async () => { if (!match()) throw new Error('menu item timeout'); }, click: async () => { options.version = match().split(' ')[0]; actions.push(`model:${options.version}`); } };
-      const handle = { count: async () => (match() ? 1 : 0), first: () => item };
-      return { ...handle, or: () => handle };
+      const buildMenuChoice = makeChoiceLocator(options?.menuItems || [], 'menuitemradio', (picked) => {
+        const token = picked.trim().split(/\s+/)[0];
+        if (options.versionClickEffective !== false) options.version = token;
+        actions.push(`model:${token}`);
+      });
+      return buildMenuChoice([role], options_.name);
     }
     return {
       count: async () => role === 'textbox' || role === 'tab' ? (modern ? 1 : 0) : /instrumental|custom/.test(String(options_.name)) ? (modern ? 0 : 1) : 1,
@@ -103,7 +267,7 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
       count: async () => (options && text.test('More Options') ? 1 : 0),
       first: () => ({ click: async () => { options.expanded = true; actions.push('more-options'); } }),
     }),
-    keyboard: { press: async (key) => { actions.push(`key:${key}`); } },
+    keyboard: { press: async (key) => { if (key === 'Escape') dialogOpen = false; actions.push(`key:${key}`); } },
     on: events.on.bind(events),
     once: events.once.bind(events),
     emit: events.emit.bind(events),
@@ -194,7 +358,7 @@ describe('submitSunoSong', () => {
     expect(page.fills[selector]).toBe(fields.style);
   });
 
-  it('sets the model version, exclude styles, vocal gender and Max Mode, opening More Options for the hidden exclude field', async () => {
+  it('sets the model version, exclude styles, vocal gender and Max Mode on legacy menu/button controls, opening More Options for the hidden exclude field', async () => {
     // Menu entries carry a tier and blurb; "v6" must pick "v6 Pro …", never "v6-wild Pro …". Nothing is selected yet.
     const options = { version: 'v5', menuItems: ['v6-wild Pro Best for experimental ideas.', 'v6 Pro Powerful. Versatile. Refined.', 'v5 Pro'], expanded: false, gender: null, maxMode: 'off' };
     const page = fakePage({ options });
@@ -205,8 +369,79 @@ describe('submitSunoSong', () => {
 
     // Plain buttons toggle, so an already-selected choice is left alone (clicking again could deselect it).
     const chosen = fakePage({ options: { version: 'v6', menuItems: ['v6 Pro'], expanded: true, gender: 'female', maxMode: 'on' } });
-    await submitSunoSong(chosen, { ...fields, vocalGender: 'female', maxMode: true, model: 'v6-wild' }, { sleep: noSleep });
-    expect(chosen.actions).toEqual(['open-version-menu', 'key:Escape', 'create']);
+    await submitSunoSong(chosen, { ...fields, vocalGender: 'female', maxMode: true, model: 'v6' }, { sleep: noSleep });
+    expect(chosen.actions).toEqual(['create']);
+  });
+
+  it('selects exact model versions from the current dialog trigger versus similar versions and ignores hidden triggers', async () => {
+    const dialogItems = [
+      'v6.10 Pro Future',
+      'v6.1-beta Pro Experimental',
+      'v6.1 Pro Latest model',
+      'v6-wild Pro Best for experimental ideas.',
+      'v6 Pro Powerful. Versatile. Refined.',
+      'v5 Pro Older',
+    ];
+    const pickV61 = fakePage({
+      options: { versionControl: 'dialog', hiddenVersion: 'v6.1', version: 'v5', dialogItems, expanded: true },
+    });
+    const ids = await submitSunoSong(pickV61, { ...fields, model: 'V6.1' }, { sleep: noSleep });
+    expect(ids).toEqual([NEW_A, NEW_B]);
+    expect(pickV61.actions).toEqual(['open-version-dialog', 'dialog-model:v6.1', 'create']);
+
+    // Selecting "v6" must not collide with "v6.1" or "v6-wild".
+    const pickV6 = fakePage({
+      options: { versionControl: 'dialog', version: 'v6.1', dialogItems, dialogItemRole: 'radio', expanded: true },
+    });
+    await submitSunoSong(pickV6, { ...fields, model: 'v6' }, { sleep: noSleep });
+    expect(pickV6.actions).toEqual(['open-version-dialog', 'dialog-model:v6', 'create']);
+
+    // Already matching visible dialog version is left alone without opening the dialog.
+    const alreadyMatched = fakePage({
+      options: { versionControl: 'dialog', hiddenVersion: 'v5', version: 'v6.1', dialogItems, expanded: true },
+    });
+    await submitSunoSong(alreadyMatched, { ...fields, model: 'v6.1' }, { sleep: noSleep });
+    expect(alreadyMatched.actions).toEqual(['create']);
+  });
+
+  it('reads Max Mode radio inputs in both directions via associated labels and leaves already-checked radios alone', async () => {
+    // Off -> On through wrapping label (visually hidden radio input cannot be clicked directly).
+    const turnOn = fakePage({
+      options: { versionControl: 'dialog', version: 'v6.1', expanded: false, toggle: true, maxModeControl: 'radio', maxMode: 'off', radioInputHidden: true },
+    });
+    await submitSunoSong(turnOn, { ...fields, maxMode: true }, { sleep: noSleep });
+    expect(turnOn.actions).toEqual(['more-options', 'max-label:on', 'create']);
+
+    // On -> Off through wrapping label.
+    const turnOff = fakePage({
+      options: { versionControl: 'dialog', version: 'v6.1', expanded: true, toggle: true, maxModeControl: 'radio', maxMode: 'on', radioInputHidden: true },
+    });
+    await submitSunoSong(turnOff, { ...fields, maxMode: false }, { sleep: noSleep });
+    expect(turnOff.actions).toEqual(['max-label:off', 'create']);
+
+    // On -> Off through explicit `for` label association.
+    const forLabel = fakePage({
+      options: {
+        versionControl: 'dialog', version: 'v6.1', expanded: true, toggle: true,
+        maxModeControl: 'radio', maxMode: 'on', maxModeLabelStyle: 'for',
+        maxModeRadioIds: { on: 'max-mode-on', off: 'max-mode-off' }, radioInputHidden: true,
+      },
+    });
+    await submitSunoSong(forLabel, { ...fields, maxMode: false }, { sleep: noSleep });
+    expect(forLabel.actions).toEqual(['max-for-label:off', 'create']);
+
+    // Already-checked radio in either direction is left alone.
+    const alreadyOn = fakePage({
+      options: { versionControl: 'dialog', version: 'v6.1', expanded: true, toggle: true, maxModeControl: 'radio', maxMode: 'on', radioInputHidden: true },
+    });
+    await submitSunoSong(alreadyOn, { ...fields, maxMode: true }, { sleep: noSleep });
+    expect(alreadyOn.actions).toEqual(['create']);
+
+    const alreadyOff = fakePage({
+      options: { versionControl: 'dialog', version: 'v6.1', expanded: true, toggle: true, maxModeControl: 'radio', maxMode: 'off', radioInputHidden: true },
+    });
+    await submitSunoSong(alreadyOff, { ...fields, maxMode: false }, { sleep: noSleep });
+    expect(alreadyOff.actions).toEqual(['create']);
   });
 
   it('reads the current page\'s data-selected marking, picking only unselected choices', async () => {
@@ -239,28 +474,91 @@ describe('submitSunoSong', () => {
     expect(cleared.fills['input[placeholder="Exclude styles"]']).toBe('');
   });
 
-  it('notes the skip and still creates the song when the version menu lacks the model or an older UI lacks the controls', async () => {
-    // An older Suno UI lacking an optional control is a designed skip: stdout, never stderr.
-    const warn = vi.spyOn(console, 'log').mockImplementation(() => {});
+  it('refuses to press Create when an explicit model or Max Mode control is missing, unselectable, or ineffective', async () => {
+    // Missing model in dialog (only similar versions exist).
+    const missingInDialog = fakePage({
+      options: { versionControl: 'dialog', version: 'v6.1', dialogItems: ['v6.1 Pro', 'v6-wild Pro'], expanded: true },
+    });
+    await expect(submitSunoSong(missingInDialog, { ...fields, model: 'v6' }, { sleep: noSleep })).rejects.toMatchObject({
+      code: 'SUNO_OPTION_UNVERIFIED',
+      status: 502,
+      context: { stage: 'verify-options', mismatches: [{ option: 'model', requested: 'v6', observed: 'v6.1' }] },
+    });
+    expect(missingInDialog.actions).toEqual(['open-version-dialog', 'key:Escape']);
+    expect(missingInDialog.actions).not.toContain('create');
+
+    // Missing model in legacy menu.
+    const missingInMenu = fakePage({
+      options: { version: 'v5', menuItems: ['v4.5 Pro', 'v5 Pro'], expanded: true, gender: null },
+    });
+    await expect(submitSunoSong(missingInMenu, { ...fields, model: 'v9', vocalGender: 'male' }, { sleep: noSleep })).rejects.toMatchObject({
+      code: 'SUNO_OPTION_UNVERIFIED',
+      context: { mismatches: [{ option: 'model', requested: 'v9', observed: 'v5' }] },
+    });
+    expect(missingInMenu.actions).not.toContain('create');
+
+    // Tooltip-only Max Mode row (no radios, no On/Off buttons).
+    const tooltipOnly = fakePage({
+      options: { versionControl: 'dialog', version: 'v6.1', expanded: true, maxModeControl: 'tooltip-only' },
+    });
+    await expect(submitSunoSong(tooltipOnly, { ...fields, maxMode: true }, { sleep: noSleep })).rejects.toMatchObject({
+      code: 'SUNO_OPTION_UNVERIFIED',
+      context: { mismatches: [{ option: 'maxMode', requested: 'on', observed: null }] },
+    });
+    expect(tooltipOnly.actions).not.toContain('create');
+
+    // Ineffective version click (trigger stays on old model after clicking dialog option).
+    const ineffectiveModel = fakePage({
+      options: { versionControl: 'dialog', version: 'v5', dialogItems: ['v6.1 Pro', 'v5 Pro'], versionClickEffective: false, expanded: true },
+    });
+    await expect(submitSunoSong(ineffectiveModel, { ...fields, model: 'v6.1' }, { sleep: noSleep })).rejects.toMatchObject({
+      code: 'SUNO_OPTION_UNVERIFIED',
+      context: { mismatches: [{ option: 'model', requested: 'v6.1', observed: 'v5' }] },
+    });
+    expect(ineffectiveModel.actions).toEqual(['open-version-dialog', 'dialog-model:v6.1']);
+    expect(ineffectiveModel.actions).not.toContain('create');
+
+    // Ineffective Max Mode radio click (radio remains unchecked after label click).
+    const ineffectiveMax = fakePage({
+      options: { versionControl: 'dialog', version: 'v6.1', expanded: true, maxModeControl: 'radio', maxMode: 'off', maxModeClickEffective: false },
+    });
+    await expect(submitSunoSong(ineffectiveMax, { ...fields, maxMode: true }, { sleep: noSleep })).rejects.toMatchObject({
+      code: 'SUNO_OPTION_UNVERIFIED',
+      context: { mismatches: [{ option: 'maxMode', requested: 'on', observed: 'off' }] },
+    });
+    expect(ineffectiveMax.actions).toEqual(['max-label:on']);
+    expect(ineffectiveMax.actions).not.toContain('create');
+
+    // Older UI with no version or Max Mode controls refuses explicit choices without pressing Create.
+    const older = fakePage();
+    await expect(submitSunoSong(older, { ...fields, model: 'v6', maxMode: true }, { sleep: noSleep })).rejects.toMatchObject({
+      code: 'SUNO_OPTION_UNVERIFIED',
+      context: {
+        mismatches: [
+          { option: 'model', requested: 'v6', observed: null },
+          { option: 'maxMode', requested: 'on', observed: null },
+        ],
+      },
+    });
+    expect(older.actions).not.toContain('create');
+  });
+
+  it('notes the skip and still creates the song when an older UI lacks best-effort optional controls and model/Max Mode are unset', async () => {
+    // An older Suno UI lacking optional exclude/gender controls is a designed skip: stdout, never stderr.
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const stderr = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const page = fakePage({ options: { version: 'v5', menuItems: ['v4.5 Pro', 'v5 Pro'], expanded: true, gender: null } });
-      await submitSunoSong(page, { ...fields, model: 'v9', vocalGender: 'male' }, { sleep: noSleep });
-      expect(page.actions).toEqual(['open-version-menu', 'key:Escape', 'gender:male', 'create']);
-      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/model v9 in the version menu/));
-      expect(stderr).not.toHaveBeenCalled();
-
-      warn.mockClear();
       const older = fakePage();
-      await submitSunoSong(older, { ...fields, model: 'v6', excludeStyles: 'metal', vocalGender: 'female', maxMode: true }, { sleep: noSleep });
+      await submitSunoSong(older, { ...fields, excludeStyles: 'metal', vocalGender: 'female' }, { sleep: noSleep });
       expect(older.actions).toEqual(['create']);
-      expect(warn.mock.calls.map(([line]) => line)).toEqual([
-        expect.stringMatching(/model version menu/), expect.stringMatching(/More Options/),
-        expect.stringMatching(/Exclude styles/), expect.stringMatching(/Vocal Gender row/), expect.stringMatching(/Max Mode row/),
+      expect(log.mock.calls.map(([line]) => line)).toEqual([
+        expect.stringMatching(/More Options/),
+        expect.stringMatching(/Exclude styles/),
+        expect.stringMatching(/Vocal Gender row/),
       ]);
       expect(stderr).not.toHaveBeenCalled();
     } finally {
-      warn.mockRestore();
+      log.mockRestore();
       stderr.mockRestore();
     }
   });
