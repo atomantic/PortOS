@@ -373,6 +373,20 @@ describe('useUniverseDraft', () => {
     });
   });
 
+  it('exposes reactive dirtiness for general and pending canon edits, clearing it after save', async () => {
+    const { result } = renderDraft();
+    await waitFor(() => expect(result.current.draftReady).toBe(true));
+    expect(result.current.isDirty).toBe(false);
+    act(() => result.current.updateDraft({ premise: 'Changed premise' }));
+    expect(result.current.isDirty).toBe(true);
+    await act(async () => { await result.current.handleSave(); });
+    expect(result.current.isDirty).toBe(false);
+    act(() => result.current.setCanonDirty(true));
+    expect(result.current.isDirty).toBe(true);
+    await act(async () => { await result.current.handleSave(); });
+    expect(result.current.isDirty).toBe(false);
+  });
+
   it('saves general draft edits without replacing canon when canon is clean', async () => {
     const { result } = renderDraft();
     await waitFor(() => expect(result.current.draft.id).toBe('u1'));

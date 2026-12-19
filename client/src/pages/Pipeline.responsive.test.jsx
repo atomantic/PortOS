@@ -1,6 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
+import socket from '../services/socket';
+
+vi.mock('../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
 import Pipeline from './Pipeline';
 
 const listPipelineSeriesSummaries = vi.fn();
@@ -66,6 +72,28 @@ describe('Pipeline series index', () => {
     getUniverse.mockResolvedValue({});
     listLooms.mockResolvedValue([]);
     listAuthors.mockResolvedValue([]);
+  });
+
+  it('refreshes series rows and universe options while retaining rows on a failed refresh', async () => {
+    renderPage();
+    await screen.findByRole('link', { name: /Example Series/ });
+    let rejectRead;
+    listPipelineSeriesSummaries.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectRead = reject; }));
+    await act(async () => { socket.emit('pipeline-series:changed', { id: SERIES.id }); });
+    expect(screen.getByRole('link', { name: /Example Series/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading series')).not.toBeInTheDocument();
+    await act(async () => rejectRead(new Error('offline')));
+    expect(screen.getByRole('link', { name: /Example Series/ })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load series');
+
+    listPipelineSeriesSummaries.mockResolvedValue([{ ...SERIES, name: 'Renamed series' }]);
+    listUniverseNames.mockResolvedValue([{ id: 'u-new', name: 'Synced universe' }]);
+    await act(async () => { socket.emit('universe:changed', { id: 'u-new' }); });
+    expect(screen.getByRole('link', { name: /Renamed series/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Example Series/ })).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New Series' })); });
+    expect(screen.getByRole('option', { name: 'Synced universe' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('loads only the selected universe bible and ignores a stale selection response', async () => {

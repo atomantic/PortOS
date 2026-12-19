@@ -31,10 +31,12 @@ import { listUniverseDuplicates } from '../services/apiSyncReview.js';
 import { useSyncIntegrity, syncBadgeStatus } from '../hooks/useSyncIntegrity';
 import { useRecordMerge } from '../hooks/useRecordMerge';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
-import useListResource from '../hooks/useListResource';
+import { useSocketResource } from '../hooks/useSocketResource';
 import SearchField from '../components/ui/SearchField';
 import useSearchQuery from '../hooks/useSearchQuery';
 import { filterBySearchQuery } from '../lib/listSearch';
+
+const UNIVERSE_EVENTS = ['universe:changed', 'pipeline-series:changed'];
 
 // Chip on a universe whose `factual` flag is set (#7616): its people and
 // places are real, so captured text is extracted as lived record rather than
@@ -89,11 +91,11 @@ function DeleteButton({ universe, confirming, onRequest, onConfirm, onCancel }) 
 export default function Universes() {
   const navigate = useNavigate();
   const fetchUniverses = useCallback(() => listUniverseSummaries({ silent: true }), []);
-  const universesResource = useListResource(fetchUniverses);
-  const { items: universes, setItems: setUniverses } = universesResource;
+  const universesResource = useSocketResource(fetchUniverses, { events: UNIVERSE_EVENTS });
+  const { data: universes, updateData: updateUniverses } = universesResource;
   const fetchSeries = useCallback(() => listPipelineSeriesSummaries({ silent: true }), []);
-  const seriesResource = useListResource(fetchSeries);
-  const { items: series } = seriesResource;
+  const seriesResource = useSocketResource(fetchSeries, { events: UNIVERSE_EVENTS });
+  const { data: series } = seriesResource;
   // Same-named-but-different-id universes (e.g. cross-install sync produced two
   // "Clandestiny"s). Surfaced as a banner so the user can merge them here even
   // when it wasn't caught at sync time. Mirrors Sharing → Duplicates, scoped to
@@ -121,10 +123,10 @@ export default function Universes() {
   // media folds into the survivor (thumbnails shift). Re-scan duplicates last so
   // a folded group disappears from the banner.
   const refresh = useCallback(() => {
-    universesResource.retry();
-    seriesResource.retry();
+    universesResource.refetch();
+    seriesResource.refetch();
     return loadDuplicates();
-  }, [loadDuplicates, universesResource.retry, seriesResource.retry]);
+  }, [loadDuplicates, universesResource.refetch, seriesResource.refetch]);
 
   const { merge, setMerge, openMerge, runPreview, executeMerge, runAIMerge, updateOverride } = useRecordMerge({ onMerged: refresh });
 
@@ -133,13 +135,13 @@ export default function Universes() {
   // re-fetches away is simply gone (no stale dismissal lingering).
   const visibleDupes = duplicateGroups.filter((g) => !dismissedDupes.has(g.normalizedName));
   const [query, setQuery] = useSearchQuery();
-  const matchingUniverses = useMemo(() => filterBySearchQuery(universes, query, (u) => [u.name, u.logline]), [universes, query]);
+  const matchingUniverses = useMemo(() => filterBySearchQuery(universes || [], query, (u) => [u.name, u.logline]), [universes, query]);
 
   // universeId → linked-series count. Reverse of the join Pipeline.jsx does
   // (series carry universeId; here we tally per universe).
   const seriesCountByUniverse = useMemo(() => {
     const m = {};
-    for (const s of series) {
+    for (const s of series || []) {
       if (s.universeId) m[s.universeId] = (m[s.universeId] || 0) + 1;
     }
     return m;
@@ -150,18 +152,22 @@ export default function Universes() {
   // AGENTS.md) and the non-discoverable two-click-arm pattern.
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const handleDelete = (u) => confirmDelete(async () => {
-    setUniverses((prev) => prev.filter((x) => x.id !== u.id));
+    const remove = (prev) => (prev || []).filter((x) => x.id !== u.id);
+    updateUniverses(remove, { reconcilePending: true });
     // silent: the custom catch below owns the error toast (AGENTS.md).
-    await deleteUniverse(u.id, { silent: true }).catch((err) => {
+    await deleteUniverse(u.id, { silent: true }).then(() => {
+      updateUniverses(remove, { reconcilePending: true });
+    }).catch((err) => {
       toast.error(err.message || 'Delete failed');
       // Roll back only this row (re-insert if still missing) so a concurrent
       // delete's optimistic removal isn't clobbered by a stale full-list
       // snapshot. Re-sort by the server's order (createdAt desc, newest-first)
       // so the restored row lands in its original position, not at the end.
-      setUniverses((prev) =>
+      updateUniverses((prev) =>
         prev.some((x) => x.id === u.id)
           ? prev
           : [...prev, u].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
+        { reconcilePending: true },
       );
     });
   });
@@ -203,15 +209,16 @@ export default function Universes() {
         </div>
       )}
 
-      {seriesResource.state === 'error' ? (
-        <ListLoadError what="series counts" error={seriesResource.error} onRetry={seriesResource.retry} className="mb-3" />
+      {seriesResource.error ? (
+        <ListLoadError what="series counts" error={seriesResource.error} onRetry={seriesResource.refetch} className="mb-3" />
       ) : null}
 
-      {universesResource.state === 'loading' ? (
+      {universesResource.error && (
+        <ListLoadError what="universes" error={universesResource.error} onRetry={universesResource.refetch} className="mb-3" />
+      )}
+      {universesResource.loading ? (
         <PageSkeleton header="none" label="Loading universes" cards={3} sidebar={false} />
-      ) : universesResource.state === 'error' ? (
-        <ListLoadError what="universes" error={universesResource.error} onRetry={universesResource.retry} />
-      ) : universes.length === 0 ? (
+      ) : universes === null ? null : universes.length === 0 ? (
         <EmptyState
           icon={Globe}
           message="No universes yet. Click New Universe to start."
@@ -264,7 +271,7 @@ export default function Universes() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap text-sm text-gray-300 font-mono">{u.canonCount || 0}</td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap text-sm text-gray-300 font-mono">{seriesResource.state === 'ready' ? (seriesCountByUniverse[u.id] || 0) : '—'}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap text-sm text-gray-300 font-mono">{series !== null ? (seriesCountByUniverse[u.id] || 0) : '—'}</td>
                     <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-500">{timeAgo(u.updatedAt || u.createdAt)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
@@ -297,7 +304,7 @@ export default function Universes() {
                       ) : null}
                       <div className="flex items-center gap-3 mt-2 text-xs text-gray-500">
                         <span className="inline-flex items-center gap-1"><Users size={12} /> {u.canonCount || 0} canon</span>
-                        <span className="inline-flex items-center gap-1"><WorkflowIcon size={12} /> {seriesResource.state === 'ready' ? (seriesCountByUniverse[u.id] || 0) : '—'} series</span>
+                        <span className="inline-flex items-center gap-1"><WorkflowIcon size={12} /> {series !== null ? (seriesCountByUniverse[u.id] || 0) : '—'} series</span>
                         <span>{timeAgo(u.updatedAt || u.createdAt)}</span>
                       </div>
                     </div>

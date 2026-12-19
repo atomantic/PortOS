@@ -11,6 +11,7 @@ import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextar
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useListResource from '../hooks/useListResource';
+import { useSocketResource } from '../hooks/useSocketResource';
 import { Link, Navigate, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Workflow as WorkflowIcon, Trash2, Loader2, Globe2, FileInput, Sparkles, BookOpen, Waypoints } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -45,6 +46,8 @@ import AuthorPicker from '../components/pipeline/AuthorPicker';
 import MoodBoardReferenceStrip from '../components/moodBoard/MoodBoardReferenceStrip';
 import { buildImporterLink } from '../lib/importerDeepLink';
 
+const SERIES_EVENTS = ['pipeline-series:changed', 'universe:changed'];
+
 // Roll the loom summaries into a per-series count for the row badge. Looms with
 // no seriesId (standalone) and looms pointing at a series that no longer exists
 // simply never match a row — the link is a soft ref in both directions.
@@ -72,10 +75,10 @@ const emptyForm = () => ({
 export default function Pipeline({ tool }) {
   const navigate = useNavigate();
   const fetchSeries = useCallback(() => listPipelineSeriesSummaries({ silent: true }), []);
-  const seriesResource = useListResource(fetchSeries);
-  const { items: series, setItems: setSeries } = seriesResource;
+  const seriesResource = useSocketResource(fetchSeries, { events: SERIES_EVENTS });
+  const { data: series, updateData: updateSeries } = seriesResource;
   const fetchUniverses = useCallback(() => listUniverseNames({ silent: true }), []);
-  const { items: universes, state: universesState, error: universesError, retry: retryUniverses } = useListResource(fetchUniverses);
+  const { data: universes, loading: universesLoading, error: universesError, refetch: retryUniverses } = useSocketResource(fetchUniverses, { events: SERIES_EVENTS });
   // Series badges are optional; a failed loom read leaves the series list
   // usable and exposes its own retry row below.
   const fetchLooms = useCallback(() => listLooms({ silent: true }), []);
@@ -243,7 +246,7 @@ export default function Pipeline({ tool }) {
     setCreating(false);
     if (!created) return;
     // Reactive insert — no full refetch (AGENTS.md convention).
-    setSeries((prev) => [created, ...prev]);
+    updateSeries((prev) => [created, ...(prev || []).filter((item) => item.id !== created.id)], { reconcilePending: true });
     setForm(emptyForm());
     clearCandidates();
     setShowForm(false);
@@ -270,7 +273,7 @@ export default function Pipeline({ tool }) {
     toast.loading(`Designing title logo for "${created.name}"…`, { id });
     try {
       const { series: updated } = await generateSeriesTitleLogo(created.id, undefined, { silent: true });
-      setSeries((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      updateSeries((prev) => (prev || []).map((s) => (s.id === updated.id ? updated : s)), { reconcilePending: true });
       toast.success(`Title logo designed for "${created.name}"`, { id });
     } catch {
       toast.error(`Could not design the title logo for "${created.name}". You can design it from the series page.`, { id });
@@ -292,16 +295,19 @@ export default function Pipeline({ tool }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const handleDelete = (s) => confirmDelete(() => {
     const index = series.findIndex((item) => item.id === s.id);
-    setSeries((prev) => prev.filter((x) => x.id !== s.id));
-    return deletePipelineSeries(s.id, { silent: true }).catch((err) => {
+    const remove = (prev) => (prev || []).filter((x) => x.id !== s.id);
+    updateSeries(remove, { reconcilePending: true });
+    return deletePipelineSeries(s.id, { silent: true }).then(() => {
+      updateSeries(remove, { reconcilePending: true });
+    }).catch((err) => {
       toast.error(err.message || 'Delete failed');
-      setSeries((prev) => prev.some((item) => item.id === s.id)
+      updateSeries((prev) => prev.some((item) => item.id === s.id)
         ? prev
-        : prev.toSpliced(index, 0, s));
+        : prev.toSpliced(index, 0, s), { reconcilePending: true });
     });
   });
 
-  if (tool && seriesResource.state === 'ready') {
+  if (tool && series !== null) {
     // Series summaries are ordered by most recently updated.
     const target = series[0]
       ? `/pipeline/series/${encodeURIComponent(series[0].id)}/${tool}`
@@ -381,15 +387,15 @@ export default function Pipeline({ tool }) {
                 className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white"
               >
                 <option value="">— Pick a universe —</option>
-                {universes.map((w) => (
+                {(universes || []).map((w) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
                 ))}
               </select>
-              {universesState === 'error' ? (
+              {universesError ? (
                 <ListLoadError what="universes" error={universesError} onRetry={retryUniverses} className="mt-1" />
               ) : (
                 <p className="text-[11px] text-gray-500 mt-1">
-                  {universesState === 'loading'
+                  {universesLoading
                     ? 'Loading universes…'
                     : form.universeId
                       ? 'Logline / premise / style notes pulled from the universe — edit below.'
@@ -559,11 +565,12 @@ export default function Pipeline({ tool }) {
         </form>
       )}
 
-      {seriesResource.state === 'loading' ? (
+      {seriesResource.error && (
+        <ListLoadError what="series" error={seriesResource.error} onRetry={seriesResource.refetch} className="mb-3" />
+      )}
+      {seriesResource.loading ? (
         <PageSkeleton header="none" label="Loading series" cards={3} sidebar={false} />
-      ) : seriesResource.state === 'error' ? (
-        <ListLoadError what="series" error={seriesResource.error} onRetry={seriesResource.retry} />
-      ) : series.length === 0 ? (
+      ) : series === null ? null : series.length === 0 ? (
         <EmptyState
           icon={WorkflowIcon}
           message="No series yet. Create or import a series to use the series tools."
