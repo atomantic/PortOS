@@ -2,7 +2,7 @@ import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useMemo, useCallback } from 'react';
 import { useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
-  ChevronRight, ChevronDown, Plus, GripVertical, Search, Tag, Link2, Crown, Star, Wand2, AlertTriangle, Minus, Circle
+  ChevronRight, ChevronDown, Plus, GripVertical, Tag, Link2, Crown, Star, Wand2, AlertTriangle, Minus, Circle
 } from '../icons';
 import toast from '../ui/Toast';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, useDraggable, useDroppable } from '../../lib/dnd/index.js';
@@ -12,6 +12,8 @@ import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DE
 import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants';
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
+import SearchField from '../ui/SearchField';
+import useSearchQuery from '../../hooks/useSearchQuery';
 import EmptyState from '../EmptyState';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
@@ -222,7 +224,7 @@ function RootDropZone() {
 
 export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const [collapsedIds, setCollapsedIds] = useState(() => new Set());
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useSearchQuery();
   const [searchParams] = useSearchParams();
   const [showNewGoal, setShowNewGoal] = useState(() => searchParams.get(NEW_GOAL_PARAM) === '1');
   const [newGoal, setNewGoal] = useState({ ...DEFAULT_NEW_GOAL });
@@ -387,16 +389,8 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
       <div className="@container/goal-list flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 sm:py-3 border-b border-port-border bg-port-card/50">
-          <div className="relative flex-1 min-w-[140px] max-w-xs">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search goals..."
-              aria-label="Search goals"
-              className="w-full bg-port-bg border border-port-border rounded-lg pl-8 pr-3 py-1.5 text-sm text-white"
-            />
+          <div className="flex-1 min-w-[140px] max-w-xs">
+            <SearchField label="Search goals" value={searchQuery} onChange={setSearchQuery} placeholder="Search goals..." />
           </div>
           <div className="relative flex-1 min-w-[140px] max-w-xs">
             <Plus className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />

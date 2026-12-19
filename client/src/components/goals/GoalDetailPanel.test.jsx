@@ -34,6 +34,7 @@ import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 
 import { formatDateNumeric } from '../../lib/formatters';
+import { MemoryRouter, Routes, Route, Link } from '../../lib/router/index.js';
 import GoalDetailPanel from './GoalDetailPanel';
 
 const baseGoal = {
@@ -56,7 +57,13 @@ const baseGoal = {
 
 const renderPanel = async (goal = baseGoal, onClose = () => {}) => {
   const view = render(
-    <GoalDetailPanel goal={goal} allGoals={[goal]} onClose={onClose} onRefresh={() => {}} />
+    <MemoryRouter initialEntries={['/goals/g-1']}>
+      <Routes>
+        <Route path="/goals/:goalId" element={<GoalDetailPanel goal={goal} allGoals={[goal]} onClose={onClose} onRefresh={() => {}} />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+      <Link to="/other">Leave goals</Link>
+    </MemoryRouter>
   );
 
   await act(async () => { await Promise.resolve(); });
@@ -464,4 +471,47 @@ it('can clear and save a time block config after removing its last preferred day
     fireEvent.click(screen.getByText('Save'));
   });
   expect(updateGoal).toHaveBeenCalledWith('g-1', expect.objectContaining({ timeBlockConfig: null }));
+});
+
+describe('GoalDetailPanel unsaved edits guard (#24350)', () => {
+  it('prompts before navigating away from a dirty edit; Keep editing retains it, Discard proceeds', async () => {
+    await renderPanel();
+    await openEdit();
+    fireEvent.change(screen.getByDisplayValue('Master the craft'), { target: { value: 'Edited title' } });
+
+    fireEvent.click(screen.getByText('Leave goals'));
+    expect(screen.getByText('Discard your unsaved goal edits?')).toBeInTheDocument();
+    expect(screen.queryByText('Other page')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByDisplayValue('Edited title')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Leave goals'));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(screen.getByText('Other page')).toBeInTheDocument();
+  });
+
+  it('navigates freely when the edit form is untouched', async () => {
+    await renderPanel();
+    await openEdit();
+    await act(async () => { fireEvent.click(screen.getByText('Leave goals')); });
+    expect(screen.getByText('Other page')).toBeInTheDocument();
+  });
+
+  it('confirms Cancel only when the form is dirty', async () => {
+    await renderPanel();
+    await openEdit();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+
+    await openEdit();
+    fireEvent.change(screen.getByDisplayValue('Master the craft'), { target: { value: 'Edited title' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Discard your unsaved goal edits?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByDisplayValue('Edited title')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
 });
