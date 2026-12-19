@@ -49,8 +49,8 @@ const approvalStageFor = (tab, project, readiness, proofActive) => (tab === 'pro
   : APPROVAL_STAGE_BY_TAB[tab] || null);
 // Steps reviewed by watching: the player leads them, with the approval beside it.
 const PLAYER_FIRST_STAGES = new Set(['produce', 'review', 'editor']);
-// Steps with no player: Assets is a contact sheet, Making of is a post-publish workspace, Story and Plan are read and edited rather than watched.
-const NO_DOCK_STAGES = new Set(['assets', 'making-of', 'story', 'board']);
+// Steps with no player: Assets is a contact sheet, Disk cleanup is a file inventory, Making of is a post-publish workspace, Story and Plan are read and edited rather than watched.
+const NO_DOCK_STAGES = new Set(['assets', 'making-of', 'story', 'board', 'cleanup']);
 // Each stage panel is its own chunk, fetched when its step first opens, so the
 // project list and every other step never download it. The wiring hooks above
 // stay static: they run for every step (checklists, notes, attention items).

@@ -47,7 +47,7 @@ export default function PublishCropPreview({ project, preview, position, onPosit
   return (
     <div className="max-w-xl space-y-2 text-xs">
       <div ref={frame} className="relative overflow-hidden rounded bg-black" style={{ aspectRatio: `${width} / ${height}` }}>
-        <video ref={video} muted playsInline preload="auto" aria-label="Final master crop preview"
+        <video ref={video} muted playsInline preload="metadata" aria-label="Final master crop preview"
           className={`block size-full ${ready ? '' : 'invisible'}`} src={`/data/videos/${encodeURIComponent(filename)}`}
           onLoadedMetadata={event => {
             const media = event.currentTarget;

@@ -14,6 +14,7 @@ import { sceneShotName } from '../../lib/musicVideoStages.js';
 import { getMusicVideoCompositionPlayback } from '../../services/apiMusicVideo.js';
 import { hashString } from '../../lib/hashString.js';
 import useSoloPlayback from '../../hooks/useSoloPlayback.js';
+import useMediaQuery from '../../hooks/useMediaQuery.js';
 import './PreviewDock.css';
 
 // Three.js loads only when the greybox previz is the source being watched.
@@ -172,6 +173,9 @@ export default function PreviewDock({ project, sources, audioUrl, seekRequest, c
   // The folded row sits in the page, so it opens downward.
   const Chevron = collapsed ? ChevronDown : ChevronUp;
   const SizeIcon = expanded ? Minimize2 : Maximize2;
+  // Below xl a folded dock is CSS-hidden; its players are left unmounted so they fetch no media.
+  const wide = useMediaQuery('(min-width: 1280px)');
+  const foldedAway = collapsed && !wide;
   const pickerId = `mv-preview-source-${project.id}`;
   const documentPlayback = useDocumentPlayback(project);
   const film = project.composition?.mode === 'blender';
@@ -262,8 +266,8 @@ export default function PreviewDock({ project, sources, audioUrl, seekRequest, c
         </p>
       )}
       {/* Folded below xl, the dock is one row: the player and its controls wait for the expand. */}
-      {source?.kind === 'document' && <DocumentPreview project={project} playback={documentPlayback} audioUrl={audioUrl} seekRequest={seekRequest} collapsed={collapsed} onEditShot={onEditShot} onProject={onProject} />}
-      {source?.kind === 'composite' && (film && !blender?.state ? (
+      {!foldedAway && source?.kind === 'document' && <DocumentPreview project={project} playback={documentPlayback} audioUrl={audioUrl} seekRequest={seekRequest} collapsed={collapsed} onEditShot={onEditShot} onProject={onProject} />}
+      {!foldedAway && source?.kind === 'composite' && (film && !blender?.state ? (
         // The film's renders are not on the project record: the player waits for its state rather than call every shot unrendered.
         <p role="status" className={`text-xs text-port-text-muted ${collapsed ? 'max-xl:hidden' : ''}`}>
           {blender?.status === 'error' ? 'The Blender film could not be loaded. Retry it in Blender film on Shots.' : 'Loading the Blender film…'}
@@ -275,12 +279,12 @@ export default function PreviewDock({ project, sources, audioUrl, seekRequest, c
           {!film && <DraftCoverageNote project={project} collapsed={collapsed} onEditShot={onEditShot} />}
         </>
       ))}
-      {source?.kind === 'lyrics' && <div className={collapsed ? 'max-xl:hidden' : ''}><CompositionPreviewPlayer project={project} audioUrl={audioUrl} seekRequest={seekRequest} collapsed={collapsed} lyrics shotNav onEditShot={onEditShot} /></div>}
-      {source?.kind === 'animatic' && <StoryboardAnimatic project={project} audioUrl={audioUrl} seekRequest={seekRequest} collapsed={collapsed} onEditShot={onEditShot} />}
-      {source?.kind === 'previz' && <Suspense fallback={<p className="text-xs text-port-text-muted">Loading the greybox previz…</p>}>
+      {!foldedAway && source?.kind === 'lyrics' && <div className={collapsed ? 'max-xl:hidden' : ''}><CompositionPreviewPlayer project={project} audioUrl={audioUrl} seekRequest={seekRequest} collapsed={collapsed} lyrics shotNav onEditShot={onEditShot} /></div>}
+      {!foldedAway && source?.kind === 'animatic' && <StoryboardAnimatic project={project} audioUrl={audioUrl} seekRequest={seekRequest} collapsed={collapsed} onEditShot={onEditShot} />}
+      {!foldedAway && source?.kind === 'previz' && <Suspense fallback={<p className="text-xs text-port-text-muted">Loading the greybox previz…</p>}>
         <PrevizPlayer project={project} audioUrl={audioUrl} seekRequest={seekRequest} collapsed={collapsed} onEditShot={onEditShot} />
       </Suspense>}
-      {source?.kind === 'video' && <VideoPreview key={`${source.id}:${source.src}`} source={source} scenes={project.scenes} projectName={project.name} seekRequest={seekRequest} collapsed={collapsed} onEditShot={onEditShot} />}
+      {!foldedAway && source?.kind === 'video' && <VideoPreview key={`${source.id}:${source.src}`} source={source} scenes={project.scenes} projectName={project.name} seekRequest={seekRequest} collapsed={collapsed} onEditShot={onEditShot} />}
     </aside>
   );
 }

@@ -38,7 +38,10 @@ describe('ShotTimeline', () => {
     expect(first).toHaveAccessibleName('Open Shot s1, 0:00.00 to 0:04.00');
     expect([first.style.left, widthOf(first)]).toEqual(['0px', 80]);
     expect([second.style.left, widthOf(second)]).toEqual(['80px', 160]);
-    expect(first.style.backgroundImage).toContain('/data/images/frame-a.png');
+    expect(first.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/frame-a.webp');
+    expect(first.querySelector('img')).toHaveAttribute('loading', 'lazy');
+    fireEvent.error(first.querySelector('img'));
+    expect(first.querySelector('img')).toHaveAttribute('src', '/data/images/frame-a.png');
     expect(second).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(first);
     expect(onOpenShot).toHaveBeenCalledWith(project.scenes[1]);
