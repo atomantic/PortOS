@@ -4,6 +4,7 @@ import { requireToolkit } from '../../lib/aiToolkitState.js';
 import { isDerivedPreset } from '../../lib/provider/providerGraphRecords.js';
 import { effortLevelsForProvider } from '../../lib/provider/providerModels.js';
 import { listedModels, materializeDerivedPreset, refusedDerivedEdits, repairCopiedTuiMethod } from '../../lib/provider/providerPresets.js';
+import { isCompositeProviderId, PRESET_ONLY_MESSAGE } from '../../lib/provider/providerRef.js';
 import { allocateServiceSlug } from '../../lib/provider/providerServiceInstances.js';
 import { listCredentialBootstraps } from '../credentialBootstrapApps.js';
 import { describeCompositeProvider, resolveCompositeParts } from '../compositeProviders.js';
@@ -158,6 +159,8 @@ export async function createPresetFromComposite({ compositeId, id, name, model, 
  */
 export async function derivePreset(id) {
   requireProviderGraph();
+  // A composite id materializes an ephemeral record; there is no stored preset to convert.
+  if (isCompositeProviderId(id)) throw new ServerError(PRESET_ONLY_MESSAGE, { status: 400, code: 'PRESET_ONLY' });
   const before = await providerService().getProviderById(id);
   if (!before) throw new ServerError('Provider not found', { status: 404 });
   if (isDerivedPreset(before)) return before;
