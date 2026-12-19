@@ -103,13 +103,15 @@ export const getAppPullRequests = (id, options) =>
 // Maintenance page: { results: { [appId]: <the per-app payload above> },
 // errors: { [appId]: message } }. Served from a short server cache; `refresh`
 // bypasses it. The page owns its error UI, so default to silent.
-const forgeBatch = (path, ids, { refresh, ...options } = {}) => {
+const forgeBatchQuery = (ids, refresh) => {
   const params = new URLSearchParams({ ids: ids.join(',') });
   if (refresh) params.set('refresh', '1');
-  return request(`${path}?${params}`, { silent: true, ...options });
+  return params.toString();
 };
-export const getAppsIssues = (ids, options) => forgeBatch('/apps/issues', ids, options);
-export const getAppsPullRequests = (ids, options) => forgeBatch('/apps/pull-requests', ids, options);
+export const getAppsIssues = (ids, { refresh, ...options } = {}) =>
+  request(`/apps/issues?${forgeBatchQuery(ids, refresh)}`, { silent: true, ...options });
+export const getAppsPullRequests = (ids, { refresh, ...options } = {}) =>
+  request(`/apps/pull-requests?${forgeBatchQuery(ids, refresh)}`, { silent: true, ...options });
 // ADVISORY ONLY: score one issue or PR against the app checkout's own PRD.md /
 // GOALS.md with the local entailment scorer, and get back a verdict plus the
 // clause it was scored against. Nothing branches on the answer — it is rendered
