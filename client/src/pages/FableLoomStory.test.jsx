@@ -651,7 +651,8 @@ describe('FableLoomStory mobile scene details', () => {
     const sheet = await screen.findByRole('dialog', { name: /details/ });
     expect(sheet).toHaveAttribute('aria-modal', 'true');
     const close = screen.getByRole('button', { name: 'Close scene details' });
-    expect(close).toHaveFocus();
+    // The dialog can be present before the passive focus-trap effect runs.
+    await waitFor(() => expect(close).toHaveFocus());
     expect(sheet.parentElement.querySelector('section[inert]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Return to graph' })).toHaveAttribute('tabindex', '-1');
 

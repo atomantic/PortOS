@@ -190,6 +190,14 @@ describe('startBlenderInstall', () => {
     expect(selected).toEqual([existing]);
   });
 
+  it('refuses a changed Review Hub offer without downloading or switching Blender', async () => {
+    const { deps, io, execution } = setup();
+    await expect(startBlenderInstall({ io, expectedVersion: '5.2.2', deps }))
+      .rejects.toMatchObject({ code: 'BLENDER_OFFER_CHANGED', status: 409 });
+    expect(deps.download).not.toHaveBeenCalled();
+    expect(execution.setCodeAnimationExecutionTools).not.toHaveBeenCalled();
+  });
+
   it('refuses off macOS, and while busy, before downloading', async () => {
     const { deps, io } = setup();
     await expect(startBlenderInstall({ io, deps: { ...deps, platform: 'linux' } })).rejects.toMatchObject({ code: 'BLENDER_INSTALL_UNSUPPORTED' });

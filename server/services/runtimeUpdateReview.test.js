@@ -91,6 +91,44 @@ describe('runtime update review monitor', () => {
     ]);
   });
 
+  it('routes Blender to Software and only offers an inline update when the inventory can install it', async () => {
+    const blender = {
+      id: 'blender', name: 'Blender', installed: true, state: 'update', version: '5.2.5', latest: '5.2.6',
+      home: { path: '/code-animation/production', label: 'Code animation' }, action: { kind: 'blender-install' },
+    };
+    const { monitor, deps } = fixture({ node: status(), harnesses: [], software: [blender] });
+    await monitor.refresh();
+    expect(monitor.items()).toMatchObject([
+      { id: 'software:blender', drillTo: '/settings/software', drillLabel: 'Open Software', blenderUpdateVersion: '5.2.6' },
+    ]);
+    deps.readSoftware.mockResolvedValue([{ ...blender, action: null, busy: 'Installing Blender' }]);
+    await monitor.refresh();
+    expect(monitor.items()[0]).toMatchObject({ drillTo: '/settings/software' });
+    expect(monitor.items()[0]).not.toHaveProperty('blenderUpdateVersion');
+    deps.readSoftware.mockResolvedValue([{ ...blender, state: 'current' }]);
+    await monitor.refresh();
+    expect(monitor.items()).toEqual([]);
+  });
+
+  it('fixes the link on the cached Blender alert before the first probe completes', async () => {
+    const firstProbe = Promise.withResolvers();
+    const { monitor, deps } = fixture({ node: status(), harnesses: [], software: [], cached: [{
+      id: 'software:blender', summary: 'Installed 5.2.5; target 5.2.6.',
+      drillTo: '/code-animation/production', drillLabel: 'Open Code animation',
+    }] });
+    deps.readSoftware.mockReturnValue(firstProbe.promise);
+    await monitor.start();
+    try {
+      expect(monitor.items()).toMatchObject([{
+        id: 'software:blender', drillTo: '/settings/software', drillLabel: 'Open Software', unverified: true,
+      }]);
+    } finally {
+      monitor.stop();
+      firstProbe.resolve([]);
+      await monitor.refresh();
+    }
+  });
+
   it('rolls Homebrew problems up as required repairs and outdated packages as one normal item', async () => {
     const { monitor, deps } = fixture({ node: status(), harnesses: [], homebrew: {
       supported: true,

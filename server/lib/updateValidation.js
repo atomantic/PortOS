@@ -11,6 +11,9 @@ export const ignoreUpdateSchema = z.object({
 // `acknowledgeBusy`: the owner proceeds although PortOS is busy (the guard
 // warns with what is running; it does not lock the owner out).
 export const acknowledgeBusySchema = z.object({ acknowledgeBusy: z.boolean().optional() });
+export const blenderInstallSchema = acknowledgeBusySchema.extend({
+  expectedVersion: z.string().regex(/^\d+\.\d+\.\d+$/).max(24).optional(),
+});
 export const pm2UpdateSchema = acknowledgeBusySchema.extend({ applyPrivacy: z.boolean().optional() });
 
 export const nodeUpdateSchema = acknowledgeBusySchema.extend({
