@@ -3,7 +3,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Plus, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
@@ -16,7 +16,7 @@ const silent = { silent: true };
 const INPUT = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 const ICON_BUTTON = 'inline-flex h-11 w-11 items-center justify-center rounded-lg border border-port-border text-gray-300 hover:text-white disabled:opacity-30';
 
-export default function TabletopRulebookPanel({ game, mutate }) {
+export default function TabletopRulebookPanel({ game, mutate, onDirtyChange }) {
   const [newTitle, setNewTitle] = useState('');
 
   const addSection = async (event) => {
@@ -48,6 +48,7 @@ export default function TabletopRulebookPanel({ game, mutate }) {
               index={index}
               count={game.rulebook.length}
               mutate={mutate}
+              onDirtyChange={onDirtyChange}
             />
           ))}
         </ol>
@@ -79,12 +80,16 @@ export default function TabletopRulebookPanel({ game, mutate }) {
   );
 }
 
-function SectionEditor({ game, section, index, count, mutate }) {
+function SectionEditor({ game, section, index, count, mutate, onDirtyChange }) {
   const [title, setTitle] = useState(section.title);
   const [body, setBody] = useState(section.body);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const dirty = title !== section.title || body !== section.body;
+  useEffect(() => {
+    onDirtyChange?.(`section:${section.id}`, dirty);
+    return () => onDirtyChange?.(`section:${section.id}`, false);
+  }, [dirty, onDirtyChange, section.id]);
   const approved = section.status === TABLETOP_ITEM_STATUS.APPROVED;
   const idp = `tabletop-sec-${section.id}`;
   const patch = (fields, message) => mutate(() => updateTabletopSection(game.id, section.id, fields, silent), message);

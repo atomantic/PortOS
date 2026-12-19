@@ -100,6 +100,16 @@ describe('useUnsavedChangesGuard', () => {
     expect(screen.queryByText('keep')).toBeNull();
   });
 
+  it('blocks changes to the opted-in record query but allows unrelated parameters', async () => {
+    const router = renderEditor({ options: { searchParam: 'component' } });
+    await navigate(router, '/edit?filter=cards');
+    expect(router.state.location.search).toBe('?filter=cards');
+    expect(screen.queryByText('keep')).toBeNull();
+    await navigate(router, '/edit?component=other&filter=cards');
+    expect(await screen.findByText('keep')).toBeTruthy();
+    expect(router.state.location.search).toBe('?filter=cards');
+  });
+
   it('blocks a navigation to a different pathname under the same page', async () => {
     const router = renderEditor();
     await navigate(router, '/edit/deeper');

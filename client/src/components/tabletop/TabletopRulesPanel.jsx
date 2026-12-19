@@ -8,7 +8,7 @@
  * would refuse to start. An empty editor saves as "no rules".
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Save } from '../icons';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
 import toast from '../ui/Toast';
@@ -77,7 +77,7 @@ function issuesFor(rules, game) {
   }
 }
 
-export default function TabletopRulesPanel({ game, mutate }) {
+export default function TabletopRulesPanel({ game, mutate, onDirtyChange }) {
   const saved = format(game.rules);
   const [text, setText] = useState(saved);
   const [base, setBase] = useState(saved);
@@ -94,6 +94,10 @@ export default function TabletopRulesPanel({ game, mutate }) {
   const issues = useMemo(() => (parsed.error ? [] : issuesFor(parsed.rules, game)), [parsed, game]);
   const errors = issues.filter((i) => i.severity === 'error');
   const dirty = text !== saved;
+  useEffect(() => {
+    onDirtyChange?.('rules', dirty);
+    return () => onDirtyChange?.('rules', false);
+  }, [dirty, onDirtyChange]);
 
   const save = async () => {
     if (parsed.error || saving) return;
