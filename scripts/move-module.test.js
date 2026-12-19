@@ -191,7 +191,9 @@ describe('verification pass', () => {
   it('fails on a specifier left pointing at the old location and passes once it is fixed', () => {
     const { root, read } = createRepo();
     applyModuleMoves(planModuleMoves({ root, requested: MOVE }));
-    const known = new Set(execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean));
+    const moved = new Map([['server/lib/video.js', 'server/lib/video/video.js'], ['server/lib/video.test.js', 'server/lib/video/video.test.js'],
+      ['server/lib/__snapshots__/video.test.js.snap', 'server/lib/video/__snapshots__/video.test.js.snap']]);
+    const known = new Set(Object.keys(FIXTURE).map((path) => moved.get(path) ?? path));
     const file = { path: 'server/services/svc.test.js', source: read('server/services/svc.test.js') };
     expect(verifySpecifiers([file], known).dangling).toEqual([]);
 
