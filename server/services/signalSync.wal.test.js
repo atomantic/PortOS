@@ -4,7 +4,6 @@
  * no-op, and an authentication failure leaves the cursor and activity calls
  * untouched. The database is an encrypted fixture, not a live Signal profile.
  */
-import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -24,6 +23,8 @@ const dataRoot = vi.hoisted(() => {
   const { join: joinPath } = require('node:path');
   return mkdtemp(joinPath(osTmp(), 'signal-sync-wal-'));
 });
+
+vi.mock('../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), { dataRoot }));
 
 vi.mock('../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../lib/fileUtils.js');
@@ -57,11 +58,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
-import { SQLCIPHER_DRIVER_PACKAGE } from './signalSnapshot.js';
+import { loadOptionalNpmRuntime } from './optionalRuntimes/npmRuntime.js';
 import { checkSetup, runSync } from './signalSync.js';
 
-const driverRequire = createRequire(import.meta.url);
-const Database = driverRequire(SQLCIPHER_DRIVER_PACKAGE);
+let Database;
 
 const dbDir = mkdtempSync(join(tmpdir(), 'signal-sync-wal-db-'));
 const dbPath = join(dbDir, 'db.sqlite');
@@ -78,7 +78,9 @@ afterEach(() => {
   expect(snapshotDirAttempts).toEqual([]);
 });
 
-beforeAll(() => {
+beforeAll(async () => {
+  // Provision the fixture driver before checking for plaintext snapshot writes.
+  ({ Database } = await loadOptionalNpmRuntime('signal-snapshot'));
   writer = new Database(dbPath);
   writer.pragma(`cipher='sqlcipher'`);
   writer.pragma('legacy=4');
@@ -103,7 +105,7 @@ beforeAll(() => {
   writeFileSync(configPath, JSON.stringify({ key }));
   process.env.SIGNAL_DB_PATH = dbPath;
   process.env.SIGNAL_CONFIG_PATH = configPath;
-});
+}, 130_000);
 
 afterAll(() => {
   try { writer?.close(); } catch { /* already closed */ }

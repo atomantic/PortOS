@@ -20,8 +20,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 |---------|------|---------|------------|-------|
 | **Server dependencies** | | | | |
 | `@babel/parser` | 1 | KEEP | JavaScript parsing for server features and developer tools | Parses source without executing it, including for the complexity report and prompt-stage call-site generator |
-| `@novnc/novnc` | 1 | KEEP | PortDeck remote desktop viewer | Mature RFB/VNC protocol implementation; replacing it would require owning multiple security types and framebuffer encodings |
-| `better-sqlite3-multiple-ciphers` | 2 | KEEP | `server/services/signalSnapshot.js` — read-only SQLCipher snapshot of the local Signal Desktop database | MIT build of better-sqlite3 with SQLCipher 4 compatibility. Ships prebuilds and sets `gypfile` false, so install does not compile it. `node:sqlite` cannot open SQLCipher, and a main-file copy misses committed WAL frames. A missing prebuild fails that sync closed |
 | `node-pty` | 1 | KEEP | shell/terminal services | Native PTY binding (N-API) |
 | `pg` | 1 | KEEP | Postgres access | Official `pg` driver |
 | `playwright-core` | 1 | KEEP | Under `server/services/`: `musicVideo/publish/browser.js` (its `connectPortosBrowser` serves `musicVideo/publish/index.js` and the platform adapters behind it: YouTube, Facebook, LinkedIn, X, TikTok, Reddit, Substack, DistroKid, Instagram, Stacker News, Suno and cross-link edits), `musicVideo/autonomousSuno.js`, `musicVideo/festivalVariants.js`, `musicVideo/makingOfXDraft.js`, `videoGen/geminiWebDriver.js` and `fableLoom/falVideoAutomation.js` | Drives the PortOS-managed browser over CDP (`chromium.connectOverCDP`). `-core` rather than the full `playwright` package deliberately: the browser is provisioned separately by `npm run setup:browser`, so the bundled browser download would be dead weight |
@@ -50,19 +48,37 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | **Browser dependencies** | | | | |
 | _(none)_ | — | — | `browser/server.js` | Zero dependencies — Node built-ins only, plus in-repo imports from `server/lib/` and `scripts/lib/`. No Dependabot entry, and its lockfile is gitignored |
 
-## Optional Messages SDKs
+## Optional feature runtimes
 
-The Telegram and WhatsApp SDKs have separate, independently audited npm lockfiles under
-`server/runtimes/`. They are not installed with the server. Pairing or reconnecting an
-enabled, already-paired account provisions its lockfile into a private versioned
-directory using npm with lifecycle scripts disabled. Existing encrypted sessions are
-not moved or rewritten by the installer.
+Do not install a dependency with the base system when it serves only a feature that can be
+disabled. Download it at the first enabled operation that needs it (or an explicit setup
+action), not during base install, boot of a disabled feature, status checks, or updates on
+installs that do not use the feature. Apply this to npm packages, operating-system tools,
+container images, Python environments and models. A shared runtime used by core features
+does not become optional just because one of its consumers has a toggle.
+
+For npm runtimes, ship a feature-specific manifest and immutable lock in `server/runtimes/`.
+Include the workspace in dependency-advisory coverage. Use the shared installer, which
+accepts only integrity-pinned registry artifacts, blocks lifecycle scripts, and publishes
+completed installs atomically into a private versioned cache excluded from backups.
+Honor existing data, authorization and transport boundaries. Show a setup error when a
+supported binary or runtime is unavailable rather than compiling or installing something
+else silently. Test disabled/unauthorized activation as well as first use and repeat use.
+
+Telegram and WhatsApp provision their SDK when pairing or reconnecting a saved enabled
+account. Signal Desktop capture loads its published SQLCipher prebuild only when reading
+a valid local snapshot; sync that is disabled or missing its database does not install it.
+The PortDeck viewer loads noVNC after verifying a live session token; direct requests
+for static viewer assets cannot install it. Existing sessions and snapshots are unchanged.
 
 | Package | Tier | Verdict | Where Used | Notes |
 |---------|------|---------|------------|-------|
 | `@fuman/node` | 2 | KEEP | `server/services/messageBridges/telegramRuntime.js` — TCP connections for the Telegram bridge | MIT, by the mtcute author; supplies the socket type `@mtcute/core`'s transport layer reads. No install scripts |
 | `@mtcute/core` | 2 | KEEP | `server/services/messageBridges/telegram.js` — the Telegram user login, sync and send behind Messages chat accounts (#22244) | MIT MTProto 2.0 client. Owning MTProto (auth-key exchange, TL schema, updates) would be a project of its own. `@mtcute/node` is skipped on purpose: it adds a native SQLite driver PortOS does not need, because the session is an exported string in PortOS's encrypted store. Crypto, transport and platform are owned in `telegramRuntime.js` (AES-IGE on `node:crypto`, so no WebAssembly). Pure JavaScript, no install scripts |
 | `@whiskeysockets/baileys` | 2 | KEEP | `server/services/messageBridges/whatsapp.js` links and receives from WhatsApp devices (#22248) | Exact pin for the WhatsApp Web protocol and Signal key handling. PortOS owns the encrypted auth store. |
+
+| `@novnc/novnc` | 1 | KEEP | PortDeck remote desktop viewer | Mature RFB/VNC protocol implementation; replacing it would require owning multiple security types and framebuffer encodings |
+| `better-sqlite3-multiple-ciphers` | 2 | KEEP | `server/services/signalSnapshot.js` — read-only SQLCipher snapshot of the local Signal Desktop database | MIT build of better-sqlite3 with SQLCipher 4 compatibility. Ships prebuilds and sets `gypfile` false, so install does not compile it. `node:sqlite` cannot open SQLCipher, and a main-file copy misses committed WAL frames. A missing prebuild fails that sync closed |
 
 ## Runtime-loaded third-party code
 

@@ -177,7 +177,7 @@ describe('trusted rebuild allowlist', () => {
   const DELIBERATELY_UNBUILT = {
     root: FSEVENTS_STALE_FLAG,
     client: FSEVENTS_STALE_FLAG,
-    server: [...FSEVENTS_STALE_FLAG, ...SIGNAL_SQLCIPHER_PREBUILD]
+    server: FSEVENTS_STALE_FLAG
   };
 
   it.each(WORKSPACES)('%s: rebuild governance entries exist in its lockfile', (label) => {
@@ -250,6 +250,8 @@ describe('trusted rebuild allowlist', () => {
   it.each([
     ['telegram', []],
     ['whatsapp', WHATSAPP_DIAGNOSTIC_HOOKS],
+    ['signal-snapshot', SIGNAL_SQLCIPHER_PREBUILD],
+    ['remote-desktop', []],
   ])('%s optional bridge: every install hook is deliberately blocked', (bridge, expected) => {
     const dir = join(workspaceDir('server'), 'runtimes', bridge);
     expect(readFileSync(join(dir, '.npmrc'), 'utf8').split('\n')).toEqual(expect.arrayContaining(['ignore-scripts=true', 'audit=false']));
@@ -257,6 +259,14 @@ describe('trusted rebuild allowlist', () => {
     const declared = Object.entries(lock.packages)
       .filter(([, meta]) => meta.hasInstallScript)
       .map(([path]) => path.replace(/.*node_modules\//, ''));
+    const runtimeManifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    for (const workspace of ['server', 'client', 'root']) {
+      const base = JSON.parse(readFileSync(join(workspaceDir(workspace), 'package.json'), 'utf8'));
+      const dependencies = { ...base.dependencies, ...base.optionalDependencies, ...base.devDependencies };
+      for (const dependency of Object.keys(runtimeManifest.dependencies)) {
+        expect(Object.hasOwn(dependencies, dependency), `${workspace} installs the optional ${bridge} package ${dependency}`).toBe(false);
+      }
+    }
     expect(declared.sort()).toEqual([...expected].sort());
   });
 
@@ -267,8 +277,8 @@ describe('trusted rebuild allowlist', () => {
       ...(TRUSTED_REBUILDS[label] ?? []).flatMap((group) => group.pkgs),
       ...(DELIBERATELY_UNBUILT[label] ?? []),
       // Linked worktrees can still see the prior server install until that host
-      // updates. These two hooks remain deliberately blocked and accounted for above.
-      ...(label === 'server' ? WHATSAPP_DIAGNOSTIC_HOOKS : [])
+      // updates. These hooks remain deliberately blocked and accounted for above.
+      ...(label === 'server' ? [...WHATSAPP_DIAGNOSTIC_HOOKS, ...SIGNAL_SQLCIPHER_PREBUILD] : [])
     ]);
     const unaccounted = [...hooked].filter((name) => !allowed.has(name));
     expect(
