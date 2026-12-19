@@ -162,6 +162,8 @@ export async function releaseFinishedTriage(accountId) {
   }
 }
 
+const MIND_POST_BODY_EXCERPT_CHARS = 600;
+
 // The Persistent Mind's queue: undecided posts of accounts whose triage it
 // owns. A post is one row per account however many lists it is on, so a post
 // both liked and bookmarked is one item.
@@ -180,7 +182,16 @@ export async function listMindSavedPosts({ limit = 20 } = {}) {
   })));
   return {
     total: Math.max(posts.length, count.rows[0].count - (rows.length - posts.length)),
-    posts: posts.map(post => ({ ...post, body: post.body.slice(0, 600) })),
+    posts: posts.map(post => {
+      const bodyChars = post.body.length;
+      const bodyClipped = bodyChars > MIND_POST_BODY_EXCERPT_CHARS;
+      return {
+        ...post,
+        body: bodyClipped ? post.body.slice(0, MIND_POST_BODY_EXCERPT_CHARS) : post.body,
+        bodyChars,
+        ...(bodyClipped ? { bodyClipped: true } : {}),
+      };
+    }),
   };
 }
 
