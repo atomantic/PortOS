@@ -5,7 +5,7 @@ vi.mock('./fleetLlmStartup.js', () => ({
 }));
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const state = vi.hoisted(() => ({ providers: [], writes: [], chmods: [], enabled: '', loginTaskRemoved: false, specs: { platform: 'win32', cuda: { gpus: [{ name: 'NVIDIA RTX 3090', vramGb: 24 }] } }, servedModels: ['qwen3.8-27b'], peers: [], peerResponses: new Map() }));
+const state = vi.hoisted(() => ({ envFile: null, providers: [], writes: [], chmods: [], enabled: '', loginTaskRemoved: false, specs: { platform: 'win32', cuda: { gpus: [{ name: 'NVIDIA RTX 3090', vramGb: 24 }] } }, servedModels: ['qwen3.8-27b'], peers: [], peerResponses: new Map() }));
 // The usage ledger has its own suite and its own disk; here it would only pull
 // `readJSONFile` into the narrow `fileUtils` double this file already declares.
 vi.mock('./fleetLlmUsage.js', () => ({
@@ -30,7 +30,7 @@ vi.mock('../lib/cudaCapability.js', () => ({ getCudaUtilization: async () => ({ 
 vi.mock('../lib/tailscale.js', () => ({ getTailscaleStatus: async () => ({ running: true, dnsName: 'host-XXXX.example.ts.net' }) }));
 vi.mock('../lib/fileUtils.js', () => ({ PATHS: { root: '/example' }, atomicWrite: async (path, value) => state.writes.push({ path, value }), tryReadFile: async () => state.enabled }));
 vi.mock('node:fs/promises', () => ({
-  readFile: async () => { if (state.readError) throw state.readError; return 'VLLM_API_KEY=example-api-key-with-32-characters\nSPEC=ngram\n'; },
+  readFile: async () => { if (state.readError) throw state.readError; return state.envFile ?? 'VLLM_API_KEY=example-api-key-with-32-characters\nSPEC=ngram\n'; },
   chmod: async (path, mode) => { state.chmods.push({ path, mode }); },
 }));
 vi.mock('../lib/portosEnv.js', async (original) => {
@@ -53,7 +53,7 @@ vi.mock('./fleetLlmDocker.js', async (original) => ({
 vi.mock('./vllmQwenManager.js', () => ({ ensureVllmProjectDir: async () => null, VLLM_PROVISION_RETIRED: 'legacy HyperQwen provisioning retired' }));
 vi.mock('./provider/providers.js', () => ({ getAllProviders: async () => ({ providers: state.providers }), createProvider: async (record) => state.providers.push(record), updateProvider: async (id, patch) => Object.assign(state.providers.find(p => p.id === id), patch) }));
 vi.mock('./fleetLlmGateway.js', () => ({ createFleetLlmGateway: vi.fn(() => ({ server: { once(_evt, fail) { this.fail = fail; }, on() {}, listen(_port, _host, done) { if (state.listenError) this.fail(state.listenError); else done(); } }, status: () => ({ active: 0, queued: 0 }), close: async () => {} })) }));
-import { configureFleetLlmHost, describeFleetHostError, disableFleetLlmHost, startFleetLlmHost, getFleetLlmHostStatus, getFleetPeerHosts, revealFleetPeerHostKey, stopFleetLlmHost } from './fleetLlmHost.js';
+import { configureFleetLlmHost, describeFleetHostError, disableFleetLlmHost, revealFleetLlmKey, startFleetLlmHost, getFleetLlmHostStatus, getFleetPeerHosts, revealFleetPeerHostKey, stopFleetLlmHost } from './fleetLlmHost.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import { ensureFleetDockerIntegration } from './fleetLlmDocker.js';
 beforeEach(async () => { await stopFleetLlmHost(); state.writes = []; state.chmods = []; state.enabled = ''; state.loginTaskRemoved = false; state.providers = []; state.servedModels = ['qwen3.8-27b']; state.peers = []; state.peerResponses.clear(); vi.clearAllMocks(); });
@@ -232,6 +232,38 @@ describe('fleet peer host discovery', () => {
   });
 });
 
+
+describe('fleet host key reveal', () => {
+  afterEach(() => {
+    state.readError = null;
+    state.envFile = null;
+  });
+
+  it('returns the prepared key when the runtime env has one', async () => {
+    await expect(revealFleetLlmKey()).resolves.toBe('example-api-key-with-32-characters');
+  });
+
+  it('maps a missing runtime .env to 404 FLEET_HOST_KEY_NOT_CONFIGURED', async () => {
+    state.readError = Object.assign(new Error('ENOENT: no such file or directory, open \'/example/.env\''), { code: 'ENOENT' });
+    const err = await revealFleetLlmKey().catch((e) => e);
+    expect(err).toMatchObject({ status: 404, code: 'FLEET_HOST_KEY_NOT_CONFIGURED' });
+  });
+
+  it.each([
+    ['missing', 'SPEC=ngram\n'],
+    ['short', 'VLLM_API_KEY=too-short\n'],
+  ])('maps a %s VLLM_API_KEY to 404 FLEET_HOST_KEY_NOT_CONFIGURED without leaking the env', async (_name, envFile) => {
+    state.envFile = envFile;
+    const err = await revealFleetLlmKey().catch((e) => e);
+    expect(err).toMatchObject({ status: 404, code: 'FLEET_HOST_KEY_NOT_CONFIGURED' });
+    expect(JSON.stringify(err)).not.toContain('too-short');
+  });
+
+  it('keeps unexpected read failures as their original error', async () => {
+    state.readError = Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    await expect(revealFleetLlmKey()).rejects.toMatchObject({ code: 'EACCES' });
+  });
+});
 
 describe('dedicated host startup failures', () => {
   beforeEach(() => {

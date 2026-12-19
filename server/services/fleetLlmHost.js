@@ -66,11 +66,13 @@ export function servedModelId(probe) {
   return id || null;
 }
 
+const HOST_KEY_MISSING_MESSAGE = 'Set VLLM_API_KEY to an API key of at least 24 characters in the prepared runtime’s .env, then retry.';
+
 async function readHostEnv(project) {
   project ??= await inspectVllmQwenProject();
   const env = parseEnvContents(await readFile(join(project.dir, '.env'), 'utf8'));
   const apiKey = env.get('VLLM_API_KEY');
-  if (!apiKey || apiKey.length < 24) throw new Error('Set VLLM_API_KEY to an API key of at least 24 characters in the prepared runtime’s .env, then retry.');
+  if (!apiKey || apiKey.length < 24) throw new Error(HOST_KEY_MISSING_MESSAGE);
   return { project, env, apiKey };
 }
 
@@ -236,7 +238,13 @@ export async function getFleetLlmHostStatus() {
 }
 
 export async function revealFleetLlmKey() {
-  const { apiKey } = await readHostEnv();
+  const { apiKey } = await readHostEnv().catch((err) => {
+    // Host setup has not written a key yet: a client-facing 404, not a server fault.
+    if (err?.code === 'ENOENT' || err?.message === HOST_KEY_MISSING_MESSAGE) {
+      throw new ServerError('Fleet host API key is not configured. Complete model host setup first.', { status: 404, code: 'FLEET_HOST_KEY_NOT_CONFIGURED' });
+    }
+    throw err;
+  });
   return apiKey;
 }
 
