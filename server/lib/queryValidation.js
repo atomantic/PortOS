@@ -48,6 +48,9 @@ export const limitQuerySchema = z.object({ limit: scalar });
 /** `?refresh=1|true` cache-bypass flag. */
 export const refreshQuerySchema = z.object({ refresh: scalar });
 
+/** `?ids=a,b&refresh=1` on the cross-app forge list batches. */
+export const forgeBatchQuerySchema = z.object({ ids: z.string().max(4000).optional(), refresh: scalar });
+
 /** `?fresh=1` cache-bypass flag. */
 export const freshQuerySchema = z.object({ fresh: scalar });
 

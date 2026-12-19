@@ -99,6 +99,17 @@ export const getAppIssues = (id, options) =>
 // default to silent.
 export const getAppPullRequests = (id, options) =>
   request(`/apps/${enc(id)}/pull-requests`, { silent: true, ...options });
+// The same two reads for many apps in ONE request, backing the cross-app
+// Maintenance page: { results: { [appId]: <the per-app payload above> },
+// errors: { [appId]: message } }. Served from a short server cache; `refresh`
+// bypasses it. The page owns its error UI, so default to silent.
+const forgeBatch = (kind, ids, { refresh, ...options } = {}) => {
+  const params = new URLSearchParams({ ids: ids.join(',') });
+  if (refresh) params.set('refresh', '1');
+  return request(`/apps/${kind}?${params}`, { silent: true, ...options });
+};
+export const getAppsIssues = (ids, options) => forgeBatch('issues', ids, options);
+export const getAppsPullRequests = (ids, options) => forgeBatch('pull-requests', ids, options);
 // ADVISORY ONLY: score one issue or PR against the app checkout's own PRD.md /
 // GOALS.md with the local entailment scorer, and get back a verdict plus the
 // clause it was scored against. Nothing branches on the answer — it is rendered

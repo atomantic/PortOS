@@ -11,6 +11,7 @@
  *   xcode      — xcode-scripts/install
  *   icons      — icon serving + detection
  *   taskTypes  — per-app task-type overrides, work-tracker, layered-intelligence
+ *   forgeBatch — cross-app GET /pull-requests and /issues for App Maintenance (mounted first)
  *   issues     — open GitHub/GitLab issues for the Issues tab
  *   pullRequests — open GitHub/GitLab PRs/MRs and review-loop actions
  *   forgeAuth  — repair a forge token's missing OAuth scope via `gh auth refresh`
@@ -35,6 +36,7 @@ import viteTlsRoutes from './viteTls.js';
 import xcodeRoutes from './xcode.js';
 import iconRoutes from './icons.js';
 import taskTypeRoutes from './taskTypes.js';
+import forgeBatchRoutes from './forgeBatch.js';
 import issueRoutes from './issues.js';
 import pullRequestRoutes from './pullRequests.js';
 import forgeAuthRoutes from './forgeAuth.js';
@@ -48,6 +50,8 @@ import scopeAdherenceRoutes from './scopeAdherence.js';
 
 const router = Router();
 
+// Before crud: its `GET /:id` would claim `/pull-requests` and `/issues` as app ids.
+router.use(forgeBatchRoutes);
 router.use(crudRoutes);
 router.use(lifecycleRoutes);
 router.use(viteTlsRoutes);

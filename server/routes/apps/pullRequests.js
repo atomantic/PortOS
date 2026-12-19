@@ -41,7 +41,7 @@ import { PR_COMPLETIONS, isSelfReviewMode } from '../../lib/prDisposition.js';
 import { isTruthyMeta } from '../../services/agent/agentState.js';
 import { resolveReviewLoopOptions } from '../../services/codeReview.js';
 import { spawnReviewLoopFollowUp } from '../../services/agent/agentWorktreeCleanup.js';
-import { listAppPullRequests } from '../../services/appPullRequests.js';
+import { invalidateAppPullRequestsCache, listAppPullRequests } from '../../services/appPullRequests.js';
 import {
   DEFAULT_MERGE_METHOD,
   isDirectlyMergeablePullRequest,
@@ -63,6 +63,14 @@ import {
 import { loadApp } from './shared.js';
 
 const router = Router();
+
+// Any write under an app's pull requests (resolve, review, merge...) changes
+// what the cross-app batch read may serve, so drop its cached list once the
+// response is out.
+router.use('/:id/pull-requests', (req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => invalidateAppPullRequestsCache(req.params.id));
+  next();
+});
 
 const isResolveTaskFor = (task, appId, pullRequest) => {
   const metadata = task?.metadata;
@@ -153,14 +161,25 @@ const taskResponse = task => task ? {
   description: task.description,
 } : null;
 
-async function listWithActionState(app) {
-  const result = await listAppPullRequests(app);
+// One memoized read of the CoS state every row's action fields are derived from,
+// so a cross-app batch reads it once instead of once per app with open requests.
+export const createActionStateReads = () => {
+  let tasks;
+  let requests;
+  return {
+    tasks: () => (tasks ??= readActiveTasks()),
+    requests: () => (requests ??= readPendingOnDemandRequests()),
+  };
+};
+
+export async function listWithActionState(app, { list = listAppPullRequests, reads = createActionStateReads() } = {}) {
+  const result = await list(app);
   const pullRequests = Array.isArray(result?.pullRequests) ? result.pullRequests : [];
   if (!pullRequests.length || result.transient) return { result, tasks: null };
 
   const [tasks, requests, reviewEligible] = await Promise.all([
-    readActiveTasks(),
-    readPendingOnDemandRequests(),
+    reads.tasks(),
+    reads.requests(),
     resolveReviewEligibility(app, result),
   ]);
   return {

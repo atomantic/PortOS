@@ -36,6 +36,7 @@ import { CONTRIBUTOR_LABELS, EPIC_LABEL, IN_PROGRESS_LABEL, dispatchLabelSpec, t
 import { withGlabJson } from '../lib/glabArgs.js';
 import { ServerError, boundedErrorMessage } from '../lib/errorHandler.js';
 import { forgeIssueCreateArgs, forgeLabelCreateArgs, parseCreatedForgeIssue } from '../lib/forgeIssueCli.js';
+import { createForgeListCache } from '../lib/forgeListCache.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
@@ -306,6 +307,16 @@ export async function listAppIssues(app) {
     ...(result.retryAt ? { retryAt: result.retryAt } : {}),
   };
 }
+
+// The cross-app batch read shares one short cache; the per-app route and the
+// claim/filing paths keep calling the uncached `listAppIssues`. A transient
+// answer is never stored.
+const batchCache = createForgeListCache({ shouldCache: result => !result?.transient });
+
+export const listAppIssuesCached = (app, { refresh = false } = {}) =>
+  batchCache.get(app.id, () => listAppIssues(app), { refresh });
+export const invalidateAppIssuesCache = (appId) => batchCache.invalidate(appId);
+export const resetAppIssuesCache = () => batchCache.clear();
 
 const MAX_PREFLIGHT_LINKED_ITEMS = 25;
 

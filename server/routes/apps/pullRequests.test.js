@@ -8,6 +8,7 @@ vi.mock('../../services/apps.js', () => ({
 }));
 vi.mock('../../services/appPullRequests.js', () => ({
   listAppPullRequests: vi.fn(),
+  invalidateAppPullRequestsCache: vi.fn(),
 }));
 vi.mock('../../services/appPullRequestMerge.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -38,7 +39,7 @@ vi.mock('../../services/taskSchedule.js', () => ({
 }));
 
 import * as appsService from '../../services/apps.js';
-import { listAppPullRequests } from '../../services/appPullRequests.js';
+import { invalidateAppPullRequestsCache, listAppPullRequests } from '../../services/appPullRequests.js';
 import { mergeAppPullRequest } from '../../services/appPullRequestMerge.js';
 import { getAllTasks } from '../../services/cos/cosTaskStore.js';
 import { resolveReviewLoopOptions } from '../../services/codeReview.js';
@@ -804,6 +805,14 @@ describe('app pull-request routes', () => {
     expect(response.status).toBe(400);
     expect(listAppPullRequests).not.toHaveBeenCalled();
     expect(mergeAppPullRequest).not.toHaveBeenCalled();
+  });
+
+  it('drops the cross-app cached list after a merge, but not after a plain read', async () => {
+    await request(app).get('/api/apps/app-001/pull-requests');
+    expect(invalidateAppPullRequestsCache).not.toHaveBeenCalled();
+
+    await request(app).post('/api/apps/app-001/pull-requests/17/merge');
+    expect(invalidateAppPullRequestsCache).toHaveBeenCalledWith('app-001');
   });
 
   it('defaults an unqualified merge to a merge commit that keeps the branch', async () => {
