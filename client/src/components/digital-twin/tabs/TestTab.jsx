@@ -76,6 +76,8 @@ export default function TestTab({ onRefresh }) {
 
   // Results
   const [results, setResults] = useState([]);
+  // A rejected run keeps the previous results on screen and reports here instead.
+  const [runError, setRunError] = useState(null);
   // Test ids the last run executed. Snapshotted at dispatch so the Results table
   // does not change when the live checkbox selection changes after the run.
   const [ranTestIds, setRanTestIds] = useState([]);
@@ -124,6 +126,9 @@ export default function TestTab({ onRefresh }) {
       if (!batch || payload?.requestId !== batch.id) return;
       const key = pairKey(payload.providerId, payload.model);
       if (!batch.order.includes(key) || batch.received.has(key)) return;
+      // The first reported row replaces the previous run's results (they stay on
+      // screen until then, so a rejected run keeps them).
+      setRanTestIds(batch.testIds);
       batch.received.set(key, { providerId: payload.providerId, model: payload.model, ...payload.result });
       setResults(batch.order.filter(k => batch.received.has(k)).map(k => batch.received.get(k)));
       setBatchProgress({ completed: batch.received.size, total: batch.order.length });
@@ -195,11 +200,10 @@ export default function TestTab({ onRefresh }) {
     }
 
     setRunning(true);
-    setResults([]);
+    setRunError(null);
     setBatchProgress(null);
 
     const testIds = selectedTests;
-    setRanTestIds(testIds);
     const personaId = selectedPersonaId || null;
 
     try {
@@ -207,6 +211,7 @@ export default function TestTab({ onRefresh }) {
         // Single provider test
         const { providerId, model } = selectedProviders[0];
         const result = await runSoulTests(providerId, model, testIds, personaId);
+        setRanTestIds(testIds);
         setResults([{ providerId, model, ...result }]);
       } else {
         // Multi-provider test. The listener is always mounted, so arming the
@@ -214,7 +219,8 @@ export default function TestTab({ onRefresh }) {
         const batch = {
           id: uuidv4(),
           order: selectedProviders.map(p => pairKey(p.providerId, p.model)),
-          received: new Map()
+          received: new Map(),
+          testIds
         };
         activeBatchRef.current = batch;
         setBatchProgress({ completed: 0, total: batch.order.length });
@@ -223,6 +229,7 @@ export default function TestTab({ onRefresh }) {
         // can still arrive after the HTTP response and must not overwrite it.
         // The final array is authoritative (one entry per selected pair).
         activeBatchRef.current = null;
+        setRanTestIds(testIds);
         setResults(multiResults);
       }
 
@@ -233,6 +240,7 @@ export default function TestTab({ onRefresh }) {
       // A stale/deleted persona id is rejected with 404 by the route guard —
       // self-heal the picker so the next run isn't blocked. The api helper
       // already toasts the error, so don't add a second one here.
+      setRunError(err?.message || 'Test run failed');
       if (err?.code === 'NOT_FOUND') {
         handlePersonaNotFound();
       }
@@ -520,6 +528,12 @@ export default function TestTab({ onRefresh }) {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {runError && (
+        <div role="alert" className="p-3 rounded-lg border border-port-error/30 bg-port-error/10 text-sm text-port-error">
+          Test run failed: {runError}{results.length > 0 ? ' — showing the previous results.' : ''}
         </div>
       )}
 

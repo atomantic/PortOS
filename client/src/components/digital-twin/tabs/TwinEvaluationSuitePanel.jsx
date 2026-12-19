@@ -102,6 +102,7 @@ export default function TwinEvaluationSuitePanel({
     loadError,
     running,
     results,
+    runError,
     expanded,
     setExpanded,
     run,
@@ -181,6 +182,11 @@ export default function TwinEvaluationSuitePanel({
         <div className="p-6 text-center text-sm text-gray-400">{emptyState}</div>
       ) : (
         <>
+          {runError && (
+            <p role="alert" className="text-sm text-port-error">
+              Run failed: {runError}{results.length > 0 ? ' — showing the previous results.' : ''}
+            </p>
+          )}
           {/* Results table */}
           {results.length > 0 && (
             <div className="overflow-x-auto -mx-4 sm:mx-0">

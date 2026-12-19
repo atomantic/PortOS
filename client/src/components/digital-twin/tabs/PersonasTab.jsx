@@ -1,5 +1,6 @@
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { Drama, Plus, Pencil, Trash2, Check, X, CheckCircle2, SlidersHorizontal } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import {
@@ -76,13 +77,25 @@ const fetchActivePersona = () => getActiveDigitalTwinPersona({ silent: true }).t
  * context that CoS agents see; identity-building flows stay persona-free.
  */
 export default function PersonasTab({ onRefresh }) {
-  const personasResource = useListResource(fetchPersonas);
-  const activeResource = useListResource(fetchActivePersona);
+  const personasResource = useListResource(fetchPersonas, { retainOnRetry: true });
+  const activeResource = useListResource(fetchActivePersona, { retainOnRetry: true });
   const { items: personas, setItems: setPersonas } = personasResource;
   // `undefined` = follow the server's pointer; a local activate/deactivate/delete overrides it.
   const [activeOverride, setActiveId] = useState(undefined);
   const activeId = activeOverride !== undefined ? activeOverride : (activeResource.items[0]?.id ?? null);
-  const loading = personasResource.state === 'loading' || activeResource.state === 'loading';
+  // Only the first read blanks the tab; a change-event re-read keeps the list (and any open editor) in place.
+  const settled = useRef(false);
+  if (personasResource.state !== 'loading' && activeResource.state !== 'loading') settled.current = true;
+  const loading = !settled.current && (personasResource.state === 'loading' || activeResource.state === 'loading');
+
+  // A sync or another device changed the personas or the active pointer: re-read both
+  // and follow the server's pointer again instead of a stale local override.
+  const handleChanged = () => {
+    setActiveId(undefined);
+    personasResource.retry();
+    activeResource.retry();
+  };
+  useSocketEvent('digital-twin:changed', handleChanged, { reconcile: handleChanged });
   const [busy, setBusy] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);

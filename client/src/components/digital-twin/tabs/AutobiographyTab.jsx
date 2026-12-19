@@ -20,6 +20,8 @@ import {BookOpen,
   Gauge} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StoryCraftPanel from '../StoryCraftPanel';
 import {
   getAutobiographyThemes,
@@ -99,6 +101,9 @@ export default function AutobiographyTab({ onRefresh }) {
   const [editContent, setEditContent] = useState('');
   const [updatingStoryId, setUpdatingStoryId] = useState(null);
   const [confirmingEditCancel, setConfirmingEditCancel] = useState(false);
+  const writingDirty = writing && storyContent.trim().length > 0;
+  const editDirty = editingStory !== null && editContent !== (stories.find(s => s.id === editingStory)?.content ?? editContent);
+  const leaveGuard = useUnsavedChangesGuard(writingDirty || editDirty);
 
   // Expanded story
   const [expandedStory, setExpandedStory] = useState(null);
@@ -163,8 +168,17 @@ export default function AutobiographyTab({ onRefresh }) {
   // Runs `run` now, or after the user confirms when it would silently drop a
   // non-empty prose draft.
   const guardDraft = (run) => {
-    if (writing && storyContent.trim().length > 0) setPendingDiscard({ run });
+    if (writingDirty) setPendingDiscard({ run });
     else run();
+  };
+
+  // Leaving the tab (Twin tab switch, sidebar, reload) must not drop either draft silently.
+  const discardAndLeave = () => {
+    closeWriting();
+    setEditingStory(null);
+    setEditContent('');
+    setConfirmingEditCancel(false);
+    leaveGuard.proceed();
   };
 
   const closeWriting = () => {
@@ -392,6 +406,12 @@ export default function AutobiographyTab({ onRefresh }) {
 
   return (
     <div className="space-y-6 max-w-4xl">
+      <UnsavedChangesConfirm
+        guard={leaveGuard}
+        question="Discard your unsaved story?"
+        label="Discard unsaved story"
+        onDiscard={discardAndLeave}
+      />
       {/* Header Stats */}
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2">
