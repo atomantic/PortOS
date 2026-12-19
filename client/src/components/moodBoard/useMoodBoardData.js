@@ -21,6 +21,16 @@ export default function useMoodBoardData(id) {
   const [loadError, setLoadError] = useState(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const savedName = board?.name || '';
+  const savedDescription = board?.description || '';
+  const [seenMeta, setSeenMeta] = useState({ name: savedName, description: savedDescription });
+  // Live snapshots and mutation responses advance the saved baseline. Keep
+  // each dirty draft independently while clean fields follow that baseline.
+  if (seenMeta.name !== savedName || seenMeta.description !== savedDescription) {
+    setSeenMeta({ name: savedName, description: savedDescription });
+    if (name.trim() === seenMeta.name) setName(savedName);
+    if (description === seenMeta.description) setDescription(savedDescription);
+  }
   const [savingMeta, setSavingMeta] = useState(false);
   const [extractingItemId, setExtractingItemId] = useState(null);
 
@@ -63,8 +73,6 @@ export default function useMoodBoardData(id) {
     if (data) {
       boardLoadedRef.current = true;
       setBoard(data);
-      setName(data.name || '');
-      setDescription(data.description || '');
       // Boards never serve remote URLs: re-host any external pins in the
       // background, then swap the localized board in.
       if ((data.items || []).some((it) => /^https?:\/\//i.test(it?.imageUrl || ''))) {
@@ -84,13 +92,11 @@ export default function useMoodBoardData(id) {
 
   useEffect(() => { load(); }, [load]);
 
-  // A note render was queued, finished or failed — possibly started by
-  // autopilot or another tab — so swap in the board's current items.
+  // Refresh the saved board for external mutations, render progress and reconnect.
   useEffect(() => {
     // A refetch still in flight when this effect is disposed must not write
     // its board's items into whatever board the page shows next.
     let active = true;
-    let sequence = 0;
     const onRender = async (evt) => {
       if (evt?.boardId !== id) return;
       let reported = false;
@@ -100,9 +106,9 @@ export default function useMoodBoardData(id) {
         if (evt.itemId && evt.status === 'failed' && evt.error && renderRequestRef.current !== evt.itemId) toast.error(`Render failed: ${evt.error}`);
       };
       // With no board loaded yet (first read failed or still pending) only a
-      // full load also seeds the name/description fields. A pending read may
+      // full load also resolves the initial loading state. A pending read may
       // have captured the board before this event, so let it finish and then
-      // refresh the items it returned.
+      // refresh the board it returned.
       if (!boardLoadedRef.current) {
         reportRenderFailure();
         if (!loadInFlightRef.current) {
@@ -112,23 +118,27 @@ export default function useMoodBoardData(id) {
         await loadPromiseRef.current;
         if (!active || !boardLoadedRef.current) return;
       }
-      const current = ++sequence;
+      const current = ++loadSeqRef.current;
       let error = null;
       const fresh = await getMoodBoard(id, { silent: true }).catch((err) => { error = err; return null; });
-      if (!active || current !== sequence || !mountedRef.current) return;
+      if (!active || current !== loadSeqRef.current || !mountedRef.current) return;
       if (error && !error.toasted) toast.error(error.message);
       if (!fresh) return;
-      setBoard((prev) => (prev ? { ...prev, items: fresh.items, updatedAt: fresh.updatedAt } : prev));
+      setBoard(fresh);
       reportRenderFailure();
     };
     const stopItemRender = subscribeSocketEvent('mood-board:item-render', onRender);
     const stopBoardGenerate = subscribeSocketEvent('mood-board:generate', onRender);
+    const stopBoardChanged = subscribeSocketEvent('mood-board:changed', (evt) => {
+      if (!evt?.id || evt.id === id) return onRender({ boardId: id });
+    });
     const onReconnect = () => onRender({ boardId: id });
     const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
       active = false;
       stopItemRender();
       stopBoardGenerate();
+      stopBoardChanged();
       stopReconcile();
     };
   }, [id, load, mountedRef]);
