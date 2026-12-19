@@ -276,7 +276,7 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
             <button
               type="submit"
               disabled={saving || converting}
-              className="px-6 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50"
+              className="port-btn port-btn-primary px-6"
             >
               {provider ? 'Save' : 'Create'}
             </button>

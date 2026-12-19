@@ -201,7 +201,7 @@ function ServiceCard({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => { setConfirmation(null); onSave(service, draft); }} className="px-3 py-1.5 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={() => { setConfirmation(null); onSave(service, draft); }} className="port-btn port-btn-primary">
               Save service
             </button>
             {definition && (

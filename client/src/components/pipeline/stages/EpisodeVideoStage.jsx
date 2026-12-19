@@ -220,7 +220,7 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
               type="button"
               onClick={() => submit({ force: false })}
               disabled={submitting || !usableScenes.length}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm disabled:opacity-50"
+              className="port-btn port-btn-primary gap-2"
               title={!usableScenes.length ? 'Add storyboard scenes with descriptions first' : ''}
             >
               {submitting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}

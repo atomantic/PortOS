@@ -177,7 +177,7 @@ function LayeredSheetMusic({ tabs }) {
               type="button"
               onClick={() => setView(key)}
               aria-pressed={view === key}
-              className={`px-2.5 py-1 transition-colors ${view === key ? 'bg-port-accent text-white' : 'bg-port-card text-gray-300 hover:text-white'}`}
+              className={`px-2.5 py-1 transition-colors ${view === key ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:text-white'}`}
             >
               {label}
             </button>
@@ -223,7 +223,7 @@ function LayeredSheetMusic({ tabs }) {
                 type="button"
                 onClick={() => setViewKey(t.key)}
                 aria-pressed={t.key === current.key}
-                className={`px-2.5 py-1 text-xs rounded-full border transition-colors ${t.key === current.key ? 'bg-port-accent text-white border-port-accent' : 'border-port-border text-gray-300 hover:text-white hover:border-port-accent/60'}`}
+                className={`px-2.5 py-1 text-xs rounded-full border transition-colors ${t.key === current.key ? 'bg-port-accent text-port-on-accent border-port-accent' : 'border-port-border text-gray-300 hover:text-white hover:border-port-accent/60'}`}
               >
                 {t.label}
               </button>

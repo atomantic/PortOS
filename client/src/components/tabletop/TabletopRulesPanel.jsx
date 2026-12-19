@@ -138,7 +138,7 @@ export default function TabletopRulesPanel({ game, mutate, onDirtyChange }) {
             type="button"
             onClick={save}
             disabled={!dirty || saving || Boolean(parsed.error)}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="port-btn port-btn-primary min-h-[44px] gap-2"
           >
             <Save className="h-4 w-4" aria-hidden="true" /> {saving ? 'Saving…' : 'Save'}
           </button>

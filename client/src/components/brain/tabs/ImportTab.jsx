@@ -314,7 +314,7 @@ function Stepper({ steps, activeIdx }) {
           <li key={s.id} className="flex items-center gap-2">
             <span
               className={`flex items-center justify-center w-6 h-6 rounded-full border text-xs
-                ${active ? 'bg-port-accent text-white border-port-accent' :
+                ${active ? 'bg-port-accent text-port-on-accent border-port-accent' :
                   done ? 'bg-port-success/20 text-port-success border-port-success/40' :
                   'bg-port-card text-gray-500 border-port-border'}`}
             >

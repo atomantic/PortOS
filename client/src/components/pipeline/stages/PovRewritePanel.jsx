@@ -300,7 +300,7 @@ export default function PovRewritePanel({ issue, series }) {
               onClick={handleGenerate}
               disabled={generating || !!disabledReason || !povId}
               title={disabledReason || undefined}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+              className="port-btn port-btn-primary gap-2"
             >
               {generating && generatingFor === issue.id ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
               Rewrite in another POV

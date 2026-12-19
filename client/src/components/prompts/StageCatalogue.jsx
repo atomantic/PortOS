@@ -128,7 +128,7 @@ export default function StageCatalogue({
             aria-pressed={filter.systemOnly}
             className={`text-[10px] pointer-coarse:min-h-11 px-2.5 py-1.5 rounded uppercase font-semibold transition-colors ${
               filter.systemOnly
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'bg-port-border text-gray-400 hover:text-white'
             }`}
           >

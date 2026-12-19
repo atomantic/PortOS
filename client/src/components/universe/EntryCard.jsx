@@ -138,7 +138,7 @@ function EntryCardThumbnail({ filename, alt, onClick, isPrimary = false, fallbac
       {isPrimary ? (
         <span
           title="Primary reference image"
-          className="absolute top-0.5 right-0.5 p-0.5 rounded bg-port-accent text-white"
+          className="absolute top-0.5 right-0.5 p-0.5 rounded bg-port-accent text-port-on-accent"
         >
           <Star size={8} fill="currentColor" />
         </span>

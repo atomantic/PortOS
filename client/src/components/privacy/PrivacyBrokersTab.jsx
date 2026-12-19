@@ -310,7 +310,7 @@ export default function PrivacyBrokersTab({ subjectId, consentScopes, onManageCo
           <button
             onClick={() => scanNow()}
             disabled={!scanStatus || passRunning}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
+            className="port-btn port-btn-primary gap-1.5"
           >
             {scanRunning ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
             {scanRunning ? 'Scanning…' : 'Scan now'}

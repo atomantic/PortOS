@@ -114,7 +114,7 @@ export function CatalogTypesTab() {
           </div>
           {editing === null && (
             <button type="button" onClick={startNew}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium">
+              className="port-btn port-btn-primary gap-1.5">
               <Plus size={14} aria-hidden="true" /> New type
             </button>
           )}
@@ -276,7 +276,7 @@ export function CatalogTypesTab() {
           <div className="flex justify-end gap-2">
             <button type="button" onClick={cancel} className="px-3 py-2 rounded-lg text-gray-400 hover:text-white text-sm">Cancel</button>
             <button type="button" onClick={save} disabled={busy}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white text-sm font-medium">
+              className="port-btn port-btn-primary gap-1.5">
               {busy ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save type
             </button>
           </div>

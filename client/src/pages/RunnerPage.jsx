@@ -295,7 +295,7 @@ export function RunnerPage() {
         <button
           onClick={() => setMode('ai')}
           className={`px-4 py-2 rounded-lg transition-colors ${
-            mode === 'ai' ? 'bg-port-accent text-white' : 'bg-port-card text-gray-400 hover:text-white'
+            mode === 'ai' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-400 hover:text-white'
           }`}
         >
           AI Assistant
@@ -303,7 +303,7 @@ export function RunnerPage() {
         <button
           onClick={() => setMode('command')}
           className={`px-4 py-2 rounded-lg transition-colors ${
-            mode === 'command' ? 'bg-port-accent text-white' : 'bg-port-card text-gray-400 hover:text-white'
+            mode === 'command' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-400 hover:text-white'
           }`}
         >
           Shell Command

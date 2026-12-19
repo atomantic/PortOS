@@ -60,7 +60,7 @@ export default function SearchTab({ vaultId }) {
           onClick={handleSearch}
           disabled={searching || !query.trim()}
           aria-label="Search"
-          className="min-h-[36px] px-3 py-1.5 rounded bg-port-accent text-white text-sm font-medium disabled:opacity-50 shrink-0 transition-colors"
+          className="port-btn port-btn-primary min-h-[36px] shrink-0"
         >
           {searching ? <RefreshCw size={14} className="animate-spin" /> : 'Search'}
         </button>

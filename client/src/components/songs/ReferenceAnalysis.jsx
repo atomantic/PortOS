@@ -707,7 +707,7 @@ export default function ReferenceAnalysis({
             <button
               type="button"
               onClick={applyProposal}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90"
+              className="port-studio-btn port-studio-btn-primary flex gap-1.5"
             >
               {comparePart?.isBase ? 'Apply to base melody' : comparePart ? 'Apply to current part' : 'Add as new part'}
             </button>

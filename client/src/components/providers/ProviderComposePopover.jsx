@@ -344,7 +344,7 @@ export default function ProviderComposePopover({
           ) : (
             <button
               type="button"
-              className="flex-1 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm hover:opacity-90 disabled:opacity-50"
+              className="port-btn port-btn-primary flex-1"
               disabled={!canCompose || saving}
               onClick={saveAsPreset}
             >

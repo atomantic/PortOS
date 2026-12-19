@@ -230,7 +230,7 @@ export default function StagesEditor({ splitPane, reloadKey, onDirtyChange }) {
             <button
               onClick={saveStage}
               disabled={!editor.ready || saving}
-              className="flex items-center gap-1 px-3 py-1 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded disabled:opacity-50"
+              className="port-btn port-btn-primary flex gap-1"
             >
               <Save size={14} /> Save
             </button>

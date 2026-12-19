@@ -81,7 +81,7 @@ export default function CreateWikiPage({ vaultId, folders, defaultFolder, onClos
           <button type="button" onClick={close} disabled={creating} className="min-h-[44px] rounded border border-port-border px-3 text-sm text-gray-300 hover:text-white">
             Cancel
           </button>
-          <button type="submit" disabled={!path || creating} className="min-h-[44px] rounded border border-port-accent bg-port-accent px-3 text-sm text-white hover:brightness-110 disabled:opacity-50">
+          <button type="submit" disabled={!path || creating} className="port-btn port-btn-primary min-h-[44px] hover:brightness-110">
             {creating ? 'Creating…' : 'Create page'}
           </button>
         </div>

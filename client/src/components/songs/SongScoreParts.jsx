@@ -102,7 +102,7 @@ export default function SongScoreParts({ songId, baseScore = '', baseDirty = fal
             onClick={derive}
             disabled={!canDerive}
             title={!hasBase ? 'Add a base melody first' : baseDirty ? 'Save the base melody first' : 'Derive harmony parts from the base melody'}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary flex gap-1.5"
           >
             {deriving ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
             Derive with AI

@@ -252,7 +252,7 @@ export default function MakingOfStage({ board }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setNewPostOpen((v) => !v)} disabled={busy}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+              className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1.5 pointer-fine:sm:min-h-[32px]">
               <Plus size={14} aria-hidden="true" /> New post
             </button>
             <button type="button" onClick={() => setGalleryOpen(true)} disabled={busy} className={actionBtnCls}>
@@ -290,7 +290,7 @@ export default function MakingOfStage({ board }) {
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => setNewPostOpen(false)} className={actionBtnCls}>Cancel</button>
               <button type="submit" disabled={busy || !newPostTitle.trim()}
-                className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+                className="port-studio-btn port-studio-btn-primary min-h-[44px] gap-1 pointer-fine:sm:min-h-[32px]">
                 <Plus size={13} aria-hidden="true" /> Create post
               </button>
             </div>

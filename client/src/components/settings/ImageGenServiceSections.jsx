@@ -198,7 +198,7 @@ export default function ImageGenServiceSections({ mediaTab, form }) {
             type="button"
             onClick={handleSaveHfToken}
             disabled={hfTokenBusy !== null || !hfTokenInput.trim()}
-            className="whitespace-nowrap inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-port-accent text-white text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 min-h-[40px]"
+            className="port-btn port-btn-primary whitespace-nowrap gap-2 min-h-[40px]"
           >
             {hfTokenBusy === 'saving' ? <BrailleSpinner /> : <Save size={14} />}
             Save token
@@ -273,7 +273,7 @@ export default function ImageGenServiceSections({ mediaTab, form }) {
           type="button"
           onClick={handleRenderTest}
           disabled={rendering || isDirty || !testPrompt.trim()}
-          className="flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm rounded-lg transition-colors disabled:opacity-50 min-h-[40px]"
+          className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
           title={isDirty ? 'Save settings first' : `Generate a test image with ${modeLabel(effectiveTestMode)}`}
         >
           {rendering ? <BrailleSpinner /> : <Sparkles size={14} />}

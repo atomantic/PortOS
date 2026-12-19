@@ -122,7 +122,7 @@ export default function PrivacyVaultTab({ subjectId }) {
         </div>
         <button
           onClick={openCreate}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80"
+          className="port-btn port-btn-primary gap-1.5"
         >
           <Plus size={16} /> New record
         </button>

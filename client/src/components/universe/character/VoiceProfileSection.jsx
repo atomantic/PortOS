@@ -340,7 +340,7 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
             type="button"
             onClick={designVoice}
             disabled={disabled || designingVoice}
-            className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-40"
+            className="port-studio-btn port-studio-btn-primary gap-1"
           >
             {designingVoice ? <Loader2 size={12} className="animate-spin" /> : <WandSparkles size={12} />}
             Design Candidate Voice
@@ -388,7 +388,7 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
             type="button"
             onClick={cloneVoice}
             disabled={disabled || cloningVoice || !cloneFile || !cloneConsentConfirmed}
-            className="inline-flex items-center gap-1 px-2 py-1 text-xs rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-40"
+            className="port-studio-btn port-studio-btn-primary gap-1"
           >
             {cloningVoice ? <Loader2 size={12} className="animate-spin" /> : <Mic size={12} />}
             Create Cloned Candidate

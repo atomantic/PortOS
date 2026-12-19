@@ -253,7 +253,7 @@ export default function JiraReports() {
             onClick={() => handleGenerate(filterAppId || null)}
             disabled={generating || noJiraApps}
             aria-describedby={noJiraApps ? 'jira-reports-setup' : undefined}
-            className="flex items-center gap-1.5 bg-port-accent hover:bg-port-accent/80 text-white text-sm px-3 py-1.5 rounded disabled:opacity-50"
+            className="port-btn port-btn-primary flex gap-1.5"
           >
             {generating ? <BrailleSpinner /> : <RefreshCw size={14} />}
             {generating ? 'Generating...' : 'Generate Report'}

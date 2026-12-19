@@ -175,7 +175,7 @@ export default function CreativeCastImport() {
               type="button"
               onClick={handleImport}
               disabled={importing || previewPending || !!previewError}
-              className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+              className="port-btn port-btn-primary gap-2 min-h-[40px]"
             >
               {importing && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               Import {formatCount(toCatalog)}

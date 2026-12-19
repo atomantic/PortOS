@@ -135,7 +135,7 @@ export default function WeekView({ accounts }) {
                   className={`flex-1 min-w-[44px] min-h-[44px] text-center py-2 text-xs font-medium border-l border-port-border ${isToday ? 'text-port-accent' : 'text-gray-400'}`}
                 >
                   <div>{formatWeekdayShort(day)}</div>
-                  <div className={`text-lg ${isToday ? 'bg-port-accent text-white rounded-full w-8 h-8 flex items-center justify-center mx-auto' : ''}`}>
+                  <div className={`text-lg ${isToday ? 'bg-port-accent text-port-on-accent rounded-full w-8 h-8 flex items-center justify-center mx-auto' : ''}`}>
                     {day.getDate()}
                   </div>
                 </button>

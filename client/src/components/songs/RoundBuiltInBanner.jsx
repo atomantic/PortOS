@@ -21,7 +21,7 @@ export default function RoundBuiltInBanner({ onRefresh, refreshing }) {
             type="button"
             onClick={() => { onRefresh(); setConfirming(false); }}
             disabled={refreshing}
-            className="flex-1 sm:flex-none px-2.5 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary flex-1 sm:flex-none"
           >
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>

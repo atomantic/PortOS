@@ -281,7 +281,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                       type="button"
                       onClick={handleGenerateMusic}
                       disabled={generating || rendering || !!activeEngineReason || !genPrompt.trim() || isTextOverLimit(genPrompt, MUSIC_PROMPT_LIMIT)}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm disabled:opacity-50"
+                      className="port-btn port-btn-primary gap-2"
                     >
                       {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                       {generating ? 'Queueing…' : 'Generate'}
@@ -385,7 +385,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                           onClick={() => handleAttach(track)}
                           disabled={isCurrent || isAttaching}
                           title={isCurrent ? 'Already attached to this issue' : 'Attach to this issue'}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-port-accent text-white text-xs disabled:opacity-50"
+                          className="port-studio-btn port-studio-btn-primary gap-1"
                         >
                           {isAttaching ? <Loader2 size={12} className="animate-spin" /> : null}
                           {isCurrent ? 'Attached' : 'Attach'}

@@ -150,7 +150,7 @@ export default function MonthView({ accounts }) {
                         type="button"
                         aria-label={`View day events for ${formatDateFull(cell.date)}`}
                         onClick={e => openDay(cell, e.currentTarget)}
-                        className={`text-xs mb-0.5 w-[44px] h-[44px] flex items-center justify-center rounded hover:bg-port-border focus-visible:outline focus-visible:outline-port-accent ${isToday ? 'bg-port-accent text-white' : cell.isCurrentMonth ? 'text-gray-300' : 'text-gray-600'}`}
+                        className={`text-xs mb-0.5 w-[44px] h-[44px] flex items-center justify-center rounded hover:bg-port-border focus-visible:outline focus-visible:outline-port-accent ${isToday ? 'bg-port-accent text-port-on-accent' : cell.isCurrentMonth ? 'text-gray-300' : 'text-gray-600'}`}
                       >
                         {cell.date.getDate()}
                       </button>

@@ -70,7 +70,7 @@ export default function Authors() {
           <button
             type="button"
             onClick={() => navigate('/authors/new')}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm"
+            className="port-btn port-btn-primary gap-2"
           >
             <Plus size={16} aria-hidden="true" />
             New Author

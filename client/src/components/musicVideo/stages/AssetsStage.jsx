@@ -313,7 +313,7 @@ export default function AssetsStage({ board }) {
               {(importing.projects || []).map((p) => <option key={p.id} value={p.id}>{p.name || 'Untitled'}{p.version > 1 ? ` (v${p.version})` : ''}</option>)}
             </select>
             <button type="button" disabled={!importing.fromId || working} onClick={runImport}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+              className="port-btn port-btn-primary min-h-[44px] gap-1 pointer-fine:sm:min-h-[32px]">
               {working && <Activity size={14} className="animate-spin" />}Add
             </button>
             <button type="button" disabled={working} onClick={() => setImporting(null)} className={ACTION}>Cancel</button>
@@ -434,7 +434,7 @@ function LibraryAdd({ projectId, onAdded, onCancel }) {
           </button>
         )}
         <button type="button" disabled={!picked.size || busy} onClick={add}
-          className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-accent px-3 font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
+          className="port-btn port-btn-primary min-h-[44px] gap-1 pointer-fine:sm:min-h-[32px]">
           {busy && <Activity size={14} className="animate-spin" />}Add {formatCount(picked.size, { fallback: '0' })}
         </button>
         <button type="button" disabled={busy} onClick={onCancel} className={ACTION}>Cancel</button>

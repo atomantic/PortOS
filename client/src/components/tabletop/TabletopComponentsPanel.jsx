@@ -254,7 +254,7 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
                 <button
                   type="submit"
                   disabled={!newName.trim()}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+                  className="port-btn port-btn-primary min-h-[44px] gap-2"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" /> Add
                 </button>
@@ -524,7 +524,7 @@ function ComponentEditor({ game, component, mutate, onClose, onRender, rendering
         <button
           type="submit"
           disabled={saving || !dirty || !draft.name.trim() || !sizeOk || !quantityOk || overLimit}
-          className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+          className="port-btn port-btn-primary min-h-[44px]"
         >
           {saving ? 'Saving…' : 'Save'}
         </button>

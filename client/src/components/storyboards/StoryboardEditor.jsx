@@ -449,7 +449,7 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
           <div className="py-10 text-center space-y-3">
             <p className="text-sm text-gray-400">Start with the first story beat, or draw the beats from a plot summary.</p>
             <button type="button" onClick={addBeat} disabled={pending === 'beat'}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+              className="port-btn port-btn-primary min-h-[44px] gap-1.5">
               <Plus size={16} aria-hidden="true" /> Beat
             </button>
             <button type="button" onClick={() => setPlotOpen(true)} className={`${headerButton} ml-2`}>

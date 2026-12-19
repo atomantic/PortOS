@@ -174,7 +174,7 @@ function InstancesContent() {
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => openDrawer('add')}
-                className="min-h-[44px] inline-flex items-center gap-1 rounded-lg bg-port-accent px-3 text-sm text-white">
+                className="port-btn port-btn-primary min-h-[44px] gap-1">
                 <Plus size={16} /> Add peer
               </button>
               <button type="button" onClick={() => openDrawer('settings')}

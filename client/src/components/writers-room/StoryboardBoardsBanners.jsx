@@ -58,7 +58,7 @@ export function StoryboardSetup({
             title={blockedByDirty ? 'Save first' : undefined}
             className={`mt-1.5 inline-flex items-center gap-1 px-2 py-1 text-[10px] pointer-coarse:min-h-11 rounded disabled:opacity-50 ${
               primary
-                ? 'bg-port-accent text-white hover:bg-port-accent/80'
+                ? 'bg-port-accent text-port-on-accent hover:bg-port-accent/80'
                 : 'border border-port-border text-gray-300 hover:bg-port-border/40'
             }`}
           >
@@ -115,7 +115,7 @@ export function StoryboardSetup({
         type="button"
         onClick={onRunFullPipeline}
         disabled={isRunning || !onRunFullPipeline || dirty}
-        className="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-port-accent text-white text-[11px] rounded hover:bg-port-accent/80 disabled:opacity-50"
+        className="port-btn port-btn-primary w-full flex gap-1.5 text-[11px]"
         title={dirty ? 'Save first' : 'Runs all three steps sequentially: characters → settings → Adapt. Skip if you want to run them individually.'}
       >
         {isRunning ? <Loader2 size={12} className="animate-spin" /> : <ArrowRight size={12} />}

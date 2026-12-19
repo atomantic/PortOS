@@ -131,7 +131,7 @@ export default function RenderTab({
               canonSelection: Object.fromEntries(TRUNK_TABS.map((t) => [t.kind, 'all'])),
             })}
             disabled={renderDisabled || totalEverything === 0}
-            className="px-4 py-2 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded flex items-center gap-2 min-h-[40px]"
+            className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
             title="Render every canon entry + every variation + every composite board with these knobs"
           >
             {rendering ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}

@@ -212,7 +212,7 @@ function PortosShellView() {
           )}
           <button
             onClick={startNewSession}
-            className="flex items-center gap-1.5 px-2.5 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm transition-colors min-h-[44px] min-w-[44px] shrink-0"
+            className="port-btn port-btn-primary flex gap-1.5 min-h-[44px] min-w-[44px] shrink-0"
             title="Start new session"
           >
             <Power size={16} />

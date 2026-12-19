@@ -216,7 +216,7 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
                     <button
                       type="button"
                       onClick={() => onPythonPathChange(check.suggestedArm64Python)}
-                      className="mt-2 inline-flex items-center gap-1.5 px-2 py-1 text-xs bg-port-accent hover:bg-port-accent/80 text-white rounded"
+                      className="port-studio-btn port-studio-btn-primary mt-2 gap-1.5"
                     >
                       <Wand2 size={12} /> Switch to {check.suggestedArm64Python}
                     </button>
@@ -248,7 +248,7 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
                     type="button"
                     onClick={handleCreateVenv}
                     disabled={creatingVenv}
-                    className="flex items-center gap-2 px-3 py-2 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded-lg disabled:opacity-50 min-h-[40px]"
+                    className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
                   >
                     {creatingVenv ? <BrailleSpinner /> : <Box size={14} />}
                     {creatingVenv ? 'Creating venv…' : 'Create PortOS venv'}
@@ -259,7 +259,7 @@ export default function LocalSetupPanel({ pythonPath, onPythonPathChange, onPack
                   type="button"
                   onClick={handleInstall}
                   disabled={installing}
-                  className="flex items-center gap-2 px-3 py-2 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded-lg disabled:opacity-50 min-h-[40px]"
+                  className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
                 >
                   {installing ? <BrailleSpinner /> : <Terminal size={14} />}
                   {installing ? 'Installing…' : `Install ${check.missing.length} missing package${check.missing.length === 1 ? '' : 's'}`}

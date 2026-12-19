@@ -196,7 +196,7 @@ export default function CreativeCommissions() {
         actions={(
           <Link
             to={NEW_COMMISSION_PATH}
-            className="flex items-center gap-2 bg-port-accent hover:bg-blue-600 text-white px-3 py-2 rounded text-sm font-medium"
+            className="port-btn port-btn-primary flex gap-2"
           >
             <Plus className="w-4 h-4" /> New Commission
           </Link>

@@ -48,7 +48,7 @@ const SETUP_EVENTS = ['providers:changed', 'provider-readiness:changed'];
 const readSetup = ({ signal }) => getRecommendedLocalSetup({ silent: true, signal });
 
 const ACTION_ICONS = { download: Download, play: Play, terminal: TerminalSquare, wand: Wand2 };
-const PRIMARY_ACTION_CLASS = 'inline-flex min-h-[36px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-accent bg-port-accent px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-port-accent/85';
+const PRIMARY_ACTION_CLASS = 'port-studio-btn port-studio-btn-primary min-h-[36px] pointer-coarse:min-h-11 gap-1.5';
 const SETUP_ACTION_CLASS = 'inline-flex min-h-[36px] pointer-coarse:min-h-11 items-center gap-1.5 rounded-lg border border-port-accent/50 bg-port-accent/20 px-3 py-1.5 text-xs font-medium text-port-accent transition-colors hover:bg-port-accent/30';
 
 function SetupActionButton({ icon: Icon, busy, disabled, onClick, variant, children }) {

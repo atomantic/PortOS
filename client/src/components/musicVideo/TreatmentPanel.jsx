@@ -203,7 +203,7 @@ export default function TreatmentPanel({ project, treatment: api, storyboardAppr
               ...(selection.providerId ? { providerId: selection.providerId } : {}),
               ...(selection.model ? { model: selection.model } : {}),
             })}
-            className="flex items-center gap-1 bg-port-accent text-white disabled:opacity-50 rounded px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
+            className="port-studio-btn port-studio-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0">
             <Sparkles size={13} /> {api.compiling ? 'Compiling…' : (arc ? 'Recompile with AI' : 'Compile with AI')}
           </button>
           <button type="button" disabled={!analyzed || api.compiling} onClick={() => api.compile({ useAi: false })}

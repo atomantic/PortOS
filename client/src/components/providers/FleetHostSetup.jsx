@@ -89,7 +89,7 @@ export default function FleetHostSetup({ compact = false, hideFallback = false, 
       .catch(() => setStopNote('Could not stop the host. Check that Docker is responding, then try again.'))
       .finally(() => setStopping(false));
   };
-  const actionClass = 'inline-flex items-center justify-center min-h-[40px] px-3 py-2 rounded-lg bg-port-accent text-white text-sm disabled:opacity-50';
+  const actionClass = 'port-btn port-btn-primary min-h-[40px]';
   const loadError = statusError ? 'Could not check this machine. Retry to detect hardware and model readiness.' : '';
   const title = status?.recommendation.title || 'Recommended model host setup';
   if (compact) {

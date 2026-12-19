@@ -26,7 +26,7 @@ export default function PostStartCard({
   const primaryCtaClass = `w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
     mode === 'train' && !primaryAction?.to
       ? 'bg-port-accent-2 hover:bg-port-accent-2/80 text-port-on-accent-2'
-      : 'bg-port-accent hover:bg-port-accent/80 text-white'
+      : 'bg-port-accent hover:bg-port-accent/80 text-port-on-accent'
   }`;
   const primaryCtaInner = primaryAction && (
     <>
@@ -117,7 +117,7 @@ export default function PostStartCard({
           className={`flex-1 flex items-center justify-center gap-2 px-6 py-3 ${
             mode === 'train'
               ? 'bg-port-accent-2/70 hover:bg-port-accent-2/80 text-port-on-accent-2'
-              : 'bg-port-accent hover:bg-port-accent/80 text-white'
+              : 'bg-port-accent hover:bg-port-accent/80 text-port-on-accent'
           } disabled:opacity-50 disabled:cursor-not-allowed font-medium rounded-lg transition-colors`}
         >
           {mode === 'train' ? <Dumbbell size={18} /> : <Play size={18} />}
@@ -149,7 +149,7 @@ export default function PostStartCard({
           onClick={() => setMode('test')}
           className={`flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
             mode === 'test'
-              ? 'bg-port-accent text-white'
+              ? 'bg-port-accent text-port-on-accent'
               : 'bg-port-bg border border-port-border text-gray-400 hover:text-white'
           }`}
         >

@@ -202,7 +202,7 @@ export default function OrchestrationTab() {
         {!editingProfile && profilesLoaded && profiles.length > 0 && (
           <button
             onClick={handleStartCreate}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm font-medium transition-colors self-start sm:self-auto"
+            className="port-btn port-btn-primary gap-2 self-start sm:self-auto"
           >
             <Plus size={16} />
             New Profile
@@ -364,7 +364,7 @@ export default function OrchestrationTab() {
             <button
               onClick={handleSave}
               disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
+              className="port-btn port-btn-primary gap-2"
             >
               <Check size={16} />
               {saving ? 'Saving…' : 'Save Profile'}
@@ -380,7 +380,7 @@ export default function OrchestrationTab() {
           <p className="text-gray-400">No orchestration profiles configured.</p>
           <button
             onClick={handleStartCreate}
-            className="px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm font-medium transition-colors"
+            className="port-btn port-btn-primary"
           >
             Create your first profile
           </button>

@@ -335,7 +335,7 @@ export default function RapidReaderPage() {
                 type="button"
                 onClick={() => startAt(0)}
                 disabled={!text.trim()}
-                className="inline-flex items-center gap-2 min-h-10 px-4 py-2 rounded-lg bg-port-accent text-white font-medium disabled:opacity-40 disabled:cursor-not-allowed hover:bg-port-accent/90"
+                className="port-btn port-btn-primary gap-2 min-h-10"
               >
                 <Zap size={16} /> Start reading
               </button>
@@ -457,7 +457,7 @@ export default function RapidReaderPage() {
                 type="button"
                 onClick={() => loadBook()}
                 disabled={loadingBook}
-                className="inline-flex items-center justify-center min-h-10 px-3 py-2 rounded-md bg-port-accent text-white text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-port-accent/90"
+                className="port-btn port-btn-primary min-h-10"
               >
                 {loadingBook ? 'Loading…' : 'Load Accelerando'}
               </button>

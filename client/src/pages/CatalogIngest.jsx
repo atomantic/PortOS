@@ -707,7 +707,7 @@ export default function CatalogIngest() {
                 Cancel
               </button>
               <button type="button" onClick={handleBulkImport} disabled={bulkSubmitting || !bulkText.trim()}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium">
+                className="port-btn port-btn-primary gap-2">
                 {bulkSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                 {bulkSubmitting ? 'Importing…' : 'Import'}
               </button>
@@ -758,7 +758,7 @@ export default function CatalogIngest() {
                 </div>
                 <div className="flex items-center justify-end">
                   <button type="submit" disabled={submitting || !url.trim()}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium">
+                    className="port-btn port-btn-primary gap-2">
                     {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
                     {submitting ? 'Fetching…' : 'Fetch & Ingest'}
                   </button>
@@ -780,7 +780,7 @@ export default function CatalogIngest() {
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <label htmlFor="ingest-text" className="block text-sm font-medium text-white">{babble ? 'Babble freely — no need to organize or judge yet' : 'Raw text'}</label>
                     <button type="submit" disabled={submitting || !rawText.trim() || isTextOverLimit(rawText, textLimit)}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium">
+                      className="port-btn port-btn-primary gap-2">
                       {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                       {submitting ? 'Working…' : babble ? 'Prune into suggestions' : 'Ingest'}
                     </button>
@@ -878,7 +878,7 @@ export default function CatalogIngest() {
                       type="button"
                       onClick={handleRetry}
                       disabled={submitting}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent hover:bg-port-accent/90 text-white text-xs font-medium"
+                      className="port-studio-btn port-studio-btn-primary gap-1.5"
                     >
                       <RotateCcw size={12} aria-hidden="true" /> Retry extraction
                     </button>

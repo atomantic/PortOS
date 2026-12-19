@@ -25,7 +25,7 @@ export default function StageModelField({ value, onChange, providers, disabled =
             type="button"
             disabled={disabled}
             onClick={() => onChange({ provider: null, model: 'default' })}
-            className={`px-2 py-1 text-xs rounded transition-colors ${!value.provider ? 'bg-port-accent text-white' : 'bg-port-border text-gray-400 hover:text-white'}`}
+            className={`px-2 py-1 text-xs rounded transition-colors ${!value.provider ? 'bg-port-accent text-port-on-accent' : 'bg-port-border text-gray-400 hover:text-white'}`}
           >
             Tier
           </button>
@@ -37,7 +37,7 @@ export default function StageModelField({ value, onChange, providers, disabled =
               onChange({ provider: first?.id || '', model: first?.defaultModel || '' });
             }}
             disabled={disabled || providers.length === 0}
-            className={`px-2 py-1 text-xs rounded transition-colors ${value.provider ? 'bg-port-accent text-white' : 'bg-port-border text-gray-400 hover:text-white'} disabled:opacity-50`}
+            className={`px-2 py-1 text-xs rounded transition-colors ${value.provider ? 'bg-port-accent text-port-on-accent' : 'bg-port-border text-gray-400 hover:text-white'} disabled:opacity-50`}
           >
             Specific
           </button>

@@ -138,7 +138,7 @@ function ImportPanel({ intake }) {
 
       {!preview ? (
         <button onClick={analyze} disabled={analyzing}
-          className="inline-flex items-center gap-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white px-4 py-2 rounded">
+          className="port-btn port-btn-primary gap-2">
           {analyzing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
           {analyzing ? 'Analyzing… (this can take a minute)' : 'Analyze'}
         </button>
@@ -336,7 +336,7 @@ export default function StoryBuilderIndex() {
             </div>
             <button
               onClick={create} disabled={creating}
-              className="inline-flex items-center gap-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white px-4 py-2 rounded"
+              className="port-btn port-btn-primary gap-2"
             >
               {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               Create &amp; begin

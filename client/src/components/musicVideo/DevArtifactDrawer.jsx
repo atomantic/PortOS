@@ -131,7 +131,7 @@ export default function DevArtifactDrawer({
                   <RotateCcw size={14} aria-hidden="true" /> {openNotes.length ? 'Regenerate with notes' : 'Regenerate'}
                 </button>
                 {stage.status === 'review' && (
-                  <button type="button" disabled={busy} onClick={() => castAndSets.approveAndContinue()} className={`${buttonClass} bg-port-accent text-white`}>
+                  <button type="button" disabled={busy} onClick={() => castAndSets.approveAndContinue()} className={`${buttonClass} bg-port-accent text-port-on-accent`}>
                     <CheckCircle2 size={14} aria-hidden="true" /> Approve &amp; continue
                   </button>
                 )}
@@ -139,7 +139,7 @@ export default function DevArtifactDrawer({
             ) : (
               <>
                 <button type="button" disabled={busy || reviewedStatus === 'approved'} onClick={() => ops.review(artifact.id, { status: 'approved', ...versionField })}
-                  className={`${buttonClass} bg-port-accent text-white`}>
+                  className={`${buttonClass} bg-port-accent text-port-on-accent`}>
                   <CheckCircle2 size={14} aria-hidden="true" /> {owner.versionReview ? `Approve v${shown}` : 'Approve'}
                 </button>
                 <button type="button" disabled={busy}

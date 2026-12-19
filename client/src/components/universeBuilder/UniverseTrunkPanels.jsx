@@ -100,7 +100,7 @@ export function TrunkView({
             <button
               onClick={handleAddBucket}
               disabled={!newBucketName.trim()}
-              className="text-xs px-2 py-1.5 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded min-h-[32px]"
+              className="port-studio-btn port-studio-btn-primary min-h-[32px]"
             >
               Add
             </button>

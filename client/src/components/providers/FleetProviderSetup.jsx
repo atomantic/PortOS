@@ -481,7 +481,7 @@ export default function FleetProviderSetup({
             <button
               type="submit"
               disabled={saving || selfHostLoading}
-              className="px-4 py-2 rounded-lg bg-port-accent hover:bg-port-accent/80 text-white disabled:opacity-50"
+              className="port-btn port-btn-primary"
             >
               {saving
                 ? (targetProviderId ? 'Updating…' : 'Creating…')

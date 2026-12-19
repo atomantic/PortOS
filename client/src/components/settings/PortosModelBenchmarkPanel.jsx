@@ -233,7 +233,7 @@ export default function PortosModelBenchmarkPanel() {
                 <Square size={15} /> Stop
               </button>
             ) : (
-              <button type="button" onClick={() => setConfirmRun(true)} disabled={!canBenchmark} aria-expanded={confirmRun} aria-controls={confirmRun ? 'confirm-portos-benchmark' : undefined} className="inline-flex items-center justify-center gap-2 rounded-lg bg-port-accent px-4 py-2 font-medium text-white disabled:opacity-50">
+              <button type="button" onClick={() => setConfirmRun(true)} disabled={!canBenchmark} aria-expanded={confirmRun} aria-controls={confirmRun ? 'confirm-portos-benchmark' : undefined} className="port-btn port-btn-primary gap-2">
                 <Play size={16} /> Run five tasks
               </button>
             )}
@@ -268,8 +268,8 @@ export default function PortosModelBenchmarkPanel() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-lg border border-port-border p-1" role="group" aria-label="Chart usage metric">
-              <button type="button" aria-pressed={chartMetric === 'tokens'} onClick={() => setChartMetric('tokens')} className={`rounded-md px-3 py-1.5 text-sm ${chartMetric === 'tokens' ? 'bg-port-accent text-white' : 'text-port-text-muted'}`}>Tokens</button>
-              <button type="button" aria-pressed={chartMetric === 'cost'} onClick={() => setChartMetric('cost')} className={`rounded-md px-3 py-1.5 text-sm ${chartMetric === 'cost' ? 'bg-port-accent text-white' : 'text-port-text-muted'}`}>API equivalent</button>
+              <button type="button" aria-pressed={chartMetric === 'tokens'} onClick={() => setChartMetric('tokens')} className={`rounded-md px-3 py-1.5 text-sm ${chartMetric === 'tokens' ? 'bg-port-accent text-port-on-accent' : 'text-port-text-muted'}`}>Tokens</button>
+              <button type="button" aria-pressed={chartMetric === 'cost'} onClick={() => setChartMetric('cost')} className={`rounded-md px-3 py-1.5 text-sm ${chartMetric === 'cost' ? 'bg-port-accent text-port-on-accent' : 'text-port-text-muted'}`}>API equivalent</button>
             </div>
             <div className="text-sm text-port-text-muted">{plotted.length} scored runs · {observations.length} total records</div>
           </div>

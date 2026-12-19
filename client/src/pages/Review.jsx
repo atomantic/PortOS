@@ -371,7 +371,7 @@ export default function Review() {
             <button
               type="submit"
               disabled={!newTodo.trim()}
-              className="px-3 py-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-white text-sm font-medium transition-colors flex items-center gap-1.5"
+              className="port-btn port-btn-primary flex gap-1.5"
             >
               <Plus size={16} />
               Add

@@ -184,7 +184,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                         aria-disabled={nextBlocked || undefined}
                         aria-describedby={nextHintId}
                         title={nextReason}
-                        className={`inline-flex min-w-[44px] min-h-[44px] justify-center items-center gap-1 text-sm bg-port-accent text-white px-2 py-2 rounded ${
+                        className={`inline-flex min-w-[44px] min-h-[44px] justify-center items-center gap-1 text-sm bg-port-accent text-port-on-accent px-2 py-2 rounded ${
                           nextBlocked ? 'opacity-40 cursor-not-allowed' : 'hover:bg-port-accent/80'
                         }`}
                       >

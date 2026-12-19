@@ -186,7 +186,7 @@ export default function PipelineContinuityBible() {
             // ledger on every retry until the manuscript or canon changes.
             onClick={() => handleGenerate(completed)}
             disabled={busy}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+            className="port-btn port-btn-primary gap-2"
             title={completed ? 'Re-extract the facts ledger from canon + the current manuscript' : 'Build the facts ledger from canon + the drafted manuscript'}
           >
             {busy ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}

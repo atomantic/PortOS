@@ -49,7 +49,7 @@ export default function VoiceSetupGuide({ cfg, installPiper, patch, speech, brai
     </div>
     {error && <p role="alert" className="text-sm text-port-error-text">{error}</p>}
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" disabled={saving} onClick={onSave} className="min-h-11 rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50">
+      <button type="button" disabled={saving} onClick={onSave} className="port-btn port-btn-primary min-h-11">
         {saving ? 'Setting up Voice…' : buttonLabel}
       </button>
       {cfg.enabled && !error && !installPiper && !saving && <>

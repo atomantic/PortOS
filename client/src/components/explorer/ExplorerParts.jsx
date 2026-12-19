@@ -15,7 +15,7 @@ export const explorePath = (filename) => `/explorer/${encodeURIComponent(filenam
 export const exploreButtonClass = 'min-h-11 inline-flex items-center justify-center gap-1.5 rounded border border-port-accent px-3 py-2 text-sm text-port-accent hover:bg-port-accent/10 disabled:opacity-40';
 export const explorePrimaryClass = 'port-btn port-btn-primary min-h-11 gap-1.5';
 export const exploreIconClass = 'h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full text-gray-300 hover:bg-port-border/60 hover:text-white disabled:opacity-40';
-export const exploreSendClass = 'h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-40';
+export const exploreSendClass = 'h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full bg-port-accent text-port-on-accent hover:bg-port-accent/80 disabled:opacity-40';
 export const exploreBarClass = 'flex items-end gap-1.5';
 export const exploreBarFieldClass = 'min-h-11 min-w-0 flex-1 resize-none rounded-3xl border border-port-border bg-port-bg px-4 py-2.5 text-sm text-white focus:border-port-accent focus:outline-none';
 export const exploreFieldClass = 'w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white focus:border-port-accent focus:outline-none';

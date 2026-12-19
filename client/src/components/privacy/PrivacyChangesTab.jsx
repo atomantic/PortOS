@@ -185,7 +185,7 @@ export default function PrivacyChangesTab({ subjectId }) {
         <p className="text-xs text-gray-500 max-w-lg">
           Declare "field X changed from A to B" — every org holding the old value is flagged for an update, and you work the checklist until everyone is current.
         </p>
-        <button onClick={() => setDrawerOpen(true)} disabled={vaultRecords === null} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 self-start disabled:opacity-50">
+        <button onClick={() => setDrawerOpen(true)} disabled={vaultRecords === null} className="port-btn port-btn-primary gap-1.5 self-start">
           <Plus size={16} /> Declare change
         </button>
       </div>

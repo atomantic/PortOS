@@ -97,7 +97,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
           <button
             type="submit"
             disabled={running || !request.trim() || overLimit}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="port-btn port-btn-primary min-h-[44px] gap-2"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             {running ? 'Drafting…' : 'Draft'}
@@ -134,7 +134,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
             <button
               type="button"
               onClick={() => { onAdd(result); setResult(null); }}
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white"
+              className="port-btn port-btn-primary min-h-[44px]"
             >
               Load into editor
             </button>
@@ -193,7 +193,7 @@ export default function TabletopWriterPanel({ game, target, kind = null, placeho
               type="button"
               onClick={addSelected}
               disabled={adding || kept.size === 0}
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              className="port-btn port-btn-primary min-h-[44px]"
             >
               {adding ? 'Adding…' : `Add ${kept.size} selected`}
             </button>

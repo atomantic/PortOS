@@ -725,7 +725,7 @@ export default function AutobiographyTab({ onRefresh }) {
             onClick={() => setFilterTheme(null)}
             className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
               !filterTheme
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'bg-port-card text-gray-400 hover:text-white border border-port-border'
             }`}
           >
@@ -739,7 +739,7 @@ export default function AutobiographyTab({ onRefresh }) {
               onClick={() => setFilterTheme(filterTheme === theme.id ? null : theme.id)}
               className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                 filterTheme === theme.id
-                  ? 'bg-port-accent text-white'
+                  ? 'bg-port-accent text-port-on-accent'
                   : 'bg-port-card text-gray-400 hover:text-white border border-port-border'
               }`}
             >

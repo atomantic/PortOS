@@ -20,7 +20,7 @@ export default function VolumeCoverEditorBox({
             type="button"
             onClick={onRenderProof}
             disabled={renderingProof}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-40"
+            className="port-studio-btn port-studio-btn-primary gap-1"
             title={proofTitle}
           >
             {renderingProof ? <Loader2 size={10} className="animate-spin" /> : <ImageIcon size={10} />}
@@ -30,7 +30,7 @@ export default function VolumeCoverEditorBox({
             type="button"
             onClick={onRenderFinal}
             disabled={renderingFinal}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-40"
+            className="port-studio-btn port-studio-btn-primary gap-1"
             title={finalTitle}
           >
             {renderingFinal ? <Loader2 size={10} className="animate-spin" /> : <Layers size={10} />}

@@ -156,7 +156,7 @@ export default function LengthProfilePicker({ issue, onChange, disabled = false 
                 onClick={saveCustom}
                 disabled={applyDisabled}
                 title={applyDisabled ? 'Enter a page count and minute count to apply' : 'Save custom length profile'}
-                className="mt-2 w-full px-2 py-1 rounded bg-port-accent text-white text-xs font-medium hover:bg-port-accent/90 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-port-accent"
+                className="port-studio-btn port-studio-btn-primary mt-2 w-full disabled:hover:bg-port-accent"
               >
                 Apply custom length
               </button>

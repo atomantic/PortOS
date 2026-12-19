@@ -132,7 +132,7 @@ export default function CatalogDirectionTextEditor({ project, direction, busy, o
       </div>
       <p className="text-xs text-port-text-muted">Saving changes only these words: nothing re-renders and the approval stays. A prop or element without a name and description is left out. Rebuild the guide to show the new text.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!dirty || overLimit} onClick={() => onSave(edits).then((res) => { if (res) setOpen(false); })} className={`${buttonClass} bg-port-accent text-white`}>
+        <button type="button" disabled={!dirty || overLimit} onClick={() => onSave(edits).then((res) => { if (res) setOpen(false); })} className={`${buttonClass} bg-port-accent text-port-on-accent`}>
           <Save size={14} aria-hidden="true" /> Save direction text
         </button>
         <button type="button" onClick={() => { setDraft(draftFrom(direction)); setOpen(false); }} className={`${buttonClass} text-port-text-muted`}>Cancel</button>

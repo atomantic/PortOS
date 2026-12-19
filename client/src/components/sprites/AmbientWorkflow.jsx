@@ -64,7 +64,7 @@ export default function AmbientWorkflow({
         {candidate?.path && (
           <div className="flex items-center gap-2">
             <img className="h-20 w-20 rounded object-contain" style={checkerboardStyle(5)} src={spriteAssetUrl(record.id, candidate.path)} alt="Ambient reference candidate" />
-            <button type="button" disabled={locking} onClick={lock} className="flex items-center gap-1 rounded bg-port-accent px-2 py-1.5 text-xs text-white disabled:opacity-50"><Lock className="w-3 h-3" /> Freeze reference</button>
+            <button type="button" disabled={locking} onClick={lock} className="port-studio-btn port-studio-btn-primary flex gap-1"><Lock className="w-3 h-3" /> Freeze reference</button>
           </div>
         )}
         {/* A correction is ADDITIVE (#3134) — it keeps the design above and

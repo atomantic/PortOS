@@ -111,7 +111,7 @@ function SynthesisBody({ targetLabel, boardId, styleNotes, influences, locked, o
           onClick={synthesize}
           disabled={busy}
           className={`inline-flex min-h-[38px] items-center gap-2 rounded px-3 py-2 text-sm disabled:opacity-50 ${
-            result ? 'border border-port-border text-gray-200 hover:bg-white/5' : 'bg-port-accent text-white'
+            result ? 'border border-port-border text-gray-200 hover:bg-white/5' : 'bg-port-accent text-port-on-accent'
           }`}
         >
           {running ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
@@ -123,7 +123,7 @@ function SynthesisBody({ targetLabel, boardId, styleNotes, influences, locked, o
             onClick={adopt}
             disabled={busy || !result.diff?.hasChanges}
             title={result.diff?.hasChanges ? `Apply the proposed style guide to the ${targetLabel}` : 'The current guidance already matches the proposal'}
-            className="inline-flex min-h-[38px] items-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50"
+            className="port-btn port-btn-primary min-h-[38px] gap-2"
           >
             {adopting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
             Adopt style

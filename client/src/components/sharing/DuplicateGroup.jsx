@@ -21,7 +21,7 @@ export default function DuplicateGroup({ kind, label, group, onMerge, onRenamed,
         </h3>
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => onMerge(kind, group.records)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent hover:bg-port-accent/90 text-white text-xs font-medium">
+            className="port-studio-btn port-studio-btn-primary gap-1.5">
             <GitMerge size={13} /> Merge…
           </button>
           <button type="button" onClick={onKeepBoth}

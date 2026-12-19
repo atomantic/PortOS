@@ -307,7 +307,7 @@ function MoodBoardEditor({ id }) {
             type="button"
             onClick={handleSaveMeta}
             disabled={savingMeta || isTextOverLimit(description, DESCRIPTION_LIMIT)}
-            className="min-h-[40px] flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="port-btn port-btn-primary min-h-[40px] flex gap-1.5"
           >
             <Save className="w-4 h-4" aria-hidden="true" /> Save
           </button>
@@ -418,7 +418,7 @@ function MoodBoardEditor({ id }) {
                     type="button"
                     onClick={handleSaveMeta}
                     disabled={savingMeta || isTextOverLimit(description, DESCRIPTION_LIMIT)}
-                    className="min-h-[40px] flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+                    className="port-btn port-btn-primary min-h-[40px] flex gap-1.5"
                   >
                     <Save className="w-4 h-4" aria-hidden="true" /> Save prompt
                   </button>

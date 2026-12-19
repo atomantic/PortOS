@@ -42,7 +42,7 @@ export default function WorkEditorVoicePanel({
           type="button"
           onClick={onSave}
           disabled={saving || [...(exemplars || []), ...(antiExemplars || [])].some(({ passage }) => isTextOverLimit(passage, VOICE_EXEMPLAR_PASSAGE_MAX))}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
+          className="port-btn port-btn-primary gap-1.5"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
           {saving ? 'Saving…' : 'Save voice'}

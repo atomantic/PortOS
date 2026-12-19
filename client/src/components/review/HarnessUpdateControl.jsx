@@ -82,7 +82,7 @@ export default function HarnessUpdateControl({ harness, warningDays, onWarningDa
         {showAgeWarning && <button type="button" onClick={() => onUpdate({ ...harness, ticket: reference.ticket })} disabled={disabled || changed}
           className="rounded border border-port-border px-3 py-2 text-gray-300 disabled:opacity-40">Update now anyway</button>}
         <button type="button" onClick={() => onUpdate({ ...harness, ticket: reference.ticket })} disabled={disabled || changed}
-          className="rounded bg-port-accent px-3 py-2 text-white disabled:opacity-40">{showAgeWarning ? 'Update now for urgent security' : 'Start update'}</button>
+          className="port-btn port-btn-primary">{showAgeWarning ? 'Update now for urgent security' : 'Start update'}</button>
       </div>
     </div>}
   </div>;

@@ -136,7 +136,7 @@ export default function TabletopSimulatePanel({ game }) {
               <Pause className="h-4 w-4" aria-hidden="true" /> Stop
             </button>
           ) : (
-            <button type="button" onClick={run} className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white">
+            <button type="button" onClick={run} className="port-btn port-btn-primary min-h-[44px] gap-2">
               <FlaskConical className="h-4 w-4" aria-hidden="true" /> Run simulation
             </button>
           )}

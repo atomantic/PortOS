@@ -254,7 +254,7 @@ export default function MusicVideo() {
         onKeyDown={(e) => { if (e.key === 'Escape') setRenamingId(null); }}
         className="min-w-0 flex-1 basis-48 sm:max-w-md bg-port-bg border border-port-border rounded px-2 py-1.5 text-base sm:text-sm"
       />
-      <button type="submit" disabled={!renameDraft.trim()} className="rounded bg-port-accent px-3 py-1.5 text-sm text-white disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0">Save</button>
+      <button type="submit" disabled={!renameDraft.trim()} className="port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0">Save</button>
       <button type="button" onClick={() => setRenamingId(null)} className="rounded border border-port-border px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0">Cancel</button>
     </form>
   ) : null;
@@ -653,7 +653,7 @@ export default function MusicVideo() {
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="flex items-center gap-1 bg-port-accent text-white rounded px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0"
+              className="port-btn port-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0"
             >
               <Plus size={15} /> New project
             </button>
@@ -719,7 +719,7 @@ export default function MusicVideo() {
             <div role="group" aria-label="Filter projects by status" className="flex flex-wrap gap-2">
               {[['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress'], ['archived', 'Archive']].map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}
-                  className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent text-white' : 'border-port-border hover:bg-port-card'}`}>
+                  className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent text-port-on-accent' : 'border-port-border hover:bg-port-card'}`}>
                   {label}
                 </button>
               ))}

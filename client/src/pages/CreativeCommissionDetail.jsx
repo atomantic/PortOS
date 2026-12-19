@@ -227,7 +227,7 @@ function CommissionDetail({ id }) {
     return (
       <div className="max-w-6xl mx-auto text-center py-16">
         <p className="text-gray-300 mb-3">That commission no longer exists.</p>
-        <Link to="/creative-commission" className="inline-flex items-center gap-2 bg-port-accent text-white px-3 py-1.5 rounded text-sm">
+        <Link to="/creative-commission" className="port-btn port-btn-primary gap-2">
           <ArrowLeft className="w-4 h-4" /> Back to commissions
         </Link>
       </div>
@@ -244,7 +244,7 @@ function CommissionDetail({ id }) {
         <div className="flex items-center justify-center gap-2">
           <button
             onClick={() => reloadCommission()}
-            className="inline-flex items-center gap-2 bg-port-accent text-white px-3 py-1.5 rounded text-sm"
+            className="port-btn port-btn-primary gap-2"
           >
             Retry
           </button>
@@ -296,7 +296,7 @@ function CommissionDetail({ id }) {
               disabled={running || !!runBlockedReason}
               title={runBlockedReason || 'Run now (ignores schedule)'}
               aria-label={`Run commission ${commission.name} now`}
-              className="flex items-center gap-1.5 bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white px-3 py-2 rounded text-sm font-medium"
+              className="port-btn port-btn-primary flex gap-1.5"
             >
               <Zap className={`w-4 h-4 ${running ? 'animate-pulse' : ''}`} /> Run now
             </button>

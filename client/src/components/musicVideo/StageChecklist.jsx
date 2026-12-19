@@ -100,7 +100,7 @@ export default function StageChecklist({ items, onAction, onRevert, headerAnchor
                     disabled={action.disabled || (!!action.run && busy)}
                     title={action.reason}
                     className={`flex min-h-[44px] shrink-0 items-center gap-1 rounded px-2 py-1 text-xs disabled:opacity-50 pointer-fine:sm:min-h-0 ${action === item.action
-                      ? (action.run ? 'bg-port-accent font-medium text-white' : 'border border-port-border text-port-accent')
+                      ? (action.run ? 'bg-port-accent font-medium text-port-on-accent' : 'border border-port-border text-port-accent')
                       : 'text-port-text-muted hover:text-port-accent'}`}
                   >
                     {action.label} {!action.run && <ArrowRight size={12} aria-hidden="true" />}

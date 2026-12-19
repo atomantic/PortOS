@@ -173,7 +173,7 @@ function TabletopIndex() {
           <button
             type="submit"
             disabled={creating || !name.trim()}
-            className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="port-btn port-btn-primary mt-3 min-h-[44px] gap-2"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             {creating ? 'Creating…' : `Create ${TABLETOP_FORMAT_LABELS[format].toLowerCase()}`}

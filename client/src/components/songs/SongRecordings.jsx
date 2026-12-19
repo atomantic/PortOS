@@ -236,7 +236,7 @@ export default function SongRecordings({ recordings = [], layers = [], onChange,
               <Square size={14} /> Stop & save
             </button>
           ) : (
-            <button type="button" onClick={startRecording} disabled={saving || starting} className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50">
+            <button type="button" onClick={startRecording} disabled={saving || starting} className="port-studio-btn port-studio-btn-primary flex gap-1.5">
               {saving || starting ? <Loader2 size={14} className="animate-spin" /> : <Mic size={14} />}
               {saving ? 'Saving…' : starting ? 'Opening mic…' : 'Record take'}
             </button>

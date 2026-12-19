@@ -422,7 +422,7 @@ export default function MediaHistory({ galleryRoute = false }) {
             }}
             className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
               verifyMode
-                ? 'bg-port-accent text-white border-port-accent'
+                ? 'bg-port-accent text-port-on-accent border-port-accent'
                 : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'
             }`}
           >
@@ -438,7 +438,7 @@ export default function MediaHistory({ galleryRoute = false }) {
             }}
             className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
               stitchMode
-                ? 'bg-port-accent text-white border-port-accent'
+                ? 'bg-port-accent text-port-on-accent border-port-accent'
                 : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'
             }`}
           >

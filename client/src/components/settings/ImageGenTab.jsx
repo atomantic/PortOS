@@ -608,7 +608,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
           type="button"
           onClick={handleSave}
           disabled={saving || !isDirty}
-          className="flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm rounded-lg transition-colors disabled:opacity-50 min-h-[40px]"
+          className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
         >
           {saving ? <BrailleSpinner /> : <Save size={14} />}
           Save

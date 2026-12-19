@@ -60,7 +60,7 @@ export default function RoundReadView({ song, setField, onRefreshTemplate, refre
             type="button"
             onClick={() => onToggleStack?.(!stackOpen)}
             aria-pressed={stackOpen}
-            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border transition-colors ${stackOpen ? 'bg-port-accent text-white border-port-accent' : 'border-port-border text-gray-300 hover:text-white hover:border-port-accent/60'}`}
+            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border transition-colors ${stackOpen ? 'bg-port-accent text-port-on-accent border-port-accent' : 'border-port-border text-gray-300 hover:text-white hover:border-port-accent/60'}`}
           >
             <Layers size={13} /> {stackOpen ? 'Hide stack' : 'Stack parts'}
           </button>
