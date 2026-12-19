@@ -1,0 +1,251 @@
+/** Pure aggregation and formatting for `npm run audit:ci` (#24221). */
+
+import { parseArgs } from 'node:util';
+import { FULL_SUITE_SHARDS } from '../lib/ciPlanOutput.js';
+import { table } from './report.js';
+
+export const DEFAULT_RUNS = 30;
+export const MAX_RUNS = 200;
+export const CI_AUDIT_USAGE = `Usage: npm run audit:ci -- [--runs <integer between 1 and ${MAX_RUNS}>] [--json] [--help]`;
+export const GH_UNAVAILABLE_NEXT_STEP = 'Install GitHub CLI (gh) and authenticate with `gh auth login`, then rerun.';
+
+const SHARD_SUFFIX_RE = /\s+\(\d+\/\d+\)$/;
+const SERVER_SHARD_RE = /^Server tests \((\d+)\/(\d+)\)$/;
+const SERVER_TEST_STEP = 'Run server tests';
+
+/** Parse CLI arguments for `scripts/audit/ci.js`. */
+export function parseCiAuditArgs(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      runs: { type: 'string', default: String(DEFAULT_RUNS) },
+      json: { type: 'boolean', default: false },
+      help: { type: 'boolean', default: false },
+    },
+  });
+  const runs = Number(values.runs);
+  if (!/^\d+$/.test(values.runs) || !Number.isSafeInteger(runs) || runs < 1 || runs > MAX_RUNS) {
+    throw new Error(`--runs must be an integer between 1 and ${MAX_RUNS}.`);
+  }
+  return { runs, json: values.json, help: values.help };
+}
+
+/** Quantile (`p` in 0..100) using linear interpolation on finite numeric samples. */
+export function percentile(values, p) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+  if (sorted.length === 1) return sorted[0];
+  const rank = (p / 100) * (sorted.length - 1);
+  const low = Math.floor(rank);
+  const high = Math.ceil(rank);
+  if (low === high) return sorted[low];
+  return sorted[low] + (sorted[high] - sorted[low]) * (rank - low);
+}
+
+/** Normalize a job name into its family by stripping trailing shard indices `(i/n)`. */
+export function jobFamily(name) {
+  return String(name ?? 'unknown').replace(SHARD_SUFFIX_RE, '').trim() || 'unknown';
+}
+
+function secondsBetween(startIso, endIso) {
+  if (!startIso || !endIso) return null;
+  const start = Date.parse(startIso);
+  const end = Date.parse(endIso);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  return Math.max(0, (end - start) / 1000);
+}
+
+const round1 = (value) => (value === null ? null : Math.round(value * 10) / 10);
+const round2 = (value) => (value === null ? null : Math.round(value * 100) / 100);
+
+/**
+ * Aggregate CI runs, per-run job details, and per-file timing artifacts into
+ * the structured `audit:ci` report.
+ */
+export function buildCiAuditReport({
+  runs = [],
+  jobsByRunId = new Map(),
+  timingFiles = [],
+  timingSourceRunId = null,
+  shardCount = FULL_SUITE_SHARDS.server,
+}) {
+  const nonCancelled = [];
+  let cancelledSkipped = 0;
+  for (const run of runs) {
+    if (run?.conclusion === 'cancelled') cancelledSkipped++;
+    else nonCancelled.push(run);
+  }
+
+  const wallByEvent = new Map();
+  const familyTotals = new Map();
+  const queueWaits = [];
+  const shardSamples = Array.from({ length: shardCount }, () => []);
+  const shardRatios = [];
+  let fullShardRuns = 0;
+
+  for (const run of nonCancelled) {
+    const jobs = jobsByRunId.get(run.id) ?? [];
+    const runStartMs = Date.parse(run.run_started_at || run.created_at);
+    let maxCompletedMs = NaN;
+    for (const job of jobs) {
+      if (job?.conclusion === 'skipped') continue;
+      const completedMs = Date.parse(job.completed_at);
+      if (Number.isFinite(completedMs) && (!Number.isFinite(maxCompletedMs) || completedMs > maxCompletedMs)) {
+        maxCompletedMs = completedMs;
+      }
+      const duration = secondsBetween(job.started_at, job.completed_at);
+      if (duration !== null) {
+        const family = jobFamily(job.name);
+        const current = familyTotals.get(family) ?? { jobs: 0, jobSeconds: 0 };
+        current.jobs += 1;
+        current.jobSeconds += duration;
+        familyTotals.set(family, current);
+      }
+      const wait = secondsBetween(job.created_at, job.started_at);
+      if (wait !== null) queueWaits.push(wait);
+    }
+
+    const wallSeconds = Number.isFinite(runStartMs) && Number.isFinite(maxCompletedMs)
+      ? Math.max(0, (maxCompletedMs - runStartMs) / 1000)
+      : secondsBetween(run.run_started_at || run.created_at, run.updated_at);
+    if (wallSeconds !== null) {
+      const event = String(run.event || 'unknown');
+      const list = wallByEvent.get(event) ?? [];
+      list.push(wallSeconds);
+      wallByEvent.set(event, list);
+    }
+
+    // Collect "Run server tests" step duration for runs where all shards completed.
+    const shardDurations = new Map();
+    for (const job of jobs) {
+      const match = SERVER_SHARD_RE.exec(String(job.name ?? ''));
+      if (!match) continue;
+      const idx = Number(match[1]);
+      const total = Number(match[2]);
+      if (total !== shardCount || idx < 1 || idx > shardCount) continue;
+      const step = Array.isArray(job.steps)
+        ? job.steps.find((entry) => entry?.name === SERVER_TEST_STEP)
+        : null;
+      const duration = step ? secondsBetween(step.started_at, step.completed_at) : null;
+      if (duration !== null) shardDurations.set(idx, duration);
+    }
+    if (shardDurations.size === shardCount) {
+      fullShardRuns++;
+      const values = [];
+      for (let i = 1; i <= shardCount; i++) {
+        const duration = shardDurations.get(i);
+        shardSamples[i - 1].push(duration);
+        values.push(duration);
+      }
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      if (min > 0) shardRatios.push(max / min);
+    }
+  }
+
+  const wallTimeByEvent = [...wallByEvent.entries()]
+    .map(([event, values]) => ({
+      event,
+      runs: values.length,
+      p50s: round1(percentile(values, 50)),
+      p90s: round1(percentile(values, 90)),
+    }))
+    .sort((a, b) => (b.runs - a.runs) || a.event.localeCompare(b.event));
+
+  const totalJobSeconds = [...familyTotals.values()].reduce((sum, entry) => sum + entry.jobSeconds, 0);
+  const jobFamilyShare = [...familyTotals.entries()]
+    .map(([family, { jobs, jobSeconds }]) => ({
+      family,
+      jobs,
+      jobSeconds: Math.round(jobSeconds),
+      share: totalJobSeconds > 0 ? round1((jobSeconds / totalJobSeconds) * 100) : 0,
+    }))
+    .sort((a, b) => (b.jobSeconds - a.jobSeconds) || a.family.localeCompare(b.family));
+
+  const shards = shardSamples.map((values, idx) => ({
+    shard: idx + 1,
+    runs: values.length,
+    p50s: round1(percentile(values, 50)),
+    p90s: round1(percentile(values, 90)),
+    maxs: values.length ? round1(Math.max(...values)) : null,
+  }));
+  const shardMedians = shards.map((entry) => entry.p50s).filter((value) => value !== null && value > 0);
+  const medianRatio = shardMedians.length === shardCount
+    ? round2(Math.max(...shardMedians) / Math.min(...shardMedians))
+    : null;
+
+  const slowestFiles = [...timingFiles]
+    .filter((entry) => entry?.file && Number.isFinite(entry?.ms))
+    .sort((a, b) => (b.ms - a.ms) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+    .slice(0, 10)
+    .map(({ file, ms }) => ({ file, ms: Math.round(ms) }));
+
+  return {
+    version: 1,
+    runsFetched: runs.length,
+    runsAnalyzed: nonCancelled.length,
+    cancelledSkipped,
+    totalJobSeconds: Math.round(totalJobSeconds),
+    wallTimeByEvent,
+    jobFamilyShare,
+    queueWait: {
+      jobs: queueWaits.length,
+      p50s: round1(percentile(queueWaits, 50)),
+      p90s: round1(percentile(queueWaits, 90)),
+    },
+    serverShards: {
+      shardCount,
+      fullRuns: fullShardRuns,
+      shards,
+      ratioP50: round2(percentile(shardRatios, 50)),
+      ratioP90: round2(percentile(shardRatios, 90)),
+      medianRatio,
+    },
+    timingSourceRunId,
+    slowestFiles,
+  };
+}
+
+const fmtSec = (value) => (value === null ? 'n/a' : `${value.toFixed(1)}s`);
+const fmtRatio = (value) => (value === null ? 'n/a' : `${value.toFixed(2)}x`);
+
+/** Render the `audit:ci` report as Markdown. */
+export function renderCiAuditMarkdown(report) {
+  const { serverShards, queueWait } = report;
+  const sections = [
+    `# CI audit (last ${report.runsFetched} completed runs)`,
+    `Analyzed ${report.runsAnalyzed} non-cancelled runs (${report.cancelledSkipped} cancelled skipped), ${report.totalJobSeconds} total job-seconds.`,
+    '## Wall time by event',
+    table(
+      ['Event', 'Runs', 'p50', 'p90'],
+      report.wallTimeByEvent.map(({ event, runs, p50s, p90s }) => [event, runs, fmtSec(p50s), fmtSec(p90s)]),
+    ),
+    '## Job-seconds share by job family',
+    table(
+      ['Job family', 'Jobs', 'Job-seconds', 'Share'],
+      report.jobFamilyShare.map(({ family, jobs, jobSeconds, share }) => [family, jobs, jobSeconds, `${share.toFixed(1)}%`]),
+    ),
+    '## Queue wait',
+    queueWait.jobs > 0
+      ? `p50: ${fmtSec(queueWait.p50s)}, p90: ${fmtSec(queueWait.p90s)} (${queueWait.jobs} jobs).`
+      : 'No job queue-wait samples available.',
+    `## Server test shards ("${SERVER_TEST_STEP}" step, ${serverShards.fullRuns} full runs)`,
+    table(
+      ['Shard', 'Runs', 'p50', 'p90', 'Max'],
+      serverShards.shards.map(({ shard, runs, p50s, p90s, maxs }) => [
+        `${shard}/${serverShards.shardCount}`, runs, fmtSec(p50s), fmtSec(p90s), fmtSec(maxs),
+      ]),
+    ),
+    `Max/min shard ratio: p50 ${fmtRatio(serverShards.ratioP50)}, p90 ${fmtRatio(serverShards.ratioP90)}, median-to-median ${fmtRatio(serverShards.medianRatio)}.`,
+    report.timingSourceRunId
+      ? `## Slowest ten server test files (run ${report.timingSourceRunId})`
+      : '## Slowest ten server test files',
+    report.slowestFiles.length > 0
+      ? table(
+        ['File', 'Duration'],
+        report.slowestFiles.map(({ file, ms }) => [file, `${(ms / 1000).toFixed(2)}s`]),
+      )
+      : 'No server-test-timings artifacts found in recent green main runs yet.',
+  ];
+  return sections.join('\n\n');
+}

@@ -21,7 +21,7 @@ import {
 import { isClientBrowserSuite } from './importReach.js';
 import { CLIENT_HEAVY_BROWSER_OWNERS } from './testMemoSharding.js';
 import { readMemoReads } from './testMemo/readCoverage.js';
-import { EXCLUSIVE_CAPTURE_TESTS, EXCLUSIVE_TESTS, vitestCaptureProjects } from '../vitestCiPool.js';
+import { vitestCaptureProjects } from '../vitestCiPool.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
 import { createFactsCache } from './testMemo/factsCache.js';
 import { createDiskFs } from './testMemo.js';
@@ -30,7 +30,6 @@ import { FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, shardIndexes } from './ciPl
 import { buildCiTestPlan } from '../ci-test-plan.js';
 import { browserProfileAcceptedVerdicts, browserTestProfileArgs } from './browserTestProfiles.js';
 import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
-import { getAlwaysRunTests } from './ciPlanRules.js';
 import { listWorkspaceTests, toRepoPath } from './workspaceTests.js';
 
 // Synthetic green run results include a worker record of zero repository reads.
@@ -1298,7 +1297,7 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(serverShardSlice(extras, shardOptions(1))).toEqual(vitestShardSlice(extras, shardOptions(1)));
   });
 
-  it('balances pinned duration, non-capture serial suites and structural guards in the server CI inventory', () => {
+  it('partitions every server test file with valid generated owners and co-located CTC suites', () => {
     const scope = 'server';
     const repoRoot = repoRootDir;
     const files = listWorkspaceTests(scope, { repoRoot, env: { PORTOS_CI_BROWSER_OWNER: 'unit' } })
@@ -1308,99 +1307,14 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(slices.flat().sort()).toEqual([...files].sort());
 
     const heavy = Object.keys(SERVER_HEAVY_SHARD_OWNERS);
+    expect(heavy.length).toBeGreaterThan(0);
     expect(files).toEqual(expect.arrayContaining(heavy));
-    const serial = EXCLUSIVE_TESTS.filter((file) => !EXCLUSIVE_CAPTURE_TESTS.includes(file))
-      .map((file) => toRepoPath(scope, file));
-    expect(heavy).toEqual(expect.arrayContaining(serial));
-    const serialCounts = slices.map((slice) => slice.filter((file) => serial.includes(file)).length);
-    expect(Math.max(...serialCounts) - Math.min(...serialCounts)).toBeLessThanOrEqual(1);
-
-    const guards = ['repo', 'runtime', 'modules'].map((name) => `server/test/guards/${name}.guard.test.js`);
-    expect(getAlwaysRunTests()).toEqual(expect.arrayContaining(guards));
-    guards.forEach((guard, i) => expect(slices[i]).toContain(guard));
-
-    // Keep the slow capture suites apart in both cold and memoized plans.
-    const slowCaptureOwners = [
-      'scripts/ci-test-plan.test.js',
-      'scripts/run-ci-tests.shardIntegration.test.js',
-      'scripts/lib/testMemo.disk.test.js',
-      'server/services/databaseMaintenanceCutover.test.js',
-    ].map((file) => SERVER_HEAVY_SHARD_OWNERS[file]);
-    expect([...new Set(slowCaptureOwners)].sort()).toEqual(shardIndexes('full', count));
-
-    const formerlyColocated = [
-      'scripts/db-lifecycle-dispatch.test.js',
-      'scripts/vitestCiPool.test.js',
-      'server/services/backup.authority.test.js',
-      'server/services/musicVideo/autonomousService.delivery.test.js',
-      'server/services/musicVideo/documentGeneration.test.js',
-    ].map((file) => SERVER_HEAVY_SHARD_OWNERS[file]);
-    expect([...new Set(formerlyColocated)].sort()).toEqual(shardIndexes('full', count));
-
-    // Hosted cold run 45880186629, mapped onto the current inventory. Use two
-    // effective workers for the parallel file timings and count serial files
-    // in full. This estimates relative load from the fixed timing sample.
-    const seconds = {
-      'scripts/ci-test-plan.test.js': 20.78,
-      'scripts/db-lifecycle-dispatch.test.js': 17.91,
-      // Local pregate measured the serial splits separately (#23430).
-      'scripts/lib/testMemo.disk.test.js': 14.31,
-      'scripts/lib/testMemoRunner.test.js': 20.02,
-      // Local estimate (no hosted timing yet): both spawn a Python boundary check (#23764).
-      'scripts/ml/align_lyrics_ctc.test.js': 4,
-      'scripts/ml/avatarforcing/avatarforcing.test.js': 4,
-      'scripts/ml/generate_ltx2.mlxCache.test.js': 10.08,
-      'scripts/pregate.test.js': 22.25,
-      'scripts/run-ci-tests.selection.test.js': 10.45,
-      'scripts/run-ci-tests.shardIntegration.test.js': 11.23,
-      'scripts/run-ci-tests.launcherIntegration.test.js': 15.62,
-      'scripts/runCiTestsClientFixture.test.js': 27.77,
-      'scripts/setup-voice.ps1.test.js': 17.69,
-      // Replace the pre-split updater total with both suite timings from run 49590919312.
-      'scripts/update-headless-checkout.test.js': 28.89,
-      'scripts/update-headless-recovery.test.js': 13.31,
-      'scripts/vitestCiPool.test.js': 11.32,
-      'scripts/vitestSiblingSweep.test.js': 9.84,
-      'scripts/vitestTempRoot.test.js': 5.79,
-      'scripts/workspaceCaches.test.js': 2.66,
-      'server/lib/databaseMaintenanceWorker.test.js': 17.59,
-      'server/lib/workTracker.trackerInstructions.test.js': 0.41,
-      'server/routes/cosAgentRoutes.ownershipResponse.test.js': 0.20,
-      'server/routes/musicVideoBlender.test.js': 12.25,
-      'server/routes/musicVideoDcp.test.js': 10.14,
-      'server/scripts/run-local-code-review.test.js': 5.96,
-      'server/services/agent/agentTuiSpawning.test.js': 1.51,
-      'server/services/backup.authority.test.js': 9.43,
-      'server/services/claimBranchCleanup.integration.test.js': 21.19,
-      'server/services/creativeDirector/videoAssembly.test.js': 0.02,
-      'server/services/databaseMaintenanceCutover.test.js': 16.48,
-      'server/services/eidoverse/eidoverseWorld.runtime.test.js': 9.24,
-      'server/services/git.sharedRecovery.test.js': 2.85,
-      'server/services/musicVideo/audioAnalysis.test.js': 22.34,
-      // Divide the historical 9.15 s total by the split suites' measured runtime shares.
-      'server/services/musicVideo/autonomousService.checkpoints.test.js': 2.26,
-      'server/services/musicVideo/autonomousService.delivery.test.js': 2.41,
-      'server/services/musicVideo/autonomousService.orchestrator.test.js': 1.77,
-      'server/services/musicVideo/autonomousService.pipeline.test.js': 2.71,
-      'server/services/musicVideo/cast/castAndSetsService.test.js': 30.18,
-      'server/services/musicVideo/documentGeneration.test.js': 7.55,
-      'server/services/musicVideo/publishKit.test.js': 0.64,
-      'server/services/musicVideo/sharingCopy.test.js': 0.22,
-      // Receipt-scale sample from hosted run 48981011856, after #22741 added 10,001 rows.
-      'server/services/peer/peerUsage.test.js': 5.24,
-      'server/services/repoRepairCompletion.test.js': 15.20,
-      'server/services/updateExecutor.deferred.test.js': 11.62,
-      'server/test/guards/modules.guard.test.js': 3.73,
-      'server/test/guards/repo.guard.test.js': 7.54,
-      'server/test/guards/runtime.guard.test.js': 7.21,
-    };
-    expect(Object.keys(seconds).sort()).toEqual([...heavy].sort());
-    const unpinnedSeconds = [150.2, 148.6, 126.4, 131.0];
-    const smokeBootSeconds = 5;
-    const estimates = slices.map((slice, i) => slice.filter((file) => SERVER_HEAVY_SHARD_OWNERS[file])
-      .reduce((total, file) => total + seconds[file] / (serial.includes(file) ? 1 : 2),
-        unpinnedSeconds[i] + (i === 0 ? smokeBootSeconds : 0)));
-    expect(Math.max(...estimates) - Math.min(...estimates)).toBeLessThanOrEqual(25);
+    for (const [file, owner] of Object.entries(SERVER_HEAVY_SHARD_OWNERS)) {
+      expect(owner, file).toBeGreaterThanOrEqual(1);
+      expect(owner, file).toBeLessThanOrEqual(count);
+    }
+    expect(SERVER_HEAVY_SHARD_OWNERS['scripts/ml/align_lyrics_ctc.test.js'])
+      .toBe(SERVER_HEAVY_SHARD_OWNERS['scripts/ml/avatarforcing/avatarforcing.test.js']);
   });
 
   it('partitions all four Windows slices exactly like Vitest\'s sequencer', () => {

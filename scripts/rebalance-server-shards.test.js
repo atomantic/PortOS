@@ -1,0 +1,184 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { POSITION_INVARIANCE_FAILURE, shiftSourceText } from './lib/positionInvariance.js';
+import { buildManifestFromTimings, MANIFEST_RELATIVE_PATH } from './rebalance-server-shards.js';
+import {
+  DEFAULT_CO_LOCATED_GROUPS, formatShardPrediction, parseVitestLogTimings, rebalanceServerShards,
+} from './lib/serverShardRebalance.js';
+import { loadServerHeavyShardOwners, SERVER_HEAVY_SHARD_OWNERS, vitestShardSlice } from './lib/testMemoSharding.js';
+import { readCiJobs } from './lib/ciWorkflowJobs.js';
+
+const REPO_ROOT = join(import.meta.dirname, '..');
+
+describe('rebalanceServerShards', () => {
+  const fixtureFiles = [
+    'scripts/ml/align_lyrics_ctc.test.js',
+    'scripts/ml/avatarforcing/avatarforcing.test.js',
+    'server/lib/heavyA.test.js',
+    'server/lib/heavyB.test.js',
+    'server/lib/heavyC.test.js',
+    'server/lib/heavyD.test.js',
+    'server/lib/light1.test.js',
+    'server/lib/light2.test.js',
+    'server/lib/light3.test.js',
+    'server/lib/light4.test.js',
+    'server/lib/light5.test.js',
+    'server/lib/light6.test.js',
+  ];
+
+  const fixtureTimings = [
+    { file: 'server/lib/heavyA.test.js', ms: 30000 },
+    { file: 'server/lib/heavyB.test.js', ms: 24000 },
+    { file: 'server/lib/heavyC.test.js', ms: 18000 },
+    { file: 'server/lib/heavyD.test.js', ms: 12000 },
+    { file: 'scripts/ml/align_lyrics_ctc.test.js', ms: 4000 },
+    { file: 'scripts/ml/avatarforcing/avatarforcing.test.js', ms: 3500 },
+    { file: 'server/lib/light1.test.js', ms: 2500 },
+    { file: 'server/lib/light2.test.js', ms: 2000 },
+    { file: 'server/lib/light3.test.js', ms: 1500 },
+    { file: 'server/lib/light4.test.js', ms: 1000 },
+    { file: 'server/lib/light5.test.js', ms: 800 },
+    { file: 'server/lib/light6.test.js', ms: 600 },
+    { file: 'server/lib/deletedSuite.test.js', ms: 99000 },
+  ];
+
+  it('assigns heavy suites greedily over hashed remainders, keeps CTC suites co-located, and drops missing files', () => {
+    const existing = new Set(fixtureFiles);
+    const result = rebalanceServerShards({
+      timings: fixtureTimings,
+      allFiles: fixtureFiles,
+      repoRoot: '/repo',
+      shardCount: 4,
+      thresholdMs: 5000,
+      fileExists: (file) => existing.has(file),
+    });
+
+    expect(result.droppedMissing).toEqual(['server/lib/deletedSuite.test.js']);
+    expect(result.manifest.owners).not.toHaveProperty('server/lib/deletedSuite.test.js');
+    // Unpinned light files stay on their hash slices.
+    for (let i = 1; i <= 6; i++) {
+      expect(result.manifest.owners).not.toHaveProperty(`server/lib/light${i}.test.js`);
+    }
+    // Both CTC suites are co-located on one shard even though each is below 5000ms.
+    const ctcA = result.manifest.owners['scripts/ml/align_lyrics_ctc.test.js'];
+    const ctcB = result.manifest.owners['scripts/ml/avatarforcing/avatarforcing.test.js'];
+    expect(ctcA).toBeGreaterThanOrEqual(1);
+    expect(ctcA).toBeLessThanOrEqual(4);
+    expect(ctcA).toBe(ctcB);
+
+    // Verify greedy starting totals match the hashed remainder of unpinned files.
+    const pinnedSet = new Set(Object.keys(result.manifest.owners));
+    const timingByFile = new Map(fixtureTimings.map(({ file, ms }) => [file, ms]));
+    const expectedRemainder = [1, 2, 3, 4].map((index) => (
+      vitestShardSlice(fixtureFiles, { repoRoot: '/repo', scope: 'server', index, count: 4 })
+        .filter((file) => !pinnedSet.has(file))
+        .reduce((sum, file) => sum + (timingByFile.get(file) ?? 0), 0)
+    ));
+    expect(result.unpinnedShardMs).toEqual(expectedRemainder);
+
+    // Every heavy suite is assigned, and the predicted totals stay tightly balanced.
+    for (const heavy of ['heavyA', 'heavyB', 'heavyC', 'heavyD']) {
+      expect(result.manifest.owners[`server/lib/${heavy}.test.js`]).toBeGreaterThanOrEqual(1);
+    }
+    const spread = Math.max(...result.predictedShardMs) - Math.min(...result.predictedShardMs);
+    expect(spread).toBeLessThanOrEqual(15000);
+    expect(formatShardPrediction(result)).toContain('Ratio (max/min):');
+  });
+
+  it('is deterministic for a given timing input regardless of input order', () => {
+    const existing = new Set(fixtureFiles);
+    const a = buildManifestFromTimings({
+      timings: fixtureTimings,
+      allFiles: fixtureFiles,
+      repoRoot: '/repo',
+      fileExists: (file) => existing.has(file),
+    });
+    const b = buildManifestFromTimings({
+      timings: [...fixtureTimings].reverse(),
+      allFiles: [...fixtureFiles].reverse(),
+      repoRoot: '/repo',
+      fileExists: (file) => existing.has(file),
+    });
+    expect(a.json).toBe(b.json);
+  });
+
+  it('is position-invariant when source text in the input files shifts', () => {
+    // The manifest is keyed by repo-relative file path only, never line numbers.
+    // Shifting source text in the generator's own inputs must yield byte-identical JSON.
+    const existing = new Set(fixtureFiles);
+    const baseline = buildManifestFromTimings({
+      timings: fixtureTimings,
+      allFiles: fixtureFiles,
+      repoRoot: '/repo',
+      fileExists: (file) => existing.has(file),
+    }).json;
+    const shiftedTimings = fixtureTimings.map((entry) => ({
+      ...entry,
+      sourcePreview: shiftSourceText(`// ${entry.file}\nexport {};\n`),
+    }));
+    const shifted = buildManifestFromTimings({
+      timings: shiftedTimings,
+      allFiles: fixtureFiles,
+      repoRoot: '/repo',
+      fileExists: (file) => existing.has(file),
+    }).json;
+    expect(shifted, POSITION_INVARIANCE_FAILURE).toBe(baseline);
+  });
+
+  it('drops missing entries at load time with a single console.log line', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'portos-shard-owners-'));
+    try {
+      const manifestPath = join(scratch, 'serverShardOwners.generated.json');
+      writeFileSync(manifestPath, JSON.stringify({
+        version: 1,
+        shardCount: 4,
+        owners: {
+          'server/lib/present.test.js': 1,
+          'server/lib/goneA.test.js': 2,
+          'server/lib/goneB.test.js': 3,
+        },
+      }));
+      const logs = [];
+      const owners = loadServerHeavyShardOwners({
+        manifestPath,
+        fileExists: (rel) => rel === 'server/lib/present.test.js',
+        log: (line) => logs.push(line),
+      });
+      expect(owners).toEqual({ 'server/lib/present.test.js': 1 });
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toContain('dropped 2 missing file(s)');
+      expect(logs[0]).toContain('server/lib/goneA.test.js');
+      expect(logs[0]).toContain('server/lib/goneB.test.js');
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('parses Vitest log timings including gh caret-escaped ANSI codes', () => {
+    const sample = [
+      'Server tests (1/4)\tUNKNOWN STEP\t2026-12-19T05:18:04Z  ^[[32m✓^[[39m ^[[30m^[[46m parallel ^[[49m^[[39m services/repoRepairCompletion.test.js ^[[2m(^[[22m^[[2m42 tests^[[22m^[[2m)^[[22m^[[33m 10228^[[2mms^[[22m^[[39m',
+      'Server tests (3/4)\tUNKNOWN STEP\t2026-12-19T05:18:05Z  \x1b[32m✓\x1b[39m \x1b[30m\x1b[46m capture \x1b[49m\x1b[39m ../scripts/ci-test-plan.test.js (12 tests) 14.5s',
+    ].join('\n');
+    expect(parseVitestLogTimings(sample, 'server')).toEqual([
+      { file: 'scripts/ci-test-plan.test.js', ms: 14500 },
+      { file: 'server/services/repoRepairCompletion.test.js', ms: 10228 },
+    ]);
+  });
+
+  it('commits a valid generated manifest whose CTC suites share one shard and wires ci.yml timing uploads', () => {
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, MANIFEST_RELATIVE_PATH), 'utf8'));
+    expect(manifest.version).toBe(1);
+    expect(manifest.shardCount).toBe(4);
+    expect(manifest.constraints.coLocatedGroups).toEqual(DEFAULT_CO_LOCATED_GROUPS);
+    const [ctcA, ctcB] = DEFAULT_CO_LOCATED_GROUPS[0].files;
+    expect(SERVER_HEAVY_SHARD_OWNERS[ctcA]).toBeDefined();
+    expect(SERVER_HEAVY_SHARD_OWNERS[ctcA]).toBe(SERVER_HEAVY_SHARD_OWNERS[ctcB]);
+
+    const jobs = readCiJobs();
+    expect(jobs.server).toContain('PORTOS_CI_TIMINGS_FILE:');
+    expect(jobs.server).toContain('name: Upload server test timings');
+    expect(jobs.server).toContain('name: server-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}');
+  });
+});
