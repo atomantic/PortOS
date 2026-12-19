@@ -18,32 +18,28 @@
  *   - server/test/guards/repo/node-version-drift.test.js fails if any of the other sites is
  *     left behind when MIN_NODE moves.
  *
- * The supported range is `^22.22.2 || ^24.15.0 || >=26.0.0`. The Node 22 floor
- * came from react-router's 22.22 requirement; the owned client router replaced
- * that package (#20676), and the floor stays at the release the minimum CI job
- * proves. The Babel toolchain and the dependency graph's supported Node 24 line
- * require later patches. Node 23 and 25 are intentionally excluded by
- * dependencies with even-major ranges.
+ * The supported range is `^24.15.0 || >=26.0.0`. Node 22 support was dropped in
+ * favor of active LTS/current lines (Node 24 and 26); Node 25 is intentionally
+ * excluded by dependencies with even-major ranges.
  * `.nvmrc`/CI at 26 is the preferred LTS, while the minimum CI job proves
- * the lower supported Node 22 line.
+ * the lower supported Node 24 line.
  */
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
-/** The lowest supported Node 22 patch. */
-export const MIN_NODE = '22.22.2';
-
 /** The lowest supported Node 24 patch. */
-export const MIN_NODE_24 = '24.15.0';
+export const MIN_NODE = '24.15.0';
+
+/** Alias kept for callers referencing the Node 24 floor explicitly. */
+export const MIN_NODE_24 = MIN_NODE;
 
 /** The supported runtime range shared by manifests, setup, and CI. */
-export const SUPPORTED_NODE_RANGE = `^${MIN_NODE} || ^${MIN_NODE_24} || >=26.0.0`;
+export const SUPPORTED_NODE_RANGE = `^${MIN_NODE} || >=26.0.0`;
 
 // Known security fixes, separate from the dependency compatibility contract.
 // Update these when Node publishes another security release for a supported line.
 // https://nodejs.org/en/blog/vulnerability/october-2026-security-releases
 export const NODE_SECURITY_MINIMUMS = Object.freeze({
-  22: '22.23.4',
   24: '24.22.1',
   26: '26.12.1',
 });

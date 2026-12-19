@@ -85,7 +85,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater checkout and dependenc
     const head = () => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: sandboxes[name].repo, encoding: 'utf8' }).trim();
     expect(status).toBe(1);
     expect(stdout).toContain('STEP:runtime-preflight:failed:');
-    expect(stdout).toContain('Node.js ^22.22.2');
+    expect(stdout).toContain('Node.js ^24.15.0');
     expect(stdout).not.toContain('STEP:git-pull:done:');
     expect(stdout).not.toContain('STEP:submodules:');
     expect(head()).toBe(sandboxes[name].headSha);

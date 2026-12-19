@@ -327,7 +327,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('headless updater app recovery', () => {
     const { status, stdout } = results.oldNode;
     expect(status).toBe(1);
     expect(stdout).toContain('STEP:runtime-preflight:failed:');
-    expect(stdout).toContain('Node.js ^22.22.2');
+    expect(stdout).toContain('Node.js ^24.15.0');
     expect(stdout).not.toContain('STEP:pm2-stop:');
     expect(stdout).not.toContain('STEP:npm-install:');
     expect(pm2Calls(sandboxes.oldNode)).toEqual([]);

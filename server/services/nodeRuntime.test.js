@@ -45,7 +45,11 @@ describe('summarizeNodeReleases', () => {
   });
 
   it('does not call a newer non-security patch a security update', () => {
-    expect(summarizeNodeReleases(INDEX, 'v22.22.2').securityUpdate).toBe(false);
+    const nonSecurityIndex = [
+      release('v24.22.2', { lts: 'Krypton', security: false }),
+      ...INDEX,
+    ];
+    expect(summarizeNodeReleases(nonSecurityIndex, 'v24.22.1').securityUpdate).toBe(false);
   });
 
   it('does not claim security metadata was verified if a newer release omits it', () => {

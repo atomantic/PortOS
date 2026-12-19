@@ -4,7 +4,7 @@
  * The supported range is owned by scripts/checkNodeVersion.js. This test keeps
  * manifests, setup entrypoints, README, CI, and the committed dependency graph
  * aligned with that owner. CI runs the preferred Node 26 line, while a
- * dedicated minimum job exercises the lower supported Node 22 line.
+ * dedicated minimum job exercises the lower supported Node 24 line.
  */
 import { trackedFiles } from '../../../../scripts/lib/trackedFiles.js';
 import { describe, it, expect } from 'vitest';
@@ -35,7 +35,7 @@ const readJson = (rel) => JSON.parse(read(rel));
 function pinSatisfiesSupportedRange(pin) {
   const raw = String(pin).trim().replace(/^v/, '');
   const [major] = parseVersion(raw);
-  if (/^\d+(?:\.x)?$/i.test(raw)) return major === 22 || major === 24 || major >= 26;
+  if (/^\d+(?:\.x)?$/i.test(raw)) return major === 24 || major >= 26;
   if (!/^\d+\.\d/.test(raw)) return false;
   return satisfiesMinNode(raw);
 }
@@ -43,7 +43,7 @@ function pinSatisfiesSupportedRange(pin) {
 const MANIFESTS = ['package.json', 'client/package.json', 'server/package.json'];
 const LOCKFILES = ['client/package-lock.json', 'server/package-lock.json'];
 const NPMRCS = ['.npmrc', 'client/.npmrc', 'server/.npmrc'];
-const SUPPORTED_NODE_POINTS = [MIN_NODE, MIN_NODE_24, '26.0.0'];
+const SUPPORTED_NODE_POINTS = [MIN_NODE, '26.0.0'];
 // The engine-constrained packages each workspace cannot run without: the
 // Babel parser behind server features, and the client's CI test runner.
 const REQUIRED_DEPENDENCIES = [
@@ -55,7 +55,7 @@ describe('Node version contract has exactly one owner (issue #3863)', () => {
   it('exports a concrete lower bound and a supported range', () => {
     expect(MIN_NODE).toMatch(/^\d+\.\d+\.\d+$/);
     expect(MIN_NODE_24).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(SUPPORTED_NODE_RANGE).toBe('^22.22.2 || ^24.15.0 || >=26.0.0');
+    expect(SUPPORTED_NODE_RANGE).toBe('^24.15.0 || >=26.0.0');
   });
 
   // The pin comparison decides whether the .nvmrc / CI assertions below pass,
@@ -63,8 +63,9 @@ describe('Node version contract has exactly one owner (issue #3863)', () => {
   it('pinSatisfiesSupportedRange reads release-line and point pins correctly', () => {
     expect(pinSatisfiesSupportedRange('24')).toBe(true);
     expect(pinSatisfiesSupportedRange('24.x')).toBe(true);
-    expect(pinSatisfiesSupportedRange('22')).toBe(true);
-    expect(pinSatisfiesSupportedRange('22.22.2')).toBe(true);
+    expect(pinSatisfiesSupportedRange('24.15.0')).toBe(true);
+    expect(pinSatisfiesSupportedRange('22')).toBe(false);
+    expect(pinSatisfiesSupportedRange('22.22.2')).toBe(false);
     expect(pinSatisfiesSupportedRange('22.22.1')).toBe(false);
     expect(pinSatisfiesSupportedRange('23')).toBe(false);
     expect(pinSatisfiesSupportedRange('24.14.0')).toBe(false);
@@ -124,7 +125,7 @@ describe('Node version contract has exactly one owner (issue #3863)', () => {
       }
     });
 
-    it('CI explicitly exercises the lowest supported Node 22 point', () => {
+    it('CI explicitly exercises the lowest supported Node 24 point', () => {
       const workflow = read('.github/workflows/ci.yml');
       expect(workflow).toContain(`node-version: ${MIN_NODE}`);
       expect(workflow).toContain('name: Node minimum compatibility');
@@ -136,7 +137,7 @@ describe('Node version contract has exactly one owner (issue #3863)', () => {
       expect(read('setup.sh')).toContain('node scripts/checkNodeVersion.js --security');
       expect(read('setup.ps1')).toContain('node scripts/checkNodeVersion.js --security');
       const workflow = read('.github/workflows/ci.yml');
-      expect(workflow).toContain(`node-version: ${NODE_SECURITY_MINIMUMS[22]}`);
+      expect(workflow).toContain(`node-version: ${NODE_SECURITY_MINIMUMS[24]}`);
       expect(workflow).toContain('node scripts/checkNodeVersion.js --security');
     });
   });
