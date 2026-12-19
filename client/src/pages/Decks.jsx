@@ -115,7 +115,7 @@ export default function Decks() {
           <button
             type="submit"
             disabled={creating || !name.trim()}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="port-btn port-btn-primary"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             New Deck

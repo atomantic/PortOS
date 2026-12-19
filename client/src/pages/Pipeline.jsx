@@ -319,7 +319,7 @@ export default function Pipeline({ tool }) {
           <div className="flex items-center gap-2">
             <Link
               to="/importer"
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-port-border text-gray-300 hover:text-white hover:border-port-accent/50 text-sm font-medium"
+              className="port-btn port-btn-secondary"
               title="Reverse-engineer an existing manuscript, novel, screenplay, or comic script into a series"
             >
               <FileInput size={16} aria-hidden="true" />
@@ -328,7 +328,7 @@ export default function Pipeline({ tool }) {
             <button
               type="button"
               onClick={() => setShowForm((v) => !v)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium"
+              className="port-btn port-btn-primary"
             >
               <Plus size={16} aria-hidden="true" />
               New Series
@@ -542,7 +542,7 @@ export default function Pipeline({ tool }) {
             <button
               type="submit"
               disabled={creating || loadingUniverse || !form.universeId || !form.name.trim() || overLimit}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+              className="port-btn port-btn-primary"
               title={loadingUniverse ? 'Loading universe fields…' : !form.universeId ? 'Pick a universe to create the series' : undefined}
             >
               {creating ? <Loader2 size={14} className="animate-spin" /> : null}

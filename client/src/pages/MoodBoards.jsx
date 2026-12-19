@@ -261,14 +261,14 @@ export default function MoodBoards() {
         subtitle="Collect visual and textual references for your universes, scenes, and treatments."
         actions={(
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setCombining(true)} disabled={state !== 'ready' || boards.length < 2} className="min-h-[44px] px-3 text-sm rounded border border-port-border text-gray-200 disabled:opacity-50">
+            <button type="button" onClick={() => setCombining(true)} disabled={state !== 'ready' || boards.length < 2} className="port-btn port-btn-secondary">
               Combine boards
             </button>
             <button
               type="button"
               onClick={handleCreate}
               disabled={creating}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+              className="port-btn port-btn-primary"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               New Board

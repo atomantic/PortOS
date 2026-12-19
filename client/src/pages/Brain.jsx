@@ -161,7 +161,7 @@ export default function Brain() {
               type="button"
               onClick={retry}
               disabled={retrying}
-              className="min-h-[44px] pointer-fine:sm:min-h-0 px-3 py-1 bg-port-accent/10 text-port-accent rounded-lg hover:bg-port-accent/20 disabled:opacity-50"
+              className="port-btn port-btn-primary"
             >
               {retrying ? 'Retrying…' : 'Retry'}
             </button>

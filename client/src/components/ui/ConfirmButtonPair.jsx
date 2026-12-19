@@ -19,9 +19,9 @@ import { Loader2 } from '../icons';
 // `stacked` puts the buttons in a full-width column for cells too narrow for a
 // row (a grid tile's footer), so nothing overflows or overlaps.
 const TONES = {
-  error: 'bg-port-error/20 text-port-error hover:bg-port-error/30',
-  warning: 'bg-port-warning/20 text-port-warning hover:bg-port-warning/30',
-  success: 'bg-port-success/20 text-port-success hover:bg-port-success/30',
+  error: 'port-btn-danger',
+  warning: 'border-port-warning/35 bg-port-warning/20 text-port-warning hover:bg-port-warning/30',
+  success: 'border-port-success/35 bg-port-success/20 text-port-success hover:bg-port-success/30',
 };
 
 const CONTROL_SELECTOR = ':is(button, a[href], input:not([type="hidden"]), select, textarea, summary, [tabindex]):not(:disabled):not([tabindex="-1"])';
@@ -105,7 +105,7 @@ export default function ConfirmButtonPair({
         onClick={onConfirm}
         disabled={busy}
         aria-label={confirmAriaLabel}
-        className={`inline-flex ${buttonSizeClass} ${stackedButtonClass} items-center gap-1 px-2 py-1 text-xs rounded transition-colors disabled:opacity-50 ${confirmTone}`}
+        className={`port-btn ${confirmTone} ${buttonSizeClass} ${stackedButtonClass} gap-1 px-2 py-1 text-xs rounded`}
       >
         {busy ? (
           <Loader2 size={12} className="animate-spin" />
@@ -119,7 +119,7 @@ export default function ConfirmButtonPair({
         onClick={onCancel}
         disabled={busy}
         aria-label={cancelAriaLabel}
-        className={`${buttonSizeClass} ${stackedButtonClass} px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors disabled:opacity-50`}
+        className={`port-btn port-btn-secondary ${buttonSizeClass} ${stackedButtonClass} px-2 py-1 text-xs rounded`}
       >
         {cancelText}
       </button>

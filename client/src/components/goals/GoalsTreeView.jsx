@@ -435,7 +435,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
               aria-expanded={showNewGoal}
               aria-controls={showNewGoal ? addFormId : undefined}
               onClick={() => setShowNewGoal(open => !open)}
-              className="flex items-center justify-center shrink-0 min-w-11 min-h-11 gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-port-accent text-white"
+              className="port-btn port-btn-primary shrink-0 min-w-11 min-h-11 gap-1 px-2 text-xs"
             >
               <Plus className="w-3 h-3" />
               Add
@@ -488,11 +488,11 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
                   <button
                     onClick={handleCreateGoal}
                     disabled={!newGoal.title.trim() || isCreating}
-                    className="px-3 py-1 text-sm rounded bg-port-accent text-white disabled:opacity-50"
+                    className="port-btn port-btn-primary"
                   >
                     Create
                   </button>
-                  <button type="button" onClick={closeAddForm} className="px-3 py-1 text-sm rounded bg-port-border text-gray-300">
+                  <button type="button" onClick={closeAddForm} className="port-btn port-btn-secondary">
                     Cancel
                   </button>
                 </div>

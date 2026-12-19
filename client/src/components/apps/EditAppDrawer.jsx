@@ -1112,14 +1112,14 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
             <button
               type="button"
               onClick={() => requestClose()}
-              className="px-4 py-2 text-gray-400 hover:text-white"
+              className="port-btn port-btn-secondary"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="px-6 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50"
+              className="port-btn port-btn-primary px-6"
             >
               {saving ? 'Saving...' : 'Save Changes'}
             </button>

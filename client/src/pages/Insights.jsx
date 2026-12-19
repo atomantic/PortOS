@@ -266,7 +266,7 @@ export function OverviewTab({ genomeHealthEnabled = true }) {
                 type="button"
                 onClick={action.onClick}
                 disabled={action.disabled}
-                className="mt-3 w-full px-3 py-2 rounded-lg text-sm font-medium bg-port-accent/10 text-port-accent hover:bg-port-accent/20 disabled:opacity-50 transition-colors"
+                className="mt-3 w-full port-btn port-btn-primary"
               >
                 {action.label}
               </button>
