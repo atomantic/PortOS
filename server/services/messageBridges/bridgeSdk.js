@@ -1,19 +1,23 @@
 // Installs only the declared bridge's locked packages, on pairing or reconnect of an enabled account.
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { ServerError } from '../../lib/http/serverError.js';
 import { PATHS } from '../../lib/paths.js';
 import { artifactDownloadEnv } from '../../lib/processEnv.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
+import { pathWithin } from '../../../lib/pathWithin.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 
 const SDK_TYPES = new Set(['telegram', 'whatsapp']);
 const SDK_FILES = ['package.json', 'package-lock.json', 'sdk.mjs', '.npmrc'];
 const flight = createSingleFlight();
+const require = createRequire(import.meta.url);
+const RUNTIME_SOURCE = fileURLToPath(new URL('../../runtimes/', import.meta.url));
 
 export function validateBridgeSdkLock(lock) {
   if (lock?.lockfileVersion !== 3 || !lock.packages?.['']) throw new Error('Invalid bridge package lock.');
@@ -80,14 +84,13 @@ export async function loadBridgeSdk(type) {
   if (!SDK_TYPES.has(type)) throw new Error('Unknown message bridge SDK.');
   return flight.run(type, async () => {
     try {
-      const source = fileURLToPath(new URL(`../../runtimes/${type}/`, import.meta.url));
-      const files = await Promise.all(SDK_FILES.map(name => readFile(join(source, name))));
+      const files = await Promise.all(SDK_FILES.map(name => readFile(pathWithin(RUNTIME_SOURCE, type, name))));
       validateBridgeSdkLock(JSON.parse(files[1]));
       const digest = createHash('sha256').update(JSON.stringify(files.map(file => file.toString('utf8')))).digest('hex');
       const parent = join(PATHS.tools, 'message-bridges');
       const dest = join(parent, `${type}-${digest}`);
       if (!await ready(dest, digest)) await provision(type, parent, dest, digest, files);
-      return await import(pathToFileURL(join(dest, 'sdk.mjs')).href);
+      return require(join(dest, 'sdk.mjs'));
     } catch {
       throw unavailable(type);
     }
