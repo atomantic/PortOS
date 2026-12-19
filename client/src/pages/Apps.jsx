@@ -182,7 +182,7 @@ export default function Apps() {
                 onClick={() => retry()}
                 disabled={retrying}
                 aria-busy={retrying}
-                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:bg-port-accent/80 disabled:opacity-50"
+                className="mt-4 port-btn port-btn-primary"
               >
                 <RefreshCw size={16} aria-hidden="true" className={retrying ? 'animate-spin' : ''} />
                 {retrying ? 'Retrying…' : 'Retry'}
@@ -220,7 +220,7 @@ export default function Apps() {
             )}
             <Link
               to="/apps/create"
-              className="px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors text-center"
+              className="port-btn port-btn-primary"
             >
               + Add
             </Link>
@@ -264,14 +264,14 @@ export default function Apps() {
             {showArchived ? (
               <button
                 onClick={() => setShowArchived(false)}
-                className="inline-block px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+                className="port-btn port-btn-primary"
               >
                 Back to active apps
               </button>
             ) : (
               <Link
                 to="/apps/create"
-                className="inline-block px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+                className="port-btn port-btn-primary"
               >
                 Add App
               </Link>
@@ -400,7 +400,7 @@ export default function Apps() {
                       <div className="flex items-center gap-2">
                         <Link
                           to={`/apps/${app.id}/overview`}
-                          className="px-4 py-1.5 min-h-[44px] inline-flex items-center rounded-lg bg-port-accent text-white hover:bg-port-accent/80 transition-colors text-xs font-medium focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+                          className="port-btn port-btn-primary min-h-[44px] px-4 text-xs"
                           aria-label={`Manage ${app.name}`}
                         >
                           Manage

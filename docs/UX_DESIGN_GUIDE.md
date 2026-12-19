@@ -51,6 +51,24 @@ identifier for shortened labels through an accessible detail or copy action.
   `OverflowMenu` and `PageSkeleton`. Give each task one primary action and
   preserve visible frequent secondary actions. Use existing confirmations
   for destructive actions.
+- **One button vocabulary.** Use `.port-btn` with a variant class from
+  `client/src/index.css` instead of hand-rolling accent or bordered button
+  recipes:
+  - `.port-btn .port-btn-primary` — solid `--port-accent` fill with
+    `--port-on-accent` ink. Use for the single primary call to action in a
+    view (page header primary, empty state CTA, drawer commit). Never
+    hard-code `bg-port-accent text-white` (it fails contrast on light-accent
+    themes and is blocked on new files by the client UI guard).
+  - `.port-btn .port-btn-secondary` — bordered neutral control for secondary
+    actions and cancel buttons.
+  - `.port-btn .port-btn-tint` — pale accent fill with `--port-accent-text`
+    ink for secondary emphasis only (never for a view's main call to action,
+    where a pale tint reads as disabled in day themes).
+  - `.port-btn .port-btn-danger` — pale error fill with `--port-error-text`
+    ink for destructive actions and inline confirmations.
+  - `.port-studio-btn` / `.port-studio-btn-primary` — compact 28px desktop
+    density alias for dense studio toolbars; both expand to 44px
+    (`min-height: 2.75rem`) on coarse pointers.
 - Preserve autosave and explicit-save behavior. Show save progress or
   failure near the fields, keep drafts on view switches, surface validation
   on the affected tab and gate dependent runs on saved state.

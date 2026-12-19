@@ -14,7 +14,8 @@
 //   title      — string or ReactNode, the page name
 //   subtitle   — optional descriptive tagline (hidden below `sm` to save space)
 //   actions    — optional ReactNode rendered right-aligned on the title row
-//                (counts, badges, buttons, or a compact tab control)
+//                (counts, badges, `.port-btn` / `.port-btn-primary` /
+//                `.port-btn-secondary` buttons, or a compact tab control)
 //   compact    — single-row studio header density (~40px tall) for dense workspaces
 //   className  — merged onto the outer bar (e.g. Goals' `bg-port-card`,
 //                MeatSpace's `print:hidden`)

@@ -256,7 +256,7 @@ describe('PeerCard removal confirmation', () => {
     expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'No' })).not.toBeInTheDocument();
     expect(screen.getByText('Remove peer "Living Room"?')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Confirm removing peer Living Room' })).toHaveClass('text-port-error');
+    expect(screen.getByRole('button', { name: 'Confirm removing peer Living Room' })).toHaveClass('port-btn-danger');
     expect(screen.getByRole('button', { name: 'Cancel removing peer Living Room' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirm removing peer Living Room' }));

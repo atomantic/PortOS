@@ -175,7 +175,7 @@ export default function Universes() {
         actions={(
           <Link
             to="/universes/new"
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium"
+            className="port-btn port-btn-primary"
           >
             <Plus size={16} aria-hidden="true" />
             New Universe

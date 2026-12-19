@@ -478,13 +478,13 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
                 <button
                   onClick={handleCreateGoal}
                   disabled={!newGoal.title.trim() || isCreating}
-                  className="px-3 py-1.5 text-sm rounded bg-port-accent text-white disabled:opacity-50"
+                  className="port-btn port-btn-primary"
                 >
                   Create
                 </button>
                 <button
                   onClick={() => setShowNewGoal(false)}
-                  className="px-3 py-1.5 text-sm rounded bg-port-border text-gray-300"
+                  className="port-btn port-btn-secondary"
                 >
                   Cancel
                 </button>

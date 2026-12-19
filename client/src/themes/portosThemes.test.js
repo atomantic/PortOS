@@ -435,6 +435,74 @@ describe('button compositor layer isolation and animation stabilization', () => 
   });
 });
 
+describe('button vocabulary (.port-btn*) contrast across all themes', () => {
+  const entries = Object.values(THEMES);
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'), 'utf8');
+
+  it('defines .port-btn with its four variants, .port-studio-btn alias, and 2.75rem coarse-pointer target', () => {
+    expect(css).toMatch(/\.port-btn,\s*\.port-studio-btn\s*\{/);
+    expect(css).toMatch(/\.port-btn-primary,\s*\.port-studio-btn-primary\s*\{[^}]*color:\s*rgb\(var\(--port-on-accent\)\)/);
+    expect(css).toMatch(/\.port-btn-secondary\s*\{[^}]*color:\s*rgb\(var\(--port-text\)\)/);
+    expect(css).toMatch(/\.port-btn-tint\s*\{[^}]*color:\s*rgb\(var\(--port-accent-text\)\)/);
+    expect(css).toMatch(/\.port-btn-danger\s*\{[^}]*color:\s*rgb\(var\(--port-error-text\)\)/);
+    expect(css).toMatch(/@media\s*\(pointer:\s*coarse\)\s*\{\s*\.port-btn,\s*\.port-studio-btn\s*\{[^}]*min-height:\s*2\.75rem/);
+  });
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: defines --port-on-accent and clears WCAG AA (>=4.5:1) on primary, secondary, tint and danger buttons',
+    (_id, theme) => {
+      expect(theme.colors['--port-on-accent']).toBeTruthy();
+
+      const page = parseRgb(theme.colors['--port-bg']);
+      const card = parseRgb(theme.colors['--port-card']);
+      const minCard = minimumCardSurface(theme);
+      const surfaces = [
+        ['page', page],
+        ['card', card],
+        ['minCard', minCard],
+      ];
+
+      const accent = parseRgb(theme.colors['--port-accent']);
+      const onAccent = parseRgb(theme.colors['--port-on-accent']);
+      const accentText = parseRgb(theme.colors['--port-accent-text']);
+      const error = parseRgb(theme.colors['--port-error']);
+      const errorText = parseRgb(theme.colors['--port-error-text']);
+      const text = parseRgb(theme.colors['--port-text']);
+
+      // Primary at rest (solid accent) and hover (88% accent mixed with black so day themes stay AA)
+      expect(contrastRatio(onAccent, accent), 'primary rest').toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+      expect(
+        contrastRatio(onAccent, blendOver(accent, 0.88, [0, 0, 0])),
+        'primary hover',
+      ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+      for (const [label, surface] of surfaces) {
+
+        // Secondary: --port-text on rgb(--port-bg / 0.55) over any surface
+        expect(
+          contrastRatio(text, blendOver(page, 0.55, surface)),
+          `secondary on ${label}`,
+        ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+
+        // Tint: --port-accent-text on rgb(--port-accent / 0.15) and hover (0.24)
+        for (const alpha of [0.15, 0.24]) {
+          expect(
+            contrastRatio(accentText, blendOver(accent, alpha, surface)),
+            `tint (${alpha}) on ${label}`,
+          ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+        }
+
+        // Danger: --port-error-text on rgb(--port-error / 0.16) and hover (0.26)
+        for (const alpha of [0.16, 0.26]) {
+          expect(
+            contrastRatio(errorText, blendOver(error, alpha, surface)),
+            `danger (${alpha}) on ${label}`,
+          ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+        }
+      }
+    },
+  );
+});
+
 describe('default kestrel-neon CSS fallback in index.css', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'), 'utf8');
 

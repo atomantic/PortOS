@@ -11,8 +11,11 @@ describe('ConfirmButtonPair', () => {
     render(<ConfirmButtonPair />);
     expect(screen.getByRole('group', { name: 'Delete?' })).toHaveFocus();
     const confirm = screen.getByRole('button', { name: 'Delete' });
-    expect(confirm.className).toContain('bg-port-error/20');
+    expect(confirm.className).toContain('port-btn');
+    expect(confirm.className).toContain('port-btn-danger');
     const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel.className).toContain('port-btn');
+    expect(cancel.className).toContain('port-btn-secondary');
     for (const button of [confirm, cancel]) {
       expect(button.className).toContain('pointer-coarse:min-h-11');
       expect(button.className).toContain('pointer-coarse:min-w-11');
@@ -32,7 +35,7 @@ describe('ConfirmButtonPair', () => {
 
   it('falls back to the error tone for an unknown tone', () => {
     render(<ConfirmButtonPair tone="nope" />);
-    expect(screen.getByRole('button', { name: 'Delete' }).className).toContain('bg-port-error/20');
+    expect(screen.getByRole('button', { name: 'Delete' }).className).toContain('port-btn-danger');
   });
 
   it('renders a short inline prompt when supplied', () => {
