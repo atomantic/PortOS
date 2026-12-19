@@ -20,7 +20,7 @@
  *     verification) into a plaintext SQLite buffer. Live sync does not use
  *     them to read the on-disk file: a main-file decrypt misses committed WAL
  *     frames (#11149). `services/signalSnapshot.js` opens the live database
- *     read-only through the bundled SQLCipher driver and queries one committed
+ *     read-only through the on-demand SQLCipher driver and queries one committed
  *     snapshot in memory. Key format checks (`isRawHexKey`) still live here.
  *
  *  2. **Chromium `safeStorage` decryption.** Signal ≥6.2 no longer stores the DB

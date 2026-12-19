@@ -57,6 +57,8 @@ The daemon’s identity keys stay under `data/messages/sessions/signal/`, outsid
 
 Signal replies use the normal Messages draft approval flow. The bridge skips disappearing and view-once messages. Unpairing unregisters the linked device and deletes its local signal-cli data. To remove a remaining device entry from Signal, use **Linked devices** on the primary phone. Signal's [JSON-RPC reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli-jsonrpc.5.adoc) describes the sidecar interface.
 
+The local Signal Desktop history reader is separate from the linked-device bridge. It loads its pinned snapshot driver on the first read of a present local database, not when sync is off. Its read-only behavior, OS access requirements, and saved sync state are unchanged.
+
 In **Messages → Signal**, saving exclusions removes matching messages from Signal inbox caches and prevents the bridge and Desktop reader from importing blocked conversations. **Block and purge** also removes PortOS activity and automatic touchpoints for the conversation. **Purge history** removes cached and imported copies without creating an exclusion. These actions leave Signal itself untouched.
 
 ### iMessage on macOS

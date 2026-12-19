@@ -61,6 +61,8 @@ Test at the highest practical public boundary. Use unit tests for behavior that 
 
 PortOS owns 5553–5569. Define `PORTS` in `ecosystem.config.cjs` ([port assignments](docs/PORTS.md)).
 
+**Provision feature-only dependencies on demand.** If a package is only used by a feature that can be disabled, keep it out of the base install and load it only when the enabled, authorized feature needs it. Follow the [optional runtime policy](docs/DEPS.md#optional-feature-runtimes) for npm, system tools, native builds, models and containers.
+
 **Never run `npm ci` or `npm install` in linked CoS worktrees.** Use linked binaries and follow [worktree setup](docs/TROUBLESHOOTING.md) for manual checkouts.
 
 Anchor every `DEFAULT_EXCLUDES` path in `server/services/backup/excludes.js` with a leading `/` to protect user data.

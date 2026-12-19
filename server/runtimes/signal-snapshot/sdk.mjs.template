@@ -1,0 +1,2 @@
+// Use the publisher's native prebuild; the base server and disabled sync never load it.
+export { default as Database } from 'better-sqlite3-multiple-ciphers';

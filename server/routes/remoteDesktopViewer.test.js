@@ -5,6 +5,8 @@ import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
 const broker = vi.hoisted(() => ({ hasSession: vi.fn() }));
+const loadViewer = vi.hoisted(() => vi.fn());
+vi.mock('../services/optionalRuntimes/npmRuntime.js', () => ({ loadOptionalNpmRuntime: loadViewer }));
 vi.mock('../services/remoteDesktop.js', () => ({ remoteDesktopBroker: broker }));
 
 const { default: viewerRoutes } = await import('./remoteDesktopViewer.js');
@@ -14,6 +16,7 @@ app.use('/remote-desktop', viewerRoutes);
 app.use(errorMiddleware);
 
 const TOKEN = 'a'.repeat(43);
+const REVISION = 'e'.repeat(64);
 
 /**
  * Create a minimal DOM element stub capable of exercising the viewer module script.
@@ -172,11 +175,29 @@ function mountViewerScript(html) {
   return { doc, screen, toolbar, sink, gate, form, password, connect, error, status, modifiers, keys, rfbInstances };
 }
 
-beforeEach(() => { broker.hasSession.mockReset(); });
+beforeEach(() => {
+  broker.hasSession.mockReset();
+  loadViewer.mockReset().mockResolvedValue({ vendorRoot: new URL('../views/', import.meta.url).pathname, vendorRevision: REVISION });
+});
 
 // The viewer page is served before any API auth: the broker-issued token is the
 // only thing standing between a LAN caller and the VNC bridge page.
 describe('GET /remote-desktop', () => {
+  it('does not provision packages for invalid tokens or direct static asset requests', async () => {
+    broker.hasSession.mockReturnValue(false);
+    expect((await request(app).get(`/remote-desktop/vendor/${REVISION}/core/rfb.js`)).status).toBe(404);
+    expect((await request(app).get(`/remote-desktop?token=${TOKEN}`)).status).toBe(401);
+    expect(loadViewer).not.toHaveBeenCalled();
+  });
+
+  it('checks authorization again if the token expires while provisioning', async () => {
+    broker.hasSession.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    const res = await request(app).get(`/remote-desktop?token=${TOKEN}`);
+    expect(loadViewer).toHaveBeenCalledExactlyOnceWith('remote-desktop');
+    expect(res.status).toBe(401);
+    expect(res.text).not.toContain(TOKEN);
+  });
+
   it('serves the viewer bound to a live session token, uncached and without a referrer', async () => {
     broker.hasSession.mockReturnValue(true);
     const res = await request(app).get(`/remote-desktop?token=${TOKEN}`);
@@ -186,9 +207,11 @@ describe('GET /remote-desktop', () => {
     expect(res.headers['referrer-policy']).toBe('no-referrer');
     expect(res.text).toContain(TOKEN);
     expect(res.text).not.toContain('__REMOTE_DESKTOP_TOKEN__');
+    expect(res.text).toContain(`/remote-desktop/vendor/${REVISION}/core/rfb.js`);
     expect(res.text).toContain("history.replaceState(null, '', location.pathname)");
     expect(res.text.indexOf('history.replaceState')).toBeLessThan(res.text.indexOf('type="module"'));
     expect(broker.hasSession).toHaveBeenCalledWith(TOKEN);
+    expect(loadViewer).toHaveBeenCalledExactlyOnceWith('remote-desktop');
   });
 
   it('ships accessible viewport, landmarks, dialog semantics, contrast, focus ring, and modifier labels', async () => {
