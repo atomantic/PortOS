@@ -13,6 +13,7 @@ import {
   FEATURE_AREAS,
   INSTANCE_FEATURES_WITHOUT_AREA,
   SHARED_CODE_DIRS,
+  SHARED_CODE_FILES,
   areaForNavPath,
   expandCodeGlob,
   matchesCodeGlob,
@@ -22,7 +23,7 @@ import {
 const files = trackedFiles(REPO_ROOT);
 const sourceFiles = files.filter((file) => /\.(js|jsx|mjs)$/.test(file)
   && !/\.(test|spec|fixture|testFixtures)\.|\/(__tests__|__mocks__|fixtures|__fixtures__)\//.test(file));
-const featureRoots = ['server/services/', 'client/src/components/'];
+const featureRoots = ['server/routes/', 'server/services/', 'client/src/components/'];
 // Compare whole name segments across PascalCase, camelCase and kebab-case.
 const nameWords = (name) => name.split('.')[0]
   .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -116,6 +117,10 @@ describe('feature area catalog', () => {
     ['client/src/components/settings/LocalLlmRuntimesView.jsx', 'local-llm-runtimes'],
     ['client/src/pages/LocalLlmPlayground.jsx', 'local-llm-runtimes'],
     ['server/routes/cos.js', 'cos'],
+    ['server/routes/film/filmDevelopment.js', 'film'],
+    ['server/routes/filmBundle.js', 'film'],
+    ['server/lib/film/filmScript.js', 'film'],
+    ['server/services/writersRoom/filmDevelopment.js', 'film'],
     ['server/services/provider/providerReadiness.js', 'models-ai'],
   ])('assigns %s exclusively to %s', (file, areaId) => {
     expect(owners().get(file)?.map((entry) => entry.id)).toEqual([areaId]);
@@ -208,6 +213,7 @@ describe('feature area catalog', () => {
       missing.push(...sources.filter((file) => !owners().get(file).length));
     }
     for (const file of looseFiles) {
+      if (Object.hasOwn(SHARED_CODE_FILES, file)) continue;
       if (owners().get(file).length) continue;
       const name = nameWords(posix.basename(file));
       if ([...names].some((prefix) => name === prefix || name.startsWith(`${prefix} `))) missing.push(file);
@@ -219,6 +225,31 @@ describe('feature area catalog', () => {
       expect(directories.has(directory), directory).toBe(true);
       expect(directories.get(directory).some((file) => !owners().get(file).length), directory).toBe(true);
     }
+    const sourceSet = new Set(sourceFiles);
+    for (const [file, reason] of Object.entries(SHARED_CODE_FILES)) {
+      expect(reason.trim(), file).not.toBe('');
+      expect(sourceSet.has(file), file).toBe(true);
+      expect(owners().get(file), file).toEqual([]);
+    }
+  });
+
+  it('owns every server/lib/<dir>/ whose name matches a feature area id', () => {
+    const areaIds = new Set(FEATURE_AREAS.map((entry) => entry.id));
+    const mismatches = [];
+    for (const file of sourceFiles) {
+      if (!file.startsWith('server/lib/')) continue;
+      const parts = file.split('/');
+      if (parts.length < 4) continue;
+      const dir = parts[2];
+      const kebab = dir.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+      const expectedArea = areaIds.has(dir) ? dir : (areaIds.has(kebab) ? kebab : null);
+      if (!expectedArea) continue;
+      const fileOwners = owners().get(file).map((entry) => entry.id);
+      if (fileOwners.length !== 1 || fileOwners[0] !== expectedArea) {
+        mismatches.push(`${file}: expected [${expectedArea}], got [${fileOwners.join(', ')}]`);
+      }
+    }
+    expect(mismatches).toEqual([]);
   });
 
   // An audit drops a dormant area by subtracting its globs from the inventory (auditQuality.js) and from the
