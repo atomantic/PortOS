@@ -322,7 +322,9 @@ export default function RunwayCreative() {
                       <pre className="whitespace-pre-wrap break-words rounded border border-port-border p-2">{preview.prompt}</pre>
                       <p>{preview.settings.duration} seconds, {preview.settings.ratio}{preview.settings.resolution ? `, ${preview.settings.resolution}` : ''}{preview.settings.audio ? ', with generated audio' : ''}</p>
                       {preview.frames.map(({ role, filename }) => <p key={role}>{role === 'start' ? 'Start' : 'End'} frame: {filename}</p>)}
-                      <p className="text-port-muted">Credits are billed by your Runway workspace; PortOS does not show an estimate before you generate.</p>
+                      {typeof preview.credits === 'number'
+                        ? <p>Runway estimates {preview.credits} workspace credits for this request.</p>
+                        : <p className="text-port-muted">Credits are billed by your Runway workspace; Runway did not provide an estimate for this request.</p>}
                     </div>
                   )}
                 </div>
