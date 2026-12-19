@@ -49,6 +49,16 @@ export const SHARED_CODE_DIRS = Object.freeze({
   'server/services/tuiPromptRunner': 'Runs terminal-provider prompts for multiple feature areas.',
 });
 
+// Single feature-layer files intentionally shared across areas. Add a reason when introducing one.
+export const SHARED_CODE_FILES = Object.freeze({
+  'server/routes/clientErrors.js': 'Collects browser-side error reports from every client page.',
+  'server/routes/commands.js': 'Executes host and PM2 commands across developer and system views.',
+  'server/routes/featurePriorities.js': 'Serves priority tiers and records focused page dwell across all ranked areas.',
+  'server/routes/logs.js': 'Streams PM2 logs for registered processes across areas.',
+  'server/routes/palette.js': 'Serves the global command palette manifest and dispatches palette actions.',
+  'server/routes/tools.js': 'Manages the onboard tools registry shared across agent surfaces.',
+});
+
 const LOCAL_RUNTIME_SETTINGS_COMPONENTS = [
   'HardwareLlmRecommendation*',
   'LlamaServerCard*',
@@ -246,7 +256,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'dashboard', label: 'Dashboard', navPathPrefixes: ['/', '/dashboard'],
     platformEssential: true,
     codeGlobs: [
-      'server/routes/dashboardLayouts*',
+      'server/routes/{dashboardLayouts,dailyDriver}*',
       'server/services/{activeProcessing,dashboardEvents,dashboardLayouts}*',
       'client/src/pages/Dashboard*',
       'client/src/components/dashboard/!(builtins|widgets)',
@@ -286,8 +296,8 @@ export const FEATURE_AREAS = Object.freeze([
     codeGlobs: [
       'server/routes/{musicVideo,filmRoutes,filmStyles,continuousVideoEpisode}*',
       'server/routes/musicVideo/**',
-      'server/lib/{musicVideo,film,shot,previousShotNote}*',
-      'server/lib/{musicVideo,film}/**',
+      'server/lib/{musicVideo,filmLook,filmStyle,shot,previousShotNote}*',
+      'server/lib/musicVideo/**',
       'server/services/{musicVideo,film,previz}*',
       'server/services/{musicVideo,film}/**',
       'server/services/devArtifacts/**',
@@ -304,6 +314,10 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'film', label: 'Film',
     navPathPrefixes: ['/film'],
     codeGlobs: [
+      'server/routes/film/**',
+      'server/routes/filmBundle*',
+      'server/lib/film/**',
+      'server/services/writersRoom/film*',
       'client/src/pages/Film*',
       'client/src/components/film/**',
       'client/src/lib/filmScript*',
@@ -345,8 +359,9 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{pipeline,rounds,writersRoom,storyBuilder,universeBuilder,storyboards,decks,moodBoard,fableLoom,games,importer,authors,sharing}*',
       'server/lib/{story,storyboard,universe,fable,series,editorial,manuscript,deck,mood,pipeline,writers,rounds,bible}*',
       'server/lib/{editorial,fableLoom}/**',
-      'server/services/{pipeline,rounds,writersRoom,storyBuilder,universe,storyboard,deck,mood,fableLoom,games,importer,authors,sharing,bible,series}*',
-      'server/services/{pipeline,writersRoom,storyBuilder,storyBuilderStore,universeBuilder,storyboards,moodBoard,fableLoom,games,importer,authors,sharing}/**',
+      'server/services/{pipeline,rounds,writersRoom?*,storyBuilder,universe,storyboard,deck,mood,fableLoom,games,importer,authors,sharing,bible,series}*',
+      'server/services/{pipeline,storyBuilder,storyBuilderStore,universeBuilder,storyboards,moodBoard,fableLoom,games,importer,authors,sharing}/**',
+      'server/services/writersRoom/!(film*)',
       'client/src/pages/{Pipeline,Rounds,RoundEditor,RoundsGuide,WritersRoom,StoryBuilder,Storyboard,Universe,Deck,Mood,FableLoom,Game,Importer,Authors,Sharing,StartStory}*',
       'client/src/components/{pipeline,writers-room,storyBuilder,universe,universeBuilder,storyboards,decks,moodBoard,fableloom,games,sharing}/**',
       'client/src/components/importer/**',
@@ -408,7 +423,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/dawSessions/**',
       'client/src/services/apiDaw*',
       'server/routes/music!(Video*)',
-      'server/routes/{albums,artists,tracks,trackLyrics,midiRuntime,superCollider,sunoMcp}*',
+      'server/routes/{albums,artists,tracks,trackLyrics,trackMidi,midiRuntime,superCollider,sunoMcp}*',
       'server/lib/music!(Video*)',
       'server/lib/{song,midi,chiptune,suno,distrokid,beatGrid,lyric,wav,album,artist,track}*',
       'server/lib/music/**',
@@ -468,7 +483,7 @@ export const FEATURE_AREAS = Object.freeze([
   area({
     id: 'digital-twin', label: 'Digital twin and identity', navSections: ['Identity', 'Goals'],
     codeGlobs: [
-      'server/routes/{digital-twin,identity,character,avatar,ask,insights,privacy}*',
+      'server/routes/{digital-twin,identity,character,avatar,ask,insights,privacy,legacyExport}*',
       'server/routes/digital-twin/**',
       'server/lib/{digital,persona,character,avatar,privacy,identity,insights,goal}*',
       'server/lib/digitalTwin/**',
@@ -501,7 +516,7 @@ export const FEATURE_AREAS = Object.freeze([
     navPathPrefixes: ['/review'],
     codeGlobs: [
       'server/routes/cos!(Mind*)',
-      'server/routes/{agent,featureAgents,runs,review,codeReview,humanActions}*',
+      'server/routes/{agent,attachments,featureAgents,runs,review,codeReview,humanActions}*',
       'server/lib/{cos,task,audit,autonomous,agent,reviewer,slashdo,claim,issue,release}*',
       'server/lib/{cos,agent,agentGuard}/**',
       'server/services/cos/**',

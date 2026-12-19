@@ -8,8 +8,9 @@ description: How to run a whole-repository audit in PortOS - read the ledger and
 Run the steps in order. Each one narrows the work for the next.
 
 1. **Read first.** Read the [audit ledger](../../../docs/internal/AUDIT_LEDGER.md) so declined proposals are not measured again. List open work with `gh issue list --state open` and `gh pr list --state open`. Skip anything already claimed, assigned or in an open PR.
-2. **Run the probes.** The first four run locally with no model or network calls and accept `--json`:
+2. **Run the probes.** The first five run locally with no model or network calls and accept `--json`:
    - `npm run audit:health` checks structure, large files, boot paths, hygiene, bundles and docs.
+   - `npm run audit:areas` reports unowned source files per top-level directory against `server/lib/featureAreas.js`.
    - `npm run audit:fixes -- --days 10` ranks fix-heavy areas and recurring file pairs from Git history.
    - `npm run audit:runs -- --days 7` summarizes completed CoS runs by task type and outcome.
    - `npm run audit:logs -- --days 3` summarizes stderr entries in the PM2 logs and attributes them to source.
