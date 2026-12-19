@@ -148,8 +148,7 @@ describe('PersistentMindMaintainerControls', () => {
     api.getPersistentMindMaintainer.mockResolvedValue({ ...initial, role: { ...initial.role, enabled: true } });
     socket.handlers.get('cos:config:changed')();
     await screen.findByText(/Saved role: Enabled/);
-    expect(screen.getByLabelText('Enable maintainer role on this instance').checked).toBe(true);
-
+    await waitFor(() => expect(screen.getByLabelText('Enable maintainer role on this instance').checked).toBe(true));
     expect(screen.queryByText(/changed elsewhere/)).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Enable maintainer role on this instance'));
@@ -161,7 +160,7 @@ describe('PersistentMindMaintainerControls', () => {
     expect(screen.getByLabelText('Check interval (minutes)').value).toBe('60');
 
     fireEvent.click(screen.getByRole('button', { name: /Discard my edits and use the latest/ }));
-    expect(screen.getByLabelText('Check interval (minutes)').value).toBe('15');
+    await waitFor(() => expect(screen.getByLabelText('Check interval (minutes)').value).toBe('15'));
     expect(screen.queryByText(/changed elsewhere/)).toBeNull();
   });
 });
