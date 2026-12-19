@@ -15,12 +15,31 @@ const ITEM_SELECTOR = '[role="menuitemradio"]';
 const TABBABLE_SELECTOR = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])';
 
 export default function ThemeSwitcher({ position = 'above', className = '', initialOpen = false }) {
-  const { themeId, theme, themeList, setTheme } = useThemeContext();
+  const { themeId, theme, themeList, setTheme, previewTheme, clearPreview } = useThemeContext();
   const [open, setOpen] = useState(initialOpen);
+  const previewActiveRef = useRef(false);
+
+  const revertPreview = useCallback(() => {
+    if (!previewActiveRef.current) return;
+    previewActiveRef.current = false;
+    clearPreview?.();
+  }, [clearPreview]);
+
+  const showPreview = useCallback((id) => {
+    if (id === themeId) {
+      revertPreview();
+      return;
+    }
+    previewActiveRef.current = true;
+    previewTheme?.(id);
+  }, [themeId, previewTheme, revertPreview]);
 
   useEffect(() => {
     if (open) void loadFullThemes().catch(() => {});
   }, [open]);
+
+  useEffect(() => () => revertPreview(), [revertPreview]);
+
   const containerRef = useRef(null);
   const {
     triggerRef,
@@ -28,16 +47,17 @@ export default function ThemeSwitcher({ position = 'above', className = '', init
     style: menuStyle,
   } = usePopoverPosition({ open, width: MENU_WIDTH, minWidth: 180, gap: 8, position, constrainHeight: true });
 
-  const close = useCallback((refocus) => {
+  const close = useCallback((refocus, { skipRevert = false } = {}) => {
+    if (!skipRevert) revertPreview();
     setOpen(false);
     if (refocus) triggerRef.current?.focus();
-  }, [triggerRef]);
+  }, [revertPreview, triggerRef]);
 
   // Close on outside-click / Escape — the popover-position hook owns placement
   // and reflow; this component still owns its own dismiss semantics. The menu is
   // portaled to <body>, so both the trigger container and the panel have to count
   // as "inside" — that's what the array form of useClickOutside is for.
-  useClickOutside([containerRef, menuRef], open, () => setOpen(false));
+  useClickOutside([containerRef, menuRef], open, () => close(false));
   // On the shared Esc stack so it dismisses before the mobile nav drawer holding it.
   useEscLayer(open, () => close(true));
 
@@ -85,7 +105,7 @@ export default function ThemeSwitcher({ position = 'above', className = '', init
     } else if (event.key === 'Tab') {
       event.preventDefault();
       focusPastTrigger(event.shiftKey);
-      setOpen(false);
+      close(false);
     }
   };
 
@@ -116,7 +136,14 @@ export default function ThemeSwitcher({ position = 'above', className = '', init
           role="menu"
           aria-label="Interface theme"
           onKeyDown={handleMenuKeyDown}
-          className="fixed max-w-[calc(100vw-1rem)] overflow-y-auto bg-port-card border border-port-border rounded-xl shadow-xl z-[100] p-2"
+          onMouseLeave={() => {
+            const focusedId = menuRef.current?.contains(document.activeElement)
+              ? document.activeElement.getAttribute('data-theme-id')
+              : null;
+            if (focusedId) showPreview(focusedId);
+            else revertPreview();
+          }}
+          className="fixed max-w-[calc(100vw-1rem)] overflow-y-auto bg-port-card port-opaque-surface border border-port-border rounded-xl shadow-xl z-[100] p-2"
           style={{
             left: menuStyle?.left ?? `${VIEWPORT_PADDING}px`,
             top: menuStyle?.top ?? `${VIEWPORT_PADDING}px`,
@@ -125,33 +152,59 @@ export default function ThemeSwitcher({ position = 'above', className = '', init
             visibility: menuStyle ? 'visible' : 'hidden',
           }}
         >
-          <div className="px-2 py-1.5 text-xs font-medium uppercase text-gray-500">
+          <div className="px-2 py-1.5 text-xs font-medium uppercase text-port-text-muted">
             Interface theme
           </div>
           <div className="space-y-1">
             {themeList.map(option => {
               const Icon = getFamilyIcon(option.family);
               const active = themeId === option.id;
+              const [swatchBg, swatchCard, swatchAccent, swatchAccent2] = option.swatches ?? [];
+              const accentColor = swatchAccent ?? option.accent;
+              const accent2Color = swatchAccent2 ?? accentColor;
               return (
                 <button
                   type="button"
                   key={option.id}
                   role="menuitemradio"
                   aria-checked={active}
-                  onClick={() => { setTheme(option.id); close(true); }}
+                  data-theme-id={option.id}
+                  onMouseEnter={() => showPreview(option.id)}
+                  onFocus={() => showPreview(option.id)}
+                  onClick={() => {
+                    previewActiveRef.current = false;
+                    setTheme(option.id);
+                    close(true, { skipRevert: true });
+                  }}
                   className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-lg text-sm transition-colors ${
                     active
                       ? 'bg-port-accent/10 text-port-accent'
-                      : 'text-gray-400 hover:text-white hover:bg-port-border/50'
+                      : 'text-port-text-muted hover:text-port-text hover:bg-port-border/50'
                   }`}
                 >
-                  <span className="relative w-8 h-8 rounded-lg border border-port-border bg-port-bg shrink-0 overflow-hidden flex items-center justify-center">
-                    <span className="absolute inset-x-0 bottom-0 h-2" style={{ backgroundColor: option.accent }} />
-                    <Icon size={16} className="relative" />
+                  <span
+                    className="relative w-8 h-8 rounded-lg border shrink-0 overflow-hidden flex items-center justify-center"
+                    style={{
+                      background: swatchBg && swatchCard
+                        ? `linear-gradient(135deg, ${swatchBg} 50%, ${swatchCard} 50%)`
+                        : swatchBg,
+                      borderColor: swatchCard || accentColor,
+                    }}
+                  >
+                    <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-2 flex">
+                      <span className="flex-1" style={{ backgroundColor: accentColor }} />
+                      <span className="flex-1" style={{ backgroundColor: accent2Color }} />
+                    </span>
+                    <Icon
+                      size={14}
+                      className="relative -translate-y-0.5"
+                      style={{ color: option.colorScheme === 'light' ? '#111827' : '#f9fafb' }}
+                      aria-hidden="true"
+                    />
                   </span>
                   <span className="min-w-0 flex-1 text-left">
                     <span className="block font-medium truncate">{option.label}</span>
-                    <span className="block text-xs text-gray-500 truncate">{option.shortLabel} - {option.density}</span>
+                    <span className="block text-xs text-port-text-muted truncate">{option.shortLabel} - {option.density}</span>
                   </span>
                   {active && <Check size={16} className="shrink-0" />}
                 </button>

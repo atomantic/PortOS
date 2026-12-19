@@ -175,16 +175,51 @@ export default function useTheme() {
     return null;
   });
   const applySeqRef = useRef(0);
+  const previewSeqRef = useRef(0);
+  const previewIdRef = useRef(null);
   const userPickedRef = useRef(false);
   const requestedThemeRef = useRef({ id: initialThemeId, mode: initialThemeMode });
   const appliedThemeRef = useRef(requestedThemeRef.current);
   const pendingSyncRef = useRef(false);
   const syncTailRef = useRef(Promise.resolve());
 
+  const applyTransient = useCallback((id, shouldApply) => {
+    const meta = getThemeMeta(id);
+    const commit = ({ vars }) => {
+      if (!shouldApply()) return;
+      if (vars) applyVars(vars);
+      else clearThemeInlineVars();
+      applyAttributes(meta);
+    };
+    const ready = readyTheme(meta);
+    if (ready) {
+      commit(ready);
+      return;
+    }
+    void loadTheme(meta).then(commit).catch(() => {});
+  }, []);
+
+  const previewTheme = useCallback((id) => {
+    const meta = getThemeMeta(id);
+    const seq = ++previewSeqRef.current;
+    previewIdRef.current = meta.id;
+    applyTransient(meta.id, () => previewSeqRef.current === seq && previewIdRef.current === meta.id);
+  }, [applyTransient]);
+
+  const clearPreview = useCallback(() => {
+    if (previewIdRef.current === null) return;
+    const seq = ++previewSeqRef.current;
+    previewIdRef.current = null;
+    const targetId = appliedThemeRef.current.id;
+    applyTransient(targetId, () => previewSeqRef.current === seq && previewIdRef.current === null);
+  }, [applyTransient]);
+
   const activate = useCallback((id, shouldApply, afterApply) => {
     const meta = getThemeMeta(id);
     const commit = (prepared) => {
       if (!shouldApply()) return;
+      previewSeqRef.current++;
+      previewIdRef.current = null;
       setThemeId(applyTheme(prepared));
       afterApply?.();
     };
@@ -292,5 +327,5 @@ export default function useTheme() {
     if (paired !== id) setTheme(paired);
   }, [setTheme]);
 
-  return { themeId, theme: THEME_METADATA[themeId], themeList: THEME_LIST, themeMode, setThemeMode, setTheme, selectFamily, toggleMode };
+  return { themeId, theme: THEME_METADATA[themeId], themeList: THEME_LIST, themeMode, setThemeMode, setTheme, selectFamily, toggleMode, previewTheme, clearPreview };
 }
