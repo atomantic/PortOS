@@ -30,12 +30,12 @@ export const COMMUNICATIONS_SOCKET_CONTRACTS = {
   },
   'messages:bridge:status': {
     direction: 'server-to-client',
-    summary: 'A chat bridge account changed connection state (pairing, connecting, connected, error, disconnected, unpaired). No session material.',
+    summary: 'A chat bridge account changed connection state (pairing, installing, connecting, connected, error, disconnected, unpaired). No session material.',
     payloadSchema: {
       type: 'object', required: ['accountId', 'status'], additionalProperties: false,
       properties: {
         accountId: { type: 'string' },
-        status: { type: 'string', enum: ['pairing', 'connecting', 'connected', 'error', 'disconnected', 'unpaired'] },
+        status: { type: 'string', enum: ['pairing', 'installing', 'connecting', 'connected', 'error', 'disconnected', 'unpaired'] },
         error: { type: 'string' },
       },
     },

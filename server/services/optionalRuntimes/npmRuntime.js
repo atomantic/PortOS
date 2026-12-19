@@ -1,12 +1,13 @@
 // Publishes a locked, script-free npm runtime only when an enabled feature calls for it.
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { ServerError } from '../../lib/http/serverError.js';
+import { scrubHomePath } from '../../lib/homePath.js';
 import { PATHS } from '../../lib/paths.js';
 import { artifactDownloadEnv } from '../../lib/processEnv.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
@@ -38,10 +39,32 @@ export function validateOptionalRuntimeLock(lock) {
   }
 }
 
-const unavailable = type => new ServerError(
-  `Could not prepare the ${RUNTIMES[type].label} runtime. Check npm and access to registry.npmjs.org, then retry.`,
-  { status: 503, code: 'OPTIONAL_RUNTIME_UNAVAILABLE' },
+const INSTALL_TIMEOUT_MS = 120_000;
+const STDERR_LOG_BYTES = 2048;
+const FILESYSTEM_CODES = new Set(['ENOSPC', 'EDQUOT', 'EACCES', 'EPERM', 'EROFS', 'EMFILE', 'ENFILE', 'ENOTDIR', 'EISDIR', 'ENOENT']);
+const FILESYSTEM_STDERR = /\b(ENOSPC|EDQUOT|EACCES|EPERM|EROFS)\b/;
+
+/** What to tell the operator for each machine-readable failure cause. */
+export const OPTIONAL_RUNTIME_ADVICE = Object.freeze({
+  'npm-failed': 'Check npm and access to registry.npmjs.org, then retry.',
+  timeout: 'The install took too long. Check your network connection, then retry.',
+  'lock-invalid': 'Its bundled package lock failed validation. Update PortOS, then retry.',
+  filesystem: 'Check free disk space and write permission for the PortOS data folder, then retry.',
+});
+
+const unavailable = (type, cause = 'npm-failed') => new ServerError(
+  `Could not prepare the ${RUNTIMES[type].label} runtime. ${OPTIONAL_RUNTIME_ADVICE[cause]}`,
+  { status: 503, code: 'OPTIONAL_RUNTIME_UNAVAILABLE', context: { cause } },
 );
+
+function classifyFailure(error) {
+  if (error instanceof ServerError && error.code === 'OPTIONAL_RUNTIME_UNAVAILABLE') return error.context.cause;
+  if (FILESYSTEM_CODES.has(error?.code)) return 'filesystem';
+  if (error instanceof SyntaxError || /package lock|not pinned/i.test(error?.message ?? '')) return 'lock-invalid';
+  return 'npm-failed';
+}
+
+const stderrTail = text => scrubHomePath(String(text ?? '').slice(-STDERR_LOG_BYTES)).replace(/\s*\r?\n\s*/g, ' | ').trim();
 
 async function ready(dir, digest) {
   try {
@@ -66,6 +89,14 @@ function installEnv() {
   };
 }
 
+async function locate(type) {
+  const files = await Promise.all(SDK_FILES.map(name => readFile(pathWithin(RUNTIME_SOURCE, type, name === SDK_ENTRY ? `${name}.template` : name))));
+  validateOptionalRuntimeLock(JSON.parse(files[1]));
+  const digest = createHash('sha256').update(JSON.stringify(files.map(file => file.toString('utf8')))).digest('hex');
+  const parent = join(PATHS.tools, RUNTIMES[type].group);
+  return { files, digest, parent, dest: join(parent, `${type}-${digest}`) };
+}
+
 async function provision(type, parent, dest, digest, files) {
   await mkdir(parent, { recursive: true, mode: 0o700 });
   const staged = await mkdtemp(join(parent, '.staging-'));
@@ -77,31 +108,71 @@ async function provision(type, parent, dest, digest, files) {
       '--registry=https://registry.npmjs.org/', '--userconfig=./.npm-user-empty', '--globalconfig=./.npm-global-empty',
     ];
     const { command, args } = prepareCliSpawn('npm', argv, env);
-    const result = await bufferedSpawn(command, args, { cwd: staged, env, timeoutMs: 120_000, processGroup: true, shell: false });
-    if (!result.success) throw unavailable(type);
+    const result = await bufferedSpawn(command, args, { cwd: staged, env, timeoutMs: INSTALL_TIMEOUT_MS, processGroup: true, shell: false });
+    if (!result.success) {
+      const cause = result.timedOut ? 'timeout' : FILESYSTEM_STDERR.test(result.stderr ?? '') ? 'filesystem' : 'npm-failed';
+      console.error(`❌ Optional ${type} runtime install failed (${cause}): exit=${result.code ?? 'none'} signal=${result.signal ?? 'none'} timedOut=${Boolean(result.timedOut)} stderr=${stderrTail(result.stderr)}`);
+      throw Object.assign(unavailable(type, cause), { logged: true });
+    }
     await writeFile(join(staged, '.ready'), digest, { mode: 0o600 });
     // Concurrent PortOS processes may both finish fetching. Keep the already complete winner.
     await rename(staged, dest).catch(async error => {
       if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes(error.code) || !await ready(dest, digest)) throw error;
     });
+    await pruneStaleRuntimes(type, parent, basename(dest));
   } finally {
     await rm(staged, { recursive: true, force: true });
   }
 }
 
-export async function loadOptionalNpmRuntime(type) {
+/**
+ * Remove superseded `<type>-<digest>` copies and abandoned `.staging-*` installs from this runtime's own
+ * group directory. Only real directories matching the exact name shapes qualify (Dirent entries never
+ * follow symlinks), and the copy in use is kept. Failures are logged and ignored.
+ */
+async function pruneStaleRuntimes(type, parent, keep) {
+  const copy = new RegExp(`^${type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-[0-9a-f]{64}$`);
+  try {
+    const entries = await readdir(parent, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === keep) continue;
+      const path = join(parent, entry.name);
+      if (!copy.test(entry.name)) {
+        if (!entry.name.startsWith('.staging-')) continue;
+        const info = await stat(path).catch(() => null);
+        if (!info || Date.now() - info.mtimeMs <= INSTALL_TIMEOUT_MS) continue;
+      }
+      await rm(path, { recursive: true, force: true })
+        .then(() => console.log(`🧹 Removed old optional runtime copy ${entry.name}`))
+        .catch(error => console.log(`⚠️ Could not remove old optional runtime copy ${entry.name}: ${error.code ?? 'error'}`));
+    }
+  } catch (error) {
+    console.log(`⚠️ Could not scan optional runtimes for old copies: ${error.code ?? 'error'}`);
+  }
+}
+
+export async function loadOptionalNpmRuntime (type) {
   if (!Object.hasOwn(RUNTIMES, type)) throw new Error('Unknown optional npm runtime.');
   return flight.run(type, async () => {
     try {
-      const files = await Promise.all(SDK_FILES.map(name => readFile(pathWithin(RUNTIME_SOURCE, type, name === SDK_ENTRY ? `${name}.template` : name))));
-      validateOptionalRuntimeLock(JSON.parse(files[1]));
-      const digest = createHash('sha256').update(JSON.stringify(files.map(file => file.toString('utf8')))).digest('hex');
-      const parent = join(PATHS.tools, RUNTIMES[type].group);
-      const dest = join(parent, `${type}-${digest}`);
+      const { digest, parent, dest, files } = await locate(type);
       if (!await ready(dest, digest)) await provision(type, parent, dest, digest, files);
       return require(join(dest, SDK_ENTRY));
-    } catch {
-      throw unavailable(type);
+    } catch (error) {
+      const cause = classifyFailure(error);
+      if (!error.logged) console.error(`❌ Optional ${type} runtime unavailable (${cause}): ${scrubHomePath(error?.message ?? String(error))}`);
+      throw unavailable(type, cause);
     }
   });
+}
+
+/** True when the runtime is already installed, so callers can show install state before a first-use fetch. */
+export async function isOptionalNpmRuntimeReady(type) {
+  if (!Object.hasOwn(RUNTIMES, type)) return false;
+  try {
+    const { digest, dest } = await locate(type);
+    return await ready(dest, digest);
+  } catch {
+    return false;
+  }
 }
