@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import { request } from '../../services/apiCore.js';
 
 const api = vi.hoisted(() => ({
@@ -58,6 +58,63 @@ describe('ProviderForm', () => {
     fireEvent.change(name, { target: { value: 'Example' } });
     fireEvent.keyDown(name, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('unsaved edits', () => {
+    const example = { id: 'example', name: 'Example', type: 'cli', command: 'example' };
+    const dirty = () => fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Edited name' } });
+
+    it('closes a clean form immediately from x and Cancel', () => {
+      const onClose = vi.fn();
+      renderForm({ onClose, provider: example });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: /close/i }));
+      expect(onClose).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['Cancel', () => screen.getByRole('button', { name: 'Cancel' })],
+      ['the drawer x', () => screen.getByRole('button', { name: /close/i })],
+    ])('asks before %s discards edits', (_name, control) => {
+      const onClose = vi.fn();
+      renderForm({ onClose, provider: example });
+      dirty();
+      fireEvent.click(control());
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByText('Discard unsaved provider changes?')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.queryByText('Discard unsaved provider changes?')).not.toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+
+      fireEvent.click(control());
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks on Escape instead of closing a dirty form', () => {
+      const onClose = vi.fn();
+      renderForm({ onClose, provider: example });
+      dirty();
+      fireEvent.keyDown(screen.getByLabelText('Name *'), { key: 'Escape' });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByText('Discard unsaved provider changes?')).toBeInTheDocument();
+    });
+
+    it('parks router navigation behind the discard confirm', async () => {
+      const router = createMemoryRouter([
+        { path: '/ai/edit/example', element: <ProviderForm provider={example} onClose={vi.fn()} onSave={vi.fn()} onEditProvider={vi.fn()} /> },
+        { path: '/elsewhere', element: <div>Elsewhere</div> },
+      ], { initialEntries: ['/ai/edit/example'] });
+      render(<RouterProvider router={router} />);
+      dirty();
+      await act(async () => { await router.navigate('/elsewhere'); });
+      expect(screen.getByText('Discard your unsaved provider changes and leave?')).toBeInTheDocument();
+      expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      await screen.findByText('Elsewhere');
+    });
   });
 
   it('protects a draft environment variable after switching tabs', () => {
