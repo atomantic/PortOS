@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, useLocation } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinDocuments: vi.fn(),
@@ -12,6 +12,11 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
 }));
 
 vi.mock('../../ui/Toast');
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+import socket from '../../../services/socket';
 
 import DocumentsTab from './DocumentsTab';
 import {
@@ -190,5 +195,60 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
     await user.click(toggle);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Disable in Twin prompts' })).toBeEnabled());
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe('DocumentsTab change events and leave guard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinDocuments.mockResolvedValue([DOC]);
+    getDigitalTwinDocument.mockResolvedValue(DOC);
+  });
+
+  it('re-reads the list on digital-twin:changed and follows the server copy while the editor is clean', async () => {
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    expect(await screen.findByLabelText('Soul document')).toHaveValue('original');
+
+    getDigitalTwinDocuments.mockResolvedValue([{ ...DOC, title: 'Renamed Doc', content: undefined }]);
+    getDigitalTwinDocument.mockResolvedValue({ ...DOC, content: 'from another device' });
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+    expect(await screen.findByRole('button', { name: /Renamed Doc/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Soul document')).toHaveValue('from another device'));
+  });
+
+  it('keeps a dirty edit when the event arrives and flags that the document changed elsewhere', async () => {
+    const user = userEvent.setup();
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    await user.type(await screen.findByLabelText('Soul document'), ' edited');
+
+    getDigitalTwinDocument.mockResolvedValue({ ...DOC, content: 'from another device' });
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+    expect(await screen.findByText(/changed on another device/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Soul document')).toHaveValue('original edited');
+  });
+
+  it('parks navigation away behind the shared confirm while dirty and arms beforeunload only then', async () => {
+    const user = userEvent.setup();
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    render(
+      <MemoryRouter initialEntries={['/digital-twin/documents?doc=doc-1']}>
+        <DocumentsTab onRefresh={vi.fn()} />
+        <Link to="/elsewhere">Leave</Link>
+        <Where />
+      </MemoryRouter>
+    );
+    const textarea = await screen.findByLabelText('Soul document');
+    expect(addSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(false);
+
+    await user.type(textarea, ' edited');
+    expect(addSpy.mock.calls.some(([type]) => type === 'beforeunload')).toBe(true);
+
+    await user.click(screen.getByRole('link', { name: 'Leave' }));
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Soul document')).toHaveValue('original edited');
+    addSpy.mockRestore();
   });
 });

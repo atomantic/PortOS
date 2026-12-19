@@ -58,6 +58,8 @@ export function useTwinEvaluationSuite({
   const [loadError, setLoadError] = useState(null);
   const [running, setRunning] = useState(false);
   const [results, setResults] = useState([]);
+  // Set when every provider run failed: the previous results stay on screen.
+  const [runError, setRunError] = useState(null);
   const [expanded, setExpanded] = useState(null);
   const mountedRef = useMounted();
   const runningRef = useRef(false);
@@ -101,7 +103,7 @@ export function useTwinEvaluationSuite({
 
     runningRef.current = true;
     setRunning(true);
-    setResults([]);
+    setRunError(null);
 
     // These calls own their error UI below (and one path delegates to the
     // parent), so silence the helper's default toast to avoid double-toasting.
@@ -117,7 +119,9 @@ export function useTwinEvaluationSuite({
       runningRef.current = false;
       return;
     }
-    setResults(runResults);
+    const allFailed = runResults.every(r => r.error);
+    if (allFailed) setRunError(runResults[0].error);
+    else setResults(runResults);
     // The run response already carries each run's history entry — prepend it
     // to the local list instead of refetching (reactive-update convention).
     const fresh = runResults
@@ -149,5 +153,5 @@ export function useTwinEvaluationSuite({
     onRefresh?.();
   };
 
-  return { items, history, loading, loadError, running, results, expanded, setExpanded, run, reload: loadData };
+  return { items, history, loading, loadError, running, results, runError, expanded, setExpanded, run, reload: loadData };
 }
