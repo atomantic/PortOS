@@ -156,7 +156,8 @@ describe('Film', () => {
     updateWritersRoomWork.mockResolvedValueOnce({ id: work.id, title: 'New title' }).mockResolvedValueOnce({ id: work.id, status: 'revision' });
     setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, title: 'New title', status: 'revision', activeDraftVersionId: 'v1', activeDraftBody: 'EXT. SEA\nThe first draft.' });
     open('/film/example/script');
-    fireEvent.click(await screen.findByRole('button', { name: 'Rename A Journey' }));
+    fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename A Journey' }));
     fireEvent.change(screen.getByLabelText('Film title'), { target: { value: 'New title' } });
     fireEvent.click(screen.getByText('Rename'));
     await screen.findByRole('button', { name: 'Rename New title' });

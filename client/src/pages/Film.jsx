@@ -241,27 +241,36 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
                     ? 'Unsaved changes · Save before creating a version or preparing media.'
                     : 'Saved in Writers Room'}
               </span>
-              {rename ? <form className="flex min-w-0 flex-wrap items-center gap-1" onSubmit={async event => {
-                event.preventDefault();
-                if (!draft.title.trim()) return;
-                await draft.commitTitle();
-                setRename(false);
-              }}>
-                <input aria-label="Film title" className="min-w-0 max-w-40 rounded border border-port-border bg-port-bg px-2 text-xs" maxLength={300} value={draft.title} onChange={event => draft.setTitle(event.target.value)} />
-                <button type="submit" className="port-studio-btn" disabled={!draft.title.trim()}>Rename</button>
-                <button type="button" className="port-studio-btn" onClick={() => { draft.setTitle(data.title); setRename(false); }}>Cancel</button>
-              </form> : <button type="button" className="port-studio-btn" disabled={busy} onClick={() => setRename(true)}>Rename {data.title}</button>}
-              <select aria-label="Project status" className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" disabled={busy} value={draft.status || 'drafting'} onChange={event => draft.commitStatus(event.target.value)}>
-                {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-              {revision && <select aria-label="Active version" className="min-h-7 max-w-40 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={async event => {
-                if (await draft.switchToDraft(event.target.value)) {
-                  setScriptEditReset(value => value + 1);
-                  onView(undefined, script);
-                }
-              }}>
-                {data.drafts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select>}
+              <details className="relative">
+                <summary className="port-studio-btn cursor-pointer">Project</summary>
+                <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] space-y-2 rounded border border-port-border bg-port-card p-3 shadow-lg">
+                  {rename ? <form className="flex flex-wrap items-center gap-1" onSubmit={async event => {
+                    event.preventDefault();
+                    if (!draft.title.trim()) return;
+                    await draft.commitTitle();
+                    setRename(false);
+                  }}>
+                    <input aria-label="Film title" className="w-full rounded border border-port-border bg-port-bg px-2 text-xs" maxLength={300} value={draft.title} onChange={event => draft.setTitle(event.target.value)} />
+                    <button type="submit" className="port-studio-btn" disabled={!draft.title.trim()}>Rename</button>
+                    <button type="button" className="port-studio-btn" onClick={() => { draft.setTitle(data.title); setRename(false); }}>Cancel</button>
+                  </form> : <button type="button" aria-label={`Rename ${data.title}`} className="port-studio-btn" disabled={busy} onClick={() => setRename(true)}>Rename film</button>}
+                  <label className="flex flex-col gap-1 text-xs">Project status
+                    <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" disabled={busy} value={draft.status || 'drafting'} onChange={event => draft.commitStatus(event.target.value)}>
+                      {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </label>
+                  {revision && <label className="flex flex-col gap-1 text-xs">Active version
+                    <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={async event => {
+                      if (await draft.switchToDraft(event.target.value)) {
+                        setScriptEditReset(value => value + 1);
+                        onView(undefined, script);
+                      }
+                    }}>
+                      {data.drafts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                    </select>
+                  </label>}
+                </div>
+              </details>
               {script ? (
                 <button
                   type="button"

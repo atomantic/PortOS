@@ -17,7 +17,7 @@ Choose **Write screenplay** for a new project. For an existing film, **Read & ed
 - **New version** copies the saved text and makes that copy active. Use it before beginning a rewrite if you want to preserve an earlier cut. Save changes before preparing new media.
 - If another editor changed the version or text, save and snapshot requests with the original draft ID and content hash return a conflict. Export the unsaved text before reloading to reconcile changes.
 
-Film also offers the project title, status and active version controls in the header. Save unsaved edits before changing versions; switching versions clears temporary auditions.
+Open **Project** in the header to rename the work, change its status or choose an active version. Save unsaved edits before changing versions; switching versions clears temporary auditions.
 
 ## Group a film into chapters
 
