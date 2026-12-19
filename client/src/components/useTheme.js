@@ -21,6 +21,8 @@ import { getSettings, updateSettings } from '../services/apiAppShell.js';
 
 const STORAGE_KEY = 'portos-theme';
 const CACHE_KEY = 'portos-theme-cache';
+const MODE_KEY = 'portos-theme-mode';
+const COLOR_SCHEME_QUERY = '(prefers-color-scheme: dark)';
 const CACHE_VERSION = typeof __BUILD_STAMP__ !== 'undefined' && __BUILD_STAMP__?.builtAt
   ? __BUILD_STAMP__.builtAt
   : null;
@@ -140,19 +142,30 @@ const loadStoredThemeId = () => {
   return normalized;
 };
 
+const loadStoredThemeMode = () => safeReadStorage(MODE_KEY) === 'system' ? 'system' : 'manual';
+
+const resolveThemeId = (id, mode) => {
+  const theme = getThemeMeta(id);
+  if (mode !== 'system' || !window.matchMedia) return theme.id;
+  const dark = window.matchMedia(COLOR_SCHEME_QUERY).matches;
+  return theme.mode === (dark ? 'night' : 'day') ? theme.id : getPairedThemeId(theme.id);
+};
+
 /**
  * Start loading the saved non-default theme palette and scoped CSS in parallel
  * with shell bootstrap before React renders, eliminating the serial cold-boot wait.
  */
 export function preloadSavedTheme() {
-  const meta = getThemeMeta(loadStoredThemeId());
+  const meta = getThemeMeta(resolveThemeId(loadStoredThemeId(), loadStoredThemeMode()));
   if (!readyTheme(meta)) {
     void loadTheme(meta).catch(() => {});
   }
 }
 
 export default function useTheme() {
-  const [initialThemeId] = useState(loadStoredThemeId);
+  const [initialThemeMode] = useState(loadStoredThemeMode);
+  const [initialThemeId] = useState(() => resolveThemeId(loadStoredThemeId(), initialThemeMode));
+  const [themeMode, setActiveThemeMode] = useState(initialThemeMode);
   const [themeId, setThemeId] = useState(() => {
     const ready = readyTheme(getThemeMeta(initialThemeId));
     if (ready) return applyTheme(ready);
@@ -163,7 +176,10 @@ export default function useTheme() {
   });
   const applySeqRef = useRef(0);
   const userPickedRef = useRef(false);
-  const requestedThemeRef = useRef(initialThemeId);
+  const requestedThemeRef = useRef({ id: initialThemeId, mode: initialThemeMode });
+  const appliedThemeRef = useRef(requestedThemeRef.current);
+  const pendingSyncRef = useRef(false);
+  const syncTailRef = useRef(Promise.resolve());
 
   const activate = useCallback((id, shouldApply, afterApply) => {
     const meta = getThemeMeta(id);
@@ -180,6 +196,39 @@ export default function useTheme() {
     return loadTheme(meta).then(commit);
   }, []);
 
+  const requestTheme = useCallback((id, mode, userPicked = false) => {
+    if (userPicked) {
+      userPickedRef.current = true;
+      pendingSyncRef.current = true;
+    }
+    const targetSeq = ++applySeqRef.current;
+    const normalized = resolveThemeId(id, mode);
+    requestedThemeRef.current = { id: normalized, mode };
+    return activate(
+      normalized,
+      () => applySeqRef.current === targetSeq,
+      () => {
+        appliedThemeRef.current = requestedThemeRef.current;
+        setActiveThemeMode(mode);
+        safeWriteStorage(STORAGE_KEY, normalized);
+        safeWriteStorage(MODE_KEY, mode);
+        // OS changes are local to this browser. Only explicit preferences are
+        // synced, even if a system change supersedes a still-loading user pick.
+        if (pendingSyncRef.current) {
+          pendingSyncRef.current = false;
+          syncTailRef.current = syncTailRef.current
+            .then(() => updateSettings({ theme: normalized, themeMode: mode }, { silent: true }))
+            .catch(() => console.warn('⚠️ Theme sync to server failed'));
+        }
+      },
+    ).catch(err => {
+      if (applySeqRef.current !== targetSeq) return;
+      requestedThemeRef.current = appliedThemeRef.current;
+      pendingSyncRef.current = false;
+      console.warn(`⚠️ Theme could not load: ${err.message}`);
+    });
+  }, [activate]);
+
   useEffect(() => {
     let cancelled = false;
     const initialSeq = applySeqRef.current;
@@ -187,25 +236,19 @@ export default function useTheme() {
       .catch(err => {
         if (cancelled || applySeqRef.current !== initialSeq) return;
         console.warn(`⚠️ Saved theme could not load, using the default theme: ${err.message}`);
-        requestedThemeRef.current = DEFAULT_THEME_ID;
+        requestedThemeRef.current = { id: DEFAULT_THEME_ID, mode: initialThemeMode };
+        appliedThemeRef.current = requestedThemeRef.current;
         setThemeId(applyTheme({ meta: getThemeMeta(DEFAULT_THEME_ID) }));
       });
 
     Promise.all([boot, readShellBootstrap('settings', () => getSettings({ silent: true }), 'theme')])
       .then(([, settings]) => {
         if (cancelled || userPickedRef.current) return;
-        const serverTheme = settings?.theme ? normalizeThemeId(settings.theme) : null;
-        const currentSaved = normalizeThemeId(safeReadStorage(STORAGE_KEY));
-        if (!serverTheme || serverTheme === currentSaved) return;
-        const targetSeq = ++applySeqRef.current;
-        return activate(
-          serverTheme,
-          () => !cancelled && !userPickedRef.current && applySeqRef.current === targetSeq,
-          () => {
-            requestedThemeRef.current = serverTheme;
-            safeWriteStorage(STORAGE_KEY, serverTheme);
-          },
-        );
+        const requested = requestedThemeRef.current;
+        const mode = ['manual', 'system'].includes(settings?.themeMode) ? settings.themeMode : requested.mode;
+        const id = resolveThemeId(settings?.theme || requested.id, mode);
+        if (id === requested.id && mode === requested.mode) return;
+        return requestTheme(id, mode);
       })
       .catch((err) => {
         if (cancelled || err.code === 'AUTH_REQUIRED') return;
@@ -215,33 +258,39 @@ export default function useTheme() {
       cancelled = true;
       applySeqRef.current++;
     };
-  }, [activate, initialThemeId]);
+  }, [activate, initialThemeId, initialThemeMode, requestTheme]);
+
+  useEffect(() => {
+    if (themeMode !== 'system' || !window.matchMedia) return;
+    const media = window.matchMedia(COLOR_SCHEME_QUERY);
+    const followSystem = () => {
+      const { id, mode } = requestedThemeRef.current;
+      if (mode === 'system' && resolveThemeId(id, mode) !== id) {
+        void requestTheme(id, mode);
+      }
+    };
+    media.addEventListener('change', followSystem);
+    followSystem();
+    return () => media.removeEventListener('change', followSystem);
+  }, [themeMode, requestTheme]);
 
   const setTheme = useCallback((id) => {
-    userPickedRef.current = true;
-    const targetSeq = ++applySeqRef.current;
-    const normalized = normalizeThemeId(id);
-    requestedThemeRef.current = normalized;
-    void activate(
-      normalized,
-      () => applySeqRef.current === targetSeq,
-      () => {
-        safeWriteStorage(STORAGE_KEY, normalized);
-        updateSettings({ theme: normalized }, { silent: true })
-          .catch(() => console.warn('⚠️ Theme sync to server failed'));
-      },
-    ).catch(err => {
-      if (applySeqRef.current !== targetSeq) return;
-      requestedThemeRef.current = themeId;
-      console.warn(`⚠️ Theme could not load: ${err.message}`);
-    });
-  }, [activate, themeId]);
+    void requestTheme(id, 'manual', true);
+  }, [requestTheme]);
+
+  const selectFamily = useCallback((id) => {
+    void requestTheme(id, requestedThemeRef.current.mode, true);
+  }, [requestTheme]);
+
+  const setThemeMode = useCallback((mode) => {
+    void requestTheme(requestedThemeRef.current.id, mode, true);
+  }, [requestTheme]);
 
   const toggleMode = useCallback(() => {
-    const requested = requestedThemeRef.current;
-    const paired = getPairedThemeId(requested);
-    if (paired !== requested) setTheme(paired);
+    const { id } = requestedThemeRef.current;
+    const paired = getPairedThemeId(id);
+    if (paired !== id) setTheme(paired);
   }, [setTheme]);
 
-  return { themeId, theme: THEME_METADATA[themeId], themeList: THEME_LIST, setTheme, toggleMode };
+  return { themeId, theme: THEME_METADATA[themeId], themeList: THEME_LIST, themeMode, setThemeMode, setTheme, selectFamily, toggleMode };
 }

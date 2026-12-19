@@ -507,6 +507,7 @@ const isValidTimeZone = (zone) => {
 export const timezoneSettingSchema = z.string().trim().min(1).max(64).refine(isValidTimeZone, 'Not a valid IANA time zone');
 // Theme ids are owned by the client theme catalog; the server only bounds the value.
 export const themeSettingSchema = z.string().trim().min(1).max(64);
+export const themeModeSettingSchema = z.enum(['manual', 'system']);
 
 // `settings.mortalloom`: the iCloud store the MortalLoom import reads. `lastImportAt`
 // is stamped by the Settings tab after an import, so a save of only `enabled`/`path`
