@@ -29,7 +29,7 @@
 // The scripts (setup-voice.sh / .ps1, via scripts/voice-asset.js) additionally
 // re-verify sha256 so a same-size replacement cannot keep a valid receipt.
 
-import { sha256File } from './fileCore.js';
+import { sha256File } from '../fileCore.js';
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync, unlinkSync } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
 

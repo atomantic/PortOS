@@ -18,7 +18,7 @@
 import { Router } from '../lib/http/index.js';
 import { voiceEngineQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { TTS_ENGINE_CONFIG_KEYS } from '../lib/voiceEngines.js';
+import { TTS_ENGINE_CONFIG_KEYS } from '../lib/voice/engines.js';
 import { voiceSynthesizeBodySchema } from '../lib/apiContractSchemas.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { synthesize, listVoices, VALID_ENGINES } from '../services/voice/tts.js';

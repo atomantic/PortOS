@@ -14,7 +14,7 @@ import { emptyQuerySchema, voiceEngineQuerySchema } from '../lib/queryValidation
 import { Router } from '../lib/http/index.js';
 import voiceAvatarRoutes from './voiceAvatar.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
-import { projectVoiceClientConfig, voiceConfigChangedPayload } from '../lib/voiceClientConfig.js';
+import { projectVoiceClientConfig, voiceConfigChangedPayload } from '../lib/voice/clientConfig.js';
 import {
   voicePiperFetchBodySchema,
   facetimeActionSchema,
@@ -37,7 +37,7 @@ import {
   voiceTestBodySchema,
   whisperActionSchema,
   voiceStudioProfilesQuerySchema,
-} from '../lib/voiceValidation.js';
+} from '../lib/voice/voiceValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';

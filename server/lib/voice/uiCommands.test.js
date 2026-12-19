@@ -5,7 +5,7 @@ import {
   resolveThemeUtterance,
   resolveTransceiverUtterance,
   parseChannelNumber,
-} from './voiceUiCommands.js';
+} from './uiCommands.js';
 
 describe('resolveThemeSelection', () => {
   it('switches to night/day variant of the current theme family when only mode is given', () => {

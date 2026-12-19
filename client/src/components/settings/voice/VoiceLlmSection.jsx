@@ -8,7 +8,7 @@ import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import useVoiceLlmProviders from '../../../hooks/useVoiceLlmProviders';
 import VoiceLlmFields from '../../voice/VoiceLlmFields';
-import { VOICE_TOOL_ROUNDS_MAX, VOICE_TOOL_ROUNDS_MIN } from '../../../../../server/lib/voiceChannels.js';
+import { VOICE_TOOL_ROUNDS_MAX, VOICE_TOOL_ROUNDS_MIN } from '../../../../../server/lib/voice/channels.js';
 
 // Mirrors the server default (server/services/voice/config.js) for display only.
 const DEFAULT_TOOL_ROUNDS = 3;

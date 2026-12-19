@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Zap } from '../icons';
-import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../../server/lib/voiceModelCatalog.js';
+import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../../server/lib/voice/modelCatalog.js';
 import { getLocalLlmInstallStatus, installLocalLlmModel } from '../../services/apiLocalLlm.js';
 import useMounted from '../../hooks/useMounted';
 import { useSocketResource } from '../../hooks/useSocketResource';

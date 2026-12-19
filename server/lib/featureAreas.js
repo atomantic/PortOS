@@ -620,7 +620,7 @@ export const FEATURE_AREAS = Object.freeze([
     navPathPrefixes: ['/settings/voice'],
     codeGlobs: [
       'server/routes/voice*',
-      'server/lib/{voice,speech}*',
+      'server/lib/speech*',
       'server/lib/voice/**',
       'server/services/voice/!(facetimeBridge*)',
       'server/services/voice/*/**',

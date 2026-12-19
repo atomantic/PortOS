@@ -5,7 +5,7 @@ const { request } = await import('../lib/testHelper.js');
 vi.mock('../services/voice/tts.js', async () => ({
   synthesize: vi.fn(),
   listVoices: vi.fn(),
-  VALID_ENGINES: (await import('../lib/voiceEngines.js')).VALID_ENGINES,
+  VALID_ENGINES: (await import('../lib/voice/engines.js')).VALID_ENGINES,
 }));
 vi.mock('../services/voice/config.js', () => ({
   getVoiceConfig: vi.fn(),

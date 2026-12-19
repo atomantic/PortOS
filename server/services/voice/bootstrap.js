@@ -18,7 +18,7 @@ import { getProviderById } from '../provider/providers.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { whichFirst } from '../../lib/processEnv.js';
 import { PORTS } from '../../lib/ports.js';
-import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voiceModelAssets.js';
+import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
@@ -45,7 +45,7 @@ export const verifyBinaries = async (cfg) => {
 };
 
 // A model is ready only when it passes the completion contract
-// (lib/voiceModelAssets.js) — a file that merely exists may be a truncated
+// (lib/voice/modelAssets.js) — a file that merely exists may be a truncated
 // download. `*State` carries the verdict ('verified' | 'unverified' |
 // 'incomplete' | 'missing') so callers can tell "repair me" from "install me".
 export const verifyModels = (cfg) => {

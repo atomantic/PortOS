@@ -12,7 +12,7 @@ import {
   VOICE_TRANSCEIVER_ACTIONS,
   parseChannelNumber,
   resolveThemeSelection,
-} from '../../../lib/voiceUiCommands.js';
+} from '../../../lib/voice/uiCommands.js';
 import { UI_KINDS, findUiElement } from './shared.js';
 
 // Loose on purpose — false positives are cheap (one extra tool), false

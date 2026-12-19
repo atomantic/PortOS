@@ -28,7 +28,7 @@
  */
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { CONVERSATIONAL_GEMMA } from './voiceModelCatalog.js';
+import { CONVERSATIONAL_GEMMA } from './voice/modelCatalog.js';
 
 
 // llama.cpp exposes one `--spec-type` per drafter family. `draft-dspark` merged

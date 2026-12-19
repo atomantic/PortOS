@@ -8,8 +8,8 @@ import { findPiperVoice } from './piper-voices.js';
 import { getProfileForSynthesis, profileArtifactDirectory } from './profiles.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
-import { TTS_ENGINE_IDS, TTS_ENGINE_REGISTRY, VALID_ENGINES } from '../../lib/voiceEngines.js';
-export { VALID_ENGINES } from '../../lib/voiceEngines.js';
+import { TTS_ENGINE_IDS, TTS_ENGINE_REGISTRY, VALID_ENGINES } from '../../lib/voice/engines.js';
+export { VALID_ENGINES } from '../../lib/voice/engines.js';
 
 // Qwen3 preset ids shipped with the shorter prefix before the engine registry
 // standardized on `qwen3-tts`. Keep those persisted ids readable while every

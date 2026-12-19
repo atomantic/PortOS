@@ -52,8 +52,8 @@ vi.mock('../imageGen/GalleryImagePicker', () => ({
 
 import AvatarChannelsPanel from './AvatarChannelsPanel';
 import portraitUrl from './call-portrait.webp';
-import { CONVERSATIONAL_GEMMA } from '../../../../server/lib/voiceModelCatalog.js';
-import { mergeChannelAgentPatch } from '../../../../server/lib/voiceChannels.js';
+import { CONVERSATIONAL_GEMMA } from '../../../../server/lib/voice/modelCatalog.js';
+import { mergeChannelAgentPatch } from '../../../../server/lib/voice/channels.js';
 import {
   addAvatarToLibrary, fetchAvatarLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels,
 } from '../../services/apiVoiceAvatar';

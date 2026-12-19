@@ -85,7 +85,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `skills/` | Skill applicability, linting, and registry metadata. |
 | `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |
 | `apiContracts/` | Domain-owned OpenAPI operation contracts composed by `apiOperationContracts.js`, and the loader that publishes each route's own request schema (`routeInputs.js`). |
-| `voice/` | Voice source routes, source cards, and UI text bounds. |
+| `voice/` | Voice request schemas, transceiver channels, TTS engine metadata, client config projection, model asset and LLM catalogs, echo and clock-question detection, voice UI commands and theme aliases, source routes, source cards, and UI text bounds. |
 
 ## Notes
 

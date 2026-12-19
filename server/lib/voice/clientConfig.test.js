@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectVoiceClientConfig, voiceConfigChangedPayload } from './voiceClientConfig.js';
+import { projectVoiceClientConfig, voiceConfigChangedPayload } from './clientConfig.js';
 
 const CONFIG = {
   enabled: true,

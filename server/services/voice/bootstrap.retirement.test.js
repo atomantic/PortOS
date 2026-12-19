@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('fs', () => ({ existsSync: vi.fn(() => false) }));
 // These boot-flow tests model "the file is there" through the fs mock; asset
 // completion has its own coverage in voiceModelAssets.test.js.
-vi.mock('../../lib/voiceModelAssets.js', async (importOriginal) => {
+vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => {
   const { existsSync: exists } = await import('fs');
   return {
     ...(await importOriginal()),

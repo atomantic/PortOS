@@ -8,7 +8,7 @@ vi.mock('./llmResidency.js', async (importActual) => ({ ...(await importActual()
 import { probeVoiceLlmResidency } from './llmResidency.js';
 vi.mock('../socketIo.js', () => ({ emitToOperators: vi.fn() }));
 import { emitToOperators } from '../socketIo.js';
-import { CONVERSATIONAL_GEMMA } from '../../lib/voiceModelCatalog.js';
+import { CONVERSATIONAL_GEMMA } from '../../lib/voice/modelCatalog.js';
 
 import {
   extractInlineToolCalls, isToolCapable, isReasoningModel,

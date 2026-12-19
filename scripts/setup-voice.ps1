@@ -10,7 +10,7 @@
 #
 # Model downloads are staged to a unique temp sibling, validated, then promoted;
 # a `<asset>.portos-complete.json` receipt (sizes + sha256, see
-# server/lib/voiceModelAssets.js) is written only after the whole asset (for
+# server/lib/voice/modelAssets.js) is written only after the whole asset (for
 # Piper: BOTH the .onnx and its .json) is in place. A file without a valid
 # receipt is repaired on the next run — existence alone never counts.
 

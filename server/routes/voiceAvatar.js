@@ -8,7 +8,7 @@ import { MAX_AVATAR_WAV_BYTES } from '../lib/uploadLimits.js';
 import {
   voiceAvatarAddSchema, voiceAvatarChannelParamsSchema, voiceAvatarChannelPatchSchema, voiceAvatarChannelsSchema, voiceAvatarCommandSchema, voiceAvatarFilenameParamsSchema,
   voiceAvatarIdleSchema, voiceAvatarWaveSchema,
-} from '../lib/voiceValidation.js';
+} from '../lib/voice/voiceValidation.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { addAvatar, getAvatarLibrary, removeAvatar, updateAvatarChannel, updateAvatarChannels } from '../services/voice/avatarLibrary.js';
 

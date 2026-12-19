@@ -6,7 +6,7 @@
 // A mirror of this algorithm runs client-side in
 // client/src/services/voiceClient.js for the Web Speech STT path (which
 // produces transcripts in-browser and never sends audio to the server).
-// Pure helpers are shared via server/lib/voiceEcho.js.
+// Pure helpers are shared via server/lib/voice/echo.js.
 //
 // Strategy — two stacked filters:
 //   1. Length gate: utterances shorter than MIN_TOKENS_FOR_ECHO_CHECK words
@@ -28,7 +28,7 @@ import {
   MIN_SHARED_TRIGRAMS,
   tokenize,
   trigramsOf,
-} from '../../lib/voiceEcho.js';
+} from '../../lib/voice/echo.js';
 
 export {
   ECHO_WINDOW_MS,

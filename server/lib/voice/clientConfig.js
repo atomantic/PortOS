@@ -1,7 +1,7 @@
 // Shared projection for shell bootstrap, the voice configuration change event,
 // and voice settings reads by callers without host control.
 
-import { TTS_ENGINE_CONFIG_KEYS } from './voiceEngines.js';
+import { TTS_ENGINE_CONFIG_KEYS } from './engines.js';
 
 /**
  * The client-facing voice config. `config` is the merged server config, so

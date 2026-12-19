@@ -10,7 +10,7 @@ import { readinessProjection } from '../services/maintenanceControl.js';
 import { getSettings } from '../services/settings.js';
 import { getShellUpdateStatus } from '../services/updateChecker.js';
 import { getVoiceConfig } from '../services/voice/config.js';
-import { projectVoiceClientConfig } from '../lib/voiceClientConfig.js';
+import { projectVoiceClientConfig } from '../lib/voice/clientConfig.js';
 
 const router = Router();
 

@@ -1,13 +1,13 @@
 /**
  * The on-air Voice Call channel's agent: the global voice config with that channel's
- * voice, LLM and persona overrides applied (lib/voiceChannels.js), for the spoken-turn
+ * voice, LLM and persona overrides applied (lib/voice/channels.js), for the spoken-turn
  * pipeline and every line the agent speaks.
  *
  * Reads settings directly instead of going through avatarLibrary.js so the per-turn path
  * does not load the media collection modules.
  */
 
-import { applyChannelAgent, channelAgentSpeechOpts, normalizeChannels, VOICE_CHANNELS_SETTINGS_KEY } from '../../lib/voiceChannels.js';
+import { applyChannelAgent, channelAgentSpeechOpts, normalizeChannels, VOICE_CHANNELS_SETTINGS_KEY } from '../../lib/voice/channels.js';
 import { getSettings } from '../settings.js';
 import { getVoiceConfig } from './config.js';
 import { synthesize } from './tts.js';

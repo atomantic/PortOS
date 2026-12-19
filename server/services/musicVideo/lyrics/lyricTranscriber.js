@@ -38,7 +38,7 @@ import {
   pinnedVoiceModelSha256,
   whisperModelUrl,
   writeVoiceAssetReceipt,
-} from '../../../lib/voiceModelAssets.js';
+} from '../../../lib/voice/modelAssets.js';
 import { getVoiceConfig, expandPath } from '../../voice/config.js';
 import { transcribe as sttTranscribe } from '../../voice/stt.js';
 import {

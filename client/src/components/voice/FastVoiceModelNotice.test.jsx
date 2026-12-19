@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 const mocks = vi.hoisted(() => ({ installLocalLlmModel: vi.fn(), getLocalLlmInstallStatus: vi.fn() }));
 vi.mock('../../services/apiLocalLlm.js', () => mocks);
 
-import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../../server/lib/voiceModelCatalog.js';
+import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../../server/lib/voice/modelCatalog.js';
 import FastVoiceModelNotice from './FastVoiceModelNotice';
 
 const { id, name, providerId } = RECOMMENDED_FAST_VOICE_MODEL;

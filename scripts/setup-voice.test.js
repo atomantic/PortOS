@@ -15,7 +15,7 @@ import {
   PIPER_VOICES_HF_COMMIT,
   WHISPER_HF_COMMIT,
   inspectVoiceAsset,
-} from '../server/lib/voiceModelAssets.js';
+} from '../server/lib/voice/modelAssets.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VOICE = 'en_US-test-low';

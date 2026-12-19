@@ -17,7 +17,7 @@ import {
   inspectVoiceAsset,
   voiceAssetReceiptPath,
   writeVoiceAssetReceipt,
-} from '../../../lib/voiceModelAssets.js';
+} from '../../../lib/voice/modelAssets.js';
 
 // A whisper-cli `-ml 1 -sow -ojf` file: one entry per word, offsets in ms,
 // special tokens and empty entries mixed in, a contraction split over two

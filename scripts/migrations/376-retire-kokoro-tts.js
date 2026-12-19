@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeJsonAtomic } from './_lib.js';
-import { migrateRetiredTtsConfig } from '../../server/lib/voiceEngines.js';
+import { migrateRetiredTtsConfig } from '../../server/lib/voice/engines.js';
 
 export default {
   async up({ rootDir }) {

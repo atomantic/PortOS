@@ -17,7 +17,7 @@ import {
   onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
   googlePlacementFields, renderFormSettingsSchema,
 } from './settingsValidation.js';
-import { voiceConfigPatchSchema } from './voiceValidation.js';
+import { voiceConfigPatchSchema } from './voice/voiceValidation.js';
 import { codeReviewSettingsSchema, orchestrationProfilesSettingsSchema } from './cos/cosValidation.js';
 import { imessageConfigSchema, signalConfigSchema, spotifyConfigSchema, youtubeConfigSchema } from './mediaValidation.js';
 import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';

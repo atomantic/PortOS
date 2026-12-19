@@ -12,7 +12,7 @@ import { toOpenApi30Schema } from './openapiDowngrade.js';
 import { API_OPERATION_CONTRACTS } from './apiOperationContracts.js';
 import { buildInternalOpenApiSpec, buildOpenApiSpec } from './openapiSpec.js';
 import { synthesizeBodySchema as routeSchema } from '../routes/voicePublic.js';
-import { VALID_ENGINES } from './voiceEngines.js';
+import { VALID_ENGINES } from './voice/engines.js';
 import { voiceSynthesizeBodySchema } from './apiContractSchemas.js';
 import { pm2ProcessNameSchema } from './sharedSchemas.js';
 import { appListResponse, authSessionsResponse, cosStatusResponse, whoamiResponse } from './apiContracts/responseSchemas.js';

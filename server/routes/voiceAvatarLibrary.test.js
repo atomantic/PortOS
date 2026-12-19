@@ -16,7 +16,7 @@ vi.mock('../services/socketIo.js', () => ({ emitToOperators: vi.fn(), emitToOper
 
 const { default: router } = await import('./voiceAvatar.js');
 const { getActiveAvatarFilename, loadAvatarPortrait, normalizeChannels } = await import('../services/voice/avatarLibrary.js');
-const { AVATAR_CHANNEL_LABEL_MAX } = await import('../lib/voiceChannels.js');
+const { AVATAR_CHANNEL_LABEL_MAX } = await import('../lib/voice/channels.js');
 const { emitToOperators } = await import('../services/socketIo.js');
 
 const base = '/api/voice/avatar';

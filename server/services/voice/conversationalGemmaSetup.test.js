@@ -16,7 +16,7 @@ import { getLlamaServerStatus, startLlamaServer as managedStartLlamaServer } fro
 import { setLlamaServerAutoStart } from '../llamaServerAutoStart.js';
 import { sha256File } from '../../lib/fileCore.js';
 import { LOCK_PROFILES } from '../../lib/pythonLockProfiles.js';
-import { CONVERSATIONAL_GEMMA } from '../../lib/voiceModelCatalog.js';
+import { CONVERSATIONAL_GEMMA } from '../../lib/voice/modelCatalog.js';
 import {
   CONVERSATIONAL_GEMMA_CTX_SIZE,
   _resetConversationalGemmaSetupForTests,

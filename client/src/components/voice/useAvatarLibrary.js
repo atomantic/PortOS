@@ -1,6 +1,6 @@
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useSyncExternalStore } from 'react';
-import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
+import { voiceModelDisplayName } from '../../../../server/lib/voice/modelCatalog.js';
 import { fetchAvatarLibrary } from '../../services/apiVoiceAvatar';
 
 const LIBRARY_CHANGED = 'voice:avatar:library:changed';

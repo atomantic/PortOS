@@ -9,7 +9,7 @@ import { expandPath, piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } fr
 import { PIPER_VOICES, findPiperVoice } from './piper-voices.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voiceModelAssets.js';
+import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
 
 const PIPER_TIMEOUT_MS = 30_000;
 const VOICES_DIR = join(voiceHome(), 'voices');
