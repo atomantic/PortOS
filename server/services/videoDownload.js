@@ -103,11 +103,17 @@ export async function getVideoDownloadOutcome(jobId) {
 export function cancelVideoDownload(jobId) {
   const job = downloadJobs.get(jobId);
   if (!job) return false;
-  if (job.status !== 'running') return CANCEL_ALREADY_TERMINAL;
-  if (!job.process) return false;
-  const proc = job.process;
-  killWithEscalation(proc, { label: 'yt-dlp download', stillRunning: () => job.process === proc });
+  // Once publication starts the bytes are committing; cancel can no longer undo it.
+  if (job.status !== 'running' || job.finalizing) return CANCEL_ALREADY_TERMINAL;
+  job.canceled = true;
+  // Before yt-dlp spawns there is no child yet: the flag stops the spawn (or kills
+  // the child the moment it registers) and the run settles as canceled.
+  if (job.process) killDownloadProcess(job, job.process);
   return true;
+}
+
+function killDownloadProcess(job, proc) {
+  killWithEscalation(proc, { label: 'yt-dlp download', stillRunning: () => job.process === proc });
 }
 
 // Paths are response-only: history may sync to installations with different roots.
@@ -229,6 +235,7 @@ export function buildDownloadHistoryEntry({ jobId, filename, thumbnail, duration
 export async function downloadVideoIntoLibrary({
   url, ytDlp, ffmpeg, id, maxBytes = VIDEO_DOWNLOAD_MAX_BYTES,
   maxDurationSec = VIDEO_DOWNLOAD_MAX_DURATION_SEC, onProgress, registerProcess,
+  isCanceled, onFinalizing,
 }) {
   const jobId = id || randomUUID();
   let result;
@@ -243,12 +250,20 @@ export async function downloadVideoIntoLibrary({
       maxDurationSec,
       onProgress,
       registerProcess,
+      isCanceled,
     });
   } catch (err) {
     await cleanupDownloadFiles(jobId);
     throw err;
   }
   if (result.outcome !== 'complete') return result;
+  // A cancel that landed after yt-dlp exited but before publication still wins.
+  if (isCanceled?.()) {
+    await cleanupDownloadFiles(jobId);
+    return { outcome: 'canceled' };
+  }
+  // Synchronous with the check above: from here on cancel answers ALREADY_TERMINAL.
+  onFinalizing?.();
   // The long producer writes fresh, unreferenced bytes outside admission.
   // Its poster and the history commit (including rollback) share one lease.
   const entry = await withBackupAssetPublication(async () => {
@@ -308,7 +323,7 @@ export async function startVideoDownload(url, { onSettled } = {}) {
   if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
 
   const jobId = randomUUID();
-  const job = { id: jobId, url, status: 'running', clients: [], process: null };
+  const job = { id: jobId, url, status: 'running', clients: [], process: null, canceled: false, finalizing: false };
   downloadJobs.set(jobId, job);
   console.log(`📥 Video download ${shortId(jobId)} — ${url}`);
 
@@ -330,7 +345,12 @@ export async function startVideoDownload(url, { onSettled } = {}) {
         ffmpeg,
         id: jobId, // keep the library id == the SSE job id, as it has always been
         onProgress: ({ percent, stage }) => broadcastSse(job, { type: 'progress', percent, ...(stage ? { stage } : {}) }),
-        registerProcess: (proc) => { job.process = proc; },
+        registerProcess: (proc) => {
+          job.process = proc;
+          if (proc && job.canceled) killDownloadProcess(job, proc);
+        },
+        isCanceled: () => job.canceled,
+        onFinalizing: () => { job.finalizing = true; },
       });
 
       if (result.outcome === 'canceled') {
