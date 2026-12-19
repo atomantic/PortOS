@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const m = vi.hoisted(() => ({ state: null, tasks: [], prs: [], backlog: [], peers: [], adds: [], updates: [], save: vi.fn(), branch: '', account: 'atomantic', fullName: 'atomantic/example', execOptions: [], nextPrs: null, prReads: 0, prStates: {}, dependencyOpen: false, execGhFailureOn: null, invalidGhJsonOn: null, issueTruncated: false, readiness: { shouldRun: true }, requests: [], duplicate: false, prepare: vi.fn(), record: vi.fn(), execution: vi.fn(), metadata: vi.fn(), detectCalls: [], stateRefs: [], afterStateRead: null }));
+const m = vi.hoisted(() => ({ state: null, tasks: [], prs: [], backlog: [], peers: [], adds: [], updates: [], save: vi.fn(), branch: '', account: 'atomantic', fullName: 'atomantic/example', execOptions: [], nextPrs: null, prReads: 0, prStates: {}, dependencyOpen: false, execGhFailureOn: null, invalidGhJsonOn: null, issueTruncated: false, readiness: { shouldRun: true }, requests: [], duplicate: false, prepare: vi.fn(), record: vi.fn(), execution: vi.fn(), metadata: vi.fn(), detectCalls: [], stateRefs: [], afterStateRead: null, extraApps: [], userCalls: 0, accountError: null }));
 vi.mock('./cos/cosState.js', () => ({ loadState: async () => m.state, saveState: m.save, withStateLock: async fn => fn(), isImprovementEnabled: state => state.config.improvementEnabled }));
-vi.mock('./apps.js', () => ({ getActiveApps: async () => [{ id: 'app', name: 'Example', repoPath: '/example' }] }));
+vi.mock('./apps.js', () => ({ getActiveApps: async () => [{ id: 'app', name: 'Example', repoPath: '/example' }, ...m.extraApps] }));
 vi.mock('./cos/cosClaimOwnershipState.js', () => ({ withClaimOwnershipLock: async fn => fn() }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getTaskById: async id => { return structuredClone(m.tasks.find(item => item.id === id) || null); }, getAllTasks: async () => ({ user: { tasks: [] }, cos: { tasks: m.tasks } }), updateTask: async (id, updates, type, options) => {
   m.updates.push({ id, updates, type, options });
@@ -35,7 +35,7 @@ vi.mock('./taskSchedule.js', () => ({
   recordExecution: (...args) => m.execution(...args),
 }));
 vi.mock('./github/github.js', () => ({ execGh: async args => {
-  if (args[0] === 'api') { if (m.accountFailure) throw new Error(m.accountFailure); return m.account; }
+  if (args[0] === 'api') { m.userCalls++; if (m.accountError) throw m.accountError; if (m.accountFailure) throw new Error(m.accountFailure); return m.account; }
   if (args[0] === m.execGhFailureOn) throw new Error('forge unavailable');
   if (args[0] === m.invalidGhJsonOn) return 'not json';
   return JSON.stringify({ body: '', state: m.dependencyOpen ? 'OPEN' : 'CLOSED', labels: m.dependencyOpen ? [{ name: 'in-progress' }] : [] });
@@ -54,7 +54,7 @@ import { readPersistentMindMaintenanceContext } from './persistent/persistentMin
 beforeEach(() => {
   m.stateRefs = []; m.afterStateRead = null;
   m.state = { config: { improvementEnabled: true, persistentMindMaintainer: { enabled: true, appIds: ['app'] }, persistentMindCapabilities: { readPortos: true, createTasks: true }, maxConcurrentAgents: 3 }, agents: {} };
-  m.tasks = []; m.prs = []; m.backlog = []; m.peers = []; m.adds = []; m.updates = []; m.branch = ''; m.account = 'atomantic'; m.fullName = 'atomantic/example'; m.execOptions = []; m.save.mockClear(); m.nextPrs = null; m.prReads = 0; m.onPrRead = null; m.prStates = {}; m.dependencyOpen = false; m.execGhFailureOn = null; m.accountFailure = null; m.invalidGhJsonOn = null; m.issueTruncated = false;
+  m.tasks = []; m.prs = []; m.backlog = []; m.peers = []; m.adds = []; m.updates = []; m.branch = ''; m.account = 'atomantic'; m.fullName = 'atomantic/example'; m.execOptions = []; m.save.mockClear(); m.nextPrs = null; m.prReads = 0; m.onPrRead = null; m.prStates = {}; m.dependencyOpen = false; m.execGhFailureOn = null; m.accountFailure = null; m.extraApps = []; m.userCalls = 0; m.accountError = null; m.invalidGhJsonOn = null; m.issueTruncated = false;
   m.readiness = { shouldRun: true }; m.requests = []; m.duplicate = false; m.detectCalls = [];
   m.metadata.mockReset().mockResolvedValue({ metadata: {} });
   m.prepare.mockReset().mockResolvedValue({
@@ -119,6 +119,49 @@ describe('development watchdog scan to dispatch', () => {
     expect(row).toMatchObject({ complete: false, blockers: ['source-unavailable'] });
     expect(row.detail).toContain('HTTP 401'); expect(row.detail).not.toContain('ghp_abcdef'); expect(row.detail).not.toContain('second line');
     expect(logged).toContain('could not inspect app app: HTTP 401'); expect(logged).not.toContain('ghp_abcdef');
+  });
+  const sharedApps = () => {
+    m.extraApps = [{ id: 'app2', name: 'Two', repoPath: '/two' }, { id: 'app3', name: 'Three', repoPath: '/three' }];
+    m.state.config.persistentMindMaintainer.appIds = ['app', 'app2', 'app3'];
+  };
+  it('resolves the gh login once per credential across apps in a scan', async () => {
+    sharedApps();
+    const receipt = await runDevelopmentWatchdog({ force: true });
+    expect(receipt.apps.map(a => a.appId)).toEqual(['app', 'app2', 'app3']);
+    expect(m.userCalls).toBe(1);
+  });
+  it('a quota wait short-circuits sibling apps, stays off stderr and keeps the receipt incomplete', async () => {
+    sharedApps();
+    m.accountError = Object.assign(new Error('Waiting for GitHub quota'), { code: 'GITHUB_QUOTA_WAIT', retryAt: 1_900_000_000_000 });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const receipt = await runDevelopmentWatchdog({ force: true });
+    const stderr = errSpy.mock.calls.length; const waits = logSpy.mock.calls.filter(c => String(c[0]).includes('Development watchdog deferred'));
+    errSpy.mockRestore(); logSpy.mockRestore();
+    expect(stderr).toBe(0); expect(waits).toHaveLength(1); expect(m.userCalls).toBe(1);
+    expect(receipt.complete).toBe(false);
+    for (const row of receipt.apps) expect(row).toMatchObject({ complete: false, blockers: ['gh-rate-limited'], retryAt: 1_900_000_000_000 });
+  });
+  it('a cancelled gh call stops the scan quietly and keeps the receipt incomplete', async () => {
+    sharedApps();
+    m.accountError = Object.assign(new Error('gh command cancelled'), { name: 'AbortError' });
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const receipt = await runDevelopmentWatchdog({ force: true });
+    const stderr = errSpy.mock.calls.length; const stops = logSpy.mock.calls.filter(c => String(c[0]).includes('scan cancelled'));
+    errSpy.mockRestore(); logSpy.mockRestore();
+    expect(stderr).toBe(0); expect(stops).toHaveLength(1); expect(m.userCalls).toBe(1);
+    expect(receipt.complete).toBe(false);
+    expect(receipt.apps).toHaveLength(3);
+  });
+  it('an unexpected gh failure still logs to stderr for each app it hits', async () => {
+    sharedApps();
+    m.accountFailure = 'HTTP 500 boom';
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const receipt = await runDevelopmentWatchdog({ force: true });
+    const calls = spy.mock.calls.length; spy.mockRestore();
+    expect(calls).toBe(3); expect(m.userCalls).toBe(3);
+    for (const row of receipt.apps) expect(row.blockers).toEqual(['source-unavailable']);
   });
   it('unknown participating peer and wrong account defer work', async () => {
     m.backlog = [{ ref: '42' }]; m.peers = [{ id: 'peer', fullSync: true }];

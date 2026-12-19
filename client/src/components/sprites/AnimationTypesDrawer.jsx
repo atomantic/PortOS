@@ -162,7 +162,7 @@ function ToggleGroup({ label, options, isActive, onPick }) {
             aria-pressed={isActive(option)}
             onClick={() => onPick(option)}
             className={`px-2.5 py-1.5 rounded text-xs border ${isActive(option)
-              ? 'bg-port-accent border-port-accent text-white'
+              ? 'bg-port-accent border-port-accent text-port-on-accent'
               : 'bg-port-bg border-port-border text-gray-300 hover:border-port-accent'}`}
           >
             {option.label}
@@ -328,7 +328,7 @@ function TrackForm({ track, tracks, onSaved, onCancel }) {
           type="button"
           onClick={save}
           disabled={saving}
-          className="px-3 py-1.5 bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white rounded text-sm"
+          className="port-btn port-btn-primary"
         >
           {saving ? 'Saving…' : isNew ? 'Create type' : 'Save changes'}
         </button>
@@ -555,7 +555,7 @@ export default function AnimationTypesDrawer({ open, onClose }) {
         <button
           type="button"
           onClick={() => setActiveTab('new')}
-          className="flex items-center gap-2 px-3 py-1.5 bg-port-accent hover:bg-blue-600 text-white rounded text-sm"
+          className="port-btn port-btn-primary flex items-center gap-2"
         >
           <Plus className="w-4 h-4" /> Add animation type
         </button>

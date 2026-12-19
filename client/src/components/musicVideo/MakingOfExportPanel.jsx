@@ -108,7 +108,7 @@ export default function MakingOfExportPanel({ project }) {
     </fieldset>)}
     <div className="flex flex-wrap gap-2">
       <button type="button" onClick={inspect} disabled={busy || !catalogs.length} className="rounded border border-port-border p-2 text-sm">{inspecting ? 'Compiling preview…' : 'Preview inventory'}</button>
-      <button type="button" onClick={download} disabled={busy || !preview} className="rounded bg-port-accent text-port-bg p-2 text-sm">{downloading ? 'Downloading…' : 'Download planning ZIP'}</button>
+      <button type="button" onClick={download} disabled={busy || !preview} className="port-btn port-btn-primary">{downloading ? 'Downloading…' : 'Download planning ZIP'}</button>
     </div>
     {preview && <div className="space-y-2 text-xs min-w-0" aria-label="Package inventory">
       <p>{formatCount(preview.files.length)} files · {formatBytes(preview.bytes)} · Rights require review before sharing.</p>

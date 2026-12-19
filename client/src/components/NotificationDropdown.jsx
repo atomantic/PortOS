@@ -205,7 +205,7 @@ export default function NotificationDropdown({
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          className="fixed flex flex-col bg-port-card border border-port-border rounded-lg shadow-xl z-[100] overflow-hidden"
+          className="fixed flex flex-col bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-xl z-[100] overflow-hidden"
           style={{
             left: panelStyle?.left ?? `${VIEWPORT_PADDING}px`,
             top: panelStyle?.top ?? `${VIEWPORT_PADDING}px`,

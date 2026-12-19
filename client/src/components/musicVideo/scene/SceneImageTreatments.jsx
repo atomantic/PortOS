@@ -112,7 +112,7 @@ function TreatmentEditor({ projectId, scene, imageId, onSave }) {
       {value && <Controls value={value} onChange={update} />}
       <LivePreview projectId={projectId} sceneId={scene.sceneId} imageId={imageId} value={value} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="rounded bg-port-accent px-2 py-1.5 text-port-bg disabled:opacity-50 min-h-[44px] pointer-fine:sm:min-h-0"
+        <button type="button" className="port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0"
           disabled={!changed || (value && !isImageTreatmentDate(value.date))} onClick={save}>{saving ? 'Saving…' : 'Save treatment'}</button>
         {changed && <button type="button" className="rounded border border-port-border px-2 py-1.5" onClick={() => { setDraft(undefined); setError(false); }}>Discard edits</button>}
         {error && <p role="alert" className="text-port-error">Treatment wasn’t saved. Try again.</p>}

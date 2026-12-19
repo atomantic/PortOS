@@ -212,7 +212,7 @@ export default function OverflowMenu({
           aria-label={label}
           data-overflow-menu=""
           onKeyDown={handleMenuKeyDown}
-          className="fixed z-[100] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card shadow-lg py-1"
+          className="fixed z-[100] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card port-opaque-surface shadow-lg py-1"
           style={{
             left: style?.left ?? `${VIEWPORT_PADDING}px`,
             top: style?.top ?? `${VIEWPORT_PADDING}px`,

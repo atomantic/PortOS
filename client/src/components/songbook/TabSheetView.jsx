@@ -332,7 +332,7 @@ function TabSheetView({
           // max-h + overflow: a many-segment dash-joined token wraps voicings
           // into rows that can exceed a short/mobile viewport — the popover
           // scrolls internally instead of stranding lower diagrams offscreen.
-          className="fixed z-50 bg-port-card border border-port-border rounded-lg shadow-xl p-3 font-sans max-h-[min(60vh,480px)] overflow-y-auto"
+          className="fixed z-[100] max-w-[calc(100vw-1rem)] bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-xl p-3 font-sans max-h-[min(60vh,480px)] overflow-y-auto"
           style={popoverStyle ?? { visibility: 'hidden', left: 0, top: 0, width: POPOVER_WIDTH }}
         >
           <div className="flex items-center justify-between gap-2 mb-1.5">

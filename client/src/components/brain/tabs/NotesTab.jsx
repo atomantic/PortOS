@@ -36,6 +36,9 @@ import OfflineNotesNotice from '../../OfflineNotesNotice.jsx';
 import noteLinkify from '../../notes/noteLinkify.js';
 import NoteDetailPane from '../../notes/NoteDetailPane.jsx';
 import useVaultNote from '../../../hooks/useVaultNote.js';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import MarkdownOutput from '../../cos/MarkdownOutput.jsx';
 import FullDiskAccessSteps from '../../ui/FullDiskAccessSteps';
 
@@ -133,6 +136,20 @@ export default function NotesTab() {
     content: noteContent
   });
 
+  // Unsaved edits. Route exits and reload go through the router guard; the
+  // in-page moves that would drop the buffer (another note or vault, Back to the
+  // list, Cancel, opening the vault manager) park in `pendingLeave` instead.
+  const noteDirty = Boolean(editing && selectedNote && noteContent !== selectedNote.content);
+  const routeGuard = useUnsavedChangesGuard(noteDirty);
+  const [pendingLeave, setPendingLeave] = useState(null);
+  const guardLeave = run => {
+    if (noteDirty) setPendingLeave({ run });
+    else run();
+  };
+  useEffect(() => {
+    if (!noteDirty) setPendingLeave(null);
+  }, [noteDirty]);
+
   const searchRef = useRef(null);
 
   // Invalidate work at the interaction boundary, including A → B → A switches.
@@ -178,6 +195,8 @@ export default function NotesTab() {
     resetVaultScope(vaultId);
     updateParams({ vault: vaultId, folder: null, q: null, note: null }, options);
   };
+  // User-initiated vault switches only; automatic corrections keep calling selectVault.
+  const requestSelectVault = vaultId => guardLeave(() => selectVault(vaultId));
 
   // History navigation changes the URL without going through the selector.
   // Invalidate the old vault before starting any reads for the restored URL.
@@ -326,11 +345,11 @@ export default function NotesTab() {
     }
   };
 
-  const handleSelectNote = (notePath) => {
+  const handleSelectNote = (notePath) => guardLeave(() => {
     clearSelection();
     retryNote();
     updateParams({ note: notePath });
-  };
+  });
 
   const findWikilinkPath = target => notes.find(note => note.name.toLowerCase() === target.toLowerCase())?.path;
 
@@ -339,9 +358,20 @@ export default function NotesTab() {
     handleSelectNote(findWikilinkPath(target) ?? `${target}.md`);
   };
 
-  const closeNote = () => {
+  const closeNote = () => guardLeave(() => {
     clearSelection();
     updateParams({ note: null });
+  });
+
+  const cancelEdit = () => guardLeave(() => {
+    setEditing(false);
+    setNoteContent(selectedNote.content);
+  });
+
+  const discardPendingLeave = () => {
+    const { run } = pendingLeave;
+    setPendingLeave(null);
+    run();
   };
 
   // `force` is ONLY ever passed by <ForceSaveNoteRow>'s confirm (#3717) — never
@@ -489,7 +519,7 @@ export default function NotesTab() {
             <select
               aria-label="Vault"
               value={selectedVaultId || ''}
-              onChange={e => selectVault(e.target.value)}
+              onChange={e => requestSelectVault(e.target.value)}
               className="flex-1 min-w-0 min-h-[44px] bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white"
             >
               {vaults.map(v => (
@@ -497,7 +527,7 @@ export default function NotesTab() {
               ))}
             </select>
             <button
-              onClick={() => setShowVaultSetup(true)}
+              onClick={() => guardLeave(() => setShowVaultSetup(true))}
               className="p-1.5 rounded hover:bg-port-card text-gray-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
               title="Manage vaults" aria-label="Manage vaults"
             >
@@ -688,11 +718,32 @@ export default function NotesTab() {
       {/* Right panel: note viewer/editor — hidden on mobile until a note is
           opened so the list owns the small-screen viewport; always shown on md+. */}
       <div className={`flex-col min-w-0 min-h-0 overflow-hidden ${selectedNotePath || loadingNote || noteError ? 'flex' : 'hidden md:flex'}`}>
+        {pendingLeave && !routeGuard.blocked && (
+          <InlineConfirmRow
+            className="shrink-0"
+            variant="separator"
+            tone="warning"
+            question="Discard your unsaved edits to this note?"
+            confirmText="Discard"
+            cancelText="Keep editing"
+            onConfirm={discardPendingLeave}
+            onCancel={() => setPendingLeave(null)}
+            autoFocus
+            aria-label={`Discard unsaved edits to ${selectedNote?.name || 'this note'}`}
+          />
+        )}
+        <UnsavedChangesConfirm
+          guard={routeGuard}
+          when={!saving}
+          question="Discard your unsaved edits to this note and leave?"
+          label={`Discard unsaved edits to ${selectedNote?.name || 'this note'}`}
+          onDiscard={() => { setEditing(false); setNoteContent(selectedNote.content); routeGuard.proceed(); }}
+        />
         <NoteDetailPane
           selectedNote={selectedNote} loading={loadingNote} error={noteError}
           onRetry={retryNote} onBack={closeNote} backLabel="Back to notes"
           headerBackLabel="Back"
-          editing={editing} onSetEditing={setEditing} noteContent={noteContent}
+          editing={editing} onSetEditing={setEditing} onCancelEdit={cancelEdit} noteContent={noteContent}
           onSetContent={setNoteContent} saving={saving} onSave={handleSaveNote}
           confirmingDelete={selectedNote ? isConfirmingDelete(selectedNote.path) : false}
           onRequestDelete={requestDelete} onDelete={handleDeleteNote}

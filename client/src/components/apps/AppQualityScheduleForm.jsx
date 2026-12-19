@@ -359,7 +359,7 @@ export default function AppQualityScheduleForm({ app }) {
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={apply} disabled={busy || replanning || planStale || !plan.slots.length}
-          className="px-3 py-2 pointer-coarse:min-h-11 rounded bg-port-accent text-port-bg text-sm font-medium disabled:opacity-50">
+          className="port-btn port-btn-primary pointer-coarse:min-h-11">
           {busy ? 'Applying…' : replanning ? 'Re-planning…' : `Apply schedule (${plan.slots.length} check${plan.slots.length === 1 ? '' : 's'}${plan.claim ? ' + claim job' : ''})`}
         </button>
         {hasSaved && <button type="button" onClick={resetToDefaults} disabled={busy}

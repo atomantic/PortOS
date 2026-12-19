@@ -242,7 +242,7 @@ function AiTriage({ report, onReport }) {
         type="button"
         onClick={run}
         disabled={loading || running || !selectedProviderId || report.cleanupCandidates.length === 0}
-        className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-purple-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-purple-400 disabled:opacity-50"
+        className="port-btn port-btn-primary mt-4 min-h-[40px] gap-2"
       >
         <Sparkles size={15} className={running ? 'animate-pulse' : ''} />
         {running ? 'Analyzing candidates…' : 'Ask AI to triage'}

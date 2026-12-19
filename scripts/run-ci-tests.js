@@ -194,7 +194,7 @@ function readPreplannedRun(path, selection, toolVersion) {
 }
 
 function planLauncherMemo({
-  scope, mode, repoFiles, repoSources, shard, profile, browserJob, preplannedPath, checkRemaining, beforeAudioSetup,
+  scope, mode, repoFiles, repoSources, shard, profile, browserJob, preplannedPath, checkRemaining, checkCtc, beforeAudioSetup,
 }, { memoDir, readOnlyMemo }) {
   // PRs may reuse parsed facts within a job. Only trusted runs may update
   // the memo directory that Actions restores and publishes across jobs.
@@ -223,7 +223,8 @@ function planLauncherMemo({
     const provisionableTool = beforeToolSetup && hasMemoEntries(memoDir) ? 'ffmpeg' : undefined;
     plan = planTestMemo({ ...analysisOptions, ...selection, repoSources, acceptVerdictsFrom,
       planBeforeClientSetup: browserJob && checkRemaining,
-      provisionableTool, factsCache: memoDir ? loadFactsCache(factsDir, scope) : null });
+      provisionableTool, factsCache: memoDir ? loadFactsCache(factsDir, scope) : null,
+      inspectOnly: checkCtc ? NUMPY_PYTHON_SUITES : null });
     if (memoDir) {
       console.log(memoSummaryLine(plan));
       if (process.env.PORTOS_TEST_MEMO_VERBOSE === '1') {
@@ -387,9 +388,9 @@ async function main() {
     return;
   }
   if (checkCtc) {
-    // Plan exactly what the test step will run (related reach and memo
-    // verdicts), without publishing anything into the memo. The venv does not
-    // exist yet, so a CTC suite in reach never hits and stays selected.
+    // Inspect just the CTC suites on their actual owning shard, using the
+    // same related reach and memo verdicts as the subsequent test step.
+    // The venv does not exist yet, so a CTC suite in reach stays selected.
     const { plan } = planLauncherMemo(input, { memoDir: resolveMemoDir(), readOnlyMemo: true });
     writeStepOutput('required', String(NUMPY_PYTHON_SUITES.some((suite) => plan.run.includes(suite))));
     return;

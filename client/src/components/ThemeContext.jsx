@@ -13,6 +13,8 @@ const FALLBACK_CONTEXT = {
   setTheme: () => {},
   selectFamily: () => {},
   toggleMode: () => {},
+  previewTheme: () => {},
+  clearPreview: () => {},
 };
 
 const ThemeContext = createContext(null);

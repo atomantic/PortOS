@@ -1059,6 +1059,8 @@ describe('Layout — keyboard navigation shell', () => {
     );
     await act(async () => {});
     const skipLink = screen.getByRole('link', { name: 'Skip to main content' });
+    expect(skipLink).toHaveClass('focus:bg-port-accent', 'focus:text-port-on-accent');
+    expect(skipLink).not.toHaveClass('focus:outline-hidden');
     skipLink.focus();
     fireEvent.click(skipLink);
     expect(screen.getByRole('main')).toHaveFocus();

@@ -169,7 +169,7 @@ function SavedLooks({ look, saved, matched, onApply, view, previewSrc, hoveredId
           <label htmlFor={nameId} className="text-port-text-muted">Name</label>
           <input id={nameId} value={name} onChange={(event) => setName(event.target.value)} maxLength={60} autoFocus
             className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 pointer-fine:sm:min-h-0 sm:py-1" />
-          <button type="submit" disabled={!name.trim()} className="min-h-[44px] rounded bg-port-accent px-3 text-port-bg disabled:opacity-50 pointer-fine:sm:min-h-0 sm:py-1">Save</button>
+          <button type="submit" disabled={!name.trim()} className="port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0">Save</button>
           <button type="button" onClick={() => setNaming(false)} className="min-h-[44px] px-2 pointer-fine:sm:min-h-0">Cancel</button>
         </form>
       ) : matched ? (
