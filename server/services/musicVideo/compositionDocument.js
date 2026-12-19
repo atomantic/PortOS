@@ -36,7 +36,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { isPathInsideDir, resolveContainedRegularFile } from '../../lib/pathSafety.js';
 import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
-import { createZip } from '../../lib/zipWriter.js';
+import { createZipAsync } from '../../lib/zipWriter.js';
 import { getStoredProjectRecord, listProjects, withProjectMediaMutation } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { assertDocumentMediaPolicy } from './documentMediaPolicy.js';
@@ -547,7 +547,7 @@ export async function exportDocumentZip(project) {
       throw refuse('The document and its marks exceed the composition export limit', 'COMPOSITION_DOCUMENT_TOO_LARGE', 413);
     }
   }
-  return { zip: createZip(entries, { compress: true }), filename: `music-video-${project.id}-composition.zip` };
+  return { zip: await createZipAsync(entries, { compress: true }), filename: `music-video-${project.id}-composition.zip` };
 }
 
 /** Absolute path of one document file for the preview bridge, refusing traversal and symlink escapes. */

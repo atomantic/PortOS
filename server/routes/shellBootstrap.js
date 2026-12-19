@@ -1,6 +1,7 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { getBuildIdentity } from '../lib/buildIdentity.js';
+import { getAIToolkitInstance } from '../lib/aiToolkitState.js';
 import { getPasswordRiskStatus } from '../services/auth.js';
 import { getShellSetupStatus } from '../services/capabilitiesSnapshot.js';
 import { getInstanceFeatures } from '../services/instanceFeatures.js';
@@ -25,6 +26,16 @@ const reads = {
   passwordRisk: getPasswordRiskStatus,
   updateStatus: getShellUpdateStatus,
   setup: getShellSetupStatus,
+  activeProvider: async () => {
+    const active = await getAIToolkitInstance()?.services?.providers?.getActiveProvider();
+    if (!active?.id) return undefined;
+    return {
+      id: active.id,
+      name: active.name,
+      defaultModel: active.defaultModel,
+      effort: active.effort,
+    };
+  },
   build: getBuildIdentity,
 };
 

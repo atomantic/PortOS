@@ -388,7 +388,6 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background-image: var(--port-body-texture), var(--port-body-gradient);
-  background-attachment: fixed;
   background-size: var(--port-body-size);
   opacity: var(--port-body-overlay-opacity);
 }

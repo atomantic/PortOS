@@ -5,12 +5,10 @@
  * round-trips through `parseZip`; `crc32(buf)` is the dependency-free checksum it uses.
  *
  * Writes **stored (method 0)** entries by default, with an opt-in **deflate
- * (method 8)** path (`createZip(entries, { compress: true })`). Local file
- * headers, a central directory, and the EOCD record. The only compression
- * dependency is Node's built-in `zlib` — CRC-32 stays a small in-file table
- * (Node's `zlib.crc32` only landed in v22, so we don't rely on it). Output is
- * deterministic (fixed DOS timestamp + `zlib`'s deterministic raw-deflate) so
- * round-trip tests and manifest hashes are stable.
+ * (method 8)** path (`createZip(entries, { compress: true })` / `createZipAsync`).
+ * Local file headers, a central directory, and the EOCD record. Uses Node's
+ * built-in `node:zlib` (`crc32` + deterministic raw-deflate) so round-trip
+ * tests and manifest hashes are stable.
  *
  * Usage:
  *   const buf = createZip([
@@ -28,28 +26,17 @@
  * tool reads; deflate is for when bundle size matters (issue #901 open Q5).
  */
 
-import { deflateRawSync } from 'zlib';
+import { promisify } from 'node:util';
+import { crc32 as nativeCrc32, deflateRaw, deflateRawSync } from 'node:zlib';
 
-// CRC-32 lookup table (IEEE 802.3 polynomial 0xEDB88320), built once at load.
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) {
-      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    }
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
+const deflateRawAsync = promisify(deflateRaw);
+const DEFLATE_LEVEL = 6;
+// Already-compressed formats never shrink under deflate; skip spending CPU on them.
+const INCOMPRESSIBLE_EXT_RE = /\.(?:png|jpe?g|webp|gif|avif|mp4|mov|webm|mkv|mp3|m4a|aac|ogg|opus|zip|gz|br|zst|7z|woff2)$/i;
 
 /** CRC-32 of a Buffer, returned as an unsigned 32-bit integer. */
 export function crc32(buf) {
-  let crc = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    crc = CRC_TABLE[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
+  return nativeCrc32(buf) >>> 0;
 }
 
 // Fixed DOS date/time (1980-01-01 00:00:00) for deterministic output.
@@ -66,49 +53,35 @@ function toBuffer(data) {
   return Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf-8');
 }
 
-/**
- * Build a ZIP archive (as a single Buffer) from a list of `{ name, data }`
- * entries. `name` is the in-archive path (forward slashes); `data` is a Buffer
- * or string. Duplicate or empty names throw — a malformed bundle is worse than
- * a loud failure.
- *
- * `opts.compress` (default false) deflates each entry, keeping the deflated form
- * only when it is strictly smaller than the stored bytes; otherwise the entry is
- * stored. The CRC-32 and the uncompressed size are always of the ORIGINAL data,
- * per the ZIP spec, so a deflated entry round-trips identically through a reader.
- */
-export function createZip(entries, { compress = false } = {}) {
+function prepareEntries(entries) {
   if (!Array.isArray(entries)) throw new Error('createZip: entries must be an array');
-
   const seen = new Set();
-  const chunks = [];
-  const central = [];
-  let offset = 0;
-
+  const prepared = [];
   for (const entry of entries) {
     const name = entry?.name;
     if (!name || typeof name !== 'string') throw new Error('createZip: every entry needs a non-empty string name');
     const normalized = name.replace(/\\/g, '/').replace(/^\/+/, '');
     if (seen.has(normalized)) throw new Error(`createZip: duplicate entry name "${normalized}"`);
     seen.add(normalized);
-
-    const nameBuf = Buffer.from(normalized, 'utf-8');
     const dataBuf = toBuffer(entry.data ?? '');
-    const crc = crc32(dataBuf);
-    const size = dataBuf.length; // uncompressed size (always the original)
+    prepared.push({
+      normalized,
+      nameBuf: Buffer.from(normalized, 'utf-8'),
+      dataBuf,
+      crc: crc32(dataBuf),
+      size: dataBuf.length,
+    });
+  }
+  return prepared;
+}
 
-    // Per-entry deflate, kept only when it actually shrinks the payload. Empty
-    // entries are always stored (deflate of 0 bytes is non-empty overhead).
-    let method = 0;
-    let payload = dataBuf;
-    if (compress && size > 0) {
-      const deflated = deflateRawSync(dataBuf, { level: 9 });
-      if (deflated.length < size) {
-        method = 8;
-        payload = deflated;
-      }
-    }
-    const compSize = payload.length; // compressed size (== size when stored)
+function assembleZip(preparedEntries) {
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+
+  for (const { nameBuf, crc, size, method, payload } of preparedEntries) {
+    const compSize = payload.length;
 
     // Local file header (30 bytes fixed + name).
     const local = Buffer.alloc(30);
@@ -157,11 +130,62 @@ export function createZip(entries, { compress = false } = {}) {
   eocd.writeUInt32LE(EOCD_SIG, 0);
   eocd.writeUInt16LE(0, 4); // disk number
   eocd.writeUInt16LE(0, 6); // disk with central dir
-  eocd.writeUInt16LE(entries.length, 8); // entries on this disk
-  eocd.writeUInt16LE(entries.length, 10); // total entries
+  eocd.writeUInt16LE(preparedEntries.length, 8); // entries on this disk
+  eocd.writeUInt16LE(preparedEntries.length, 10); // total entries
   eocd.writeUInt32LE(centralBuf.length, 12); // central dir size
   eocd.writeUInt32LE(centralOffset, 16); // central dir offset
   eocd.writeUInt16LE(0, 20); // comment length
 
   return Buffer.concat([...chunks, centralBuf, eocd]);
+}
+
+const shouldTryDeflate = (compress, normalized, size) => (
+  compress && size > 0 && !INCOMPRESSIBLE_EXT_RE.test(normalized)
+);
+
+/**
+ * Build a ZIP archive (as a single Buffer) from a list of `{ name, data }`
+ * entries. `name` is the in-archive path (forward slashes); `data` is a Buffer
+ * or string. Duplicate or empty names throw — a malformed bundle is worse than
+ * a loud failure.
+ *
+ * `opts.compress` (default false) deflates each entry, keeping the deflated form
+ * only when it is strictly smaller than the stored bytes; otherwise the entry is
+ * stored. The CRC-32 and the uncompressed size are always of the ORIGINAL data,
+ * per the ZIP spec, so a deflated entry round-trips identically through a reader.
+ */
+export function createZip(entries, { compress = false } = {}) {
+  const prepared = prepareEntries(entries).map((entry) => {
+    let method = 0;
+    let payload = entry.dataBuf;
+    if (shouldTryDeflate(compress, entry.normalized, entry.size)) {
+      const deflated = deflateRawSync(entry.dataBuf, { level: DEFLATE_LEVEL });
+      if (deflated.length < entry.size) {
+        method = 8;
+        payload = deflated;
+      }
+    }
+    return { ...entry, method, payload };
+  });
+  return assembleZip(prepared);
+}
+
+/**
+ * Async variant of `createZip` that runs deflate in libuv worker threads so
+ * compressed bundle exports never block the server event loop.
+ */
+export async function createZipAsync(entries, { compress = false } = {}) {
+  const prepared = await Promise.all(prepareEntries(entries).map(async (entry) => {
+    let method = 0;
+    let payload = entry.dataBuf;
+    if (shouldTryDeflate(compress, entry.normalized, entry.size)) {
+      const deflated = await deflateRawAsync(entry.dataBuf, { level: DEFLATE_LEVEL });
+      if (deflated.length < entry.size) {
+        method = 8;
+        payload = deflated;
+      }
+    }
+    return { ...entry, method, payload };
+  }));
+  return assembleZip(prepared);
 }

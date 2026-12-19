@@ -143,4 +143,21 @@ describe('MediaImage', () => {
     fireEvent.error(screen.getByLabelText('x'));
     expect(onError).toHaveBeenCalledTimes(1);
   });
+
+  it('defaults decoding="async" and shares one socket listener only across errored images', () => {
+    render(
+      <>
+        <MediaImage src="/data/images/a.png" alt="img-a" />
+        <MediaImage src="/data/images/b.png" alt="img-b" />
+      </>
+    );
+    expect(screen.getByAltText('img-a').getAttribute('decoding')).toBe('async');
+    // Healthy images attach zero peerSync:asset-arrived listeners.
+    expect(socketHandlers.get('peerSync:asset-arrived')?.size ?? 0).toBe(0);
+
+    fireEvent.error(screen.getByAltText('img-a'));
+    fireEvent.error(screen.getByAltText('img-b'));
+    // Multiple errored images share a single module-level socket listener.
+    expect(socketHandlers.get('peerSync:asset-arrived')?.size).toBe(1);
+  });
 });

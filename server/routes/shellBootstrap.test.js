@@ -9,6 +9,7 @@ const reads = vi.hoisted(() => ({
   passwordRisk: vi.fn(),
   authEnabled: vi.fn(),
   settings: vi.fn(),
+  activeProvider: vi.fn(),
 }));
 
 vi.mock('../services/settings.js', () => ({ getSettings: reads.settings, settingsEvents: { on() {} } }));
@@ -38,6 +39,9 @@ vi.mock('../services/voice/config.js', () => ({
   }),
 }));
 vi.mock('../lib/buildIdentity.js', () => ({ getBuildIdentity: () => ({ commit: 'example' }) }));
+vi.mock('../lib/aiToolkitState.js', () => ({
+  getAIToolkitInstance: () => ({ services: { providers: { getActiveProvider: reads.activeProvider } } }),
+}));
 
 const app = express();
 app.use(authGate);
@@ -55,6 +59,13 @@ beforeEach(() => {
   });
   reads.authEnabled.mockReturnValue(true);
   reads.passwordRisk.mockResolvedValue({ enabled: true, revision: 'protected' });
+  reads.activeProvider.mockResolvedValue({
+    id: 'example-provider',
+    name: 'Example Provider',
+    defaultModel: 'example-model',
+    effort: 'medium',
+    apiKey: 'secret-placeholder',
+  });
 });
 
 it('gates the private snapshot and projects only the fields needed to boot the shell', async () => {
@@ -80,6 +91,7 @@ it('gates the private snapshot and projects only the fields needed to boot the s
     passwordRisk: { enabled: true, revision: 'protected' },
     updateStatus: { updateAvailable: false },
     setup: { setup: { complete: true } },
+    activeProvider: { id: 'example-provider', name: 'Example Provider', defaultModel: 'example-model', effort: 'medium' },
     build: { commit: 'example' },
   });
 });

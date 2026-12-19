@@ -23,6 +23,18 @@ it('shares settings for simultaneous readers and uses live reads after startup',
   await expect(readShellBootstrap('settings', live)).resolves.toEqual({ timezone: 'Europe/Oslo' });
 });
 
+it('shares a field across sequential cold-boot consumers with distinct consumer ids', async () => {
+  getShellBootstrap.mockResolvedValue({ settings: { theme: 'classic-midnight', timezone: 'UTC' } });
+  const { startShellBootstrap, readShellBootstrap } = await import('./shellBootstrap.js');
+  const live = vi.fn(() => Promise.resolve({ timezone: 'Europe/Oslo' }));
+
+  startShellBootstrap(getShellBootstrap);
+  await expect(readShellBootstrap('settings', live, 'theme')).resolves.toEqual({ theme: 'classic-midnight', timezone: 'UTC' });
+  await expect(readShellBootstrap('settings', live, 'app-shell')).resolves.toEqual({ theme: 'classic-midnight', timezone: 'UTC' });
+  expect(live).not.toHaveBeenCalled();
+  await expect(readShellBootstrap('settings', live, 'app-shell')).resolves.toEqual({ timezone: 'Europe/Oslo' });
+});
+
 it('uses the individual read only for a missing slice', async () => {
   getShellBootstrap.mockResolvedValue({ maintenance: { state: 'normal' } });
   const { startShellBootstrap, readShellBootstrap } = await import('./shellBootstrap.js');

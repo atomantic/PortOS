@@ -170,7 +170,7 @@ function useShellSettingsBootstrap(enabled) {
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    readShellBootstrap('settings', () => getSettings({ silent: true })).then((s) => {
+    readShellBootstrap('settings', () => getSettings({ silent: true }), 'app-shell').then((s) => {
       if (cancelled) return;
       // An earlier boot response must not replace an icon just saved in Settings.
       if (s?.instanceAppIcon && s.instanceAppIcon !== 'classic') {

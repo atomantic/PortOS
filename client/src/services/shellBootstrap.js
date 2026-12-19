@@ -8,10 +8,11 @@ export function startShellBootstrap(read) {
     .then(data => ({ data }), error => ({ error }));
 }
 
-export function readShellBootstrap(field, fallback) {
-  if (!startup || consumed.has(field)) return fallback();
+export function readShellBootstrap(field, fallback, consumer = null) {
+  const key = consumer ? `${field}:${consumer}` : field;
+  if (!startup || consumed.has(key)) return fallback();
   return startup.then(({ data, error }) => {
-    consumed.add(field);
+    consumed.add(key);
     if (error?.code === 'AUTH_REQUIRED') throw error;
     if (data?.[field] == null) return fallback();
     return data[field];
