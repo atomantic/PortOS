@@ -409,6 +409,56 @@ describe('the ChatGPT import asset gate', () => {
   });
 });
 
+describe('the LoRA dataset asset gate', () => {
+  const base = '/data/lora-datasets/dataset-1';
+  const source = `${base}/images/source.png`;
+  let local;
+  let remote;
+  let delegated;
+
+  beforeAll(() => {
+    mkdirSync(join(tempRoot, 'lora-datasets', 'dataset-1', 'images'), { recursive: true });
+    writeFileSync(join(tempRoot, 'lora-datasets', 'dataset-1', 'index.json'), '{"fixture":true}');
+    writeFileSync(join(tempRoot, 'lora-datasets', 'dataset-1', 'images', 'source.png'), 'FIXTURE');
+
+    // Same stand-in for the global authGate as the voice-profile block above.
+    const serve = (context) => (req, res) => {
+      req.portosAuthContext = context;
+      app(req, res);
+    };
+    const passwordFree = serve({ enabled: false, authenticated: false, method: null });
+    local = request(passwordFree);
+    remote = request(remoteRequestHandler(passwordFree));
+    delegated = request(remoteRequestHandler(serve({
+      enabled: true, authenticated: true, method: 'session', sessionLabel: 'agent',
+    })));
+  });
+
+  it('refuses remote and managed-app reads of retired training sources and captions', async () => {
+    expect((await remote.get(source)).body).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+    expect((await remote.get(`${base}/index.json`)).body).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+    for (const credential of ['mu1_example', 'mv1_example']) {
+      const denied = await local.get(source).set('Authorization', `Bearer ${credential}`);
+      expect(denied.status, credential).toBe(403);
+      expect(denied.body).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+    }
+  });
+
+  it('refuses ambiguous paths before the host-control check', async () => {
+    expect((await local.get(`${base}/.hidden/index.json`)).status).toBe(404);
+  });
+
+  it('serves files without caching to host-authorized local and delegated sessions', async () => {
+    const res = await local.get(source);
+    expect(res.status).toBe(200);
+    expect(res.text).toBe('FIXTURE');
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    const viaSession = await delegated.get(source);
+    expect(viaSession.status).toBe(200);
+    expect(viaSession.headers['cache-control']).toBe('private, no-store');
+  });
+});
+
 describe('the gallery sidecar gate', () => {
   it("serves a sidecar without this machine's own fields, and an ordinary one byte for byte", async () => {
     const images = join(tempRoot, 'images');
