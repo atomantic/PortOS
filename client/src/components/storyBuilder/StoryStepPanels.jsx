@@ -96,7 +96,7 @@ function ReaderMapBeatTimeline({ readerMap }) {
         role="img"
         aria-label={`Reader-map beat timeline — ${beats.length} beats`}
       >
-        <line x1={PAD} y1={H - PAD} x2={W - PAD} y2={H - PAD} stroke="#2a2a2a" strokeWidth="1" />
+        <line x1={PAD} y1={H - PAD} x2={W - PAD} y2={H - PAD} stroke="rgb(var(--port-border))" strokeWidth="1" />
         {beats.map((b, i) => {
           const x = xFor(b, i);
           const intensity = Number.isFinite(b.intensity) ? Math.max(0, Math.min(1, b.intensity)) : 0.5;

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { trackedSourceFiles } from '../../trackedFiles.js';
 import { lineOf, maskComments, stringLiterals } from '../../classNameScan.js';
 import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
+import { readBundledCss } from '../../readBundledCss.js';
 
 const CLIENT_ROOT = join(REPO_ROOT, 'client');
 
@@ -63,7 +64,7 @@ describe('button vocabulary conventions', () => {
   });
 
   it('keeps .port-btn-primary and .port-studio-btn-primary on the theme elevation and Wizardry sheen of bg-port-accent', () => {
-    const css = readText(join(CLIENT_ROOT, 'src/index.css'));
+    const css = readBundledCss(join(CLIENT_ROOT, 'src/index.css'));
     expect(css).toMatch(/html\[data-port-theme\] :is\(\.bg-port-accent, \.port-btn-primary, \.port-studio-btn-primary\) \{\s*box-shadow: var\(--port-shadow-interactive\)/);
     const wizardry = readText(join(CLIENT_ROOT, 'src/styles/themes/wizardry.css'));
     expect(wizardry).toMatch(/html\[data-port-theme-family="wizardry"\] :is\(\.bg-port-accent, \.port-btn-primary, \.port-studio-btn-primary\) \{\s*background-image: linear-gradient/);
@@ -72,7 +73,7 @@ describe('button vocabulary conventions', () => {
   it('keeps .port-studio-btn intact across studio views as an alias of .port-btn', () => {
     const studioFiles = files.filter((file) => readText(join(CLIENT_ROOT, file)).includes('port-studio-btn'));
     expect(studioFiles.length).toBeGreaterThanOrEqual(12);
-    const css = readText(join(CLIENT_ROOT, 'src/index.css'));
+    const css = readBundledCss(join(CLIENT_ROOT, 'src/index.css'));
     expect(css).toMatch(/\.port-btn,\s*\.port-studio-btn\s*\{/);
     expect(css).toMatch(/\.port-btn-primary,\s*\.port-studio-btn-primary\s*\{/);
   });

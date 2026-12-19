@@ -3,9 +3,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
+import { readBundledCss } from '../../readBundledCss.js';
+
 it('maps each used control background opacity to the corresponding theme color', () => {
   const src = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-  const css = readFileSync(join(src, 'index.css'), 'utf8');
+  const css = readBundledCss(join(src, 'index.css'));
   const usedClasses = new Set([
     'hover:bg-port-border/40',
     'focus:bg-port-border/40',

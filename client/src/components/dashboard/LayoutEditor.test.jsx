@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 vi.mock('../ui/Toast');
 
 import LayoutEditor from './LayoutEditor.jsx';
+import { MemoryRouter } from '../../lib/router/index.js';
 
 // Registered widget ids so the editor renders real labels rather than the
 // "(unknown — skipped)" fallback.
@@ -24,19 +25,20 @@ async function renderEditor(layout = LAYOUT, layouts = [layout]) {
   const onSave = vi.fn().mockResolvedValue(undefined);
   const onDuplicate = vi.fn().mockResolvedValue(undefined);
   const onDelete = vi.fn().mockResolvedValue(undefined);
+  const onClose = vi.fn();
   render(
-    <LayoutEditor
+    <MemoryRouter><LayoutEditor
       layouts={layouts}
       activeLayoutId={layout.id}
       limits={null}
-      onClose={vi.fn()}
+      onClose={onClose}
       onSave={onSave}
       onDelete={onDelete}
       onDuplicate={onDuplicate}
-    />
+    /></MemoryRouter>
   );
   await act(async () => {});
-  return { onSave, onDuplicate, onDelete };
+  return { onSave, onDuplicate, onDelete, onClose };
 }
 
 // Queries go through text/label rather than `getByRole(…, { name })`: the
@@ -221,4 +223,45 @@ it.each([
   expect(button).toBeEnabled();
   await settle(() => fireEvent.click(button));
   expect(calls[action]).toHaveBeenCalledTimes(2);
+});
+
+describe('LayoutEditor unsaved-changes close guard', () => {
+  const closeBy = {
+    '× button': () => fireEvent.click(screen.getByLabelText('Close')),
+    Escape: () => fireEvent.keyDown(window, { key: 'Escape' }),
+  };
+
+  it.each(Object.keys(closeBy))('closes a clean draft immediately via %s', async (how) => {
+    const { onClose } = await renderEditor();
+    closeBy[how]();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(Object.keys(closeBy))('asks before %s discards edits, and Keep editing stays open', async (how) => {
+    const { onClose } = await renderEditor();
+    moveUp(1);
+    closeBy[how]();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/Discard unsaved changes to/)).toBeInTheDocument();
+    clickButton('Keep editing');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Discard unsaved changes to/)).not.toBeInTheDocument();
+  });
+
+  it('closes after the discard is confirmed', async () => {
+    const { onClose } = await renderEditor();
+    moveUp(1);
+    fireEvent.click(screen.getByLabelText('Close'));
+    clickButton('Discard');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape on the confirm only dismisses the confirm', async () => {
+    const { onClose } = await renderEditor();
+    moveUp(1);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Discard unsaved changes to/)).not.toBeInTheDocument();
+  });
 });

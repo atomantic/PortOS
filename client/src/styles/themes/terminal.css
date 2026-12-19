@@ -2,7 +2,7 @@ html[data-port-theme="black-ice-terminal"] body {
   text-shadow: 0 0 12px rgb(var(--port-accent) / 0.08);
 }
 
-html[data-port-theme="black-ice-terminal"] :is(h1, h2, h3, h4, .text-lg, .text-xl, .text-2xl, .text-3xl) {
+html[data-port-theme="black-ice-terminal"] :is(h1, h2, h3, h4) {
   color: rgb(var(--port-text));
 }
 

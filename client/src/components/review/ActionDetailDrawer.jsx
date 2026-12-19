@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Check, ExternalLink, Save } from '../icons';
 import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import BlenderUpdateControl from './BlenderUpdateControl';
 import RequiredCiMigrationApproval from './RequiredCiMigrationApproval';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
 import XDraftAttachments from '../x/XDraftAttachments';
@@ -266,6 +267,9 @@ export default function ActionDetailDrawer({
           </fieldset>
         )}
 
+        {item.source === 'updates' && item.id === 'updates:software:blender' && item.blenderUpdateVersion && !item.unverified && (
+          <BlenderUpdateControl key={item.blenderUpdateVersion} version={item.blenderUpdateVersion} />
+        )}
         <QueueInvestigation item={item} />
         {item.source === 'health' && (
           <div className="bg-port-card border border-port-border/60 rounded-lg p-3 text-xs text-gray-400 leading-relaxed">

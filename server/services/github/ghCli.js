@@ -4,6 +4,8 @@ import { spawn } from '../../lib/childProcess.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { createHash } from 'node:crypto';
 import { safeJSONParse } from '../../lib/fileUtils.js';
+import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
+import { createSingleFlight } from '../../lib/singleFlight.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { isForgeNoAccessMessage, parseForgeMissingScopes } from '../../lib/forgeAccessErrors.js';
 
@@ -59,6 +61,7 @@ let ghAccountedSince = 0;
 function ghCallerLabel() {
   const frames = String(new Error().stack || '').split('\n').slice(1);
   for (const frame of frames) {
+    if (/[\\/]lib[\\/](?:singleFlight|concurrencyGate)\.js:/.test(frame)) continue;
     if (/[\\/]services[\\/]github[\\/](?:github|ghCli|ghHealth|githubRepos|githubPullRequests)\.js:/.test(frame)) continue;
     const named = frame.match(/at (?:async )?([^\s(]+) \(/);
     const file = frame.match(/\/(server\/[^:)]+):\d+:\d+/);
@@ -107,6 +110,8 @@ const GH_QUOTA_PROBE_MS = 15_000;
 const GH_QUOTA_FALLBACK_MS = 60_000;
 const GH_QUOTA_MAX_MS = 65 * 60 * 1000;
 const ghQuotaScopes = new Map();
+const ghSharedReads = createSingleFlight();
+const ghReadGate = createConcurrencyGate(4);
 
 function ghFlag(args, name) {
   const index = args.indexOf(name);
@@ -175,6 +180,8 @@ function isGhRateLimitProbe(args) {
   return Array.isArray(args) && args[0] === 'api' && args.includes('rate_limit') && !args.includes('--method');
 }
 
+const isGhListRead = ([kind, action]) => ['issue', 'pr'].includes(kind) && action === 'list';
+
 const isLocalGhCommand = args => args[0] === 'auth' && args[1] === 'token';
 
 export function ghRateLimitExceeded(stderr) {
@@ -192,7 +199,7 @@ function ghRetryAfterMs(stderr, now) {
 }
 
 function ghInlineResetMs(stderr, now) {
-  const match = String(stderr || '').match(/\breset(?:s| at)?[:\s]+(\d{10})\b/i);
+  const match = String(stderr || '').match(/\b(?:x-ratelimit-reset|reset(?:s| at)?)[:\s]+(\d{10})\b/i);
   if (!match) return null;
   const ms = Number(match[1]) * 1000;
   if (!Number.isFinite(ms)) return null;
@@ -224,10 +231,12 @@ function readRateLimitReset(context, env, now) {
 
 function armGhRateLimit(stderr, env, context) {
   const now = Date.now();
-  const secondary = /secondary rate limit|HTTP 429/i.test(String(stderr || ''));
+  const retryAfter = ghRetryAfterMs(stderr, now);
+  const secondary = /secondary rate limit|HTTP 429/i.test(String(stderr || ''))
+    || (retryAfter !== null && !/x-ratelimit-remaining:[ \t]*0(?:\r?\n|$)/i.test(stderr));
   const bucket = secondary ? '*' : context.resource || '*';
   const fallback = now + GH_QUOTA_FALLBACK_MS;
-  const known = Math.max(ghInlineResetMs(stderr, now) || 0, ghRetryAfterMs(stderr, now) || 0);
+  const known = secondary ? retryAfter : Math.max(ghInlineResetMs(stderr, now) || 0, retryAfter || 0);
   const scope = ghQuotaScopes.get(context.key) || { waits: new Map(), probe: null };
   ghQuotaScopes.set(context.key, scope);
   const extend = (family, until) => {
@@ -270,11 +279,11 @@ function armGhRateLimit(stderr, env, context) {
  * backoff above — see the comment there for why it's opt-in. `backoffMaxMs`
  * overrides the default cap: it MUST exceed the calling scheduler's own tick
  * interval, or the cooldown always expires before the next tick and never
- * actually suppresses a retry — a real attempt fires every tick regardless of
- * `backoffKey` (caught in review on the updateChecker caller: its 30-min
- * interval exceeds the 15-min default cap, so the backoff there was a no-op).
+ * actually suppresses a retry. `coalesceRead` is only for callers which own
+ * exclusively read-only argv (e.g. the perpetual-work detector); never use it
+ * for a mutation or a read used to verify an intervening write.
  */
-export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal } = {}) {
+export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal, coalesceRead = false } = {}) {
   if (signal?.aborted) return Promise.reject(new DOMException('gh command cancelled', 'AbortError'));
   const now = Date.now();
   const baseEnv = env || process.env;
@@ -286,6 +295,21 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
   if (backoffKey !== null && ghBackoffActive(backoffKey)) {
     return Promise.reject(Object.assign(new Error(`gh command backing off for ${backoffKey} after repeated failures`), { code: 'GH_BACKOFF_ACTIVE' }));
   }
+  const run = () => spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context });
+  if ((!coalesceRead && !isGhListRead(args)) || input != null || signal || backoffKey !== null) return run();
+  // Identical lists share only a pending process, never a completed claim or UI snapshot.
+  return ghSharedReads.run(JSON.stringify([
+    context.key, baseEnv.GH_CONFIG_DIR, baseEnv.HOME, baseEnv.XDG_CONFIG_HOME, baseEnv.GH_REPO, baseEnv.PATH,
+    cwd, args, timeoutMs, result,
+  ]), () => ghReadGate.run(() => {
+    // Another request can hit the limit while this read waits for a slot.
+    const retryAt = ghQuotaFor(context, Date.now());
+    if (retryAt > Date.now()) throw ghQuotaError(retryAt);
+    return run();
+  }));
+}
+
+function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context }) {
   noteGhCall(args);
   return new Promise((resolve, reject) => {
     const operation = 'gh command';
@@ -346,7 +370,7 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
         const missingScopes = parseForgeMissingScopes(detail);
         const headers = /^HTTP\//.test(stdout) && (args.includes('--include') || args.includes('-i'))
           ? stdout.split(/\r?\n\r?\n/, 1)[0] : '';
-        const rateLimited = ghRateLimitExceeded(detail) || /x-ratelimit-remaining:[ \t]*0(?:\r?\n|$)/i.test(headers);
+        const rateLimited = ghRateLimitExceeded(detail) || (/^HTTP\/\S+ 403\b/.test(headers) && ghRetryAfterMs(headers, Date.now())) || /x-ratelimit-remaining:[ \t]*0(?:\r?\n|$)/i.test(headers);
         const retryAt = rateLimited ? armGhRateLimit(`${detail}\n${headers}`, baseEnv, context) : null;
         // A rate-limit pause is the global quota window, not another
         // exponential step on this key.
@@ -358,7 +382,15 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
         if (retryAt) Object.assign(error, { code: 'GITHUB_QUOTA_WAIT', retryAt });
         if (noAccess) error.ghNoAccess = true;
         if (missingScopes.length > 0) error.ghMissingScopes = missingScopes;
-        reject(error);
+        const probe = isGhListRead(args) && retryAt && ghQuotaScopes.get(context.key)?.probe;
+        // Lists drive the countdown: use the already-running quota probe's reset
+        // instead of sending the one-minute fallback on the first failed read.
+        if (probe) {
+          void probe.then(() => {
+            error.retryAt = ghQuotaFor(context, Date.now()) || retryAt;
+            reject(error);
+          });
+        } else reject(error);
       } else {
         settle(true);
         resolve(result ? { stdout: stdout.trim(), stderr: stderr.trim(), code: 0 } : stdout.trim());

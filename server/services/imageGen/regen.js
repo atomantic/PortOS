@@ -161,11 +161,17 @@ export async function resolveRegenBackend({ sourceModelId } = {}) {
   }
   const settings = await getSettings().catch(() => null);
   const pythonPath = settings?.imageGen?.local?.pythonPath || null;
-  const fluxVenvHealthy = await isFlux2VenvHealthy().catch(() => false);
   const mfluxReady = mfluxBinaryPresent(pythonPath);
   const candidates = orderRegenCandidates(models, sourceModelId).filter(modelSupportsRegen);
+  // Lazily probe the FLUX.2 torch venv only when a candidate actually needs it:
+  // on mflux-capable Macs `schnell` precedes FLUX.2, so an eager probe wastes
+  // several seconds importing PyTorch only to discard the verdict.
+  let fluxVenvHealthy = null;
   for (const model of candidates) {
     if (usesTorchVenv(model)) {
+      if (fluxVenvHealthy === null) {
+        fluxVenvHealthy = await isFlux2VenvHealthy().catch(() => false);
+      }
       if (fluxVenvHealthy) return { available: true, model, pythonPath };
     } else if (mfluxReady) {
       return { available: true, model, pythonPath };

@@ -4,7 +4,7 @@ import { emitToOperatorsOn } from '../services/socketIo.js';
 import { Router } from '../lib/http/index.js';
 import {
   ignoreUpdateSchema,
-  acknowledgeBusySchema,
+  blenderInstallSchema,
   nodeUpdateSchema,
   pm2UpdateSchema,
   softwareQuerySchema,
@@ -273,9 +273,9 @@ router.post('/pm2/boot-privacy', asyncHandler(async (req, res) => {
 // series PortOS is checked against (macOS), select it for Code Animation and re-run
 // its execution check. Progress streams on `software:blender`.
 router.post('/software/blender', asyncHandler(async (req, res) => {
-  const { acknowledgeBusy } = validateRequest(acknowledgeBusySchema, req.body || {});
+  const { acknowledgeBusy, expectedVersion } = validateRequest(blenderInstallSchema, req.body || {});
   const { startBlenderInstall } = await import('../services/blenderInstaller.js');
-  res.status(202).json(await startBlenderInstall({ acknowledgeBusy, io: req.app.get('io') }));
+  res.status(202).json(await startBlenderInstall({ acknowledgeBusy, expectedVersion, io: req.app.get('io') }));
 }));
 
 // GET /api/update/software/homebrew — outdated Homebrew packages with the risk each

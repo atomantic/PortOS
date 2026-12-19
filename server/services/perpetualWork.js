@@ -103,7 +103,8 @@ export function redactCliDetail(stderr) {
 
 /** Best-effort CLI runner: never rejects or hangs; the detectors classify the result themselves. */
 function runCli(cmd, args, cwd, env) {
-  if (cmd === 'gh') return runGitHubCli(args, CLI_TIMEOUT_MS, { cwd, env });
+  // This detector only reads GitHub. Join identical pending reads across overlapping ticks.
+  if (cmd === 'gh') return runGitHubCli(args, CLI_TIMEOUT_MS, { cwd, env, coalesceRead: true });
   return runCliBounded(cmd, args, { cwd, env, timeoutMs: CLI_TIMEOUT_MS });
 }
 

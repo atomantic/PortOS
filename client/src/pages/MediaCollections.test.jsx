@@ -553,4 +553,24 @@ describe('MediaCollections', () => {
     expect(betaLinks.length).toBe(2);
     expect(screen.getAllByText('image', { exact: false }).length).toBeGreaterThan(0);
   });
+
+  it('caps the grid at 48 cards, expands on request, and resets when the search changes', async () => {
+    const { listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    listMediaCollectionSummaries.mockResolvedValueOnce(
+      Array.from({ length: 100 }, (_, i) => ({ id: `bulk-${i}`, name: `Bulk ${String(i).padStart(3, '0')}`, itemCount: 1 })),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('Bulk 000');
+    const bulk = () => screen.queryAllByText(/^Bulk \d{3}$/);
+    // 48 cards includes the pinned synthetic Unsorted entry.
+    expect(bulk()).toHaveLength(47);
+    await user.click(screen.getByRole('button', { name: /Show more collections \(53 remaining\)/ }));
+    expect(bulk()).toHaveLength(95);
+    await user.click(screen.getByRole('button', { name: /Show more collections \(5 remaining\)/ }));
+    expect(bulk()).toHaveLength(100);
+    expect(screen.queryByRole('button', { name: /Show more collections/ })).toBeNull();
+    await user.type(screen.getByLabelText('Search collections'), 'Bulk 0');
+    await waitFor(() => expect(bulk()).toHaveLength(48));
+  });
 });

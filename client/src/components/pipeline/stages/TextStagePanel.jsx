@@ -23,6 +23,8 @@ import {
   PIPELINE_STAGE_STATUS_COLOR as STATUS_COLOR,
 } from '../../../services/apiPipeline.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import { useSseProgress, isTerminalSseFrame } from '../../../hooks/useSseProgress';
 import { formatCount, formatDurationMs } from '../../../lib/formatters';
 import StageHistoryModal from './StageHistoryModal';
@@ -308,8 +310,26 @@ export default function TextStagePanel({
     toast.success(`${PIPELINE_STAGE_LABELS[stageId]} saved`);
   };
 
+  // Stage tabs, breadcrumbs, Back and reload all leave this panel without
+  // passing through Save, so park them behind the shared discard confirm.
+  const routeGuard = useUnsavedChangesGuard(dirty);
+  const discardAndExit = () => {
+    setPending(null);
+    setConfirmRegenerate(false);
+    setDraftOutput(stage.output || '');
+    setDraftInput(stage.input || '');
+    routeGuard.proceed();
+  };
+
   return (
     <div className="space-y-4">
+      <UnsavedChangesConfirm
+        guard={routeGuard}
+        when={!saving}
+        question={`Discard your unsaved ${PIPELINE_STAGE_LABELS[stageId]} edits?`}
+        label={`Discard unsaved ${PIPELINE_STAGE_LABELS[stageId]} edits`}
+        onDiscard={discardAndExit}
+      />
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
           <h2 className="text-lg font-semibold text-white">{PIPELINE_STAGE_LABELS[stageId]}</h2>

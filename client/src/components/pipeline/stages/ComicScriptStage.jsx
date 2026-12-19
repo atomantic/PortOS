@@ -8,7 +8,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { Loader2, Sparkles, ImageIcon, Save, Trash2, ChevronDown, ChevronRight, Settings as SettingsIcon, Layers, Wand2 } from '../../icons';
 import toast from '../../ui/Toast';
@@ -31,6 +31,9 @@ import { getSettings, patchSettingsSlice } from '../../../services/apiSystem';
 import { listImageModels } from '../../../services/apiImageVideo';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import useSlotInFlight from './useSlotInFlight';
 import useListResource from '../../../hooks/useListResource';
 import PdfDownloadButton from '../PdfDownloadButton.jsx';
@@ -188,6 +191,42 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
   // confirming one shifts the indices and the still-armed confirm would point
   // at (and delete) the wrong page.
   const { isConfirming: isPageConfirmingDelete, requestDelete: requestPageDelete, cancelDelete: cancelPageDelete, confirmDelete: confirmPageDelete } = useConfirmDelete();
+
+  // Unsaved page-script drafts live here, keyed by a client-side identity that
+  // is stable across deletions. Keying rows by array index made deleting page 0
+  // hand page 1's row page 0's props, which reset (wiped) its unsaved draft.
+  // `pageKeysRef` parallels `pages`: grown for new pages, spliced when a page is
+  // deleted so the siblings keep their key — and so their draft — while shifting.
+  const pageKeysRef = useRef([]);
+  const nextPageKeyRef = useRef(0);
+  const pageKeys = pageKeysRef.current;
+  while (pageKeys.length < pages.length) pageKeys.push(nextPageKeyRef.current++);
+  pageKeys.length = pages.length;
+  const [pageDrafts, setPageDrafts] = useState({});
+  const setPageDraft = useCallback((key, text) => {
+    setPageDrafts((prev) => {
+      if (text === null) {
+        if (!(key in prev)) return prev;
+        const { [key]: _dropped, ...rest } = prev;
+        return rest;
+      }
+      return prev[key] === text ? prev : { ...prev, [key]: text };
+    });
+  }, []);
+  const onPageDeleted = useCallback((pageIndex) => {
+    const [removed] = pageKeysRef.current.splice(pageIndex, 1);
+    setPageDraft(removed, null);
+  }, [setPageDraft]);
+  const [dirtyPageKeys, setDirtyPageKeys] = useState(() => new Set());
+  const reportPageDirty = useCallback((key, isDirty) => {
+    setDirtyPageKeys((prev) => {
+      if (prev.has(key) === isDirty) return prev;
+      const next = new Set(prev);
+      if (isDirty) next.add(key); else next.delete(key);
+      return next;
+    });
+  }, []);
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
 
   const [localGenerating, setLocalGenerating] = useState(false);
   const [serverGenerating, setServerGenerating] = useState(script.status === 'generating');
@@ -463,6 +502,10 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
   // pages. Auto-extract follows generate so the user never sees the raw
   // concatenated markdown unless they expand the source-details panel.
   const handleGenerate = async () => {
+    setConfirmRegenerate(false);
+    // Regeneration replaces every page, so drafts held against the old pages
+    // (confirmed above) must not survive onto the new ones.
+    setPageDrafts({});
     setLocalGenerating(true);
     const result = await generatePipelineStage(issue.id, 'comicScript', overrides, { silent: true })
       .catch((err) => { toast.error(err.message || 'Generation failed'); return null; });
@@ -499,8 +542,29 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
     + (comicPages.backCover ? 1 : 0);
   const pdfReady = pdfRenderedCount > 0;
 
+  const coverDirty = draftCoverScript !== (cover.script || '');
+  const backCoverDirty = draftBackCoverScript !== (backCover.script || '');
+  const hasAnyDirty = dirtyPageKeys.size > 0 || coverDirty || backCoverDirty;
+  const routeGuard = useUnsavedChangesGuard(hasAnyDirty);
+  const discardAllDrafts = () => {
+    setPageDrafts({});
+    setDraftCoverScript(cover.script || '');
+    setDraftBackCoverScript(backCover.script || '');
+    setConfirmRegenerate(false);
+  };
+  const discardAndExit = () => {
+    discardAllDrafts();
+    routeGuard.proceed();
+  };
+
   return (
     <div className="space-y-4">
+      <UnsavedChangesConfirm
+        guard={routeGuard}
+        question="Discard your unsaved comic script edits?"
+        label="Discard unsaved comic script edits"
+        onDiscard={discardAndExit}
+      />
       <header className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
           <h2 className="text-lg font-semibold text-white">{PIPELINE_STAGE_LABELS.comicScript}</h2>
@@ -550,7 +614,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
           </PdfDownloadButton>
           <button
             type="button"
-            onClick={handleGenerate}
+            onClick={hasAnyDirty ? () => setConfirmRegenerate(true) : handleGenerate}
             disabled={generating || extracting || actionsGated}
             className="port-btn port-btn-primary gap-2"
             title={actionsGated ? 'Saving settings…' : 'Re-adapt the prose into a fresh comic script and split it into pages'}
@@ -560,6 +624,18 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
           </button>
         </div>
       </header>
+
+      {confirmRegenerate && hasAnyDirty ? (
+        <InlineConfirmRow
+          tone="warning"
+          question="You have unsaved edits. Re-generating replaces every page script and drops them — continue?"
+          confirmText="Re-generate"
+          cancelText="Keep editing"
+          onConfirm={handleGenerate}
+          onCancel={() => setConfirmRegenerate(false)}
+          aria-label="Confirm re-generating pages over unsaved edits"
+        />
+      ) : null}
 
       {pages.length === 0 && !hasScript ? (
         <p className="text-sm text-gray-400 italic">
@@ -744,7 +820,12 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
       <ul className="space-y-4">
         {pages.map((page, pi) => (
           <PageRow
-            key={pi}
+            key={pageKeys[pi]}
+            pageKey={pageKeys[pi]}
+            draftOverride={pageDrafts[pageKeys[pi]]}
+            onDraftChange={setPageDraft}
+            onDirtyChange={reportPageDirty}
+            onPageDeleted={onPageDeleted}
             issue={issue}
             pageIndex={pi}
             page={page}
@@ -798,6 +879,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
 function PageRow({
   issue, pageIndex, page, pageCount = 0, renderOpts = {},
   onStageUpdate, onPreview, onFilenameKnown,
+  pageKey, draftOverride, onDraftChange, onDirtyChange, onPageDeleted,
   confirmingDelete, onArmDelete, onCancelDelete, onConfirmDelete,
 }) {
   const rawText = useMemo(
@@ -812,7 +894,10 @@ function PageRow({
     () => analyzeComicLettering([{ panels: page.panels }]),
     [page.panels],
   );
-  const [draft, setDraft] = useState(rawText);
+  // The unsaved draft is owned by the parent (keyed by `pageKey`); no override
+  // means the editor shows the persisted text.
+  const draft = draftOverride ?? rawText;
+  const setDraft = (text) => onDraftChange(pageKey, text);
   const [saving, setSaving] = useState(false);
   const [renderingProof, setRenderingProof] = useState(false);
   const [renderingFinal, setRenderingFinal] = useState(false);
@@ -830,8 +915,12 @@ function PageRow({
   const hasPrior = pageIndex > 0;
   const hasNext = pageIndex < pageCount - 1;
   // Sync local edits with parent updates (re-extract / re-render persist).
-  useEffect(() => { setDraft(rawText); }, [rawText]);
+  useEffect(() => { onDraftChange(pageKey, null); }, [rawText, pageKey, onDraftChange]);
   const dirty = draft !== rawText;
+  useEffect(() => {
+    onDirtyChange(pageKey, dirty);
+    return () => onDirtyChange(pageKey, false);
+  }, [pageKey, dirty, onDirtyChange]);
 
   const proofSlot = getProofSlot(page);
   const finalSlot = getFinalSlot(page);
@@ -891,6 +980,7 @@ function PageRow({
       stages: { comicPages: { status: next.length ? 'edited' : 'empty', pages: next } },
     }, { silent: true }).catch((err) => { toast.error(err.message || 'Delete failed'); return null; });
     if (patched) {
+      onPageDeleted(pageIndex);
       onStageUpdate?.('comicPages', patched.stages.comicPages, patched);
       toast.success(`Page ${pageIndex + 1} deleted`);
     }

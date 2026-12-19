@@ -10,8 +10,8 @@
  * review-loop follow-up; this service never changes a forge or calls an LLM.
  */
 
+import { ghListQuotaFailure } from './github/ghListQuotaFailure.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
-import { ghRemedy } from './github/ghHealth.js';
 import { isExpectedGhSkipError, logExpectedGhSkip } from '../lib/ghHandledWait.js';
 import { execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
@@ -174,6 +174,7 @@ async function fetchGithubPullRequests(repoSpec, apiHost, { repoPath = null, for
     ...(customEnv ? { env: customEnv } : {}),
   });
   if (!forge.ok) {
+    if (forge.status === 'rate-limited') return { pullRequests: [], ...ghListQuotaFailure(forge) };
     return {
       pullRequests: [],
       reason: `gh-${forge.status}`,
@@ -182,20 +183,17 @@ async function fetchGithubPullRequests(repoSpec, apiHost, { repoPath = null, for
     };
   }
 
-  let quotaWait = false;
-  const raw = await execGh([
+  const read = await execGh([
     'pr', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(GH_LIST_LIMIT), '--json', GH_PR_FIELDS,
-  ], undefined, { cwd, env }).catch(err => {
+  ], undefined, { cwd, env }).then(raw => ({ raw })).catch(err => {
     if (isExpectedGhSkipError(err)) logExpectedGhSkip('app-pull-requests', `gh pr list for ${repoSpec}`, err);
     else console.error(`❌ app-pull-requests: gh pr list failed for ${repoSpec}: ${err.message}`);
-    quotaWait = err.code === 'GITHUB_QUOTA_WAIT';
-    return null;
+    if (err.code === 'GITHUB_QUOTA_WAIT') return { quota: ghListQuotaFailure(err) };
+    return { raw: null };
   });
-  if (quotaWait) {
-    // The quota window opened between the reachability probe and the list call.
-    return { pullRequests: [], reason: 'gh-rate-limited', transient: true, remedy: ghRemedy('rate-limited', { hostname: apiHost }) };
-  }
+  if (read.quota) return { pullRequests: [], ...read.quota };
+  const raw = read.raw;
   const rows = safeJSONParse(raw, null);
   if (!Array.isArray(rows)) {
     return {
@@ -261,5 +259,6 @@ export async function listAppPullRequests(app) {
     transient: result.transient,
     headline: result.headline || null,
     remedy: result.remedy || null,
+    ...(result.retryAt ? { retryAt: result.retryAt } : {}),
   };
 }

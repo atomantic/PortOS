@@ -37,11 +37,6 @@ export const DEFAULT_LETTERING_THRESHOLDS = Object.freeze({
   maxWordsPerPage: 150,
 });
 
-// The severity ranks an overflow can scale to (high → low), most-severe first.
-// Local copy so this stays self-contained and the client re-export needs nothing
-// from checkRegistry.
-const LETTERING_SEVERITIES = ['high', 'medium', 'low'];
-
 // Severity scaled by how far over the threshold a count runs (#1313 "severity
 // scaled by overflow"): ≥2× the limit is `high`, ≥1.4× is `medium`, otherwise a
 // mild overflow is `low`. Pure so it's unit-testable. A count at/under the
@@ -228,7 +223,3 @@ export function analyzeComicLettering(pages, config) {
   });
   return violations;
 }
-
-// Re-export the severity vocabulary so a consumer can reason about ordering
-// without importing the registry.
-export { LETTERING_SEVERITIES };

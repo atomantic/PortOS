@@ -396,7 +396,7 @@ export default function ModelComparison() {
       <div className="flex flex-wrap gap-3 text-xs" aria-label="Chart legend">{[...new Set(plotted.map(row => row.model))].map(model => {
         const info = modelProvider.get(model);
         const color = info ? (providerColorMap.get(info.providerId) || getProviderColor(info.providerId, info.provider, 0)) : COLORS[0];
-        return <span key={model} className="break-all inline-flex items-center gap-1" style={{ color }}>● {model}</span>;
+        return <span key={model} className="break-all inline-flex items-center gap-1 text-port-text"><span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: color }} />{model}</span>;
       })}</div>
       {!money && unmeasuredLocalCount > 0 && <p className="mt-3 text-xs text-port-text-muted">{formatCount(unmeasuredLocalCount)} selected local configuration{unmeasuredLocalCount === 1 ? ' is' : 's are'} not measured on this axis and stay unplotted. <Link className="text-port-accent underline" to="/models/performance/tuning">Benchmark local models side by side</Link> to fill it.</p>}
       <p className="mt-3 text-xs text-port-text-muted">{axis.localOnly

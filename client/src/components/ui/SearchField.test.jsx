@@ -24,4 +24,13 @@ describe('SearchField', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear Search decks' }));
     expect(onChange).toHaveBeenCalledWith('');
   });
+
+  it('uses themed text color and inherits the single global focus-visible ring', () => {
+    render(<SearchField label="Search decks" value="" onChange={() => {}} />);
+    const input = screen.getByRole('searchbox', { name: 'Search decks' });
+    expect(input.className).toContain('text-port-text');
+    expect(input.className).not.toContain('text-white');
+    expect(input.className).not.toContain('focus:outline-none');
+    expect(input.className).not.toContain('focus-visible:ring-2');
+  });
 });

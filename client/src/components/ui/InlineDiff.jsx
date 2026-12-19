@@ -37,11 +37,11 @@ const InlineDiff = memo(function InlineDiff({ oldText, newText, emptyLabel = 'No
       )}
       <div>
         <div className="text-[10px] uppercase tracking-wider text-gray-500 mb-1">Before</div>
-        <div className="text-port-error leading-relaxed whitespace-pre-wrap">{tooLarge ? oldStr : renderRuns(oldRuns, false)}</div>
+        <div className="text-port-text leading-relaxed whitespace-pre-wrap">{tooLarge ? <span className="text-port-error">{oldStr}</span> : renderRuns(oldRuns, false)}</div>
       </div>
       <div>
         <div className="text-[10px] uppercase tracking-wider text-gray-500 mb-1">After</div>
-        <div className="text-port-success leading-relaxed whitespace-pre-wrap">{tooLarge ? newStr : renderRuns(newRuns, true)}</div>
+        <div className="text-port-text leading-relaxed whitespace-pre-wrap">{tooLarge ? <span className="text-port-success">{newStr}</span> : renderRuns(newRuns, true)}</div>
       </div>
     </div>
   );

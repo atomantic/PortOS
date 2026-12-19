@@ -465,6 +465,65 @@ describe('execGh rate limit and call accounting', () => {
     }
   });
 
+  it('shares overlapping lists, isolates credentials, and reads fresh after settling', async () => {
+    const first = makeChild();
+    const otherAccount = makeChild();
+    const refresh = makeChild();
+    spawn.mockReturnValueOnce(first).mockReturnValueOnce(otherAccount).mockReturnValueOnce(refresh);
+    const args = ['issue', 'list', '--repo', 'github.com/example/widget'];
+    const env = { GH_TOKEN: 'fixture-first' };
+    const batch = Array.from({ length: 12 }, () => execGh(args, 5000, { env }));
+    const isolated = execGh(args, 5000, { env: { GH_TOKEN: 'fixture-other' } });
+    expect(spawn).toHaveBeenCalledTimes(2);
+    first.stdout.emit('data', Buffer.from('[1]'));
+    first.emit('close', 0);
+    otherAccount.stdout.emit('data', Buffer.from('[2]'));
+    otherAccount.emit('close', 0);
+    expect(await Promise.all(batch)).toEqual(Array(12).fill('[1]'));
+    await expect(isolated).resolves.toBe('[2]');
+    const fresh = execGh(args, 5000, { env });
+    expect(spawn).toHaveBeenCalledTimes(3);
+    refresh.stdout.emit('data', Buffer.from('[3]'));
+    refresh.emit('close', 0);
+    await expect(fresh).resolves.toBe('[3]');
+  });
+
+  it('bounds distinct detector reads and checks quota again before launching queued reads', async () => {
+    const children = Array.from({ length: 4 }, makeChild);
+    for (const child of children) spawn.mockReturnValueOnce(child);
+    const attempts = Array.from({ length: 6 }, (_, index) => execGh([
+      'api', `repos/example/widget/issues/${index + 1}`, '--include',
+    ], 5000, { coalesceRead: true }));
+    const outcomes = Promise.allSettled(attempts);
+    expect(spawn).toHaveBeenCalledTimes(4);
+    children[0].stderr.emit('data', Buffer.from('HTTP 429'));
+    children[0].stdout.emit('data', Buffer.from('HTTP/2.0 429 Too Many Requests\r\nRetry-After: 120\r\n\r\n{}'));
+    children[0].emit('close', 1);
+    for (const child of children.slice(1)) child.emit('close', 0);
+    const settled = await outcomes;
+    expect(settled.slice(4)).toEqual(Array.from({ length: 2 }, () => expect.objectContaining({
+      status: 'rejected', reason: expect.objectContaining({ code: 'GITHUB_QUOTA_WAIT' }),
+    })));
+    expect(spawn).toHaveBeenCalledTimes(4);
+  });
+
+  it('returns the discovered reset on the first failed list and does not respawn during quota wait', async () => {
+    const list = makeChild();
+    const probe = makeChild();
+    spawn.mockReturnValueOnce(list).mockReturnValueOnce(probe);
+    const args = ['issue', 'list', '--repo', 'github.com/example/widget'];
+    const outstanding = execGh(args);
+    list.stderr.emit('data', Buffer.from('HTTP 403: API rate limit exceeded'));
+    list.emit('close', 1);
+    const reset = Math.floor(Date.now() / 1000) + 360;
+    probe.stdout.emit('data', Buffer.from(JSON.stringify({ resources: { graphql: { remaining: 0, reset } } })));
+    probe.emit('close', 0);
+    const quota = { code: 'GITHUB_QUOTA_WAIT', retryAt: reset * 1000 };
+    await expect(outstanding).rejects.toMatchObject(quota);
+    await expect(execGh(args)).rejects.toMatchObject(quota);
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
   it('honors the Retry-After response header for a secondary limit without a quota probe', async () => {
     const child = makeChild();
     spawn.mockReturnValueOnce(child);

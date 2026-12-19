@@ -16,16 +16,15 @@ import { isNonBlankStr } from '../lib/textUtils.js';
 
 export const ERR_NO_PROVIDER = 'MERGE_AI_NO_PROVIDER';
 export const ERR_NO_MERGEABLE_FIELDS = 'MERGE_AI_NO_MERGEABLE_FIELDS';
+export const ERR_INPUT_TOO_LARGE = 'MERGE_AI_INPUT_TOO_LARGE';
 export const ERR_INVALID_JSON = 'LLM_INVALID_JSON';
 
-const MAX_FIELD_CHARS = 4000;
+export const MAX_FIELD_CHARS = 4000;
 
 const buildPrompt = ({ kind, survivor, loser, fields }) => {
-  const fieldBlocks = fields.map(({ field, survivorValue, loserValue }) => {
-    const a = stripPromptControlChars(String(survivorValue)).slice(0, MAX_FIELD_CHARS);
-    const b = stripPromptControlChars(String(loserValue)).slice(0, MAX_FIELD_CHARS);
-    return `## ${field}\n### A\n${a}\n\n### B\n${b}`;
-  }).join('\n\n');
+  const fieldBlocks = fields.map(({ field, survivorText, loserText }) => (
+    `## ${field}\n### A\n${survivorText}\n\n### B\n${loserText}`
+  )).join('\n\n');
 
   const survivorName = stripPromptControlChars(String(survivor?.name || 'Record A'));
   const loserName = stripPromptControlChars(String(loser?.name || 'Record B'));
@@ -61,7 +60,7 @@ const isMergedShape = (o, expectedFields) => {
 
 /**
  * Run an AI-assisted merge over `fields` (subset of conflicting field names).
- * Returns `{ merged: { [field]: string }, llm: { provider, model }, runId, skipped }`.
+ * Returns `{ merged: { [field]: string }, sentPrompt, llm: { provider, model }, runId, skipped }`.
  * `skipped` lists fields that were dropped because they weren't both non-empty
  * strings (caller renders them with the regular survivor/loser picker).
  *
@@ -88,7 +87,9 @@ export async function mergeFieldsWithAI({ kind, survivor, loser, fields, provide
     const sv = survivor[field];
     const lv = loser[field];
     if (isNonBlankStr(sv) && isNonBlankStr(lv)) {
-      mergeable.push({ field, survivorValue: sv, loserValue: lv });
+      const survivorText = stripPromptControlChars(String(sv));
+      const loserText = stripPromptControlChars(String(lv));
+      mergeable.push({ field, survivorText, loserText });
     } else {
       skipped.push(field);
     }
@@ -97,6 +98,28 @@ export async function mergeFieldsWithAI({ kind, survivor, loser, fields, provide
     throw new ServerError(
       'No mergeable text fields — AI merge only handles non-empty string conflicts',
       { status: 422, code: ERR_NO_MERGEABLE_FIELDS },
+    );
+  }
+
+  const tooLarge = mergeable
+    .filter(({ survivorText, loserText }) => survivorText.length > MAX_FIELD_CHARS || loserText.length > MAX_FIELD_CHARS)
+    .map(({ field, survivorText, loserText }) => ({
+      field,
+      survivorChars: survivorText.length,
+      loserChars: loserText.length,
+      limit: MAX_FIELD_CHARS,
+    }));
+  if (tooLarge.length > 0) {
+    const summary = tooLarge
+      .map((f) => `${f.field} (A: ${f.survivorChars}, B: ${f.loserChars}, limit: ${f.limit})`)
+      .join(', ');
+    throw new ServerError(
+      `AI merge input exceeds the ${MAX_FIELD_CHARS}-character limit for ${summary}; merge manually to avoid losing text.`,
+      {
+        status: 400,
+        code: ERR_INPUT_TOO_LARGE,
+        context: { details: { limit: MAX_FIELD_CHARS, fields: tooLarge } },
+      },
     );
   }
 
@@ -155,6 +178,7 @@ export async function mergeFieldsWithAI({ kind, survivor, loser, fields, provide
 
   return {
     merged,
+    sentPrompt: prompt,
     skipped,
     llm: { provider: provider.id, model: selectedModel || null },
     runId,

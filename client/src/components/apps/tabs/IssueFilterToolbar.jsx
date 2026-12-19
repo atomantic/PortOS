@@ -167,7 +167,7 @@ export function useIssueFilters(appId, data) {
   };
 }
 
-export default function IssueFilterToolbar({ filters, forgeLabel, fullName, load, loading }) {
+export default function IssueFilterToolbar({ filters, forgeLabel, fullName, load, loading, refreshDisabled }) {
   const { query, setQuery, unassignedOnly, setUnassignedOnly, filedBy, setFiledBy, authorOptions, issues, total } = filters;
   const searchId = useId();
   const filedById = useId();
@@ -226,7 +226,7 @@ export default function IssueFilterToolbar({ filters, forgeLabel, fullName, load
       </div>
       <button
         onClick={load}
-        disabled={loading}
+        disabled={loading || refreshDisabled}
         className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
       >
         <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh

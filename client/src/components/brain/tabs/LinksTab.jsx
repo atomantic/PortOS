@@ -15,6 +15,8 @@ import {
   X,
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
+import useIncrementalWindow from '../../../hooks/useIncrementalWindow';
 import Banner from '../../ui/Banner';
 import BucketBoard from '../links/BucketBoard';
 import LinkChip from '../links/LinkChip';
@@ -29,6 +31,8 @@ import {
   linksCollisionDetection,
   linksKeyboardCoordinates,
 } from '../links/bucketDnd';
+
+const LINKS_PAGE_SIZE = 40;
 
 export default function LinksTab({ onRefresh }) {
   const [watchSourceId, setWatchSourceId] = useState(null);
@@ -72,6 +76,8 @@ export default function LinksTab({ onRefresh }) {
     handleBucketDeleted,
     handleRepoStudyQueued,
   } = useBrainLinksState({ onRefresh });
+
+  const linkWindow = useIncrementalWindow(visibleLinks.length, LINKS_PAGE_SIZE, `${filter}\n${query}`);
 
   const watchSource = links.find((source) => source.id === watchSourceId);
 
@@ -260,7 +266,7 @@ export default function LinksTab({ onRefresh }) {
 
             {/* Links list */}
             <div className="space-y-3">
-              {visibleLinks.map((link) => (
+              {visibleLinks.slice(0, linkWindow.count).map((link) => (
                 <LinkCard
                   key={link.id}
                   link={link}
@@ -289,6 +295,14 @@ export default function LinksTab({ onRefresh }) {
                   onScan={handleScan}
                 />
               ))}
+
+              {linkWindow.remaining > 0 && (
+                <InfiniteScrollFooter
+                  hasMore
+                  onLoadMore={linkWindow.showMore}
+                  label={`Show more links (${linkWindow.remaining} remaining)`}
+                />
+              )}
 
               {visibleLinks.length === 0 && query && (
                 <div className="text-center py-12 text-gray-500">

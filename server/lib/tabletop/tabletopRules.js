@@ -46,7 +46,6 @@ export const TABLETOP_ZONE_VISIBILITIES = Object.freeze(['public', 'owner', 'hid
 // Which player(s) an effect applies to, relative to the acting player.
 export const TABLETOP_WHO = Object.freeze(['self', 'each', 'others', 'next', 'previous']);
 export const TABLETOP_CMPS = Object.freeze(['==', '!=', '>', '>=', '<', '<=']);
-export const TABLETOP_EFFECT_OPS = Object.freeze(['move', 'shuffle', 'fill', 'gain', 'set', 'roll', 'if', 'endTurn', 'endGame']);
 // How an `endGame` or end trigger picks the winner: the acting player, or the score.
 export const TABLETOP_WINNER_RULES = Object.freeze(['self', 'score']);
 

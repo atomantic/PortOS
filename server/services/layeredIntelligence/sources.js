@@ -65,6 +65,31 @@ export function hasPlannedWorkListing(plannedWork) {
  * backlog. Tracker reads can also be capped, so the count describes the items
  * available to the formatter.
  */
+function joinLinesWithinBudget(headerLines, itemLines, totalCount, maxChars, label) {
+  const buildFooter = (omitted) => `[Truncated: ${omitted} additional ${label}(s) omitted to fit ${maxChars}-char budget]`;
+  const lines = [...headerLines];
+  let included = 0;
+  for (const line of itemLines) {
+    const omittedAfter = totalCount - (included + 1);
+    const candidateLines = omittedAfter > 0
+      ? [...lines, line, buildFooter(omittedAfter)]
+      : [...lines, line];
+    if (candidateLines.join('\n').length > maxChars) break;
+    lines.push(line);
+    included++;
+  }
+  const omitted = totalCount - included;
+  if (omitted > 0) {
+    const footer = buildFooter(omitted);
+    if ([...lines, footer].join('\n').length <= maxChars) {
+      lines.push(footer);
+    } else if (footer.length <= maxChars) {
+      return footer;
+    }
+  }
+  return lines.join('\n');
+}
+
 export function formatPlannedWork(items, { maxItems = PLANNED_WORK_MAX_ITEMS, maxChars = PLANNED_WORK_MAX_CHARS } = {}) {
   const list = (Array.isArray(items) ? items : []).filter(i => i && typeof i === 'object' && (i.title || i.number != null));
   if (list.length === 0) return PLANNED_WORK_NONE;
@@ -80,7 +105,7 @@ export function formatPlannedWork(items, { maxItems = PLANNED_WORK_MAX_ITEMS, ma
   const header = list.length > top.length
     ? `${list.length} items in the active backlog (showing the top ${top.length}):`
     : `${list.length} item(s) in the active backlog:`;
-  return [header, ...lines].join('\n').slice(0, maxChars);
+  return joinLinesWithinBudget([header], lines, list.length, maxChars, 'item');
 }
 
 /**
@@ -217,18 +242,31 @@ const COS_METRICS_DELIVERY_KEYS = ['delivery', 'deliveryByScope'];
  * @returns {string} the JSON document capped at COS_METRICS_MAX_CHARS, or ''.
  */
 export function renderCosMetricsSource({ metricsByType = {}, delivery = null } = {}) {
-  if (!delivery && Object.keys(metricsByType || {}).length === 0) return '';
+  const entries = Object.entries(metricsByType || {})
+    .filter(([key]) => !(delivery && COS_METRICS_DELIVERY_KEYS.includes(key)));
+  if (!delivery && entries.length === 0) return '';
   const payload = {};
   // Reserved keys are INSERTED first (JSON.stringify follows insertion order, so the
-  // cap above can't cut them) but ASSIGNED last, so a task type that happens to share
-  // one of their names can't shadow the delivery block.
-  if (delivery) for (const key of COS_METRICS_DELIVERY_KEYS) payload[key] = null;
-  Object.assign(payload, metricsByType);
+  // cap above can't cut them) and task types sharing a reserved name are excluded.
   if (delivery) {
     payload.delivery = delivery.delivery;
     payload.deliveryByScope = delivery.deliveryByScope;
   }
-  return JSON.stringify(payload).slice(0, COS_METRICS_MAX_CHARS);
+  const totalTaskTypes = entries.length;
+  let included = 0;
+  for (const [key, value] of entries) {
+    const omittedAfter = totalTaskTypes - (included + 1);
+    const candidate = { ...payload, [key]: value };
+    if (omittedAfter > 0) candidate._truncated = { omittedTaskTypes: omittedAfter, totalTaskTypes };
+    if (JSON.stringify(candidate).length > COS_METRICS_MAX_CHARS) break;
+    payload[key] = value;
+    included++;
+  }
+  const omittedTaskTypes = totalTaskTypes - included;
+  if (omittedTaskTypes > 0) {
+    payload._truncated = { omittedTaskTypes, totalTaskTypes };
+  }
+  return JSON.stringify(payload);
 }
 
 const CHURN_SIGNAL_MAX_ITEMS = 8;
@@ -239,29 +277,25 @@ const CHURN_SIGNAL_MAX_CHARS = 4000;
  * diagnostic measurements, not tracker work: the reasoner must investigate
  * them and decide whether a concrete planned fix is justified. Pure.
  */
-export function renderChurnSignals(metricsByType, { maxItems = CHURN_SIGNAL_MAX_ITEMS } = {}) {
-  const signals = Object.entries(metricsByType || {})
-    .filter(([, metrics]) => metrics?.churn && typeof metrics.churn === 'object')
-    .slice(0, Math.max(0, maxItems));
+export function renderChurnSignals(metricsByType, { maxItems = CHURN_SIGNAL_MAX_ITEMS, maxChars = CHURN_SIGNAL_MAX_CHARS } = {}) {
+  const allSignals = Object.entries(metricsByType || {})
+    .filter(([, metrics]) => metrics?.churn && typeof metrics.churn === 'object');
+  const signals = allSignals.slice(0, Math.max(0, maxItems));
   if (!signals.length) return '';
 
-  const lines = [
+  const headerLines = [
     'Instance-local CoS churn signals (deterministic telemetry; not tracker issues):',
     'These measurements describe this PortOS install only. Investigate whether each signal is a reproducible defect with a concrete planned fix; do not file a proposal merely because a signal exists. Return proposal: null when the evidence does not support actionable work.'
   ];
-  for (const [type, metrics] of signals) {
+  const itemLines = signals.map(([type, metrics]) => {
     const churn = metrics.churn;
     const label = String(type).replace(/\s+/g, ' ').slice(0, 160);
     const timing = churn.shortLivedSampleSize > 0
       ? `${churn.shortLivedCount}/${churn.shortLivedSampleSize} timed runs under ${SHORT_LIVED_MS}ms`
       : 'completion spacing only (no per-run durations)';
-    lines.push(`- ${label}: signal=${churn.signal}; completions=${churn.windowCompleted}; windowMs=${churn.windowMs}; ${timing}; medianDurationMs=${churn.medianDurationMs ?? 'unavailable'}; medianGapMs=${churn.medianGapMs ?? 'unavailable'}`);
-  }
-  const total = Object.values(metricsByType || {})
-    .filter(metrics => metrics?.churn && typeof metrics.churn === 'object')
-    .length;
-  if (total > signals.length) lines.push(`- ${total - signals.length} additional churn signal(s) omitted from this prompt for brevity.`);
-  return lines.join('\n').slice(0, CHURN_SIGNAL_MAX_CHARS);
+    return `- ${label}: signal=${churn.signal}; completions=${churn.windowCompleted}; windowMs=${churn.windowMs}; ${timing}; medianDurationMs=${churn.medianDurationMs ?? 'unavailable'}; medianGapMs=${churn.medianGapMs ?? 'unavailable'}`;
+  });
+  return joinLinesWithinBudget(headerLines, itemLines, allSignals.length, maxChars, 'churn signal');
 }
 
 /**
@@ -319,7 +353,7 @@ export async function gatherSources(app, config, { cosPath = PATHS.cos, trustShe
     // FAILED result still emits a key — each renders a distinct sentence, and
     // both are meaningful instructions to the reasoner (see gatherPlannedWork).
     const planned = await gatherPlannedWork(tracker);
-    if (planned) out.plannedWork = planned.slice(0, PLANNED_WORK_MAX_CHARS);
+    if (planned) out.plannedWork = planned;
   }
   if (src.cosMetrics) {
     // This install's own autonomous-agent run stats (per task type), NOT scoped to

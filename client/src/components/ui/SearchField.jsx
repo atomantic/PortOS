@@ -13,7 +13,7 @@ export default function SearchField({ label, value, onChange, placeholder = 'Sea
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        className="w-full pl-9 pr-10 py-2 bg-port-card border border-port-border rounded-lg text-white text-sm focus:outline-none focus:border-port-accent focus-visible:ring-2 focus-visible:ring-port-accent/50 [&::-webkit-search-cancel-button]:hidden"
+        className="w-full pl-9 pr-10 py-2 bg-port-card border border-port-border rounded-lg text-port-text text-sm focus:border-port-accent [&::-webkit-search-cancel-button]:hidden"
       />
       {value ? (
         <button

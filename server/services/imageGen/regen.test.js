@@ -137,6 +137,38 @@ describe('resolveRegenBackend', () => {
     const r = await resolveRegenBackend();
     expect(r.available).toBe(false);
   });
+
+  it('resolves an mflux candidate without probing the FLUX.2 venv when mflux is ready', async () => {
+    const MFLUX_SCHNELL = { id: 'schnell', runner: 'mflux', cfgDisabled: true };
+    vi.mocked(getImageModels).mockReturnValue([MFLUX_SCHNELL, FLUX2]);
+    vi.mocked(getSettings).mockResolvedValue({ imageGen: { local: { pythonPath: '/venv/bin/python' } } });
+    vi.mocked(existsSync).mockReturnValue(true);
+    const r = await resolveRegenBackend();
+    expect(r.available).toBe(true);
+    expect(r.model.id).toBe('schnell');
+    expect(isFlux2VenvHealthy).not.toHaveBeenCalled();
+  });
+
+  it('lazily probes the FLUX.2 venv once when sourceModelId is FLUX.2 or mflux is unavailable', async () => {
+    const MFLUX_SCHNELL = { id: 'schnell', runner: 'mflux', cfgDisabled: true };
+    const FLUX2_DEV = { id: 'flux2-dev', runner: 'flux2', cfgDisabled: false };
+    vi.mocked(getImageModels).mockReturnValue([MFLUX_SCHNELL, FLUX2, FLUX2_DEV]);
+    vi.mocked(getSettings).mockResolvedValue({ imageGen: { local: { pythonPath: '/venv/bin/python' } } });
+    vi.mocked(existsSync).mockReturnValue(true);
+    vi.mocked(isFlux2VenvHealthy).mockResolvedValue(false);
+
+    const r = await resolveRegenBackend({ sourceModelId: 'flux2-dev' });
+    expect(isFlux2VenvHealthy).toHaveBeenCalledTimes(1);
+    expect(r.available).toBe(true);
+    expect(r.model.id).toBe('schnell');
+
+    vi.mocked(isFlux2VenvHealthy).mockClear();
+    vi.mocked(existsSync).mockReturnValue(false);
+    const r2 = await resolveRegenBackend();
+    expect(isFlux2VenvHealthy).toHaveBeenCalledTimes(1);
+    expect(r2.available).toBe(false);
+    expect(r2.reason).toMatch(/no local flux runner is installed/i);
+  });
 });
 
 describe('buildRegenParams', () => {

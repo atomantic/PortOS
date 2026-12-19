@@ -228,7 +228,7 @@ export default function TabPills({
         value={activeTab}
         onChange={(e) => onChange(e.target.value)}
         aria-label={mobileSelectId ? undefined : (ariaLabel || 'Section')}
-        className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent min-h-[40px]"
+        className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm focus:outline-none focus:border-port-accent min-h-[44px]"
       >
         {visibleTabs.map((t) => (
           <option key={t.id} value={t.id}>

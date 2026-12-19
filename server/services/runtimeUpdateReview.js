@@ -248,6 +248,7 @@ function reconcileHarnesses(rows, harnesses, removedHarnesses, removalsBeforeRea
 
 const SOFTWARE_REVIEW_STATES = new Set(['update', 'security', 'attention']);
 const SOFTWARE_PAGE = '/settings/software';
+const BLENDER_REVIEW_ID = 'software:blender';
 
 function softwareReviewRow(component) {
   const security = component.state === 'security';
@@ -259,6 +260,8 @@ function softwareReviewRow(component) {
       attention ? (component.summary || versionSummary) : versionSummary,
       component.home?.path || SOFTWARE_PAGE, `${component.version}:${component.latest}:${component.state}`, security ? 'high' : 'normal'),
     required: security,
+    ...(id === BLENDER_REVIEW_ID && component.state === 'update' && component.action?.kind === 'blender-install' && component.latest
+      ? { blenderUpdateVersion: component.latest } : {}),
     drillLabel: component.home?.label ? `Open ${component.home.label}` : 'Open Software',
     nextAction: attention ? `Review ${component.name}` : `Review ${component.name} update`,
   };
@@ -365,6 +368,8 @@ function createRuntimeUpdateReviewMonitor({ readRuntime, readHarnesses, readBrow
     .filter((entry) => entry.id !== 'pm2-upstream' && (!entry.unverified || entry.unverifiedPrevious))
     .map((entry) => ({
       ...entry,
+      // Cached alerts from older versions also need the working updater link.
+      ...(entry.id === BLENDER_REVIEW_ID ? { drillTo: SOFTWARE_PAGE, drillLabel: 'Open Software' } : {}),
       ...(entry.id.startsWith('harness:') && entry.id !== 'harness:check' ? { required: false } : {}),
       ...(entry.unverified ? { summary: `Status unverified; last known result: ${entry.summary}` } : {}),
     }));

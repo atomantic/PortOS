@@ -144,7 +144,7 @@ export const getLastBlenderJob = () => jobs.status().lastJob;
  * Start a managed install of the offered Blender. Resolves once the job is accepted;
  * progress, failure and completion stream on `software:blender`.
  */
-export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = {} }) {
+export async function startBlenderInstall({ io, acknowledgeBusy = false, expectedVersion, deps = {} }) {
   const {
     platform = process.platform,
     readOffer = getBlenderOffer,
@@ -161,6 +161,12 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
   assertSoftwareJobAvailable('blender', blenderJob);
   const offer = await readOffer({ fresh: true });
   if (!offer) throw new ServerError('Could not find a verified Blender release on download.blender.org.', { status: 502, code: 'BLENDER_RELEASE_UNAVAILABLE' });
+  if (expectedVersion && offer.version !== expectedVersion) {
+    runtimeUpdateEvents.emit('changed');
+    throw new ServerError('The Blender update offer changed. Review the current version in Software settings.', {
+      status: 409, code: 'BLENDER_OFFER_CHANGED',
+    });
+  }
   await assertIdle({ acknowledgeBusy, action: 'Switching Blender changes the renderer for new Code Animation renders' });
 
   const job = jobs.start({

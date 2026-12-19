@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { Plus, FolderOpen, Inbox, Trash2, Image as ImageIcon, Film, AlertTriangle } from '../components/icons';
+import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
+import useIncrementalWindow from '../hooks/useIncrementalWindow';
 import SearchField from '../components/ui/SearchField';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import Banner from '../components/ui/Banner';
@@ -34,6 +36,7 @@ import { useConfirmDelete } from '../hooks/useConfirmDelete';
 // Middle-truncating at this length keeps the trailing date/qualifier — the only
 // thing distinguishing sibling auto-generated names — visible, which a plain
 // end-clip (`line-clamp`) always eats.
+const COLLECTIONS_PAGE_SIZE = 48;
 const TITLE_MAX_CHARS = 34;
 
 const COLLECTION_EVENTS = [
@@ -285,6 +288,7 @@ export default function MediaCollections() {
     () => (hideEmpty ? matching.filter((c) => collectionItemCount(c) > 0) : matching),
     [matching, hideEmpty],
   );
+  const collectionWindow = useIncrementalWindow(visible.length, COLLECTIONS_PAGE_SIZE, `${query}\n${sort}\n${hideEmpty}`);
   const hiddenEmptyCount = matching.length - visible.length;
   const removingCardVisible = !loading && visible.some((c) => c.id === removedId);
   useEffect(() => {
@@ -485,7 +489,7 @@ export default function MediaCollections() {
           )}
           {visible.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {visible.map((c) => (
+              {visible.slice(0, collectionWindow.count).map((c) => (
                 <CollapsibleListItem key={c.id} removing={removedId === c.id} onExited={() => finishDelete(c.id)} spacing="0">
                   <div className={`bg-port-card border rounded-xl overflow-hidden flex flex-col ${c.synthetic ? 'border-port-accent/40' : 'border-port-border'}`}>
                     <Link
@@ -580,6 +584,13 @@ export default function MediaCollections() {
                   </div>
                 </CollapsibleListItem>
               ))}
+              {collectionWindow.remaining > 0 && (
+                <InfiniteScrollFooter
+                  hasMore
+                  onLoadMore={collectionWindow.showMore}
+                  label={`Show more collections (${collectionWindow.remaining} remaining)`}
+                />
+              )}
             </div>
           )}
         </div>

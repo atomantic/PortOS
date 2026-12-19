@@ -131,9 +131,9 @@ export const updatePm2Runtime = ({ acknowledgeBusy = false, applyPrivacy = false
 });
 export const repairPm2BootPrivacy = (options) => request('/update/pm2/boot-privacy', { method: 'POST', ...options });
 // Managed Blender (macOS): download, verify, select for Code Animation, re-check.
-export const installManagedBlender = ({ acknowledgeBusy = false, ...options } = {}) => request('/update/software/blender', {
+export const installManagedBlender = ({ acknowledgeBusy = false, expectedVersion, ...options } = {}) => request('/update/software/blender', {
   method: 'POST',
-  body: JSON.stringify(acknowledgeBusy ? { acknowledgeBusy } : {}),
+  body: JSON.stringify({ ...(acknowledgeBusy ? { acknowledgeBusy } : {}), expectedVersion }),
   ...options,
 });
 // Homebrew upgrade manager (macOS): outdated packages with their risk for PortOS,

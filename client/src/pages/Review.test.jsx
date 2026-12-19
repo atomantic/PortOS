@@ -151,6 +151,49 @@ it('opens a software update action in the existing guarded updater', async () =>
   expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 });
 
+const blenderAlert = (overrides = {}) => ({
+  id: 'updates:software:blender', source: 'updates', sourceLabel: 'Software updates',
+  title: 'Blender update available', summary: 'Installed 5.2.5; target 5.2.6.', required: true,
+  drillTo: '/settings/software', drillLabel: 'Open Software', blenderUpdateVersion: '5.2.6', ...overrides,
+});
+
+it('starts the exact Blender offer inside the drawer and matches the job result', async () => {
+  routerState.actionId = blenderAlert().id;
+  getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [blenderAlert()] });
+  const response = Promise.withResolvers();
+  const write = vi.fn(() => response.promise);
+  vi.stubGlobal('fetch', write);
+  render(<Review />);
+  const drawer = await screen.findByRole('dialog');
+  const update = within(drawer).getByRole('button', { name: 'Update Blender to 5.2.6' });
+  fireEvent.click(update);
+  expect(update).toBeDisabled();
+  expect(write).toHaveBeenCalledWith('/api/update/software/blender', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ expectedVersion: '5.2.6' }),
+  }));
+  await act(async () => {
+    const notify = socketHandler('software:blender');
+    const event = { kind: 'blender-install', event: 'complete', version: '5.2.6' };
+    notify({ ...event, jobId: 'other-job', message: 'Unrelated result' });
+    notify({ ...event, jobId: 'my-job', message: 'Blender 5.2.6 passed the execution check.' });
+    response.resolve(Response.json({ started: true, jobId: 'my-job', version: '5.2.6' }, { status: 202 }));
+  });
+  expect(within(drawer).getByText('Blender 5.2.6 passed the execution check.')).toBeInTheDocument();
+  expect(within(drawer).queryByText('Unrelated result')).not.toBeInTheDocument();
+  expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+  expect(routerState.navigate).not.toHaveBeenCalled();
+});
+
+it('keeps the Software link and refuses an inline update on unverified evidence', async () => {
+  routerState.actionId = blenderAlert().id;
+  getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [blenderAlert({ unverified: true })] });
+  render(<Review />);
+  const drawer = await screen.findByRole('dialog');
+  expect(within(drawer).queryByRole('button', { name: /Update Blender/ })).not.toBeInTheDocument();
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Open Software' }));
+  expect(routerState.navigate).toHaveBeenCalledWith('/settings/software');
+});
+
 it('starts the offered Node.js update in place and shows the restart status', async () => {
   const request = vi.fn(async (url) => Response.json(url.endsWith('/node-runtime')
     ? { started: true, restart: true } : { version: '1.7.1', uptime: 60 }));

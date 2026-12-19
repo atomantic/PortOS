@@ -31,6 +31,7 @@ import { timeAgo } from '../../../lib/formatters';
 import RunActionButton from './RunActionButton';
 import { checkSummary, mergeSummary, reviewSummary } from './pullRequestStatus';
 import { DEFAULT_MERGE_METHOD, MergeAction, PullRequestReviewButton, ACTION_STATUS_LABEL, actionStatusForTask } from './PullRequestActionControls';
+import { useForgeRetry } from '../maintenance/useForgeRetry.js';
 
 const FORGE_LABEL = { github: 'GitHub', gitlab: 'GitLab' };
 
@@ -403,6 +404,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
   const forgeLabel = FORGE_LABEL[data?.forge] || 'Forge';
   const requestNoun = data?.forge === 'gitlab' ? 'merge requests' : 'pull requests';
   const unavailable = data?.transient === true;
+  const retry = useForgeRetry(data);
 
   // Submit the visible session selection; clearing Auto restores server routing.
   const providerSettings = picker.pin;
@@ -561,7 +563,7 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
         <button
           type="button"
           onClick={load}
-          disabled={loading}
+          disabled={loading || retry.waiting}
           className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
         >
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Refresh
@@ -684,8 +686,10 @@ export default function PullRequestsTab({ appId, appName, aggregateData, visible
 
       {!error && unavailable && (
         <Banner tone="warning" size="md" icon={AlertTriangle}>
-          {data.headline || `Couldn't reach ${forgeLabel}`} ({data.reason})
-          {data.remedy ? ` — ${data.remedy}.` : ''}
+          {retry.message || <>
+            {data.headline || `Couldn't reach ${forgeLabel}`} ({data.reason})
+            {data.remedy ? ` — ${data.remedy}.` : ''}
+          </>}
         </Banner>
       )}
 

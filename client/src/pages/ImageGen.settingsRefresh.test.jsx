@@ -49,4 +49,24 @@ describe('ImageGen settings close refresh', () => {
 
     expect(screen.queryByLabelText('Hugging Face read token')).not.toBeInTheDocument();
   });
+
+  it('defers getRegenAvailability until a lightbox preview opens', async () => {
+    const { getRegenAvailability } = await import('../services/apiImageVideo.js');
+    getRegenAvailability.mockClear();
+    state.mediaPreviewFactory = ({ preview }) => (
+      preview ? <div role="dialog" aria-label={`Preview ${preview.filename}`} /> : null
+    );
+    state.listImageGalleryPage.mockResolvedValue({
+      items: [{ filename: 'recent.png' }],
+      total: 1,
+      hiddenTotal: 0,
+    });
+
+    await renderImageGenPage('/media/image');
+    await waitFor(() => expect(state.getImageGenStatus).toHaveBeenCalled());
+    expect(getRegenAvailability).not.toHaveBeenCalled();
+
+    await renderImageGenPage('/media/image?preview=image:recent.png');
+    await waitFor(() => expect(getRegenAvailability).toHaveBeenCalledTimes(1));
+  });
 });

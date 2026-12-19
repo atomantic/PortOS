@@ -3,11 +3,6 @@ import { getTrack } from '../../../services/apiTracks.js';
 // Legacy Walzer songs use the same song API as PortOS Synth.
 export const currentCodeLanguage = (language) => language === 'walzer' ? 'synth' : language;
 
-export function savedCodeSongPath(language, trackId, renderId) {
-  const segments = [currentCodeLanguage(language) || 'synth', trackId, renderId];
-  return `/music/daw/code/${segments.map(encodeURIComponent).join('/')}`;
-}
-
 export async function loadSavedCodeSong(trackId, renderId, options) {
   const track = await getTrack(trackId, options);
   const take = track.renders?.find((render) => render?.id === renderId);
