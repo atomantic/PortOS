@@ -36,7 +36,10 @@ export async function listProjectCards() {
   return readCards(headers);
 }
 
-async function filterCompleted(headers, statusFilter, load) {
+const isHeaderCompleted = (header, stale) =>
+  musicVideoCompletionOverride(header) ?? (header.status === 'complete' && !stale.has(header.id));
+
+async function staleProjectIds(headers, load) {
   const reads = createCatalogReads();
   const candidates = headers.filter(header => header.status === 'complete' && header.needsCompletionCheck
     && musicVideoCompletionOverride(header) === null);
@@ -50,8 +53,26 @@ async function filterCompleted(headers, statusFilter, load) {
     });
     for (const [id, completed] of states) if (!completed) stale.add(id);
   }
+  return stale;
+}
+
+async function filterCompleted(headers, statusFilter, load) {
+  const stale = await staleProjectIds(headers, load);
   const completed = statusFilter === 'completed';
-  return headers.filter(header => (musicVideoCompletionOverride(header) ?? (header.status === 'complete' && !stale.has(header.id))) === completed);
+  return headers.filter(header => isHeaderCompleted(header, stale) === completed);
+}
+
+/** Sidebar nav rows with cached completion state so the drawer matches the index status filter. */
+export async function listProjectNavRows({ excludeArchived = true } = {}) {
+  const headers = await listProjectCardHeaders({ completion: true, archive: excludeArchived });
+  pruneProjectCards(headers);
+  const visible = excludeArchived ? headers.filter(header => header.libraryArchived !== true) : headers;
+  const stale = await staleProjectIds(visible, loadRecords);
+  return visible.map(header => ({
+    id: header.id,
+    name: header.name ?? null,
+    isCompleted: isHeaderCompleted(header, stale),
+  }));
 }
 
 export async function listProjectCardPage({ limit, offset, q, statusFilter }) {

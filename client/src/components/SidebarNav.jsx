@@ -4,9 +4,9 @@ import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react'
 import DefaultModelWidget from './models/DefaultModelWidget';
 import { NavLink, useLocation } from '../lib/router/index.js';
 import {
-  Brain, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Cpu, Crown, ExternalLink,
-  Fingerprint, Heart, LayoutDashboard, MessagesSquare, Navigation, Package, Pin, PinOff,
-  Search, Settings, Sparkles, Target, Terminal, Zap,
+  Brain, CalendarDays, CheckCircle, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Cpu, Crown,
+  ExternalLink, Fingerprint, Heart, LayoutDashboard, MessagesSquare, Navigation, Package, Pin,
+  PinOff, Search, Settings, Sparkles, Target, Terminal, Zap,
 } from './icons';
 import useFocusTrap from '../hooks/useFocusTrap.js';
 import { useEscLayer } from '../hooks/useEscLayer.js';
@@ -164,14 +164,19 @@ function WorkingSetRow({ entry, pinned, onTogglePin, onNavigate, navigationState
         end={entry.end}
         onClick={onNavigate}
         state={navigationState}
-        title={entry.label}
+        title={entry.title || entry.label}
         className={`flex items-center min-h-[44px] lg:min-h-0 pointer-coarse:min-h-11 pr-9 rounded-lg transition-colors min-w-0 ${
           compact ? 'gap-2 px-2 py-1 text-xs' : 'gap-3 px-3 py-2 text-sm'
         } ${
           isActive ? 'bg-port-accent/10 text-port-accent' : 'text-gray-400 hover:text-white hover:bg-port-border/50'
         }`}
       >
-        {Icon && <Icon size={compact ? 12 : 16} className={compact ? 'shrink-0' : 'shrink-0 mt-0.5'} />}
+        {Icon && (
+          <Icon
+            size={compact ? 12 : 16}
+            className={`${compact ? 'shrink-0' : 'shrink-0 mt-0.5'}${entry.iconClassName ? ` ${entry.iconClassName}` : ''}`}
+          />
+        )}
         <span className={`min-w-0 break-words ${compact ? 'leading-tight' : 'leading-snug'}`}>{entry.label}</span>
       </NavLink>
       <div className="absolute right-0 top-0 bottom-0 flex items-center">
@@ -229,6 +234,16 @@ const DYNAMIC_ROWS = {
   musicVideos: { basePath: '/music-video', untitled: '(untitled music video)' },
 };
 const isRecordRoute = (path, base) => path.startsWith(base + '/');
+
+const musicVideoRecordStatus = (record, label, fallbackIcon) => {
+  if (record.isCompleted === true) {
+    return { icon: CheckCircle, iconClassName: 'text-port-success', title: `${label} (Completed)` };
+  }
+  if (record.isCompleted === false) {
+    return { icon: Clapperboard, iconClassName: 'text-port-warning', title: `${label} (In progress)` };
+  }
+  return { icon: fallbackIcon, title: label };
+};
 
 export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav, onOpenVersionGuide }) {
   const location = useLocation();
@@ -349,11 +364,13 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
         ...child,
         grandChildren: records[child.dynamic].map((record) => {
           const label = record.name || list.untitled;
+          const presentation = child.dynamic === 'musicVideos'
+            ? musicVideoRecordStatus(record, label, child.icon)
+            : { icon: child.icon, title: label };
           return {
             to: `${list.basePath}/${record.id}`,
             label,
-            title: label,
-            icon: child.icon,
+            ...presentation,
             activePathPrefix: `${list.basePath}/${record.id}`,
             compact: true,
           };
@@ -426,7 +443,14 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     const map = new Map();
     const addLeaf = (leaf) => {
       if (leaf?.to && !leaf.workspace && !map.has(leaf.to)) {
-        map.set(leaf.to, { path: leaf.to, label: leaf.label, icon: leaf.icon, end: leaf.end });
+        map.set(leaf.to, {
+          path: leaf.to,
+          label: leaf.label,
+          title: leaf.title,
+          icon: leaf.icon,
+          iconClassName: leaf.iconClassName,
+          end: leaf.end,
+        });
       }
     };
     resolvedNavItems.forEach((item) => {
@@ -684,7 +708,13 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                 return (
                   <WorkingSetRow
                     key={gc.to}
-                    entry={{ path: gc.to, label: gc.label, icon: gc.icon }}
+                    entry={{
+                      path: gc.to,
+                      label: gc.label,
+                      title: gc.title,
+                      icon: gc.icon,
+                      iconClassName: gc.iconClassName,
+                    }}
                     pinned={isPinned(gc.to)}
                     onTogglePin={() => (isPinned(gc.to) ? unpin(gc.to) : pin(gc.to))}
                     onNavigate={closeMobileNav}
