@@ -175,7 +175,7 @@ function toIssueResult(rows, normalize, pageLimit) {
  * stays deterministic. The reachability probe runs first: without it an
  * unreachable `gh` returns an empty page that reads as "no open issues".
  */
-async function fetchGithubIssues(repoSpec, apiHost, { repoPath = null, forgeAccount = null } = {}) {
+async function fetchGithubIssues(repoSpec, apiHost, { repoPath = null, forgeAccount = null, interactive = false } = {}) {
   const { cwd, env, customEnv } = await resolveForgeExecOptions(repoPath, { forgeAccount });
 
   const forge = await ensureForgeReachable('app-issues', {
@@ -190,7 +190,7 @@ async function fetchGithubIssues(repoSpec, apiHost, { repoPath = null, forgeAcco
     'issue', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(GH_LIST_LIMIT),
     '--json', 'number,title,body,labels,assignees,author,milestone,url,updatedAt,comments',
-  ], undefined, { cwd, env, interactive: true }).then(raw => ({ raw })).catch((err) => {
+  ], undefined, { cwd, env, interactive }).then(raw => ({ raw })).catch((err) => {
     if (isExpectedGhSkipError(err)) logExpectedGhSkip('app-issues', `gh issue list for ${repoSpec}`, err);
     else console.error(`❌ app-issues: gh issue list failed for ${repoSpec}: ${err.message}`);
     if (err.code === 'GITHUB_QUOTA_WAIT') return { quota: ghListQuotaFailure(err) };
@@ -270,7 +270,7 @@ async function fetchGitlabIssues(repoPath) {
  * @param {object} app - managed app record (needs `repoPath`, `workTracker`)
  * @returns {Promise<{forge:'github'|'gitlab'|null, tracker:string|null, fullName:string|null, issues:object[], reason:string, transient:boolean, headline:string|null, remedy:string|null}>}
  */
-export async function listAppIssues(app) {
+export async function listAppIssues(app, { interactive = false } = {}) {
   const base = { forge: null, tracker: null, fullName: null, issues: [], transient: false, headline: null, remedy: null };
   if (!app?.repoPath) return { ...base, reason: 'no-repo-path' };
 
@@ -287,7 +287,7 @@ export async function listAppIssues(app) {
   if (target.forge !== tracker) return { ...base, tracker, reason: 'tracker-forge-mismatch' };
 
   const result = tracker === 'github'
-    ? await fetchGithubIssues(target.repoSpec, target.apiHost, { repoPath: app.repoPath, forgeAccount: app.forgeAccount })
+    ? await fetchGithubIssues(target.repoSpec, target.apiHost, { repoPath: app.repoPath, forgeAccount: app.forgeAccount, interactive })
     : await fetchGitlabIssues(app.repoPath);
 
   return {

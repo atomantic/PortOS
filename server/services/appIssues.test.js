@@ -101,6 +101,12 @@ describe('listAppIssues — GitHub', () => {
     expect(argv[argv.indexOf('--state') + 1]).toBe('open');
   });
 
+  it('reserves interactive priority for callers that request it explicitly', async () => {
+    await listAppIssues(APP);
+    await listAppIssues(APP, { interactive: true });
+    expect(execGh.mock.calls.map(([, , options]) => options.interactive)).toEqual([false, true]);
+  });
+
   it('asks gh for comments and ships only the count — gh has no scalar count field', async () => {
     execGh.mockResolvedValue(JSON.stringify([
       { number: 1, title: 'discussed', labels: [], assignees: [], comments: [{ body: 'a novel-length reply' }] },

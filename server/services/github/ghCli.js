@@ -318,7 +318,7 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
   // Identical lists share only a pending process, never a completed claim or UI snapshot.
   return ghSharedReads.run(JSON.stringify([
     context.key, baseEnv.GH_CONFIG_DIR, baseEnv.HOME, baseEnv.XDG_CONFIG_HOME, baseEnv.GH_REPO, baseEnv.PATH,
-    cwd, args, timeoutMs, result,
+    cwd, args, timeoutMs, result, interactive,
   ]), () => ghReadBudget.run({
     ...context, interactive, budgetResource: isGhListRead(args) ? 'graphql' : context.resource,
   }, run));
