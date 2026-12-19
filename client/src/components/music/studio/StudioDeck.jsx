@@ -587,7 +587,7 @@ export default function StudioDeck({
               {groups.map(({ name, index, members }) => <div key={index} className="flex max-w-full items-center gap-1 rounded border border-port-border bg-port-bg px-2">
                 <span className="break-all" title={members.join(', ')}>{name} · {members.length}</span>
                 {[[muteGroups, muteGroup, 'Mute'], [soloGroups, soloGroup, 'Solo']].map(([selected, change, label]) =>
-                  <button key={label} type="button" className={GHOST_BTN + ' min-h-9 aria-pressed:bg-port-accent aria-pressed:text-port-bg'}
+                  <button key={label} type="button" className={GHOST_BTN + ' min-h-9 aria-pressed:bg-port-accent aria-pressed:text-port-on-accent'}
                     aria-label={label + ' group ' + name} aria-pressed={selected.includes(index)} onClick={() => toggle(change, index)}>{label}</button>)}
               </div>)}
             </div>}

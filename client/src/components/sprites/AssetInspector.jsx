@@ -142,7 +142,7 @@ export default function AssetInspector({ recordId, asset, onClose, onDeleted = n
           <a
             href={url}
             download={fileName}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-port-accent hover:bg-blue-600 text-white rounded"
+            className="port-studio-btn port-studio-btn-primary flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" /> Download
           </a>

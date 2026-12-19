@@ -18,9 +18,7 @@ import Modal from './Modal';
  * confirm button.
  */
 export default function ConfirmModal({ open, onClose, titleId, icon, title, tone = 'accent', confirmLabel, onConfirm, busy = false, children }) {
-  const confirmCls = tone === 'error'
-    ? 'bg-port-error hover:bg-port-error/80'
-    : 'bg-port-accent hover:bg-port-accent/80';
+  const confirmCls = tone === 'error' ? 'port-btn-danger' : 'port-btn-primary';
   return (
     <Modal
       open={open}
@@ -40,14 +38,14 @@ export default function ConfirmModal({ open, onClose, titleId, icon, title, tone
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">{children}</div>
       <div className="flex justify-end shrink-0 gap-3 p-4 border-t border-port-border">
-        <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-gray-400 hover:text-white">
+        <button type="button" onClick={onClose} className="port-btn port-btn-secondary">
           Cancel
         </button>
         <button
           type="button"
           onClick={onConfirm}
           disabled={busy}
-          className={`flex items-center gap-2 px-4 py-2 ${confirmCls} text-white rounded-lg text-sm disabled:opacity-50`}
+          className={`port-btn ${confirmCls} gap-2`}
         >
           {icon}
           {confirmLabel}

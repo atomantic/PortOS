@@ -214,7 +214,7 @@ export default function TurnaroundStage({
                 type="button"
                 onClick={() => generate('turnaround')}
                 disabled={!mode || !!pendingJobs.turnaround || (!designPrompt.trim() && !refSource && !backfilling)}
-                className="flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-sm text-white hover:bg-blue-600 disabled:opacity-50"
+                className="port-btn port-btn-primary flex min-h-9 flex-1 items-center justify-center gap-1.5"
               >
                 {pendingJobs.turnaround ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                 {pendingJobs.turnaround ? 'Rendering…'

@@ -171,7 +171,7 @@ export default function ForkSpriteModal({ open, onClose, source, referencePath, 
           type="button"
           onClick={submit}
           disabled={!canSubmit}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white rounded text-sm"
+          className="port-btn port-btn-primary flex items-center gap-1.5"
         >
           {submitting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <GitFork className="w-3.5 h-3.5" />}
           Fork &amp; generate

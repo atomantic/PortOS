@@ -61,7 +61,7 @@ export default function RequiredCiMigrationApproval({ notificationId, onApplied 
           </label>
           {error && <p role="alert" className="text-port-error">{error}</p>}
           <button type="submit" disabled={!reviewed || !password || working}
-            className="rounded bg-port-accent px-3 py-2 font-medium text-port-bg disabled:opacity-50">
+            className="port-btn port-btn-primary">
             {working ? 'Verifying and applying…' : 'Apply required check change'}
           </button>
         </>
