@@ -198,6 +198,14 @@ describe('QuotaBurn page', () => {
     }
   });
 
+  it('reloads when a burn run or completion is recorded', async () => {
+    renderPage();
+    await screen.findByText(/62% left/);
+    expect(getQuotaBurn).toHaveBeenCalledTimes(1);
+    await act(async () => { socket.emit('quota-burn:changed', {}); });
+    await waitFor(() => expect(getQuotaBurn).toHaveBeenCalledTimes(2));
+  });
+
   it('reconciles once on reconnect and tab show, and removes subscriptions on unmount', async () => {
     const view = renderPage();
     await screen.findByText(/62% left/);

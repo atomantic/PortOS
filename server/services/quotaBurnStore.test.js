@@ -84,3 +84,21 @@ describe('quotaBurnStore absent files', () => {
     expect(await getQuotaBurnRuns()).toHaveLength(1);
   });
 });
+
+describe('quotaBurnStore change events', () => {
+  it('announces a recorded run and a settled run, but not a settle that finds no row', async () => {
+    const { quotaBurnEvents } = await import('./quotaBurnEvents.js');
+    const changed = vi.fn();
+    quotaBurnEvents.on('changed', changed);
+    try {
+      await recordQuotaBurnRun({ requestId: 'evt-1', outcome: 'pending' });
+      expect(changed).toHaveBeenCalledTimes(1);
+      await settleQuotaBurnRun('evt-1', { outcome: 'dispatched' });
+      expect(changed).toHaveBeenCalledTimes(2);
+      await settleQuotaBurnRun('evt-missing', { outcome: 'dispatched' });
+      expect(changed).toHaveBeenCalledTimes(2);
+    } finally {
+      quotaBurnEvents.off('changed', changed);
+    }
+  });
+});
