@@ -951,7 +951,7 @@ describe('ChiefOfStaff dashboard decisions', () => {
     const { unmount } = await renderSettledAt('dashboard');
     expect(await screen.findByRole('complementary', { name: /^Call/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Collapse CoS panel' })).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Chief of Staff status' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Chief of Staff status' })).toBeInTheDocument();
     unmount();
 
     await renderSettledAt('schedule');
