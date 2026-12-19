@@ -32,7 +32,7 @@
 import { readFile, readdir, stat } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
-import { ensureStoryboardIds } from '../../server/lib/storyboardScenes.js';
+import { ensureStoryboardIds } from '../../server/lib/storyboard/storyboardScenes.js';
 
 const readJsonOrNull = async (path) => {
   const raw = await readFile(path, 'utf-8').catch((err) => {

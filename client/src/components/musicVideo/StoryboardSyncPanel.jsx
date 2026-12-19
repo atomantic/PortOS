@@ -3,8 +3,8 @@ import { Link2, Loader2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { setMusicVideoShotSync, syncMusicVideoShots } from '../../services/apiStoryboards.js';
 import { formatCount, plural } from '../../lib/formatters';
-import { storyboardFitSong } from '../../../../server/lib/storyboardFit.js';
-import { storyboardShotSyncPlan } from '../../../../server/lib/storyboardShotSync.js';
+import { storyboardFitSong } from '../../../../server/lib/storyboard/storyboardFit.js';
+import { storyboardShotSyncPlan } from '../../../../server/lib/storyboard/storyboardShotSync.js';
 
 const actionButton = 'min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
 

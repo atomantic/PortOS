@@ -12,7 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import { query } from '../../lib/db.js';
 import { createJsonbLeafDb } from '../../lib/jsonbLeafDb.js';
-import { sanitizeStoryboard, summarizeStoryboard } from '../../lib/storyboardRecord.js';
+import { sanitizeStoryboard, summarizeStoryboard } from '../../lib/storyboard/storyboardRecord.js';
 
 export const { readRaw, listRaw, listIds, listLiveIds, listTombstoneIdsBefore, writeRaw, deleteRaw } = createJsonbLeafDb({
   table: 'storyboards',

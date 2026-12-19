@@ -14,7 +14,7 @@ import { promptAddition } from '../modelInput.js';
 import { REACTOR_MAX_PROMPT_LENGTH } from '../reactorVideoClip.js';
 import {
   mergeNegativePromptTokens, stripStyleClause, universeStylePreset, universeVisualStyleTokens,
-} from '../universeVisualStyle.js';
+} from '../universe/universeVisualStyle.js';
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 const compact = (values) => values.map(text).filter(Boolean);

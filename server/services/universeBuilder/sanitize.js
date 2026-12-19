@@ -10,11 +10,11 @@
  * re-exports this module so existing import paths keep working.
  */
 
-import { WORLD_CATEGORIES, WORLD_CATEGORY_DEFAULT_KINDS } from '../../lib/universeWorldCategories.js';
-import { normalizeUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { WORLD_CATEGORIES, WORLD_CATEGORY_DEFAULT_KINDS } from '../../lib/universe/universeWorldCategories.js';
+import { normalizeUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { randomUUID } from 'crypto';
 import { basename } from 'path';
-import { sanitizeBibleList, BIBLE_KIND, BIBLE_FIELD, BIBLE_LIMITS, BIBLE_SOURCE, normalizeBibleName } from '../../lib/storyBible.js';
+import { sanitizeBibleList, BIBLE_KIND, BIBLE_FIELD, BIBLE_LIMITS, BIBLE_SOURCE, normalizeBibleName } from '../../lib/story/storyBible.js';
 import { sanitizeOrigin } from '../../lib/sharingOrigin.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import {
@@ -41,7 +41,7 @@ import {
   VARIATION_LABEL_MAX,
   WORLD_CATEGORY_COUNT_MAX,
   WORLD_CATEGORY_KEY_MAX,
-} from '../../lib/universeBibleLimits.js';
+} from '../../lib/universe/universeBibleLimits.js';
 import { persistedRenderPinFields } from '../../lib/renderTargets.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 

@@ -11,8 +11,8 @@ import { buildLoomPlaythroughPromptDigest } from '../../lib/fableLoom/fableLoomP
 import { CHARS_PER_TOKEN, usableInputTokens } from '../../lib/contextBudget.js';
 import { buildCastIntegrityReport } from '../../lib/characterIntegrity.js';
 import { renderCastIntegrity } from '../../lib/castIntegrityPrompt.js';
-import { renderStoryCanonDigest } from '../../lib/universePromptRenderers.js';
-import { renderSeriesDesign } from '../../lib/storyArc.js';
+import { renderStoryCanonDigest } from '../../lib/universe/universePromptRenderers.js';
+import { renderSeriesDesign } from '../../lib/story/storyArc.js';
 import { buildPrompt } from '../promptService.js';
 import { resolveStageContext } from '../stageRunner.js';
 import { getUniverse } from '../universeBuilder.js';

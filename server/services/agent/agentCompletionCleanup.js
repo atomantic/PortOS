@@ -41,7 +41,7 @@ import { SPAWN_HISTORY_METADATA_KEYS } from '../cos/cosSpawnBudget.js';
 import { CLAIM_METADATA_KEYS } from '../cos/cosTaskClaim.js';
 import { checkStagePrecondition } from '../cos/cosImprovementTasks.js';
 import { normalizeReviewers } from '../../lib/reviewerConfig.js';
-import { applyRequestProviderPin, applyStageExecution } from '../../lib/pipelineStageExecution.js';
+import { applyRequestProviderPin, applyStageExecution } from '../../lib/pipeline/pipelineStageExecution.js';
 import { PATHS, tryReadFile } from '../../lib/fileUtils.js';
 import { DONE_SENTINEL_NAME, doneSentinelName, doneSentinelPath as resolveDoneSentinelPath } from '../../lib/agent/agentSentinel.js';
 import { auditFindingsCheckpointPath } from '../../lib/auditFindings.js';

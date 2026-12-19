@@ -22,7 +22,7 @@
 
 import { join } from 'path';
 import { contentHash } from './contentHash.js';
-import { assertValidSeriesId } from '../../lib/pipelineIds.js';
+import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createSseRunner } from '../../lib/sseUtils.js';

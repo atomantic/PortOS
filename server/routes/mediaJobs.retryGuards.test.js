@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
-import { naturalUniverseVisualProfile } from '../lib/universeVisualProfile.js';
+import { naturalUniverseVisualProfile } from '../lib/universe/universeVisualProfile.js';
 
 // Retry admission guards of server/services/mediaJobRetry/retryJob.js through the
 // real router and the real retry builder: billing (Topaz), integrity (gallery

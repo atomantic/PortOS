@@ -19,7 +19,7 @@ vi.mock('../services/writersRoom/filmBundleCatalogCommit.js', () => ({ linkFilmB
   sourceId: item.id, targetId: 'cat-chr-canonical', action: 'reuse', metadataMismatch: true, referenceMismatch: true,
 }))) }));
 const { PATHS } = await import('../lib/fileUtils.js');
-const { sanitizeCharacter } = await import('../lib/storyBible.js');
+const { sanitizeCharacter } = await import('../lib/story/storyBible.js');
 const { createWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
 const { createCharacter } = await import('../services/writersRoom/characters.js');
 const { addItem, getCollection, removeItem, updateCollection } = await import('../services/mediaCollections.js');

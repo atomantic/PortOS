@@ -26,7 +26,7 @@
 
 import { join } from 'path';
 import { rm } from 'fs/promises';
-import { assertValidSeriesId } from '../../../lib/pipelineIds.js';
+import { assertValidSeriesId } from '../../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir, tryReadFile, safeJSONParse } from '../../../lib/fileUtils.js';
 import { runStagedLLM, resolveStageContext } from '../../stageRunner.js';
 import { manuscriptContentBudgetChars } from '../../../lib/contextBudget.js';

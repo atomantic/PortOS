@@ -10,7 +10,7 @@
  */
 
 import { toPgJson } from '../../lib/pgJson.js';
-import { WORLD_CATEGORIES, WORLD_CATEGORY_DEFAULT_KINDS } from '../../lib/universeWorldCategories.js';
+import { WORLD_CATEGORIES, WORLD_CATEGORY_DEFAULT_KINDS } from '../../lib/universe/universeWorldCategories.js';
 
 export const REALITY_UNIVERSE_ID = 'universe-reality';
 const REALITY_UNIVERSE_NAME = 'Reality';

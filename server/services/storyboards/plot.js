@@ -11,8 +11,8 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
-import { beatExtractInstructions, beatExtractPrompt, parseExtractedBeats } from '../../lib/storyboardBeatExtract.js';
-import { STORYBOARD_LIMITS } from '../../lib/storyboardVocabulary.js';
+import { beatExtractInstructions, beatExtractPrompt, parseExtractedBeats } from '../../lib/storyboard/storyboardBeatExtract.js';
+import { STORYBOARD_LIMITS } from '../../lib/storyboard/storyboardVocabulary.js';
 import { mutateStoryboard } from './index.js';
 
 // Overridable for tests (the provider runner is a process singleton).

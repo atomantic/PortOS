@@ -11,7 +11,7 @@ import { updateStageWithLatest, assertStageUnlocked } from './issues.js';
 import { buildStoryboardsSceneOwner, buildStoryboardsShotOwner } from './owners.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { VIDEO_PROMPT_MAX } from '../../lib/video/videoGenValidation.js';
-import { resolveStoryboardTarget } from '../../lib/storyboardScenes.js';
+import { resolveStoryboardTarget } from '../../lib/storyboard/storyboardScenes.js';
 import { matchCharactersInText } from '../../lib/scenePrompt.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../lib/mediaModels.js';
 import { ASPECT_PRESETS } from '../../lib/creative/creativeDirectorPresets.js';

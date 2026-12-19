@@ -13,7 +13,7 @@ import { listMediaForIngredient } from '../catalogDB/media.js';
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { getSettings } from '../settings.js';
 import { getPrimitiveContext } from './catalogPrimitives.js';
-import { universeAestheticLine } from '../../lib/universeVisualStyle.js';
+import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { prepareGenerateParams, resolveLocalImageModel, selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { previewImagePrompt } from '../imageGen/promptPreview.js';

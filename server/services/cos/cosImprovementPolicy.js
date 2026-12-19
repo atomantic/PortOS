@@ -8,7 +8,7 @@ import { getTaskTypeConfidence } from '../taskLearning.js';
 import { classifySafetyKind, requiresSafetyApproval, NO_SIGNATURE_BASIS } from '../taskLearning/safetyKind.js';
 import { observePublicActionSignal } from './cosPublicActionSignal.js';
 import { resolveAppPrCompletion } from '../../lib/prDisposition.js';
-import { applyStageExecution } from '../../lib/pipelineStageExecution.js';
+import { applyStageExecution } from '../../lib/pipeline/pipelineStageExecution.js';
 import { isTruthyMeta, isFalsyMeta } from '../../lib/metadataFlags.js';
 
 export function isConfiguredApprovalRequired(metadata) {

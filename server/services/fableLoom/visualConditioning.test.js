@@ -531,7 +531,7 @@ describe('FableLoom visual conditioning compiler', () => {
 });
 
 it('resolves a manual photography override once, preserves its finishing snapshot and honors Off', async () => {
-  const { naturalUniverseVisualProfile } = await import('../../lib/universeVisualProfile.js');
+  const { naturalUniverseVisualProfile } = await import('../../lib/universe/universeVisualProfile.js');
   const { applyImageVisualProfile } = await import('../imageGen/visualProfile.js');
   const profile = naturalUniverseVisualProfile();
   const loom = loomWith(lockedBinding);

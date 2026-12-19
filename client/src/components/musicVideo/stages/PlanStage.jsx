@@ -6,7 +6,7 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import toast from '../../ui/Toast';
 import { getMusicVideoProject } from '../../../services/apiMusicVideo.js';
 import { groupStoryboardBySong } from '../../../services/apiStoryboards.js';
-import { storyboardFitSong } from '../../../../../server/lib/storyboardFit.js';
+import { storyboardFitSong } from '../../../../../server/lib/storyboard/storyboardFit.js';
 import StageSection from '../StageSection.jsx';
 import StoryboardLinkPanel, { useStoryboardLink } from '../StoryboardLinkPanel.jsx';
 import StoryboardFitPanel from '../StoryboardFitPanel.jsx';

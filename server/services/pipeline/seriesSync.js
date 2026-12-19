@@ -5,7 +5,7 @@
  * Extracted from `series.js` (#21780).
  */
 
-import { sanitizeArc } from '../../lib/storyArc.js';
+import { sanitizeArc } from '../../lib/story/storyArc.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord, flushBaseHashes,

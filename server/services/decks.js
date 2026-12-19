@@ -26,7 +26,7 @@ import { query, withTransaction, ensureSchema } from '../lib/db.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { trimTo, isNonBlankStr } from '../lib/textUtils.js';
 import { sanitizeLlmRoutePin } from '../lib/llmRoutePin.js';
-import { universeVisualStyleTokens } from '../lib/universeVisualStyle.js';
+import { universeVisualStyleTokens } from '../lib/universe/universeVisualStyle.js';
 import {
   DECK_CARD_SIZE, DECK_CARD_SIZE_BY_KIND, DEFAULT_DECK_CARD_ORIENTATION, DEFAULT_LAYOUT_PROMPT,
   cardActiveImageRef, deckCardOrientation, deckCardRoster, deckCompletion,

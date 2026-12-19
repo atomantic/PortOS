@@ -11,7 +11,7 @@
  * the data already links by co-appearance.
  */
 
-import { BIBLE_KINDS } from '../../../server/lib/universeCanon.js';
+import { BIBLE_KINDS } from '../../../server/lib/universe/universeCanon.js';
 import { EVOLUTION_STAGES, EVOLUTION_STAGE_LABELS } from './characterEvolution.js';
 import { pluralize } from './textUtils.js';
 

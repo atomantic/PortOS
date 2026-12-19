@@ -13,7 +13,7 @@ import MoodBoardReferenceStrip from '../moodBoard/MoodBoardReferenceStrip.jsx';
 import { trackSourceLabel } from '../../lib/trackProvenance.js';
 import { formatDurationSec } from '../../lib/formatters.js';
 import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
-import { universeStyleRefusal } from '../../../../server/lib/universeVisualStyle.js';
+import { universeStyleRefusal } from '../../../../server/lib/universe/universeVisualStyle.js';
 import { getUniverse } from '../../services/apiUniverseBuilder.js';
 import { onRadioGroupKeyDown } from '../../lib/a11yKeyboard.js';
 

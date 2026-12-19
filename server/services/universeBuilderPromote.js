@@ -19,7 +19,7 @@ import {
   BIBLE_FIELD,
   BIBLE_SOURCE,
   BIBLE_LIMITS,
-} from '../lib/storyBible.js';
+} from '../lib/story/storyBible.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { extractJsonOrThrow } from '../lib/jsonExtract.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';

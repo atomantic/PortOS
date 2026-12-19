@@ -2,7 +2,7 @@
  * Kurt Vonnegut's eight story shapes — the rendering side.
  *
  * Server validates `series.arc.shape` against `ARC_SHAPE_IDS` in
- * `server/lib/storyArc.js`. This file owns the display metadata: label,
+ * `server/lib/story/storyArc.js`. This file owns the display metadata: label,
  * one-line description, and a 7-point series in [-1, 1] (where +1 is
  * "good fortune" and -1 is "ill fortune") that drives the SVG sparkline.
  *

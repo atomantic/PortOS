@@ -10,7 +10,7 @@
  */
 
 import { applyImageVisualProfile } from './imageGen/visualProfile.js';
-import { resolveUniverseVisualProfile } from '../lib/universeVisualProfile.js';
+import { resolveUniverseVisualProfile } from '../lib/universe/universeVisualProfile.js';
 import { randomUUID } from 'crypto';
 import * as svc from './universeBuilder.js';
 import { assertMediaQueueRoom, enqueueJob, partialBatchAdmissionError } from './mediaJobQueue/index.js';

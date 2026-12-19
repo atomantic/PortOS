@@ -19,7 +19,7 @@
  * into the browser bundle. That is why a stage has no minted uuid: `stageId` is the identity, which keeps a
  * round trip byte-stable.
  *
- * Embedded by `seriesCharacterArc.js`, `services/fableLoom/records.js` and `lib/storyBible.js`'s
+ * Embedded by `seriesCharacterArc.js`, `services/fableLoom/records.js` and `lib/story/storyBible.js`'s
  * `sanitizeCharacter` (a Writers Room work carries the lens per work without becoming a Pipeline series), all of
  * which sanitize on load/save/sync.
  */

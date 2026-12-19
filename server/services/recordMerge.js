@@ -29,7 +29,7 @@ import {
   normalizeLabelKey,
   VARIATIONS_PER_CATEGORY_MAX, COMPOSITE_SHEETS_MAX, INFLUENCES_PER_LIST_MAX, IMAGE_REFS_PER_ENTRY_MAX,
 } from './universeBuilder.js';
-import { mergeExtractedBible, BIBLE_KIND } from '../lib/storyBible.js';
+import { mergeExtractedBible, BIBLE_KIND } from '../lib/story/storyBible.js';
 import { canonicalStringify, isEmptyScalar } from '../lib/objects.js';
 import { getSeries, updateSeries, deleteSeries, listSeries } from './pipeline/series.js';
 import { reassignIssuesToSeries, recomputeIssueNumbersForSeries, listIssues } from './pipeline/issues.js';

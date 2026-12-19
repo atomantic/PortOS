@@ -17,9 +17,9 @@
 
 import { clampNum } from './scoreClamps.js';
 import { join } from 'path';
-import { MANUSCRIPT_PICK_ORDER } from '../../lib/pipelineStages.js';
+import { MANUSCRIPT_PICK_ORDER } from '../../lib/pipeline/pipelineStages.js';
 import { contentHash } from './contentHash.js';
-import { assertValidIssueId } from '../../lib/pipelineIds.js';
+import { assertValidIssueId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readSnapshotObject, getIssueSnapshotWithStale } from './snapshotFile.js';
 import { runStagedLLM, resolveStageContext } from '../stageRunner.js';

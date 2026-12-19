@@ -14,7 +14,7 @@ import {
   addStyleReferenceSchema,
   adoptStyleSchema,
   removeStyleReferenceParamsSchema,
-} from '../../lib/universeBuilderValidation.js';
+} from '../../lib/universe/universeBuilderValidation.js';
 import * as svc from '../../services/universeBuilder.js';
 import { analyzeUniverseStyleReference } from '../../services/universeStyleReference.js';
 import { mapServiceError, resolveGalleryImageOrThrow } from './shared.js';

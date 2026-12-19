@@ -11,7 +11,7 @@
 
 import { randomUUID } from 'crypto';
 import { pickRenderedFilename } from '../../lib/renderSlot.js';
-import { UNSCOPED_ANCHOR } from '../../lib/pipelineIssueOrder.js';
+import { UNSCOPED_ANCHOR } from '../../lib/pipeline/pipelineIssueOrder.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import * as seriesSvc from './series.js';
 import {

@@ -18,7 +18,7 @@
  * than a screensaver.
  *
  * Text prompt, not an image prompt: free-text `styleNotes` belongs here (see
- * `lib/universeVisualStyle.js` for why the image side excludes it).
+ * `lib/universe/universeVisualStyle.js` for why the image side excludes it).
  *
  * Deterministic string assembly over already-resolved inputs — loading the
  * universe and board happens in `index.js`.
@@ -26,7 +26,7 @@
 
 import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
 import { extractJson } from '../../lib/jsonExtract.js';
-import { renderCanonForPrompt } from '../../lib/universePromptRenderers.js';
+import { renderCanonForPrompt } from '../../lib/universe/universePromptRenderers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { moodBoardSection, universeStyleLines } from '../../lib/styleSourcePrompt.js';
 import { getFilmStyleGrammar } from '../../lib/film/filmStyleGrammars.js';

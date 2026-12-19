@@ -9,7 +9,7 @@
  * the name-OR-slugline identifier rule.
  */
 
-import { BIBLE_KIND, normalizeSlugline } from '../../lib/storyBible.js';
+import { BIBLE_KIND, normalizeSlugline } from '../../lib/story/storyBible.js';
 import { createBibleStore } from '../bibleStore.js';
 import { ServerError } from '../../lib/errorHandler.js';
 

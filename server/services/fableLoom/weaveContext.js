@@ -1,7 +1,7 @@
 /** Build FableLoom story and outline context shared across workflow stages. */
 
-import { renderStoryCanonDigest } from '../../lib/universePromptRenderers.js';
-import { renderSeriesDesign } from '../../lib/storyArc.js';
+import { renderStoryCanonDigest } from '../../lib/universe/universePromptRenderers.js';
+import { renderSeriesDesign } from '../../lib/story/storyArc.js';
 import {
   analyzeStoryOutline,
   analyzeStoryOutlineTeleplaySync,

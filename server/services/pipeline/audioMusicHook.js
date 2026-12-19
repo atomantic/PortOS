@@ -5,7 +5,7 @@ import { emitToOperators } from '../socketIo.js';
 import { ERR_NOT_FOUND, ERR_STAGE_LOCKED, assertStageUnlocked } from './issuesShared.js';
 import { updateStageWithLatest } from './issueStages.js';
 import { deleteMusicTrack, MUSIC_SOURCE } from './musicLibrary.js';
-import { audioStatusAfterMusicChange } from '../../lib/pipelineIssueConfig.js';
+import { audioStatusAfterMusicChange } from '../../lib/pipeline/pipelineIssueConfig.js';
 
 const STALE_CUE = 'PIPELINE_AUDIO_CUE_STALE_TARGET';
 

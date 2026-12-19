@@ -3,7 +3,7 @@ import { Copy } from '../icons';
 import Drawer from '../Drawer';
 import { copyToClipboard } from '../../lib/clipboard';
 import { formatTimecode } from '../../lib/formatters';
-import { STORYBOARD_DEFAULT_HOLD_SEC, storyboardSongBriefText, storyboardSongSections } from '../../../../server/lib/storyboardSongBrief.js';
+import { STORYBOARD_DEFAULT_HOLD_SEC, storyboardSongBriefText, storyboardSongSections } from '../../../../server/lib/storyboard/storyboardSongBrief.js';
 
 /**
  * Song brief: the beats as a song map (section, target length, energy, mood,

@@ -8,7 +8,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { storyboardVideoPlan } from '../../lib/storyboardVideo.js';
+import { storyboardVideoPlan } from '../../lib/storyboard/storyboardVideo.js';
 import { getStoryboard } from './index.js';
 
 export async function startVideoFromStoryboard(boardId, { boardUpdatedAt, project: choices }) {

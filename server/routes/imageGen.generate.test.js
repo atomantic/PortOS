@@ -57,7 +57,7 @@ describe('Image Gen Routes', () => {
     });
 
     it('preserves an explicit profile for an unlinked legacy FableLoom scene', async () => {
-      const { naturalUniverseVisualProfile } = await import('../lib/universeVisualProfile.js');
+      const { naturalUniverseVisualProfile } = await import('../lib/universe/universeVisualProfile.js');
       const profile = naturalUniverseVisualProfile();
       profile.finishing.mode = 'save';
       getSettings.mockResolvedValueOnce({ imageGen: { mode: 'local', local: { modelId: 'flux2-klein-9b' } } });

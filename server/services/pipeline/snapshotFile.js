@@ -1,7 +1,7 @@
 // Shared snapshot reader and issue-snapshot getter for the pipeline's editorial judges.
 
 import { tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';
-import { assertValidIssueId } from '../../lib/pipelineIds.js';
+import { assertValidIssueId } from '../../lib/pipeline/pipelineIds.js';
 import { getIssue } from './issues.js';
 
 /**

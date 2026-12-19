@@ -1,10 +1,10 @@
 import { evolutionTextOverLimit } from '../components/character/CharacterEvolutionLens.jsx';
-import { TITLE_LOGO_MAX } from '../../../server/lib/storyArcLimits.js';
-import { PREMISE_MAX, STYLE_NOTES_MAX } from '../../../server/lib/universeBibleLimits.js';
+import { TITLE_LOGO_MAX } from '../../../server/lib/story/storyArcLimits.js';
+import { PREMISE_MAX, STYLE_NOTES_MAX } from '../../../server/lib/universe/universeBibleLimits.js';
 import { FACT_REFERENCE_LIMIT } from '../components/pipeline/series/FactReferenceSection.jsx';
 import { STYLE_GUIDE_LIMITS } from '../../../server/lib/styleGuide.js';
 import { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
-import { compareIssuesInSeries } from '../../../server/lib/pipelineIssueOrder.js';
+import { compareIssuesInSeries } from '../../../server/lib/pipeline/pipelineIssueOrder.js';
 /**
  * Pipeline — Series detail page.
  *

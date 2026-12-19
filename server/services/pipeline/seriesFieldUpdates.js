@@ -8,7 +8,7 @@
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import { isStr } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
-import { ARC_LOCKABLE_FIELDS } from '../../lib/pipelineSeriesConfig.js';
+import { ARC_LOCKABLE_FIELDS } from '../../lib/pipeline/pipelineSeriesConfig.js';
 import {
   seriesStore as store,
   sanitizeSeries,

@@ -6,7 +6,7 @@
  */
 
 import { randomUUID } from 'crypto';
-import { sanitizeSeriesDesign } from '../../lib/storyArc.js';
+import { sanitizeSeriesDesign } from '../../lib/story/storyArc.js';
 import {
   emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated,
   autoSubscribeRecordToAllPeers, unsubscribeAllForRecord,
@@ -14,7 +14,7 @@ import {
 import { renameCollectionForSeries, unlinkCollectionsForSeries } from '../mediaCollections.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
 import { codedError } from '../../lib/codedError.js';
-import { SERIES_NAME_MAX as NAME_MAX, UNIVERSE_ID_MAX } from '../../lib/pipelineSeriesConfig.js';
+import { SERIES_NAME_MAX as NAME_MAX, UNIVERSE_ID_MAX } from '../../lib/pipeline/pipelineSeriesConfig.js';
 import {
   seriesStore as store,
   sanitizeSeries,

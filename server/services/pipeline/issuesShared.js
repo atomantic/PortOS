@@ -18,7 +18,7 @@
  * data/pipeline-issues/{id}/index.json (PG-backed via the store facade).
  */
 
-import { BIBLE_KINDS } from '../../lib/universeCanon.js';
+import { BIBLE_KINDS } from '../../lib/universe/universeCanon.js';
 import { getIssuesStore, stripRunHistoryFromIssue } from './issuesStore/store.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../imageGen/modes.js';
@@ -29,22 +29,22 @@ import {
 import { sanitizeOrigin } from '../../lib/sharingOrigin.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { ARC_ROLES } from '../../lib/storyArc.js';
+import { ARC_ROLES } from '../../lib/story/storyArc.js';
 import { sanitizeCoverLike } from '../../lib/renderSlot.js';
-import { ensureStoryboardIds } from '../../lib/storyboardScenes.js';
-import { applyVolumeOrderedNumbers } from '../../lib/pipelineIssueOrder.js';
+import { ensureStoryboardIds } from '../../lib/storyboard/storyboardScenes.js';
+import { applyVolumeOrderedNumbers } from '../../lib/pipeline/pipelineIssueOrder.js';
 import * as seriesSvc from './series.js';
 export {
   AUDIO_STAGE_IDS,
   PIPELINE_STAGE_IDS as STAGE_IDS,
   TEXT_STAGE_IDS,
   VISUAL_STAGE_IDS,
-} from '../../lib/pipelineStages.js';
+} from '../../lib/pipeline/pipelineStages.js';
 import {
   AUDIO_STAGE_IDS,
   TEXT_STAGE_IDS,
   VISUAL_STAGE_IDS,
-} from '../../lib/pipelineStages.js';
+} from '../../lib/pipeline/pipelineStages.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import {
   ISSUE_TITLE_MAX as TITLE_MAX,
@@ -62,7 +62,7 @@ import {
   AUDIO_CUE_PROMPT_MAX,
   AUDIO_CUE_ENGINE_MAX,
   AUDIO_CUES_MAX,
-} from '../../lib/pipelineIssueConfig.js';
+} from '../../lib/pipeline/pipelineIssueConfig.js';
 
 export {
   TITLE_MAX,

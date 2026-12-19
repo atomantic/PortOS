@@ -9,7 +9,7 @@ import { authoredShotPrompt, musicVideoShotModelInput } from '../../../../../ser
 import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { musicVideoClipConditioningReferences, musicVideoClipReferenceCapacity } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
 import { geminiWebSentPromptText } from '../../../../../server/lib/geminiWebVideo.js';
-import { falClipReferenceAddition } from '../../../../../server/lib/storyboardGuidance.js';
+import { falClipReferenceAddition } from '../../../../../server/lib/storyboard/storyboardGuidance.js';
 import { formatCount } from '../../../lib/formatters.js';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import ModelInputPreview from '../../media/ModelInputPreview';

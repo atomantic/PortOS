@@ -10,10 +10,10 @@
  * working.
  */
 
-import { normalizeUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { normalizeUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { randomUUID } from 'crypto';
 import { PATHS, ensureDir, resolveImageRef } from '../../lib/fileUtils.js';
-import { BIBLE_KEYS, pruneStaleReferenceSheets, mergePreservedSheetPointers } from '../../lib/storyBible.js';
+import { BIBLE_KEYS, pruneStaleReferenceSheets, mergePreservedSheetPointers } from '../../lib/story/storyBible.js';
 import { store } from './storeFacade.js';
 import {
   sanitizeTemplate, sanitizeRun, sanitizeImageRefFilename, resolveInfluences,

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Plus, Loader2, X } from '../../icons';
 import toast from '../../ui/Toast';
 import { updatePipelineSeries } from '../../../services/apiPipeline.js';
-import { ARC_LIMITS } from '../../../../../server/lib/storyArcLimits.js';
+import { ARC_LIMITS } from '../../../../../server/lib/story/storyArcLimits.js';
 
 const THEME_COLORS = [
   'border-sky-400/40 bg-sky-500/10 text-sky-200',

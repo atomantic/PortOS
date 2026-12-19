@@ -14,7 +14,7 @@ import {
   storyboardMakeEmptySchema, storyboardPanelCorrectSchema, storyboardPanelCreateSchema, storyboardPanelMoveSchema, storyboardPanelNodeUpdateSchema, storyboardPanelUpdateSchema,
   storyboardBeatsAddSchema, storyboardFitSchema, storyboardFromFableLoomSchema, storyboardPipelineUpdateSchema, storyboardVideoStartSchema, storyboardPlotExtractSchema, storyboardRecipeSchema, storyboardSavedRecipeSchema, storyboardTakeCreateSchema, storyboardUpdateSchema,
   storyboardShotSyncAutoSchema, storyboardShotSyncSchema,
-} from '../lib/storyboardValidation.js';
+} from '../lib/storyboard/storyboardValidation.js';
 import {
   addBeat, addPanel, addPanelTake, createStoryboard, deleteBeat, deletePanel, deleteStoryboard, getStoryboard,
   listStoryboards, listStoryboardsPage, moveBeat, movePanel, removePanelTake, selectPanelTake, updateBeat, updatePanel,

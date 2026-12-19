@@ -2,7 +2,7 @@
  * bibleStore — per-work CRUD + merge factory for the writers-room bible
  * (characters / places / objects).
  *
- * Extracted from server/lib/storyBible.js (issue #1154) so the lib stays a
+ * Extracted from server/lib/story/storyBible.js (issue #1154) so the lib stays a
  * pure catalog of sanitizers/transformers and the storage factory (which does
  * file I/O under data/writers-room/works/) lives in the services layer.
  * Callers (characters.js / places.js / objects.js) import `createBibleStore`
@@ -21,7 +21,7 @@ import {
   nowIso,
   sanitizeBibleList,
   mergeExtractedBible,
-} from '../lib/storyBible.js';
+} from '../lib/story/storyBible.js';
 
 // Shared with peer bible commits: a local save and an incoming file cannot interleave.
 export const withBibleWrite = createKeyCachedQueue();

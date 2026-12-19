@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { runStagedLLM } from '../stageRunner.js';
 import { getUniverse, mergeInfluencesWithLocks, updateUniverse } from '../universeBuilder.js';
 import { expandWorldTemplate } from '../universeBuilderExpand.js';
-import { extractPreservedFromDraft, mergeExpandIntoDraft } from '../../lib/universeExpandMerge.js';
+import { extractPreservedFromDraft, mergeExpandIntoDraft } from '../../lib/universe/universeExpandMerge.js';
 import { refineWorldPrompts } from '../universeBuilderRefine.js';
 import { refineUniverseCharacter } from '../universeCanon.js';
 import { getSeries, updateSeries } from '../pipeline/series.js';
@@ -19,7 +19,7 @@ import {
   commitEpisodesToIssues, ERR_VALIDATION as ARC_ERR_VALIDATION,
 } from '../pipeline/arcPlanner.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
-import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../lib/universeBibleLimits.js';
+import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../lib/universe/universeBibleLimits.js';
 import { codedError } from '../../lib/codedError.js';
 import { getStorySession, ERR_VALIDATION } from './crud.js';
 

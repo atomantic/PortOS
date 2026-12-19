@@ -8,7 +8,7 @@ import { runStagedLLM } from '../stageRunner.js';
 import { extractJson as extractJsonShared } from '../../lib/jsonExtract.js';
 import { extractBible } from '../bibleExtractor.js';
 import { extractScenes, SOURCE_KIND } from '../sceneExtractor.js';
-import { BIBLE_KIND } from '../../lib/storyBible.js';
+import { BIBLE_KIND } from '../../lib/story/storyBible.js';
 import { ANALYSIS_KINDS } from '../../lib/writersRoomPresets.js';
 import { CUT_TYPES } from '../../lib/editorial/cutApplier.js';
 import {

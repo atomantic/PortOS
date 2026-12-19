@@ -1,6 +1,6 @@
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useId, useState } from 'react';
-import { PHOTOGRAPHY_FIELDS, VISUAL_PROFILE_TEXT_MAX, naturalUniverseVisualProfile, normalizeUniverseVisualProfile, visualProfileLook } from '../../../../server/lib/universeVisualProfile.js';
+import { PHOTOGRAPHY_FIELDS, VISUAL_PROFILE_TEXT_MAX, naturalUniverseVisualProfile, normalizeUniverseVisualProfile, visualProfileLook } from '../../../../server/lib/universe/universeVisualProfile.js';
 import FilmLookControls from '../media/FilmLookControls.jsx';
 import FilmLookPreview from '../media/FilmLookPreview.jsx';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';

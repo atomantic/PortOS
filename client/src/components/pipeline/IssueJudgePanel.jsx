@@ -13,7 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Scale, RefreshCw, AlertTriangle } from '../icons';
-import { MANUSCRIPT_STAGE_IDS, MANUSCRIPT_PICK_ORDER } from '../../../../server/lib/pipelineStages.js';
+import { MANUSCRIPT_STAGE_IDS, MANUSCRIPT_PICK_ORDER } from '../../../../server/lib/pipeline/pipelineStages.js';
 import { getIssueJudge, judgeIssue } from '../../services/apiPipeline';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import ListLoadError from '../ui/ListLoadError';

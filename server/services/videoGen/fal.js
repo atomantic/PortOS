@@ -57,7 +57,7 @@ import {
   readCompletedFalResult, resolveFalApiKey, submitFalRequest,
 } from '../falQueue.js';
 import { carriedPromptAdditions, promptAddition, sentPromptRecord } from '../../lib/modelInput.js';
-import { falClipReferenceAddition, falReferenceImageName, storyboardGuidanceAddition, storyboardGuidanceText } from '../../lib/storyboardGuidance.js';
+import { falClipReferenceAddition, falReferenceImageName, storyboardGuidanceAddition, storyboardGuidanceText } from '../../lib/storyboard/storyboardGuidance.js';
 
 // The queue transport (submit / poll / retrieve / cancel) is shared with the
 // fal.ai image backend in `services/falQueue.js`. Re-exported so existing

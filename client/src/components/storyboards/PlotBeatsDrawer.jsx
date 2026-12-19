@@ -5,8 +5,8 @@ import MusicVideoLlmPicker from '../musicVideo/MusicVideoLlmPicker';
 import SentPromptPanel from '../media/SentPromptPanel';
 import { addStoryboardBeats, extractStoryboardBeats, updateStoryboard } from '../../services/apiStoryboards.js';
 import { formatCount, formatTimecode, plural } from '../../lib/formatters';
-import { BEAT_EXTRACT_LIMITS } from '../../../../server/lib/storyboardBeatExtract.js';
-import { newStoryboardEntityId } from '../../../../server/lib/storyboardVocabulary.js';
+import { BEAT_EXTRACT_LIMITS } from '../../../../server/lib/storyboard/storyboardBeatExtract.js';
+import { newStoryboardEntityId } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 
 const actionButton = 'min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
 

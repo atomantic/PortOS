@@ -5,7 +5,7 @@ import { updateStoryboardPanel } from '../../../services/apiStoryboards.js';
 import GalleryVideoPicker from '../../videoGen/GalleryVideoPicker.jsx';
 import toast from '../../ui/Toast';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
-import { STORYBOARD_LIMITS } from '../../../../../server/lib/storyboardVocabulary.js';
+import { STORYBOARD_LIMITS } from '../../../../../server/lib/storyboard/storyboardVocabulary.js';
 import { reviewButtonClass as buttonClass, reviewFieldClass as fieldClass } from '../controlClasses.js';
 
 const timestamp = (sec) => formatTimecode(sec);

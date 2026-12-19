@@ -5,7 +5,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import { getUploadUrl, uploadFile } from '../../services/apiMedia.js';
 import { formatTimecode } from '../../lib/formatters';
-import { storyboardTimeline } from '../../../../server/lib/storyboardSongBrief.js';
+import { storyboardTimeline } from '../../../../server/lib/storyboard/storyboardSongBrief.js';
 import SongMarkers from './SongMarkers';
 import { aspectClass, MUSICAL_ROLE_LABELS, selectedTake, takeSrc } from './storyboardArt';
 

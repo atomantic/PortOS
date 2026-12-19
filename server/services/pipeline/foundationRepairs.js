@@ -1,10 +1,10 @@
 // Repairs the character, craft and worldbuilding dimensions of a series foundation.
 
-import { assertValidSeriesId } from '../../lib/pipelineIds.js';
+import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { runStagedLLM } from '../stageRunner.js';
 import { sanitizeStyleGuide, STYLE_GUIDE_LIMITS } from '../../lib/styleGuide.js';
 import { sanitizeCharacterArcList } from '../../lib/seriesCharacterArc.js';
-import { BIBLE_SOURCE, normalizeBibleName, sanitizeCharacter } from '../../lib/storyBible.js';
+import { BIBLE_SOURCE, normalizeBibleName, sanitizeCharacter } from '../../lib/story/storyBible.js';
 import { getUniverse, updateUniverse } from '../universeBuilder.js';
 import { isBlankString, isBlankArray } from '../universeCharacterExpand.js';
 import { expandWorldTemplate, narrativeRepairTargets } from '../universeBuilderExpand.js';

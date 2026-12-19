@@ -19,10 +19,10 @@ import { ServerError } from '../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { getSettings } from './settings.js';
 import { getUniverse, updateUniverse } from './universeBuilder.js';
-import { universeAestheticLine } from '../lib/universeVisualStyle.js';
+import { universeAestheticLine } from '../lib/universe/universeVisualStyle.js';
 import { applyImageVisualProfile } from './imageGen/visualProfile.js';
 import { fitLocalImageSize, localImageInputLimits } from '../lib/localImageInputRules.js';
-import { resolveUniverseVisualProfile } from '../lib/universeVisualProfile.js';
+import { resolveUniverseVisualProfile } from '../lib/universe/universeVisualProfile.js';
 import { promptAddition } from '../lib/modelInput.js';
 import { catalogFamilyRenderContext, familyImagesAddition } from './catalog/catalogFamily.js';
 import { characterSheetEditBase, characterSheetReferenceCandidates, resolveCharacterSheetReferences } from '../lib/characterSheetReferences.js';
@@ -41,7 +41,7 @@ import {
 } from '../lib/canonPrompt.js';
 import {
   LEGACY_SHEET_VARIANT_ID, applySheetPointerToCharacter,
-} from '../lib/storyBible.js';
+} from '../lib/story/storyBible.js';
 import {
   claimPendingSheetSlot, releasePendingSheetSlot,
 } from './universeCharacterSheetSlot.js';

@@ -6,7 +6,7 @@
  * A PURE LEAF (imports only `bibleLimits.js`) so three otherwise-unrelated
  * consumers can share one definition instead of three hand-mirrored copies:
  *
- *   - `server/lib/storyBible.js`      — re-exports `CHARACTER_ARC_TYPES`
+ *   - `server/lib/story/storyBible.js`      — re-exports `CHARACTER_ARC_TYPES`
  *   - `server/services/writersRoom/characters.js` — store `editableFields`
  *   - `client/src/lib/characterFramework.js` — the editor field descriptors
  *     rendered by both the Universe cast editor and the Writers Room bible

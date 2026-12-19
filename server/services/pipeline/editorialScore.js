@@ -22,7 +22,7 @@
 
 import { CHECK_SEVERITIES as SEVERITIES } from '../../lib/editorial/checkInfra/taxonomy.js';
 import { join } from 'path';
-import { assertValidSeriesId } from '../../lib/pipelineIds.js';
+import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getReview } from './manuscriptReview.js';

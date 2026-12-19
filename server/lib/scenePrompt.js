@@ -128,7 +128,7 @@ export function matchPlacesInText(text, allPlaces) {
 
 // Scan free-form prose for bible-canonical objects. Mirrors
 // `matchCharactersInText` — objects carry `name` + `aliases[]` per
-// `server/lib/storyBible.js:PROMPT_FIELDS`.
+// `server/lib/story/storyBible.js:PROMPT_FIELDS`.
 export function matchObjectsInText(text, allObjects) {
   return matchEntriesByCandidates(text, allObjects, (o) => [o.name, ...(o.aliases || [])]);
 }

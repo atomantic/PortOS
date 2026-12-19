@@ -365,7 +365,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/routes/{pipeline,universeBuilder}/**',
       'server/routes/{pipeline,rounds,writersRoom,storyBuilder,universeBuilder,storyboards,decks,moodBoard,fableLoom,games,importer,authors,sharing}*',
       'server/lib/{story,storyboard,universe,fable,series,editorial,manuscript,deck,mood,pipeline,writers,rounds,bible}*',
-      'server/lib/{editorial,fableLoom}/**',
+      'server/lib/{editorial,fableLoom,pipeline,story,storyboard,universe}/**',
       'server/services/{pipeline,rounds,writersRoom?*,storyBuilder,universe,storyboard,deck,mood,fableLoom,games,importer,authors,sharing,bible,series}*',
       'server/services/{pipeline,storyBuilder,storyBuilderStore,universeBuilder,storyboards,moodBoard,fableLoom,games,importer,authors,sharing}/**',
       'server/sockets/fableLoomHosted.js',

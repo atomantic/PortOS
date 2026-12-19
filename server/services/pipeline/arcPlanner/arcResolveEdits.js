@@ -12,7 +12,7 @@ import {
   sanitizeSeason,
   sanitizeSeasonList,
   sanitizeTickingClock,
-} from '../../../lib/storyArc.js';
+} from '../../../lib/story/storyArc.js';
 import { sanitizeCharacterArcList } from '../../../lib/seriesCharacterArc.js';
 import {
   ERR_VALIDATION,

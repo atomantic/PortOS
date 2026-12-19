@@ -12,10 +12,10 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createDualCollectionStore, createMemoizedDualStore } from '../../lib/dualCollectionStore.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
-import { sanitizeSavedRecipe } from '../../lib/storyboardRecord.js';
+import { sanitizeSavedRecipe } from '../../lib/storyboard/storyboardRecord.js';
 import {
   isValidStoryboardRecipeId, newStoryboardEntityId, STORYBOARD_RECIPE_ID_PATTERN,
-} from '../../lib/storyboardVocabulary.js';
+} from '../../lib/storyboard/storyboardVocabulary.js';
 
 // A library, not an archive: past this the user deletes one first.
 const SAVED_RECIPE_LIMIT = 100;

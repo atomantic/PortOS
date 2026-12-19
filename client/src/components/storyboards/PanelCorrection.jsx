@@ -4,7 +4,7 @@ import { Eraser, Loader2, Pencil, RefreshCw, Trash2, Undo2 } from '../icons';
 import AnnotationCanvas from '../media/AnnotationCanvas';
 import { getMediaSketch, saveMediaSketch } from '../../services/apiImageVideo.js';
 import { undoStrokes, DEFAULT_SIZE } from '../../lib/sketchCanvas';
-import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboardVocabulary.js';
+import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 
 const actionButton = 'min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
 const toolButton = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-port-border text-gray-300 hover:text-white disabled:opacity-40';

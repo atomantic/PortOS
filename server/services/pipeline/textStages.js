@@ -32,12 +32,12 @@ import { pickCanon } from './seriesCanon.js';
 import { getUniverse } from '../universeBuilder.js';
 import { compareIssuesByPosition, NO_LINKED_UNIVERSE_PLACEHOLDER } from './arcPlanner.js';
 import { computeIssueTargets, assessSynopsisScope } from '../../lib/issueLength.js';
-import { renderEntitiesSummary } from '../../lib/universePromptRenderers.js';
+import { renderEntitiesSummary } from '../../lib/universe/universePromptRenderers.js';
 import { composeStyleNotes } from '../../lib/styleGuide.js';
-import { renderTickingClock } from '../../lib/storyArc.js';
-import { filterCanonForIssue } from '../../lib/storyBible.js';
+import { renderTickingClock } from '../../lib/story/storyArc.js';
+import { filterCanonForIssue } from '../../lib/story/storyBible.js';
 import { usableInputTokens, trimContextToBudget, CHARS_PER_TOKEN } from '../../lib/contextBudget.js';
-import { MANUSCRIPT_STAGE_IDS } from '../../lib/pipelineStages.js';
+import { MANUSCRIPT_STAGE_IDS } from '../../lib/pipeline/pipelineStages.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
 
 // Separate from the advisory progress channel: overlapping runs each stay live.

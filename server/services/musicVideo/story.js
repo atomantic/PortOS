@@ -5,7 +5,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { extractNonPlaceholderJson } from '../../lib/jsonExtract.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
-import { STORYBOARD_LIMITS, newStoryboardEntityId } from '../../lib/storyboardVocabulary.js';
+import { STORYBOARD_LIMITS, newStoryboardEntityId } from '../../lib/storyboard/storyboardVocabulary.js';
 import { toolFreeOneShotRefusal } from '../../lib/provider/providerVendors.js';
 import { artGuideProposalSchema, storyProposalSchema } from '../../lib/musicVideo/musicVideoStoryValidation.js';
 import { lyricSheetText } from './cast/castAndSetsDirection.js';

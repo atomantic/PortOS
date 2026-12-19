@@ -24,8 +24,8 @@ import {
   ISSUE_COUNT_TARGET_MAX,
   VOLUME_BEATS_MODES,
   AUTOPILOT_LLM_STAGE_KINDS,
-} from './pipelineSeriesConfig.js';
-import { ARC_LIMITS, ARC_STATUSES, ARC_SHAPE_IDS, SEASON_STATUSES } from './storyArc.js';
+} from './pipeline/pipelineSeriesConfig.js';
+import { ARC_LIMITS, ARC_STATUSES, ARC_SHAPE_IDS, SEASON_STATUSES } from './story/storyArc.js';
 import { CHARACTER_ARC_LIMITS, CHARACTER_ARC_STATUSES, TRANSITION_KINDS } from './seriesCharacterArc.js';
 import {
   STYLE_GUIDE_LIMITS,
@@ -36,8 +36,8 @@ import {
   STYLE_GUIDE_PROFANITY,
   STYLE_GUIDE_SPELLING,
 } from './styleGuide.js';
-import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from './universeBibleLimits.js';
-import { TITLE_LOGO_MAX } from './storyArcLimits.js';
+import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from './universe/universeBibleLimits.js';
+import { TITLE_LOGO_MAX } from './story/storyArcLimits.js';
 import { READINESS_GATES } from './editorial/severityConfig.js';
 import { MAX_CONVERGENCE_ROUNDS } from './editorialValidation.js';
 

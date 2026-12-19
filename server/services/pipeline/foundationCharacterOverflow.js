@@ -1,6 +1,6 @@
 /** Overflow repairs are proposals until every original source chunk approves. */
 import { chunkRawText } from '../../lib/catalog/catalogChunking.js';
-import { sanitizeCharacter } from '../../lib/storyBible.js';
+import { sanitizeCharacter } from '../../lib/story/storyBible.js';
 import { runStageScopedInlineLLM } from '../stageRunner.js';
 
 const STAGE = 'pipeline-character-foundation';

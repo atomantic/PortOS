@@ -15,7 +15,7 @@ import {
   backCoverRenderSchema,
   volumeCoverConceptsSchema,
   comicCoverConceptsSchema,
-} from '../../lib/pipelineMediaValidation.js';
+} from '../../lib/pipeline/pipelineMediaValidation.js';
 import * as arcPlanner from '../../services/pipeline/arcPlanner.js';
 import {
   renderComicCover,

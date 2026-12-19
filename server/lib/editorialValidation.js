@@ -2,7 +2,7 @@
 
 import { z } from './schema/index.js';
 import { CHECK_SCOPES, CHECK_SEVERITIES } from './editorial/checkInfra/taxonomy.js';
-import { MANUSCRIPT_STAGE_IDS } from './pipelineStages.js';
+import { MANUSCRIPT_STAGE_IDS } from './pipeline/pipelineStages.js';
 import { READINESS_GATES } from './editorial/severityConfig.js';
 
 // Per-check enable/config. `config` is a free-form blob validated a second time

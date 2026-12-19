@@ -13,8 +13,8 @@ import {
   assembleUniverseStyleText,
   universeStyleRefusal,
   STYLE_SNAPSHOT_MAX,
-} from '../../lib/universeVisualStyle.js';
-import { visualProfileLook } from '../../lib/universeVisualProfile.js';
+} from '../../lib/universe/universeVisualStyle.js';
+import { visualProfileLook } from '../../lib/universe/universeVisualProfile.js';
 import {
   getMusicVideoCharacterStyle, musicVideoCharacterStyleReferenceId, musicVideoCharacterStyleSnapshot,
   musicVideoCharacterStyleSubject, musicVideoCharacterStyleSubjectId,

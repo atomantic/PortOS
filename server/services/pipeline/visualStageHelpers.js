@@ -18,7 +18,7 @@ import { getUniverse } from '../universeBuilder.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildScenePromptParts, buildPlaceByKey, matchScenePlace } from '../../lib/scenePrompt.js';
 import { composeStyledPrompt } from '../../lib/composeStyledPrompt.js';
-import { buildVisualStyleClause, mergeNegativePromptTokens } from '../../lib/universeVisualStyle.js';
+import { buildVisualStyleClause, mergeNegativePromptTokens } from '../../lib/universe/universeVisualStyle.js';
 import { loraCompatKey } from '../../lib/runners.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { MAX_PROMPT_LENGTH } from '../../lib/image/imageGenValidation.js';

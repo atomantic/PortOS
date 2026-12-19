@@ -9,7 +9,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { toPgJson } from '../../lib/pgJson.js';
-import { BIBLE_LIMITS, SANITIZERS } from '../../lib/storyBible.js';
+import { BIBLE_LIMITS, SANITIZERS } from '../../lib/story/storyBible.js';
 
 const FIELD = { character: 'characters', place: 'places', object: 'objects' };
 

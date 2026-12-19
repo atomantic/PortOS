@@ -17,7 +17,7 @@ import {
   expandFromImagesSchema,
   correctFromImageSchema,
   applyImageCorrectionSchema,
-} from '../../lib/universeBuilderValidation.js';
+} from '../../lib/universe/universeBuilderValidation.js';
 import * as canonSvc from '../../services/universeCanon.js';
 import { describeEntityFromImages, correctEntityFromImage } from '../../services/universeVisionDescribe.js';
 import { expandEntityFromImages } from '../../services/universeVisionExpand.js';

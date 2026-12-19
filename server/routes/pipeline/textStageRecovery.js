@@ -1,7 +1,7 @@
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, createServiceErrorMapper } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { pipelineStageRecoverySchema, pipelineStageRecoveryParamsSchema } from '../../lib/pipelineMediaValidation.js';
+import { pipelineStageRecoverySchema, pipelineStageRecoveryParamsSchema } from '../../lib/pipeline/pipelineMediaValidation.js';
 import { ERR_NOT_FOUND } from '../../services/pipeline/issuesShared.js';
 import { getStageRecovery, recoverLegacyStage } from '../../services/pipeline/textStages.js';
 

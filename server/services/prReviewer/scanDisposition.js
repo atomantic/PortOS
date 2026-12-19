@@ -1,7 +1,7 @@
 /** Record a PR security scan and hand its screened coverage to the tool-free eligibility stage. */
 
 import { MODEL_ABUSE_GUARD_ID } from '../../lib/modelAbuseGuard.js';
-import { applyStageExecution } from '../../lib/pipelineStageExecution.js';
+import { applyStageExecution } from '../../lib/pipeline/pipelineStageExecution.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { persistState } from '../issueWatcher/state.js';
 import { writePublicReviewInputSnapshot } from '../modelAbuseGuard.js';

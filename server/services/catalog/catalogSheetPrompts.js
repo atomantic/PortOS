@@ -10,7 +10,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { universeAestheticLine } from '../../lib/universeVisualStyle.js';
+import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
 import { REFERENCE_SHEET_CONSTANTS, extractCharacterPromptCommon } from '../universeCharacterSheet.js';
 
 const { DEFAULT_WIDTH, DEFAULT_HEIGHT } = REFERENCE_SHEET_CONSTANTS;

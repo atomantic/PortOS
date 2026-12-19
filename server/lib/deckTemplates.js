@@ -22,7 +22,7 @@
 import { aspectRatioPhrase } from './aspectRatio.js';
 import { PRINT_CARD_TRIMS } from './print/printLayout.js';
 import { composeStyledPrompt } from './composeStyledPrompt.js';
-import { buildVisualStyleClause, universeVisualStyleTokens } from './universeVisualStyle.js';
+import { buildVisualStyleClause, universeVisualStyleTokens } from './universe/universeVisualStyle.js';
 
 export const DECK_KIND = Object.freeze({ PLAYING: 'playing', TAROT: 'tarot' });
 export const DECK_KINDS = Object.freeze(Object.values(DECK_KIND));

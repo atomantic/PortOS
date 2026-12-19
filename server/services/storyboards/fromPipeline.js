@@ -15,9 +15,9 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { STORYBOARD_LIMITS as L, STORYBOARD_PANEL_FRAMINGS } from '../../lib/storyboardVocabulary.js';
+import { STORYBOARD_LIMITS as L, STORYBOARD_PANEL_FRAMINGS } from '../../lib/storyboard/storyboardVocabulary.js';
 import { trimTo } from '../../lib/textUtils.js';
-import { storyboardRev } from '../../lib/storyboardFit.js';
+import { storyboardRev } from '../../lib/storyboard/storyboardFit.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createStoryboard, getStoryboard, listStoryboards, mutateStoryboard } from './index.js';
 

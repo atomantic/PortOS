@@ -17,7 +17,7 @@
  */
 
 import { Router } from '../../lib/http/index.js';
-import { autopilotStartSchema } from '../../lib/pipelineValidation.js';
+import { autopilotStartSchema } from '../../lib/pipeline/pipelineValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';

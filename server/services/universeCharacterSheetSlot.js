@@ -7,7 +7,7 @@
  * universeBuilder.js can clear slots on delete without an import cycle.
  */
 
-import { LEGACY_SHEET_VARIANT_ID } from '../lib/storyBible.js';
+import { LEGACY_SHEET_VARIANT_ID } from '../lib/story/storyBible.js';
 
 const _latestPendingByCharacter = new Map();
 

@@ -18,7 +18,7 @@ import { approximateMotionCues } from './musicVideoShotTiming.js';
 import { productionMediumAddition } from './musicVideoProductionMedium.js';
 import { peopleLightLine } from './musicVideoSnapshotLight.js';
 import { falHearsAudioReference, getFalVideoModel } from '../falVideoModels.js';
-import { storyboardPanelShotText } from '../storyboardRecipe.js';
+import { storyboardPanelShotText } from '../storyboard/storyboardRecipe.js';
 import { musicVideoSubjectScaleText } from './musicVideoSubjectScale.js';
 import { activeMusicVideoSubjects, musicVideoReferenceSubjectIds } from './musicVideoCastSelection.js';
 import { musicVideoConditioningReferences } from './musicVideoConditioning.js';

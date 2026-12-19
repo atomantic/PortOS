@@ -31,10 +31,10 @@ import ObjectAttachmentsEditor from '../universe/ObjectAttachmentsEditor';
 import Pill from '../ui/Pill';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import { BIBLE_LIMITS } from '../../lib/bibleLimits';
-import { isEntryRevealGated } from '../../../../server/lib/storyBibleReveal.js';
+import { isEntryRevealGated } from '../../../../server/lib/story/storyBibleReveal.js';
 
 // Place metadata enums — kept in lock-step with `PLACE_INT_EXT` and
-// `PLACE_TIME_OF_DAY` in `server/lib/storyBible.js`. Mirror is fine: a
+// `PLACE_TIME_OF_DAY` in `server/lib/story/storyBible.js`. Mirror is fine: a
 // drift would surface immediately as a Zod 400 on the next save.
 const INT_EXT_OPTIONS = ['INT', 'EXT'];
 const TIME_OF_DAY_OPTIONS = ['dawn', 'day', 'dusk', 'night'];

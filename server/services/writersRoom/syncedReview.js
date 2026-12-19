@@ -27,7 +27,7 @@
 
 import { buildCastIntegrityReport } from '../../lib/characterIntegrity.js';
 import { castIntegrityPassed } from '../../lib/characterIntegrityVocabulary.js';
-import { normalizeBibleName } from '../../lib/storyBible.js';
+import { normalizeBibleName } from '../../lib/story/storyBible.js';
 import { getWorkWithBody } from './local.js';
 import { getAnalysis } from './evaluator.js';
 import { listCharacters } from './characters.js';

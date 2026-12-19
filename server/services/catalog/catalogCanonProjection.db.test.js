@@ -29,7 +29,7 @@ import { checkHealth, ensureSchema, close, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import * as catalogDB from './catalogDB.js';
 import { projectToCanon, projectToCatalog } from './catalogCanonProjection.js';
-import { sanitizePlace } from '../../lib/storyBible.js';
+import { sanitizePlace } from '../../lib/story/storyBible.js';
 import { updateUniverse } from '../universeBuilder.js';
 import { reconcileCanonCatalog } from '../../scripts/reconcileCanonCatalog.js';
 

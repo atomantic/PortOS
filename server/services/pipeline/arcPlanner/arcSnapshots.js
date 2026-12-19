@@ -1,7 +1,7 @@
 // Captures and restores the series and episode fields an arc resolution can change.
 
 import { isDeepStrictEqual } from 'node:util';
-import { sanitizeArc } from '../../../lib/storyArc.js';
+import { sanitizeArc } from '../../../lib/story/storyArc.js';
 import { SERIES_REPAIR_LISTS, rewindRepairFields } from '../repairRollback.js';
 import { getSeries, updateSeries } from '../series.js';
 import { listIssuesForSeries, recomputeIssueNumbersForSeries, updateIssue, updateStagesWithLatest } from '../issues.js';

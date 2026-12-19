@@ -18,13 +18,13 @@
  * description from nothing.
  */
 
-import { VISION_MAX_IMAGES } from '../lib/universeBibleLimits.js';
+import { VISION_MAX_IMAGES } from '../lib/universe/universeBibleLimits.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { resolveAPIProvider, stripCodeFences } from './aiProvider.js';
 import { runPromptThroughProvider, assertProvider, assertVisionRunUsedImages } from './promptRunner.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { getUniverse } from './universeBuilder.js';
-import { BIBLE_FIELD, BIBLE_KINDS as VISION_KINDS } from '../lib/universeCanon.js';
+import { BIBLE_FIELD, BIBLE_KINDS as VISION_KINDS } from '../lib/universe/universeCanon.js';
 import { DESC_FIELD, DESC_LIMIT } from './universeCanon.js';
 
 // Singular kind → render-prompt focus. Mirrors the descriptor emphasis the

@@ -20,7 +20,7 @@ import { resolveAPIProvider } from './aiProvider.js';
 import {
   renderCategoriesForPrompt as renderCategoriesShared,
   renderCompositesForPrompt as renderCompositesShared,
-} from "../lib/universePromptRenderers.js";
+} from "../lib/universe/universePromptRenderers.js";
 import {
   COMPOSITE_PROMPT_MAX,
   COMPOSITE_SHEETS_MAX,

@@ -13,12 +13,12 @@
  * zero import churn.
  */
 
-export { assertValidSeriesId } from '../../lib/pipelineIds.js';
-export { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../lib/universeBibleLimits.js';
+export { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
+export { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../lib/universe/universeBibleLimits.js';
 // Title/logo design concept — prose description injected into cover + TV
 // title-screen prompts as the "logo design" cue. Generated from the universe's
 // style notes on series creation; editable in the bible.
-export { TITLE_LOGO_MAX } from '../../lib/storyArcLimits.js';
+export { TITLE_LOGO_MAX } from '../../lib/story/storyArcLimits.js';
 export {
   SERIES_NAME_MAX as NAME_MAX,
   FACT_REFERENCE_MAX,
@@ -35,7 +35,7 @@ export {
   LOCKABLE_STAGES,
   ARC_LOCKABLE_FIELDS,
   AUTOPILOT_LLM_STAGE_KINDS,
-} from '../../lib/pipelineSeriesConfig.js';
+} from '../../lib/pipeline/pipelineSeriesConfig.js';
 
 export {
   AUTOPILOT_STATUSES,

@@ -1,4 +1,4 @@
-import { storyboardShotPanel } from '../../lib/storyboardFit.js';
+import { storyboardShotPanel } from '../../lib/storyboard/storyboardFit.js';
 import { getStoryboard } from '../storyboards/index.js';
 
 /**

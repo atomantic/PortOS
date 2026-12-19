@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
-import { naturalUniverseVisualProfile } from '../lib/universeVisualProfile.js';
+import { naturalUniverseVisualProfile } from '../lib/universe/universeVisualProfile.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { validateVideoRetryParams } from '../services/videoGen/prepareParams.js';

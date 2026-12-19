@@ -23,7 +23,7 @@ vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getIn
 
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
-import { naturalUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { naturalUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { generateImage, cancel, sdTarget } from './external.js';
 
 const response = (json) => ({ ok: true, json: vi.fn().mockResolvedValue(json) });

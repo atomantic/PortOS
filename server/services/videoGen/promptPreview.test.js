@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { FAL_STORYBOARD_GUIDANCE_MODEL } from '../../lib/storyboardGuidance.js';
+import { FAL_STORYBOARD_GUIDANCE_MODEL } from '../../lib/storyboard/storyboardGuidance.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { getSettings } from '../settings.js';
 import { falVideoSentPrompt } from './fal.js';

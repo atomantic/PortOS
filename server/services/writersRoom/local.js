@@ -19,7 +19,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { writersRoomWorksQuerySchema } from '../../lib/pipelineValidation.js';
+import { writersRoomWorksQuerySchema } from '../../lib/pipeline/pipelineValidation.js';
 import { randomUUID, createHash } from 'crypto';
 import { isUtf8 } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';

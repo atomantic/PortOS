@@ -71,7 +71,7 @@ vi.mock('./series.js', async (importActual) => ({
 // Imported after the mocks (which are hoisted above the TEST_DATA_ROOT literal)
 // so the mocked `PATHS.data` is in place before the store modules read it.
 const { runStagedLLM } = await import('../stageRunner.js');
-const { BIBLE_KEYS } = await import('../../lib/storyBible.js');
+const { BIBLE_KEYS } = await import('../../lib/story/storyBible.js');
 const { createUniverse, getUniverse, updateUniverse, PREMISE_MAX } = await import('../universeBuilder.js');
 const {
   snapshotFoundationState,

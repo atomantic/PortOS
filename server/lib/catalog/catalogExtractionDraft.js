@@ -5,8 +5,8 @@
 import { z } from '../schema/index.js';
 import { catalogDraftRelationshipSchema } from './catalogValidation.js';
 import { CATALOG_TYPES, canonicalTagKey } from './catalogTypes.js';
-import { BIBLE_FIELD, BIBLE_LIMITS, PROMPT_FIELDS, sanitizeBibleList, stripCanonControlFields } from '../storyBible.js';
-import { writersRoomCharacterCreateSchema, writersRoomPlaceUpdateSchema, writersRoomObjectCreateSchema } from '../pipelineValidation.js';
+import { BIBLE_FIELD, BIBLE_LIMITS, PROMPT_FIELDS, sanitizeBibleList, stripCanonControlFields } from '../story/storyBible.js';
+import { writersRoomCharacterCreateSchema, writersRoomPlaceUpdateSchema, writersRoomObjectCreateSchema } from '../pipeline/pipelineValidation.js';
 
 export const CATALOG_DRAFT_TYPES = Object.freeze(CATALOG_TYPES.map(type => ({
   ...type, key: BIBLE_FIELD[type.id] || `${type.id}s`,

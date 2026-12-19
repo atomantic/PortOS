@@ -7,7 +7,7 @@
  * catalog payload upgrade measures against. A pure leaf split out of `storyBible.js` (which pulls
  * `crypto` + `fileUtils`) so `catalogTypes.js` and the browser bundle can read the numbers alone.
  *
- * A pure leaf on purpose: `server/lib/storyBible.js` (which owns the
+ * A pure leaf on purpose: `server/lib/story/storyBible.js` (which owns the
  * sanitizers) pulls `crypto` and `fileUtils`, and `server/lib/catalog/catalogTypes.js`
  * plus the browser bundle need only the numbers. Keeping the table here lets
  * both import it without dragging Node built-ins into the client build —

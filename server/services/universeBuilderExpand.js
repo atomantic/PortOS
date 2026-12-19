@@ -29,7 +29,7 @@ import {
   sanitizeCompositeSheets,
   sanitizeInfluences,
 } from "./universeBuilder.js";
-import { sanitizeBibleList, stripCanonControlFields, BIBLE_KIND, BIBLE_SOURCE } from "../lib/storyBible.js";
+import { sanitizeBibleList, stripCanonControlFields, BIBLE_KIND, BIBLE_SOURCE } from "../lib/story/storyBible.js";
 import { ServerError } from "../lib/errorHandler.js";
 import { extractJsonOrThrow } from "../lib/jsonExtract.js";
 import { isPlainObject } from "../lib/objects.js";

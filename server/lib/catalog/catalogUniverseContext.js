@@ -1,6 +1,6 @@
 // Resolve explicit Catalog ownership and collect linked universe canon IDs.
 
-import { BIBLE_KEYS } from '../storyBible.js';
+import { BIBLE_KEYS } from '../story/storyBible.js';
 
 // Ownership is explicit; legacy consumption links are evidence for review,
 // never a reason to select an arbitrary style context.

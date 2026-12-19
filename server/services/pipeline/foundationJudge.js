@@ -36,7 +36,7 @@
  */
 
 import { join } from 'path';
-import { assertValidSeriesId } from '../../lib/pipelineIds.js';
+import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readSnapshotObject } from './snapshotFile.js';
 import { runStagedLLM, resolveStageContext, resolveJudgeForStage } from '../stageRunner.js';
@@ -46,7 +46,7 @@ import { composeStyleNotes } from '../../lib/styleGuide.js';
 import { isDeepStrictEqual } from 'node:util';
 import { BIBLE_LIMITS } from '../../lib/bibleLimits.js';
 import { SERIES_REPAIR_LISTS, rewindRepairFields } from './repairRollback.js';
-import { BIBLE_KEYS } from '../../lib/storyBible.js';
+import { BIBLE_KEYS } from '../../lib/story/storyBible.js';
 import { getUniverse, updateUniverse } from '../universeBuilder.js';
 import { getSeries, updateSeries } from './series.js';
 import { listIssues } from './issues.js';

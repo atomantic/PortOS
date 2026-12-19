@@ -1,4 +1,4 @@
-import { compareIssuesInSeries } from '../../../lib/pipelineIssueOrder.js';
+import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.js';
 /**
  * arcPlanner/manuscriptDerive.js — derive an arc from existing manuscript /
  * source text and commit the derived plan. Built on ./context.js + ./arcCore.js.
@@ -8,7 +8,7 @@ import { runStagedLLM } from '../../stageRunner.js';
 import { getSeries, updateSeries } from '../series.js';
 import { getIssue, listIssues, recomputeIssueNumbersForSeries, updateIssue, updateStage } from '../issues.js';
 import { emitRecordUpdated, withReexportSuppressed } from '../../sharing/recordEvents.js';
-import { sanitizeArc, sanitizeSeason } from '../../../lib/storyArc.js';
+import { sanitizeArc, sanitizeSeason } from '../../../lib/story/storyArc.js';
 import { ERR_VALIDATION, collectIssueSourceText, shapeSeasonOutlines } from './context.js';
 import { commitSeasonsWithRemap } from './arcSeasonRemap.js';
 import { generatedArcFields } from './arcGenerateVerify.js';

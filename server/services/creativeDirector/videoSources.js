@@ -42,8 +42,8 @@ const text = (value) => typeof value === 'string' ? value : '';
 
 async function sourceSummary(source, record) {
   if (source.kind === 'universe') {
-    const { renderStoryCanonDigest } = await import('../../lib/universePromptRenderers.js');
-    const { buildVisualStyleClause } = await import('../../lib/universeVisualStyle.js');
+    const { renderStoryCanonDigest } = await import('../../lib/universe/universePromptRenderers.js');
+    const { buildVisualStyleClause } = await import('../../lib/universe/universeVisualStyle.js');
     return { name: text(record.name), canon: text(renderStoryCanonDigest(record)), style: text(buildVisualStyleClause(record)) };
   }
   if (source.kind === 'catalog') {

@@ -41,9 +41,9 @@
 
 import { getUniverse, joinInfluenceList, ERR_NOT_FOUND as UNIVERSE_ERR_NOT_FOUND } from '../universeBuilder.js';
 import { listSeries, NAME_MAX, LOGLINE_MAX, PREMISE_MAX } from './series.js';
-import { ARC_SHAPES, ARC_SHAPE_IDS } from '../../lib/storyArc.js';
+import { ARC_SHAPES, ARC_SHAPE_IDS } from '../../lib/story/storyArc.js';
 import { runPromptRefineRaw } from './refineHelpers.js';
-import { renderCharacterNarrativeContext } from '../../lib/universePromptRenderers.js';
+import { renderCharacterNarrativeContext } from '../../lib/universe/universePromptRenderers.js';
 import { runStagedLLM, resolveJudgeForStage } from '../stageRunner.js';
 import { getStage } from '../promptService.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -52,7 +52,7 @@ import {
   CANDIDATE_COUNT_DEFAULT,
   CANDIDATE_COUNT_MIN,
   CANDIDATE_COUNT_MAX,
-} from '../../lib/pipelineSeriesConfig.js';
+} from '../../lib/pipeline/pipelineSeriesConfig.js';
 
 export {
   CANDIDATE_COUNT_DEFAULT,

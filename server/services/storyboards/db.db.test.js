@@ -3,7 +3,7 @@ import * as database from '../../lib/db.js';
 import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { toPgJson } from '../../lib/pgJson.js';
-import { sanitizeStoryboard } from '../../lib/storyboardRecord.js';
+import { sanitizeStoryboard } from '../../lib/storyboard/storyboardRecord.js';
 import { up as backfillStoryboardSummaries } from '../../scripts/db-migrations/037-storyboard-list-summaries.js';
 import { listSummaries, listSummaryPage, writeRaw } from './db.js';
 

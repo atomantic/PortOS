@@ -9,10 +9,10 @@
 
 import { basename, join } from 'node:path';
 import { stat } from 'node:fs/promises';
-import { resolveUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { resolveUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, resolveImageInputPath, sha256File } from '../../lib/fileUtils.js';
-import { characterIdentityPackReadiness } from '../../lib/storyBible.js';
+import { characterIdentityPackReadiness } from '../../lib/story/storyBible.js';
 import {
   matchCharactersInText, matchObjectsInText, matchPlacesInText,
 } from '../../lib/scenePrompt.js';

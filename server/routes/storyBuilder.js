@@ -2,8 +2,8 @@ import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { storySessionCreateSchema, storySessionUpdateSchema, storySessionSyncSchema, storyStepGenerateSchema, storyStepRefineSchema, storyIssueLockSchema, storyIssuesGenerateSchema } from '../lib/storyBuilderValidation.js';
-import { STEPS, isValidStepId } from '../lib/storyBuilderSteps.js';
+import { storySessionCreateSchema, storySessionUpdateSchema, storySessionSyncSchema, storyStepGenerateSchema, storyStepRefineSchema, storyIssueLockSchema, storyIssuesGenerateSchema } from '../lib/story/storyBuilderValidation.js';
+import { STEPS, isValidStepId } from '../lib/story/storyBuilderSteps.js';
 import {
   listStorySessions,
   getStorySession,
@@ -32,7 +32,7 @@ const SERVICE_ERROR_STATUS = {
 const mapServiceError = createServiceErrorMapper(SERVICE_ERROR_STATUS);
 
 // Echo the step manifest so the client stepper doesn't hardcode the order /
-// labels (single source of truth is server/lib/storyBuilderSteps.js).
+// labels (single source of truth is server/lib/story/storyBuilderSteps.js).
 router.get('/steps', (_req, res) => {
   res.json({ steps: STEPS });
 });

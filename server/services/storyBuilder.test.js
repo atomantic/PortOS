@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mockNoPeerSync, mockNoPeers } from '../lib/mockPathsDataRoot.js';
-import { hashUpstream } from '../lib/storyBuilderIntegrity.js';
+import { hashUpstream } from '../lib/story/storyBuilderIntegrity.js';
 
 // In-memory file store shared by all collection stores (storyBuilder, universe,
 // series) — mirrors the arcPlanner.test.js fixture so create paths persist.

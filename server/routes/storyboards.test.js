@@ -72,7 +72,7 @@ describe('storyboards routes', () => {
   });
 
   it('restyles a saved recipe on an art style change, keeping an edited style prompt', async () => {
-    const { defaultStoryboardStyle, defaultStoryboardSystemPrompt } = await import('../lib/storyboardRecipe.js');
+    const { defaultStoryboardStyle, defaultStoryboardSystemPrompt } = await import('../lib/storyboard/storyboardRecipe.js');
     const { body: board } = await api('post', '/', { name: 'Styles', artStyle: 'production-sketch' });
     const recipe = (nodes) => ({ nodes, edges: [] });
     const style = (id, text) => ({ id, type: 'system', title: 'Style', x: 0, y: 0, text, settings: {} });
@@ -90,7 +90,7 @@ describe('storyboards routes', () => {
 
   // Uniquely catches a board saved with an earlier shipped style default keeping the old look after an update.
   it('reads an untouched earlier default style as the current one, keeping an edited style', async () => {
-    const { RETIRED_STORYBOARD_STYLES, defaultStoryboardStyle, effectiveRecipe } = await import('../lib/storyboardRecipe.js');
+    const { RETIRED_STORYBOARD_STYLES, defaultStoryboardStyle, effectiveRecipe } = await import('../lib/storyboard/storyboardRecipe.js');
     const { body: board } = await api('post', '/', { name: 'Old style', artStyle: 'production-sketch' });
     const style = (id, text) => ({ id, type: 'system', title: 'Style', x: 0, y: 0, text, settings: {} });
     const saved = await api('put', `/${board.id}/recipe`, { recipe: { nodes: [

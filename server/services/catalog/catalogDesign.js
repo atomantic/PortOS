@@ -3,7 +3,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { catalogAppearance } from '../../lib/catalog/catalogAppearance.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { extractJson } from '../../lib/jsonExtract.js';
-import { universeAestheticLine } from '../../lib/universeVisualStyle.js';
+import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
 import { DESIGN_FRAMINGS, DESIGN_LINE_MAX, designTakeRole, blendLines, featureLines } from '../../lib/catalog/catalogDesign.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';

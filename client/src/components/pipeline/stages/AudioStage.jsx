@@ -4,7 +4,7 @@ import toast from '../../ui/Toast';
 import { getPipelineIssue, listPipelineMusicGenerators, updatePipelineIssue } from '../../../services/apiPipeline.js';
 import { listMediaJobs } from '../../../services/apiMediaJobs.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
-import { audioMusicJobOwner } from '../../../../../server/lib/pipelineIssueConfig.js';
+import { audioMusicJobOwner } from '../../../../../server/lib/pipeline/pipelineIssueConfig.js';
 import ListLoadError from '../../ui/ListLoadError';
 import AudioCuesSection from './AudioCuesSection';
 import AudioDialogueLines from './AudioDialogueLines';

@@ -13,8 +13,8 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
-import { storyboardFitSong } from '../../lib/storyboardFit.js';
-import { storyboardShotSyncPlan } from '../../lib/storyboardShotSync.js';
+import { storyboardFitSong } from '../../lib/storyboard/storyboardFit.js';
+import { storyboardShotSyncPlan } from '../../lib/storyboard/storyboardShotSync.js';
 import { getStoryboard } from './index.js';
 
 async function syncDeps() {

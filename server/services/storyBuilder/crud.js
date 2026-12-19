@@ -8,7 +8,7 @@
 import { randomUUID } from 'crypto';
 import { sanitizeOrigin } from '../../lib/sharingOrigin.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
-import { STEP_IDS, STEP_STATUSES, isValidStepId } from '../../lib/storyBuilderSteps.js';
+import { STEP_IDS, STEP_STATUSES, isValidStepId } from '../../lib/story/storyBuilderSteps.js';
 import { getStoryBuilderStore } from '../storyBuilderStore/store.js';
 import { linkIngredientsToSeries, resolveIngredientsByIds } from '../catalog/catalogDB.js';
 import { getActiveCatalogType, payloadSnippet } from '../../lib/catalog/catalogTypes.js';

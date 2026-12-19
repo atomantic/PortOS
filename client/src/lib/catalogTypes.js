@@ -38,7 +38,7 @@ const LIGHT_FIELDS = [
 // detail editor renders `editorSections` as collapsible DnD-style sheet
 // sections when present, and falls back to the flat `editorFields` list for
 // the light types. The keys mirror the canon sanitizers in
-// `server/lib/storyBible.js` (`sanitizeCharacter`/`sanitizePlace`/`sanitizeObject`)
+// `server/lib/story/storyBible.js` (`sanitizeCharacter`/`sanitizePlace`/`sanitizeObject`)
 // EXACTLY so an edit on the Catalog surface lands in the same payload field the
 // Universe Builder canon surface reads — the two are the same durable record.
 //
@@ -175,7 +175,7 @@ export const CHARACTER_LIST_FIELDS = Object.freeze([
 // `editorSections` is the grouped "character sheet" view the detail editor
 // renders; `editorFields` stays the flat enumeration the revision-diff builder
 // and every "each editable scalar key" consumer reads. The keys mirror the canon
-// sanitizers in `server/lib/storyBible.js` (`sanitizeCharacter` /
+// sanitizers in `server/lib/story/storyBible.js` (`sanitizeCharacter` /
 // `sanitizePlace` / `sanitizeObject`) EXACTLY, so a Catalog-surface edit lands
 // in the same payload field the Universe Builder canon surface reads.
 const TYPE_EDITOR_LAYOUT = {

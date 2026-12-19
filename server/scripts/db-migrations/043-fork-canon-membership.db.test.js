@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { toPgJson } from '../../lib/pgJson.js';
-import { BIBLE_LIMITS } from '../../lib/storyBible.js';
+import { BIBLE_LIMITS } from '../../lib/story/storyBible.js';
 import { up } from './043-fork-canon-membership.js';
 
 const health = await checkHealth().catch(() => ({ connected: false }));

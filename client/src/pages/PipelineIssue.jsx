@@ -41,7 +41,7 @@ import LengthProfilePicker from '../components/pipeline/LengthProfilePicker';
 import ArcRolePicker from '../components/pipeline/ArcRolePicker';
 import CatalogCastPanel from '../components/CatalogCastPanel';
 import { VisualGenSettingsPanel } from '../components/pipeline/stages/VisualGenSettings';
-import { MANUSCRIPT_STAGE_IDS } from '../../../server/lib/pipelineStages.js';
+import { MANUSCRIPT_STAGE_IDS } from '../../../server/lib/pipeline/pipelineStages.js';
 import { describePipelineIssueStatus } from '../lib/pipelineIssueStatus';
 
 const IdeaStage = lazyWithReload(() => import('../components/pipeline/stages/IdeaStage'));

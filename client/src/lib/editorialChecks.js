@@ -1,6 +1,6 @@
 // Pure helpers for the Editorial Checks page (`/pipeline/editorial-checks`, #1285):
 // `groupChecksByScope(checks)` buckets catalog rows into ordered Noun/Scene/Issue/Series sections.
-import { BIBLE_KEYS } from '../../../server/lib/universeCanon.js';
+import { BIBLE_KEYS } from '../../../server/lib/universe/universeCanon.js';
 import { descriptorForCanonEntry } from './canonPrompt.js';
 import { escapeRegExp } from './textUtils.js';
 

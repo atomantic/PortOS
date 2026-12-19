@@ -20,7 +20,7 @@
  * marked bucket and are never offered for cross-universe merge.
  */
 
-import { normalizeBibleName as normName } from '../lib/storyBible.js';
+import { normalizeBibleName as normName } from '../lib/story/storyBible.js';
 import { listUniverses } from './universeBuilder.js';
 import { listSeries } from './pipeline/series.js';
 import { listCollections } from './mediaCollections.js';

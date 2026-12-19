@@ -14,7 +14,7 @@
 
 import { ServerError } from '../lib/errorHandler.js';
 import { resolveGalleryImage, resolveImageRef } from '../lib/pathSafety.js';
-import { universeVisualStyleTokens } from '../lib/universeVisualStyle.js';
+import { universeVisualStyleTokens } from '../lib/universe/universeVisualStyle.js';
 import { isNonBlankStr, trimTo } from '../lib/textUtils.js';
 
 // The two served image dirs a reference can live in, by asset kind.

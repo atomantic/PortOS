@@ -4,14 +4,14 @@
 // refactor). The series-side helpers stay live until Phase B migrates
 // series.cast → references into universe entities.
 
-import { DESC_LIMIT } from '../lib/universeBibleLimits.js';
+import { DESC_LIMIT } from '../lib/universe/universeBibleLimits.js';
 import { getUniverse, updateUniverse, listUniverses, joinInfluenceList } from './universeBuilder.js';
 import { extractBible } from './bibleExtractor.js';
 import {
   BIBLE_KIND, BIBLE_KINDS, BIBLE_FIELD, BIBLE_KEYS, BIBLE_SOURCE, mergeExtractedBible,
   isSeriesScopedCanonEntry,
   SANITIZERS, SERVER_OWNED_CHARACTER_FIELDS,
-} from '../lib/storyBible.js';
+} from '../lib/story/storyBible.js';
 import { runStagedLLM } from './stageRunner.js';
 import { runPromptRefine } from './pipeline/refineHelpers.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -48,7 +48,7 @@ const targetForPrompt = (entry) => ({
  * Style context for an LLM TEXT prompt (canon refine / differentiate / expand).
  * Free-text `styleNotes` belongs here — it is authored for the writing stages.
  *
- * IMAGE prompts must NOT use this: see `lib/universeVisualStyle.js`, which
+ * IMAGE prompts must NOT use this: see `lib/universe/universeVisualStyle.js`, which
  * emits the curated `influences.embrace` tokens only.
  */
 export const buildStyleClause = (universe) => {

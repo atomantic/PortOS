@@ -13,8 +13,8 @@
 
 import { buildStyleClause } from './universeCanon.js';
 import { runCanonEntryExpand } from './universeCanonExpandRunner.js';
-import { BIBLE_KIND, sanitizeBibleField, PSYCHOLOGY_DRIVE_AXES } from '../lib/storyBible.js';
-import { BIBLE_EXPAND_FIELDS, bibleFieldIsBlank, SLIDER_AXES } from '../lib/universeBibleCompleteness.js';
+import { BIBLE_KIND, sanitizeBibleField, PSYCHOLOGY_DRIVE_AXES } from '../lib/story/storyBible.js';
+import { BIBLE_EXPAND_FIELDS, bibleFieldIsBlank, SLIDER_AXES } from '../lib/universe/universeBibleCompleteness.js';
 
 // Adding a new extended field on `sanitizeCharacter` requires adding it to
 // `BIBLE_EXPAND_FIELDS.character` too — otherwise the expand response key is

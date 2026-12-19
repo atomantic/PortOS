@@ -5,7 +5,7 @@
 //
 // Canonical per-kind colors for reader-map emotional beats. The beat kinds
 // themselves are defined server-side (READER_MAP_BEAT_KINDS in
-// server/lib/storyArc.js); this maps each to a display color so every
+// server/lib/story/storyArc.js); this maps each to a display color so every
 // beat-visualization (the Story Builder beat timeline today, any future
 // reader-map widget) stays consistent. Values match the Tailwind design tokens
 // where one applies. `getBeatKindColor` falls back to neutral gray for an

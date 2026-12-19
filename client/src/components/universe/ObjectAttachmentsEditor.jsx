@@ -12,7 +12,7 @@
  */
 
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
-import { ATTACHMENT_ROLES } from '../../../../server/lib/storyBibleRoles.js';
+import { ATTACHMENT_ROLES } from '../../../../server/lib/story/storyBibleRoles.js';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, Trash2, Heart } from '../icons';

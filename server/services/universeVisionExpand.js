@@ -27,11 +27,11 @@
  *   - key present, non-empty → fill ONLY when the target field is blank
  */
 
-import { VISION_EXPAND_MAX_IMAGES } from '../lib/universeBibleLimits.js';
+import { VISION_EXPAND_MAX_IMAGES } from '../lib/universe/universeBibleLimits.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { getUniverse } from './universeBuilder.js';
 import { applyExpansion, STRING_FIELDS, LIST_FIELDS } from './universeCharacterExpand.js';
-import { bibleFieldIsBlank } from '../lib/universeBibleCompleteness.js';
+import { bibleFieldIsBlank } from '../lib/universe/universeBibleCompleteness.js';
 import { resolveAPIProvider, parseLLMJSON } from './aiProvider.js';
 import { runPromptThroughProvider, assertProvider, assertVisionRunUsedImages } from './promptRunner.js';
 import { ServerError } from '../lib/errorHandler.js';

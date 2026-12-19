@@ -15,7 +15,7 @@ import {
   DECK_CARD_IMAGE_REFS_MAX, DECK_CARDS_PER_REQUEST_MAX,
 } from './deckTemplates.js';
 import { llmRoutePinSchema } from './llmRoutePin.js';
-import { INFLUENCE_ENTRY_MAX, INFLUENCES_PER_LIST_MAX, STYLE_NOTES_MAX } from './universeBibleLimits.js';
+import { INFLUENCE_ENTRY_MAX, INFLUENCES_PER_LIST_MAX, STYLE_NOTES_MAX } from './universe/universeBibleLimits.js';
 
 export {
   DECK_NAME_MAX, DECK_DESCRIPTION_MAX, DECK_LAYOUT_PROMPT_MAX, DECK_CARD_PROMPT_MAX,

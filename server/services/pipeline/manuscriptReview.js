@@ -21,7 +21,7 @@ export {
   locateComment,
 } from './manuscriptComments.js';
 
-export { REVIEW_RUN_MODES } from '../../lib/pipelineSeriesConfig.js';
+export { REVIEW_RUN_MODES } from '../../lib/pipeline/pipelineSeriesConfig.js';
 
 // Stable identity for a finding so a re-run doesn't duplicate a still-open comment.
 // `checkId` is part of the key so one anchor flagged by two checks stays two findings

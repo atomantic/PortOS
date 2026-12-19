@@ -10,7 +10,7 @@
  */
 
 import { toPgJson } from '../../lib/pgJson.js';
-import { ensureStoryboardIds } from '../../lib/storyboardScenes.js';
+import { ensureStoryboardIds } from '../../lib/storyboard/storyboardScenes.js';
 
 export async function up(client) {
   const { rows } = await client.query(

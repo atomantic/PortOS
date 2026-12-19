@@ -18,7 +18,7 @@ import { collectUniverseCanonIngredientIds } from '../../lib/catalog/catalogUniv
 import { query, withTransaction } from '../../lib/db.js';
 import { createScrapIngredients } from './ingredients.js';
 import { linkIngredientRelation, universeRefRoleForType } from './refs.js';
-import { BIBLE_LIMITS } from '../../lib/storyBible.js';
+import { BIBLE_LIMITS } from '../../lib/story/storyBible.js';
 import { assertCatalogIdentitiesWritable } from './identityAccess.js';
 import { announceAssetsChanged } from './shared.js';
 import { toPgJson } from '../../lib/pgJson.js';

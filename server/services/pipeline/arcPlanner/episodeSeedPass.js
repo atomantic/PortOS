@@ -6,13 +6,13 @@
 import { runStagedLLM } from '../../stageRunner.js';
 import { getSeries } from '../series.js';
 import { createIssue, listIssues, updateIssue, TEXT_STAGE_IDS } from '../issues.js';
-import { renderArcShapeGuidance, renderArcShapePositionSummary } from '../../../lib/storyArc.js';
+import { renderArcShapeGuidance, renderArcShapePositionSummary } from '../../../lib/story/storyArc.js';
 import { composeStyleNotes } from '../../../lib/styleGuide.js';
 import { extractCanonFromProse } from '../../universeCanon.js';
 import { resolveSeriesLlmOverride } from '../../../lib/seriesLlmOverride.js';
 import { getSeriesPlanningCanon } from '../seriesCanon.js';
 import { ARC_ROLES, ERR_VALIDATION, SEASON_LENGTH_PRESETS, SHAPE_GUIDANCE_NONE, appendCharacterFirstArcGuidance, appendTickingClock, lengthProfileForArcRole, renderPriorSeason, resolveWorldContext } from './context.js';
-import { ARC_LIMITS } from '../../../lib/storyArc.js';
+import { ARC_LIMITS } from '../../../lib/story/storyArc.js';
 import { trimToClause } from '../../../lib/textUtils.js';
 import { codedError } from '../../../lib/codedError.js';
 
