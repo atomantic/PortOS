@@ -39,13 +39,18 @@ const observeOwnedBrowserProfile = (child) => {
   };
 };
 
+/** Cap graceful close so stalled Chromium shutdowns escalate quickly to SIGKILL while keeping the rest of the 90% budget for kill + profile cleanup. */
+const MAX_GRACEFUL_CLOSE_MS = 300;
+
 /**
- * Spend the unchanged cleanup budget on graceful close (30%), then Playwright's
- * owned kill (60%). A signal is never success: require exit and settlement of
- * Playwright's close/cleanup promise. Client callers also require profile absence
- * because Playwright can swallow removal errors. Server callers already verify
- * and remove their captured profile separately. The exited browser's detached
- * crash handlers then settle inside whatever the two phases left unspent.
+ * Spend the unchanged cleanup budget on graceful close (up to 30%, capped at
+ * 300ms so a hung Chromium close does not stall every browser suite), then
+ * Playwright's owned kill for the remainder of the 90% cleanup window. A signal
+ * is never success: require exit and settlement of Playwright's close/cleanup
+ * promise. Client callers also require profile absence because Playwright can
+ * swallow removal errors. Server callers already verify and remove their
+ * captured profile separately. The exited browser's detached crash handlers
+ * then settle inside whatever the two phases left unspent.
  */
 export const reapOwnedBrowser = async (server, budgetMs, { requireProfileRemoval = false, crashHandlers } = {}) => {
   const deadline = Date.now() + Math.floor(budgetMs * 0.9);
@@ -116,9 +121,12 @@ export const reapOwnedBrowser = async (server, budgetMs, { requireProfileRemoval
   child?.once?.('close', onClose);
   try {
     releaseExitedPipes();
-    const closeFailure = await run('close', Math.floor(budgetMs * 0.3));
+    const totalReapMs = Math.floor(budgetMs * 0.9);
+    const closeMs = Math.min(MAX_GRACEFUL_CLOSE_MS, Math.floor(budgetMs * 0.3));
+    const killMs = Math.max(1, totalReapMs - closeMs);
+    const closeFailure = await run('close', closeMs);
     if (!closeFailure) return await settled();
-    const killFailure = await run('kill', Math.floor(budgetMs * 0.6));
+    const killFailure = await run('kill', killMs);
     if (!killFailure) return await settled();
     const state = exitStatus() !== null ? ' (process exited)' : killFailure.endsWith('exit status') ? '' : ' (no exit status)';
     throw new Error(`browser close ${closeFailure}, then its kill ${killFailure}${state}; cleanup phases: ${phases.join('; ')}`);

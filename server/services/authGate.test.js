@@ -98,9 +98,23 @@ const resetSettings = () => {
 // file, so read-modify-write rather than clobbering.
 const writeApiAccess = (apiAccess) => mergeSettingsFile({ apiAccess });
 
-beforeEach(() => {
-  vi.resetModules();
+beforeEach(async () => {
   resetSettings();
+  const [
+    { __resetSettingsCache },
+    { __resetAuthStateForTests },
+    { __resetAuthGateStateForTests },
+    { __testing: agentApiAuthTesting },
+  ] = await Promise.all([
+    import('./settings.js'),
+    import('./auth.js'),
+    import('./authGate.js'),
+    import('./agent/agentApiAuth.js'),
+  ]);
+  __resetSettingsCache();
+  __resetAuthStateForTests();
+  __resetAuthGateStateForTests();
+  agentApiAuthTesting.reset();
 });
 
 afterAll(() => {

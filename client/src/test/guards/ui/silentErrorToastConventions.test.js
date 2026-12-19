@@ -94,11 +94,12 @@ const DOUBLE_TOAST_WINDOW = 4;
 
 // Returns the source offsets of offending nodes. Per function body (nested functions excluded).
 function violations(ast, source) {
-  const silentNames = silentConstants(ast);
+  const hasToast = /toast\s*\.\s*error\b/.test(source);
+  const silentNames = hasToast && source.includes('silent') ? silentConstants(ast) : new Set();
   const offsets = [];
   walkAst(ast, (node) => {
     if (isFixedErrorObjectCatch(node)) offsets.push(node.start);
-    if (!isFunction(node)) return;
+    if (!hasToast || !isFunction(node)) return;
     let silentSwallow = false;
     const toasts = [];
     const loudSwallowLines = [];
@@ -191,7 +192,10 @@ async function f(u) {
     for (const name of trackedSourceFiles(join(REPO_ROOT, 'client'))) {
       const path = `client/${name.replaceAll('\\', '/')}`;
       const source = corpus.read(path);
-      if (!source.includes('catch')) continue;
+      // Every violation requires `.catch(...)` paired with either `toast.error(...)`
+      // or a fixed-string `{ error: ..., message: ... }` property literal.
+      if (!/\.\s*catch\b/.test(source)) continue;
+      if (!/toast\s*\.\s*error\b/.test(source) && !/['"]?(?:error|message)['"]?\s*:/.test(source)) continue;
       const { program, errors } = parseSync(path, source);
       expect(errors, path).toEqual([]);
       for (const offset of violations(program, source)) {

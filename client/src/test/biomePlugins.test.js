@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,9 @@ const BIOME_CONFIG_FILES = [
   'biome.jsonc',
   'lint-no-global-shadow.grit',
   'lint-no-random-uuid.grit',
+  'lint-no-raw-react-lazy.grit',
   'lint-no-raw-web-storage.grit',
+  'lint-no-textarea-max-length.grit',
   'lint-no-view-interval.grit',
   'lint-react-legacy-apis.grit',
   'lint-use-shared-number-formatters.grit',
@@ -27,6 +30,14 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
     }
 
     const violations = [
+      "import { lazy, Suspense } from 'react';",
+      "import { lazy as loadLazy } from 'react';",
+      "import * as R from 'react'; const LazyR = R.lazy(() => import('./X'));",
+      "import RDefault from 'react'; const LazyDef = RDefault.lazy(() => import('./X'));",
+      "const LazyG = React.lazy(() => import('./X'));",
+      '<textarea maxLength={100} />;',
+      '<AutoSizeTextarea maxLength={limit} />;',
+      '<BlurCommitTextarea maxLength={10} />;',
       'const { nested: { fetch } } = window;',
       'const [timer, clearTimeout] = [];',
       'setInterval(update, 100);',
@@ -54,6 +65,9 @@ it('lints browser bindings, timers, formats, hand-drawn meters, and bare click t
       ...violations,
       '<div onClick={update}>Click</div>;',
       '<tr onClick={update}><td>Click</td></tr>;',
+      '<input maxLength={limit} />;',
+      '<textarea placeholder="write maxLength={100} here" />;',
+      "import { lazyWithReload } from '../lib/lazyWithReload'; const SafeLazy = lazyWithReload(() => import('./X'));",
       'const { fetch: load } = window;',
       'const timerId = setTimeout(update, 100);',
       'formatPercent(amount);',

@@ -1,0 +1,17 @@
+language js
+
+// Replaces the source-scanning `limitedTextarea.test.js` guard.
+// Textareas preserve the complete input and show their limit with LimitedTextarea
+// rather than silently truncating typed text via the HTML `maxLength` attribute.
+or {
+  JsxSelfClosingElement(name = $tag, attributes = $attributes),
+  JsxOpeningElement(name = $tag, attributes = $attributes)
+} as $el where {
+  $tag <: or { `textarea`, `AutoSizeTextarea`, `BlurCommitTextarea`, `LimitedTextarea` },
+  $attributes <: contains JsxAttribute(name = `maxLength`),
+  register_diagnostic(
+    span = $el,
+    message = "Do not pass maxLength to textareas; use LimitedTextarea so users see their limit without silent truncation.",
+    severity = "error"
+  )
+}

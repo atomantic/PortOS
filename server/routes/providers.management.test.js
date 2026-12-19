@@ -246,3 +246,222 @@ describe('provider body validation errors', () => {
     expect(many.body.context).toMatchObject({ issueCount: 5, truncated: false });
   });
 });
+
+describe('credential-named provider env vars', () => {
+  // Synthetic record: the Secret box was left off for a hand-entered key.
+  const stored = () => ({
+    id: 'example-cli',
+    name: 'Example CLI',
+    type: 'cli',
+    command: 'example',
+    models: [],
+    enabled: true,
+    envVars: { OPENAI_API_KEY: 'sk-example-real', EXAMPLE_BASE_URL: 'http://localhost:1234' },
+    secretEnvVars: [],
+  });
+
+  it('masks a credential-named var that is not in secretEnvVars, but not a base URL', async () => {
+    const res = await request(appWith({ getProviderById: vi.fn().mockResolvedValue(stored()) }))
+      .get('/api/providers/example-cli');
+
+    expect(res.status).toBe(200);
+    expect(res.body.envVars.OPENAI_API_KEY).toBe('***');
+    expect(res.body.envVars.EXAMPLE_BASE_URL).toBe('http://localhost:1234');
+    expect(JSON.stringify(res.body)).not.toContain('sk-example-real');
+  });
+
+  it('keeps the stored key when a save resends ***, and replaces it for a new value', async () => {
+    const updateProvider = vi.fn(async (_id, next) => next);
+    const app = appWith({ getProviderById: vi.fn().mockResolvedValue(stored()), updateProvider });
+
+    const kept = await request(app).put('/api/providers/example-cli')
+      .send({ envVars: { OPENAI_API_KEY: '***', EXAMPLE_BASE_URL: 'http://localhost:1234' } });
+    expect(kept.status).toBe(200);
+    expect(updateProvider.mock.calls[0][1].envVars.OPENAI_API_KEY).toBe('sk-example-real');
+
+    const replaced = await request(app).put('/api/providers/example-cli')
+      .send({ envVars: { OPENAI_API_KEY: 'sk-example-new' } });
+    expect(replaced.status).toBe(200);
+    expect(updateProvider.mock.calls[1][1].envVars.OPENAI_API_KEY).toBe('sk-example-new');
+  });
+});
+
+describe('PortOS provider status routes', () => {
+  const statusApp = (providers, providerStatus) => {
+    const toolkit = { services: { providers, providerStatus }, routes: { providers: Router() } };
+    const app = express();
+    app.use(express.json());
+    app.use('/api/providers', createPortOSProviderRoutes(toolkit));
+    app.use(errorMiddleware);
+    return app;
+  };
+
+  it('returns normalized API-window metadata without raw headers', async () => {
+    const app = statusApp({}, {
+      getAllStatuses: () => ({
+        providers: {
+          example: {
+            available: false,
+            reason: 'rate-limit',
+            rateLimitWindow: {
+              observedAt: '2026-08-26T12:00:00.000Z',
+              remaining: 0,
+              limit: 100,
+              rawHeaders: { authorization: 'secret-value' },
+            },
+          },
+        },
+      }),
+      getTimeUntilRecovery: () => '1m',
+    });
+
+    const response = await request(app).get('/api/providers/status');
+
+    expect(response.status).toBe(200);
+    expect(response.body.providers.example.rateLimitWindow).toEqual({
+      observedAt: '2026-08-26T12:00:00.000Z',
+      remaining: 0,
+      limit: 100,
+    });
+    expect(JSON.stringify(response.body)).not.toContain('headers');
+    expect(JSON.stringify(response.body)).not.toContain('secret-value');
+  });
+
+  it('recovers the toolkit status instance used by run routing', async () => {
+    const markAvailable = vi.fn(async () => ({ available: true, reason: 'ok' }));
+    const app = statusApp(
+      { getProviderById: async id => id === 'example-provider' ? { id } : null },
+      { markAvailable },
+    );
+
+    for (const id of ['missing-provider', 'a'.repeat(300), 'has space', '00000000-0000-4000-8000-000000000000']) {
+      const missing = await request(app).post(`/api/providers/${encodeURIComponent(id)}/status/recover`);
+      expect(missing.status).toBe(404);
+      expect(missing.body.code).toBe('NOT_FOUND');
+    }
+    expect(markAvailable).not.toHaveBeenCalled();
+
+    const response = await request(app).post('/api/providers/example-provider/status/recover');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ success: true, status: { available: true, reason: 'ok' } });
+    expect(markAvailable).toHaveBeenCalledWith('example-provider');
+  });
+});
+
+// The PortOS provider routes SHADOW the toolkit's own GET handlers, so the
+// toolkit's scoping never reaches the client on its own — `presentProvider` has
+// to apply it too.
+describe('provider payloads carry the model-access-scoped catalog', () => {
+  const CATALOG = ['meta/llama-3.3-70b-instruct', 'nvidia/nemotron-4-340b-instruct', 'moonshotai/kimi-k2.5'];
+  const NVIDIA = {
+    id: 'nvidia-nim',
+    name: 'NVIDIA NIM',
+    type: 'api',
+    endpoint: 'https://integrate.api.nvidia.com/v1',
+    apiKey: 'nvapi-secret',
+    envVars: {},
+    models: CATALOG,
+    defaultModel: 'moonshotai/kimi-k2.5',
+    modelAccess: { mode: 'allow', patterns: ['meta/*'] },
+  };
+  const WRAPPER = {
+    id: 'opencode-nvidia-nim', name: 'NVIDIA NIM via OpenCode', type: 'cli',
+    command: 'opencode', gatewayBacked: 'nvidia-nim', envVars: {}, models: CATALOG,
+  };
+  const resolved = { ...WRAPPER, modelAccessEffective: { mode: 'allow', patterns: ['meta/*'] }, modelAccessSource: 'nvidia-nim' };
+
+  it('offers an honest tool-free authoring capability, overriding stored claims', async () => {
+    const providers = [NVIDIA,
+      { id: 'headless', type: 'cli', command: 'claude', models: ['example-model'] },
+      { id: 'interactive', type: 'tui', command: 'claude', models: ['example-model'], toolFreeOneShot: true },
+      { id: 'agent', type: 'cli', command: 'codex', models: ['example-model'], toolFreeOneShot: true }];
+    const app = appWith({ getAllProviders: vi.fn().mockResolvedValue({ providers }) });
+    const res = await request(app).get('/api/providers');
+    expect(res.status).toBe(200);
+    expect(res.body.providers.map(p => [p.id, p.toolFreeOneShot])).toEqual([['nvidia-nim', true], ['headless', true], ['interactive', false], ['agent', false]]);
+  });
+
+  it('derives Autofixer eligibility from the configured CLI rather than a saved flag', async () => {
+    const providers = [
+      { id: 'example-coder', type: 'cli', command: '/example/bin/codex' },
+      { id: 'example-tui', type: 'tui', command: 'codex', autofixerEligible: true },
+      { id: 'example-other', type: 'cli', command: 'gemini', autofixerEligible: true },
+      { id: 'example-disabled', type: 'cli', command: 'claude', enabled: false },
+    ];
+    const app = appWith({ getAllProviders: vi.fn().mockResolvedValue({ providers }) });
+    const res = await request(app).get('/api/providers');
+    expect(res.status).toBe(200);
+    expect(res.body.providers.map(provider => provider.autofixerEligible)).toEqual([true, false, false, false]);
+  });
+
+  it('GET / narrows models, keeps the full catalog, and still strips the key', async () => {
+    const app = appWith({
+      getAllProviders: vi.fn().mockResolvedValue({ activeProvider: 'nvidia-nim', providers: [NVIDIA] }),
+    });
+
+    const res = await request(app).get('/api/providers');
+    expect(res.status).toBe(200);
+    const [provider] = res.body.providers;
+    expect(provider.models).toEqual(['meta/llama-3.3-70b-instruct', 'moonshotai/kimi-k2.5']);
+    expect(provider.modelCatalog).toEqual(CATALOG);
+    expect(provider.modelAccessHiddenCount).toBe(1);
+    expect(provider.apiKey).toBeUndefined();
+    expect(provider.hasApiKey).toBe(true);
+  });
+
+  it('GET /:id and GET /active scope the same way', async () => {
+    const app = appWith({
+      getProviderById: vi.fn().mockResolvedValue(NVIDIA),
+      getActiveProvider: vi.fn().mockResolvedValue(NVIDIA),
+    });
+
+    for (const path of ['/api/providers/nvidia-nim', '/api/providers/active']) {
+      const res = await request(app).get(path);
+      expect(res.status, path).toBe(200);
+      expect(res.body.models, path).toEqual(['meta/llama-3.3-70b-instruct', 'moonshotai/kimi-k2.5']);
+    }
+  });
+
+  it('a provider with no policy serializes exactly as before', async () => {
+    const plain = { ...NVIDIA, modelAccess: undefined };
+    const app = appWith({ getAllProviders: vi.fn().mockResolvedValue({ activeProvider: 'nvidia-nim', providers: [plain] }) });
+
+    const [provider] = (await request(app).get('/api/providers')).body.providers;
+    expect(provider.models).toEqual(CATALOG);
+    expect(provider).not.toHaveProperty('modelCatalog');
+    expect(provider).not.toHaveProperty('modelAccessHiddenCount');
+  });
+
+  it('PUT /:id returns the inherited scope', async () => {
+    const app = appWith({
+      getProviderById: vi.fn().mockResolvedValue(resolved),
+      updateProvider: vi.fn().mockResolvedValue({ ...WRAPPER, name: 'Renamed' }),
+    });
+    const res = await request(app).put('/api/providers/opencode-nvidia-nim').send({ name: 'Renamed' });
+    expect(res.status).toBe(200);
+    expect(res.body.models).toEqual(['meta/llama-3.3-70b-instruct']);
+    expect(res.body.modelAccessSource).toBe('nvidia-nim');
+  });
+
+  it('a policy the write just SET outranks the inherited one carried forward', async () => {
+    const app = appWith({
+      getProviderById: vi.fn().mockResolvedValue(resolved),
+      updateProvider: vi.fn().mockResolvedValue({ ...WRAPPER, modelAccess: { mode: 'allow', patterns: ['moonshotai/*'] } }),
+    });
+    const res = await request(app).put('/api/providers/opencode-nvidia-nim')
+      .send({ modelAccess: { mode: 'allow', patterns: ['moonshotai/*'] } });
+    expect(res.body.models).toEqual(['moonshotai/kimi-k2.5']);
+  });
+
+  it('POST /:id/refresh-models returns the inherited scope over the fresh catalog', async () => {
+    const app = appWith({
+      getProviderById: vi.fn().mockResolvedValue(resolved),
+      refreshProviderModels: vi.fn().mockResolvedValue({ ...WRAPPER, models: [...CATALOG, 'meta/llama-4-scout'] }),
+    });
+    const res = await request(app).post('/api/providers/opencode-nvidia-nim/refresh-models');
+    expect(res.status).toBe(200);
+    expect(res.body.models).toEqual(['meta/llama-3.3-70b-instruct', 'meta/llama-4-scout']);
+    expect(res.body.modelCatalog).toEqual([...CATALOG, 'meta/llama-4-scout']);
+  });
+});

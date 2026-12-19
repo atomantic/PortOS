@@ -22,6 +22,7 @@ describe.skipIf(!chrome)('printed flyer layout in Chromium', () => {
     browser = await chromium.connect(browserServer.wsEndpoint());
   });
   afterAll(async () => {
+    if (browser) Promise.resolve().then(() => browser.close()).catch(() => {});
     if (browserServer) await reapOwnedBrowser(browserServer, TEST_TIMEOUT_MS, cleanupOptions);
   });
 

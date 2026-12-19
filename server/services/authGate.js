@@ -42,6 +42,12 @@ const basicAuthCache = new Map();
 const BASIC_AUTH_CACHE_TTL_MS = 60_000;
 settingsEvents.on('settings:updated', () => basicAuthCache.clear());
 
+export const __resetAuthGateStateForTests = () => {
+  basicAuthCache.clear();
+  warnedBasicPeers.clear();
+  warnedPeerScope.clear();
+};
+
 const verifyBasicPassword = async (password) => {
   if (typeof password !== 'string' || password.length === 0) return false;
   const key = createHash('sha256').update(password).digest('hex');

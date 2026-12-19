@@ -1,0 +1,44 @@
+language js
+
+// Replaces the source-scanning `lazyImportConventions.test.js` guard.
+// Client code uses `lazyWithReload` (`src/lib/lazyWithReload.js`) instead of
+// bare `React.lazy()` so tab and route switches recover from stale hashed-chunk
+// 404s after a rebuild.
+//
+// Exemptions (`src/lib/lazyWithReload.js`, tests) are negated globs in biome.jsonc.
+or {
+  JsImport(import_clause = $clause) as $imp where {
+    $clause <: contains or { `'react'`, `"react"` },
+    $clause <: contains or {
+      JsShorthandNamedImportSpecifier(local_name = `lazy`),
+      JsNamedImportSpecifier(name = $imported) where { $imported <: r"^\s*lazy\s*$" }
+    },
+    register_diagnostic(
+      span = $imp,
+      message = "Use lazyWithReload from lib/lazyWithReload instead of importing lazy from 'react'.",
+      severity = "error"
+    )
+  },
+  `React.lazy($args)` as $call where {
+    register_diagnostic(
+      span = $call,
+      message = "Use lazyWithReload from lib/lazyWithReload instead of React.lazy().",
+      severity = "error"
+    )
+  },
+  `$ns.lazy($args)` as $nsCall where {
+    not $ns <: `React`,
+    $program <: contains JsImport(import_clause = $nsClause) where {
+      $nsClause <: contains or { `'react'`, `"react"` },
+      $nsClause <: contains or {
+        JsNamespaceImportSpecifier(local_name = $ns),
+        JsDefaultImportSpecifier(local_name = $ns)
+      }
+    },
+    register_diagnostic(
+      span = $nsCall,
+      message = "Use lazyWithReload from lib/lazyWithReload instead of React.lazy().",
+      severity = "error"
+    )
+  }
+}

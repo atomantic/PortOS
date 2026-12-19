@@ -86,3 +86,21 @@ it.each([['a confirmed exit', 900001], ['a child that never started', undefined]
       .rejects.toThrow(/^crash handler exit unconfirmed; cleanup phases: close elapsed=/);
   },
 );
+
+it('caps graceful close on large budgets so stalled shutdowns escalate quickly to kill', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const { EventEmitter } = await import('node:events');
+  const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null });
+  const pending = () => new Promise(() => {});
+  const kill = vi.fn(async () => { child.signalCode = 'SIGKILL'; });
+  try {
+    const closing = reapOwnedBrowser({ process: () => child, close: pending, kill }, 5000);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(kill).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    const evidence = await closing;
+    expect(kill).toHaveBeenCalledTimes(1);
+    expect(evidence).toContain('close elapsed=300ms');
+    expect(evidence).toContain('killPromise=fulfilled');
+  } finally { vi.useRealTimers(); }
+});
