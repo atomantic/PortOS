@@ -4,8 +4,12 @@
  */
 
 
-/** Opt-out marker; anywhere in a test or a closure member. */
-export const NEVER_MARKER = /\/\/\s*test-memo:\s*never\b/;
+/**
+ * Opt-out marker on its own comment line; anywhere in a test or a closure member.
+ * Anchored to line start (like `GIT_FIXTURE_MARKER`) so JSDoc or prose citing
+ * `// test-memo: never` never poisons suites that import the memo modules.
+ */
+export const NEVER_MARKER = /^[ \t]*\/\/\s*test-memo:\s*never\b/m;
 
 /**
  * A test file's declaration that every git process it starts runs in a

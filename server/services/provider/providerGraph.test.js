@@ -307,4 +307,56 @@ describe('service-instance naming (#7563)', () => {
     expect(plan.imports.connections[0]).toMatchObject({ kind: 'ollama', slug: 'ollama-2', definitionId: 'ollama', plan: 'local' });
     expect(store.applyServiceColumnBackfill).toHaveBeenCalledWith([{ id: CONN_A, slug: 'ollama-3', definitionId: 'ollama', plan: 'local' }]);
   });
+
+  it('leaves a two-protocol shared connection intact instead of cloning bindings off it (#6369)', async () => {
+    // One daemon, two protocol ports (Anthropic + OpenAI) and two harnesses share one connection row.
+    // A reconcile pass that demanded full-identity equality would detach every binding onto a fresh row.
+    const DAEMON = 'http://127.0.0.1:11434';
+    const DAEMON_OPENAI = 'http://127.0.0.1:11434/v1';
+    const CODEX_BINDING = '44444444-4444-4444-8444-444444444444';
+    const claudeCli = {
+      id: 'claude-ollama', name: 'Claude', type: 'cli', command: 'claude', ollamaBacked: true, enabled: true,
+      models: ['example-model'], defaultModel: 'example-model',
+      envVars: { ANTHROPIC_BASE_URL: DAEMON, ANTHROPIC_AUTH_TOKEN: 'example-shared-token' },
+      secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+    };
+    const codexCli = {
+      id: 'codex-ollama', name: 'Codex', type: 'cli', command: 'codex', ollamaBacked: true, enabled: true,
+      models: ['example-model'], defaultModel: 'example-model',
+      envVars: { OPENAI_BASE_URL: DAEMON_OPENAI, OPENAI_API_KEY: 'example-openai-key' },
+      secretEnvVars: ['OPENAI_API_KEY'],
+    };
+    store.readGraph.mockResolvedValue({
+      connections: [
+        {
+          id: CONN_A, revision: 3, kind: 'ollama', label: 'Example local daemon',
+          transports: { anthropic: { baseUrl: DAEMON }, openai: { baseUrl: DAEMON_OPENAI } },
+          credentials: { ANTHROPIC_AUTH_TOKEN: 'example-shared-token', OPENAI_API_KEY: 'example-openai-key' },
+          catalog: { state: 'known', models: ['example-model', 'retired-model'] },
+        },
+        {
+          id: CONN_B, revision: 1, kind: 'ollama', label: 'Remote daemon',
+          transports: { anthropic: { baseUrl: 'https://ollama.example.com' } },
+          credentials: {}, catalog: { state: 'unknown', models: [] },
+        },
+      ],
+      bindings: [
+        { id: BINDING, revision: 4, connectionId: CONN_A, harnessId: 'claude', variantKey: 'default', label: 'Claude', enabled: true, selectedModels: ['example-model'] },
+        { id: CODEX_BINDING, revision: 2, connectionId: CONN_A, harnessId: 'codex', variantKey: 'default', label: 'Codex', enabled: false, selectedModels: [] },
+      ],
+      routes: [
+        { providerId: 'claude-ollama', bindingId: BINDING, mode: 'cli', modelMap: { 'example-model': 'example-model' }, projected: { fields: {}, envVars: claudeCli.envVars, hasEnvVars: true }, pending: null, pendingRevision: null },
+        { providerId: 'claude-ollama-tui', bindingId: BINDING, mode: 'tui', modelMap: { 'example-model': 'example-model' }, projected: { fields: {}, envVars: claudeCli.envVars, hasEnvVars: true }, pending: null, pendingRevision: null },
+        { providerId: 'codex-ollama', bindingId: CODEX_BINDING, mode: 'cli', modelMap: { 'example-model': 'example-model' }, projected: { fields: {}, envVars: codexCli.envVars, hasEnvVars: true }, pending: null, pendingRevision: null },
+      ],
+    });
+    providers.getAllProviders.mockResolvedValue({
+      activeProvider: 'claude-ollama',
+      providers: [claudeCli, { ...claudeCli, id: 'claude-ollama-tui', type: 'tui', enabled: false }, codexCli],
+    });
+
+    await graph.initProviderGraph();
+
+    expect(store.applyReconciliation).not.toHaveBeenCalled();
+  });
 });

@@ -25,6 +25,9 @@ let providers;
 
 const astraAnchor = 'Artificial Analysis Intelligence Index v5.0.2';
 const summaryPath = '/comparison?view=summary';
+// Parse the ~3 MB shipped seed once per file instead of re-reading and parsing it in every beforeEach.
+const SHIPPED_SEED = JSON.parse(await readFile(join(PATHS.root, 'data.reference/model-comparison.json'), 'utf8'));
+const DEFAULT_OBSERVATION = SHIPPED_SEED.observations.find(row => row.quality && row.inputPerMillion);
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -32,8 +35,8 @@ beforeEach(async () => {
   originalRoot = PATHS.root;
   dir = await mkdtemp(join(tmpdir(), 'portos-comparison-test-'));
   PATHS.data = dir;
-  seed = JSON.parse(await readFile(join(PATHS.root, 'data.reference/model-comparison.json'), 'utf8'));
-  observation = seed.observations.find(row => row.quality && row.inputPerMillion);
+  seed = SHIPPED_SEED;
+  observation = DEFAULT_OBSERVATION;
   providers = [{ id: 'example-provider', name: 'Example provider', models: [observation.model], enabled: true }, { id: 'disabled', name: 'Disabled', models: ['hidden-model'], enabled: false }];
   app = express();
   app.use(express.json());

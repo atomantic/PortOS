@@ -92,6 +92,12 @@ describe('floor key', () => {
       expect(info.floor.memoizable, label).toBe(false);
       expect(info.floor.key, label).toBeNull();
     }
+    // JSDoc or prose citing `// test-memo: never` must not poison importing tests.
+    const jsdocOnly = keyOf({
+      ...TREE,
+      'server/lib/a.js': '/**\n * Documents `// test-memo: never` without declaring it.\n */\nexport const a = 1;\n',
+    });
+    expect(jsdocOnly.floor.memoizable).toBe(true);
     const alwaysRun = getAlwaysRunTests().find((path) => path.startsWith('server/'));
     expect(keyOf({ ...TREE, [alwaysRun]: "import { it } from 'vitest';\nit('x', () => {});\n" }, alwaysRun).floor).toMatchObject({ memoizable: false, reason: 'always-run guard' });
     const never = Object.keys(TEST_MEMO_NEVER).find((path) => path.startsWith('server/') && !getAlwaysRunTests().includes(path));

@@ -1,6 +1,9 @@
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createModuleGraph } from './moduleGraph.js';
+const execFileAsync = promisify(execFile);
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
@@ -127,7 +130,7 @@ describe('test inventory and sharding', () => {
       .toBe(SERVER_HEAVY_SHARD_OWNERS['scripts/ml/avatarforcing/avatarforcing.test.js']);
   });
 
-  it('partitions all four Windows slices exactly like Vitest\'s sequencer', () => {
+  it('partitions all four Windows slices exactly like Vitest\'s sequencer', async () => {
     expect([1, 2, 3].map((index) => vitestShardRange(7, index, 3))).toEqual([[0, 3], [3, 5], [5, 7]]);
     expect([1, 2].map((index) => vitestShardRange(1, index, 2))).toEqual([[0, 1], [1, 1]]);
     const fixture = mkdtempSync(join(tmpdir(), 'portos-shard-parity-'));
@@ -141,12 +144,12 @@ describe('test inventory and sharding', () => {
       const vitest = join(import.meta.dirname, '..', '..', 'server', 'node_modules', 'vitest', 'vitest.mjs');
       const env = { ...process.env, NODE_ENV: 'test', TMPDIR: host, TMP: host, TEMP: host, NODE_DISABLE_COMPILE_CACHE: '1', PORTOS_CI_TEST_SELECTION: '' };
       delete env.PORTOS_TEST_TEMP_ROOT;
-      for (const index of [1, 2, 3, 4]) {
+      await Promise.all([1, 2, 3, 4].map(async (index) => {
         const report = join(fixture, `shard${index}.json`);
-        execFileSync(process.execPath, [vitest, 'run', `--shard=${index}/4`, '--config', join(fixture, 'vitest.config.mjs'), '--root', fixture, '--reporter=json', `--outputFile=${report}`], { cwd: fixture, env, encoding: 'utf8', timeout: 60_000 });
+        await execFileAsync(process.execPath, [vitest, 'run', `--shard=${index}/4`, '--config', join(fixture, 'vitest.config.mjs'), '--root', fixture, '--reporter=json', `--outputFile=${report}`], { cwd: fixture, env, encoding: 'utf8', timeout: 60_000 });
         const ran = JSON.parse(readFileSync(report, 'utf8')).testResults.map((suite) => suite.name.replace(/\\/g, '/').split('/').pop()).sort();
         expect(ran, `shard ${index}`).toEqual(vitestShardSlice(files, { repoRoot: fixture, scope: '.', index, count: 4 }).sort());
-      }
+      }));
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -211,11 +214,14 @@ describe('test inventory and sharding', () => {
       expect(countServerRelatedTests({ sources: [leaf], files: [] }, root, 1, extra)).toBe(1);
     }
 
-    // Real repository verification: nonexistent=0, leaf=1, non-JS hub and JS hub both cap at 126.
+    // Real repository verification: share one tracked list & module graph across all 4 queries.
     const cap = MAX_TARGETED_TEST_FILES + 1;
-    expect(countServerRelatedTests({ sources: ['server/routes/__nonexistent_leaf__.js'], files: [] }, repoRootDir, cap)).toBe(0);
-    expect(countServerRelatedTests({ sources: ['server/routes/agentActivity.js'], files: [] }, repoRootDir, cap)).toBe(1);
-    expect(countServerRelatedTests({ sources: ['server/lib/http/mimeTypes.json'], files: [] }, repoRootDir, cap)).toBe(cap);
-    expect(countServerRelatedTests({ sources: ['server/lib/jsonIo.js'], files: [] }, repoRootDir, cap)).toBe(cap);
+    const repoTracked = listRepositoryFiles(repoRootDir);
+    const repoGraph = createModuleGraph(repoTracked, (rel) => readFileSync(join(repoRootDir, ...rel.split('/')), 'utf8'));
+    const sharedRepo = { trackedFiles: repoTracked, graph: repoGraph };
+    expect(countServerRelatedTests({ sources: ['server/routes/__nonexistent_leaf__.js'], files: [] }, repoRootDir, cap, sharedRepo)).toBe(0);
+    expect(countServerRelatedTests({ sources: ['server/routes/agentActivity.js'], files: [] }, repoRootDir, cap, sharedRepo)).toBe(1);
+    expect(countServerRelatedTests({ sources: ['server/lib/http/mimeTypes.json'], files: [] }, repoRootDir, cap, sharedRepo)).toBe(cap);
+    expect(countServerRelatedTests({ sources: ['server/lib/jsonIo.js'], files: [] }, repoRootDir, cap, sharedRepo)).toBe(cap);
   }, 60_000);
 });

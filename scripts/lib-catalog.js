@@ -201,10 +201,10 @@ export function formatEntry(
   return line;
 }
 
-async function runAreaDiscovery(query) {
+async function runAreaDiscovery(query, { log = console.log, error = console.error } = {}) {
   const { FEATURE_AREAS, getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
   if (!query) {
-    for (const { id, label } of [...FEATURE_AREAS].sort((a, b) => a.id.localeCompare(b.id))) console.log(`${id} — ${label}`);
+    for (const { id, label } of [...FEATURE_AREAS].sort((a, b) => a.id.localeCompare(b.id))) log(`${id} — ${label}`);
     return 0;
   }
   const area = getFeatureArea(query.toLowerCase());
@@ -217,7 +217,7 @@ async function runAreaDiscovery(query) {
     if (relativeFile && isDirectory) {
       const tracked = trackedFiles(ROOT, [`:(top,glob)${file}/**`]);
       if (!tracked.length) {
-        console.error(`Not a tracked file: ${JSON.stringify(query)}`);
+        error(`Not a tracked file: ${JSON.stringify(query)}`);
         return 1;
       }
       const counts = new Map(FEATURE_AREAS.map(({ id }) => [id, 0]));
@@ -228,25 +228,25 @@ async function runAreaDiscovery(query) {
         for (const owner of owners) counts.set(owner.id, counts.get(owner.id) + 1);
       }
       for (const { id, label } of [...FEATURE_AREAS].sort((a, b) => a.id.localeCompare(b.id))) {
-        if (counts.get(id)) console.log(`${id} — ${label}: ${counts.get(id)} files`);
+        if (counts.get(id)) log(`${id} — ${label}: ${counts.get(id)} files`);
       }
-      console.log(`shared code: ${shared} files`);
+      log(`shared code: ${shared} files`);
       return 0;
     }
     if (!relativeFile || !trackedFiles(ROOT, [`:(top,literal)${file}`]).includes(file) || isDirectory !== false) {
       if (query.includes('/') || query.includes('\\')) {
-        console.error(`Not a tracked file: ${JSON.stringify(query)}`);
+        error(`Not a tracked file: ${JSON.stringify(query)}`);
         return 1;
       }
       const matches = FEATURE_AREAS.filter(({ id, label, codeGlobs }) => `${id} ${label} ${codeGlobs.join(' ')}`.toLowerCase().includes(query.toLowerCase()));
-      for (const { id, label } of matches) console.log(`${id} — ${label}`);
-      console.log('Run --area alone to list all feature areas.');
+      for (const { id, label } of matches) log(`${id} — ${label}`);
+      log('Run --area alone to list all feature areas.');
       return 1;
     }
   }
-  if (!areas.length) console.log('shared code: no feature area (server/lib/featureAreas.js)');
+  if (!areas.length) log('shared code: no feature area (server/lib/featureAreas.js)');
   for (const { id, label, codeGlobs } of areas) {
-    console.log([`${id} — ${label}`, ...codeGlobs.map((glob) => `  ${glob}`)].join('\n'));
+    log([`${id} — ${label}`, ...codeGlobs.map((glob) => `  ${glob}`)].join('\n'));
   }
   return 0;
 }
@@ -266,25 +266,26 @@ async function discoveryRows(mode) {
 
 const DISCOVERY_MODES = new Set(['--routes', '--nav', '--area']);
 
-async function runDiscovery([mode, ...terms]) {
+async function runDiscovery([mode, ...terms], io = {}) {
+  const { log = console.log, error = console.error } = io;
   if (!DISCOVERY_MODES.has(mode) || terms.some((term) => term.startsWith('--'))
     || (mode === '--area' && terms.length > 1)) {
-    console.error('Usage: lib-catalog.js --routes [term ...] | --nav [term ...] | --area <id|file>');
+    error('Usage: lib-catalog.js --routes [term ...] | --nav [term ...] | --area <id|file>');
     return 2;
   }
 
-  if (mode === '--area') return runAreaDiscovery(terms[0] ?? '');
+  if (mode === '--area') return runAreaDiscovery(terms[0] ?? '', io);
   const rows = await discoveryRows(mode);
   const needles = terms.map((term) => term.toLowerCase());
   const matches = rows.filter((entry) => {
     const haystack = (typeof entry === 'string' ? entry : `${entry.row} ${entry.search}`).toLowerCase();
     return needles.every((needle) => haystack.includes(needle));
   });
-  for (const entry of matches) console.log(typeof entry === 'string' ? entry : entry.row);
+  for (const entry of matches) log(typeof entry === 'string' ? entry : entry.row);
   return matches.length ? 0 : 1;
 }
 
-function runModuleSearch(args) {
+function runModuleSearch(args, { log = console.log, error = console.error } = {}) {
   const dirs = [];
   const terms = [];
   let all = false;
@@ -300,18 +301,18 @@ function runModuleSearch(args) {
   const known = defaultSearchDirs();
   const unknown = dirs.filter((dir) => !known.includes(dir));
   if (unknown.length) {
-    console.error(`❌ Not a search directory: ${unknown.join(', ')} (one of ${known.join(', ')})`);
+    error(`❌ Not a search directory: ${unknown.join(', ')} (one of ${known.join(', ')})`);
     return 2;
   }
   const searched = dirs.length ? dirs : known;
   const matches = searchCatalog(terms, { dirs: searched });
   const shown = all ? matches : matches.slice(0, 25);
   if (json) {
-    console.log(JSON.stringify({ total: matches.length, entries: shown }, null, 2));
+    log(JSON.stringify({ total: matches.length, entries: shown }, null, 2));
     return matches.length ? 0 : 1;
   }
-  for (const entry of shown) console.log(formatEntry(entry, { terms, allExports }));
-  if (shown.length < matches.length) console.log(`${matches.length - shown.length} more: narrow the query or pass --all`);
+  for (const entry of shown) log(formatEntry(entry, { terms, allExports }));
+  if (shown.length < matches.length) log(`${matches.length - shown.length} more: narrow the query or pass --all`);
   return matches.length ? 0 : 1;
 }
 
@@ -322,13 +323,18 @@ const USAGE = `Usage:
   lib-catalog.js --area <id|file>                          show feature ownership
   lib-catalog.js --help | -h                               print this usage`;
 
-if (isDirectlyInvoked(import.meta.url)) {
-  const args = process.argv.slice(2);
+/** Run the CLI argument dispatcher in-process, returning the process exit code. */
+export async function runCli(args, io = {}) {
+  const { log = console.log } = io;
   if (args.includes('--help') || args.includes('-h')) {
-    console.log(USAGE);
-    process.exit(0);
+    log(USAGE);
+    return 0;
   }
-  process.exitCode = args.some((arg) => DISCOVERY_MODES.has(arg))
-    ? await runDiscovery(args)
-    : runModuleSearch(args);
+  return args.some((arg) => DISCOVERY_MODES.has(arg))
+    ? runDiscovery(args, io)
+    : runModuleSearch(args, io);
+}
+
+if (isDirectlyInvoked(import.meta.url)) {
+  process.exitCode = await runCli(process.argv.slice(2));
 }
