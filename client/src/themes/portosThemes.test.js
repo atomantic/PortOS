@@ -602,3 +602,25 @@ describe('theme manifest, token ownership, and lazy sheets', () => {
   });
 });
 // @vitest-environment node
+
+// #24279: shell radius/hover-wash rules must stay scoped to the app shell's own
+// landmarks; a bare `header`/`aside nav` selector wipes the solid fill of
+// primary buttons in every page `<header>` on hover and flattens pill controls.
+describe('shell nav hover/radius scoping in index.css', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*(?:--port-hover-bg|--port-radius-lg)[^{}]*\}/g)]
+    // Split on top-level commas only: `:is(a, button)` carries its own comma.
+    .flatMap((match) => match[1].split(/,(?![^(]*\))/))
+    .map((selector) => selector.trim().replace(/^html\[data-port-theme\]\s+/, ''));
+
+  it('declares no bare header/aside-nav button hover or radius rule', () => {
+    const bare = selectors.filter((selector) => /^(?:header|aside nav)\b/.test(selector));
+    expect(bare).toEqual([]);
+  });
+
+  it('still themes the shell topbar and sidebar nav controls', () => {
+    expect(selectors).toContain('.port-app-topbar :is(a, button):hover');
+    expect(selectors).toContain('.port-app-sidebar nav :is(a, button):hover');
+  });
+});

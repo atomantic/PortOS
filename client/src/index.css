@@ -1014,15 +1014,17 @@ html[data-port-theme] .port-app-topbar.bg-port-card {
   backdrop-filter: var(--port-backdrop-filter);
 }
 
-html[data-port-theme] aside nav a,
-html[data-port-theme] aside nav button,
-html[data-port-theme] header a,
-html[data-port-theme] header button {
+/* Same shell-only scoping for radius + hover wash: a bare `header button`
+   rule replaced the solid fill of primary/accent buttons in every page
+   `<header>` landmark with a faint wash (unreadable on-accent ink) and
+   flattened `rounded-full` controls. */
+html[data-port-theme] .port-app-sidebar nav :is(a, button),
+html[data-port-theme] .port-app-topbar :is(a, button) {
   border-radius: var(--port-radius-lg) !important;
 }
 
-html[data-port-theme] aside nav :is(a, button):hover,
-html[data-port-theme] header :is(a, button):hover {
+html[data-port-theme] .port-app-sidebar nav :is(a, button):hover,
+html[data-port-theme] .port-app-topbar :is(a, button):hover {
   background: var(--port-hover-bg) !important;
 }
 
