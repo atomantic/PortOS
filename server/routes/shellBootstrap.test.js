@@ -10,7 +10,9 @@ const reads = vi.hoisted(() => ({
   authEnabled: vi.fn(),
   settings: vi.fn(),
   activeProvider: vi.fn(),
+  features: vi.fn(),
 }));
+const caller = vi.hoisted(() => ({ address: null }));
 
 vi.mock('../services/settings.js', () => ({ getSettings: reads.settings, settingsEvents: { on() {} } }));
 vi.mock('../services/auth.js', () => ({
@@ -26,7 +28,7 @@ vi.mock('../services/instanceIdentity.js', () => ({
   loadData: () => ({ peers: [] }),
   getSelf: () => ({ name: 'Example', instanceId: 'machine-private-identity' }),
 }));
-vi.mock('../services/instanceFeatures.js', () => ({ getInstanceFeatures: () => ({ features: [], groups: [] }) }));
+vi.mock('../services/instanceFeatures.js', () => ({ getInstanceFeatures: reads.features }));
 vi.mock('../services/maintenanceControl.js', () => ({ readinessProjection: () => ({ state: 'normal', blockerCount: 0 }) }));
 vi.mock('../services/updateChecker.js', () => ({ getShellUpdateStatus: () => ({ updateAvailable: false }) }));
 vi.mock('../services/voice/config.js', () => ({
@@ -44,6 +46,10 @@ vi.mock('../lib/aiToolkitState.js', () => ({
 }));
 
 const app = express();
+app.use((req, _res, next) => {
+  if (caller.address) Object.defineProperty(req.socket, 'remoteAddress', { value: caller.address });
+  next();
+});
 app.use(authGate);
 app.use('/api/shell', router);
 app.use(errorMiddleware);
@@ -51,6 +57,8 @@ const get = () => request(app).get('/api/shell/bootstrap');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  caller.address = null;
+  reads.features.mockResolvedValue({ features: [], groups: [] });
   reads.settings.mockResolvedValue({
     theme: 'classic-midnight',
     themeMode: 'system',
@@ -105,4 +113,20 @@ it('preserves other shell reads when password posture is unknown', async () => {
   expect(response.status).toBe(200);
   expect(response.body).not.toHaveProperty('passwordRisk');
   expect(response.body.settings).toEqual({ theme: 'classic-midnight', themeMode: 'system', themeEffects: false, timezone: 'UTC', instanceAppIcon: 'jade' });
+});
+
+// Eidoverse host probes, the repo URL and the operator's GitHub owner ride on `setup` (#24422).
+it('attaches feature setup only for a caller with host control', async () => {
+  const session = await get().set('Authorization', 'Bearer example-session');
+  expect(session.status).toBe(200);
+  expect(reads.features).toHaveBeenLastCalledWith({ includeSetup: true });
+
+  reads.authEnabled.mockReturnValue(false);
+  caller.address = '192.0.2.10';
+  expect((await get()).status).toBe(200);
+  expect(reads.features).toHaveBeenLastCalledWith({ includeSetup: false });
+
+  caller.address = '127.0.0.1';
+  expect((await get()).status).toBe(200);
+  expect(reads.features).toHaveBeenLastCalledWith({ includeSetup: true });
 });

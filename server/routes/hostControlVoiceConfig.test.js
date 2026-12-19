@@ -76,6 +76,8 @@ const fineTuning = vi.hoisted(() => ({
   promoteCheckpoint: vi.fn(),
 }));
 vi.mock('../services/voice/fineTuning.js', () => fineTuning);
+const auk = vi.hoisted(() => ({ getAukStatus: vi.fn(async () => ({ installed: false })) }));
+vi.mock('../services/voice/aukRuntime.js', () => auk);
 vi.mock('../services/voice/piper-voices.js', () => ({ findPiperVoice: vi.fn() }));
 vi.mock('../services/voice/proactiveSpeech.js', () => ({
   speakProactive: vi.fn(),
@@ -227,6 +229,12 @@ describe('voice profiles and fine-tune runs behind the host-control gate (#22848
     ['get', `/api/voice/profiles/${PROFILE_ID}/fine-tune`, undefined, fineTuning.listFineTuningJobs, 200],
     ['get', `/api/voice/profiles/${PROFILE_ID}/fine-tune/${JOB_ID}`, undefined, fineTuning.getFineTuningJobStatus, 200],
   ])('gates %s %s for both local and delegated operators', async (...workflow) => {
+    await expectRemoteRefusal(mounts, workflow);
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: [workflow] });
+  });
+
+  it('gates GET /api/voice/studio/status, which checks the Auk runtime home on the host (#24422)', async () => {
+    const workflow = ['get', '/api/voice/studio/status', undefined, auk.getAukStatus, 200];
     await expectRemoteRefusal(mounts, workflow);
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [workflow] });
   });

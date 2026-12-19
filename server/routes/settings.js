@@ -206,14 +206,26 @@ const sanitizeSettingsForResponse = (settings) => {
 };
 
 // Fields a password-free remote caller must not read (#23950): the home location,
-// the private Telegram chat, and host filesystem paths (backup, skills, image-gen
-// CLIs and the local-LLM launch lines). The operator's own UI reads them in full.
+// the private Telegram chat, host filesystem paths (backup, skills, image-gen
+// CLIs, the local-LLM launch lines, the MortalLoom store), host commands (provider
+// credential bootstraps, the autofixer verify command), the operator's message
+// templates, the Privacy Center recheck posture, and private repo/cloud-project
+// identifiers (#24422). The operator's own UI reads them in full.
 const omitKeys = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
 const LOCAL_LLM_LAUNCH_PATH_KEYS = ['model', 'draftModel', 'projector'];
 
 const withoutHostDetails = (safe) => {
   const next = { ...safe };
   delete next.location;
+  delete next.credentialBootstraps;
+  delete next.privacy;
+  if (isPlainObject(next.mortalloom)) next.mortalloom = omitKeys(next.mortalloom, ['path']);
+  if (isPlainObject(next.autofixer)) next.autofixer = omitKeys(next.autofixer, ['verifyCommand']);
+  if (isPlainObject(next.messages)) next.messages = omitKeys(next.messages, ['replyTemplate', 'forwardTemplate']);
+  if (isPlainObject(next.videoGen?.google)) next.videoGen = { ...next.videoGen, google: omitKeys(next.videoGen.google, ['projectId']) };
+  if (isPlainObject(next.instanceFeatures?.eidoverse)) {
+    next.instanceFeatures = { ...next.instanceFeatures, eidoverse: omitKeys(next.instanceFeatures.eidoverse, ['worldsRepoUrl']) };
+  }
   if (isPlainObject(next.telegram)) next.telegram = omitKeys(next.telegram, ['chatId']);
   if (isPlainObject(next.backup)) next.backup = omitKeys(next.backup, ['destPath', 'excludePaths']);
   if (isPlainObject(next.skills)) next.skills = omitKeys(next.skills, ['externalDirs']);
@@ -251,21 +263,27 @@ router.get('/', asyncHandler(async (req, res) => {
 // can't answer this: it only ever describes already-allowlisted models, which
 // is the chicken-and-egg that left imageModels/videoModels unconfigurable.
 // Deliberately local-only (this is unshared local model inventory, which no
-// peer should read) — it lives here, behind the normal /api/* auth gate,
-// rather than on /api/federation/media/v1.
+// peer should read; it also probes the host Python runtime) — it lives here,
+// operator-gated through HOST_CONTROL_GET_ROUTES (#24422), rather than on
+// /api/federation/media/v1.
 router.get('/media-share-candidates', asyncHandler(async (_req, res) => {
   const { listLocalMediaShareCandidates } = await import('../services/federatedMediaProvider.js');
   res.json(await listLocalMediaShareCandidates());
 }));
 
 // GET /api/settings/ai-assignments
-router.get('/ai-assignments', asyncHandler(async (_req, res) => {
-  res.json(await getAiAssignments());
+// Feature agents, loops, CoS jobs/tasks and the Brain classifier are operator
+// records (#24422): a caller without host control gets providers and the
+// creative/settings entries only, and those loaders never run.
+router.get('/ai-assignments', asyncHandler(async (req, res) => {
+  res.json(await getAiAssignments({ includeOperatorRecords: requestHasHostControl(req) }));
 }));
 
 // GET /api/settings/features
-router.get('/features', asyncHandler(async (_req, res) => {
-  res.json(await getInstanceFeatures());
+// `setup` carries the Eidoverse host probe, repo URL and the operator's GitHub
+// owner, so it is attached only for a caller with host control (#24422).
+router.get('/features', asyncHandler(async (req, res) => {
+  res.json(await getInstanceFeatures({ includeSetup: requestHasHostControl(req) }));
 }));
 
 // GET /api/settings/credentials

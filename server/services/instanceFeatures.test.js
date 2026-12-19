@@ -72,6 +72,8 @@ vi.mock('./eidoverse/eidoverse.js', () => ({
   setEidoverseWorldsOrigin: mock.setEidoverseWorldsOrigin,
 }));
 
+import { getOriginInfo } from '../lib/gitRemote.js';
+import { getEidoverseStatus } from './eidoverse/eidoverse.js';
 import { DETECTOR_FEATURE_IDS } from '../lib/instanceFeatureRegistry.js';
 import {
   detectFeatureConfiguration,
@@ -123,6 +125,20 @@ describe('instance features', () => {
         sourceOwners: { self: 'example-owner', upstream: 'anima-research' },
       },
     });
+  });
+
+  it('omits setup and skips the Eidoverse and git origin probes when includeSetup is false (#24422)', async () => {
+    mock.settings = { instanceFeatures: { eidoverse: { worldsRepoUrl: 'https://github.com/example-owner/eidoverse-worlds' } } };
+    vi.mocked(getOriginInfo).mockClear();
+    vi.mocked(getEidoverseStatus).mockClear();
+
+    const { features, groups } = await getInstanceFeatures({ includeSetup: false });
+    expect(byId(features, 'eidoverse')).toMatchObject({ id: 'eidoverse', enabled: false });
+    expect(JSON.stringify(features)).not.toContain('example-owner');
+    expect(features.some((feature) => 'setup' in feature)).toBe(false);
+    expect(groups.length).toBeGreaterThan(0);
+    expect(getOriginInfo).not.toHaveBeenCalled();
+    expect(getEidoverseStatus).not.toHaveBeenCalled();
   });
 
   it('preserves an SSH source and omits Self when the PortOS origin is not GitHub', async () => {

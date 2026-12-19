@@ -2,6 +2,7 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { getBuildIdentity } from '../lib/buildIdentity.js';
 import { getAIToolkitInstance } from '../lib/aiToolkitState.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { getPasswordRiskStatus } from '../services/auth.js';
 import { getShellSetupStatus } from '../services/capabilitiesSnapshot.js';
 import { getInstanceFeatures } from '../services/instanceFeatures.js';
@@ -20,7 +21,6 @@ const reads = {
     return { theme, themeMode, themeEffects, timezone, instanceAppIcon };
   },
   selfInstance: async () => ({ name: (await getSelf())?.name }),
-  features: getInstanceFeatures,
   voiceConfig: async () => projectVoiceClientConfig(await getVoiceConfig()),
   maintenance: readinessProjection,
   passwordRisk: getPasswordRiskStatus,
@@ -39,10 +39,17 @@ const reads = {
   build: getBuildIdentity,
 };
 
+// `setup` (Eidoverse host probe, repo URL, the operator's GitHub owner) is
+// attached only for a caller with host control (#24422).
+const readsFor = (req) => ({
+  ...reads,
+  features: () => getInstanceFeatures({ includeSetup: requestHasHostControl(req) }),
+});
+
 // A failed slice is absent so its owner can recover independently through
 // the existing endpoint. In particular, absent password posture is unknown.
-router.get('/bootstrap', asyncHandler(async (_req, res) => {
-  const entries = await Promise.all(Object.entries(reads).map(async ([key, read]) => {
+router.get('/bootstrap', asyncHandler(async (req, res) => {
+  const entries = await Promise.all(Object.entries(readsFor(req)).map(async ([key, read]) => {
     const value = await Promise.resolve().then(() => read()).catch(() => undefined);
     return [key, value];
   }));
