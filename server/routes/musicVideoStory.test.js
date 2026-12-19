@@ -77,10 +77,14 @@ describe('Music Video story review and apply', () => {
     expect(preview.status).toBe(200);
     expect(preview.body.sentPrompt).toContain('My rough plot');
     expect(preview.body.sentPrompt).toContain('Keep the ending hopeful');
+    const direction = preview.body.promptAdditions.find((block) => block.id === 'story-instructions');
+    expect(direction.text).toContain('test the premise from the pictures alone');
+    expect(preview.body.sentPrompt).toContain(direction.text);
     expect(run).not.toHaveBeenCalled();
     const result = await request(app).post(`${path(id)}/propose`).send(input);
     expect(result.status).toBe(200);
     expect(result.body.proposal.concept.prompt).toBe('A return home');
+    expect(run.mock.calls[0][0].prompt).toBe(preview.body.sentPrompt);
     expect(resolve).toHaveBeenCalledWith({ providerId: 'test-route', model: 'chosen-model' });
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ provider, model: 'chosen-model', effort: 'high',
       executionOptions: { serviceTier: 'fast' }, allowFallback: false, toolFree: true }));

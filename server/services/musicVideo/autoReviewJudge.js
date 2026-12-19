@@ -150,8 +150,9 @@ ${images}
 
 Judge ONLY what the images show:
 - composition: framing, legibility of any on-screen text, obvious artifacts (warped faces/hands, glitches, blank or broken frames);
-- continuity: whether consecutive shots read as one coherent video (subject identity, palette, lighting, wardrobe) rather than unrelated clips;
+- continuity: compare adjacent shots and distant returns within the excerpt. Check subject identity (including hands in inserts), apparent age, drawing style, wardrobe, palette, lighting, prop scale and surface state. Allow for perspective, pose and motivated changes. Flag visible contradictions such as an effect already present before its planned trigger.
 - motion: whether the chronological frames show the footage actually moving and developing (not stalled, not jumping incoherently).
+Where visible, track contact points and attached parts against fixed landmarks. Check the order of a stimulus and reaction. A gap between samples or a cause outside this excerpt is insufficient evidence of a failure. Do not claim the samples prove an entire trajectory.
 You cannot hear the audio — do not judge audio or sync.
 
 Return ONLY valid JSON:
