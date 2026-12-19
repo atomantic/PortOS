@@ -46,6 +46,7 @@ export function setupCosBridge(subscribers) {
     peerVisibility.set(agent.id, Promise.resolve(isFederatableCosAgent(agent)));
   };
   const relayAgentOutputToPeers = (event, data) => {
+    if (!subscribers.size('peerCos')) return;
     const agentId = data?.agentId;
     if (!peerVisibility.has(agentId)) {
       peerVisibility.set(agentId, getAgentRecord(agentId).then(

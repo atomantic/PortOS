@@ -469,7 +469,55 @@ const compileRoute = (route) => {
   return { route, method, pattern: new RegExp(`^/${body}/*$`, 'i') };
 };
 
+// Extract the normalized two-segment static prefix (`/api/<seg2>`) so mount and
+// GET-route lookups jump straight to their bucket in O(1) instead of scanning
+// ~300 compiled RegExps linearly on every request.
+const twoSegmentPrefix = (path) => {
+  if (typeof path !== 'string' || path.charCodeAt(0) !== 47) return null;
+  const s1 = path.indexOf('/', 1);
+  if (s1 <= 1) return null;
+  const s2 = path.indexOf('/', s1 + 1);
+  const end = s2 === -1 ? path.length : s2;
+  if (end <= s1 + 1) return null;
+  return path.slice(0, end).toLowerCase();
+};
+
+const indexByTwoSegmentPrefix = (entries, pathOf) => {
+  const buckets = new Map();
+  const fallback = [];
+  for (const entry of entries) {
+    const raw = pathOf(entry);
+    const prefix = twoSegmentPrefix(raw);
+    if (!prefix || prefix.includes(':') || prefix.includes('*')) {
+      fallback.push(entry);
+      continue;
+    }
+    let list = buckets.get(prefix);
+    if (!list) {
+      list = [];
+      buckets.set(prefix, list);
+    }
+    list.push(entry);
+  }
+  return { buckets, fallback };
+};
+
+const findInIndexed = (index, path) => {
+  const prefix = twoSegmentPrefix(path);
+  const bucket = prefix ? index.buckets.get(prefix) : null;
+  if (bucket) {
+    for (const entry of bucket) {
+      if (entry.pattern.test(path)) return entry;
+    }
+  }
+  for (const entry of index.fallback) {
+    if (entry.pattern.test(path)) return entry;
+  }
+  return null;
+};
+
 const COMPILED_GET_ROUTES = HOST_CONTROL_GET_ROUTES.map(compileRoute);
+const INDEXED_GET_ROUTES = indexByTwoSegmentPrefix(COMPILED_GET_ROUTES, (entry) => entry.route.split(' ')[1]);
 const COMPILED_OPERATOR_MOUNT_OPEN_READS = OPERATOR_MOUNT_OPEN_READS.map(compileRoute);
 
 // Longest mount first, so a nested mount wins over the mount that contains it.
@@ -481,6 +529,7 @@ const COMPILED_MOUNTS = Object.keys(READ_ACCESS_BY_MOUNT)
     return { mount, depth: mount.split('/').length, pattern: new RegExp(`^/${body}(?:/|$)`, 'i') };
   })
   .sort((a, b) => b.depth - a.depth);
+const INDEXED_MOUNTS = indexByTwoSegmentPrefix(COMPILED_MOUNTS, (entry) => entry.mount);
 
 // The authenticated operator releases these actions. Some routes also accept
 // ordinary draft or queue updates, so check their intent after JSON parsing.
@@ -524,7 +573,7 @@ const isOpenWriteSurface = (method, path) => {
 
 /** The READ_ACCESS_BY_MOUNT key whose mount serves `path`, or null. */
 export const readAccessMountFor = (path) => (
-  typeof path === 'string' ? COMPILED_MOUNTS.find((entry) => entry.pattern.test(path))?.mount ?? null : null
+  typeof path === 'string' ? findInIndexed(INDEXED_MOUNTS, path)?.mount ?? null : null
 );
 
 /** The HOST_CONTROL_GET_ROUTES entry a GET/HEAD `method path` matches, or null. */
@@ -536,7 +585,7 @@ export const hostControlGetRouteFor = (method, path) => {
   // /api/brain/sync, /api/brain/reconcile/{checksum,snapshot,manifest}, /api/memory/sync)
   // enforce their own peer-pull authorization rather than host-control operator authority.
   if (isPeerApiRequestAllowed(verb, path.toLowerCase())) return null;
-  return COMPILED_GET_ROUTES.find((entry) => entry.pattern.test(path))?.route ?? null;
+  return findInIndexed(INDEXED_GET_ROUTES, path)?.route ?? null;
 };
 
 const isOperatorRead = (verb, path) => {
@@ -545,7 +594,7 @@ const isOperatorRead = (verb, path) => {
   if (READ_ACCESS_BY_MOUNT[readAccessMountFor(path)] === 'operator') {
     return !COMPILED_OPERATOR_MOUNT_OPEN_READS.some((entry) => entry.pattern.test(path));
   }
-  return hostControlGetRouteFor(verb, path) !== null;
+  return findInIndexed(INDEXED_GET_ROUTES, path) !== null;
 };
 
 /** Whether `method path` (an Express `req.method` / `req.path`) needs operator authority. */

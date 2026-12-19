@@ -64,6 +64,12 @@ export const dismissedWarningResponse = open({ message: z.string(), dismissedAt:
 export const shellBootstrapResponse = open({
   settings: open({ theme: z.unknown().optional(), timezone: z.unknown().optional(), instanceAppIcon: z.unknown().optional() }).optional(),
   selfInstance: open({ name: z.string().optional() }).optional(),
+  activeProvider: open({
+    id: z.string(),
+    name: z.string().optional(),
+    defaultModel: z.string().optional(),
+    effort: z.string().optional(),
+  }).optional(),
   passwordRisk: passwordRiskResponse.optional(),
   build: buildIdentityResponse.optional(),
 });

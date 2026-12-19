@@ -9,6 +9,7 @@ vi.mock('../cos/cosAgentRecord.js', () => ({
   getAgentRecord: vi.fn(async id => records.byId.get(id) ?? null),
 }));
 
+import { getAgentRecord } from '../cos/cosAgentRecord.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import { setupCosBridge } from './cosBridge.js';
 
@@ -17,14 +18,17 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('cosBridge peer relay', () => {
   let sent;
+  let peerCount;
   beforeEach(() => {
     cosEvents.removeAllListeners();
     records.byId.clear();
+    vi.mocked(getAgentRecord).mockClear();
     sent = [];
+    peerCount = 1;
     setupCosBridge({
       broadcast: (room, event, data) => sent.push({ room, event, data }),
       broadcastEach: () => {},
-      size: () => 0,
+      size: (room) => (room === 'peerCos' ? peerCount : 0),
     });
   });
   const peerEvents = () => sent.filter(entry => entry.room === 'peerCos');
@@ -59,5 +63,15 @@ describe('cosBridge peer relay', () => {
     cosEvents.emit('agent:output', { agentId: 'missing', line: 'y' });
     await settle();
     expect(peerEvents()).toEqual([]);
+  });
+
+  it('skips peer visibility lookups when no peerCos subscribers are connected', async () => {
+    peerCount = 0;
+    records.byId.set('a1', agent('a1'));
+    cosEvents.emit('agent:output', { agentId: 'a1', line: 'hello' });
+    await settle();
+    expect(getAgentRecord).not.toHaveBeenCalled();
+    expect(peerEvents()).toEqual([]);
+    expect(sent.filter(entry => entry.room === 'cos').map(entry => entry.event)).toEqual(['cos:agent:output']);
   });
 });

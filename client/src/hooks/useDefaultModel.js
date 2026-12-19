@@ -14,6 +14,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { getActiveProvider, setActiveProvider, updateProvider } from '../services/apiDefaultModel.js';
+import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { safeReadJsonStorage, safeRemoveStorage, safeWriteJsonStorage } from '../lib/safeStorage.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
@@ -56,9 +57,11 @@ export const resolveDefaultModel = (system, pick) => ({
   system,
 });
 
-function read() {
+function read(useBootstrap = false) {
   const started = ++generation;
-  return getActiveProvider({ silent: true }).then((active) => {
+  const fetchActive = () => getActiveProvider({ silent: true });
+  const loader = useBootstrap ? readShellBootstrap('activeProvider', fetchActive) : fetchActive();
+  return loader.then((active) => {
     if (started !== generation) return;
     publish({ status: 'ready', ...resolveDefaultModel(systemDefaultFrom(active), readBrowserPick()) });
   }, (error) => {
@@ -79,11 +82,11 @@ const onStorage = (event) => {
 function subscribe(listener) {
   listeners.add(listener);
   if (listeners.size === 1) {
-    const stopEvent = subscribeSocketEvent('providers:changed', read);
-    const stopReconcile = subscribeSocketReconcile(read);
+    const stopEvent = subscribeSocketEvent('providers:changed', () => read());
+    const stopReconcile = subscribeSocketReconcile(() => read());
     globalThis.addEventListener?.('storage', onStorage);
     unsubscribeEvents = () => { stopEvent(); stopReconcile(); globalThis.removeEventListener?.('storage', onStorage); };
-    read();
+    read(true);
   }
   return () => {
     listeners.delete(listener);

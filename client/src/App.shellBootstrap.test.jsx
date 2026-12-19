@@ -77,6 +77,7 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
     passwordRisk: { enabled: true, revision: 'protected' },
     setup: { setup: { complete: true }, capabilities: [] },
     updateStatus: { updateAvailable: false },
+    activeProvider: { id: 'example-provider', name: 'Example Provider', defaultModel: 'example-model', effort: 'medium' },
     build: {},
   };
   const shellReads = [
@@ -97,6 +98,7 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
     '/api/pipeline/series/names': [],
     '/api/universe-builder/names': [],
     '/api/auth/password-risk': bootstrap.passwordRisk,
+    '/api/providers/active': bootstrap.activeProvider,
     '/api/system/build': bootstrap.build,
     '/api/apps': [{ id: 'example', name: 'Example application' }],
   };

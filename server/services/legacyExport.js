@@ -18,7 +18,7 @@
 
 import { emitToOperatorsOn } from './socketIo.js';
 import { createHash } from 'crypto';
-import { createZip } from '../lib/zipWriter.js';
+import { createZipAsync } from '../lib/zipWriter.js';
 import { wrapToWidth } from '../lib/pdfTextWrap.js';
 import { getCurrentVersion } from './updateChecker.js';
 import { exportDigitalTwin } from './digitalTwin/digital-twin-export.js';
@@ -681,7 +681,7 @@ export async function buildLegacyZip({ sections = null, io = null, includePdf = 
   // identity bundle is overwhelmingly text, so this is a large win for free and
   // directly answers issue #901 open Q5. Manifest hashes are of the original
   // (uncompressed) bytes, so they're unchanged by compression.
-  const buffer = createZip([...contentFiles, manifestFile], { compress: true });
+  const buffer = await createZipAsync([...contentFiles, manifestFile], { compress: true });
   console.log(`📦 Legacy export: ${manifest.fileCount} files${includePdf ? ' (+PDF)' : ''}, ${(buffer.length / 1024).toFixed(1)} KB`);
   emit(io, 'legacy-export:completed', { fileCount: manifest.fileCount, bytes: buffer.length });
   return { buffer, manifest, textSubstitutions };
