@@ -3,8 +3,8 @@ import { randomUUID } from 'crypto';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isMediaAdmissionRefusal } from '../mediaJobQueue/admission.js';
-import { creativeDirectorVideoLimitsSchema } from '../../lib/creativeDirectorValidation.js';
-import { assertVideoOwner } from '../../lib/creativeDirectorVideoReview.js';
+import { creativeDirectorVideoLimitsSchema } from '../../lib/creative/creativeDirectorValidation.js';
+import { assertVideoOwner } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, coerceFalVideoSeconds, estimateFalVideoCostUsd, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../../lib/geminiWebVideo.js';
 
@@ -425,7 +425,7 @@ function assertSingleClipBounds(params, seconds, clip) {
 }
 
 async function validateVideoProductionClip(project, { params, sceneId, stepId }) {
-  const { validateVideoShot, videoShotClipOptions } = await import('../../lib/creativeDirectorVideoCompiler.js');
+  const { validateVideoShot, videoShotClipOptions } = await import('../../lib/creative/creativeDirectorVideoCompiler.js');
   const clip = videoShotClipOptions(params, Boolean(params.sourceImagePath));
   const seconds = submittedClipSeconds(params, clip);
   assertSingleClipBounds(params, seconds, clip);

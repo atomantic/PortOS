@@ -7,7 +7,7 @@
 
 import { isSmokeBoot } from '../lib/runtimeEnv.js';
 import { PORTS } from '../lib/ports.js';
-import { getSelfHost } from '../lib/peerSelfHost.js';
+import { getSelfHost } from '../lib/peer/peerSelfHost.js';
 import { getBuildIdentity, getCachedBuildIdentity, formatBuildIdentity } from '../lib/buildIdentity.js';
 import { setupProcessErrorHandlers } from '../lib/errorHandler.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';

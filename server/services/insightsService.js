@@ -23,7 +23,7 @@ import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { getCorrelationData, hasAppleHealthData } from './appleHealthQuery.js';
 import { assertRequestFitsContext } from './promptRunner/localBudget.js';
 import { userLocalToday } from './userTimezone.js';
-import { ymdShift } from '../lib/postStreak.js';
+import { ymdShift } from '../lib/post/postStreak.js';
 import { estimateTokens } from '../lib/contextBudget.js';
 import { stripCodeFences, parseLLMJSON, callProviderAISimple } from './aiProvider.js';
 

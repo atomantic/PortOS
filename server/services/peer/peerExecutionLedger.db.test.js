@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { checkHealth, close, ensureSchema, query, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { createPeerExecutionLedger } from './peerExecutionLedger.js';
-import { createPeerExecutionAuthority } from '../../lib/peerExecutionAuthority.js';
+import { createPeerExecutionAuthority } from '../../lib/peer/peerExecutionAuthority.js';
 
 const health = await checkHealth().catch(() => ({ connected: false }));
 if (health.connected) await ensureSchema();

@@ -34,7 +34,7 @@ import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { verifyVideoPlayable } from '../../lib/ffmpeg.js';
 import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
-import { presetToRenderParams } from '../../lib/creativeDirectorPresets.js';
+import { presetToRenderParams } from '../../lib/creative/creativeDirectorPresets.js';
 import { CD_MAX_SCENE_RETRIES } from '../creativeDirectorPrompts.js';
 import { extractLastFrame, sampleEvaluationFrames } from '../videoGen/frameExtraction.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';

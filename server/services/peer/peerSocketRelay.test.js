@@ -21,7 +21,7 @@ vi.mock('./peerSyncEvents.js', () => ({ applyPeerSyncEvent }));
 
 const { connectToPeer, disconnectFromPeer, peerRealtimeSyncSince } = await import('./peerSocketRelay.js');
 const { instanceEvents } = await import('../instanceEvents.js');
-const { peerFetch, resetSelfInstanceIdCache } = await import('../../lib/peerHttpClient.js');
+const { peerFetch, resetSelfInstanceIdCache } = await import('../../lib/peer/peerHttpClient.js');
 
 const PEER = { id: 'peer-example', name: 'Example Peer', address: '127.0.0.1' };
 const MALFORMED = [null, undefined, 'agent', 42, [], { agent: null }, {}, { id: '' }, { agent: { id: 7 } }];

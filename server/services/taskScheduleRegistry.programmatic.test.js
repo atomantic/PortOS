@@ -6,9 +6,9 @@ import {
   isProgrammaticScheduledTaskType,
 } from './taskScheduleRegistry.js';
 import { SCHEDULED_HANDLER_MODULES } from './scheduledHandlers/index.js';
-import { QUOTA_BURN_JOB_TYPES } from '../lib/quotaBurnConfig.js';
-import { planQuotaBurnStepConversion } from '../lib/quotaBurnLegacyConversion.js';
-import { QUOTA_BURN_JOB_CATALOG } from '../lib/quotaBurnConfig.js';
+import { QUOTA_BURN_JOB_TYPES } from '../lib/quota/quotaBurnConfig.js';
+import { planQuotaBurnStepConversion } from '../lib/quota/quotaBurnLegacyConversion.js';
+import { QUOTA_BURN_JOB_CATALOG } from '../lib/quota/quotaBurnConfig.js';
 import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
 
 // The catalog row Quota Burn renders its job form from, keyed by param.

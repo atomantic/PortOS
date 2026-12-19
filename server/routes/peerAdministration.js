@@ -3,7 +3,7 @@ import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   peerAdminPreflightSchema, peerAdminPlanSchema, peerExecutionPreflightSchema, peerExecutionDispatchSchema, peerExecutionStatusSchema,
-} from '../lib/peerAdminValidation.js';
+} from '../lib/peer/peerAdminValidation.js';
 import {
   createPeerAdminPreflight,
   createPeerAdminPlan,

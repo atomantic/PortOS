@@ -52,7 +52,7 @@ vi.mock('../musicVideo/documentRender.js', async original => ({
 }));
 import { findFfmpeg, findFfprobe, hasAudioStream } from '../../lib/ffmpeg.js';
 import { videoConfigurationRevision } from './videoExecution.js';
-import { videoReviewStages, applyVideoReviewAction } from '../../lib/creativeDirectorVideoReview.js';
+import { videoReviewStages, applyVideoReviewAction } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { runVideoAssembly, validateVideoCut } from './videoAssembly.js';
 import { addItem } from '../mediaCollections.js';
 const exec = promisify(execFile);

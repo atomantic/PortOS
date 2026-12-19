@@ -29,7 +29,7 @@ vi.mock('../mediaCollections.js', async () => ({
   findCollectionBySeriesId: vi.fn(), mergeMediaCollectionsFromSync: vi.fn(),
 }));
 vi.mock('../mediaAssetIndex/index.js', () => ({ reconcileMediaAssets: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({
   peerFetch: vi.fn(),
   readPeerBody: (await importOriginal()).readPeerBody,
 }));
@@ -52,7 +52,7 @@ import {
 import { syncCosTasksFromPeer } from './peerCosSync.js';
 import { PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';
 import { getPeers } from '../instances.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 // A chunked body with no Content-Length that never ends; only the streaming
 // cap in readPeerBody can stop it.
 const endlessChunkedRes = () => {

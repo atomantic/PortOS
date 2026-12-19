@@ -2,7 +2,7 @@
  * Per-event Socket.IO authentication, peer-relay allowlist, host-control
  * gating, and live session revocation.
  */
-import { PEER_INSTANCE_HEADER } from '../../lib/peerHttpClient.js';
+import { PEER_INSTANCE_HEADER } from '../../lib/peer/peerHttpClient.js';
 import { OPERATOR_SOCKET_ROOM, PEER_SOCKET_ROOM } from '../../lib/socketAudience.js';
 import {
   isHostControlSocketEvent,

@@ -18,7 +18,7 @@ import { createHash } from 'crypto';
 import { PATHS, atomicWrite, ensureDir, rmGuarded, sha256File } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
 import { fetchPeerJsonEnvelope } from './peerEnvelopePull.js';
 import { PLATFORM_SCHEMA_VERSIONS } from '../../lib/schemaVersions/platform.js';
 import { getPeers } from '../instances.js';
@@ -28,7 +28,7 @@ import {
   COS_ARCHIVE_DATE_RE,
   COS_AGENT_ID_RE,
   COS_ARCHIVE_FILES,
-} from '../../lib/peerSyncValidation.js';
+} from '../../lib/peer/peerSyncValidation.js';
 import {
   inflightPulls,
   inflightKey,

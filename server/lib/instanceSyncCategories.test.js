@@ -5,7 +5,7 @@ import {
   PEER_SUBSCRIBABLE_KINDS,
   PER_RECORD_CATEGORY_KINDS,
 } from './instanceSyncCategories.js';
-import { peerSubscribeSchema, peerSyncRecordSchema } from './peerSyncValidation.js';
+import { peerSubscribeSchema, peerSyncRecordSchema } from './peer/peerSyncValidation.js';
 import * as peerSyncShared from '../services/sharing/peerSyncShared.js';
 
 describe('kind → category registry', () => {

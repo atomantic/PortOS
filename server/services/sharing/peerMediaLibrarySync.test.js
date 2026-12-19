@@ -8,7 +8,7 @@ let tempRoot;
 vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), { dataRoot: () => tempRoot }));
 vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), { dataRoot: () => tempRoot }));
 vi.mock('../instances.js', () => ({ getPeers: vi.fn(async () => []) }));
-vi.mock('../../lib/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
 vi.mock('./peerSyncAssets.js', async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, hashImageForManifest: vi.fn(actual.hashImageForManifest), hashSimpleAsset: vi.fn(actual.hashSimpleAsset), diffAssetManifestAgainstLocal: vi.fn(actual.diffAssetManifestAgainstLocal) };
@@ -23,7 +23,7 @@ tempRoot = createTempDataRoot('portos-library-repair-');
 const { PORTOS_SCHEMA_VERSIONS } = await import('../../lib/schemaVersions.js');
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { getPeers } = await import('../instances.js');
-const { peerFetch } = await import('../../lib/peerHttpClient.js');
+const { peerFetch } = await import('../../lib/peer/peerHttpClient.js');
 const { syncMediaLibraryFromPeer, syncMediaLibraryWithAllPeers, buildMediaLibraryManifest } = await import('./peerMediaLibrarySync.js');
 const { diffAssetManifestAgainstLocal, hashImageForManifest, hashSimpleAsset } = await import('./peerSyncAssets.js');
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');

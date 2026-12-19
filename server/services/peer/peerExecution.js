@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { canonicalStringify } from '../../lib/objects.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { peerExecutionError } from './peerExecutionGrants.js';
-import { peerExecutionPreflightPayloadSchema } from '../../lib/peerAdminValidation.js';
+import { peerExecutionPreflightPayloadSchema } from '../../lib/peer/peerAdminValidation.js';
 import { peerAdminPairBinding, signPeerAdmin, verifyPeerAdminSignature } from './peerAdministration.js';
 
 const hash = value => createHash('sha256').update(canonicalStringify(value)).digest('hex');

@@ -33,7 +33,7 @@ import { listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { autopilotEvents, AUTOPILOT_TERMINAL_TYPES } from '../pipeline/seriesAutopilot/state.js';
 import { isAutopilotActive } from '../pipeline/seriesAutopilot/session.js';
 import { getSeries } from '../pipeline/series.js';
-import { MAX_REPLAN_ROUNDS, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creativeDirectorPresets.js';
+import { MAX_REPLAN_ROUNDS, PLAN_STEP_TERMINAL_SUCCESS } from '../../lib/creative/creativeDirectorPresets.js';
 import { blockedStageReason, closeDeliverableStreak, exhaustedDeliverableStreak } from './deliverableGate.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';

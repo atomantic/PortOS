@@ -14,7 +14,7 @@ import { Router } from '../lib/http/index.js';
 import { reviewEvents } from '../services/review.js';
 import { asyncHandler, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema, commissionFeedbackSchema } from '../lib/creativeCommissionValidation.js';
+import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema, commissionFeedbackSchema } from '../lib/creative/creativeCommissionValidation.js';
 import { BOUNDED_PAGE_DEFAULT_LIMIT, boundedPaginationQuerySchema, isPaginationRequested, pageEnvelope } from '../lib/queryValidation.js';
 import * as svc from '../services/creativeCommissions/store.js';
 

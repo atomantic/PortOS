@@ -13,10 +13,10 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => dataRoot }));
 vi.mock('../instances.js', () => ({ ...mockNoPeers(), getPeers: async () => [peer] }));
 vi.mock('./peerSync.js', () => mockNoPeerSync());
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
 
 const { __resetBaseHashCacheForTests, conflictJournalStore } = await import('../../lib/conflictJournal.js');
-const { peerFetch } = await import('../../lib/peerHttpClient.js');
+const { peerFetch } = await import('../../lib/peer/peerHttpClient.js');
 const { createWork, saveDraftBody, snapshotDraft, getWork, contentHash } = await import('../writersRoom/local.js');
 const { wrDraftPath } = await import('../writersRoom/_shared.js');
 const getDraftBody = (workId, draftId) => readFileSync(wrDraftPath(workId, draftId), 'utf-8');

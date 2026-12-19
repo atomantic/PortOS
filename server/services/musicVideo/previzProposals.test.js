@@ -12,7 +12,7 @@ const project = {
   previz: { worldId: 'world-1', cuts: [{ id: 'c1', sceneId: 'a', placeSubjectId: 'street', holderSubjectId: 'k' }], tracks: [] },
 };
 vi.mock('./requireProject.js', () => ({ requireProject: vi.fn(async () => project) }));
-const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
+const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../lib/creative/creativeLatitude.js');
 const { proposePrevizEdit, __setPrevizProposalDepsForTests } = await import('./previzProposals.js');
 
 const provider = { id: 'prov', enabled: true, type: 'api' };

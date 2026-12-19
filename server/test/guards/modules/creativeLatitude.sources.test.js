@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'fs';
 import { join } from 'path';
-import { OPERATIONAL_RUN_SOURCES, isCreativeRunSource } from '../../../lib/creativeLatitude.js';
+import { OPERATIONAL_RUN_SOURCES, isCreativeRunSource } from '../../../lib/creative/creativeLatitude.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 // The stage side of the IP-latitude clause has a natural census to walk

@@ -13,8 +13,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import { z } from '../../lib/schema/index.js';
-import { peerAdminIntentSchema, peerAdminActionSchema } from '../../lib/peerAdminValidation.js';
-import { createPeerExecutionAuthority, executionAuthorityError } from '../../lib/peerExecutionAuthority.js';
+import { peerAdminIntentSchema, peerAdminActionSchema } from '../../lib/peer/peerAdminValidation.js';
+import { createPeerExecutionAuthority, executionAuthorityError } from '../../lib/peer/peerExecutionAuthority.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
 const uuid = z.string().uuid().toLowerCase();

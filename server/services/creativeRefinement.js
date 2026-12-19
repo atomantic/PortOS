@@ -1,6 +1,6 @@
 import { ServerError } from '../lib/errorHandler.js';
 import { extractNonPlaceholderJson } from '../lib/jsonExtract.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 
 // Shared transport for creative draft conversations and single-pass refiners.
 export async function runCreativeRefinement({ provider, model, effort, prompt, source, screenshots = [], allowFallback }) {

@@ -11,8 +11,8 @@
  */
 import { SYNC_RESULT_REASON, syncHttpResultReason, syncHttpResultStatus } from '../../lib/sharing/peerSyncResultReasons.js';
 import { isPlainObject } from '../../lib/objects.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
-import { peerFetch, readPeerBody, PEER_BODY_DEFAULT_MAX_BYTES } from '../../lib/peerHttpClient.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
+import { peerFetch, readPeerBody, PEER_BODY_DEFAULT_MAX_BYTES } from '../../lib/peer/peerHttpClient.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 import { sanitizeRecordForWire } from '../../lib/syncWire.js';
 import { setSyncBaseHash, contentHashForRecord, flushBaseHashes } from '../../lib/conflictJournal.js';

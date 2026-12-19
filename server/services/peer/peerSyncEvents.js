@@ -6,7 +6,7 @@
  * applied through the same merge the snapshot path uses. Every refusal is a
  * ⏭️ log, never a throw.
  */
-import { peerSyncEventSchema } from '../../lib/peerSyncEventSchema.js';
+import { peerSyncEventSchema } from '../../lib/peer/peerSyncEventSchema.js';
 import { getPeers, resolveEffectiveCategories } from '../instances.js';
 import { authorizeRemoteMediaTombstone } from '../mediaTombstoneAuthorization.js';
 import { mergeVideoRows, applyRemoteVideoTombstones } from '../dataSync/categories/videoHistory.js';

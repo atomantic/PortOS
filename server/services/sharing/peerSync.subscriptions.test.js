@@ -30,7 +30,7 @@ import { getTrack, listTracks } from '../tracks/index.js';
 import { getProject as getMusicVideoProject, listProjects as listMusicVideoProjects } from '../musicVideo/projects.js';
 import { listAuthors } from '../authors/index.js';
 import { getLoom, listLooms } from '../fableLoom/records.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { listCursors } from './peerTombstoneCursors.js';
 import { contentHashForRecord, } from '../../lib/conflictJournal.js';
 

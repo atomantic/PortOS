@@ -1,8 +1,8 @@
 /** Generates and scores deterministic POST drills. */
 
-import { resolveEstimationTolerancePct } from '../../lib/postScoring.js';
-import { APPLIED_NUMERACY_DRILL_TYPE, generateAppliedNumeracyDrill, scoreAppliedNumeracyDrill } from '../../lib/postAppliedNumeracy.js';
-import { powersPoolForLevel } from '../../lib/postPowersLadder.js';
+import { resolveEstimationTolerancePct } from '../../lib/post/postScoring.js';
+import { APPLIED_NUMERACY_DRILL_TYPE, generateAppliedNumeracyDrill, scoreAppliedNumeracyDrill } from '../../lib/post/postAppliedNumeracy.js';
+import { powersPoolForLevel } from '../../lib/post/postPowersLadder.js';
 import { generateCognitiveDrill } from './meatspacePostCognitive.js';
 
 // Math tasks are logged under this coarse module in scored sessions, so the

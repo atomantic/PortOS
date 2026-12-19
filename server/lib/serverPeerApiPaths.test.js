@@ -3,7 +3,7 @@ import { scanServerPeerApiPaths } from '../test/helpers/serverPeerApiPaths.js';
 
 const scan = (sources) => scanServerPeerApiPaths({ sources });
 const keys = (sources) => scan(sources).map(({ method, path }) => `${method} ${path}`);
-const IMPORT = "import { peerFetch } from '../lib/peerHttpClient.js';";
+const IMPORT = "import { peerFetch } from '../lib/peer/peerHttpClient.js';";
 
 describe('scanServerPeerApiPaths', () => {
   it('folds a template-literal path, turning interpolations into :p segments and dropping the query string', () => {
@@ -83,7 +83,7 @@ describe('scanServerPeerApiPaths', () => {
   it('counts only calls bound to the peerHttpClient transport, under any alias', () => {
     expect(keys({
       'server/services/probe.js': [
-        "import { peerFetch as send } from '../lib/peerHttpClient.js';",
+        "import { peerFetch as send } from '../lib/peer/peerHttpClient.js';",
         "import { peerFetch } from './unrelated.js';",
         "export const aliased = (base) => send(`${base}/api/probe/aliased`);",
         "export const fallback = (deps, base) => (deps.peerFetch || send)(`${base}/api/probe/fallback`);",
@@ -93,7 +93,7 @@ describe('scanServerPeerApiPaths', () => {
         IMPORT,
         "export const shadowed = (peerFetch, base) => peerFetch(`${base}/api/probe/shadowed`);",
         'export async function lazy(base) {',
-        "  const { peerFetch: dial } = await import('../lib/peerHttpClient.js');",
+        "  const { peerFetch: dial } = await import('../lib/peer/peerHttpClient.js');",
         '  return dial(`${base}/api/probe/lazy`);',
         '}',
       ].join('\n'),

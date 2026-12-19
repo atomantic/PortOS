@@ -9,7 +9,7 @@ import { loadData, withData } from '../instanceIdentity.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { mergePeerMediaProviderConfig } from '../federatedMediaConsumer.js';
 import { DEFAULT_PEER_PORT } from '../../lib/ports.js';
-import { PAIR_SECRET_MIN_LENGTH } from '../../lib/peerPairing.js';
+import { PAIR_SECRET_MIN_LENGTH } from '../../lib/peer/peerPairing.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { DEFAULT_SYNC_CATEGORIES, PER_RECORD_CATEGORY_KINDS, hasOptedInCategory } from '../../lib/instanceSyncCategories.js';
 

@@ -51,7 +51,7 @@
  * scheduler graph.
  */
 
-import { canRemoveCommissionRun } from '../../lib/creativeCommissionSpec.js';
+import { canRemoveCommissionRun } from '../../lib/creative/creativeCommissionSpec.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';

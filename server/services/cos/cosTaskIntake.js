@@ -21,7 +21,7 @@ import { SWARM_COUNT_MAX, SWARM_COUNT_MIN } from '../../lib/cos/cosTaskMetadata.
 import { KEYED_REVIEWER_PINS, REVIEWER_OVERRIDE_KEYS, REVIEW_STOP_MODES, normalizeReviewers, normalizeReviewUsernames, normalizeOptionalReviewers } from '../../lib/reviewerConfig.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { PR_COMPLETIONS, PR_COMPLETION_VALUES } from '../../lib/prDisposition.js';
-import { quotaBurnProvenance, quotaBurnTaskMetadata } from '../../lib/quotaBurnOrigin.js';
+import { quotaBurnProvenance, quotaBurnTaskMetadata } from '../../lib/quota/quotaBurnOrigin.js';
 import { normalizeOrchestrationMode, normalizeOrchestrationProfile } from '../../lib/orchestrationProfile.js';
 import { TARGET_INSTANCE_KEY, getTargetInstance } from './cosTaskClaim.js';
 
@@ -129,7 +129,7 @@ export function buildTaskMetadata(taskData, taskType, { now = Date.now() } = {})
   }
   // Quota-burn provenance: which family's window this task spends, which window refuses
   // first, which burn step and on-demand request asked. The built-in lane stamps these via
-  // `lib/quotaBurnOrigin.js` through the RAW path in `cosTaskStore.js#addTask`; a
+  // `lib/quota/quotaBurnOrigin.js` through the RAW path in `cosTaskStore.js#addTask`; a
   // custom-job burn arrives here. Both spread the SAME block so the lanes cannot carry
   // different provenance (mapping keys one at a time let `quotaBurnStepId` reach disk but
   // not the agent). `quotaBurnOrigin.js` owns the why of each field.

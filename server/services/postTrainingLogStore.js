@@ -10,7 +10,7 @@
  * This module sits below both, with no imports of either.
  */
 
-import { withDerivedDayKeys } from '../lib/postStreak.js';
+import { withDerivedDayKeys } from '../lib/post/postStreak.js';
 import { getUserTimezone } from './userTimezone.js';
 import { listStoredTrainingEntries } from './postRunStore.js';
 

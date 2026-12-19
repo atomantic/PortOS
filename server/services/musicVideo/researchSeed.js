@@ -16,7 +16,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { execGit } from '../../lib/execGit.js';
 import { extractJson } from '../../lib/jsonExtract.js';

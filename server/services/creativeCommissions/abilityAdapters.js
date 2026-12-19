@@ -35,7 +35,7 @@ import {
   ABILITY_GENERATION_SPEC, GENERATION_KEY_DEFS, CREATIVE_COMMISSION_ABILITIES,
   COMMISSION_RENDER_BACKEND_AUTO,
   resolvedDefault,
-} from '../../lib/creativeCommissionSpec.js';
+} from '../../lib/creative/creativeCommissionSpec.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { buildVideoPromptGuidance } from './videoPromptGuidance.js';
 import { isStr } from '../../lib/textUtils.js';

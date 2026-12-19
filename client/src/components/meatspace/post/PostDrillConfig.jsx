@@ -16,7 +16,7 @@ import ToggleSwitch from '../../ToggleSwitch';
 import { filterSelectableModels } from '../../../lib/providers/providerModels';
 import { enabledApiProviderFilter } from '../../../lib/providers/providerTypes';
 import { GOAL_DEFS, POST_TOPICS, MODULE_LABELS, DRILL_LABELS, DRILL_DESCRIPTIONS, composedSessionDrillTypes } from './constants';
-import { COGNITIVE_PAIR_CONSTRAINTS, validateCognitivePair, dependentMin } from '../../../../../server/lib/postCognitiveConfig.js';
+import { COGNITIVE_PAIR_CONSTRAINTS, validateCognitivePair, dependentMin } from '../../../../../server/lib/post/postCognitiveConfig.js';
 import { CognitiveDrillTutorialPreview, CognitiveDrillHowItWorksButton } from './CognitiveDrillTutorial';
 
 // Modules a Full/Quick composed session can draw from (issue #2100), DERIVED
@@ -176,7 +176,7 @@ function seedLlmDrillTypes(saved) {
 
 // Deterministic cognitive drills (no LLM). Field ranges mirror the server
 // clamps in server/services/meatspace/meatspacePostCognitive.js and the Zod bounds in
-// server/lib/postValidation.js. `defaults` mirror the server DEFAULT_CONFIG so
+// server/lib/post/postValidation.js. `defaults` mirror the server DEFAULT_CONFIG so
 // the launcher and generators agree.
 //
 // No Time Limit field here (unlike the math/LLM drill meta above) — cognitive
@@ -190,7 +190,7 @@ const COGNITIVE_DRILL_META = {
   'n-back': {
     // `progressive: true` marks a laddered drill (ProgressiveBadge + toggle
     // render). `ladderFields` are the knobs the ladder actually drives per rung
-    // (server/lib/postProgression.js COGNITIVE_LADDERS) — ONLY these are hidden
+    // (server/lib/post/postProgression.js COGNITIVE_LADDERS) — ONLY these are hidden
     // while progressive is on. Fields NOT in `ladderFields` (n-back `length`,
     // digit-span `showMs`) aren't ladder-managed, so they stay visible + editable
     // even under progressive and are honestly forwarded to the drill.

@@ -21,7 +21,7 @@
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite } from '../../server/lib/fileCore.js';
-import { upgradeStoredAuditPrompt } from '../../server/lib/quotaBurnPresets.js';
+import { upgradeStoredAuditPrompt } from '../../server/lib/quota/quotaBurnPresets.js';
 
 const QUOTA_BURN_PATH = join('data', 'cos', 'quota-burn.json');
 

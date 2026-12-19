@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MAX_CONSECUTIVE_MISSED_DELIVERABLES } from '../../lib/creativeDirectorPresets.js';
+import { MAX_CONSECUTIVE_MISSED_DELIVERABLES } from '../../lib/creative/creativeDirectorPresets.js';
 
 const mockGetProject = vi.fn();
 const mockUpdateProject = vi.fn(async () => undefined);

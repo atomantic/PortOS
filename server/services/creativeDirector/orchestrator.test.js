@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { buildTimelineClips } from './orchestrator.js';
-import { presetToRenderParams } from '../../lib/creativeDirectorPresets.js';
+import { presetToRenderParams } from '../../lib/creative/creativeDirectorPresets.js';
 
 // Mocks for advanceAfterSceneSettled integration test.
 const mockRunSceneRender = vi.fn(async () => undefined);

@@ -23,8 +23,8 @@
  */
 import { peerLogLabel } from '../instances/peerRecord.js';
 import { SYNC_RESULT_REASON, syncHttpResultReason } from '../../lib/sharing/peerSyncResultReasons.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
-import { peerFetch, readPeerBody } from '../../lib/peerHttpClient.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
+import { peerFetch, readPeerBody } from '../../lib/peer/peerHttpClient.js';
 import { RESPONSE_TOO_LARGE } from '../../lib/httpClient.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
@@ -32,7 +32,7 @@ import { flushBaseHashes, withBaseHashFlushBatch } from '../../lib/conflictJourn
 import { recordEvents, registerSubscriptionAdapter } from './recordEvents.js';
 import { getPeers, enqueueReciprocalSync } from '../instances.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
-import { peerSyncPushSchema } from '../../lib/peerSyncValidation.js';
+import { peerSyncPushSchema } from '../../lib/peer/peerSyncValidation.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { getIssue } from '../pipeline/issues.js';
 import { listCollections } from '../mediaCollections.js';

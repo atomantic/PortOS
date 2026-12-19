@@ -13,7 +13,7 @@
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { resolveLlmRoutePin } from '../../lib/llmRoutePin.js';
 import {

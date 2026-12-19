@@ -4,7 +4,7 @@ import { runStagedLLM } from '../stageRunner.js';
 import { listUniverses, createUniverse, deleteUniverse } from '../universeBuilder.js';
 import { listSeries, createSeries } from '../pipeline/series.js';
 import { ARC_SHAPE_IDS, ARC_ROLES } from '../../lib/storyArc.js';
-import { IMPORTER_PROSE_EXCERPT_MAX } from '../../lib/creativeDirectorValidation.js';
+import { IMPORTER_PROSE_EXCERPT_MAX } from '../../lib/creative/creativeDirectorValidation.js';
 import { CLASSIFY_SOURCE_HEAD_CHARS, IMPORTER_CONTENT_TYPES, IMPORTER_SOURCE_CHAR_LIMIT } from '../../lib/importerContentTypes.js';
 import { isStr } from '../../lib/textUtils.js';
 import { deriveImportId, SESSION_STATUS } from '../importerSessions.js';

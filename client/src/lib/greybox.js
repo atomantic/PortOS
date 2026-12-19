@@ -1,15 +1,15 @@
 /**
  * Pure helpers for the Place greybox editor.
  *
- * The scene itself is validated server-side (`server/lib/greyboxScene.js`; the client has no zod), so
+ * The scene itself is validated server-side (`server/lib/greybox/greyboxScene.js`; the client has no zod), so
  * these build editable rows and shots, check draft cross-references and numeric bounds, and map a
  * shot's lens/aspect to the numbers a Three.js camera needs.
  */
 
-import { GREYBOX_ASPECTS, GREYBOX_SHOT_ROLE_PREFIX } from '../../../server/lib/greyboxVocabulary.js';
+import { GREYBOX_ASPECTS, GREYBOX_SHOT_ROLE_PREFIX } from '../../../server/lib/greybox/greyboxVocabulary.js';
 
 export { GREYBOX_ASPECTS };
-export { aspectRatio, fovFromFocalLength, DEFAULT_FOCAL_LENGTH_MM } from '../../../server/lib/greyboxCapture.js';
+export { aspectRatio, fovFromFocalLength, DEFAULT_FOCAL_LENGTH_MM } from '../../../server/lib/greybox/greyboxCapture.js';
 const DEFAULT_ZONE_COLOR = '#8a8f98';
 
 /** The role a shot's captured reference image carries on the place's media. */

@@ -4,7 +4,7 @@ import { extractNonPlaceholderJson } from '../lib/jsonExtract.js';
 import { clampToCharLimit } from '../lib/textUtils.js';
 import { resolveEffectiveModel, runPromptThroughProvider } from './promptRunner.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import { promptAddition } from '../lib/modelInput.js';
 
 const MAX_PROMPT_LEN = 8000;

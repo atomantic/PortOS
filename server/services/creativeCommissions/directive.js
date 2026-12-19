@@ -16,7 +16,7 @@
 import { MONTHLY_DAY_RANGES } from '../../lib/cronFields.js';
 import {
   COMMISSION_INTENT_MAX, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
-} from '../../lib/creativeBriefLimits.js';
+} from '../../lib/creative/creativeBriefLimits.js';
 
 // The CD directive `goal` this composes is fed straight into `createProject` by
 // the scheduler, which does NOT re-validate it against the route's

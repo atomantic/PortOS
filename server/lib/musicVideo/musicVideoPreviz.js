@@ -45,7 +45,7 @@
  * Units are the greybox's: meters, Y up, floor y=0; facing 0 looks along +Z.
  * Browser-safe and pure.
  */
-import { aspectRatio, DEFAULT_FOCAL_LENGTH_MM } from '../greyboxCapture.js';
+import { aspectRatio, DEFAULT_FOCAL_LENGTH_MM } from '../greybox/greyboxCapture.js';
 import { isPreMusicShot } from './musicVideoColdOpen.js';
 import { musicVideoShotPlaceId, projectRouteMaps } from './musicVideoRouteMaps.js';
 import { SHOT_CAMERA_SET_DOWN } from './musicVideoShotSheet.js';

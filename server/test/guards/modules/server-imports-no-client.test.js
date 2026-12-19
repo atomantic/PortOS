@@ -40,7 +40,7 @@ export const importsClientSource = (source) => (
 const LEGACY_TEST_CROSS_IMPORTS = new Set([
   'server/cos-runner/allowedCommands.parity.test.js',
   'server/lib/eidoverse/eidoverseWorldReset.parity.test.js',
-  'server/lib/postPowersLadder.test.js',
+  'server/lib/post/postPowersLadder.test.js',
   'server/lib/privacyValidation.mirror.test.js',
   'server/lib/spriteAnimationTracks.test.js',
   'server/services/imageTo3d/renderOptions.parity.test.js',

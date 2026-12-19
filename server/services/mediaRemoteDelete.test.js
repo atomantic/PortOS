@@ -15,7 +15,7 @@ vi.mock('./instances.js', async () => {
   const actual = await vi.importActual('./instances.js');
   return { ...actual, getPeers: async () => registry.peers };
 });
-vi.mock('../lib/peerHttpClient.js', async (importOriginal) => ({
+vi.mock('../lib/peer/peerHttpClient.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peerFetch: vi.fn((...args) => net.fetch(...args)),
 }));
@@ -26,7 +26,7 @@ vi.mock('./musicVideo/mediaPoolDelete.js', () => ({ forgetDeletedMusicVideoAsset
 vi.mock('../lib/trashFiles.js', () => ({ trashFiles: vi.fn(async () => {}) }));
 
 const { PATHS, readJSONFile, atomicWrite } = await import('../lib/fileUtils.js');
-const { peerFetch } = await import('../lib/peerHttpClient.js');
+const { peerFetch } = await import('../lib/peer/peerHttpClient.js');
 const { trashFiles } = await import('../lib/trashFiles.js');
 const { instanceEvents } = await import('./instanceEvents.js');
 const { peerSyncBus } = await import('./peer/peerSyncEventBus.js');

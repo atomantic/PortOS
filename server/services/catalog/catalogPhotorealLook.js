@@ -8,9 +8,9 @@
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
-import { resolveGreybox } from '../../lib/greyboxScene.js';
-import { greyboxPlaceBlock } from '../../lib/greyboxPrompt.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
+import { resolveGreybox } from '../../lib/greybox/greyboxScene.js';
+import { greyboxPlaceBlock } from '../../lib/greybox/greyboxPrompt.js';
 import {
   parsePhotorealLookAnswer, photorealCurrentLookBlock, photorealGreyboxBlock, photorealLookContractInstructions,
   photorealLookPrompt, photorealLookReferenceErrors, resolvePhotorealLook,

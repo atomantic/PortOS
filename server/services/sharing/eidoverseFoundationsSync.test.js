@@ -26,7 +26,7 @@ vi.mock('../instanceIdentity.js', () => ({
   getInstanceId: vi.fn().mockResolvedValue('instance-local'),
 }));
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: vi.fn().mockResolvedValue(true) }));
-vi.mock('../../lib/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', async importOriginal => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
 vi.mock('../eidoverse/eidoverseFoundationLedger.js', () => ({
   listPromotedFoundationCandidates: vi.fn().mockResolvedValue([]),
   listWithdrawnFoundationTombstones: vi.fn().mockResolvedValue([]),
@@ -46,7 +46,7 @@ import { FORCE_REVALIDATE_EVERY } from './peerSyncShared.js';
 import { getPeers } from '../instances.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import {
   applyEidoverseFoundationTombstones,
   listEidoverseFoundations,

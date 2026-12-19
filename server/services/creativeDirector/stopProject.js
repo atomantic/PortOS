@@ -22,7 +22,7 @@
  */
 
 import { getProject, updateProject, updateRun, updateScene, updatePlanStep, mutateVideoProject } from './local.js';
-import { RUN_TERMINAL_STATUSES } from '../../lib/creativeDirectorPresets.js';
+import { RUN_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 import { resolveCreativeDirectorProjectCommand } from './projectCommands.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
 

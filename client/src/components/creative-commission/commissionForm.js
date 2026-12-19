@@ -10,19 +10,19 @@
 import { describeRecurrence } from '../../lib/cronHelpers.js';
 import { BOARD_FOLLOW_UNIVERSE, BOARD_NONE } from '../../lib/styleSourceChoice.js';
 
-// The brief field caps are the server's own (server/lib/creativeBriefLimits.js),
+// The brief field caps are the server's own (server/lib/creative/creativeBriefLimits.js),
 // used here as the inputs' `maxLength`.
 export {
   COMMISSION_BRIEF_TAG_MAX, COMMISSION_INTENT_MAX, COMMISSION_NAME_MAX, COMMISSION_STYLE_SPEC_MAX,
-} from '../../../../server/lib/creativeBriefLimits.js';
+} from '../../../../server/lib/creative/creativeBriefLimits.js';
 // The generation-key spec (type/bounds/values/default) is the server's own too
-// (server/lib/creativeCommissionSpec.js, #6816) — a zod-free leaf, like the brief
+// (server/lib/creative/creativeCommissionSpec.js, #6816) — a zod-free leaf, like the brief
 // caps above, so this form derives every bound/default/option value from it
 // instead of hand-copying (the drift that left durationMode's default and the
 // video/image backend enums disagreeing with the server for months).
 import {
   GENERATION_KEY_DEFS, ABILITY_GENERATION_SPEC,
-} from '../../../../server/lib/creativeCommissionSpec.js';
+} from '../../../../server/lib/creative/creativeCommissionSpec.js';
 // The NODE-SAFE half of imageGenBackends.js (no icon or React import) — this
 // module is imported from a server-workspace parity test
 // (creativeCommissionSpec.parity.test.js), which fails with ERR_MODULE_NOT_FOUND
@@ -63,7 +63,7 @@ export const ABILITY_OPTIONS = [
 export { RENDER_BACKEND_AUTO };
 
 // Presentation-only metadata for each generation key: the server spec
-// (server/lib/creativeCommissionSpec.js, GENERATION_KEY_DEFS) owns every
+// (server/lib/creative/creativeCommissionSpec.js, GENERATION_KEY_DEFS) owns every
 // enumerable VALUE, bound, and default — this map adds only the display label
 // and, for the two render-backend-pin keys, the conditional-model-picker
 // wiring. `type: 'backend'` fields render as a mode picker plus a conditional
@@ -118,7 +118,7 @@ function buildGenerationField(key) {
 }
 
 // Per-ability generation field descriptors, built from the server's
-// per-key spec (server/lib/creativeCommissionSpec.js) so a new backend enum
+// per-key spec (server/lib/creative/creativeCommissionSpec.js) so a new backend enum
 // member or a bound change needs no edit here. The per-ability KEY LIST and
 // its display ORDER stay hand-declared — `durationMode` before
 // `targetDurationSeconds` so "how the length is chosen" reads before "the

@@ -35,8 +35,8 @@
  */
 
 import { compareNewerWins, parseTsMs } from './lwwTimestamp.js';
-import { limitWindowExpired } from './quotaReset.js';
-import { isLimitStale } from './quotaWindows.js';
+import { limitWindowExpired } from './quota/quotaReset.js';
+import { isLimitStale } from './quota/quotaWindows.js';
 import { isNonBlankStr } from './textUtils.js';
 
 // Structural bounds on ONE peer-supplied quota payload. Same reasoning as the
@@ -73,7 +73,7 @@ function sanitizeLimit(raw) {
     resetsAt: str(raw?.resetsAt, 60),
     timezone: str(raw?.timezone, 60),
     // How long this window's allowance lasts, when the adapter states it
-    // exactly (`lib/quotaWindows.js`'s `windowPeriodHours`). Additive and
+    // exactly (`lib/quota/quotaWindows.js`'s `windowPeriodHours`). Additive and
     // back-compatible: an older peer simply omits it, and staleness falls back
     // to the scope-word classifier. Carried through so a federated merge can
     // age a peer's reading against its own window, not just a local one.
@@ -177,7 +177,7 @@ export const latestFetchedAt = (cards) => (Array.isArray(cards) ? cards : []).re
  * contribution's `fetchedAt`, which can differ from what the limit itself was
  * last judged against (a peer's own stamp, taken at a different `now`) — so
  * the verdict has to be re-derived against this merge's own `now` and the
- * limit's own window period (`lib/quotaWindows.js`), the same rule a
+ * limit's own window period (`lib/quota/quotaWindows.js`), the same rule a
  * single-machine card applies.
  */
 function unifyLimits(contributions, now) {

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import migration, { liftDispatchCaps } from './226-quota-burn-unlimited-dispatch-cap.js';
-import { normalizeQuotaBurnConfig, QUOTA_BURN_UNLIMITED_DISPATCHES } from '../../server/lib/quotaBurnConfig.js';
+import { normalizeQuotaBurnConfig, QUOTA_BURN_UNLIMITED_DISPATCHES } from '../../server/lib/quota/quotaBurnConfig.js';
 
 const family = (overrides = {}) => ({
   enabled: true,

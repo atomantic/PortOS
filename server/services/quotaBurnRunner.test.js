@@ -121,7 +121,7 @@ vi.mock('./quotaBurnCompletions.js', () => ({
   }),
 }));
 
-const { normalizeQuotaBurnConfig } = await import('../lib/quotaBurnConfig.js');
+const { normalizeQuotaBurnConfig } = await import('../lib/quota/quotaBurnConfig.js');
 const { markHostShuttingDown, resetHostShutdownFlagForTests } = await import('../lib/hostShutdown.js');
 const { countQuotaBurnStepPending, invokeQuotaBurnStep } = await import('./quotaBurnInvoke.js');
 const { getQuotaBurnStatus, runQuotaBurnCycle, rotatePlanAfter, __tickQuotaBurn, __onBurnAgentCompleted, __resetQuotaBurnRunner } = await import('./quotaBurnRunner.js');

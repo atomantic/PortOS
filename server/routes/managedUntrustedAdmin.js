@@ -4,7 +4,7 @@ import { managedUntrustedCredentialSchema, managedUntrustedIdSchema } from '../l
 import { getManagedUntrustedCredentialStore } from '../services/managedUntrustedCredentials.js';
 import { isCrossOrigin } from '../../lib/portosAuthCore.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { PEER_AUTH_HEADER } from '../lib/peerHttpClient.js';
+import { PEER_AUTH_HEADER } from '../lib/peer/peerHttpClient.js';
 import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 
 // Owner provisioning for managed untrusted-content credentials, in its own

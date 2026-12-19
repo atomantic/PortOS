@@ -22,7 +22,7 @@
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import { extractJson } from '../lib/jsonExtract.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import {
   RHYTHM_SHAPES, VOICE_LAYERS, DIRGE_RHYTHM_SHAPES,
   HARMONY_PARTS, DERIVABLE_HARMONY_PARTS,

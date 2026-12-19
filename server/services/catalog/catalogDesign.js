@@ -12,7 +12,7 @@ import { catalogImageBackend, enqueueCatalogImage, readEditSourceDimensions, res
 import { assertMediaQueueRoom } from '../mediaJobQueue/index.js';
 import { partialBatchAdmissionError } from '../mediaJobQueue/admission.js';
 import { runCreativeRefinement } from '../creativeRefinement.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { previewImagePrompt } from '../imageGen/promptPreview.js';
 
 // Casting > Design. Unlike reference refinement, a design round never sends the

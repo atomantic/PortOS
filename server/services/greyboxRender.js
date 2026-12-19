@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { PREVIEW_PAGE_CSP } from '../lib/generatedPreviewSandbox.js';
-import { greyboxCaptureSettings } from '../lib/greyboxCapture.js';
+import { greyboxCaptureSettings } from '../lib/greybox/greyboxCapture.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { getGreyboxCapturePage } from './greyboxCapturePage.js';

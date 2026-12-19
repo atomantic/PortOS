@@ -118,7 +118,7 @@ const {
   isBurnEligibleCustomJob,
   resolveQuotaBurnStep,
 } = await import('./quotaBurnInvoke.js');
-const { normalizeQuotaBurnJob } = await import('../lib/quotaBurnConfig.js');
+const { normalizeQuotaBurnJob } = await import('../lib/quota/quotaBurnConfig.js');
 const { addTask } = await import('./cos/cosTaskStore.js');
 const { generateTaskFromJob: generateJobMock } = await import('./autonomousJobs.js');
 
