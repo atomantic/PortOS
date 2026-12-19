@@ -1,6 +1,6 @@
 // Reusable settings drawer with open, onClose, title, and children.
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from './icons';
 import { useScrollLock } from '../hooks/useScrollLock';
@@ -63,6 +63,7 @@ export default function Drawer({
   activeTab,            // controlled active tab id (falls back to uncontrolled)
   onTabChange,          // (id) => void — required for the controlled form
   bodyClassName = '',   // extra classes on the scroll region (e.g. multi-column grid)
+  keepTabContent = false, // keep every tab's children mounted (callers hide inactive tabs); the scroll region still resets per tab
   beforeBody = null,    // status or confirmation outside the body scroll region
   footer = null,        // primary/secondary `.port-btn` actions below the body scroll region
   closeOnEsc = true,
@@ -77,6 +78,7 @@ export default function Drawer({
   // Trap keyboard focus inside the panel while open and restore it to the
   // trigger on close (WCAG 2.4.3 / 2.1.2).
   const panelRef = useRef(null);
+  const bodyRef = useRef(null);
   useFocusTrap(open, panelRef, { isolateBackground: true });
 
   const tabList = Array.isArray(tabs) ? tabs.filter(Boolean) : null;
@@ -93,6 +95,10 @@ export default function Drawer({
     : tabIds.includes(internalTab) ? internalTab
     : tabIds[0];
   const changeTab = onTabChange || setInternalTab;
+  // A kept-mounted body would otherwise carry one tab's scroll position into the next.
+  useEffect(() => {
+    if (keepTabContent && bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [currentTab, keepTabContent]);
 
   // Esc goes through Modal's shared stack rather than a private window
   // listener: the top-most layer alone receives it (a drawer over a modal, or
@@ -165,9 +171,11 @@ export default function Drawer({
         {beforeBody}
         {/* One body element for both modes. When tabbed, `key={currentTab}`
             remounts the panel on switch so each tab's scroll resets — no single
-            accumulated page-length scroll. */}
+            accumulated page-length scroll. `keepTabContent` skips the remount so
+            callers can keep visited tabs mounted (hidden), and resets scroll instead. */}
         <div
-          key={hasTabs ? currentTab : undefined}
+          ref={bodyRef}
+          key={hasTabs && !keepTabContent ? currentTab : undefined}
           {...(hasTabs && {
             id: tabPanelId(tabPrefix, currentTab),
             role: 'tabpanel',

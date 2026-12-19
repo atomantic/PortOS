@@ -1,6 +1,6 @@
 import { overMindLimit } from './MindInputCount.jsx';
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { MIND_CONTEXT_VIEWS } from './mindContextViews.js';
 import { Brain, Eye, RefreshCw, Save } from '../icons';
 import {
@@ -111,7 +111,8 @@ const harnessTone = (recommendation) => recommendation === 'recommended'
   ? 'success'
   : recommendation === 'unavailable' ? 'error' : 'info';
 
-export default function PersistentMindContextPanel({ context, limits, view, onViewChange, onOpenTools, onAccessSaved, onOpenProfile, runtimeDetails }) {
+// `active` is false while the drawer shows another panel; the panel then stays mounted only for the role editor.
+export default function PersistentMindContextPanel({ context, limits, view, onViewChange, onOpenTools, onAccessSaved, onOpenProfile, runtimeDetails, active = true }) {
   const { data, loading, error, refetch, updateData } = context;
   const [promptEdit, setPromptEdit] = useState(null);
   const [playbookEdit, setPlaybookEdit] = useState(null);
@@ -119,6 +120,12 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
   const [savingPlaybook, setSavingPlaybook] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  // The role editor stays mounted once shown so its unsaved draft survives switching to another view.
+  const [roleVisited, setRoleVisited] = useState(view === 'role');
+  // The identity draft is not guarded, so leaving the panel resets it, as before.
+  useEffect(() => {
+    if (!active) setPromptEdit(null);
+  }, [active]);
   const savedPrompt = promptDraft(data);
   const savedPlaybook = playbookDraft(data);
   const draft = promptEdit ?? savedPrompt;
@@ -180,6 +187,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
   if (loading && !data) return <div className="flex justify-center p-10"><BrailleSpinner text="Loading mind context" /></div>;
 
   const roleView = view === 'role';
+  if (roleView && !roleVisited) setRoleVisited(true);
   const dirty = roleView ? playbookDirty : promptDirty;
   const savingCurrent = roleView ? savingPlaybook : saving;
   const overLimit = roleView ? playbookOverLimit : promptOverLimit;
@@ -201,7 +209,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
       />
 
       <div id={`${panelPrefix}-${view}`} role="tabpanel" aria-labelledby={tabButtonId(panelPrefix, view)} className="space-y-4">
-      {roleView && <div className="space-y-4">
+      {roleVisited && <div hidden={!roleView} className="space-y-4">
       <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-playbook-heading">
         <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">What do you want Mind to do?</h3>
         <p className="mt-1 text-xs text-port-text-muted">Choose a role. Saving starts no wakes and grants no tools.</p>
@@ -275,7 +283,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
 
       )}
 
-      {view === 'inspect' && <div className="space-y-4">
+      {view === 'inspect' && active && <div className="space-y-4">
       {runtimeDetails}
       <MemoryReflection />
       <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-architecture-heading">
