@@ -5,6 +5,7 @@ import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../
 import { request } from '../lib/testHelper.js';
 import { isAuthEnabled } from '../services/auth.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
+import { ServerError } from '../lib/errorHandler.js';
 import { revealFleetLlmKey } from '../services/fleetLlmHost.js';
 import { createPortOSProviderRoutes } from './providers.js';
 
@@ -86,6 +87,14 @@ describe('fleet host key authorization', () => {
     expect(res.body.code).toBe('AUTH_REQUIRED');
     expect(res.body).not.toHaveProperty('apiKey');
     expect(revealFleetLlmKey).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 FLEET_HOST_KEY_NOT_CONFIGURED before host setup has written a key', async () => {
+    revealFleetLlmKey.mockRejectedValueOnce(new ServerError('Fleet host API key is not configured. Complete model host setup first.', { status: 404, code: 'FLEET_HOST_KEY_NOT_CONFIGURED' }));
+    const res = await reveal(local);
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('FLEET_HOST_KEY_NOT_CONFIGURED');
+    expect(res.body).not.toHaveProperty('apiKey');
   });
 
   it.each([
