@@ -86,6 +86,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/db/schema/post.js',
       'server/routes/meatspacePost*',
       'server/services/meatspace/meatspacePost*',
+      'server/services/meatspace/meatspacePostMemory/**',
       'server/services/{postActivityStreak,postRunDb,postRunStore,postTrainingLogStore}*',
       'client/src/pages/Post.jsx',
       'client/src/components/meatspace/post/**',
