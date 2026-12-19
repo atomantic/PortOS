@@ -83,7 +83,7 @@ export default function MidiGatedModal({ open, repo, onSaved, onClose }) {
               <button
                 type="button"
                 onClick={onSaved}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80"
+                className="port-studio-btn port-studio-btn-primary gap-1.5"
               >
                 <RotateCw size={14} />
                 Retry transcription

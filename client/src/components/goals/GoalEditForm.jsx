@@ -246,7 +246,7 @@ export default function GoalEditForm({
         )}
       </div>
       <div className="flex gap-2">
-        <button onClick={saveEdit} disabled={saving} className="px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+        <button onClick={saveEdit} disabled={saving} className="port-btn port-btn-primary">
           {saving ? 'Saving…' : 'Save'}
         </button>
         <button onClick={onCancel} className="px-3 py-1.5 text-sm rounded bg-port-border text-gray-300">

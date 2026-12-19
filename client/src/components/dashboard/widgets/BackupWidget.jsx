@@ -364,7 +364,7 @@ const BackupWidget = memo(function BackupWidget() {
         <button
           onClick={handleBackupNow}
           disabled={triggering || isRunning}
-          className="flex items-center gap-2 px-3 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[40px]"
+          className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
         >
           {triggering ? (
             <BrailleSpinner />

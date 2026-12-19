@@ -292,7 +292,7 @@ export default function AccountsTab() {
           </button>
           <button
             onClick={() => { setShowForm(true); setEditingId(null); setForm(EMPTY_FORM); }}
-            className="flex items-center gap-2 px-3 py-2 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 transition-colors min-h-[40px]"
+            className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
           >
             <Plus className="w-4 h-4" />
             <span className="text-sm">Add Account</span>
@@ -441,7 +441,7 @@ export default function AccountsTab() {
             <button
               onClick={handleSubmit}
               disabled={saving || !form.platform || !form.username}
-              className="flex items-center gap-2 px-3 py-1.5 text-sm bg-port-accent text-white rounded-lg hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="port-btn port-btn-primary flex gap-2"
             >
               {saving ? (
                 <BrailleSpinner />
@@ -471,7 +471,7 @@ export default function AccountsTab() {
           </p>
           <button
             onClick={() => setShowForm(true)}
-            className="inline-flex items-center gap-2 px-3 py-1.5 text-sm bg-port-accent text-white rounded-lg hover:bg-port-accent/80 transition-colors"
+            className="port-btn port-btn-primary gap-2"
           >
             <Plus className="w-4 h-4" />
             Add Your First Account

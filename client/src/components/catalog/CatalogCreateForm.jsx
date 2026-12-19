@@ -83,7 +83,7 @@ export default function CatalogCreateForm({ form, setForm, types, getType, unive
         <button
           type="submit"
           disabled={creating || !form.name.trim() || !universeAvailable}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+          className="port-btn port-btn-primary gap-2 min-h-[40px]"
         >
           {creating ? <Loader2 size={14} className="animate-spin" /> : null}
           Create

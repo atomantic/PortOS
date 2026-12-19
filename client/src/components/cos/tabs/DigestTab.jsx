@@ -218,7 +218,7 @@ export default function DigestTab() {
         <button
           onClick={handleGenerate}
           disabled={generating}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50"
+          className="port-btn port-btn-primary flex gap-2"
         >
           <RefreshCw size={14} className={generating ? 'animate-spin' : ''} />
           {generating ? 'Generating...' : 'Refresh Digest'}

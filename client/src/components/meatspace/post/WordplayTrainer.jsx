@@ -586,7 +586,7 @@ function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = n
           </div>
           <button
             onClick={handleSubmit}
-            className="w-full px-6 py-3 bg-port-accent hover:bg-port-accent/80 text-white font-medium rounded-lg transition-colors"
+            className="port-btn port-btn-primary w-full px-6 py-3"
           >
             Retry scoring
           </button>

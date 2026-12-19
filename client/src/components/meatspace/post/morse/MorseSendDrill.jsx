@@ -134,7 +134,7 @@ export default function MorseSendDrill({ keying, prefs, progress, onExit, onCont
         </div>
       ) : (
         <div className="flex gap-3">
-          <button onClick={decodeNow} className="flex-1 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 text-white font-medium rounded-lg transition-colors">
+          <button onClick={decodeNow} className="port-btn port-btn-primary flex-1">
             Check
           </button>
           <button onClick={keying.clear} className="px-4 py-2.5 bg-port-card border border-port-border hover:border-port-accent text-gray-300 rounded-lg transition-colors">

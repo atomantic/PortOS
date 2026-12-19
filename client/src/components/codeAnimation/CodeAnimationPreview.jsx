@@ -20,7 +20,7 @@ import CodeAnimationTransport from './CodeAnimationTransport';
 // (a page that never answers the handshake must not leave Record spinning).
 const RECORD_GRACE_SECONDS = 30;
 
-const BUTTON_PRIMARY = 'inline-flex items-center gap-2 rounded-lg bg-port-accent px-3 py-1.5 text-sm text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40';
+const BUTTON_PRIMARY = 'port-btn port-btn-primary gap-2';
 const BUTTON_SECONDARY = 'inline-flex items-center gap-2 rounded-lg border border-port-border px-3 py-1.5 text-sm text-gray-200 hover:border-port-accent disabled:cursor-not-allowed disabled:opacity-40';
 
 const slug = (text) => (text || 'code-animation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'code-animation';

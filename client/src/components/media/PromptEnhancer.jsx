@@ -134,7 +134,7 @@ export default function PromptEnhancer({
               type="button"
               onClick={handleEnhance}
               disabled={disabled || enhancing || !prompt?.trim()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 min-h-[36px]"
+              className="port-studio-btn port-studio-btn-primary gap-1.5 min-h-[36px]"
             >
               {enhancing ? (
                 <>

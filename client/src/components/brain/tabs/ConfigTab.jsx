@@ -194,7 +194,7 @@ export default function ConfigTab({ onRefresh }) {
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50"
+            className="port-btn port-btn-primary flex gap-2"
           >
             {saving ? (
               <>
@@ -469,7 +469,7 @@ export default function ConfigTab({ onRefresh }) {
           <button
             onClick={handleSave}
             disabled={saving}
-            className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50"
+            className="port-btn port-btn-primary flex gap-2"
           >
             {saving ? (
               <>

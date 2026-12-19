@@ -141,7 +141,7 @@ export default function MindAnnotationDrawer({
             </div>
             <LimitedTextarea requireLimit limit={mind?.limits?.annotation} id="mind-annotation-text" value={annotationText} onChange={(event) => changeAnnotationText(event.target.value)} rows={4} className="w-full resize-y rounded-xl border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text focus:border-port-accent focus:outline-none" placeholder="Add context or an idea…" />
             {annotationError && <p role="alert" className="text-sm text-port-error">{annotationError} — Retry uses the same id.</p>}
-            <button type="submit" disabled={!annotationText.trim() || annotationSubmitting || overMindLimit(annotationText, mind?.limits?.annotation)} title={overMindLimit(annotationText, mind?.limits?.annotation) ? 'Note exceeds the limit or limits are unavailable' : undefined} className="rounded-full bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50">{annotationSubmitting ? 'Adding note…' : annotationError ? 'Retry note' : 'Add note'}</button>
+            <button type="submit" disabled={!annotationText.trim() || annotationSubmitting || overMindLimit(annotationText, mind?.limits?.annotation)} title={overMindLimit(annotationText, mind?.limits?.annotation) ? 'Note exceeds the limit or limits are unavailable' : undefined} className="port-btn port-btn-primary rounded-full">{annotationSubmitting ? 'Adding note…' : annotationError ? 'Retry note' : 'Add note'}</button>
           </form>
         </div>
       ) : (

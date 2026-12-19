@@ -134,7 +134,7 @@ function LoraEditForm({ lora, displayName, onSaved, onCancel }) {
         <button
           type="submit"
           disabled={saving}
-          className="min-h-[44px] pointer-fine:sm:min-h-9 inline-flex items-center gap-1 px-3 py-1.5 rounded bg-port-accent text-white text-xs font-medium hover:bg-port-accent/90 disabled:opacity-50"
+          className="port-studio-btn port-studio-btn-primary min-h-[44px] pointer-fine:sm:min-h-9 gap-1"
         >
           {saving ? <BrailleSpinner /> : <Check size={12} />} Save
         </button>

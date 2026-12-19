@@ -51,7 +51,7 @@ export function CivitaiInstallForm({ installs, auth, onManageKey }) {
         <button
           type="submit"
           disabled={installing || !installUrl.trim()}
-          className="min-h-11 bg-port-accent text-white px-4 rounded text-sm font-medium hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          className="port-btn port-btn-primary min-h-11 flex gap-2"
         >
           {installing ? 'Downloading…' : 'Install'}
         </button>
@@ -95,7 +95,7 @@ export function HfInstallForm({ installs }) {
         <button
           type="submit"
           disabled={hfInstalling || !!installingVideoKey || !hfUrl.trim()}
-          className="min-h-11 bg-port-accent text-white px-4 rounded text-sm font-medium hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+          className="port-btn port-btn-primary min-h-11 flex gap-2"
         >
           {hfInstalling ? (hfPct != null ? `Downloading ${hfPct}%` : 'Downloading…') : 'Install'}
         </button>
@@ -128,7 +128,7 @@ export function HfInstallForm({ installs }) {
                   { family },
                 )}
                 disabled={hfInstalling}
-                className="min-h-11 bg-port-accent text-white px-3 rounded text-xs font-medium hover:bg-port-accent/90 disabled:opacity-50"
+                className="port-studio-btn port-studio-btn-primary min-h-11"
               >
                 {hfInstalling ? (hfPct != null ? `Installing ${hfPct}%` : 'Installing…') : `Install as ${label}`}
               </button>

@@ -49,7 +49,7 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
             type="button"
             onClick={() => onSave({ prompt, negativePrompt: negative })}
             disabled={!dirty || saving}
-            className="min-h-[38px] rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50"
+            className="port-btn port-btn-primary min-h-[38px]"
           >
             {saving ? 'Saving…' : 'Save prompt'}
           </button>

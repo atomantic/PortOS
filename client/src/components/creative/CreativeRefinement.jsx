@@ -93,7 +93,7 @@ export default function CreativeRefinement({ initialDraft, fieldLimits = {}, con
         onApply(patch); setHasProposal(false); setResolutions({});
       }} className="min-h-11 rounded border border-port-accent px-3 py-2 text-sm text-port-accent hover:bg-port-accent/10 disabled:opacity-40">Apply proposal to editor</button>
       {onFork && <button type="button" disabled={busy || proposalOverLimit || !patchEntries.length} onClick={() => onFork(Object.fromEntries(patchEntries))}
-        className="ml-2 min-h-11 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-40">Save as fork…</button>}
+        className="port-btn port-btn-primary ml-2 min-h-11">Save as fork…</button>}
     </div>}
   </section>;
 }

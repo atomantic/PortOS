@@ -13,7 +13,7 @@ import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 export const imageSrc = (filename) => `/data/images/${encodeURIComponent(filename)}`;
 export const explorePath = (filename) => `/explorer/${encodeURIComponent(filename)}`;
 export const exploreButtonClass = 'min-h-11 inline-flex items-center justify-center gap-1.5 rounded border border-port-accent px-3 py-2 text-sm text-port-accent hover:bg-port-accent/10 disabled:opacity-40';
-export const explorePrimaryClass = 'min-h-11 inline-flex items-center justify-center gap-1.5 rounded bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:opacity-50';
+export const explorePrimaryClass = 'port-btn port-btn-primary min-h-11 gap-1.5';
 export const exploreIconClass = 'h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full text-gray-300 hover:bg-port-border/60 hover:text-white disabled:opacity-40';
 export const exploreSendClass = 'h-11 w-11 shrink-0 inline-flex items-center justify-center rounded-full bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-40';
 export const exploreBarClass = 'flex items-end gap-1.5';

@@ -81,7 +81,7 @@ const AppTile = memo(function AppTile({ app, onUpdate }) {
             href={appUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-2.5 py-1 text-xs rounded bg-port-accent hover:bg-port-accent/80 text-white transition-colors inline-flex items-center"
+            className="port-studio-btn port-studio-btn-primary"
             aria-label={`Open ${app.name} UI in new tab`}
           >
             Open

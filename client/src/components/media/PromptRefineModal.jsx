@@ -159,7 +159,7 @@ function PromptRefineModalBody({ item, open, onClose, imageCollectionName }) {
             type="button"
             onClick={runRefine}
             disabled={!canRefine}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90"
+            className="port-btn port-btn-primary gap-2"
           >
             <Wand2 className="w-4 h-4" />
             {refining ? 'Refining...' : (hasResult ? 'Refine Prompt again' : 'Refine Prompt')}

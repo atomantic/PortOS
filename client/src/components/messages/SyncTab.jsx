@@ -370,7 +370,7 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
                     <div className="flex gap-2 mt-2">
                       <button
                         onClick={() => handleSaveSelectors(provider)}
-                        className="px-3 py-1 bg-port-accent text-white rounded text-xs hover:bg-port-accent/80"
+                        className="port-studio-btn port-studio-btn-primary"
                       >
                         {savingSelectors ? 'Saving…' : 'Save'}
                       </button>

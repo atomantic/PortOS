@@ -68,7 +68,7 @@ export default function AudioTimingPanel({ project, tracks, onApplied, disabled 
         </div>)}
         <p>Rebuild estimate: {formatCount(preview.estimate.minGenerations)}–{formatCount(preview.estimate.maxGenerations)} shot repairs, up to {seconds(preview.estimate.maxSeconds)}. Price depends on the selected repair backend. Apply starts no generation.</p>
         {preview.blockers.map((blocker, index) => <p key={index} role="alert">{blocker}</p>)}
-        <button disabled={!preview.canApply || busy || disabled} onClick={apply} className="min-h-[44px] rounded bg-port-accent px-3 text-white">Apply timing revision</button>
+        <button disabled={!preview.canApply || busy || disabled} onClick={apply} className="port-btn port-btn-primary min-h-[44px]">Apply timing revision</button>
       </div>}
       <button disabled={busy} onClick={cancel} className="min-h-[44px] text-sm">Cancel timing revision</button>
     </section>

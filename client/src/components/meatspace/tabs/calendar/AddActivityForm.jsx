@@ -102,7 +102,7 @@ export default function AddActivityForm({ onAdd, initial, onCancel, submitLabel 
         </FormField>
       </div>
       <div className="flex gap-2">
-        <button type="submit" className="px-3 py-1.5 bg-port-accent text-white text-sm rounded hover:bg-port-accent/80 transition-colors">
+        <button type="submit" className="port-btn port-btn-primary">
           {submitLabel}
         </button>
         <button type="button" onClick={close} className="px-3 py-1.5 text-gray-400 text-sm hover:text-white transition-colors">

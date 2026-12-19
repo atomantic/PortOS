@@ -34,7 +34,7 @@ export default function PersistentMindThinkingRequests({ catalog, capabilities, 
       </label>)}
       {!catalog?.presets?.length && <p className="text-sm text-port-text-muted">No eligible presets. Save a preset using a configured local API runtime first. Account-backed and unknown routes are unavailable.</p>}
     </fieldset>
-    <button type="button" disabled={saving || !catalog} className="min-h-10 rounded bg-port-accent px-3 text-white disabled:opacity-50" onClick={() => act(async () => {
+    <button type="button" disabled={saving || !catalog} className="port-btn port-btn-primary min-h-10" onClick={() => act(async () => {
       const result = await updateCosConfig({ persistentMindCapabilities: { chooseThinkingPreset: enabled, thinkingPresetAllowlist: ids } }, { silent: true });
       onSaved(result.persistentMindCapabilities);
       if (!enabled) onCancelled();

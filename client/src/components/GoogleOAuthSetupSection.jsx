@@ -43,7 +43,7 @@ export default function GoogleOAuthSetupSection({ setup, intro, className = '' }
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               onClick={continueAutoSetup}
-              className="flex items-center gap-1 rounded bg-port-accent px-3 py-1.5 text-xs text-white hover:bg-port-accent/80"
+              className="port-studio-btn port-studio-btn-primary flex gap-1"
             >
               <Wand2 size={12} /> Continue
             </button>
@@ -89,7 +89,7 @@ export default function GoogleOAuthSetupSection({ setup, intro, className = '' }
           <button
             onClick={saveCredentials}
             disabled={saving || !form.clientId || !form.clientSecret}
-            className="flex items-center gap-1 rounded bg-port-accent px-2.5 py-1.5 text-xs text-white hover:bg-port-accent/80 disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary flex gap-1"
           >
             {saving ? 'Saving...' : 'Save & Authorize'}
           </button>

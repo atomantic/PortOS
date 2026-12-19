@@ -932,7 +932,7 @@ export default function DailyLogTab() {
             <button
               onClick={handleSave}
               disabled={!readReady || saving || !dirty}
-              className="flex shrink-0 items-center gap-1 px-3 min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-[40px] pointer-fine:sm:min-w-0 justify-center rounded bg-port-accent text-white text-sm hover:bg-port-accent/80 disabled:opacity-50"
+              className="port-btn port-btn-primary flex shrink-0 gap-1 min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-[40px] pointer-fine:sm:min-w-0"
               aria-label="Save"
             >
               <Save size={14} />
@@ -1024,7 +1024,7 @@ export default function DailyLogTab() {
               <button
                 type="submit"
                 disabled={appending || !quickAppend.trim()}
-                className="px-3 min-h-[40px] rounded bg-port-accent text-white text-sm disabled:opacity-50"
+                className="port-btn port-btn-primary min-h-[40px]"
               >
                 {appending ? '…' : 'Append'}
               </button>

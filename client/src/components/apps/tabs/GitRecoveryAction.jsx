@@ -52,7 +52,7 @@ Finally fetch again and verify the actual app checkout is on the default branch,
   }, { errorMessage: 'Could not queue Git recovery' });
   return <>
     {queued ? <Link to="/cos/agents" className="text-sm text-port-accent underline">Recovery queued · View agents</Link> :
-      <button disabled={disabled} onClick={() => setOpen(true)} className="min-h-[40px] rounded-lg bg-port-accent px-4 py-2 text-sm text-white disabled:opacity-50">Resolve with agent</button>}
+      <button disabled={disabled} onClick={() => setOpen(true)} className="port-btn port-btn-primary min-h-[40px]">Resolve with agent</button>}
     <Modal open={open} onClose={() => !queueing && setOpen(false)} ariaLabelledBy="git-recovery-title" panelClassName="bg-port-card border border-port-border rounded-xl" backdropClassName="bg-black/50">
       <div className="p-4 space-y-4">
         <h3 id="git-recovery-title" className="font-medium">Resolve pending Git work</h3>
@@ -62,7 +62,7 @@ Finally fetch again and verify the actual app checkout is on the default branch,
         {!error && !providers.length && <p role="status">Loading available agent providers…</p>}
         <div className="flex justify-end gap-3">
           <button disabled={queueing} onClick={() => setOpen(false)}>Cancel</button>
-          <button disabled={!runnable || queueing || disabled} onClick={queue} className="min-h-[44px] rounded-lg bg-port-accent px-4 py-2 text-white disabled:opacity-50">{queueing ? 'Queueing…' : 'Start recovery agent'}</button>
+          <button disabled={!runnable || queueing || disabled} onClick={queue} className="port-btn port-btn-primary min-h-[44px]">{queueing ? 'Queueing…' : 'Start recovery agent'}</button>
         </div>
       </div>
     </Modal>

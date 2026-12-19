@@ -334,7 +334,7 @@ function PickedActions({ ingredientId, take, isCanon, forms, images, disabled, o
       <div className="min-w-0 flex-1 space-y-2">
         <p className="text-sm font-semibold">{isCanon ? 'Current canon' : 'Picked take'}</p>
         <div className="flex flex-wrap gap-2">
-          {!isCanon && <button type="button" onClick={onAnchor} disabled={disabled} className="min-h-11 inline-flex items-center gap-1 rounded bg-port-accent px-3 text-sm text-white disabled:opacity-40">
+          {!isCanon && <button type="button" onClick={onAnchor} disabled={disabled} className="port-btn port-btn-primary min-h-11 gap-1">
             <Anchor size={14} aria-hidden="true" /> {formKey(take) ? 'Make anchor for this age' : 'Make canon'}</button>}
           <button type="button" onClick={onClose} className="min-h-11 px-3 text-sm text-gray-400">Unpick</button>
         </div>

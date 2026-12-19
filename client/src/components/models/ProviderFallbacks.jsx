@@ -132,7 +132,7 @@ export default function ProviderFallbacks() {
           <Plus size={14} aria-hidden="true" /> Add step
         </button>
         <button type="button" onClick={save} disabled={!dirty || saving}
-          className="inline-flex items-center gap-1.5 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">
+          className="port-btn port-btn-primary gap-1.5">
           <Save size={14} aria-hidden="true" /> {saving ? 'Saving…' : 'Save'}
         </button>
       </div>

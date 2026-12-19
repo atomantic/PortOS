@@ -126,7 +126,7 @@ export default function LifestyleTab() {
           type="button"
           onClick={handleSave}
           disabled={saving}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50 pointer-coarse:min-h-11"
+          className="port-btn port-btn-primary flex gap-1.5 pointer-coarse:min-h-11"
         >
           <Save size={14} />
           {saving ? 'Saving...' : 'Save'}

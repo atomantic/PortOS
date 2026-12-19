@@ -223,7 +223,7 @@ export default function PersonasTab({ onRefresh }) {
         {!showCreate && (
           <button
             onClick={() => { setShowCreate(true); setCreateForm(makeEmptyForm()); }}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 shrink-0"
+            className="port-btn port-btn-primary flex gap-2 min-h-[44px] shrink-0"
           >
             <Plus className="w-4 h-4" />
             New Persona
@@ -240,7 +240,7 @@ export default function PersonasTab({ onRefresh }) {
             <button
               onClick={createPersona}
               disabled={busy || isTextOverLimit(createForm.instructions, PERSONA_INSTRUCTIONS_LIMIT)}
-              className="flex items-center gap-2 px-4 py-2 min-h-[40px] bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50"
+              className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
             >
               <Check className="w-4 h-4" /> Create
             </button>
@@ -278,7 +278,7 @@ export default function PersonasTab({ onRefresh }) {
                       <button
                         onClick={() => saveEdit(persona.id)}
                         disabled={busy || isTextOverLimit(editForm.instructions, PERSONA_INSTRUCTIONS_LIMIT)}
-                        className="flex items-center gap-2 px-4 py-2 min-h-[40px] bg-port-accent text-white rounded-lg hover:bg-port-accent/80 disabled:opacity-50"
+                        className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
                       >
                         <Check className="w-4 h-4" /> Save
                       </button>

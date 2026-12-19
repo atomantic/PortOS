@@ -490,7 +490,7 @@ function ProductionBatchControls({
             type="button"
             onClick={startBatch}
             disabled={startingBatch || resumingBatch || savingRenderFormat || !canStart}
-            className="flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary flex gap-1.5"
           >
             {startingBatch ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
             {assetScope === 'images' ? 'Generate Storyboard Images' : 'Start Batch Production'}

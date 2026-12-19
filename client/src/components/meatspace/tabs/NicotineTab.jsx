@@ -273,7 +273,7 @@ export default function NicotineTab() {
               <button
                 type="submit"
                 disabled={logging || !mgPerUnit}
-                className="flex items-center gap-1 px-3 py-2 min-h-[40px] pointer-coarse:min-h-11 bg-port-accent text-white rounded-lg text-xs font-medium hover:bg-port-accent/80 disabled:opacity-50"
+                className="port-studio-btn port-studio-btn-primary flex gap-1 min-h-[40px] pointer-coarse:min-h-11"
               >
                 {logging ? <BrailleSpinner /> : <Plus size={12} />}
                 Log

@@ -134,7 +134,7 @@ export default function ReviewPanel({
               type="button"
               onClick={onRetryIssues}
               disabled={retryingIssues}
-              className="mt-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed text-white px-3 py-1.5 rounded text-xs font-medium flex items-center gap-1.5"
+              className="port-studio-btn port-studio-btn-primary mt-2 flex gap-1.5"
             >
               {retryingIssues ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileInput className="w-3.5 h-3.5" />}
               {retryingIssues ? 'Retrying…' : 'Retry issue split'}

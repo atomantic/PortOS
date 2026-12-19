@@ -182,7 +182,7 @@ export default function VideoUpscaleDrawer({
             type="button"
             onClick={handleSubmit}
             disabled={submitting || !!item?.upscaledFrom || methodUnavailable || (method === 'topaz' && (!quote || quoting))}
-            className="px-3 py-1.5 text-xs rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+            className="port-studio-btn port-studio-btn-primary flex gap-1.5"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             {method === 'topaz' ? 'Start Topaz upscale' : method === 'fal-seedvr2' ? 'Start SeedVR2 upscale' : method === 'realesrgan' ? 'Start Real-ESRGAN upscale' : 'Upscale 2×'}

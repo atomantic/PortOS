@@ -281,7 +281,7 @@ export default function AlbumsManager() {
         <button
           type="button"
           onClick={startCreate}
-          className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium shrink-0"
+          className="port-btn port-btn-primary gap-2 shrink-0"
         >
           <Plus size={16} aria-hidden="true" /> New Album
         </button>
@@ -336,7 +336,7 @@ export default function AlbumsManager() {
           ) : !isCreate && !selected ? (
             <div className="text-gray-500 text-sm">
               <p>Select an album to edit, or create a new one.</p>
-              <button type="button" onClick={startCreate} className="mt-3 inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium">
+              <button type="button" onClick={startCreate} className="port-btn port-btn-primary mt-3 gap-2">
                 <Plus size={16} aria-hidden="true" /> New Album
               </button>
             </div>
@@ -425,7 +425,7 @@ export default function AlbumsManager() {
               </Field>
 
               <div className="flex items-center gap-2 pt-1 flex-wrap">
-                <button type="button" onClick={handleSave} disabled={saving || !form.title.trim() || overLimit} className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50">
+                <button type="button" onClick={handleSave} disabled={saving || !form.title.trim() || overLimit} className="port-btn port-btn-primary gap-2">
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
                   {isCreate ? 'Create' : 'Save'}
                 </button>

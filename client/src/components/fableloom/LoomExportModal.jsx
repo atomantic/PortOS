@@ -158,7 +158,7 @@ export default function LoomExportModal({ loom, open = true, onClose }) {
       {jobError && <p role="alert">{jobError}</p>}
     </div>
     <div className="flex flex-wrap gap-3">
-      <button disabled={busy || !!running || !checked?.canBuild} onClick={start} className="rounded bg-port-accent px-3 py-2 text-white disabled:opacity-50">Build ZIP</button>
+      <button disabled={busy || !!running || !checked?.canBuild} onClick={start} className="port-btn port-btn-primary">Build ZIP</button>
       {running && <button disabled={busy} onClick={cancel} className="rounded border border-port-border px-3 py-2">Cancel export</button>}
       {jobId && (error || jobError) && <button onClick={() => { controller.current?.(); }} className="rounded border border-port-border px-3 py-2">Refresh selected job</button>}
       {job?.jobId === jobId && job?.status === 'completed' && <button disabled={busy} onClick={download} className="rounded border border-port-border px-3 py-2">Download selected ZIP</button>}

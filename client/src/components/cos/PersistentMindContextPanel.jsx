@@ -347,7 +347,7 @@ export default function PersistentMindContextPanel({ context, limits, view, onVi
           <p role="status" className="mr-auto text-xs text-port-text-muted">{dirty ? 'Unsaved changes' : ''}</p>
           <button type="button" onClick={roleView ? savePlaybook : savePrompt} disabled={!(roleView ? canSavePlaybook : canSavePrompt)}
             title={overLimit ? 'Text exceeds the limit or limits are unavailable' : undefined}
-            className="flex min-h-11 items-center gap-2 rounded bg-port-accent px-3 text-sm font-medium text-white disabled:opacity-50">
+            className="port-btn port-btn-primary flex min-h-11 gap-2">
             <Save size={14} aria-hidden="true" /> {savingCurrent ? 'Saving…' : roleView ? 'Save playbook' : 'Save prompt'}
           </button>
         </div>

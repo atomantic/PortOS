@@ -66,7 +66,7 @@ export default function MoodBoardCollagePanel({ board, onBoardChange }) {
           type="button"
           onClick={handleBuild}
           disabled={building}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+          className="port-btn port-btn-primary flex gap-1.5"
         >
           <LayoutGrid className={`w-4 h-4 ${building ? 'animate-pulse' : ''}`} aria-hidden="true" />
           {building ? 'Building…' : 'Build collage'}

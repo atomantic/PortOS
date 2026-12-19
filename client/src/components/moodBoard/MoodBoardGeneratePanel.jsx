@@ -144,7 +144,7 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
         {disabled && <p className="text-xs text-port-warning">Save the board prompt before generating.</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => generate()} disabled={!ready}
-            className="min-h-[44px] px-3 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50">
+            className="port-btn port-btn-primary min-h-[44px]">
             {submitting ? 'Starting…' : request.current ? 'Retry request' : 'Generate images'}
           </button>
           {job?.status === 'failed' && <button type="button" onClick={() => generate(true)} disabled={!ready}

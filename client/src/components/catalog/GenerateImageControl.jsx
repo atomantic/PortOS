@@ -151,7 +151,7 @@ export default function GenerateImageControl({ ingredientId, name, description, 
       <div className="flex items-center justify-end gap-2">
         <button type="button" onClick={close} disabled={starting || prefilling} className="text-xs px-3 py-2 rounded border border-port-border text-gray-400 hover:text-white disabled:opacity-50">Cancel</button>
         <button type="button" onClick={handleRender} disabled={disabled || starting || prefilling || !!sourceError || !prompt.trim()}
-          className="inline-flex items-center gap-1 text-xs px-3 py-2 rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed">
+          className="port-studio-btn port-studio-btn-primary gap-1">
           {starting ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Sparkles size={12} aria-hidden="true" />} Render
         </button>
       </div>

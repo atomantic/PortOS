@@ -57,7 +57,7 @@ export default function AugmentPreview({
           type="button"
           onClick={onApply}
           disabled={applying || accepted.size === 0}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent text-white text-xs disabled:opacity-40"
+          className="port-studio-btn port-studio-btn-primary gap-1.5"
         >
           {applying ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
           Apply {accepted.size || ''}

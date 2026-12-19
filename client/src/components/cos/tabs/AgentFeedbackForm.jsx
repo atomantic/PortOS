@@ -111,7 +111,7 @@ export default function AgentFeedbackForm({ agent, remote, onFeedbackChange }) {
             <button
               onClick={() => submitFeedback(feedbackState)}
               disabled={submittingFeedback || !feedbackComment.trim()}
-              className="px-3 py-1 text-xs bg-port-accent hover:bg-port-accent/80 text-white rounded disabled:opacity-50 min-h-[32px]"
+              className="port-studio-btn port-studio-btn-primary min-h-[32px]"
             >
               Save detail
             </button>

@@ -226,7 +226,7 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
         <button
           onClick={onSave}
           disabled={saving || isTextOverLimit(form.brief.intent, COMMISSION_INTENT_MAX)}
-          className="bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white px-4 py-2 rounded text-sm font-medium"
+          className="port-btn port-btn-primary"
         >
           {saving ? 'Saving…' : saveLabel}
         </button>

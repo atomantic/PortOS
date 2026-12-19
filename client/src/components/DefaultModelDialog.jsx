@@ -82,7 +82,7 @@ export default function DefaultModelDialog({ snapshot, onClose }) {
         )}
         <button type="button" onClick={onClose} className="min-h-[44px] rounded-lg border border-port-border px-3 py-1.5 text-sm text-gray-200 hover:border-port-accent pointer-fine:sm:min-h-0">Cancel</button>
         <button type="button" onClick={save} disabled={saving || !selectedProviderId}
-          className="min-h-[44px] rounded-lg bg-port-accent px-3 py-1.5 text-sm text-white hover:opacity-90 disabled:opacity-40 pointer-fine:sm:min-h-0">
+          className="port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0">
           {saving ? 'Saving…' : 'Save'}
         </button>
       </div>

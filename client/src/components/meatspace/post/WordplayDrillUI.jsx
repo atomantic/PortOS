@@ -144,7 +144,7 @@ export function CompoundChainUI({ challenge, items, inputValue, setInputValue, o
           autoFocus
           className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
         />
-        <button type="submit" disabled={!inputValue.trim()} className="px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors">
+        <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
           Add
         </button>
       </form>
@@ -203,7 +203,7 @@ export function BridgeWordUI({ puzzle, inputValue, setInputValue, onSubmit, inpu
         <button
           type="submit"
           disabled={!inputValue.trim()}
-          className="w-full px-6 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+          className="port-btn port-btn-primary w-full px-6"
         >
           Submit
         </button>
@@ -238,7 +238,7 @@ export function DoubleMeaningUI({ challenge, inputValue, setInputValue, onSubmit
       <button
         type="submit"
         disabled={!inputValue.trim()}
-        className="w-full px-6 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+        className="port-btn port-btn-primary w-full px-6"
       >
         Submit
       </button>
@@ -289,7 +289,7 @@ export function IdiomTwistUI({ challenge, inputValue, setInputValue, onSubmit, i
       <button
         type="submit"
         disabled={!inputValue.trim()}
-        className="w-full px-6 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+        className="port-btn port-btn-primary w-full px-6"
       >
         Submit
       </button>

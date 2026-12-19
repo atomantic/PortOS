@@ -135,7 +135,7 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
         {!creating && (
           <button
             onClick={() => setCreating(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+            className="port-btn port-btn-primary flex gap-1.5"
           >
             <Plus size={14} />
             Add Item
@@ -290,7 +290,7 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
             <div className="flex items-center gap-2 mt-4">
               <button
                 onClick={() => onSelectItem(item)}
-                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+                className="port-btn port-btn-primary flex-1 flex gap-1.5"
               >
                 <BookOpen size={14} />
                 Practice

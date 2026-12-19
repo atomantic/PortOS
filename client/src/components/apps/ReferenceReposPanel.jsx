@@ -479,7 +479,7 @@ function AddRefForm({ onSubmit, onCancel }) {
         className="w-full px-2 py-1 bg-port-bg border border-port-border rounded text-sm text-white focus:border-port-accent focus:outline-hidden"
       />
       <div className="flex gap-2">
-        <button type="submit" className="px-3 py-1.5 bg-port-accent text-white rounded text-xs">Add</button>
+        <button type="submit" className="port-studio-btn port-studio-btn-primary">Add</button>
         <button type="button" onClick={onCancel} className="px-3 py-1.5 text-gray-400 hover:text-white text-xs">Cancel</button>
       </div>
     </form>

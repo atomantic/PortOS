@@ -157,7 +157,7 @@ export default function OverviewTab({ app, onRefresh }) {
             <Link to={launchVideoPath} className="inline-flex items-center gap-2 rounded border border-port-border px-3 py-2 text-port-text hover:border-port-accent">
               <Clapperboard size={16} aria-hidden="true" />View launch videos
             </Link>
-            <Link to={`${launchVideoPath}?launchVideo=true`} className="rounded bg-port-accent px-3 py-2 text-white">Make launch video</Link>
+            <Link to={`${launchVideoPath}?launchVideo=true`} className="port-btn port-btn-primary">Make launch video</Link>
             <button
               type="button"
               onClick={handleDismissLaunchVideoCard}

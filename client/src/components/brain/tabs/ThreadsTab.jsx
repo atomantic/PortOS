@@ -434,7 +434,7 @@ export default function ThreadsTab() {
           <button
             type="submit"
             disabled={creating || !newTitle.trim()}
-            className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+            className="port-btn port-btn-primary shrink-0 gap-1"
           >
             <Plus size={14} /> Add
           </button>
@@ -533,7 +533,7 @@ export default function ThreadsTab() {
                 type="button"
                 onClick={save}
                 disabled={saving || !dirty || isTextOverLimit(draft.notes, NOTES_LIMIT)}
-                className="px-3 py-1.5 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+                className="port-btn port-btn-primary"
               >
                 {saving ? 'Saving…' : 'Save'}
               </button>
@@ -624,7 +624,7 @@ export default function ThreadsTab() {
                   <FormField label="Label" compact>
                     <input value={newRef.label} onChange={(e) => setNewRef((p) => ({ ...p, label: e.target.value }))} className={inputClass} maxLength={300} />
                   </FormField>
-                  <button type="submit" disabled={addingRef || !newRef.id.trim()} className="px-3 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50">
+                  <button type="submit" disabled={addingRef || !newRef.id.trim()} className="port-btn port-btn-primary">
                     Add link
                   </button>
                 </form>

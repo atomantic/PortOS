@@ -182,7 +182,7 @@ export default function CodeAnimationGallery() {
         </p>
         <Link
           to="/code-animation/run"
-          className="inline-flex items-center gap-2 rounded-lg bg-port-accent px-3 py-1.5 text-sm text-white hover:opacity-90"
+          className="port-btn port-btn-primary gap-2"
         >
           <Sparkles className="h-4 w-4" /> New animation
         </Link>

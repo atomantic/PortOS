@@ -401,7 +401,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
                 aria-label="Name for new layout"
                 className="w-full min-w-0 min-h-[44px] sm:w-auto sm:flex-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent outline-hidden"
               />
-              <button onClick={commitDuplicate} onKeyDown={preventAccidentalEnter} className="min-h-[44px] px-3 py-1.5 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-40">Create</button>
+              <button onClick={commitDuplicate} onKeyDown={preventAccidentalEnter} className="port-btn port-btn-primary min-h-[44px]">Create</button>
               <button onClick={() => setMode('idle')} className="min-h-[44px] px-3 py-1.5 text-sm text-gray-300 hover:text-white rounded-lg border border-port-border">Cancel</button>
             </div>
           )}
@@ -442,7 +442,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
               <button
                 onClick={save} onKeyDown={preventAccidentalEnter}
                 disabled={!dirty}
-                className="flex min-h-[44px] items-center gap-1.5 px-4 py-1.5 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-40"
+                className="port-btn port-btn-primary flex min-h-[44px] gap-1.5"
               >
                 <Save size={14} />
                 <span>Save</span>

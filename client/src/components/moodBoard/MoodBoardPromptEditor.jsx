@@ -75,7 +75,7 @@ export default function MoodBoardPromptEditor({
             type="button"
             onClick={saveStyle}
             disabled={savingStyle || busy || overLimit}
-            className="min-h-[40px] px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="port-btn port-btn-primary min-h-[40px]"
           >
             {savingStyle ? 'Saving…' : 'Save style'}
           </button>

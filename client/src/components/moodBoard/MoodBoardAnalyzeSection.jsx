@@ -138,7 +138,7 @@ export default function MoodBoardAnalyzeSection({
             type="button"
             onClick={() => analyzeBoard()}
             disabled={busy || !selectedProviderId}
-            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="port-btn port-btn-primary min-h-[40px] gap-1.5"
           >
             <ScanEye className="w-4 h-4" aria-hidden="true" />
             {jobRunning ? jobProgress : `Analyze ${formatCount(plan.pending.length)} new`}

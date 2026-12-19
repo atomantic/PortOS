@@ -270,7 +270,7 @@ export default function PersistentMindImportPanel() {
               type="button"
               onClick={applyBundle}
               disabled={Boolean(pending) || taking === 0}
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded bg-port-accent px-4 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="port-btn port-btn-primary min-h-10 gap-2"
             >
               <Check size={16} className={pending === 'apply' ? 'animate-pulse' : ''} aria-hidden="true" /> {pending === 'apply' ? 'Applying…' : 'Apply these choices'}
             </button>

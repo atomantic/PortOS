@@ -132,7 +132,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
             <button
               onClick={handleAnalyze}
               disabled={analyzing}
-              className="px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50 flex items-center gap-2"
+              className="port-btn port-btn-primary flex gap-2"
             >
               {analyzing ? (
                 <>

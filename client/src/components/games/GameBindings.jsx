@@ -20,7 +20,7 @@ import ListLoadError from '../ui/ListLoadError.jsx';
 const GalleryImagePicker = lazyWithReload(() => import('../imageGen/GalleryImagePicker'));
 
 const selectClass = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
-const actionClass = 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-port-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-50';
+const actionClass = 'port-btn port-btn-primary min-h-[44px] gap-2';
 const inputClass = 'w-full min-h-[44px] rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
 
 const ARTWORK_ROLES = [
@@ -259,7 +259,7 @@ function MusicBindingRow({
           title={dirty
             ? 'Save destination changes before publishing'
             : (!binding.destinationPath ? 'Set a game destination before publishing' : undefined)}
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-port-accent px-3 text-xs font-semibold text-white disabled:opacity-40"
+          className="port-studio-btn port-studio-btn-primary min-h-[40px] gap-2"
         >
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
           {publicationCurrent ? 'Republish' : 'Publish to game'}
@@ -438,7 +438,7 @@ function ArtworkCard({
           disabled={busy || dirty}
           onClick={() => onPublish(binding.id)}
           title={dirty ? 'Save destination changes before publishing' : undefined}
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-port-accent px-3 text-xs font-semibold text-white disabled:opacity-40"
+          className="port-studio-btn port-studio-btn-primary min-h-[40px] gap-2"
         >
           <Send className="h-3.5 w-3.5" aria-hidden="true" />
           {publicationCurrent ? 'Republish' : 'Publish to game'}

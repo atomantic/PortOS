@@ -344,7 +344,7 @@ function PlayInput({ loom, series, playback, turn }) {
             type="button"
             onClick={advanceCut}
             disabled={sending || (activePreviewMode === 'video' && Boolean(currentVideoId) && !currentVideoFailed)}
-            className="flex-1 px-3 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+            className="port-btn port-btn-primary flex-1"
           >
             {sending
               ? 'Loading next cut…'
@@ -392,7 +392,7 @@ function PlayInput({ loom, series, playback, turn }) {
             onClick={send}
             disabled={sending || !message.trim()}
             aria-label="Send"
-            className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-3 py-2 rounded bg-port-accent text-white disabled:opacity-50"
+            className="port-btn port-btn-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           >
             {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
           </button>

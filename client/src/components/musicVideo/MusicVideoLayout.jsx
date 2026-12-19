@@ -313,7 +313,7 @@ export default function MusicVideoLayout({
               disabled={nextAction.disabled}
               title={nextAction.reason}
               aria-label={nextAction.label}
-              className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg bg-port-accent px-3 text-sm font-medium text-white disabled:opacity-50"
+              className="port-btn port-btn-primary flex min-h-[44px] shrink-0 gap-1"
             >
               <ActionIcon size={14} aria-hidden="true" />
               <span className="sm:hidden">{nextAction.shortLabel || nextAction.label}</span>

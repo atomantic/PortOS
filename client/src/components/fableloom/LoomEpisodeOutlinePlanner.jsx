@@ -198,7 +198,7 @@ export default function LoomEpisodeOutlinePlanner({
           type="button"
           onClick={generateOutline}
           disabled={actionsBusy}
-          className="flex w-full items-center justify-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50"
+          className="port-btn port-btn-primary flex w-full gap-2"
         >
           {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
           {generating ? 'Drafting beat outline…' : hasScenes ? 'Draft outline from current teleplay' : 'Draft story beat outline'}
@@ -278,7 +278,7 @@ export default function LoomEpisodeOutlinePlanner({
               type="button"
               onClick={() => onExpand(routeBody)}
               disabled={dirty || !canExpand || actionsBusy}
-              className="flex w-full items-center justify-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50"
+              className="port-btn port-btn-primary flex w-full gap-2"
             >
               {expanding ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
               {expanding

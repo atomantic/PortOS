@@ -86,7 +86,7 @@ export default function LoomEpisodeFeedback({
         type="button"
         onClick={runFeedback}
         disabled={disabled || submitting || !feedback.trim()}
-        className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-60"
+        className="port-btn port-btn-primary w-full flex gap-2"
       >
         {submitting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
         {submitting ? 'Updating episode…' : 'Apply AI feedback'}

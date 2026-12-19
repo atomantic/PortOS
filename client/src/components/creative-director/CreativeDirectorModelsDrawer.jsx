@@ -392,7 +392,7 @@ export default function CreativeDirectorModelsDrawer({ open, onClose, project, o
               type="button"
               onClick={handleSave}
               disabled={!dirty || saving}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded text-sm"
+              className="port-btn port-btn-primary gap-1.5"
             >
               <Save size={14} />
               {saving ? 'Saving…' : 'Save'}

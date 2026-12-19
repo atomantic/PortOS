@@ -122,7 +122,7 @@ export default function NodeRuntimePanel({ onLaunch, busy = false }) {
               type="button"
               onClick={() => launch('node', () => updateNodeRuntime(selected))}
               disabled={disabled || !selected}
-              className="w-full sm:w-auto px-4 py-2 bg-port-accent text-white rounded-lg text-sm flex items-center justify-center gap-2 hover:bg-port-accent/80 disabled:opacity-50"
+              className="port-btn port-btn-primary w-full sm:w-auto flex gap-2"
             >
               {pending === 'node' || status.job?.kind === 'node-update' ? <Loader2 size={14} className="animate-spin" /> : null}
               Update Node to {selected} and restart

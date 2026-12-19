@@ -129,7 +129,7 @@ export default function SettingsTab({ onRefresh }) {
 
         <button
           onClick={handleMortalLoomExport}
-          className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 transition-colors"
+          className="port-btn port-btn-primary flex gap-2"
         >
           <Download size={16} />
           Download MortalLoom Export
@@ -158,7 +158,7 @@ export default function SettingsTab({ onRefresh }) {
             onChange={handleJsonFileSelect}
             disabled={jsonImporting}
             ariaLabel="Choose JSON file to import"
-            className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 transition-colors"
+            className="port-btn port-btn-primary flex gap-2"
           >
             {jsonImporting ? (
               <BrailleSpinner text="Importing" />
@@ -230,7 +230,7 @@ export default function SettingsTab({ onRefresh }) {
             onChange={handleXmlFileSelect}
             disabled={xmlImporting}
             ariaLabel="Choose XML or ZIP file to import"
-            className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg hover:bg-port-accent/80 transition-colors"
+            className="port-btn port-btn-primary flex gap-2"
           >
             {xmlImporting ? (
               <BrailleSpinner text="Importing" />

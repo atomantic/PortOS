@@ -47,11 +47,11 @@ function SuggestionCard({ suggestion, onApply, onSkip, applying }) {
       {!suggestion.applied && (
         <div className="flex flex-wrap gap-2">
           {suggestion.apply ? (
-            <button type="button" onClick={() => onApply(suggestion.id)} disabled={applying} className="rounded bg-port-accent px-3 py-1.5 text-xs text-white disabled:opacity-50">
+            <button type="button" onClick={() => onApply(suggestion.id)} disabled={applying} className="port-studio-btn port-studio-btn-primary">
               {applying ? 'Applying…' : 'Apply'}
             </button>
           ) : (
-            <a href={suggestion.link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded bg-port-accent px-3 py-1.5 text-xs text-white">
+            <a href={suggestion.link} target="_blank" rel="noopener noreferrer" className="port-studio-btn port-studio-btn-primary gap-1">
               <ExternalLink size={12} aria-hidden="true" /> Open on GitHub
             </a>
           )}
@@ -168,7 +168,7 @@ export default function GitHubAuditTab() {
               {accounts.map((account) => <option key={account.id} value={account.id}>{account.label}</option>)}
             </select>
           </div>
-          <button type="button" onClick={run} disabled={running || !accountId} className="inline-flex items-center gap-1.5 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">
+          <button type="button" onClick={run} disabled={running || !accountId} className="port-btn port-btn-primary gap-1.5">
             <Search size={14} aria-hidden="true" /> {running ? 'Auditing…' : 'Run audit'}
           </button>
         </div>

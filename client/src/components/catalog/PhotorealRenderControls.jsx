@@ -65,7 +65,7 @@ export function PhotorealRenderControls({ canRender, onRender, running, starting
     <div className="flex flex-wrap items-center gap-3">
       {onRender && (
         <button type="button" onClick={onRender} disabled={!canRender}
-          className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-40">
+          className="port-btn port-btn-primary min-h-[40px] gap-1.5">
           {running || starting ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Aperture size={16} aria-hidden="true" />}
           {running ? 'Rendering…' : `Render ${count} camera${count === 1 ? '' : 's'}`}
         </button>

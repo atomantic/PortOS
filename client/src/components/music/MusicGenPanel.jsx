@@ -259,7 +259,7 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
           onClick={handleGenerate}
           disabled={!canGenerate}
           title={generateButtonTitle({ prompt, isRemote, remoteTarget, engine, selectedModelReady, track })}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+          className="port-btn port-btn-primary gap-2"
         >
           {isGenerating ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
           {isGenerating ? 'Generating…' : track?.id ? 'Generate' : 'Generate track'}

@@ -308,7 +308,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
           onClick={handleGenerate}
           disabled={!canGenerate}
           title={!track?.id ? 'Save the track first' : !prompt.trim() ? 'Describe the music first' : score && !fresh ? 'Revise the current score' : 'Compose a new score'}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+          className="port-btn port-btn-primary gap-2"
         >
           {generating ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
           {generating ? 'Composing…' : score && !fresh ? 'Revise score' : 'Compose score'}
@@ -440,7 +440,7 @@ export default function ChiptunePanel({ track, onTrackUpdate, remix, sourcePromp
                     type="button"
                     onClick={handlePublish}
                     disabled={busy || !publishAppId}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+                    className="port-btn port-btn-primary gap-2"
                   >
                     {publishing ? <Loader2 size={14} className="animate-spin" /> : <Gamepad2 size={14} />}
                     {publishing ? 'Publishing…' : 'Publish loop'}

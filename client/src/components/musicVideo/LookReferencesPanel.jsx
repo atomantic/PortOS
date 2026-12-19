@@ -310,7 +310,7 @@ export default function LookReferencesPanel({ project, onSave, onSaveSpec, onAdd
             onChange={(e) => { const files = Array.from(e.target.files || []); e.target.value = ''; upload(files); }}
             className="block w-full min-w-0 max-w-full text-sm min-h-[44px]" />
         </label>
-        <button type="button" disabled={!dirty || busy || uploads.some(ref => isTextOverLimit(ref.caption, CAPTION_LIMIT))} onClick={saveUploads} className="min-h-[44px] rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50">{busy ? 'Saving…' : 'Save style uploads'}</button>
+        <button type="button" disabled={!dirty || busy || uploads.some(ref => isTextOverLimit(ref.caption, CAPTION_LIMIT))} onClick={saveUploads} className="port-btn port-btn-primary min-h-[44px]">{busy ? 'Saving…' : 'Save style uploads'}</button>
       </fieldset>
       {dirty && <p className="text-xs text-port-warning">Save the style uploads before starting generation.</p>}
     </section>

@@ -277,7 +277,7 @@ export default function PostLlmDrillRunner({ drill, timeLimitSec, drillIndex, dr
         </div>
         <button
           onClick={() => finishDrill(completionFeedback.responses, completionFeedback.totalMs)}
-          className="w-full px-6 py-3 bg-port-accent hover:bg-port-accent/80 text-white font-medium rounded-lg transition-colors"
+          className="port-btn port-btn-primary w-full px-6 py-3"
         >
           Retry scoring
         </button>
@@ -683,7 +683,7 @@ function TextInput({ inputRef, value, onChange, onSubmit, placeholder, buttonLab
       <button
         type="submit"
         disabled={!value.trim()}
-        className="w-full px-6 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors"
+        className="port-btn port-btn-primary w-full px-6"
       >
         {buttonLabel}
       </button>
@@ -722,7 +722,7 @@ function StoryRecallUI({ exercise, phase, onStartRecall, items, inputValue, setI
         </div>
         <button
           onClick={onStartRecall}
-          className="w-full px-6 py-3 bg-port-accent hover:bg-port-accent/80 text-white font-medium rounded-lg transition-colors"
+          className="port-btn port-btn-primary w-full px-6 py-3"
         >
           I'm Ready — Show Questions
         </button>
@@ -755,7 +755,7 @@ function StoryRecallUI({ exercise, phase, onStartRecall, items, inputValue, setI
                   className="flex-1 bg-port-bg border border-port-border rounded px-3 py-1.5 text-sm text-white placeholder-gray-600 focus:border-port-accent focus:outline-none disabled:opacity-50"
                 />
                 {i === items.length && (
-                  <button type="submit" disabled={!inputValue.trim()} className="px-3 py-1.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white text-sm rounded transition-colors">
+                  <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
                     Answer
                   </button>
                 )}
@@ -796,7 +796,7 @@ function VerbalFluencyUI({ category, items, inputValue, setInputValue, onAddItem
           autoFocus
           className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
         />
-        <button type="submit" disabled={!inputValue.trim()} className="px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors">
+        <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
           Add
         </button>
       </form>
@@ -925,7 +925,7 @@ function AlternativeUsesUI({ object, items, inputValue, setInputValue, onAddItem
           autoFocus
           className="flex-1 bg-port-bg border border-port-border rounded-lg px-4 py-2.5 text-white placeholder-gray-600 focus:border-port-accent focus:outline-none"
         />
-        <button type="submit" disabled={!inputValue.trim()} className="px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white font-medium rounded-lg transition-colors">
+        <button type="submit" disabled={!inputValue.trim()} className="port-btn port-btn-primary">
           Add
         </button>
       </form>

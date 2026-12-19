@@ -193,7 +193,7 @@ function ImageGenActionBar({ form, generation, styleComparison }) {
         disabled={derived.submitBlock.disabled || submitPending}
         title={derived.submitBlock.reason}
         aria-describedby={derived.unsupportedCloudInputs ? 'image-gen-unsupported-cloud-inputs' : undefined}
-        className="flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white hover:bg-port-accent/80 disabled:cursor-not-allowed disabled:opacity-50"
+        className="port-btn port-btn-primary flex min-h-[44px] gap-2"
       >
         <Sparkles className="w-4 h-4" /> {generating ? 'Queue' : 'Generate'}
         {fields.batchCount > 1 && <span className="text-xs opacity-80">× {fields.batchCount}</span>}
@@ -416,7 +416,7 @@ function ImageGenErrorBanner({ error, errorMeta }) {
           href={`https://huggingface.co/${errorMeta.repo}`}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80"
+          className="port-studio-btn port-studio-btn-primary gap-1"
         >
           Request access to {errorMeta.repo} ↗
         </a>

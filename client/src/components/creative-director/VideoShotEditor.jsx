@@ -38,7 +38,7 @@ export default function VideoShotEditor({ project, scene, onChange }) {
     <label htmlFor="video-shot-mute-audio" className="flex items-center gap-2 text-sm"><input id="video-shot-mute-audio" type="checkbox" checked={muteAudio} disabled={active || saving} onChange={event => setMuteAudio(event.target.checked)} />Mute generated audio in the final cut</label>
     <p className="text-xs text-port-text-muted">Muting removes all sound from this shot. Changing only this control preserves its rendered picture and requires a fresh review.</p>
     <p className="text-xs text-port-text-muted">{active ? 'Pause production before editing this shot.' : 'Saving pauses production and requires a fresh review. It makes no provider calls.'}</p>
-    <button className="rounded bg-port-accent px-3 py-2 text-white disabled:opacity-40" disabled={active || saving || !dirty || !prompt.trim() || isTextOverLimit(prompt, PROMPT_LIMIT)} onClick={save}>{saving ? 'Saving…' : 'Save shot'}</button>
+    <button className="port-btn port-btn-primary" disabled={active || saving || !dirty || !prompt.trim() || isTextOverLimit(prompt, PROMPT_LIMIT)} onClick={save}>{saving ? 'Saving…' : 'Save shot'}</button>
     <GalleryImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={item => { setSourceImageFile(item.filename); setContinuation(false); }} allowUpload />
   </section>;
 }

@@ -370,7 +370,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
               <button
                 type="button"
                 onClick={() => loadQuestion(activeCategory, skippedIndices, { generate: true })}
-                className="min-h-[44px] px-3 py-1.5 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 flex items-center gap-1.5"
+                className="port-btn port-btn-primary min-h-[44px] flex gap-1.5"
               >
                 <Sparkles size={14} />
                 Generate a follow-up question{providerName ? ` with ${providerName}` : ''}
@@ -412,7 +412,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                   <button
                     onClick={handleSubmit}
                     disabled={submitting || (question.questionType === 'scale' ? scaleValue == null : !answer.trim())}
-                    className="px-3 py-1.5 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 disabled:opacity-50 flex items-center gap-1.5"
+                    className="port-btn port-btn-primary flex gap-1.5"
                   >
                     {submitting ? <BrailleSpinner /> : <Send size={14} />}
                     Submit

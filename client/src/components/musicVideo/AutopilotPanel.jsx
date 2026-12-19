@@ -203,7 +203,7 @@ function RunView({ run, production, codeFirst, project, readiness }) {
         {live && (!codeFirst || run.authoring) && (run.status !== 'running' || run.interrupted) && (
           <button type="button" disabled={production.busy || !resumeValid}
             onClick={() => production.resume(run.id, { ...(needsReplan ? { acceptBasis: true } : {}), ...(budget ? { limits: budget } : {}), ...(swappedPool ? { pool: swappedPool } : {}) })}
-            className="flex items-center gap-1 bg-port-accent text-white rounded px-3 py-2 min-h-[44px] pointer-fine:sm:min-h-0 sm:px-2 sm:py-1 disabled:opacity-50">
+            className="port-btn port-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0 sm:px-2 sm:py-1">
             <Play size={12} /> {needsReplan ? 'Resume with the new setup' : 'Resume'}
           </button>
         )}
@@ -334,7 +334,7 @@ function StartForm({ project, production }) {
           />
         )}
         <button type="button" id="mv-production-start" disabled={production.busy || !valid} onClick={start}
-          className="flex items-center gap-1 bg-port-accent text-white rounded px-3 py-2 min-h-[44px] pointer-fine:sm:min-h-0 sm:px-2 sm:py-1 disabled:opacity-50">
+          className="port-btn port-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0 sm:px-2 sm:py-1">
           <Play size={12} /> {production.busy ? 'Starting…' : 'Start production'}
         </button>
       </div>
@@ -367,7 +367,7 @@ function BriefSection({ project, onSave, onKickoff, onCancelKickoff, kickoffBusy
       <fieldset disabled={saving} className="space-y-3 min-w-0">
         <AutomationBriefFields idPrefix={`mv-auto-${project.id}`} draft={draft} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={save} disabled={isTextOverLimit(draft.guidance, AUTOMATION_GUIDANCE_LIMIT)} className="bg-port-accent text-white rounded px-3 py-2 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
+          <button type="button" onClick={save} disabled={isTextOverLimit(draft.guidance, AUTOMATION_GUIDANCE_LIMIT)} className="port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0">
             {saving ? 'Saving…' : 'Save brief'}
           </button>
           <button type="button" onClick={() => setDraft(null)} className="text-sm min-h-[44px] pointer-fine:sm:min-h-0">Cancel</button>
@@ -391,7 +391,7 @@ function BriefSection({ project, onSave, onKickoff, onCancelKickoff, kickoffBusy
             onClick={onKickoff}
             disabled={kickoffBusy || !!kickoffBlockedReason}
             title={kickoffBlockedReason || 'Analyze the song, import its lyrics, separate and align the vocal, build the Cast & Sets check-in, then plan every shot against the brief'}
-            className="flex items-center gap-1 bg-port-accent text-white rounded px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50"
+            className="port-btn port-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0"
           >
             <Play size={14} /> {kickoffBusy ? 'Working…' : 'Analyze & plan'}
           </button>

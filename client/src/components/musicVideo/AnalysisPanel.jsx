@@ -88,7 +88,7 @@ export default function AnalysisPanel({ projectId, audioAnalysis, scenes, tempo,
               className="w-20 bg-port-card border border-port-border rounded px-1.5 py-1" />
           </div>
           <button onClick={tempo.submit} disabled={tempo.saving || !tempo.bpm}
-            className="bg-port-accent text-white rounded px-2 py-1.5 min-h-[32px] disabled:opacity-50">
+            className="port-btn port-btn-primary min-h-[32px]">
             {tempo.saving ? 'Setting…' : 'Set tempo'}
           </button>
         </div>

@@ -144,7 +144,7 @@ export default function GoalsTab({ onRefresh }) {
             <button
               onClick={handleSetBirthDate}
               disabled={savingBirthDate}
-              className="px-3 py-1.5 min-h-[40px] pointer-coarse:min-h-11 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
+              className="port-btn port-btn-primary min-h-[40px] pointer-coarse:min-h-11"
             >
               Save
             </button>
@@ -236,7 +236,7 @@ export default function GoalsTab({ onRefresh }) {
           </div>
           <Link
             to={GOALS_NEW_PATH}
-            className="flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] pointer-coarse:min-h-11 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80"
+            className="port-btn port-btn-primary flex gap-1.5 min-h-[40px] pointer-coarse:min-h-11"
           >
             <Plus className="w-4 h-4" />
             Add Goal

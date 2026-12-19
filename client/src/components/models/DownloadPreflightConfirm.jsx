@@ -136,7 +136,7 @@ export default function DownloadPreflightConfirm({
             type="button"
             onClick={onConfirm}
             disabled={loading || Boolean(error) || insufficient || assessment?.alreadyDownloaded}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-port-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="port-btn port-btn-primary min-h-[36px] gap-1.5"
           >
             <Download size={14} />
             {actionLabel}

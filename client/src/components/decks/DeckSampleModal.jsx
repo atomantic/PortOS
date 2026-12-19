@@ -131,7 +131,7 @@ export default function DeckSampleModal({ deck, open, onClose, onSaved }) {
           <div className="flex items-center justify-end gap-2 flex-wrap">
             <button type="button" onClick={close} disabled={analyzing || persisting} className="min-h-[38px] px-3 text-sm text-gray-400 hover:text-white disabled:opacity-50">Cancel</button>
             {!analysis ? (
-              <button type="button" onClick={analyze} disabled={analyzing || !image?.filename || !vision.model} className="inline-flex min-h-[38px] items-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">
+              <button type="button" onClick={analyze} disabled={analyzing || !image?.filename || !vision.model} className="port-btn port-btn-primary min-h-[38px] gap-2">
                 {analyzing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                 {analyzing ? 'Analyzing…' : 'Analyze sample'}
               </button>
@@ -140,7 +140,7 @@ export default function DeckSampleModal({ deck, open, onClose, onSaved }) {
                 <button type="button" onClick={() => persist(false)} disabled={persisting || !title.trim()} className="min-h-[38px] rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:bg-white/5 disabled:opacity-50">
                   Add sample only
                 </button>
-                <button type="button" onClick={() => persist(true)} disabled={persisting || !title.trim()} className="inline-flex min-h-[38px] items-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-50">
+                <button type="button" onClick={() => persist(true)} disabled={persisting || !title.trim()} className="port-btn port-btn-primary min-h-[38px] gap-2">
                   {persisting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                   Adopt style + add
                 </button>

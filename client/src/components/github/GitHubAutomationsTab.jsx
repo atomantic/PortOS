@@ -360,7 +360,7 @@ export default function GitHubAutomationsTab() {
             onClick={toggleCadence}
             disabled={savingCadence || overview.cadence === 'custom'}
             aria-pressed={overview.cadence === 'weekdays-15m'}
-            className="shrink-0 rounded bg-port-accent px-3 py-2 text-xs text-white disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary shrink-0"
           >
             {overview.cadence === 'weekdays-15m' ? 'Turn off schedule' : 'Check every 15 min on weekdays'}
           </button>

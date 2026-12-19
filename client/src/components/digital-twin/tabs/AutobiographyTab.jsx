@@ -438,7 +438,7 @@ export default function AutobiographyTab({ onRefresh }) {
           </button>
           <button
             onClick={startWriting}
-            className="flex items-center gap-2 px-3 py-2 bg-port-accent text-white rounded text-sm font-medium hover:bg-port-accent/80 transition-colors"
+            className="port-btn port-btn-primary flex gap-2"
           >
             <PenLine size={14} />
             Write a Story
@@ -564,7 +564,7 @@ export default function AutobiographyTab({ onRefresh }) {
               <button
                 onClick={startOwnQuestion}
                 disabled={!ownQuestion.trim()}
-                className="px-3 py-2 bg-port-accent text-white rounded text-sm font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="port-btn port-btn-primary"
               >
                 Answer it
               </button>
@@ -690,7 +690,7 @@ export default function AutobiographyTab({ onRefresh }) {
                 type="button"
                 onClick={saveStory}
                 disabled={saving || !storyContent.trim()}
-                className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded text-sm font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="port-btn port-btn-primary flex gap-2"
               >
                 {saving ? <BrailleSpinner /> : <Send size={14} />}
                 Save Story
@@ -827,7 +827,7 @@ export default function AutobiographyTab({ onRefresh }) {
                         type="button"
                         onClick={() => handleUpdateStory(story.id)}
                         disabled={updatingStoryId !== null}
-                        className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 bg-port-accent text-white rounded text-sm hover:bg-port-accent/80 disabled:opacity-50"
+                        className="port-btn port-btn-primary flex gap-1 min-h-9 pointer-coarse:min-h-11"
                       >
                         {updatingStoryId === story.id ? <BrailleSpinner /> : <Save size={12} />}
                         Save

@@ -218,7 +218,7 @@ export default function SubmodulesTab({ repoPath }) {
                 <button
                   onClick={() => handleUpdate(sub.path)}
                   disabled={!!updating || !needsUpdate(sub)}
-                  className="px-3 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 text-sm shrink-0 min-h-[40px]"
+                  className="port-btn port-btn-primary flex gap-2 shrink-0 min-h-[40px]"
                 >
                   {updating === sub.path ? (
                     <RefreshCw size={14} className="animate-spin" />

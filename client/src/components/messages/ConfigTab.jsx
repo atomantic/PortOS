@@ -287,7 +287,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
           <h2 className="text-lg font-semibold text-white">Accounts</h2>
           <button
             onClick={() => setShowForm(!showForm)}
-            className="flex items-center justify-center gap-2 px-3 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 transition-colors self-start sm:self-auto"
+            className="port-btn port-btn-primary flex gap-2 self-start sm:self-auto"
           >
             <Plus size={16} />
             Add Account
@@ -412,7 +412,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
               <button
                 onClick={handleCreate}
                 disabled={saving}
-                className="px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 transition-colors disabled:opacity-50"
+                className="port-btn port-btn-primary"
               >
                 {saving ? 'Creating...' : 'Create'}
               </button>
@@ -616,7 +616,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
               <button
                 onClick={handleSaveConfig}
                 disabled={!configDirty || savingConfig}
-                className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 transition-colors disabled:opacity-50"
+                className="port-btn port-btn-primary flex gap-2"
               >
                 <Save size={14} /> {savingConfig ? 'Saving...' : 'Save Config'}
               </button>

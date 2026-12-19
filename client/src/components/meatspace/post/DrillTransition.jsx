@@ -139,7 +139,7 @@ export default function DrillTransition({ nextDrillType, drillIndex, drillCount,
         <button
           type="button"
           onClick={onContinue}
-          className="flex-1 px-6 py-3 bg-port-accent hover:bg-port-accent/80 text-white font-medium rounded-lg transition-colors"
+          className="port-btn port-btn-primary flex-1 px-6 py-3"
         >
           {error ? 'Retry drill' : 'Continue now'} {!paused && countdown > 0 ? `(${countdown})` : ''}
         </button>

@@ -111,7 +111,7 @@ export default function HandheldCameraControl({ clipId, onApply, disabled = fals
           <Dices className="w-3.5 h-3.5" /> New shake
         </button>
         <button type="button" disabled={disabled || saving || still || !source} onClick={apply}
-          className="min-h-[44px] flex items-center gap-1.5 px-2 rounded bg-port-accent text-sm text-white disabled:opacity-50">
+          className="port-btn port-btn-primary min-h-[44px] flex gap-1.5">
           <Video className="w-3.5 h-3.5" /> {saving ? 'Making handheld take…' : 'Make handheld take'}
         </button>
         <button type="button" disabled={saving} onClick={() => setOpen(false)} className={buttonClass}>Cancel</button>

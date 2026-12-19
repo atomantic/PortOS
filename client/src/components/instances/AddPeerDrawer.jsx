@@ -155,7 +155,7 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
           <button
             type="submit"
             disabled={adding || !canSubmit}
-            className="bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white px-4 py-2 min-h-11 rounded text-sm font-medium transition-colors"
+            className="port-btn port-btn-primary min-h-11"
           >
             {adding ? 'Connecting...' : 'Add via tailcat'}
           </button>
@@ -174,7 +174,7 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
               type="button"
               disabled={serveBusy || serveStatus?.live}
               onClick={ensureOurServe}
-              className="bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white px-4 py-2 min-h-11 rounded text-sm font-medium transition-colors"
+              className="port-btn port-btn-primary min-h-11"
             >
               {serveBusy ? 'Starting...' : (serveStatus?.live ? 'Serve running' : 'Start serve')}
             </button>
@@ -214,7 +214,7 @@ export function AddPeerForm({ onAdd, addressRef, drawer }) {
         <button
           type="submit"
           disabled={adding || !canSubmit}
-          className="bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white px-4 py-2 min-h-11 rounded text-sm font-medium transition-colors"
+          className="port-btn port-btn-primary min-h-11"
         >
           {adding ? 'Adding...' : 'Add'}
         </button>

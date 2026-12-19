@@ -125,7 +125,7 @@ function RulesEditor({ onClose }) {
       <button
         onClick={handleSave}
         disabled={saving}
-        className="px-3 py-1.5 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+        className="port-btn port-btn-primary"
       >
         {saving ? 'Saving…' : 'Save keywords'}
       </button>
@@ -266,7 +266,7 @@ export default function GoalScorecardTab() {
         <button
           onClick={() => handleCompute()}
           disabled={computing}
-          className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+          className="port-btn port-btn-primary flex gap-2"
         >
           <RefreshCw size={16} className={computing ? 'animate-spin' : ''} />
           {computing ? 'Computing…' : 'Compute this week'}
@@ -497,7 +497,7 @@ export default function GoalScorecardTab() {
               onClick={handleNarrative}
               disabled={generating || !isCurrentWeek || !narrativeEnabled || settings === null || totals?.totalSeconds === 0}
               title={narrativeEnabled ? '' : 'Enable AI narrative to generate a summary'}
-              className="flex items-center gap-2 px-3 py-1.5 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+              className="port-btn port-btn-primary flex gap-2"
             >
               <RefreshCw size={14} className={generating ? 'animate-spin' : ''} />
               {generating ? 'Generating…' : data.narrative ? 'Regenerate' : 'Generate'}

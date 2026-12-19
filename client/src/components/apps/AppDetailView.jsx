@@ -271,7 +271,7 @@ function AppDetail() {
               <div className="mt-4 flex flex-wrap items-center gap-3">
                 <button
                   onClick={refetch}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:bg-port-accent/80"
+                  className="port-btn port-btn-primary min-h-[40px] gap-2"
                 >
                   <RefreshCw size={16} aria-hidden="true" />
                   Retry

@@ -59,7 +59,7 @@ export default function GapRecommendations({ gaps, maxDisplay = 3 }) {
         </p>
         <button
           onClick={() => navigate('/digital-twin/test')}
-          className="mt-4 px-4 py-2 bg-port-accent text-white rounded-lg text-sm hover:bg-port-accent/80 flex items-center gap-2"
+          className="port-btn port-btn-primary mt-4 flex gap-2"
         >
           Run Tests
           <ArrowRight size={16} />

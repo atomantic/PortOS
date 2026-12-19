@@ -79,7 +79,7 @@ export default function ExportTab() {
           <button
             type="button"
             onClick={handlePrint}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-accent text-white rounded-lg hover:bg-port-accent/80"
+            className="port-btn port-btn-primary flex gap-1.5"
           >
             <Printer size={14} />
             Print / Save PDF

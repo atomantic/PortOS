@@ -246,7 +246,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
               type="button"
               disabled={busy}
               onClick={() => setReviewing(true)}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+              className="port-studio-btn port-studio-btn-primary min-h-[36px] gap-1"
             >
               <Rocket size={13} aria-hidden="true" /> Review deployment
             </button>

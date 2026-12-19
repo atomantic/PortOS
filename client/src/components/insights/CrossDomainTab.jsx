@@ -53,7 +53,7 @@ export default function CrossDomainTab() {
         <button
           onClick={handleRefresh}
           disabled={refreshing}
-          className="flex items-center gap-2 px-4 py-2 bg-port-accent text-white rounded-lg text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+          className="port-btn port-btn-primary flex gap-2"
         >
           <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
           {refreshing ? 'Analyzing...' : 'Generate Narrative'}

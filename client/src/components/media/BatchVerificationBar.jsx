@@ -78,7 +78,7 @@ export default function BatchVerificationBar({
           type="button"
           onClick={() => onRunBatchVerify?.(selectedProfile, picker.reviewer)}
           disabled={selectedCount === 0 || isVerifying || !picker.ready}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded transition-colors"
+          className="port-studio-btn port-studio-btn-primary flex gap-1.5"
         >
           {isVerifying ? (
             <>

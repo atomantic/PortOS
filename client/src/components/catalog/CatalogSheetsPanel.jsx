@@ -408,7 +408,7 @@ export default function CatalogSheetsPanel({
             )}
             <button type="button" onClick={() => handleGenerate()} disabled={starting || selectedRendering || !!renderBlocked || !variant}
               title={renderBlocked || (selectedRendering ? 'This sheet is already rendering' : undefined)}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-medium">
+              className="port-btn port-btn-primary gap-1.5 min-h-[40px]">
               {starting || selectedRendering ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Sparkles size={14} aria-hidden="true" />}
               {selectedRendering ? 'Rendering…' : 'Generate sheet'}
             </button>

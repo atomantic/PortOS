@@ -274,7 +274,7 @@ export default function PracticePlan({ config, onSaved, onBack }) {
         <button
           onClick={handleSave}
           disabled={saving}
-          className="flex items-center gap-1.5 px-4 py-2 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
+          className="port-btn port-btn-primary flex gap-1.5"
         >
           <Save size={14} />
           {saving ? 'Saving...' : 'Save'}

@@ -54,7 +54,7 @@ export default function LightboxPromptSection({ item, onPromptChange, copy }) {
           placeholder="Add the prompt used to create this media" rows={5} limit={PROMPT_MAX}
           className="w-full bg-port-bg border border-port-border rounded p-2 text-xs text-port-text placeholder:text-port-text-subtle focus:outline-none focus:border-port-accent resize-y" />
         <div className="flex justify-end mt-1">
-          <button type="button" onClick={savePrompt} disabled={promptSaving || isTextOverLimit(promptDraft, PROMPT_MAX) || promptDraft === savedPromptOf(item)} className="min-h-[44px] min-w-[44px] px-2 py-1 rounded bg-port-accent text-white disabled:opacity-40">Save prompt</button>
+          <button type="button" onClick={savePrompt} disabled={promptSaving || isTextOverLimit(promptDraft, PROMPT_MAX) || promptDraft === savedPromptOf(item)} className="port-btn port-btn-primary min-h-[44px] min-w-[44px]">Save prompt</button>
         </div>
       </div>
     );

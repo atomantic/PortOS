@@ -133,13 +133,13 @@ describe('DeckRenderControls', () => {
 
   it('moves the accent button from step 1 to step 2 as the deck becomes fully prompted', async () => {
     const { unmount } = await renderControls({ completion: completion({ prompted: 10 }) });
-    expect(btn(/^Generate prompts \(69\)$/).className).toContain('bg-port-accent');
-    expect(btn(/^Render missing \(79\)$/).className).not.toContain('bg-port-accent');
+    expect(btn(/^Generate prompts \(69\)$/).className).toContain('port-btn-primary');
+    expect(btn(/^Render missing \(79\)$/).className).not.toContain('port-btn-primary');
     unmount();
 
     await renderControls({ completion: completion({ prompted: 79 }) });
-    expect(btn(/^Generate prompts$/).className).not.toContain('bg-port-accent');
-    expect(btn(/^Render missing \(79\)$/).className).toContain('bg-port-accent');
+    expect(btn(/^Generate prompts$/).className).not.toContain('port-btn-primary');
+    expect(btn(/^Render missing \(79\)$/).className).toContain('port-btn-primary');
   });
 });
 

@@ -222,7 +222,7 @@ export default function CatalogUniversePanel({ ingredient, context, onContextCha
           <p className="text-xs text-gray-500">A fork gets a new identity and provenance. Production uses, character links, voice bindings and approvals stay with the original. Image files stay in the library when a reference is removed.</p>
           <div className="flex flex-wrap gap-2">
             {!owner && !readOnly && <button type="button" disabled={busy || unsaved || !target} onClick={own} className="px-3 py-2 text-xs rounded border border-port-accent text-port-accent disabled:opacity-40">Set owning universe</button>}
-            <button type="button" disabled={forkBlocked || busy || unsaved || !target || !forkName.trim() || forkTextOverLimit} onClick={fork} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded bg-port-accent text-white disabled:opacity-40">
+            <button type="button" disabled={forkBlocked || busy || unsaved || !target || !forkName.trim() || forkTextOverLimit} onClick={fork} className="port-studio-btn port-studio-btn-primary gap-1.5">
               {busy ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />} Create fork
             </button>
             <button type="button" onClick={closeFork} disabled={busy} className="min-h-11 rounded border border-port-border px-3 text-sm text-gray-300 disabled:opacity-40">Cancel</button>

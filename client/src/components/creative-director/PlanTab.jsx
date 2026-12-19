@@ -147,7 +147,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
         <button
           onClick={submitDirective}
           disabled={savingDirective || !draft.goal.trim() || isTextOverLimit(draft.goal, CREATIVE_DIRECTOR_GOAL_MAX)}
-          className="px-3 py-1.5 rounded text-sm bg-port-accent text-white disabled:opacity-50"
+          className="port-btn port-btn-primary"
         >
           {savingDirective ? 'Saving…' : (project.directive ? 'Save & re-plan' : 'Set directive & plan')}
         </button>
@@ -169,7 +169,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
             promote it into a studio production the Creative Director plans and executes across the whole creative
             suite.
           </p>
-          <button onClick={openComposer} className="px-3 py-1.5 rounded text-sm bg-port-accent text-white">
+          <button onClick={openComposer} className="port-btn port-btn-primary">
             Add a directive
           </button>
         </div>

@@ -152,7 +152,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
           </div>
         </fieldset>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={saving || rehearsing || !dirty || !Number.isInteger(draft.intervalMinutes) || draft.intervalMinutes < 5 || draft.intervalMinutes > 10080} className="rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save maintainer settings'}</button>
+          <button type="submit" disabled={saving || rehearsing || !dirty || !Number.isInteger(draft.intervalMinutes) || draft.intervalMinutes < 5 || draft.intervalMinutes > 10080} className="port-studio-btn port-studio-btn-primary">{saving ? 'Saving…' : 'Save maintainer settings'}</button>
           {saved && <p role="status" className="text-xs text-port-success">Maintainer settings saved.</p>}
           {refreshWarning && <p role="status" className="text-xs text-port-warning">Settings are saved, but the latest status could not be refreshed: {refreshWarning}</p>}
         </div>

@@ -524,7 +524,7 @@ export default function DraftsTab({ accounts }) {
                     type="submit"
                     disabled={savingEdit}
                     aria-busy={editAction === 'save'}
-                    className="min-h-[44px] px-3 rounded bg-port-accent text-white text-sm disabled:opacity-50"
+                    className="port-btn port-btn-primary min-h-[44px]"
                   >
                     Save draft
                   </button>

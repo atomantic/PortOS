@@ -603,7 +603,7 @@ export default function InboxTab({ onRefresh, settings }) {
           <button
             type="submit"
             disabled={studyOverLimit || !inputText.trim() || (inputIsUrl && isTextOverLimit(linkNote, NOTE_LIMIT))}
-            className="shrink-0 min-w-11 min-h-11 justify-center px-4 py-3 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            className="port-btn port-btn-primary shrink-0 min-w-11 min-h-11 flex gap-2 py-3"
             title="Capture thought" aria-label="Capture thought"
           >
             <Send className="w-5 h-5" />

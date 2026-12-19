@@ -17,7 +17,7 @@ export default function AppsGridWidget({ dashboardState }) {
         <p className="text-gray-500 mb-6">Register your first app to get started</p>
         <Link
           to="/apps/create"
-          className="inline-flex items-center justify-center px-6 py-3 min-h-10 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors"
+          className="port-btn port-btn-primary min-h-10 px-6 py-3"
         >
           Add App
         </Link>

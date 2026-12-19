@@ -223,7 +223,7 @@ export default function LegacyExportTab() {
       <button
         onClick={handleGenerate}
         disabled={!canGenerate}
-        className="w-full flex items-center justify-center gap-2 px-6 py-3 min-h-[48px] bg-port-accent text-white rounded-lg font-medium hover:bg-port-accent/80 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="port-btn port-btn-primary w-full flex gap-2 min-h-[48px] px-6 py-3"
       >
         {generating ? (
           <>

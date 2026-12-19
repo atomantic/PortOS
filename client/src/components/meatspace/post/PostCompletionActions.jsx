@@ -37,7 +37,7 @@ export default function PostCompletionActions({
         type="button"
         onClick={() => run('continue', onContinue)}
         disabled={Boolean(pending)}
-        className="flex items-center justify-center gap-2 px-4 py-2.5 bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded-lg transition-colors"
+        className="port-btn port-btn-primary flex gap-2"
       >
         {pending === 'continue' ? 'Saving...' : continueLabel}
         <ArrowRight size={16} />

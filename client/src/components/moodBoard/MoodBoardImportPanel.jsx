@@ -115,7 +115,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
             type="button"
             onClick={handleImportPinterest}
             disabled={importingPinterest || linking || syncing || !pinUrl.trim()}
-            className="min-h-[44px] flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="port-btn port-btn-primary min-h-[44px] flex gap-1.5"
           >
             <Download className={`w-4 h-4 shrink-0 ${importingPinterest ? 'animate-pulse' : ''}`} aria-hidden="true" />
             {importingPinterest ? 'Importing…' : 'Import pins'}
@@ -168,7 +168,7 @@ export default function MoodBoardImportPanel({ board, onBoardChange }) {
                 onClick={handleSyncPinterest}
                 disabled={syncing || linking || importingPinterest || pinDirty}
                 title={pinDirty ? 'Link the new URL before syncing' : undefined}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+                className="port-btn port-btn-primary flex gap-1.5"
               >
                 <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
                 {syncing ? 'Syncing…' : 'Sync now'}

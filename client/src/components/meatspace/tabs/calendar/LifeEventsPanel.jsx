@@ -181,7 +181,7 @@ export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
                 )}
               </div>
               <div className="flex gap-2">
-                <button type="submit" disabled={!name.trim()} className="px-3 py-1.5 bg-port-accent text-white text-sm rounded hover:bg-port-accent/80 disabled:opacity-50 transition-colors">
+                <button type="submit" disabled={!name.trim()} className="port-btn port-btn-primary">
                   Add Event
                 </button>
                 <button type="button" onClick={resetForm} className="px-3 py-1.5 text-gray-400 text-sm hover:text-white transition-colors">

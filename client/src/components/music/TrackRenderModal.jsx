@@ -131,7 +131,7 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
           <button
             type="button"
             onClick={() => onRemix(render)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-xs font-medium"
+            className="port-studio-btn port-studio-btn-primary gap-1.5"
           >
             <Sparkles size={13} /> Remix
           </button>

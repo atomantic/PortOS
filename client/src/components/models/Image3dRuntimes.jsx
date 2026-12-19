@@ -104,7 +104,7 @@ function TargetCard({ target, onInstall }) {
           {(canInstall || canRepair) && (
             <button
               onClick={() => onInstall(target)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-port-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-600"
+              className="port-studio-btn port-studio-btn-primary gap-1.5"
             >
               <Download className="w-3.5 h-3.5" /> {canInstall ? 'Install' : 'Repair install'}
             </button>
