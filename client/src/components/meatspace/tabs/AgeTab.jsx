@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Dna, Calendar, Pencil, Check, X, Trash2 } from '../../icons';
 import {
@@ -9,7 +9,8 @@ import {
 } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
 import ProvenanceChip from '../../ui/ProvenanceChip';
-import LoadFailureNotice from '../LoadFailureNotice';
+import LoadFailureNotice, { RefreshFailureNotice } from '../LoadFailureNotice';
+import { useMeatspaceResource } from '../useMeatspaceResource';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
@@ -110,30 +111,24 @@ function BirthDateSection({ birthDate, onUpdate }) {
   );
 }
 
+const fetchBirthDate = () => getMeatspaceBirthDate({ silent: true });
+const fetchEpigenetic = () => getEpigeneticTests({ silent: true });
+
 export default function AgeTab() {
-  const [birthDate, setBirthDate] = useState(null);
-  const [epigeneticData, setEpigeneticData] = useState(null);
-  const [birthFailed, setBirthFailed] = useState(false);
-  const [epigeneticFailed, setEpigeneticFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
+  // The death clock reloads on birth-date changes, so the birth date follows both channels.
+  const {
+    data: birthData, loading: birthLoading, failed: birthFailed, refreshFailed: birthRefreshFailed,
+    refetch: refetchBirth, updateData: updateBirth
+  } = useMeatspaceResource([], fetchBirthDate, { deathClock: true });
+  const {
+    data: epigeneticData, loading: epigeneticLoading, failed: epigeneticFailed, refreshFailed: epigeneticRefreshFailed,
+    refetch: refetchEpigenetic, updateData: updateEpigenetic
+  } = useMeatspaceResource('epigenetic', fetchEpigenetic);
   const [removingId, setRemovingId] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
-  const fetchData = useCallback(async () => {
-    const [birthResult, epigenetic] = await Promise.all([
-      getMeatspaceBirthDate({ silent: true }).catch(() => null),
-      getEpigeneticTests({ silent: true }).catch(() => null)
-    ]);
-    setBirthFailed(birthResult === null);
-    setEpigeneticFailed(epigenetic === null);
-    setBirthDate(birthResult?.birthDate || null);
-    setEpigeneticData(epigenetic);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  const loading = birthLoading || epigeneticLoading;
+  const birthDate = birthData?.birthDate || null;
 
   if (loading) {
     return (
@@ -148,17 +143,19 @@ export default function AgeTab() {
 
   return (
     <div className="space-y-6">
+      <RefreshFailureNotice what="the birth date" show={birthRefreshFailed} onRetry={refetchBirth} />
       {birthFailed ? (
-        <LoadFailureNotice message="Could not load the birth date. Retry before entering one." onRetry={fetchData} />
+        <LoadFailureNotice message="Could not load the birth date. Retry before entering one." onRetry={refetchBirth} />
       ) : (
         <BirthDateSection
           birthDate={birthDate}
-          onUpdate={(newDate) => setBirthDate(newDate)}
+          onUpdate={(newDate) => updateBirth({ birthDate: newDate })}
         />
       )}
 
+      <RefreshFailureNotice what="epigenetic age" show={epigeneticRefreshFailed} onRetry={refetchEpigenetic} />
       {epigeneticFailed ? (
-        <LoadFailureNotice message="Could not load epigenetic age. Retry." onRetry={fetchData} />
+        <LoadFailureNotice message="Could not load epigenetic age. Retry." onRetry={refetchEpigenetic} />
       ) : latestEpigenetic ? (
         <div className="bg-port-card border border-port-border rounded-xl p-6">
           <div className="flex items-center gap-2 mb-4">
@@ -226,7 +223,7 @@ export default function AgeTab() {
                     spacing="0.25rem"
                     removing={removingId === test.id}
                     onExited={() => {
-                      setEpigeneticData(prev => ({
+                      updateEpigenetic(prev => ({
                         ...prev,
                         tests: (prev?.tests || []).filter(row => row.id !== test.id),
                       }));
