@@ -1,4 +1,4 @@
-import { avatarModelQuerySchema } from '../lib/voiceValidation.js';
+import { avatarModelQuerySchema } from '../lib/voice/voiceValidation.js';
 import { Router } from '../lib/http/index.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { createReadStream } from 'fs';

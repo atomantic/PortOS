@@ -17,8 +17,8 @@ import {
   voiceAssetReceiptPath,
   whisperModelUrl,
   writeVoiceAssetReceipt,
-} from './voiceModelAssets.js';
-import { PIPER_VOICES } from '../services/voice/piper-voices.js';
+} from './modelAssets.js';
+import { PIPER_VOICES } from '../../services/voice/piper-voices.js';
 
 const CONFIG = JSON.stringify({ audio: { sample_rate: 22050 }, phoneme_id_map: { a: [14], '😀': [15] } });
 const RETRAINED = JSON.stringify({ audio: { sample_rate: 22050 }, phoneme_id_map: { a: [14], 'aɪ': [161], 'aʊ': [162] } });
@@ -103,14 +103,14 @@ describe('voice model asset completion contract', () => {
 
 describe('verifyVoiceArchiveSha256', () => {
   it('pins digests for all 10 Piper release archives', async () => {
-    const { PIPER_RELEASE_ARCHIVE_SHA256 } = await import('./voiceModelAssets.js');
+    const { PIPER_RELEASE_ARCHIVE_SHA256 } = await import('./modelAssets.js');
     expect(Object.keys(PIPER_RELEASE_ARCHIVE_SHA256)).toHaveLength(10);
     expect(Object.isFrozen(PIPER_RELEASE_ARCHIVE_SHA256)).toBe(true);
     for (const digest of Object.values(PIPER_RELEASE_ARCHIVE_SHA256)) expect(digest).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('accepts a match, rejects a mismatch and unknown names', async () => {
-    const { verifyVoiceArchiveSha256 } = await import('./voiceModelAssets.js');
+    const { verifyVoiceArchiveSha256 } = await import('./modelAssets.js');
     const archiveDir = mkdtempSync(join(tmpdir(), 'voice-archive-'));
     const file = join(archiveDir, 'a.tar.gz');
     writeFileSync(file, 'archive-ok');

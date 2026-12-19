@@ -21,7 +21,7 @@ import {
   cleanNanoReply, isEscalate, buildRouterSystemPrompt, TIER,
 } from './voiceFastPath';
 import { THEME_LIST } from '../themes/themeCatalog';
-import { VOICE_THEME_CATALOG } from '../../../server/lib/voiceUiCommands.js';
+import { VOICE_THEME_CATALOG } from '../../../server/lib/voice/uiCommands.js';
 
 const NAV = [
   { id: 'nav.system.tasks', path: '/tasks', label: 'Tasks', aliases: ['tasks', 'todo', 'task list'] },

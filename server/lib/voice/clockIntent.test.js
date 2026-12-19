@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { voiceClockIntent } from './voiceClockIntent.js';
+import { voiceClockIntent } from './clockIntent.js';
 
 describe('Voice clock intent', () => {
   it.each([

@@ -10,7 +10,7 @@ import { getProviderById } from '../provider/providers.js';
 import { DEFAULT_VOICE_BACKEND } from './config.js';
 import { managedOllamaBaseUrl } from '../../lib/ollamaContext.js';
 import { normalizeOpenAiBaseUrl } from '../../lib/localProviderRuntime.js';
-import { isConversationalGemma } from '../../lib/voiceModelCatalog.js';
+import { isConversationalGemma } from '../../lib/voice/modelCatalog.js';
 import { assertSecretEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
 import { isTerminalStreamFrame, parseStreamFrame } from '../../lib/openAiChatStream.js';
 import { PROBE_TIMEOUT_MS, probeVoiceLlmResidency } from './llmResidency.js';

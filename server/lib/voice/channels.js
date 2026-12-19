@@ -7,7 +7,7 @@
  * client can apply the same overrides it shows (for the on-device fast path and labels).
  */
 
-import { TTS_ENGINE_IDS } from './voiceEngines.js';
+import { TTS_ENGINE_IDS } from './engines.js';
 
 export const VOICE_CHANNELS_SETTINGS_KEY = 'voiceAvatarChannels';
 export const AVATAR_CHANNEL_COUNT = 6;

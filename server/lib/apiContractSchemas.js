@@ -10,7 +10,7 @@
  */
 
 import { z } from './schema/index.js';
-import { TTS_ENGINE_IDS } from './voiceEngines.js';
+import { TTS_ENGINE_IDS } from './voice/engines.js';
 
 export const VOICE_TEXT_MAX_CHARS = 4000;
 

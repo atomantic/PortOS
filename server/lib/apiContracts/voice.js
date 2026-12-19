@@ -1,7 +1,7 @@
 /** Public voice HTTP operation contracts. */
 
 import { voiceSynthesizeBodySchema } from '../apiContractSchemas.js';
-import { TTS_ENGINE_IDS } from '../voiceEngines.js';
+import { TTS_ENGINE_IDS } from '../voice/engines.js';
 import { voiceEnginesResponse } from './responseSchemas.js';
 import { jsonBody, jsonResponse } from './shared.js';
 

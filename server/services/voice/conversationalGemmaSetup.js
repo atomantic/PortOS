@@ -24,7 +24,7 @@ import { PORTS } from '../../lib/ports.js';
 import { LOCK_PROFILES } from '../../lib/pythonLockProfiles.js';
 import { createRuntimeInstallJob, runInstallStep, scrubbedInstallEnv } from '../../lib/runtimeInstallJob.js';
 import { resolveSpecModelPath } from '../../lib/specDecodePresets.js';
-import { CONVERSATIONAL_GEMMA } from '../../lib/voiceModelCatalog.js';
+import { CONVERSATIONAL_GEMMA } from '../../lib/voice/modelCatalog.js';
 import { getHfToken } from '../hfToken.js';
 import { emitToOperators } from '../socketIo.js';
 import { checkConversationalGemmaAccess } from './conversationalGemmaAccess.js';

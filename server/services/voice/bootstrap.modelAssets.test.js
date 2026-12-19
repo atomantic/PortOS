@@ -1,6 +1,6 @@
 // Regression for #9808: a Piper voice that merely EXISTS must not short-circuit
 // repair. Runs against a real temp HOME (no fs mock) so the completion contract
-// in lib/voiceModelAssets.js is exercised end to end through bootstrap.js.
+// in lib/voice/modelAssets.js is exercised end to end through bootstrap.js.
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, writeFileSync } from 'fs';
@@ -26,7 +26,7 @@ vi.mock('./llm.js', () => ({ isToolCapable: vi.fn(), isReasoningModel: vi.fn() }
 
 const { execFile } = await import('../../lib/childProcess.js');
 const { VOICE_DEFAULTS, expandPath, piperVoiceTildePath } = await import('./config.js');
-const { writeVoiceAssetReceipt, inspectVoiceAsset } = await import('../../lib/voiceModelAssets.js');
+const { writeVoiceAssetReceipt, inspectVoiceAsset } = await import('../../lib/voice/modelAssets.js');
 const { verifyModels, downloadPiperVoice, reconcile } = await import('./bootstrap.js');
 
 const VOICE_ID = 'en_US-test-low';

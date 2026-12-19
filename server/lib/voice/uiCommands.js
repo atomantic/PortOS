@@ -10,7 +10,7 @@ import {
   LEGACY_THEME_ALIASES,
   VOICE_THEME_FAMILIES,
   VOICE_THEME_MODES,
-} from './voiceThemeAliases.js';
+} from './themeAliases.js';
 
 // Re-exported so existing importers keep one import path for the voice theme vocabulary.
 export { DEFAULT_VOICE_THEME_ID, LEGACY_THEME_ALIASES, VOICE_THEME_FAMILIES, VOICE_THEME_MODES };

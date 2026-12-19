@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import { RefreshCw } from '../icons';
-import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
+import { voiceModelDisplayName } from '../../../../server/lib/voice/modelCatalog.js';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
 import BrailleSpinner from '../BrailleSpinner';
 import ProviderModelSelector from '../ProviderModelSelector';

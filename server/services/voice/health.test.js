@@ -32,7 +32,7 @@ vi.mock('./facetimeBridge.js', () => ({
     .find(([key, value]) => key !== 'accessibility' && value.ok !== 'ok')?.[0] || null,
 }));
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.isInstanceFeatureEnabled }));
-vi.mock('../../lib/voiceModelAssets.js', () => ({
+vi.mock('../../lib/voice/modelAssets.js', () => ({
   inspectVoiceAsset: mocks.inspectVoiceAsset,
   isVoiceAssetUsable: (state) => state === 'verified' || state === 'unverified',
 }));

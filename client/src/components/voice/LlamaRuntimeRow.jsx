@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Play } from '../icons';
-import { CONVERSATIONAL_GEMMA, voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
+import { CONVERSATIONAL_GEMMA, voiceModelDisplayName } from '../../../../server/lib/voice/modelCatalog.js';
 import { localEndpointPort } from '../../../../server/lib/localEndpoint.js';
 import { LOCAL_RUNTIME_MANAGE_URLS, localRuntimeKind } from '../../../../server/lib/modelPinMembership.js';
 import { PORTS } from '../../../../server/lib/ports.js';

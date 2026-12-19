@@ -20,8 +20,8 @@
 // rules are unit-testable.
 
 import { promptNano, nanoAvailability, NANO_AVAILABILITY } from './browserLlm';
-import { voiceClockIntent } from '../../../server/lib/voiceClockIntent.js';
-import { resolveThemeUtterance, resolveTransceiverUtterance } from '../../../server/lib/voiceUiCommands.js';
+import { voiceClockIntent } from '../../../server/lib/voice/clockIntent.js';
+import { resolveThemeUtterance, resolveTransceiverUtterance } from '../../../server/lib/voice/uiCommands.js';
 
 export { resolveThemeUtterance, resolveTransceiverUtterance };
 export const TIER = Object.freeze({ TRIGGER: 'trigger', NANO: 'nano', SERVER: 'server' });

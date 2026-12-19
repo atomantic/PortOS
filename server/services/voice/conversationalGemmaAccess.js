@@ -1,7 +1,7 @@
 // Check access to the pinned Conversational Gemma release without downloading its weights.
 import { getHfToken } from '../hfToken.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { CONVERSATIONAL_GEMMA } from '../../lib/voiceModelCatalog.js';
+import { CONVERSATIONAL_GEMMA } from '../../lib/voice/modelCatalog.js';
 
 const REVISION = CONVERSATIONAL_GEMMA.revision;
 

@@ -9,7 +9,7 @@ import { chromium } from 'playwright-core';
 import { BROWSER_FIXTURE_PHASE_MS, BROWSER_FIXTURE_STARTUP_MS, startBrowserFixture } from '../test/browserFixture.js';
 import { resolveTestChrome } from '../../../scripts/lib/testChrome.js';
 import { TEST_TIMEOUT_MS } from '../test/timeouts.js';
-import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voiceModelCatalog.js';
+import { RECOMMENDED_FAST_VOICE_MODEL } from '../../../server/lib/voice/modelCatalog.js';
 
 const chrome = resolveTestChrome();
 // Optional developer smoke against a running runtime on a separate loopback test server.

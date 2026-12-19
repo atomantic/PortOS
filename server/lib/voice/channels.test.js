@@ -5,7 +5,7 @@ import {
   mergeChannelAgentPatch,
   normalizeChannelAgent,
   normalizeChannels,
-} from './voiceChannels.js';
+} from './channels.js';
 
 const globalCfg = {
   tts: { engine: 'piper', piper: { voice: 'base-voice' } },

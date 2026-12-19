@@ -35,7 +35,7 @@ vi.mock('../ProviderModelSelector', () => ({
 }));
 
 import ChannelBrainPicker from './ChannelBrainPicker';
-import { mergeChannelAgentPatch } from '../../../../server/lib/voiceChannels.js';
+import { mergeChannelAgentPatch } from '../../../../server/lib/voice/channels.js';
 
 let stored;
 const library = (agent) => ({

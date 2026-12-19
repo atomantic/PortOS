@@ -34,7 +34,7 @@ import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, HOSTED_MEDIA_BACKENDS, IM
 import { isPlainObject } from '../lib/objects.js';
 import { resolveBackupConfig } from '../lib/backupConfig.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
-import { projectVoiceClientConfig } from '../lib/voiceClientConfig.js';
+import { projectVoiceClientConfig } from '../lib/voice/clientConfig.js';
 import { storableAutoUpdateConfig, storableSoftwareAutoMaintenanceConfig } from '../lib/sharedSchemas.js';
 import { DEFAULT_UNTRUSTED_CONTENT_POLICY } from '../lib/untrustedContent.js';
 import { validateRequest } from '../lib/validateRequest.js';

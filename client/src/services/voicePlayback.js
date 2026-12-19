@@ -15,7 +15,7 @@ import {
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { beginClientVoiceTurn, beginUntaggedServerVoiceTurn, claimVoiceTurnEvent, getVoiceTurn } from './voiceTurn.js';
-import { ECHO_WINDOW_MS, MIN_TOKENS_FOR_ECHO_CHECK, MIN_SHARED_TRIGRAMS, tokenize, trigramsOf } from '../../../server/lib/voiceEcho.js';
+import { ECHO_WINDOW_MS, MIN_TOKENS_FOR_ECHO_CHECK, MIN_SHARED_TRIGRAMS, tokenize, trigramsOf } from '../../../server/lib/voice/echo.js';
 
 let outputGain = null;
 let outputAnalyser = null;
@@ -502,7 +502,7 @@ export const isInFallbackTtsEchoWindow = () => playback.audioElement !== null ||
 // produced in-browser and sent as voice:text. Whisper-based continuous mode
 // sends audio to the server, so its echo gate lives in
 // server/services/voice/echo.js. Pure helpers are shared via
-// server/lib/voiceEcho.js.
+// server/lib/voice/echo.js.
 const recentTtsSentences = [];
 
 const rememberTtsSentence = (sentence) => {

@@ -14,7 +14,7 @@ import { getTurnToolSpecs, getToolSpecs, resolveTurnIntent, dispatchTool, getAll
 import { isEchoOfRecentTts } from './echo.js';
 import { appendJournal, getToday } from '../brain/brainJournal.js';
 import { buildVoiceSourceCards } from '../../lib/voice/sourceCards.js';
-import { voiceClockIntent } from '../../lib/voiceClockIntent.js';
+import { voiceClockIntent } from '../../lib/voice/clockIntent.js';
 import { voiceClockReply } from './clock.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { attachTabFrame, takePendingImages, appendImageBlocks, resolveVoiceVisionTarget, IMAGE_DESCRIBE_PROMPT, IMAGE_DESCRIBE_MAX_TOKENS } from './imageAttachments.js';

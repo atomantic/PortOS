@@ -7,7 +7,7 @@ import { join } from 'path';
 import { getSettings, updateSettingsWith } from '../settings.js';
 import { deepMerge } from '../../lib/objects.js';
 import { expandHome } from '../../lib/fileUtils.js';
-import { migrateRetiredTtsConfig } from '../../lib/voiceEngines.js';
+import { migrateRetiredTtsConfig } from '../../lib/voice/engines.js';
 import { PORTS } from '../../lib/ports.js';
 
 const VOICE_HOME = join(homedir(), '.portos', 'voice');

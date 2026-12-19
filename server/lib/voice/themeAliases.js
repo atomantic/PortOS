@@ -1,7 +1,7 @@
 /**
  * Voice theme vocabulary (default id, families, modes and legacy id aliases) with no other imports.
  *
- * Kept apart from voiceUiCommands.js so the client theme catalog can read the legacy aliases on cold load without bundling the voice parser.
+ * Kept apart from uiCommands.js so the client theme catalog can read the legacy aliases on cold load without bundling the voice parser.
  */
 
 export const DEFAULT_VOICE_THEME_ID = 'kestrel-neon';

@@ -1,6 +1,6 @@
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
 import { useId, useRef, useState } from 'react';
-import { mergeChannelAgentPatch } from '../../../../server/lib/voiceChannels.js';
+import { mergeChannelAgentPatch } from '../../../../server/lib/voice/channels.js';
 import { RotateCcw } from '../icons';
 import useVoiceLlmProviders from '../../hooks/useVoiceLlmProviders';
 import ChoiceChip from './ChoiceChip';

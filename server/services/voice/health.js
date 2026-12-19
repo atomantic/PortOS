@@ -12,7 +12,7 @@ import { localEndpointPort } from '../../lib/localEndpoint.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { checkSetup as checkFaceTimeSetup, blockingSetupFailure } from './facetimeBridge.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
-import { inspectVoiceAsset, isVoiceAssetUsable } from '../../lib/voiceModelAssets.js';
+import { inspectVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
 
 const PROBE_TIMEOUT_MS = 1500;
 const CACHE_TTL_MS = 3000;

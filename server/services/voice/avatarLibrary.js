@@ -6,14 +6,14 @@
  * the `mediaCollections` sync category (records plus image bytes) like any other collection.
  * Channel assignments are machine-local settings (`settings.voiceAvatarChannels`): each
  * install picks which shared avatar answers on which of its channels, and what agent
- * (voice, LLM and persona overrides, see lib/voiceChannels.js) speaks there.
+ * (voice, LLM and persona overrides, see lib/voice/channels.js) speaks there.
  */
 
 import { join } from 'node:path';
 import { access, readFile } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { mergeChannelAgentPatch, VOICE_CHANNELS_SETTINGS_KEY, normalizeChannels as normalizeChannelRecord } from '../../lib/voiceChannels.js';
+import { mergeChannelAgentPatch, VOICE_CHANNELS_SETTINGS_KEY, normalizeChannels as normalizeChannelRecord } from '../../lib/voice/channels.js';
 import { getSettings, updateSettingsWith } from '../settings.js';
 import { emitToOperators } from '../socketIo.js';
 import { ERR_DUPLICATE, ERR_NOT_FOUND, itemKey } from '../mediaCollections/collectionStore.js';
