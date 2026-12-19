@@ -34,7 +34,7 @@ vi.mock('./sharing/peerSync.js', async () => {
   return mockNoPeerSync();
 });
 
-const { mergeFieldsWithAI } = await import('./recordMergeAI.js');
+const { mergeFieldsWithAI, ERR_INPUT_TOO_LARGE, MAX_FIELD_CHARS } = await import('./recordMergeAI.js');
 
 const PROVIDER = { id: 'codex', name: 'Codex', type: 'cli' };
 
@@ -64,9 +64,63 @@ describe('mergeFieldsWithAI', () => {
     expect(result.llm).toEqual({ provider: 'codex', model: 'gpt-5-codex' });
 
     const promptArg = runPromptThroughProviderMock.mock.calls[0][0].prompt;
+    expect(result.sentPrompt).toBe(promptArg);
     expect(promptArg).toContain('starterPrompt');
     expect(promptArg).toContain('A');
     expect(promptArg).toContain('B');
+  });
+
+  it('sends fields at exactly MAX_FIELD_CHARS verbatim with no slicing and returns exact sentPrompt', async () => {
+    const survivorText = `S${'a'.repeat(MAX_FIELD_CHARS - 2)}Z`;
+    const loserText = `L${'b'.repeat(MAX_FIELD_CHARS - 2)}W`;
+    runPromptThroughProviderMock.mockResolvedValue({
+      text: JSON.stringify({ merged: { lore: 'Unified lore' } }),
+      runId: 'run-exact-limit',
+    });
+
+    const result = await mergeFieldsWithAI({
+      kind: 'universe',
+      survivor: { name: 'Dup', lore: survivorText },
+      loser: { name: 'Dup', lore: loserText },
+      fields: ['lore'],
+    });
+
+    const promptArg = runPromptThroughProviderMock.mock.calls[0][0].prompt;
+    expect(result.sentPrompt).toBe(promptArg);
+    expect(promptArg).toContain(survivorText);
+    expect(promptArg).toContain(loserText);
+  });
+
+  it('rejects with MERGE_AI_INPUT_TOO_LARGE before calling provider when survivor exceeds MAX_FIELD_CHARS', async () => {
+    const oversized = 'x'.repeat(MAX_FIELD_CHARS + 1);
+    await expect(mergeFieldsWithAI({
+      kind: 'universe',
+      survivor: { name: 'Dup', lore: oversized },
+      loser: { name: 'Dup', lore: 'short' },
+      fields: ['lore'],
+    })).rejects.toMatchObject({
+      status: 400,
+      code: ERR_INPUT_TOO_LARGE,
+      message: expect.stringContaining(`lore (A: ${MAX_FIELD_CHARS + 1}, B: 5, limit: ${MAX_FIELD_CHARS})`),
+    });
+
+    expect(runPromptThroughProviderMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects with MERGE_AI_INPUT_TOO_LARGE before calling provider when loser exceeds MAX_FIELD_CHARS', async () => {
+    const oversized = 'y'.repeat(MAX_FIELD_CHARS + 5);
+    await expect(mergeFieldsWithAI({
+      kind: 'series',
+      survivor: { name: 'Dup', premise: 'short' },
+      loser: { name: 'Dup', premise: oversized },
+      fields: ['premise'],
+    })).rejects.toMatchObject({
+      status: 400,
+      code: ERR_INPUT_TOO_LARGE,
+      message: expect.stringContaining(`premise (A: 5, B: ${MAX_FIELD_CHARS + 5}, limit: ${MAX_FIELD_CHARS})`),
+    });
+
+    expect(runPromptThroughProviderMock).not.toHaveBeenCalled();
   });
 
   it('skips non-string fields (e.g. number / object scalars) and reports them in `skipped`', async () => {
