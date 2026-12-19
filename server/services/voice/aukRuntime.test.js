@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { pinPlatform, pinArch } from '../../lib/testHelper.js';
 import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 const setupMocks = vi.hoisted(() => ({ spawn: vi.fn(), installLocked: vi.fn(), resolveUv: vi.fn() }));
@@ -94,6 +95,18 @@ describe('AuK resident inference lifecycle', () => {
     response(child);
     await second;
     expect(children).toHaveLength(1);
+  });
+  it('writes the render into a private mkdtemp directory and removes that directory afterward', async () => {
+    const written = nextRequest();
+    const result = render('Hello.', {});
+    const child = await written;
+    const [prefix] = vi.mocked(mkdtemp).mock.lastCall;
+    expect(prefix).toMatch(/portos-auk-$/);
+    const dir = `${prefix}example`;
+    expect(child.request.output).toBe(join(dir, 'speech.wav'));
+    response(child);
+    await result;
+    expect(vi.mocked(rm)).toHaveBeenCalledWith(dir, { recursive: true, force: true });
   });
   it('preserves all narration text in bounded model segments within one worker request', async () => {
     const text = 'A thoughtful character walks toward the old library. '.repeat(12);
