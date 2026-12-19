@@ -41,13 +41,13 @@ import { getActiveQuotaBurnBlocks, recordBurnAgentCompletion } from './quotaBurn
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
 import { getQuotaBurnConfig, getQuotaBurnReservations, getQuotaBurnRuns, quotaBurnReservationKey, recordQuotaBurnRun } from './quotaBurnStore.js';
 import { countQuotaBurnStepPending, getQuotaBurnTaskCatalog, invokeQuotaBurnStep } from './quotaBurnInvoke.js';
-import { familyHasRunnableJobs, familyIsConfigured, jobIsSpent, quotaBurnJobKey } from '../lib/quotaBurnConfig.js';
-import { applyQuotaBurnAvailability } from '../lib/quotaBurnTaskRef.js';
-import { windowLabelOf } from '../lib/quotaWindows.js';
+import { familyHasRunnableJobs, familyIsConfigured, jobIsSpent, quotaBurnJobKey } from '../lib/quota/quotaBurnConfig.js';
+import { applyQuotaBurnAvailability } from '../lib/quota/quotaBurnTaskRef.js';
+import { windowLabelOf } from '../lib/quota/quotaWindows.js';
 import { WAIT } from '../lib/staleWhileRevalidate.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { nextQuotaBurnSequenceJob, completeQuotaBurnSequenceStep, heldForDeepCheckpoint } from './quotaBurnSequence.js';
-import { burnPlanOwnsAgent } from '../lib/quotaBurnOrigin.js';
+import { burnPlanOwnsAgent } from '../lib/quota/quotaBurnOrigin.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';
 
 const TICK_MS = 60_000;

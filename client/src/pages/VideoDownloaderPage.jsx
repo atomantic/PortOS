@@ -118,7 +118,7 @@ export default function VideoDownloaderPage() {
           <button
             type="submit"
             disabled={active || !url.trim()}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm rounded bg-port-accent hover:bg-blue-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="port-btn port-btn-primary inline-flex items-center justify-center gap-2 transition-colors disabled:cursor-not-allowed"
           >
             {active ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
             {active ? 'Downloading…' : 'Download'}

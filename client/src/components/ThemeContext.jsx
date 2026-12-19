@@ -10,9 +10,13 @@ const FALLBACK_CONTEXT = {
   themeList: THEME_LIST,
   themeMode: 'manual',
   setThemeMode: () => {},
+  themeEffects: true,
+  setThemeEffects: () => {},
   setTheme: () => {},
   selectFamily: () => {},
   toggleMode: () => {},
+  previewTheme: () => {},
+  clearPreview: () => {},
 };
 
 const ThemeContext = createContext(null);

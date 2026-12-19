@@ -1,0 +1,147 @@
+import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import { formatCount } from '../../lib/formatters';
+import {
+  DEFAULT_PR_COMPLETION,
+  resolveAdminMerge,
+  resolveAutoApprovePR,
+  resolveManualTaskRunShape,
+  resolveUseAutoMerge,
+} from '../cos/constants';
+import { priorityRowsError, toPriorityRows } from './AppAuditPrioritiesEditor';
+import { APP_FEATURE_IDS, getAppFeatureOverride } from './constants';
+import { changedFormKeys } from './editAppPayload';
+import { LAYERED_RULES_LIMIT } from './LayeredIntelligenceTab';
+
+export const DEPLOYMENT_MODEL_LIMIT = 2000;
+
+// Port fields that must be validated on save even when their tab is unmounted.
+export const PORT_FIELDS = [
+  ['uiPort', 'UI Port'],
+  ['devUiPort', 'Dev UI Port'],
+  ['apiPort', 'API Port'],
+  ['tlsPort', 'TLS Port'],
+];
+
+/** Build the initial EditAppDrawer form state from an app record. */
+export function buildInitialAppForm(app) {
+  const { useWorktree, openPR } = resolveManualTaskRunShape(app);
+  return {
+    name: app.name,
+    icon: app.icon || 'package',
+    repoPath: app.repoPath,
+    uiPort: String(app.uiPort || ''),
+    devUiPort: String(app.devUiPort || ''),
+    apiPort: String(app.apiPort || ''),
+    tlsPort: String(app.tlsPort || ''),
+    buildCommand: app.buildCommand || '',
+    updateCommand: app.updateCommand || '',
+    lifecycleEnabled: Boolean(app.lifecycle),
+    lifecycleStart: app.lifecycle?.start ?? '',
+    lifecycleStop: app.lifecycle?.stop ?? '',
+    lifecycleRestart: app.lifecycle?.restart ?? '',
+    lifecyclePort: String(app.lifecycle?.statusPort || app.apiPort || app.uiPort || ''),
+    lifecycleUrl: app.lifecycle?.launchUrl || '',
+    startCommands: (app.startCommands || []).join('\n'),
+    pm2ProcessNames: (app.pm2ProcessNames || []).join(', '),
+    nativeLaunchEnabled: !!app.nativeLaunch,
+    nativeLaunchLabel: app.nativeLaunch?.label || 'Desktop',
+    nativeLaunchCommand: app.nativeLaunch?.command || '',
+    nativeLaunchProcessName: app.nativeLaunch?.processName || '',
+    editorCommand: app.editorCommand || 'code .',
+    workTracker: app.workTracker || 'auto',
+    // The registry is a hand-editable JSON file, so a non-string here is
+    // reachable; `.trim()` on the save path would throw and take the drawer with
+    // it. Mirrors the same type guard listForgePinnedApps applies server-side.
+    forgeAccount: typeof app.forgeAccount === 'string' ? app.forgeAccount : '',
+    defaultOpenPR: openPR,
+    defaultPrCompletion: app.defaultPrCompletion || DEFAULT_PR_COMPLETION,
+    // Unset means ON for PortOS itself and OFF for every other app.
+    useAutoMerge: resolveUseAutoMerge(app),
+    // Both default off for every app, PortOS included.
+    autoApprovePR: resolveAutoApprovePR(app),
+    adminMerge: resolveAdminMerge(app),
+    prReviewerAuthors: Array.isArray(app.prReviewerAuthorPolicy?.logins) ? app.prReviewerAuthorPolicy.logins.join(', ') : '',
+    trustedIssueAuthors: Array.isArray(app.trustedIssueAuthorPolicy?.logins) ? app.trustedIssueAuthorPolicy.logins.join(', ') : '',
+    defaultUseWorktree: useWorktree,
+    // Unset means ON server-side, so an app that has never been saved shows checked.
+    verifyRepoStateOnCompletion: app.verifyRepoStateOnCompletion !== false,
+    // Opt-in: publishing writes to the app's own repo, so an app that has never
+    // been saved must render unchecked.
+    publishQualitySnapshot: app.publishQualitySnapshot === true,
+    // Opt-in: repo skills are third-party prompt text, so default unchecked.
+    skillDiscovery: app.skillDiscovery === true,
+    deploymentModel: typeof app.deploymentModel === 'string' ? app.deploymentModel : '',
+    featurePriorities: toPriorityRows(app.featurePriorities),
+    featureOverrides: Object.fromEntries(
+      APP_FEATURE_IDS.map(featureId => [featureId, getAppFeatureOverride(app, featureId)])
+    ),
+    datadogEnabled: app.datadog?.enabled || false,
+    datadogInstanceId: app.datadog?.instanceId || '',
+    datadogServiceName: app.datadog?.serviceName || '',
+    datadogEnvironment: app.datadog?.environment || '',
+  };
+}
+
+/** Validate all EditAppDrawer tabs and return `{ tab, error }` for the first failure, or `null`. */
+export function validateEditAppForm({ initialForm, formData, liConfig }) {
+  // The required Name/Repository Path inputs live on the General tab and are
+  // unmounted while any other tab is active, so the browser's `required`
+  // constraint validation can't block a Save triggered from another tab.
+  if (!formData.name?.trim() || !formData.repoPath?.trim()) {
+    return { tab: 'general', error: 'Name and Repository Path are required.' };
+  }
+
+  // The port inputs (type="number") live on the Ports & TLS tab and are also
+  // unmounted while another tab is active, so a bad value like `1e`/`1.5`
+  // would slip past browser validation and get silently truncated by
+  // parseInt. Validate each provided port as a whole 1–65535 number.
+  for (const [key, label] of PORT_FIELDS) {
+    const raw = String(formData[key] ?? '').trim();
+    if (!raw) continue;
+    const port = Number(raw);
+    if (!/^\d+$/.test(raw) || port < 1 || port > 65535) {
+      return { tab: 'ports', error: `${label} must be a whole number between 1 and 65535.` };
+    }
+  }
+
+  if (formData.lifecycleEnabled && (
+    ![formData.lifecycleStart, formData.lifecycleStop, formData.lifecycleRestart].every(value => value.trim())
+    || !/^\d+$/.test(formData.lifecyclePort) || Number(formData.lifecyclePort) < 1 || Number(formData.lifecyclePort) > 65535
+  )) {
+    return { tab: 'commands', error: 'Set start, stop, and restart commands and a status port from 1 to 65535.' };
+  }
+
+  if (!formData.lifecycleEnabled && formData.nativeLaunchEnabled) {
+    const nativeFields = [
+      ['nativeLaunchLabel', 'Native button label'],
+      ['nativeLaunchProcessName', 'Native PM2 process name'],
+      ['nativeLaunchCommand', 'Native launch command'],
+    ];
+    const missing = nativeFields.find(([key]) => !formData[key]?.trim());
+    if (missing) {
+      return { tab: 'commands', error: `${missing[1]} is required.` };
+    }
+    if (!/^[a-zA-Z0-9._-]+$/.test(formData.nativeLaunchProcessName.trim())) {
+      return { tab: 'commands', error: 'Native PM2 process name may contain only letters, numbers, dots, underscores, and hyphens.' };
+    }
+  }
+
+  if (changedFormKeys(initialForm, formData).includes('featurePriorities')) {
+    const prioritiesError = priorityRowsError(formData.featurePriorities);
+    if (prioritiesError) {
+      return { tab: 'workflow', error: prioritiesError };
+    }
+  }
+
+  const textLimits = [
+    ['workflow', 'Deployment model for quality audits', formData.deploymentModel, DEPLOYMENT_MODEL_LIMIT],
+    ['intelligence', 'Guidance rules', liConfig?.rules, LAYERED_RULES_LIMIT],
+  ];
+  const overLimit = textLimits.find(([, , value, limit]) => isTextOverLimit(value, limit));
+  if (overLimit) {
+    const [tab, label, , limit] = overLimit;
+    return { tab, error: `${label} must be ${formatCount(limit)} characters or fewer.` };
+  }
+
+  return null;
+}

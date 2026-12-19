@@ -45,8 +45,8 @@ import { ensureExecutionRecord, loadSchedule, resolveExecutionRecord, updateSche
 // module, which imports apps.js (#17499).
 export { resetExecutionHistory } from './taskScheduleStore.js';
 import { recordUserAction } from './userActions.js';
-import { isManualOnDemandRequest, normalizeQuotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
-import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/quotaBurnTaskRef.js';
+import { isManualOnDemandRequest, normalizeQuotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
+import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/quota/quotaBurnTaskRef.js';
 import { clearFailureLedgerFields, publishTaskTypeFailureUnpark } from './taskScheduleBackoff.js';
 import { boundParkedUntil, computePerpetualRecheckAt, parkedUntilMs } from './taskSchedulePerpetual.js';
 import { createFeatureGate, getAvailableOnDemandRequests, inputsUnchangedForTask, shouldRunTask } from './taskScheduleEvaluator.js';

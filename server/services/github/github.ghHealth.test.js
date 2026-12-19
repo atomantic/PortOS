@@ -28,7 +28,7 @@ vi.mock('../../lib/childProcess.js', () => ({ spawn: (...args) => spawnMock(...a
 
 const {
   classifyGhProbe, ghRemedy, checkGhHealth, __resetGhHealthCache,
-  ensureForgeReachable, findPullRequestForBranch
+  ensureForgeReachable, findPullRequestForBranch, execGh, __resetGhCallBackoff
 } = await import('./github.js');
 
 /** A fake `gh` child that emits the given outcome on the next tick. */
@@ -243,6 +243,63 @@ describe('ensureForgeReachable (#3358)', () => {
     expect(err.mock.calls[0][0]).toContain('pr-watcher');
     expect(err.mock.calls[0][0]).toContain('unreachable');
     err.mockRestore();
+  });
+});
+
+/**
+ * `gh api rate_limit` is free and exits 0 with the quota exhausted, so the probe
+ * alone reads `ok` during an active execGh quota window (#24301).
+ */
+describe('checkGhHealth during an active GitHub quota window (#24301)', () => {
+  beforeEach(() => { __resetGhHealthCache(); __resetGhCallBackoff(); spawnMock.mockReset(); });
+  afterEach(() => { __resetGhCallBackoff(); vi.restoreAllMocks(); });
+
+  /** Arm a quota window the way GitHub does for a secondary limit: a 429 with Retry-After. */
+  async function armQuotaWindow(env) {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = vi.fn();
+    spawnMock.mockReturnValueOnce(child);
+    const attempt = execGh(['api', 'repos/o/r', '--include'], 5000, { env });
+    child.stdout.emit('data', Buffer.from('HTTP/2.0 429 Too Many Requests\r\nRetry-After: 120\r\n\r\n{}'));
+    child.stderr.emit('data', Buffer.from('HTTP 429'));
+    child.emit('close', 1);
+    await expect(attempt).rejects.toMatchObject({ code: 'GITHUB_QUOTA_WAIT' });
+    spawnMock.mockClear();
+  }
+
+  it('reports rate-limited without spawning gh, and does not cache the verdict', async () => {
+    const env = { GH_TOKEN: 'fixture-quota-token' };
+    await armQuotaWindow(env);
+    const health = await checkGhHealth({ env });
+    expect(health).toMatchObject({ ok: false, status: 'rate-limited' });
+    expect(health.detail).toMatch(/Waiting for GitHub quota/);
+    expect(health.remedy).toBe(ghRemedy('rate-limited'));
+    expect(spawnMock).not.toHaveBeenCalled();
+
+    // Once the window clears, the very next probe runs for real (no stale cached verdict).
+    __resetGhCallBackoff();
+    spawnMock.mockImplementation(() => fakeChild({ code: 0 }));
+    await expect(checkGhHealth({ env })).resolves.toMatchObject({ ok: true, status: 'ok' });
+  });
+
+  it('leaves another credential on the same host unaffected', async () => {
+    await armQuotaWindow({ GH_TOKEN: 'fixture-quota-token' });
+    spawnMock.mockImplementation(() => fakeChild({ code: 0 }));
+    await expect(checkGhHealth({ env: { GH_TOKEN: 'fixture-other-token' } })).resolves.toMatchObject({ ok: true });
+  });
+
+  it('ensureForgeReachable logs the quota wait on stdout, never stderr', async () => {
+    const env = { GH_TOKEN: 'fixture-quota-token' };
+    await armQuotaWindow(env);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const health = await ensureForgeReachable('app-issues', { hostname: 'github.com', env });
+    expect(health).toMatchObject({ ok: false, status: 'rate-limited' });
+    expect(err).not.toHaveBeenCalled();
+    expect(out).toHaveBeenCalledTimes(1);
+    expect(out.mock.calls[0][0]).toContain('app-issues');
   });
 });
 

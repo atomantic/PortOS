@@ -16,11 +16,11 @@
 import { join } from 'path';
 import { atomicWrite, PATHS, readJSONFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { familyHasRunnableJobs, familyIsConfigured, isUnlimitedDispatchCap, normalizeQuotaBurnFamily } from '../lib/quotaBurnConfig.js';
+import { familyHasRunnableJobs, familyIsConfigured, isUnlimitedDispatchCap, normalizeQuotaBurnFamily } from '../lib/quota/quotaBurnConfig.js';
 import { isPlainObject } from '../lib/objects.js';
-import { hoursUntilReset, normalizeResetAt } from '../lib/quotaReset.js';
+import { hoursUntilReset, normalizeResetAt } from '../lib/quota/quotaReset.js';
 import { cardHasReading } from '../lib/fleetQuotas.js';
-import { classifyWindows, windowLabelOf } from '../lib/quotaWindows.js';
+import { classifyWindows, windowLabelOf } from '../lib/quota/quotaWindows.js';
 import { isBlockActive } from './quotaBurnDenials.js';
 
 const LEDGER_FILE = () => join(PATHS.cos, 'quota-burn-dispatches.json');
@@ -167,7 +167,7 @@ export function evaluateFamily(family, card, { now = Date.now(), dispatches = {}
   // `target` is the BROADEST window (the allowance that expires unused), not the
   // soonest-resetting short rolling one; its reset epoch keys the dispatch cap.
   // `limiting` is the NARROWEST window, the horizon a denial backs off to
-  // (see `lib/quotaWindows.js`, `quotaBurnDenials.js`).
+  // (see `lib/quota/quotaWindows.js`, `quotaBurnDenials.js`).
   const limits = card.limits || [];
   const { target, limiting } = classifyWindows(limits, (limit) => hoursUntilReset(limit, { now }));
   // Unknowable reset: holds even under bypass.

@@ -183,7 +183,7 @@ export default function ThreejsModelDetail() {
           type="button"
           onClick={handleGenerate}
           disabled={generating || isTextOverLimit(feedback, FEEDBACK_LIMIT)}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="port-btn port-btn-primary inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed"
         >
           {generating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           {record.spec ? 'Refine model' : 'Generate model'}

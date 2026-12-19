@@ -1,7 +1,7 @@
 /** Socket subscribers and ordered, category-gated delivery for realtime peer sync. */
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { PEER_SYNC_EVENT_VERSION } from '../../lib/peerSyncEventSchema.js';
-import { PEER_INSTANCE_HEADER } from '../../lib/peerHttpClient.js';
+import { PEER_SYNC_EVENT_VERSION } from '../../lib/peer/peerSyncEventSchema.js';
+import { PEER_INSTANCE_HEADER } from '../../lib/peer/peerHttpClient.js';
 import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { peerSyncBus } from './peerSyncEventBus.js';
 import { emitToOperatorsOn, getIo } from '../socketIo.js';

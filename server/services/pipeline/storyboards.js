@@ -14,7 +14,7 @@ import { VIDEO_PROMPT_MAX } from '../../lib/video/videoGenValidation.js';
 import { resolveStoryboardTarget } from '../../lib/storyboardScenes.js';
 import { matchCharactersInText } from '../../lib/scenePrompt.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../lib/mediaModels.js';
-import { ASPECT_PRESETS } from '../../lib/creativeDirectorPresets.js';
+import { ASPECT_PRESETS } from '../../lib/creative/creativeDirectorPresets.js';
 import { runPromptRefine, runImagePromptCandidates } from './refineHelpers.js';
 import {
   composeVisualPrompt, composeVisualPromptParts, resolveMode, enqueueImageJob, loadBibleContext,

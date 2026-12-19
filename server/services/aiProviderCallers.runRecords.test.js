@@ -201,7 +201,7 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
     await taste.generateSectionSummary('food');
 
     await expectTrackedRuns({ source: 'taste-summary' });
-    const { CREATIVE_LATITUDE_HEADING } = await import('../lib/creativeLatitude.js');
+    const { CREATIVE_LATITUDE_HEADING } = await import('../lib/creative/creativeLatitude.js');
     const content = JSON.parse(globalThis.fetch.mock.calls[0][1].body).messages[0].content;
     expect(content.split(CREATIVE_LATITUDE_HEADING)).toHaveLength(2);
   });

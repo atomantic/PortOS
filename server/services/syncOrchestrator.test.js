@@ -110,7 +110,7 @@ vi.mock('../lib/asyncMutex.js', () => ({
 }));
 // Spy on the REAL peerFetch (not a stand-in) so the orchestrator's hops still
 // go through the production client — the assertion is only that they do.
-vi.mock('../lib/peerHttpClient.js', async (importOriginal) => {
+vi.mock('../lib/peer/peerHttpClient.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, peerFetch: vi.fn(actual.peerFetch) };
 });
@@ -153,7 +153,7 @@ import { instanceEvents } from './instanceEvents.js';
 import { getCurrentSeq, compactLog } from './brain/brainSyncLog.js';
 import { getBrainChecksum, applyBrainSnapshot } from './brain/brainReconcile.js';
 import { getMaxSequence } from './memory/memorySync.js';
-import { peerFetch } from '../lib/peerHttpClient.js';
+import { peerFetch } from '../lib/peer/peerHttpClient.js';
 import { peerRealtimeSyncSince } from './peer/peerSocketRelay.js';
 import {
   syncWithPeer,

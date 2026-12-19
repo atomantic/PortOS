@@ -16,7 +16,7 @@
  */
 
 import { updateRun } from './local.js';
-import { MAX_CONSECUTIVE_MISSED_DELIVERABLES } from '../../lib/creativeDirectorPresets.js';
+import { MAX_CONSECUTIVE_MISSED_DELIVERABLES } from '../../lib/creative/creativeDirectorPresets.js';
 
 // Kinds whose deliverable is a verifiable project-record PATCH. `evaluate` is absent:
 // its deliverable is a per-scene verdict, reaped by completionHook's orphaned-`evaluating` path.

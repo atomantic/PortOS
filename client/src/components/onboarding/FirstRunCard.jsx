@@ -259,7 +259,7 @@ function DashboardGuide() {
         <h2 id="welcome-setup-title" className="text-lg font-semibold">Getting started</h2>
         <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent" onClick={() => setOpen(false)}>Close</button>
       </header>
-      <GettingStarted compact onRecipes={reconcile} />
+      <GettingStarted compact quickStart={offer?.welcome} onRecipes={reconcile} onOpenSetup={() => setOpen(false)} />
     </Modal>
   </section>;
 }

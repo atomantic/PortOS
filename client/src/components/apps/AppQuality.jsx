@@ -158,7 +158,7 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
-              <Link to={panelLink('run')} aria-label="Run checks" title="Run checks" className={`${HEADER_ACTION} bg-port-accent text-port-bg hover:opacity-90`}>
+              <Link to={panelLink('run')} aria-label="Run checks" title="Run checks" className={`port-btn port-btn-primary ${HEADER_ACTION}`}>
                 <Play size={14} aria-hidden="true" /><span className="hidden sm:inline">Run checks</span>
               </Link>
               <Link to={panelLink('schedule')} aria-label="Schedule" title="Weekly schedule" className={`${HEADER_ACTION} border border-port-border bg-port-bg/60 text-gray-200 hover:border-port-accent hover:text-white`}>

@@ -4,7 +4,7 @@
  * `resolveSavingsWindow` (clamps an open-ended report range to today / first activity day), `prorateMonthlyCost` (monthly plan price → this window's share via `DAYS_PER_MONTH`, capped by `MAX_MONTHLY_COST`), `savingsPercent` / `costMultiplier` (null, never 0, when undefined), `attributeReportCostToFamilies` (groups report rows by stamped `family`), `roundCents` (the one money rounder), and `buildSubscriptionSavings({ entries, range, unmatchedApiCost })` → per-family rows + totals. Pure, so it unit-tests without a settings file or provider config.
  */
 
-import { ymdToUTC } from './postStreak.js';
+import { ymdToUTC } from './post/postStreak.js';
 
 /** PortOS runs on flat-rate subscriptions while the cost report prices the same traffic at API rates; the number of interest is what the quota plans saved. Both sides must cover the same window, so a monthly plan price is prorated across the report range rather than compared whole against a 7-day estimate. */
 

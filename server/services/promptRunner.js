@@ -12,7 +12,7 @@
 
 import { PROVIDER_TYPES } from '../lib/aiToolkit/constants.js';
 import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
-import { isCreativeRunSource, withCreativeLatitude } from '../lib/creativeLatitude.js';
+import { isCreativeRunSource, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isVisionCapableCliProvider } from '../lib/localModelHeuristics.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';

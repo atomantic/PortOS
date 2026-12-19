@@ -4,7 +4,7 @@
 import { bufferedSpawn, prepareCliSpawn } from '../../../lib/bufferedSpawn.js';
 import { buildCliChildEnv } from '../../../lib/cliChildEnv.js';
 import { applyCredentialBootstrap, needsProcessGroup } from '../../../lib/credentialBootstrap.js';
-import { parseHumanReset } from '../../../lib/quotaReset.js';
+import { parseHumanReset } from '../../../lib/quota/quotaReset.js';
 import { telemetryIso } from './quotaCardWindows.js';
 import { normalizePlanName } from './tuiQuotaScraper.js';
 

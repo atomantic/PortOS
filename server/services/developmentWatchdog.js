@@ -105,9 +105,9 @@ export async function readDevelopmentWatchdogSnapshot() {
 
 async function participatingPeerTasks() {
   const { getPeers } = await import('./instances.js');
-  const { peerFetch } = await import('../lib/peerHttpClient.js');
-  const { peerBaseUrl } = await import('../lib/peerUrl.js');
-  const { peerCosTasksSchema } = await import('../lib/peerSyncValidation.js');
+  const { peerFetch } = await import('../lib/peer/peerHttpClient.js');
+  const { peerBaseUrl } = await import('../lib/peer/peerUrl.js');
+  const { peerCosTasksSchema } = await import('../lib/peer/peerSyncValidation.js');
   const { PLATFORM_SCHEMA_VERSIONS } = await import('../lib/schemaVersions/platform.js');
   let peers;
   try { peers = (await getPeers()).filter(p => p.enabled !== false && p.fullSync === true); }
@@ -135,7 +135,16 @@ async function participatingPeerTasks() {
   return { tasks, blockers };
 }
 
-async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds = new Set()) {
+// Per-scan GitHub state: `gh api user` runs once per credential, and a handled
+// wait (quota pause or shutdown) short-circuits every sibling app on that
+// credential instead of re-issuing doomed calls and logging each one.
+const createGhScan = () => ({ logins: new Map(), limited: new Map(), keys: new Map(), aborted: null, noted: new Set() });
+const isQuotaWait = err => err?.code === 'GITHUB_QUOTA_WAIT';
+const isAbort = err => err?.name === 'AbortError';
+const ghCredentialKey = (target, account, exec) => `${target.apiHost}\0${account || ''}\0${exec.customEnv ? 'custom' : 'ambient'}`;
+
+async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds = new Set(), ghScan = createGhScan()) {
+  if (ghScan.aborted) throw ghScan.aborted;
   const { resolveAppForgeTarget } = await import('../lib/workTracker.js');
   const { listAppPullRequests } = await import('./appPullRequests.js');
   const { detectActionableWork, listConfiguredForgeIssues, issueNumberFromRef } = await import('./perpetualWork.js');
@@ -153,7 +162,15 @@ async function inspectApp(app, tasks, localReviewTasks = [], activeAgentTaskIds 
   const account = forgeAccountFor(target, app);
   if (account === UPSTREAM_OWNER && app.forgeAccount && app.forgeAccount !== UPSTREAM_OWNER) { row.blockers.push('conflicting-forge-account-pin'); return row; }
   const exec = await resolveForgeExecOptions(app.repoPath, { forgeAccount: account });
-  const login = (await execGh(['api', 'user', '--hostname', target.apiHost, '--jq', '.login'], undefined, exec)).trim();
+  const credentialKey = ghCredentialKey(target, account, exec);
+  ghScan.keys.set(app.id, credentialKey);
+  const waiting = ghScan.limited.get(credentialKey);
+  if (waiting) throw waiting;
+  let login = ghScan.logins.get(credentialKey);
+  if (login === undefined) {
+    login = (await execGh(['api', 'user', '--hostname', target.apiHost, '--jq', '.login'], undefined, exec)).trim();
+    ghScan.logins.set(credentialKey, login);
+  }
   if (account === UPSTREAM_OWNER && login !== UPSTREAM_OWNER) { row.blockers.push('required-forge-account-unavailable'); return row; }
   // Every downstream resolver receives the same explicit account pin.
   const pinned = { ...app, forgeAccount: account };
@@ -401,9 +418,26 @@ function collectRecoveryEvidence(state, tasks, receipt) {
 
 const unavailableAppRow = appId => ({ appId, complete: false, blockers: ['app-unavailable-or-not-granted'], pullRequests: [], issues: [] });
 
-async function inspectAppOrRecordFailure(app, work) {
-  try { return await inspectApp(app, work.allTasks, work.localReviewTasks, work.activeAgentTaskIds); }
+// A handled wait is expected degradation, not an error: note it once per
+// credential on stdout and mark the row so the next scan retries it.
+function recordHandledWait(app, err, ghScan) {
+  const aborted = isAbort(err);
+  const credentialKey = aborted ? 'abort' : ghScan.keys.get(app.id) ?? '';
+  if (aborted) ghScan.aborted = err;
+  else ghScan.limited.set(credentialKey, err);
+  if (!ghScan.noted.has(credentialKey)) {
+    ghScan.noted.add(credentialKey);
+    if (aborted) console.log(`🛑 Development watchdog scan cancelled at app ${app.id}; remaining apps skipped`);
+    else console.log(`⏳ Development watchdog deferred apps sharing app ${app.id}'s GitHub credential until ${err.retryAt ? new Date(err.retryAt).toISOString() : 'the quota resets'}`);
+  }
+  if (aborted) return { appId: app.id, complete: false, blockers: ['source-unavailable'], detail: 'scan cancelled', pullRequests: [], issues: [] };
+  return { appId: app.id, complete: false, blockers: ['gh-rate-limited'], retryAt: err.retryAt ?? null, pullRequests: [], issues: [] };
+}
+
+async function inspectAppOrRecordFailure(app, work, ghScan) {
+  try { return await inspectApp(app, work.allTasks, work.localReviewTasks, work.activeAgentTaskIds, ghScan); }
   catch (err) {
+    if (isQuotaWait(err) || isAbort(err)) return recordHandledWait(app, err, ghScan);
     const { redactCliDetail } = await import('./perpetualWork.js');
     const detail = redactCliDetail(String(err?.message || '').split('\n')[0]);
     console.error(`❌ Development watchdog could not inspect app ${app.id}: ${detail ?? 'no error message'}`);
@@ -449,10 +483,10 @@ async function dispatchEligibleItems({ app, row, capacity, dryRun, receipt, prev
   }
 }
 
-async function scanApp({ state, appId, apps, work, receipt, dryRun }) {
+async function scanApp({ state, appId, apps, work, receipt, dryRun, ghScan }) {
   const app = apps.find(item => item.id === appId);
   if (!app || !mayReadApp(state, appId)) { receipt.apps.push(unavailableAppRow(appId)); return; }
-  const row = await inspectAppOrRecordFailure(app, work);
+  const row = await inspectAppOrRecordFailure(app, work, ghScan);
   const peerOwnershipKnown = !work.peers.blockers.length;
   if (row.complete && !dryRun && peerOwnershipKnown && mayCreateTasksForApp(state, appId)) {
     await retireTerminalReviewFollowUps(app, row).catch(err => {
@@ -472,7 +506,8 @@ async function scanMaintainedApps({ state, role, receipt, dryRun }) {
   receipt.blockers.push(...work.peers.blockers);
   const { getActiveApps } = await import('./apps.js');
   const apps = await getActiveApps();
-  for (const appId of role.appIds) await scanApp({ state, appId, apps, work, receipt, dryRun });
+  const ghScan = createGhScan();
+  for (const appId of role.appIds) await scanApp({ state, appId, apps, work, receipt, dryRun, ghScan });
   receipt.complete = !work.peers.blockers.length && receipt.apps.every(app => app.complete);
 }
 

@@ -17,7 +17,7 @@
  */
 
 import { z } from './schema/index.js';
-import { GREYBOX_LIMITS } from './greyboxScene.js';
+import { GREYBOX_LIMITS } from './greybox/greyboxScene.js';
 import { extractJson } from './jsonExtract.js';
 
 export const PHOTOREAL_LOOK_VERSION = 1;

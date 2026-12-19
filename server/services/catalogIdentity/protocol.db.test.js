@@ -28,7 +28,7 @@ vi.mock('../sharing/peerSyncShared.js', () => ({
   peerAllowsOutbound: peer => peer.enabled !== false && peer.syncEnabled !== false && peer.directions.includes('outbound'),
   peerAllowsCategoryPull: peer => peer.syncCategories.catalog === true,
 }));
-vi.mock('../../lib/peerHttpClient.js', async original => ({ ...await original(), peerFetch: (...args) => fixture.runtime.fetch(...args) }));
+vi.mock('../../lib/peer/peerHttpClient.js', async original => ({ ...await original(), peerFetch: (...args) => fixture.runtime.fetch(...args) }));
 const protocol = await import('./index.js');
 const transport = await import('./transport.js');
 const actual = await vi.importActual('../../lib/db.js');

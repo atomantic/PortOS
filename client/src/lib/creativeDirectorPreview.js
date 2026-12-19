@@ -15,7 +15,7 @@
  * No cast-portrait fallback: `cast[]` members carry no image ref (portraits live on the catalog ingredient), and resolving one would need a per-card catalog fetch.
  */
 
-import { selectProjectRenderPreview } from '../../../server/lib/creativeDirectorProjectSummary.js';
+import { selectProjectRenderPreview } from '../../../server/lib/creative/creativeDirectorProjectSummary.js';
 
 // A media history entry's id IS its jobId, and both workers name their output
 // after it — `data/videos/<jobId>.mp4` (videoGen/local.js) and

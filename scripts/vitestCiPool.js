@@ -106,7 +106,11 @@ export const EXCLUSIVE_TESTS = [
   // after parallel work has drained (#22730).
   '../scripts/lib/testMemo.disk.test.js',
   '../scripts/run-ci-tests.selection.test.js',
-  '../scripts/run-ci-tests.shardIntegration.test.js',
+  '../scripts/run-ci-tests.admission.test.js',
+  '../scripts/run-ci-tests.memoShards.test.js',
+  '../scripts/run-ci-tests.guardBudget.test.js',
+  '../scripts/run-ci-tests.ctcAndTimings.test.js',
+  '../scripts/lib/testMemoRunner.vitestRecord.test.js',
   '../scripts/run-ci-tests.launcherIntegration.test.js',
   // The 24-hour OpenCode fixture drains async work between provider polls.
   'services/agent/agentTuiSpawning.test.js',

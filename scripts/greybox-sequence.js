@@ -4,7 +4,7 @@ import { readFile, mkdir, writeFile, copyFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { greyboxSequenceSchema, greyboxSequenceFrames, evaluateGreyboxSequence } from '../server/lib/greyboxSequence.js';
+import { greyboxSequenceSchema, greyboxSequenceFrames, evaluateGreyboxSequence } from '../server/lib/greybox/greyboxSequence.js';
 
 async function main() {
   const { values } = parseArgs({ options: { input: { type: 'string' }, output: { type: 'string' }, shot: { type: 'string' }, 'plan-only': { type: 'boolean' } } });

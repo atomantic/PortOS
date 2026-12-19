@@ -44,11 +44,12 @@ const PROMPT_SURFACE_DIR = 'server/test/fixtures/prompt-surface';
 const MIND_PROMPT_SNAPSHOT = `${PROMPT_SURFACE_DIR}/prompts/mind.all-families.txt`;
 const REAL_TREE_SOURCES = [
   MIND_PROMPT_SOURCE,
-  'server/lib/postScoring.js', 'server/lib/editorial/checkInfra/taxonomy.js',
+  'server/lib/post/postScoring.js', 'server/lib/editorial/checkInfra/taxonomy.js',
   'server/routes/decks.js', 'server/services/modelPinRecords.js', 'server/services/backup.js',
   'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js',
+  'server/services/backup/restoreOwners.js', 'server/services/backup/restoreVerify.js', 'server/services/backup/restoreMigrations.js',
   'client/src/components/catalog/GreyboxViewer.jsx', 'client/src/components/catalog/GreyboxCapture.jsx',
-  'client/src/components/catalog/GreyboxPanel.jsx', 'client/src/pages/CatalogIngredient.jsx', 'server/lib/greyboxCapture.js',
+  'client/src/components/catalog/GreyboxPanel.jsx', 'client/src/pages/CatalogIngredient.jsx', 'server/lib/greybox/greyboxCapture.js',
   'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx',
   'client/src/components/musicVideo/FrameStepper.jsx', 'client/src/components/musicVideo/PreviewVideo.jsx',
   'client/src/components/musicVideo/ProductionReviewPanel.jsx',
@@ -206,7 +207,7 @@ describe('real shared-source import chains', () => {
   // per-call snapshots.
 
   it('schedules the real client precision-copy import chain for a shared scoring change', () => {
-    const source = 'server/lib/postScoring.js';
+    const source = 'server/lib/post/postScoring.js';
     const plan = buildCiTestPlan([source], inputs);
 
     expect(plan.full).toBe(false);
@@ -252,7 +253,7 @@ describe('gate-tooling tests in a related plan', () => {
 
   it('lists the gate-tooling suites, each an existing file under an owner path', () => {
     expect(TOOLING_TESTS).toContain('scripts/ci-test-plan.test.js');
-    expect(TOOLING_TESTS).toHaveLength(25);
+    expect(TOOLING_TESTS).toHaveLength(30);
     const pregateSuites = inputs.trackedFiles.filter(path => /^scripts\/(?:lib\/)?pregate\w*(?:\.darwin)?\.test\.js$/.test(path));
     expect(TOOLING_TESTS).toEqual(expect.arrayContaining(pregateSuites));
     for (const test of TOOLING_TESTS) {
@@ -488,7 +489,8 @@ it('requests DB verification for the real deck, model pin and backup source cont
   // The backup facade re-exports its snapshot, file-restore and database-restore
   // modules, so a change to any of them must still reach backup.db.test.js.
   const sources = ['server/routes/decks.js', 'server/services/modelPinRecords.js', 'server/services/backup.js',
-    'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js'];
+    'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js',
+    'server/services/backup/restoreOwners.js', 'server/services/backup/restoreVerify.js', 'server/services/backup/restoreMigrations.js'];
   const inputs = realTree();
   for (const source of sources) {
     expect(buildCiTestPlan([source], inputs), source).toMatchObject({ full: false, db: true });
@@ -691,7 +693,7 @@ describe('cross-workspace browser suites (#10312)', () => {
     const suite = 'server/services/greyboxRender.browser.test.js';
     const inputs = realTree();
     const trackedFiles = inputs.trackedFiles.filter((path) => !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path) || BROWSER_SUITES.includes(path));
-    for (const source of ['client/src/components/catalog/GreyboxViewer.jsx', 'client/src/components/catalog/GreyboxCapture.jsx', 'server/lib/greyboxCapture.js']) {
+    for (const source of ['client/src/components/catalog/GreyboxViewer.jsx', 'client/src/components/catalog/GreyboxCapture.jsx', 'server/lib/greybox/greyboxCapture.js']) {
       expect(buildCiTestPlan([source], { ...inputs, trackedFiles }).browserFiles, source).toContain(suite);
     }
   });

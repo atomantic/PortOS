@@ -2,7 +2,7 @@
  * The Quota Burn page's view of the SHARED scheduled-task catalog.
  *
  * A burn step no longer carries its own copied prompt: it REFERENCES a scheduled
- * task the user already owns (`server/lib/quotaBurnTaskRef.js`) and layers
+ * task the user already owns (`server/lib/quota/quotaBurnTaskRef.js`) and layers
  * per-invocation overrides on top. So the page's picker is a view over the same
  * two catalogs the CoS Schedule and System Tasks pages render — PortOS built-in
  * task types (`GET /api/cos/schedule`) and app custom jobs (`GET /api/cos/jobs`)
@@ -12,7 +12,7 @@
  * inheritance display and the PUT payload without a server.
  */
 
-import { QUOTA_BURN_TASK_REF_KIND } from '../../../server/lib/quotaBurnTaskRefKind.js';
+import { QUOTA_BURN_TASK_REF_KIND } from '../../../server/lib/quota/quotaBurnTaskRefKind.js';
 import { buildMaintenanceSteps, MAINTENANCE_DRAIN_TASK, MAINTENANCE_SEQUENCE_TYPES, maintenanceStepParams } from '../../../server/lib/maintenanceSequence.js';
 
 export { QUOTA_BURN_TASK_REF_KIND };

@@ -28,7 +28,7 @@ import { LLM_DRILL_TYPES, DRILL_LABELS, COGNITIVE_DRILL_TYPES, COGNITIVE_LADDER_
 
 // The generatable LLM drill types + labels, imported from the client constant
 // (itself a re-export of the server's LLM_DRILL_TYPES in
-// server/lib/postDrillTypes.js) — NOT a hardcoded parallel copy, so this test
+// server/lib/post/postDrillTypes.js) — NOT a hardcoded parallel copy, so this test
 // can't stay green against a stale list if a drill type is ever
 // added/removed/relabeled.
 const ALL_LLM_TYPES = LLM_DRILL_TYPES;

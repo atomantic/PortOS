@@ -45,7 +45,7 @@ import { PATHS, atomicWrite, ensureDir, tryReadFile, safeJSONParse, sha256Text }
 import { canonicalStringify } from '../../lib/objects.js';
 import { createSseRunner } from '../../lib/sseUtils.js';
 import { runStageScopedInlineLLM } from '../stageRunner.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { readReadinessGate, mergeSeverityWeights } from '../../lib/editorial/severityConfig.js';

@@ -10,8 +10,9 @@ import { groupThemesByFamily } from '../themes/portosThemes';
 const FAMILIES = groupThemesByFamily();
 
 export default function ThemePickerPanel({ compact = false }) {
-  const { themeId, theme, themeMode, setThemeMode, setTheme, selectFamily } = useThemeContext();
+  const { themeId, theme, themeMode, setThemeMode, themeEffects, setThemeEffects, setTheme, selectFamily } = useThemeContext();
   const followSystemId = useId();
+  const effectsId = useId();
 
   return (
     <div className={compact ? 'grid gap-2' : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
@@ -22,6 +23,17 @@ export default function ThemePickerPanel({ compact = false }) {
           checked={themeMode === 'system'}
           onToggle={event => setThemeMode(event.target.checked ? 'system' : 'manual')}
         />
+      </div>
+      <div className="col-span-full">
+        <ToggleChip
+          id={effectsId}
+          label="Theme visual effects"
+          checked={themeEffects}
+          onToggle={event => setThemeEffects(event.target.checked)}
+        />
+        <p className="mt-1 text-xs text-port-text-muted">
+          Scanlines, vignette, grain and ambient motion. Colors and typography stay.
+        </p>
       </div>
       {FAMILIES.map(group => {
         const Icon = getFamilyIcon(group.family);

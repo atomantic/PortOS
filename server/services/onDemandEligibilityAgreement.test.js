@@ -55,7 +55,7 @@ vi.mock('./userActions.js', () => ({ recordUserAction: vi.fn() }));
 
 const { ON_DEMAND_ORIGINS, triggerOnDemandTask } = await import('./taskSchedule.js');
 const { getQuotaBurnTaskCatalog } = await import('./quotaBurnInvoke.js');
-const { resolveQuotaBurnStepAvailability } = await import('../lib/quotaBurnTaskRef.js');
+const { resolveQuotaBurnStepAvailability } = await import('../lib/quota/quotaBurnTaskRef.js');
 
 const burn = { family: 'grok', stepId: 'step-1', limitingResetAt: 1700000000000, overrides: { providerId: 'grok-tui', model: null, effort: null } };
 const burnStep = (taskType, appId = null) => ({

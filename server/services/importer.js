@@ -1,7 +1,7 @@
 /** Compatibility exports for manuscript import analysis, comic splitting, and commit. */
 
 export { importerEvents } from './importerEvents.js';
-export { IMPORTER_PROSE_EXCERPT_MAX } from '../lib/creativeDirectorValidation.js';
+export { IMPORTER_PROSE_EXCERPT_MAX } from '../lib/creative/creativeDirectorValidation.js';
 export { CLASSIFY_SOURCE_HEAD_CHARS, IMPORTER_SOURCE_CHAR_LIMIT } from '../lib/importerContentTypes.js';
 export {
   ERR_VALIDATION,

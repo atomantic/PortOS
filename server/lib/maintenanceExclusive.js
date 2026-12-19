@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { z } from './schema/index.js';
-import { peerAdminIntentSchema } from './peerAdminValidation.js';
+import { peerAdminIntentSchema } from './peer/peerAdminValidation.js';
 
 // Tokens never serialize. Reopening an in-flight journal cannot mint another launch.
 const executionCapabilities = new WeakMap();

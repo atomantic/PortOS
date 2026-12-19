@@ -1,7 +1,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useRunwayCatalog } from '../../hooks/useRunwayCatalog.js';
-import { VIDEO_REVIEW_CHECKPOINTS } from '../../../../server/lib/creativeDirectorPresets.js';
+import { VIDEO_REVIEW_CHECKPOINTS } from '../../../../server/lib/creative/creativeDirectorPresets.js';
 import { VIDEO_RENDER_MODES, modeLabel } from '../../lib/imageGenBackends.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { useEffect, useMemo, useState } from 'react';
@@ -13,7 +13,7 @@ import toast from '../ui/Toast';
 import { createCreativeDirectorProject, updateCreativeDirectorProject } from '../../services/apiCreativeDirector.js';
 import { startVideoFromStoryboard } from '../../services/apiStoryboards.js';
 import { storyboardVideoPlan } from '../../../../server/lib/storyboardVideo.js';
-import { ASPECT_RATIOS } from '../../../../server/lib/creativeDirectorPresets.js';
+import { ASPECT_RATIOS } from '../../../../server/lib/creative/creativeDirectorPresets.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../../../../server/lib/geminiWebVideo.js';
 import StoryboardVideoShots from './StoryboardVideoShots.jsx';
 import { listUniverseNames } from '../../services/apiUniverseBuilder.js';

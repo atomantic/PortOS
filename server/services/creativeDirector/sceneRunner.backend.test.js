@@ -59,7 +59,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
 import { DEFAULT_CONTINUATION_IMAGE_STRENGTH, runSceneRender } from './sceneRunner.js';
 import { dispatchSceneEvaluation } from './sceneEvaluator.js';
 import { videoConfigurationRevision } from './videoExecution.js';
-import { videoReviewStages } from '../../lib/creativeDirectorVideoReview.js';
+import { videoReviewStages } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { getSettings } from '../settings.js';
 import { updateScene, updateProject, getProject } from './local.js';

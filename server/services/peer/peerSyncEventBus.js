@@ -8,7 +8,7 @@
  * repaired by the snapshot loop.
  */
 import { EventEmitter } from 'events';
-import { peerSyncEventSchema, PEER_SYNC_EVENT_VERSION } from '../../lib/peerSyncEventSchema.js';
+import { peerSyncEventSchema, PEER_SYNC_EVENT_VERSION } from '../../lib/peer/peerSyncEventSchema.js';
 import { omitHostedDeletedStamps } from '../../lib/renderTiming.js';
 
 export const peerSyncBus = new EventEmitter();

@@ -59,7 +59,7 @@ export function meterTone(percentUsed) {
 }
 
 // Staleness itself is decided server-side, against the window's own period
-// (a fraction of it, not a flat constant) — see `lib/quotaWindows.js`. This
+// (a fraction of it, not a flat constant) — see `lib/quota/quotaWindows.js`. This
 // component only formats the verdict it's handed on `limit.stale`. A
 // federated card's meter can be another instance's stand-in reading
 // (`readBy` set); a purely local reading ages the same way, just without the

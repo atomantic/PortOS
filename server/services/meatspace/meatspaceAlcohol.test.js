@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { computeStandardDrinks, computeRollingAverages } from './meatspaceAlcohol.js';
-import { ymdShift } from '../../lib/postStreak.js';
+import { ymdShift } from '../../lib/post/postStreak.js';
 
 // =============================================================================
 // STANDARD DRINKS TESTS

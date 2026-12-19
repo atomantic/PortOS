@@ -12,8 +12,8 @@ import {
   KNOWN_MEDIA_KINDS,
 } from '../lib/federatedMediaWire.js';
 import { isPlainObject as isRecord } from '../lib/objects.js';
-import { peerFetch } from '../lib/peerHttpClient.js';
-import { peerBaseUrl } from '../lib/peerUrl.js';
+import { peerFetch } from '../lib/peer/peerHttpClient.js';
+import { peerBaseUrl } from '../lib/peer/peerUrl.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 
 const DEFAULT_FEDERATED_MEDIA_PEER_CONFIG = Object.freeze({

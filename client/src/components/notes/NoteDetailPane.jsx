@@ -12,6 +12,9 @@ export default function NoteDetailPane({
   forceOffered, dismissForce, renderPreview, renderLinks,
   emptyIcon: EmptyIcon = BookOpen, emptyLabel = 'Select a note to view',
   emptyHint, cancelLabel = 'Close editor',
+  // Lets a caller that guards unsaved edits own the discard (and its confirm);
+  // omitted, Cancel resets the buffer and leaves edit mode immediately.
+  onCancelEdit,
 }) {
   const editorRef = useRef(null);
   if (loading) return (
@@ -76,7 +79,11 @@ export default function NoteDetailPane({
                       {saving ? 'Saving...' : 'Save'}
                     </button>
                     <button
-                      onClick={() => { onSetEditing(false); onSetContent(selectedNote.content); }}
+                      onClick={() => {
+                        if (onCancelEdit) return onCancelEdit();
+                        onSetEditing(false);
+                        onSetContent(selectedNote.content);
+                      }}
                       aria-label={cancelLabel}
                       className="p-1.5 rounded hover:bg-port-card text-gray-400 hover:text-white min-h-[44px] min-w-[44px] flex items-center justify-center"
                     >

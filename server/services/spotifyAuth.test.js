@@ -39,7 +39,7 @@ vi.mock('../lib/fetchWithTimeout.js', () => ({
 
 vi.mock('./humanActivity.js', () => ({ eraseEvents: (...args) => mocks.eraseEvents(...args) }));
 
-vi.mock('../lib/peerSelfHost.js', () => ({
+vi.mock('../lib/peer/peerSelfHost.js', () => ({
   getSelfHost: (...args) => mocks.getSelfHost(...args),
 }));
 

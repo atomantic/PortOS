@@ -1,5 +1,5 @@
 /** Read-only, machine-local availability checks for Video draft/artifact sources. */
-import { creativeDirectorVideoDraftSchema } from '../../lib/creativeDirectorValidation.js';
+import { creativeDirectorVideoDraftSchema } from '../../lib/creative/creativeDirectorValidation.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { ServerError } from '../../lib/errorHandler.js';
 

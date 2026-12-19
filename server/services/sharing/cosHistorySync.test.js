@@ -45,7 +45,7 @@ vi.mock('../mediaCollections.js', async () => ({
   findCollectionBySeriesId: vi.fn(), mergeMediaCollectionsFromSync: vi.fn(),
 }));
 vi.mock('../mediaAssetIndex/index.js', () => ({ reconcileMediaAssets: vi.fn().mockResolvedValue(undefined) }));
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({
   peerFetch: vi.fn(),
   readPeerBody: (await importOriginal()).readPeerBody,
 }));
@@ -58,7 +58,7 @@ import {
 } from './peerSync.js';
 import { diffCosHistoryManifestAgainstLocal, syncCosHistoryFromPeer } from './peerCosSync.js';
 import { getPeers } from '../instances.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { addAgentArchivesToIndex, invalidateArchivedRecord } from '../cos/cosAgentIndex.js';
 
 // A chunked body with no Content-Length that never ends; only the streaming

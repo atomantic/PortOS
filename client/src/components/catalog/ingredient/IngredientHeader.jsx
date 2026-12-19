@@ -41,7 +41,7 @@ export default function IngredientHeader({ heading, record, name, backPath, back
           {isDirty && <span className="text-xs text-port-warning" role="status">Unsaved changes</span>}
           {overlongVideoDescription && <span className="text-xs text-port-error" role="alert">Shorten the description for linked music videos before saving.</span>}
           <button type="button" onClick={onSave} disabled={saveDisabled}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white text-sm font-medium">
+            className="port-btn port-btn-primary inline-flex items-center gap-1.5 min-h-[40px]">
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save
           </button>
           <AddToThreadButton

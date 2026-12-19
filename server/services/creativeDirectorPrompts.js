@@ -23,14 +23,14 @@ import {
   resolveAspectDimensions,
   QUALITY_PRESETS,
   presetToRenderParams,
-} from '../lib/creativeDirectorPresets.js';
+} from '../lib/creative/creativeDirectorPresets.js';
 import { GROK_VIDEO_DURATIONS } from '../lib/grokVideoClip.js';
 import { REACTOR_MIN_CLIP_SECONDS, REACTOR_MAX_CLIP_SECONDS, REACTOR_MAX_PROMPT_LENGTH, REACTOR_ASPECTS } from '../lib/reactorVideoClip.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../lib/geminiWebVideo.js';
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 import { buildPrompt } from './promptService.js';
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
-import { videoShotClipOptions } from '../lib/creativeDirectorVideoCompiler.js';
+import { videoShotClipOptions } from '../lib/creative/creativeDirectorVideoCompiler.js';
 
 // Shared project-block view used by both prompt stages. Defaults out
 // nullable fields to `''` so the templates' `{{#x}}`/`{{^x}}` Mustache-spec

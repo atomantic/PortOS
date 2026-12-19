@@ -9,7 +9,7 @@
  * covered for free.
  */
 
-import { ymdShift } from '../../lib/postStreak.js';
+import { ymdShift } from '../../lib/post/postStreak.js';
 import { userLocalToday } from '../userTimezone.js';
 import { getDailyAlcohol } from './meatspaceAlcohol.js';
 import { getDailyNicotine } from './meatspaceNicotine.js';

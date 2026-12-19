@@ -70,4 +70,21 @@ describe('collectDocsPathFindings', () => {
       expect(text).toContain('docs/guide.md:2 missing script: npm run nope:script');
       expect(text).toContain('Total: 4 stale references (3 missing paths, 1 missing scripts)');
     }));
+
+  it('skips bare npm flags before the script name and resolves nested AGENTS.md lib paths beside the file', () =>
+    withFixtureTree({
+      'package.json': JSON.stringify({ scripts: { api: 'node scripts/api.js' } }),
+      'client/src/lib/formatters.js': 'export const fmt = 1;\n',
+      'client/src/AGENTS.md': 'Format with `lib/formatters.js`, and never `lib/nowhere.js`.\n',
+      'docs/cli.md': [
+        'Run `npm run --silent api -- <args>` or `npm run -s api`.',
+        'Stale: `npm run --silent gone`.',
+      ].join('\n'),
+    }, (root, files) => {
+      const report = collectDocsPathFindings({ root, files });
+      expect(report.findings).toEqual([
+        { file: 'client/src/AGENTS.md', line: 1, kind: 'path', ref: 'lib/nowhere.js' },
+        { file: 'docs/cli.md', line: 2, kind: 'script', ref: 'npm run gone' },
+      ]);
+    }));
 });

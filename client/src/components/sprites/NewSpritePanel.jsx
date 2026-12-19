@@ -99,7 +99,7 @@ export default function NewSpritePanel({ onCreated, open, onOpenChange, showTrig
           <button
             onClick={create}
             disabled={creating || !name.trim()}
-            className="flex items-center gap-2 px-3 py-1.5 bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white rounded text-sm"
+            className="port-btn port-btn-primary flex items-center gap-2"
           >
             {creating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
             Create

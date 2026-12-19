@@ -215,7 +215,7 @@ describe('UsagePage federated quota readings', () => {
   it('shows an older reading age without a machine attribution', async () => {
     const hoursAgo = (h) => new Date(Date.now() - h * 60 * 60 * 1000).toISOString();
     // `stale` is now a server-computed verdict (period-relative, see
-    // server/lib/quotaWindows.js) — this fixture stands in for what the API
+    // server/lib/quota/quotaWindows.js) — this fixture stands in for what the API
     // would have stamped: the 50h-old weekly reading is well past its window's
     // threshold, the moment-old session reading is not.
     api.getProviderUsage.mockResolvedValue({ providers: [{

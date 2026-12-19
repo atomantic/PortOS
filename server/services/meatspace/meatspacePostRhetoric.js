@@ -4,7 +4,7 @@ import {
   rhetoricEvaluationSchema,
   RHETORIC_EVALUATOR_RUBRIC_VERSION,
   validateRhetoricEvaluationPayload,
-} from '../../lib/postRhetoric.js';
+} from '../../lib/post/postRhetoric.js';
 
 /**
  * Evaluate one captured rhetoric attempt.

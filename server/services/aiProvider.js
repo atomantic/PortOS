@@ -18,7 +18,7 @@ import { startAIOp } from './aiStatusEvents.js';
 import { classifyCodexTransportError, isCodexTextTransportEnabled } from '../lib/codexTurn.js';
 import { resolveBenchWaitMs, resolveProviderBench } from '../lib/provider/providerCooldown.js';
 import { ERROR_CATEGORIES, isRunCanceledError } from '../lib/aiToolkit/errorDetection.js';
-import { isCreativeRunSource, withCreativeLatitude } from '../lib/creativeLatitude.js';
+import { isCreativeRunSource, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import { randomUUID } from 'node:crypto';
 import { beginDirectProviderCall } from '../lib/provider/providerCallActivity.js';
 import { getAIToolkitInstance } from '../lib/aiToolkitState.js';

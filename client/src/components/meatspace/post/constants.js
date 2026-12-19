@@ -1,23 +1,23 @@
 // Every LLM-generated drill type. Re-exported from the server's zod-free leaf
 // so the client and the server validation schemas share one definition.
-export { LLM_DRILL_TYPES } from '../../../../../server/lib/postDrillTypes.js';
+export { LLM_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
 // All three memory drill types are now fully scored in a POST session (issue
 // #2099/#2116): usePostSession.finishDrill uses this to tag the result's
 // module as `memory` (not `mental-math`) and preserve memoryItemId so the
 // server's schedule/mastery advancement fires. Re-exported from the server's
-// POST_SUPPORTED_MEMORY_TYPES (server/lib/postDrillTypes.js) under its
+// POST_SUPPORTED_MEMORY_TYPES (server/lib/post/postDrillTypes.js) under its
 // established client name.
-export { POST_SUPPORTED_MEMORY_TYPES as MEMORY_DRILL_TYPES } from '../../../../../server/lib/postDrillTypes.js';
+export { POST_SUPPORTED_MEMORY_TYPES as MEMORY_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
 // Deterministic cognitive drills (no LLM), backed by generators in
 // server/services/meatspace/meatspacePostCognitive.js.
-export { COGNITIVE_DRILL_TYPES } from '../../../../../server/lib/postDrillTypes.js';
+export { COGNITIVE_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
 
 // Cognitive drills that have a progressive difficulty ladder — reaction-time is
 // the one cognitive drill with no ladder, so its stored config always runs
 // as-is. Re-exported from the COGNITIVE_LADDERS keys in
-// server/lib/postProgression.js. (Imported, not re-exported directly, because
+// server/lib/post/postProgression.js. (Imported, not re-exported directly, because
 // cognitiveRungPending below reads it too.)
-import { COGNITIVE_LADDER_TYPES } from '../../../../../server/lib/postProgression.js';
+import { COGNITIVE_LADDER_TYPES } from '../../../../../server/lib/post/postProgression.js';
 export { COGNITIVE_LADDER_TYPES };
 
 /**
@@ -108,7 +108,7 @@ export function countLlmCorrect(scoredResponses = []) {
 // Practice topics (issue #3252)
 // ---------------------------------------------------------------------------
 // The practice-topic registry and its enablement predicates are the server's
-// own (server/lib/postTopics.js); only the UI-only presentation lives here, in
+// own (server/lib/post/postTopics.js); only the UI-only presentation lives here, in
 // TOPIC_UI below, and `constants.test.js` checks it has a row for every topic.
 import {
   POST_TOPICS,
@@ -117,7 +117,7 @@ import {
   isTopicEnabled,
   isMemoryPracticeEnabled,
   isMemoryItemEnabled,
-} from '../../../../../server/lib/postTopics.js';
+} from '../../../../../server/lib/post/postTopics.js';
 
 export { POST_TOPICS, TOPIC_IDS, resolveTopicForDrillType, isTopicEnabled, isMemoryPracticeEnabled, isMemoryItemEnabled };
 
@@ -353,7 +353,7 @@ export function appliedNumeracyAnswerCorrect(value, question = {}) {
   if (!parsed) return false;
   let expected = question.expected;
   let actual = parsed.numeric;
-  // Mirrors correctAppliedAnswer in server/lib/postAppliedNumeracy.js: a bare
+  // Mirrors correctAppliedAnswer in server/lib/post/postAppliedNumeracy.js: a bare
   // number is read as the unit the prompt asked for, a different compatible unit
   // converts, and a trailing noun on a unitless question is ignored.
   if (question.unit) {
@@ -398,7 +398,7 @@ export function computeDomainAverages(byDrill = {}) {
 // Practice goals (issue #2100). A goal is "set" only when its target is a
 // positive number, so an absent/legacy `goals` object (or `{}`) yields no goal
 // rows and the UI hides cleanly.
-// `max` mirrors postGoalsSchema's bounds (server/lib/postValidation.js) so the
+// `max` mirrors postGoalsSchema's bounds (server/lib/post/postValidation.js) so the
 // number inputs can't submit an out-of-range value that would 400 on save.
 export const GOAL_DEFS = [
   { key: 'dailyMinutes', label: 'Minutes today', unit: 'min', metric: 'todayMinutes', max: 1440 },
@@ -445,13 +445,13 @@ export const getDifficultyColor = (difficulty) => {
 // Balanced (signal-detection) accuracy for n-back questions (issue #2094).
 // Re-exported from the leaf both server/services/meatspace/meatspacePost.js and this
 // file used to carry separate copies of.
-export { nBackBalancedAccuracy } from '../../../../../server/lib/postScoring.js';
+export { nBackBalancedAccuracy } from '../../../../../server/lib/post/postScoring.js';
 
 /**
  * The resolved config of a drill result, under whichever name that result
  * carries it: a live in-session result keeps `config`, while a stored history
  * task persists the same map as `difficulty` (see `postSessionTaskSchema` in
- * `server/lib/postValidation.js`). Anything reading a drill's settings back out
+ * `server/lib/post/postValidation.js`). Anything reading a drill's settings back out
  * of a result has to handle both, so it is named once here.
  */
 export const drillResultConfig = (result) => result?.config || result?.difficulty || null;

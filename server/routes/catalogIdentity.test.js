@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
-import { derivePeerAuthToken } from '../lib/peerHttpClient.js';
+import { derivePeerAuthToken } from '../lib/peer/peerHttpClient.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'catalog-identity-route-' });
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));

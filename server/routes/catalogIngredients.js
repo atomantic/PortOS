@@ -24,8 +24,8 @@ import { resolveImageInputPath } from '../lib/fileUtils.js';
 import { embedIngredient, embedBatch, ingredientEmbedSeed, getEmbeddingsConfig } from '../services/embeddings.js';
 import { MAX_CAST_GUIDES } from '../lib/catalog/catalogMediaLibrary.js';
 import { catalogFamilyRenderContext, familyImagesAddition } from '../services/catalog/catalogFamily.js';
-import { resolveGreybox } from '../lib/greyboxScene.js';
-import { greyboxLayoutRevision } from '../lib/greyboxLayoutRevision.js';
+import { resolveGreybox } from '../lib/greybox/greyboxScene.js';
+import { greyboxLayoutRevision } from '../lib/greybox/greyboxLayoutRevision.js';
 import { resolveGalleryImage } from '../lib/pathSafety.js';
 import {
   getPrimitiveContext, createOwnedPrimitive, withUserCreatedLock, addPrimitiveToUniverse,

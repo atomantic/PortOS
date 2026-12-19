@@ -2,7 +2,7 @@
  * The ONE path a quota-burn step takes to run its work.
  *
  * A burn step REFERENCES a scheduled task the user already owns
- * (`lib/quotaBurnTaskRef.js`), so running it means invoking that task the way anything
+ * (`lib/quota/quotaBurnTaskRef.js`), so running it means invoking that task the way anything
  * else does, never re-implementing it (which would walk past canonical task generation
  * and its gates). A step still carrying a legacy `jobType` resolves to
  * `LEGACY_UNMIGRATED` and is refused, never executed.
@@ -34,7 +34,7 @@ import {
   QUOTA_BURN_UNAVAILABLE,
   enabledAppIdsByTaskType,
   resolveQuotaBurnStepAvailability,
-} from '../lib/quotaBurnTaskRef.js';
+} from '../lib/quota/quotaBurnTaskRef.js';
 import { isAuditTaskType } from '../lib/auditCatalog.js';
 import { generatedJobTaskFields } from '../lib/autonomousJobTask.js';
 import { isProgrammaticScheduledTaskType } from '../lib/taskTargetScope.js';

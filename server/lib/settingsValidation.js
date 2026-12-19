@@ -508,6 +508,8 @@ export const timezoneSettingSchema = z.string().trim().min(1).max(64).refine(isV
 // Theme ids are owned by the client theme catalog; the server only bounds the value.
 export const themeSettingSchema = z.string().trim().min(1).max(64);
 export const themeModeSettingSchema = z.enum(['manual', 'system']);
+// Absent means on: scanlines, vignette, grain and ambient motion are the theme's default look.
+export const themeEffectsSettingSchema = z.boolean();
 
 // `settings.mortalloom`: the iCloud store the MortalLoom import reads. `lastImportAt`
 // is stamped by the Settings tab after an import, so a save of only `enabled`/`path`

@@ -3,7 +3,7 @@ import { join } from 'path';
 import { meatspaceEvents } from './meatspaceEvents.js';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 import { loadMeatspaceDailyLog, mutateDailyLog, newDailyLogEvent, stampDailyLogEventEdit, tombstoneDailyLogEvent } from './meatspaceDailyLog.js';
-import { ymdShift } from '../../lib/postStreak.js';
+import { ymdShift } from '../../lib/post/postStreak.js';
 import { userLocalToday } from '../userTimezone.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { isMortalLoomEnabled, mlPush, mlPatchById, mlRemoveById, mlIdAtDateIndex } from '../mortalLoomStore.js';

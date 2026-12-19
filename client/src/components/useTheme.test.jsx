@@ -263,10 +263,103 @@ describe('system color scheme following', () => {
 
     fireEvent.click(follow);
     await waitFor(() => expect(follow).toBeChecked());
-    fireEvent.click(screen.getByRole('button', { name: /Toggle day\/night mode/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to night theme: Classic Midnight' }));
     await waitFor(() => expect(follow).not.toBeChecked());
     expect(document.documentElement.dataset.portTheme).toBe('classic-midnight');
     expect(localStorage.getItem('portos-theme-mode')).toBe('manual');
     await waitFor(() => expect(settings).toEqual({ theme: 'classic-midnight', themeMode: 'manual' }));
+  });
+
+  it('previews themes transiently without persisting storage or server settings', async () => {
+    mockColorScheme(true);
+    mockSettings({ theme: 'classic-midnight', themeMode: 'manual' });
+    const { result } = renderHook(() => useTheme());
+    await waitFor(() => expect(result.current.themeId).toBe('classic-midnight'));
+
+    const putsBefore = globalThis.fetch.mock.calls.filter(([, options]) => options?.method === 'PUT').length;
+    localStorage.setItem('portos-theme', 'classic-midnight');
+
+    act(() => result.current.previewTheme('classic-noon'));
+    await waitFor(() => expect(document.documentElement.dataset.portTheme).toBe('classic-noon'));
+    expect(result.current.themeId).toBe('classic-midnight');
+    expect(localStorage.getItem('portos-theme')).toBe('classic-midnight');
+    expect(globalThis.fetch.mock.calls.filter(([, options]) => options?.method === 'PUT').length).toBe(putsBefore);
+
+    act(() => result.current.clearPreview());
+    await waitFor(() => expect(document.documentElement.dataset.portTheme).toBe('classic-midnight'));
+    expect(localStorage.getItem('portos-theme')).toBe('classic-midnight');
+    expect(globalThis.fetch.mock.calls.filter(([, options]) => options?.method === 'PUT').length).toBe(putsBefore);
+  });
+});
+
+describe('independent theme visual effects preference', () => {
+  const effectsTheme = THEMES['black-ice-terminal'];
+
+  function mockSettings(settings = {}) {
+    globalThis.fetch.mockImplementation(async (_, options) => {
+      if (options?.method === 'PUT') Object.assign(settings, JSON.parse(options.body));
+      return { ok: true, json: async () => ({ ...settings }) };
+    });
+    return settings;
+  }
+
+  it('defaults to on and toggles the attribute without touching the palette', async () => {
+    const settings = mockSettings();
+    render(<ThemeProvider><ThemePickerPanel /></ThemeProvider>);
+    const toggle = screen.getByRole('checkbox', { name: 'Theme visual effects' });
+    expect(toggle).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: `Use ${effectsTheme.label} mode` }));
+    await waitFor(() => expect(document.documentElement.dataset.portThemeEffects).toBe(effectsTheme.effects.join(' ')));
+    const accent = document.documentElement.style.getPropertyValue('--port-accent');
+
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(document.documentElement.dataset.portThemeEffects).toBeUndefined();
+    expect(document.documentElement.dataset.portTheme).toBe(effectsTheme.id);
+    expect(document.documentElement.style.getPropertyValue('--port-accent')).toBe(accent);
+    expect(localStorage.getItem('portos-theme-effects')).toBe('false');
+    await waitFor(() => expect(settings.themeEffects).toBe(false));
+
+    fireEvent.click(toggle);
+    expect(document.documentElement.dataset.portThemeEffects).toBe(effectsTheme.effects.join(' '));
+    await waitFor(() => expect(settings.themeEffects).toBe(true));
+  });
+
+  it('keeps effects off across a theme switch and a reload', async () => {
+    window.localStorage.setItem('portos-theme', effectsTheme.id);
+    window.localStorage.setItem('portos-theme-effects', 'false');
+    const first = renderHook(() => useTheme());
+    expect(first.result.current.themeEffects).toBe(false);
+    await waitFor(() => expect(document.documentElement.dataset.portTheme).toBe(effectsTheme.id));
+    expect(document.documentElement.dataset.portThemeEffects).toBeUndefined();
+
+    act(() => first.result.current.setTheme(THEMES['kestrel-neon'].id));
+    await waitFor(() => expect(document.documentElement.dataset.portTheme).toBe('kestrel-neon'));
+    expect(document.documentElement.dataset.portThemeEffects).toBeUndefined();
+    first.unmount();
+
+    const second = renderHook(() => useTheme());
+    expect(second.result.current.themeEffects).toBe(false);
+    await waitFor(() => expect(document.documentElement.dataset.portTheme).toBe('kestrel-neon'));
+    expect(document.documentElement.dataset.portThemeEffects).toBeUndefined();
+  });
+
+  it('hydrates the synchronized preference without writing it back', async () => {
+    window.localStorage.setItem('portos-theme', effectsTheme.id);
+    mockSettings({ theme: effectsTheme.id, themeEffects: false });
+    const { result } = renderHook(() => useTheme());
+    await waitFor(() => expect(result.current.themeEffects).toBe(false));
+    expect(document.documentElement.dataset.portThemeEffects).toBeUndefined();
+    expect(window.localStorage.getItem('portos-theme-effects')).toBe('false');
+    expect(globalThis.fetch.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+  });
+
+  it('ignores a non-boolean server value', async () => {
+    window.localStorage.setItem('portos-theme', effectsTheme.id);
+    mockSettings({ theme: effectsTheme.id, themeEffects: 'off' });
+    const { result } = renderHook(() => useTheme());
+    await waitFor(() => expect(document.documentElement.dataset.portTheme).toBe(effectsTheme.id));
+    expect(result.current.themeEffects).toBe(true);
+    expect(document.documentElement.dataset.portThemeEffects).toBe(effectsTheme.effects.join(' '));
   });
 });

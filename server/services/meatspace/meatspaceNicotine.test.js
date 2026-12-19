@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { computeRollingAverages } from './meatspaceNicotine.js';
-import { ymdShift } from '../../lib/postStreak.js';
+import { ymdShift } from '../../lib/post/postStreak.js';
 
 // Substance writes must log an id and a date, never the product name, mg, or the
 // computed total (#17348). See meatspaceAlcohol.test.js for the shared mock rationale.

@@ -53,7 +53,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Restructure read and write access gating into one table | 2026-12-18: writes are default-deny, reads are declared per mount (`READ_ACCESS_BY_MOUNT`) with an exhaustive guard test; 0 gating slips since #23660 | Already one declaration per mount; the fix-commit count on `hostControlRoutes.js` is new routes being declared, not defects | A read ships ungated |
 | Move socket contracts next to their emitters | 2026-12-18: contracts are already split per domain under `server/lib/socketContracts/`; the snapshot file was deleted in #23767 | The remaining churn is one line per new event | - |
 | Derive feature-area ownership from paths instead of `featureAreas.js` | 2026-12-18: no consistent path rule maps files to areas (shared `lib`, `services` and `components` directories hold several areas each) | A derived rule would need as many exceptions as the table has rows; coverage gaps are handled in #24210 | Families move into per-area directories (#24214 and successors) |
-| Split `server/lib/filmLook.js` | 2026-12-18: one cohesive table-and-math module, no fix churn in 10 days | Size alone is not a cost | It starts collecting unrelated helpers |
+| Split `server/lib/film/filmLook.js` | 2026-12-18: one cohesive table-and-math module, no fix churn in 10 days | Size alone is not a cost | It starts collecting unrelated helpers |
 | Merge Film previz and Music Video previz | 2026-12-18: the shared parts are already shared modules; the rest differs by data model | Nothing duplicated left to merge | - |
 
 ## Process

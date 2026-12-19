@@ -3,7 +3,7 @@
  * refreshes with federated snapshots.
  */
 
-import { limitWindowExpired, normalizeResetAt } from '../../../server/lib/quotaReset.js';
+import { limitWindowExpired, normalizeResetAt } from '../../../server/lib/quota/quotaReset.js';
 
 // Quota snapshots do not identify accounts. Grouping by family therefore uses
 // the shared-account assumption stated on the page, never a sum of readings.

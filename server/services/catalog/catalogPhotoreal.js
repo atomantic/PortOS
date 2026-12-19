@@ -21,11 +21,11 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { CONTAINED_BLENDER_GPU_NOTICE, codeAnimationWorkerFailure } from '../../lib/codeAnimation/containment.js';
 import { H264_ENCODE_ARGS, findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { launchDetached } from '../../lib/launchDetached.js';
-import { resolveGreybox } from '../../lib/greyboxScene.js';
+import { resolveGreybox } from '../../lib/greybox/greyboxScene.js';
 import { resolvePhotorealLook } from '../../lib/photorealLook.js';
 import {
   GREYBOX_BLENDER_PY, greyboxBlenderJob, photorealFlythroughFrameFile, photorealShotFile, photorealShotRole,
-} from '../../lib/greyboxBlender.js';
+} from '../../lib/greybox/greyboxBlender.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import * as catalogDB from './catalogDB.js';
 import { catalogEvents } from './catalogEvents.js';

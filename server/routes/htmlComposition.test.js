@@ -6,7 +6,7 @@ import { cancelJob, enqueueJob, getJob } from '../services/mediaJobQueue/index.j
 import router from './htmlComposition.js';
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { installMotionSkillPack } from '../lib/motionSkills.js';
-import { derivePeerAuthToken } from '../lib/peerHttpClient.js';
+import { derivePeerAuthToken } from '../lib/peer/peerHttpClient.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 
 const authState = vi.hoisted(() => ({ enabled: false }));

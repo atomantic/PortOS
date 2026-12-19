@@ -48,6 +48,10 @@
      is wrong for the next dark theme to adopt the effect. */
   --port-fx-grain-blend: overlay;
   --port-fx-grain-opacity: 0.06;
+  /* Screen overlays (scanlines, vignette, sweep, grain) sit above page content
+     and below the z-40 / z-50 lightboxes, modals and drawers and the z-[100]
+     popovers, so media under review is never striped, darkened or noised. */
+  --port-fx-overlay-z: 35;
 }
 
 html[data-port-theme-effects~="scanlines"] { --port-fx-scanline-active: var(--port-fx-scanline-color); }
@@ -64,7 +68,7 @@ html:is([data-port-theme-effects~="scanlines"], [data-port-theme-effects~="vigne
   content: "";
   position: fixed;
   inset: 0;
-  z-index: 9998;
+  z-index: var(--port-fx-overlay-z);
   pointer-events: none;
   background:
     radial-gradient(ellipse at center, transparent 58%, var(--port-fx-vignette-active, transparent) 100%),
@@ -83,7 +87,7 @@ html[data-port-theme-effects~="sweep"] .port-fx-sweep {
   right: 0;
   top: 0;
   height: 18vh;
-  z-index: 9998;
+  z-index: var(--port-fx-overlay-z);
   background: linear-gradient(180deg, transparent, var(--port-fx-sweep-color), transparent);
   transform: translate3d(0, -100%, 0);
   will-change: transform;
@@ -153,7 +157,7 @@ html[data-port-theme-effects~="aurora"] .port-fx-aurora {
 html[data-port-theme-effects~="grain"] .port-fx-grain {
   position: fixed;
   inset: 0;
-  z-index: 9997;
+  z-index: var(--port-fx-overlay-z);
   background-image: var(--port-fx-grain-image);
   background-size: var(--port-fx-grain-size);
   mix-blend-mode: var(--port-fx-grain-blend);
@@ -171,6 +175,14 @@ html[data-port-theme-effects~="glitch"] h1 {
   94% { text-shadow: -3px 0 rgb(var(--port-accent-2)), 3px 0 rgb(var(--port-accent)); transform: translate(-1px, 1px); }
   96% { text-shadow: 4px 0 rgb(var(--port-accent-2)), -4px 0 rgb(var(--port-accent)); transform: translate(2px, -1px); }
   98% { text-shadow: -1px 0 rgb(var(--port-accent-2)), 1px 0 rgb(var(--port-accent)); transform: translate(1px, 0); }
+}
+
+/* A WebGL surface owns the frame budget, so the viewport-sized ambient layers
+   hold their current frame while one is mounted (same rule as glass.css). */
+body:has([data-port-graphics-surface="webgl"]) .port-fx-aurora,
+body:has([data-port-graphics-surface="webgl"]) .port-fx-sweep,
+body:has([data-port-graphics-surface="webgl"]) .port-fx-layer::before {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {

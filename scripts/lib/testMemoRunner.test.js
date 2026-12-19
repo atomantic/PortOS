@@ -1,65 +1,37 @@
-/**
- * Runner-side memo contract over a synthetic repository on disk: memoized
- * files leave the launch list, related selection follows the closure, and
- * entries are written only for files a run reported green.
- */
+/** Runner-side memo contracts over synthetic repositories and verified tool identities. */
 
-import * as nodeFs from 'node:fs';
-import * as nodePath from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix, win32 } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  LOCAL_PRUNE_INTERVAL_MS, MEMO_UNRECORDED_LINE_LIMIT, VITEST_PROJECT_NAMES,
-  countServerRelatedTests, listRepositoryFiles, clearVitestDependencies, createToolVersionResolver, fileResultsFromReport, findVitestDependenciesFile, memoSummaryLine, memoUnrecordedLines, passedTestFiles, planTestMemo, prepareMemoRun, pruneTestMemo, readVitestDependencies,
-  SERVER_HEAVY_SHARD_OWNERS, recordTestMemo as recordObservedTestMemo, seedVitestDependencies, serverShardSlice, vitestDependenciesPath, vitestShardHashInput, vitestShardRange, vitestShardSlice, writeSelectionFile,
+  LOCAL_PRUNE_INTERVAL_MS,
+  MEMO_UNRECORDED_LINE_LIMIT,
+  VITEST_PROJECT_NAMES,
+  clearVitestDependencies,
+  createToolVersionResolver,
+  fileResultsFromReport,
+  findVitestDependenciesFile,
+  memoSummaryLine,
+  memoUnrecordedLines,
+  passedTestFiles,
+  planTestMemo,
+  prepareMemoRun,
+  pruneTestMemo,
+  readVitestDependencies,
+  recordTestMemo as recordObservedTestMemo,
+  vitestShardSlice,
 } from './testMemoRunner.js';
-import { isClientBrowserSuite } from './importReach.js';
-import { CLIENT_HEAVY_BROWSER_OWNERS } from './testMemoSharding.js';
 import { readMemoReads } from './testMemo/readCoverage.js';
 import { vitestCaptureProjects } from '../vitestCiPool.js';
-import { computeTestMemoKeys } from './testMemo/analyzer.js';
-import { createFactsCache } from './testMemo/factsCache.js';
-import { createDiskFs } from './testMemo.js';
 import { readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
-import { FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, shardIndexes } from './ciPlanOutput.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
 import { browserProfileAcceptedVerdicts, browserTestProfileArgs } from './browserTestProfiles.js';
 import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
-import { listWorkspaceTests, toRepoPath } from './workspaceTests.js';
-
-// Synthetic green run results include a worker record of zero repository reads.
-function recordTestMemo(options) {
-  const reads = new Map(options.passed.map(test => [test, { files: [], directories: [] }]));
-  return recordObservedTestMemo({ reads, ...options });
-}
-
-const FILES = {
-  'server/vitest.config.js': 'export default {};\n',
-  'server/vitest.setup.js': 'export const setup = true;\n',
-  'scripts/vitestCiPool.js': 'export const vitestCiPool = () => ({});\n',
-  'server/package.json': '{"name":"server"}',
-  'server/package-lock.json': '{}',
-  'server/node_modules/vitest/package.json': '{"name":"vitest","version":"5.0.4"}',
-  'server/lib/a.js': 'export const a = 1;\n',
-  'server/lib/b.js': "export const load = () => import('./lazy.js');\n",
-  'server/lib/lazy.js': 'export const lazy = 1;\n',
-  'server/lib/a.test.js': "import { it } from 'vitest';\nimport { a } from './a.js';\nit('a', () => {});\n",
-  'server/lib/b.test.js': "import { it } from 'vitest';\nimport { load } from './b.js';\nit('b', () => {});\n",
-  'server/lib/c.test.js': "import { it } from 'vitest';\nit('c', () => {});\n",
-};
-const TESTS = ['lib/a.test.js', 'lib/b.test.js', 'lib/c.test.js'];
-
-function writeRepo(root, files) {
-  for (const [rel, content] of Object.entries(files)) {
-    mkdirSync(join(root, rel, '..'), { recursive: true });
-    writeFileSync(join(root, rel), content);
-  }
-}
+import { FILES, TESTS, recordTestMemo, writeRepo } from './testMemoRunner.testFixtures.js';
 
 const repoRootDir = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -756,80 +728,6 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(recordTemporary({ files: ['untracked/input.txt', 'ignored/input.txt'], directories: ['untracked', 'ignored'] }).written).toBe(2);
   });
 
-  // The #16424 probe: real Vitest records what each test loaded, the record
-  // narrows related selection, and a deliberately broken lazily imported
-  // module is still caught by the tests the narrowed plan selects.
-  it('catches a broken lazily imported module through record-narrowed selection, from a real Vitest depfile', () => {
-    // realpath: Vitest reports resolved paths, and macOS tmpdir is a symlink.
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-memo-probe-')));
-    memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-probe-store-'));
-    const probe = {
-      ...FILES,
-      'server/lib/probeHub.js': "export const load = () => import('./probeLazy.js');\nexport const hub = 1;\n",
-      'server/lib/probeLazy.js': 'export const answer = () => 42;\n',
-      // Globals, not `import … from 'vitest'`: the fixture's vitest package is a stub.
-      'server/lib/user.test.js': "import { load } from './probeHub.js';\nit('reads the lazy answer', async () => { expect((await load()).answer()).toBe(42); });\n",
-      'server/lib/bystander.test.js': "import { hub } from './probeHub.js';\nit('never loads the lazy module', () => { expect(hub).toBe(1); });\n",
-      'server/vitest.probe.config.mjs': "export default { cacheDir: '.cache/vitest', test: { globals: true, include: ['lib/**/*.test.js'], maxWorkers: 1 } };\n",
-    };
-    writeRepo(root, probe);
-    const tests = ['lib/a.test.js', 'lib/b.test.js', 'lib/bystander.test.js', 'lib/c.test.js', 'lib/user.test.js'];
-    const user = 'server/lib/user.test.js';
-    const bystander = 'server/lib/bystander.test.js';
-    const report = join(root, 'report.json');
-    const vitest = (files, extra = []) => spawnSync(process.execPath, [join(import.meta.dirname, '../../server/node_modules/vitest/vitest.mjs'),
-      'run', ...files.map((rel) => rel.replace(/^server\//, '')), '--config', 'vitest.probe.config.mjs', '--reporter=json', `--outputFile=${report}`, ...extra], {
-      cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
-      env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO: 'off' },
-    });
-
-    // A trusted green full run records both suites (v2 records, with digests).
-    const full = plan({ listTests: () => tests, repoFiles: [user, bystander] });
-    const green = vitest(full.run, ['--experimental.recordDependencies']);
-    expect(green.status, green.stderr).toBe(0);
-    const dependencies = readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server');
-    expect(dependencies?.get(user)).toContain('server/lib/probeLazy.js');
-    expect(dependencies.get(bystander)).not.toContain('server/lib/probeLazy.js');
-    const passed = passedTestFiles(fileResultsFromReport(report), { repoRoot: root, status: 0, runReport: { reason: 'passed', errorCount: 0 } });
-    expect(passed).toEqual(expect.arrayContaining([user, bystander]));
-    recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: full, passed, dependencies, source: 'ci', commit: 'abc' });
-    expect(readMemoRecord(memoDir, 'server', bystander).digests).toHaveLength(dependencies.get(bystander).length);
-
-    // Break the lazy module. Before #16424 the hub's lazy edge selected every importer.
-    writeFileSync(join(root, 'server/lib/probeLazy.js'), 'export const answer = () => 41;\n');
-    const related = (overrides = {}) => plan({ mode: 'related', listTests: () => tests, repoFiles: [], repoSources: ['server/lib/probeLazy.js'], ...overrides });
-    const unnarrowed = related({ readRecord: (dir, scope, test) => ({ modules: readMemoRecord(dir, scope, test)?.modules ?? null, digests: null }) });
-    expect(unnarrowed.selected).toEqual([bystander, user]);
-    const narrowed = related();
-    expect(narrowed.narrowed).toBeGreaterThanOrEqual(2);
-    expect(narrowed.selected).toEqual([user]);
-    expect(narrowed.run).toEqual([user]);
-
-    // A restored narrowing record exists only on the bystander's shard.
-    // Its absence on siblings cannot change ownership or drop an explicit file.
-    const candidates = tests.map((test) => `server/${test}`);
-    const count = candidates.length;
-    const siblingPlans = (repoFiles) => Array.from({ length: count }, (_, i) => {
-      const shard = { index: i + 1, count };
-      const owned = vitestShardSlice(candidates, { ...shard, repoRoot: root, scope: 'server' });
-      const reads = [];
-      const result = related({ repoFiles, shard, readRecord: (dir, scope, test) => {
-        reads.push(test);
-        return owned.includes(bystander) ? readMemoRecord(dir, scope, test) : null;
-      } });
-      expect(reads).toEqual(owned);
-      return { owned, result };
-    });
-    expect(siblingPlans([]).flatMap(({ result }) => result.run)).toEqual([user]);
-    for (const { owned, result } of siblingPlans([bystander])) {
-      expect(result.slice).toEqual(owned.filter((test) => test === user || test === bystander));
-    }
-
-    const red = vitest(narrowed.run);
-    expect(red.status).toBe(1);
-    expect(fileResultsFromReport(report)).toEqual([expect.objectContaining({ file: join(root, user), status: 'failed' })]);
-  }, 120000);
-
   // #16545: a passed file that stores nothing re-runs on every trusted run,
   // and the only trace used to be a lower count in one summary line.
   it('names every passed file it could not record, with the reason each key was refused', () => {
@@ -888,154 +786,6 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(lines.at(-1)).toBe('🧠   not recorded: 3 more files not listed.');
     expect(lines.at(-2)).toContain(`server/lib/t${MEMO_UNRECORDED_LINE_LIMIT - 1}.test.js`);
   });
-
-  it('keys the backup and bootstrap suites according to whether the migration runner executed', () => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-backup-record-')));
-    const server = join(repoRootDir, 'server');
-    const config = join(root, 'probe.mjs');
-    const cacheDir = join(root, 'server/.cache/vitest');
-    const mocked = 'server/services/bootstrap.test.js';
-    const suite = 'server/services/backup.manifestScope.test.js';
-    const reader = 'scripts/lib/fileMigrationRunner.js';
-    // Keep the depfile and transform cache in the fixture while both full suites run.
-    writeFileSync(config, `import server from ${JSON.stringify(pathToFileURL(join(server, 'vitest.config.js')).href)};
-      const { projects, ...test } = server.test;
-      export default { ...server, cacheDir: ${JSON.stringify(cacheDir)}, test: { ...test, fsModuleCachePath: ${JSON.stringify(join(cacheDir, 'modules'))} } };`);
-    const env = { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_PREGATE_MAX_WORKERS: '1' };
-    delete env.PORTOS_TEST_TEMP_ROOT;
-    delete env.VITEST_POOL_ID;
-    delete env.VITEST_WORKER_ID;
-    const result = spawnSync(process.execPath, [join(server, 'node_modules/vitest/vitest.mjs'),
-      'run', posix.relative('server', suite), posix.relative('server', mocked), '--configLoader', 'native', '--config', config,
-      '--experimental.recordDependencies', '--maxWorkers', '1', '--reporter=dot'], { cwd: server, env, encoding: 'utf8', timeout: 240_000 });
-    expect(result.status, [result.error?.message, result.stdout, result.stderr].filter(Boolean).join('\n')).toBe(0);
-    const bySuite = readVitestDependencies(vitestDependenciesPath(root, 'server'), 'server');
-    expect(bySuite.get(suite)).toContain('scripts/run-migrations.js');
-    expect(bySuite.get(suite)).toContain(reader);
-    expect(bySuite.get(mocked)).toContain('scripts/run-migrations.js');
-    expect(bySuite.get(mocked)).not.toContain(reader);
-
-    const disk = createDiskFs(repoRootDir, nodeFs, nodePath);
-    const tracked = listRepositoryFiles(repoRootDir);
-    // The cases are overlays on one disk snapshot. Read unchanged inputs once
-    // while each analyzer still resolves and validates the overlay's facts.
-    const snapshot = readInput => {
-      const inputs = new Map();
-      return rel => {
-        if (!inputs.has(rel)) inputs.set(rel, readInput(rel));
-        return inputs.get(rel);
-      };
-    };
-    const read = snapshot(disk.read);
-    const list = snapshot(disk.list);
-    const kind = snapshot(disk.kind);
-    const factsCache = createFactsCache();
-    const verdicts = (tests, changed, appended = '\n') => {
-      const keys = computeTestMemoKeys(tests, {
-        workspace: 'server', listFiles: () => tracked, records: bySuite, factsCache,
-        fs: {
-          ...disk,
-          read: rel => rel === changed ? Buffer.concat([read(rel), Buffer.from(appended)]) : read(rel),
-          kind,
-          list: rel => [...list(rel)],
-        },
-      });
-      return tests.map(test => keys.get(test).recorded);
-    };
-    const [baseline, mockedBaseline] = verdicts([suite, mocked]);
-    expect(baseline, baseline.reason).toMatchObject({ memoizable: true, key: expect.any(String) });
-    expect(verdicts([suite], 'scripts/doctor.js')[0].key).toBe(baseline.key);
-    const [changed] = verdicts([suite], 'server/services/backup/restore.js');
-    expect(changed.memoizable).toBe(true);
-    expect(changed.key).not.toBe(baseline.key);
-    const [changedReader, mockedChangedReader] = verdicts([suite, mocked], reader);
-    expect(changedReader.key).not.toBe(baseline.key);
-    expect(mockedBaseline, mockedBaseline.reason).toMatchObject({ memoizable: true, key: expect.any(String) });
-    expect(mockedChangedReader.key).toBe(mockedBaseline.key);
-
-    // Replacing the scanner itself removes the basename guarantee.
-    const scannerMock = "\nvi.mock('../../scripts/lib/migrationFiles.js', () => ({}));\n";
-    expect(verdicts([suite], suite, scannerMock)[0]).toMatchObject({
-      memoizable: false,
-      reasons: expect.arrayContaining([`${reader}: names a path through scripts/lib/migrationFiles.js, which the test mocks`]),
-    });
-  }, 270_000);
-
-  // The cause #16545 found: a browser profile runs under `--testNamePattern`,
-  // Vitest calls that run partial and writes no dependency record for a file
-  // without a previous one, and the runner clears the depfile before each run.
-  // Pinned against the installed Vitest so a release that changes either side
-  // fails here instead of silently stopping the records again.
-  it.each(['full', 'smoke'])('records only seeded files with complete %s profile coverage from real Vitest reports', (profile) => {
-    root = realpathSync(mkdtempSync(join(tmpdir(), 'portos-memo-filtered-')));
-    memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-filtered-store-'));
-    const filtered = 'server/lib/filtered.test.js';
-    const capabilityGated = 'server/lib/capabilityGated.test.js';
-    const idle = 'server/lib/idle.test.js';
-    writeRepo(root, {
-      ...FILES,
-      'server/lib/onlyFast.js': 'export const fast = 1;\n',
-      'server/lib/onlySlow.js': 'export const slow = 1;\n',
-      // Globals, not `import … from 'vitest'`: the fixture's vitest package is a stub.
-      [filtered]: [
-        "it('fast case', async () => { expect((await import('./onlyFast.js')).fast).toBe(1); });",
-        "describe('[fidelity] [local-performance]', () => {",
-        "  it('slow case', async () => { expect((await import('./onlySlow.js')).slow).toBe(1); });",
-        "});",
-      ].join('\n'),
-      [capabilityGated]: [
-        "it('fast case', () => { expect(true).toBe(true); });",
-        "it.skipIf(true)('requires a host capability', () => { throw new Error('must be skipped'); });",
-      ].join('\n'),
-      [idle]: "it('never selected', () => {});\n",
-      'server/vitest.probe.config.mjs': "export default { cacheDir: '.cache/vitest', test: { globals: true, include: ['lib/**/*.test.js'], maxWorkers: 1 } };\n",
-    });
-    const caseFilter = browserTestProfileArgs(profile);
-    const report = join(root, 'report.json');
-    const vitest = (files) => spawnSync(process.execPath, [join(import.meta.dirname, '../../server/node_modules/vitest/vitest.mjs'),
-      'run', ...files.map((rel) => rel.replace(/^server\//, '')), '--config', 'vitest.probe.config.mjs', '--reporter=json', `--outputFile=${report}`,
-      '--experimental.recordDependencies', ...caseFilter], {
-      cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
-      env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO: 'off' },
-    });
-    const filteredPlan = () => plan({
-      listTests: () => ['lib/filtered.test.js', 'lib/capabilityGated.test.js', 'lib/idle.test.js'],
-      repoFiles: [filtered, capabilityGated], caseFilter,
-    });
-    const record = (planned) => recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: planned, source: 'ci', commit: 'abc',
-      passed: passedTestFiles(fileResultsFromReport(report), { repoRoot: root, caseFilter, status: 0, runReport: { reason: 'passed', errorCount: 0 } }),
-      dependencies: readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server') });
-
-    // Unseeded: Vitest writes the depfile but no record for the file.
-    const unseeded = filteredPlan();
-    expect(vitest(unseeded.run).status).toBe(0);
-    expect(findVitestDependenciesFile(root, 'server')).toBe(vitestDependenciesPath(root, 'server'));
-    expect(readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server').get(filtered)).toBeUndefined();
-
-    // Seeded: the record is what the cases that ran loaded. The seed for a file that never ran stays empty and is dropped.
-    clearVitestDependencies(root, 'server');
-    const seeded = filteredPlan();
-    seedVitestDependencies(root, 'server', [...seeded.run, idle]);
-    expect(vitest(seeded.run).status).toBe(0);
-    const dependencies = readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server');
-    expect(dependencies.get(filtered)).toEqual(['server/lib/filtered.test.js', 'server/lib/onlyFast.js']);
-    expect(dependencies.get(capabilityGated)).toEqual([capabilityGated]);
-    expect(dependencies.has(idle)).toBe(false);
-    expect(record(seeded)).toEqual({ written: 2, unrecorded: [] });
-    // Stored without digests: a filtered record must never narrow related selection for a run that skips nothing.
-    expect(readMemoRecord(memoDir, 'server', filtered)).toEqual({ modules: ['server/lib/filtered.test.js', 'server/lib/onlyFast.js'], digests: null, served: null });
-    expect(filteredPlan().skipped).toEqual([{ test: filtered, via: 'recorded' }]);
-    expect(filteredPlan().run).toEqual([capabilityGated]);
-
-    // The entry vouches for this filter only: no filter, or another one, runs the file.
-    expect(plan({ listTests: () => ['lib/filtered.test.js'], repoFiles: [filtered] }).skipped).toEqual([]);
-    expect(plan({ listTests: () => ['lib/filtered.test.js'], repoFiles: [filtered], caseFilter: ['--testNamePattern=\\[fidelity\\]'] }).skipped).toEqual([]);
-    // A module only the skipped case loads is outside this filter's verdict; one a case that ran loads is inside it.
-    writeFileSync(join(root, 'server/lib/onlySlow.js'), 'export const slow = 2;\n');
-    expect(filteredPlan().skipped).toEqual([{ test: filtered, via: 'recorded' }]);
-    writeFileSync(join(root, 'server/lib/onlyFast.js'), 'export const fast = 2;\n');
-    expect(filteredPlan().skipped).toEqual([]);
-  }, 120000);
 
   // Pull requests run the smoke profile and only trusted runs, on the full
   // profile, save the memo (#16546). Every key input but the profile's env value
@@ -1125,6 +875,25 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(related.selected).toContain('server/lib/a.test.js');
     expect(related.verdicts.has(marked)).toBe(true);
     expect(related.unanalyzed).toBe(0);
+  });
+
+  it('inspects preflight suites using complete shard ownership and the normal memo and related verdicts', () => {
+    root = mkdtempSync(join(tmpdir(), 'portos-memo-preflight-repo-'));
+    memoDir = mkdtempSync(join(tmpdir(), 'portos-memo-preflight-store-'));
+    writeRepo(root, FILES);
+    const inspectOnly = ['server/lib/a.test.js', 'server/lib/b.test.js'];
+    const seed = plan();
+    recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: seed, passed: ['server/lib/a.test.js'], source: 'ci' });
+    for (const mode of ['full', 'files', 'related']) {
+      for (const index of [1, 2]) {
+        const options = { mode, shard: { index, count: 2 }, repoSources: ['server/lib/b.js'], repoFiles: ['server/lib/a.test.js', 'server/lib/b.test.js', 'server/lib/c.test.js'] };
+        const full = plan(options);
+        const scoped = plan({ ...options, inspectOnly });
+        expect(scoped.run).toEqual(full.run.filter(test => inspectOnly.includes(test)));
+        expect(scoped.skipped).toEqual(full.skipped.filter(({ test }) => inspectOnly.includes(test)));
+        expect([...scoped.verdicts.keys()]).toEqual([...full.verdicts.keys()].filter(test => inspectOnly.includes(test)));
+      }
+    }
   });
 
   it('reuses a full-run shard memo in a scoped partition and reruns changed or unseeded files', () => {
@@ -1220,192 +989,4 @@ describe('planTestMemo and recordTestMemo', () => {
     expect(readMemoEntry(memoDir, 'e'.repeat(64), { test: 'server/lib/a.test.js', workspace: 'server' })).not.toBeNull();
   });
 
-  it('hashes the forward-slashed root-relative path on every platform, like Vitest', () => {
-    // pathe's resolve slashes before the slice, so a Windows root yields the same tail as a POSIX one.
-    expect(vitestShardHashInput('server/lib/x.test.js', { repoRoot: '/repo', scope: 'server', path: posix })).toBe('/lib/x.test.js');
-    expect(vitestShardHashInput('scripts/x.test.js', { repoRoot: '/repo', scope: 'server', path: posix })).toBe('s/x.test.js');
-    expect(vitestShardHashInput('server/lib/x.test.js', { repoRoot: 'D:\\a\\repo', scope: 'server', path: win32 })).toBe('/lib/x.test.js');
-    expect(vitestShardHashInput('scripts/x.test.js', { repoRoot: 'D:\\a\\repo', scope: 'server', path: win32 })).toBe('s/x.test.js');
-    // So the partition is the same on both platforms for the same repository layout.
-    const files = ['server/lib/a.test.js', 'server/lib/b.test.js', 'server/lib/c.test.js', 'scripts/d.test.js', 'scripts/e.test.js'];
-    const slices = (path, repoRoot) => [1, 2].map((index) => vitestShardSlice(files, { repoRoot, scope: 'server', index, count: 2, path }));
-    expect(slices(win32, 'D:\\a\\repo')).toEqual(slices(posix, '/repo'));
-    expect(slices(posix, '/repo').flat().sort()).toEqual([...files].sort());
-  });
-
-  it('pins heavy client browser suites on the full matrix and partitions the client inventory', () => {
-    const files = listWorkspaceTests('client', { repoRoot: repoRootDir }).map((file) => toRepoPath('client', file));
-    const browser = files.filter(isClientBrowserSuite);
-    const plain = files.filter((file) => !isClientBrowserSuite(file));
-    const count = FULL_SUITE_SHARDS.client;
-    const shardOptions = (index) => ({ repoRoot: '/repo', scope: 'client', index, count });
-    const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, shardOptions(index)));
-    expect(slices.flat().sort()).toEqual([...files].sort());
-    expect(new Set(slices.flat()).size).toBe(files.length);
-
-    const owners = Object.entries(CLIENT_HEAVY_BROWSER_OWNERS);
-    expect(owners.map(([, index]) => index).sort()).toEqual(shardIndexes('full', count));
-    for (const [file, index] of owners) {
-      expect(browser).toContain(file);
-      expect(slices[index - 1]).toContain(file);
-    }
-    const roundRobin = browser.filter((file) => !CLIENT_HEAVY_BROWSER_OWNERS[file]).sort();
-    slices.forEach((slice, i) => {
-      expect(slice.filter((file) => isClientBrowserSuite(file) && !CLIENT_HEAVY_BROWSER_OWNERS[file]))
-        .toEqual(roundRobin.filter((_, pos) => pos % count === i));
-    });
-
-    const browserCounts = slices.map((slice) => slice.filter(isClientBrowserSuite).length);
-    expect(Math.max(...browserCounts) - Math.min(...browserCounts)).toBeLessThanOrEqual(1);
-    slices.forEach((slice, i) => {
-      const hashed = vitestShardSlice(files, shardOptions(i + 1)).filter((file) => !isClientBrowserSuite(file));
-      expect(slice.filter((file) => !isClientBrowserSuite(file))).toEqual(hashed);
-    });
-
-    // Deterministic regardless of input order, and balances arbitrary multi-shard widths.
-    const reversed = [...files].reverse();
-    for (let index = 1; index <= count; index++) {
-      expect(serverShardSlice(reversed, shardOptions(index)).filter(isClientBrowserSuite))
-        .toEqual(slices[index - 1].filter(isClientBrowserSuite));
-    }
-    const sortedBrowser = [...browser].sort();
-    [1, 2].forEach((index) => {
-      const slice = serverShardSlice(files, { ...shardOptions(index), count: 2 });
-      expect(slice.filter(isClientBrowserSuite)).toEqual(sortedBrowser.filter((_, pos) => pos % 2 === index - 1));
-    });
-    expect(serverShardSlice(plain, shardOptions(1))).toEqual(vitestShardSlice(plain, shardOptions(1)));
-  });
-
-  it('pins heavy server suites on the full-width matrix and leaves all other files on their hash slices', () => {
-    const heavy = Object.keys(SERVER_HEAVY_SHARD_OWNERS);
-    const extras = ['server/lib/a.test.js', 'server/lib/b.test.js', 'scripts/plain.test.js'];
-    const files = [...heavy, ...extras];
-    const count = FULL_SUITE_SHARDS.server;
-    const shardOptions = (index) => ({ repoRoot: '/repo', scope: 'server', index, count });
-    const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, shardOptions(index)));
-    expect(slices.flat().sort()).toEqual([...files].sort());
-    for (const [file, owner] of Object.entries(SERVER_HEAVY_SHARD_OWNERS)) {
-      expect(slices[owner - 1], file).toContain(file);
-    }
-    slices.forEach((slice, i) => {
-      const hashed = vitestShardSlice(files, shardOptions(i + 1)).filter((file) => !SERVER_HEAVY_SHARD_OWNERS[file]);
-      expect(slice.filter((file) => !SERVER_HEAVY_SHARD_OWNERS[file])).toEqual(hashed);
-    });
-
-    const smallerMatrix = { ...shardOptions(2), count: 2 };
-    expect(serverShardSlice(files, smallerMatrix)).toEqual(vitestShardSlice(files, smallerMatrix));
-    expect(serverShardSlice(extras, shardOptions(1))).toEqual(vitestShardSlice(extras, shardOptions(1)));
-  });
-
-  it('partitions every server test file with valid generated owners and co-located CTC suites', () => {
-    const scope = 'server';
-    const repoRoot = repoRootDir;
-    const files = listWorkspaceTests(scope, { repoRoot, env: { PORTOS_CI_BROWSER_OWNER: 'unit' } })
-      .map((file) => toRepoPath(scope, file));
-    const count = FULL_SUITE_SHARDS.server;
-    const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, { repoRoot, scope, index, count }));
-    expect(slices.flat().sort()).toEqual([...files].sort());
-
-    const heavy = Object.keys(SERVER_HEAVY_SHARD_OWNERS);
-    expect(heavy.length).toBeGreaterThan(0);
-    expect(files).toEqual(expect.arrayContaining(heavy));
-    for (const [file, owner] of Object.entries(SERVER_HEAVY_SHARD_OWNERS)) {
-      expect(owner, file).toBeGreaterThanOrEqual(1);
-      expect(owner, file).toBeLessThanOrEqual(count);
-    }
-    expect(SERVER_HEAVY_SHARD_OWNERS['scripts/ml/align_lyrics_ctc.test.js'])
-      .toBe(SERVER_HEAVY_SHARD_OWNERS['scripts/ml/avatarforcing/avatarforcing.test.js']);
-  });
-
-  it('partitions all four Windows slices exactly like Vitest\'s sequencer', () => {
-    expect([1, 2, 3].map((index) => vitestShardRange(7, index, 3))).toEqual([[0, 3], [3, 5], [5, 7]]);
-    expect([1, 2].map((index) => vitestShardRange(1, index, 2))).toEqual([[0, 1], [1, 1]]);
-    const fixture = mkdtempSync(join(tmpdir(), 'portos-shard-parity-'));
-    try {
-      const host = join(fixture, 'host');
-      mkdirSync(host);
-      const files = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta'].map((name) => `${name}.test.js`);
-      for (const file of files) writeFileSync(join(fixture, file), "import { it } from 'vitest';\nit('x', () => {});\n");
-      writeFileSync(join(fixture, 'vitest.config.mjs'), 'export default { test: { include: ["*.test.js"], maxWorkers: 1 } };');
-      // Vitest's JS entry through node: the .bin shim cannot be started by execFileSync on Windows.
-      const vitest = join(import.meta.dirname, '..', '..', 'server', 'node_modules', 'vitest', 'vitest.mjs');
-      const env = { ...process.env, NODE_ENV: 'test', TMPDIR: host, TMP: host, TEMP: host, NODE_DISABLE_COMPILE_CACHE: '1', PORTOS_CI_TEST_SELECTION: '' };
-      delete env.PORTOS_TEST_TEMP_ROOT;
-      for (const index of [1, 2, 3, 4]) {
-        const report = join(fixture, `shard${index}.json`);
-        execFileSync(process.execPath, [vitest, 'run', `--shard=${index}/4`, '--config', join(fixture, 'vitest.config.mjs'), '--root', fixture, '--reporter=json', `--outputFile=${report}`], { cwd: fixture, env, encoding: 'utf8', timeout: 60_000 });
-        const ran = JSON.parse(readFileSync(report, 'utf8')).testResults.map((suite) => suite.name.replace(/\\/g, '/').split('/').pop()).sort();
-        expect(ran, `shard ${index}`).toEqual(vitestShardSlice(files, { repoRoot: fixture, scope: '.', index, count: 4 }).sort());
-      }
-    } finally {
-      rmSync(fixture, { recursive: true, force: true });
-    }
-  }, 120_000);
-
-  it('writes the selection Vitest reads as workspace-relative paths', () => {
-    const selection = writeSelectionFile({ scope: 'server', include: ['server/lib/a.test.js', 'scripts/x.test.js'], exclude: [] });
-    try {
-      expect(JSON.parse(readFileSync(selection.path, 'utf8'))).toEqual({ include: ['lib/a.test.js', '../scripts/x.test.js'], exclude: [] });
-    } finally {
-      rmSync(selection.dir, { recursive: true, force: true });
-    }
-    const full = writeSelectionFile({ scope: 'client', include: null, exclude: ['client/src/a.test.jsx'] });
-    try {
-      expect(JSON.parse(readFileSync(full.path, 'utf8'))).toEqual({ include: null, exclude: ['src/a.test.jsx'] });
-    } finally {
-      rmSync(full.dir, { recursive: true, force: true });
-    }
-  });
-
-  it('keeps server/lib/realtime/server.test.js memoizable', () => {
-    const disk = createDiskFs(repoRootDir, nodeFs, nodePath);
-    const tracked = listRepositoryFiles(repoRootDir);
-    const serverSuite = 'server/lib/realtime/server.test.js';
-    const serverFloor = computeTestMemoKeys([serverSuite], {
-      fs: disk, workspace: 'server', env: {}, listFiles: () => tracked,
-    }).get(serverSuite).floor;
-    expect(serverFloor, serverFloor.reason).toMatchObject({ memoizable: true, key: expect.any(String), reasons: [] });
-  });
-
-  it('counts server related tests by diff-dependent reach without cold open-read inflation (#23360)', () => {
-    root = mkdtempSync(join(tmpdir(), 'portos-count-related-'));
-    const data = 'server/lib/config.json';
-    const leaf = 'server/lib/leaf.js';
-    const unimported = 'server/lib/unimported.js';
-    const files = {
-      ...FILES,
-      [data]: '{"ok":true}\n',
-      [leaf]: 'export const leaf = 1;\n',
-      [unimported]: 'export const orphan = 1;\n',
-      'server/lib/leaf.test.js': "import { it } from 'vitest';\nimport './leaf.js';\n",
-      'server/lib/mockOnly.test.js': "import { vi } from 'vitest';\nvi.mock('./leaf.js', () => ({ leaf: 2 }));\n",
-      'server/lib/dataReader.js': "import { readFileSync } from 'node:fs';\nexport const cfg = readFileSync(new URL('./config.json', import.meta.url), 'utf8');\n",
-      'server/lib/dataUser.test.js': "import './dataReader.js';\n",
-      'server/lib/openRead.test.js': [
-        "import { readFileSync } from 'node:fs';",
-        "import { join } from 'node:path';",
-        'export const read = (name) => readFileSync(join(import.meta.dirname, "sub", name), "utf8");',
-        'export const load = (spec) => import(spec);',
-      ].join('\n'),
-      'server/lib/explicit.db.test.js': "import { it } from 'vitest';\n",
-    };
-    writeRepo(root, files);
-
-    const trackedFiles = Object.keys(files);
-    for (const extra of [{}, { trackedFiles }]) {
-      expect(countServerRelatedTests({ sources: ['server/lib/__nonexistent__.js'], files: [] }, root, 126, extra)).toBe(0);
-      expect(countServerRelatedTests({ sources: [unimported], files: [] }, root, 126, extra)).toBe(0);
-      expect(countServerRelatedTests({ sources: [leaf], files: [] }, root, 126, extra)).toBe(2);
-      expect(countServerRelatedTests({ sources: [data], files: [] }, root, 126, extra)).toBe(1);
-      expect(countServerRelatedTests({ sources: [data], files: ['server/lib/explicit.db.test.js', 'server/lib/c.test.js'] }, root, 126, extra)).toBe(2);
-      expect(countServerRelatedTests({ sources: [leaf], files: [] }, root, 1, extra)).toBe(1);
-    }
-
-    // Real repository verification: nonexistent=0, leaf=1, non-JS hub and JS hub both cap at 126.
-    const cap = MAX_TARGETED_TEST_FILES + 1;
-    expect(countServerRelatedTests({ sources: ['server/routes/__nonexistent_leaf__.js'], files: [] }, repoRootDir, cap)).toBe(0);
-    expect(countServerRelatedTests({ sources: ['server/routes/agentActivity.js'], files: [] }, repoRootDir, cap)).toBe(1);
-    expect(countServerRelatedTests({ sources: ['server/lib/http/mimeTypes.json'], files: [] }, repoRootDir, cap)).toBe(cap);
-    expect(countServerRelatedTests({ sources: ['server/lib/jsonIo.js'], files: [] }, repoRootDir, cap)).toBe(cap);
-  }, 60_000);
 });

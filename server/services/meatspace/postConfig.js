@@ -11,7 +11,7 @@ import {
 import { deepMerge } from '../../lib/objects.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { validateCognitivePair } from '../../lib/postCognitiveConfig.js';
+import { validateCognitivePair } from '../../lib/post/postCognitiveConfig.js';
 
 const MEATSPACE_DIR = PATHS.meatspace;
 const CONFIG_FILE = join(MEATSPACE_DIR, 'post-config.json');
@@ -33,7 +33,7 @@ const DEFAULT_CONFIG = {
       'doubling-chain': { enabled: true, steps: 8, timeLimitSec: 60 },
       'serial-subtraction': { enabled: true, steps: 10, subtrahend: 7, startRange: [100, 200], timeLimitSec: 90 },
       // `progressive` (default ON) makes multiplication ramp up a mastery-gated
-      // difficulty ladder (server/lib/postMultiplicationLadder.js) starting at
+      // difficulty ladder (server/lib/post/postMultiplicationLadder.js) starting at
       // single-digit × single-digit, instead of jumping straight to the fixed
       // `maxDigits` difficulty. `maxDigits` is retained as the fallback for when
       // a user turns the progressive ladder off.
@@ -72,7 +72,7 @@ const DEFAULT_CONFIG = {
   // timeLimitSec — these drills are self-paced/stimulus-driven and never
   // enforce a countdown (see client PostCognitiveDrillRunner.jsx / issue #2008).
   // `progressive` (default ON for laddered drills) ramps difficulty via the
-  // per-skill ladders in server/lib/postProgression.js instead of a fixed knob;
+  // per-skill ladders in server/lib/post/postProgression.js instead of a fixed knob;
   // the manual knobs (incl. stimulusMs/showMs) are the fallback when it's off.
   // reaction-time is a measurement baseline (no ladder, no progressive).
   cognitive: {
@@ -124,7 +124,7 @@ const DEFAULT_CONFIG = {
   quickDurationMin: 5,
   // Optional practice goals (issue #2100). All fields absent by default so a
   // fresh/legacy install shows no goal UI until the user sets one. Bounds are
-  // enforced by postGoalsSchema (server/lib/postValidation.js).
+  // enforced by postGoalsSchema (server/lib/post/postValidation.js).
   //   dailyMinutes?   — minutes trained today target
   //   weeklySessions? — scored sessions per rolling 7 days target
   //   streakTarget?   — unified activity-streak (days) target

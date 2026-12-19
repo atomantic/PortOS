@@ -24,7 +24,7 @@ import { findPeerById, peerAllowsOutbound, peerOutboundEligible, peerAllowsCateg
 import { getSettings } from '../settings.js';
 import { getPeers } from '../instances.js';
 import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
-import { isPairedPeer } from '../../lib/peerPairing.js';
+import { isPairedPeer } from '../../lib/peer/peerPairing.js';
 
 // Lower-cased because Node/Express normalize incoming header names (outbound spelling: lib/peerHttpClient.js).
 export const PEER_INSTANCE_ID_HEADER = 'x-portos-instance-id';

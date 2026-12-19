@@ -31,7 +31,7 @@ vi.mock('../instances.js', () => ({
   getPeers: vi.fn(async () => peers),
 }));
 
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
 
 // Stub only the thumbnail generator — the rest of ffmpeg.js stays real so any
 // other consumer in the import graph behaves normally. The real one shells out
@@ -41,7 +41,7 @@ vi.mock('../../lib/ffmpeg.js', async () => {
   return { ...actual, generateThumbnail: vi.fn(async (_videoPath, jobId) => `${jobId}.jpg`) };
 });
 
-const { peerFetch } = await import('../../lib/peerHttpClient.js');
+const { peerFetch } = await import('../../lib/peer/peerHttpClient.js');
 const { generateThumbnail } = await import('../../lib/ffmpeg.js');
 const { pullMissingAssetsFromPeer, assetWriteQueue } = await import('./peerSyncAssets.js');
 const { peerSyncEvents } = await import('./peerSyncShared.js');

@@ -55,4 +55,4 @@ Measure imports with `node scripts/lib/importReach.js <source>`.
 - Add new IDs to `data.reference/providers.json` and the toolkit sample. Decide compatibility for renames, removals and default changes.
 - Freeze migration transforms with `_lib.js` primitives or pure helpers. Keep purge markers top-level and put additive DDL in `ensureSchema`.
 - After prompt-default edits, run `node scripts/regen-prompt-integrity-snapshot.js`. Take the base snapshot on conflict and regenerate.
-- Classify new creative prompts in `server/lib/creativeLatitude.js` for visible IP latitude.
+- Classify new creative prompts in `server/lib/creative/creativeLatitude.js` for visible IP latitude.
