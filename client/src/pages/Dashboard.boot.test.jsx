@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
@@ -258,5 +258,53 @@ describe('Dashboard first paint', () => {
       expect(screen.getByText('Total Apps')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
     });
+  });
+});
+
+describe('Dashboard Arrange unsaved-changes guard', () => {
+  const GRID_LAYOUT = {
+    ...LAYOUT,
+    widgets: ['quick-brain', 'tribe-care'],
+    grid: [
+      { id: 'quick-brain', x: 0, w: 4, order: 0, h: 2 },
+      { id: 'tribe-care', x: 0, w: 4, order: 1, h: 2 },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    api.getDashboardLayouts.mockResolvedValue({ layouts: [GRID_LAYOUT], activeLayoutId: 'mine' });
+    // jsdom measures every element as 0 wide, which the grid reads as mobile
+    // (no free-form move handles).
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 1200, height: 800, top: 0, left: 0, right: 1200, bottom: 800, x: 0, y: 0 });
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('cancels an untouched Arrange session without a prompt', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByTitle('Reorder, move and resize widgets'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Discard your unsaved widget arrangement?')).not.toBeInTheDocument();
+    expect(screen.getByTitle('Reorder, move and resize widgets')).toBeInTheDocument();
+  });
+
+  it('asks before Cancel and a router exit discard a moved widget', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByTitle('Reorder, move and resize widgets'));
+    const handle = (await screen.findAllByLabelText(/^Move /))[0];
+    handle.focus();
+    fireEvent.keyDown(handle, { key: 'Enter' });
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    fireEvent.keyDown(handle, { key: 'Enter' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Discard your unsaved widget arrangement?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText('Discard your unsaved widget arrangement?')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Ambient' }));
+    expect(screen.getByText('Discard your unsaved widget arrangement?')).toBeInTheDocument();
   });
 });
