@@ -19,7 +19,7 @@ export const reviewXDraft = (id, data, options = {}) => request(`/x/drafts/${enc
 export const openXDraft = (id, options = {}) => request(`/x/drafts/${encodeURIComponent(id)}/open`, { method: 'POST', ...options });
 
 const savedPath = (accountId) => `/x/accounts/${encodeURIComponent(accountId)}/saved`;
-export const getXSaved = (accountId, { state, before } = {}, options = {}) => request(`${savedPath(accountId)}${queryString({ state, before })}`, options);
+export const getXSaved = (accountId, { state, before, q, media, source } = {}, options = {}) => request(`${savedPath(accountId)}${queryString({ state, before, q, media, source })}`, options);
 export const updateXSavedWatch = (accountId, data, options = {}) => request(`${savedPath(accountId)}/watch`, { method: 'PUT', body: JSON.stringify(data), ...options });
 export const checkXSaved = (accountId, options = {}) => request(`${savedPath(accountId)}/check`, { method: 'POST', ...options });
 export const addXSaved = (accountId, url, options = {}) => request(savedPath(accountId), { method: 'POST', body: JSON.stringify({ url }), ...options });

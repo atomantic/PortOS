@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { taskPath } from '../cos/crossLinks.js';
 import { Bookmark, Code, ExternalLink, Heart, Image, Plus, RefreshCw, Video } from '../icons';
@@ -8,6 +8,10 @@ import { listMoodBoardNames } from '../../services/apiMoodBoard.js';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import TabPills from '../ui/TabPills';
+import SearchField from '../ui/SearchField';
+import ToggleChip from '../ui/ToggleChip';
+import useUrlParams from '../../hooks/useUrlParams';
+import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import CollapsibleText from '../ui/CollapsibleText';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
@@ -31,6 +35,9 @@ const FILTERS = [
   { id: 'baseline', label: 'Saved before watching' },
   { id: 'all', label: 'All' },
 ];
+const MEDIA_CHIPS = [{ id: 'video', label: 'With video' }, { id: 'images', label: 'With images' }, { id: 'software', label: 'With software' }];
+const SOURCE_CHIPS = [{ id: 'like', label: 'Liked' }, { id: 'bookmark', label: 'Bookmarked' }, { id: 'manual', label: 'Added by hand' }];
+const SEARCH_DEBOUNCE_MS = 300;
 const TRIAGE_OPTIONS = [
   { value: 'mind', label: 'The Persistent Mind, on its wakes' },
   { value: 'agent', label: 'A one-off CoS agent task per batch' },
@@ -315,7 +322,35 @@ export default function XSavedPanel({ account }) {
   const accountId = account.id;
   const [watch, setWatch] = useState(null);
   const [counts, setCounts] = useState(null);
-  const [filter, setFilter] = useState('pending');
+  // The view lives in the URL so a reload or shared link restores it. Defaults stay out of the query string.
+  const [searchParams, updateParams] = useUrlParams();
+  const stateParam = searchParams.get('state');
+  const filter = FILTERS.some((entry) => entry.id === stateParam) ? stateParam : 'pending';
+  const urlQ = searchParams.get('q') || '';
+  const mediaParam = searchParams.get('media');
+  const media = MEDIA_CHIPS.some((chip) => chip.id === mediaParam) ? mediaParam : '';
+  const sourceParam = searchParams.get('source');
+  const source = SOURCE_CHIPS.some((chip) => chip.id === sourceParam) ? sourceParam : '';
+  const [searchInput, setSearchInput] = useState(urlQ);
+  const [scheduleQMirror, cancelQMirror] = useCancelableDebounce();
+  const setFilter = (next) => updateParams({ state: next === 'pending' ? null : next });
+  const setSearch = (next) => {
+    setSearchInput(next);
+    scheduleQMirror(() => updateParams({ q: next.trim() }, { replace: true }), next ? SEARCH_DEBOUNCE_MS : 0);
+  };
+  const toggleParam = (key, current, value) => updateParams({ [key]: current === value ? null : value });
+  const clearContentFilters = () => {
+    cancelQMirror();
+    setSearchInput('');
+    updateParams({ q: null, media: null, source: null });
+  };
+  const hasContentFilters = Boolean(urlQ || media || source);
+  const viewQuery = useMemo(() => ({
+    ...(filter === 'all' ? {} : { state: filter }),
+    ...(urlQ ? { q: urlQ } : {}),
+    ...(media ? { media } : {}),
+    ...(source ? { source } : {}),
+  }), [filter, urlQ, media, source]);
   const [busyKeys, setBusyKeys] = useState(() => new Set());
   const isBusy = (key) => busyKeys.has(key);
   const [notice, setNotice] = useState('');
@@ -329,16 +364,15 @@ export default function XSavedPanel({ account }) {
   const replyFilterHelpId = useId();
 
   const fetchPage = useCallback(async ({ cursor, signal }) => {
-    const query = filter === 'all' ? {} : { state: filter };
-    if (cursor) query.before = cursor;
+    const query = cursor ? { ...viewQuery, before: cursor } : viewQuery;
     const { watch, posts, counts, signalsVersion, nextBefore } = await getXSaved(accountId, query, { silent: true, signal });
     return { items: posts.map((post) => ({ ...post, id: post.remoteId })), meta: { watch, counts, signalsVersion }, nextCursor: nextBefore };
-  }, [accountId, filter]);
+  }, [accountId, viewQuery]);
   const { items, meta, loaded, loading, error: listError, hasMore, loadMore, refreshFirst, setItems } = usePagedCollection(fetchPage, {
     replaceOnRefresh: true,
   });
-  const activeView = useRef({ filter, refreshFirst });
-  activeView.current = { filter, refreshFirst };
+  const activeView = useRef({ filter, viewQuery, refreshFirst });
+  activeView.current = { filter, viewQuery, refreshFirst };
 
   useEffect(() => {
     if (meta) {
@@ -350,10 +384,9 @@ export default function XSavedPanel({ account }) {
     listMoodBoardNames({ silent: true }).then((result) => setBoards(Array.isArray(result) ? result : []), () => setBoards([]));
   }, []);
   const reconcileFirst = useCallback(async () => {
-    const reqFilter = activeView.current.filter;
-    const query = reqFilter === 'all' ? {} : { state: reqFilter };
+    const { filter: reqFilter, viewQuery: query } = activeView.current;
     const { watch: nextWatch, posts, counts: nextCounts } = await getXSaved(accountId, query, { silent: true }).catch(() => ({}));
-    if (!posts || activeView.current.filter !== reqFilter) return;
+    if (!posts || activeView.current.viewQuery !== query) return;
     setWatch(nextWatch);
     setCounts(nextCounts);
     setItems((previous) => {
@@ -416,10 +449,13 @@ export default function XSavedPanel({ account }) {
     if (!url.trim()) return;
     act('add', addXSaved(accountId, url.trim(), { silent: true }), (post) => {
       setUrl('');
-      if (activeView.current.filter === 'pending' && matchesFilter(post, 'pending')) {
+      if (activeView.current.filter === 'pending' && !hasContentFilters && matchesFilter(post, 'pending')) {
         void setItems((previous) => [{ ...post, id: post.remoteId }, ...previous.filter((candidate) => candidate.id !== post.remoteId)]);
       }
-      setFilter('pending');
+      // A new post must be visible: drop any search or filter that could hide it.
+      cancelQMirror();
+      setSearchInput('');
+      updateParams({ state: null, q: null, media: null, source: null });
     });
   };
   const runAction = (post, input) => act(`post-${post.remoteId}`, runXSavedAction(accountId, post.remoteId, input, { silent: true }), ({ post: next, result }) => {
@@ -532,6 +568,19 @@ export default function XSavedPanel({ account }) {
           ...entry,
           label: counts?.[entry.id] == null ? entry.label : `${entry.label} (${formatCount(counts[entry.id])})`,
         }))} activeTab={filter} onChange={setFilter} mobileCompact mobileSelectId={filterId} ariaLabel="Saved post filter" variant="filter" />
+        <div className="mt-3 space-y-2">
+          <SearchField label="Search saved posts" value={searchInput} onChange={setSearch} placeholder="Search post text or author" />
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Saved post media and source filters">
+            {MEDIA_CHIPS.map((chip) => (
+              <ToggleChip key={chip.id} id={`${filterId}-media-${chip.id}`} label={chip.label} checked={media === chip.id} onToggle={() => toggleParam('media', media, chip.id)} />
+            ))}
+            <span className="mx-1 h-5 w-px bg-port-border" aria-hidden="true" />
+            {SOURCE_CHIPS.map((chip) => (
+              <ToggleChip key={chip.id} id={`${filterId}-source-${chip.id}`} label={chip.label} checked={source === chip.id} onToggle={() => toggleParam('source', source, chip.id)} />
+            ))}
+            {hasContentFilters && <button type="button" className="text-xs text-port-accent hover:underline" onClick={clearContentFilters}>Clear filters</button>}
+          </div>
+        </div>
         {loaded
           ? items.length
             ? <div className="mt-4 space-y-3">{items.map((post) => (
@@ -547,7 +596,14 @@ export default function XSavedPanel({ account }) {
                 onRefresh={refreshPost}
               />
             ))}</div>
-            : <p className="mt-4 text-sm text-gray-500">{filter === 'pending' ? 'Nothing waiting. New likes and bookmarks show up here.' : 'No posts here.'}</p>
+            : hasContentFilters
+              ? (
+                <p className="mt-4 text-sm text-gray-500">
+                  No saved posts match these filters in this tab.{' '}
+                  <button type="button" className="text-port-accent hover:underline" onClick={clearContentFilters}>Clear filters</button>
+                </p>
+              )
+              : <p className="mt-4 text-sm text-gray-500">{filter === 'pending' ? 'Nothing waiting. New likes and bookmarks show up here.' : 'No posts here.'}</p>
           : !listError && loadingPosts}
         {pageControls}
       </section>

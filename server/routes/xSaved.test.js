@@ -94,6 +94,25 @@ describe('saved X post routes', () => {
     expect((await request(app).get('/api/x/accounts/not-a-uuid/saved')).status).toBe(400);
   });
 
+  it('passes search, media and source filters through and rejects invalid values', async () => {
+    xSaved.getSavedWatch.mockResolvedValue({ enabled: true });
+    xSaved.listSavedPostPage.mockResolvedValue({ posts: [], counts: {}, nextBefore: null });
+    const ok = await request(app).get(`${base}?q=%20100%25_off%20&media=images&source=bookmark`);
+    expect(ok.status).toBe(200);
+    expect(xSaved.listSavedPostPage).toHaveBeenLastCalledWith(ACCOUNT, { q: '100%_off', media: 'images', source: 'bookmark' }, { agent: false });
+    for (const media of ['video', 'software']) {
+      expect((await request(app).get(`${base}?media=${media}`)).status).toBe(200);
+    }
+    for (const source of ['like', 'manual']) {
+      expect((await request(app).get(`${base}?source=${source}`)).status).toBe(200);
+    }
+    expect((await request(app).get(`${base}?q=`)).status).toBe(400);
+    expect((await request(app).get(`${base}?q=%20%20`)).status).toBe(400);
+    expect((await request(app).get(`${base}?q=${'a'.repeat(201)}`)).status).toBe(400);
+    expect((await request(app).get(`${base}?media=audio`)).status).toBe(400);
+    expect((await request(app).get(`${base}?source=repost`)).status).toBe(400);
+  });
+
   it('accepts only supported watch settings', async () => {
     xSaved.updateSavedWatch.mockResolvedValue({ enabled: true });
     expect((await request(app).put(`${base}/watch`).send({ enabled: true, intervalMinutes: 60, triage: 'mind', sources: ['like'] })).status).toBe(200);

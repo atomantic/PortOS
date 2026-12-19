@@ -70,7 +70,7 @@ export async function listSavedPosts(accountId, { limit = SAVED_POST_PAGE_SIZE, 
 export async function listSavedPostPage(accountId, filters, { agent = false } = {}) {
   const [rows, counts] = await Promise.all([
     readSavedPostRows(accountId, { ...filters, limit: SAVED_POST_PAGE_SIZE + 1 }),
-    countSavedPostTabs(accountId),
+    countSavedPostTabs(accountId, filters),
   ]);
   const page = rows.slice(0, SAVED_POST_PAGE_SIZE);
   const last = page.at(-1);
