@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
-import { MemoryRouter } from '../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
 
 // ── Mocks must be declared before any imports that use them ──────────────────
 
@@ -32,6 +32,7 @@ vi.mock('../services/socket', () => ({
 vi.mock('../services/apiMoodBoard.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getMoodBoard: (...args) => mockGetMoodBoard(...args),
+  getMoodBoardAnalyze: vi.fn(async () => null),
   updateMoodBoard: (...args) => mockUpdateMoodBoard(...args),
   addMoodBoardItem: (...args) => mockAddMoodBoardItem(...args),
   updateMoodBoardItem: (...args) => mockUpdateMoodBoardItem(...args),
@@ -62,9 +63,10 @@ vi.mock('../components/ui/Toast', () => ({
 let analysisDelay = null;
 vi.mock('../components/imageGen/GalleryImagePicker', () => ({ default: ({ open, onSelect }) => open ? <button onClick={() => onSelect({ key: 'image:pic.png', previewUrl: '/data/images/pic.png' })}>Choose fixture</button> : null }));
 vi.mock('../components/moodBoard/MoodBoardGeneratePanel', () => ({ default: () => <div data-testid="generate-more-panel" /> }));
-vi.mock('../components/moodBoard/MoodBoardStylePanel', () => ({
-  default: () => <div data-testid="board-style-panel" />,
-}));
+vi.mock('../hooks/useVisionModelIds', () => ({ default: () => ({ idsByProvider: {} }) }));
+vi.mock('../hooks/useProviderModels', () => ({ default: () => ({ providers: [], availableModels: [], loading: false }) }));
+vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({ imageCfg: {}, backends: [] }) }));
+vi.mock('../hooks/useSingleImageRender', () => ({ default: () => ({ jobId: null, render: vi.fn(), handleComplete: vi.fn() }) }));
 
 vi.mock('../components/media/MediaLightbox', () => ({
   default: ({ item, onClose }) => (
@@ -101,12 +103,16 @@ vi.mock('../components/media/PromptFromMedia', () => ({
 // Control the board id `useParams` returns so we can simulate the user
 // navigating from one board to another mid-fetch.
 let currentId = 'a';
+let realNavigation = false;
 vi.mock('../lib/router/index.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
     useParams: () => ({ id: currentId }),
-    useNavigate: () => mockNavigate,
+    useNavigate: () => {
+      const navigate = actual.useNavigate();
+      return realNavigation ? navigate : mockNavigate;
+    },
   };
 });
 
@@ -140,7 +146,133 @@ beforeEach(() => {
   localStorage.clear();
   mockLocalizeMoodBoardMedia.mockResolvedValue({ board: null, localized: 0, failed: 0 });
   currentId = 'a';
+  realNavigation = false;
   analysisDelay = null;
+});
+
+function GuardedBoardRoutes() {
+  const navigate = useNavigate();
+  return <>
+    <Link to="/mood-boards">Board list</Link>
+    <Link to="/mood-boards/a?frames=video">Frames link</Link>
+    <button onClick={() => navigate(-1)}>History back</button>
+    <Routes>
+      <Route path="/mood-boards/a" element={<MoodBoardDetail />} />
+      <Route path="/mood-boards" element={<h1>Boards index</h1>} />
+    </Routes>
+  </>;
+}
+
+const renderGuardedBoard = () => {
+  realNavigation = true;
+  render(<MemoryRouter initialEntries={['/mood-boards', '/mood-boards/a']}><GuardedBoardRoutes /></MemoryRouter>);
+};
+
+const beforeUnload = () => {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+describe('MoodBoardDetail unsaved changes', () => {
+  it('guards a dirty name, permits same-board tool and frame links, and discards on confirmation', async () => {
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [] });
+    renderGuardedBoard();
+    const name = await screen.findByLabelText('Name');
+    expect(beforeUnload()).toBe(false);
+    fireEvent.change(name, { target: { value: 'Unfinished title' } });
+    expect(beforeUnload()).toBe(true);
+    openTool('Import');
+    fireEvent.click(screen.getByRole('link', { name: 'Frames link' }));
+    expect(screen.queryByText('Discard your unsaved board changes?')).toBeNull();
+    expect(name).toHaveValue('Unfinished title');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to boards' }));
+    expect(screen.getByText('Discard your unsaved board changes?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(name).toHaveValue('Unfinished title');
+    fireEvent.click(screen.getByRole('link', { name: 'Board list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('heading', { name: 'Boards index' })).toBeInTheDocument();
+    expect(beforeUnload()).toBe(false);
+  });
+
+  it('shows a collapsed dirty Board prompt and guards browser Back until the draft is saved', async () => {
+    const board = { id: 'a', name: 'Board A', description: 'Saved prompt', items: [] };
+    mockGetMoodBoard.mockResolvedValueOnce(board);
+    mockUpdateMoodBoard.mockResolvedValueOnce({ ...board, description: 'Draft prompt' });
+    renderGuardedBoard();
+    const summary = await screen.findByText('Board prompt', { selector: 'summary' });
+    fireEvent.click(summary);
+    fireEvent.change(screen.getByLabelText('Board prompt'), { target: { value: 'Draft prompt' } });
+    fireEvent.click(summary);
+    expect(summary).toHaveTextContent('Unsaved');
+    expect(beforeUnload()).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'History back' }));
+    expect(screen.getByText('Discard your unsaved board changes?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(summary);
+    fireEvent.click(screen.getByRole('button', { name: 'Save prompt' }));
+    await waitFor(() => expect(summary).not.toHaveTextContent('Unsaved'));
+    expect(beforeUnload()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'History back' }));
+    expect(await screen.findByRole('heading', { name: 'Boards index' })).toBeInTheDocument();
+  });
+
+  it.each(['Style prompt', 'Negative prompt (optional)'])('guards dirty %s even with another tool visible', async (label) => {
+    mockGetMoodBoard.mockResolvedValueOnce({ id: 'a', name: 'Board A', items: [], style: { prompt: 'Ink', negativePrompt: 'Gloss' } });
+    renderGuardedBoard();
+    await screen.findByLabelText('Name');
+    openTool('Style');
+    fireEvent.change(await screen.findByLabelText(label), { target: { value: 'Draft style' } });
+    expect(beforeUnload()).toBe(true);
+    openTool('Add');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to boards' }));
+    expect(screen.getByText('Discard your unsaved board changes?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    openTool('Style');
+    expect(screen.getByLabelText(label)).toHaveValue('Draft style');
+  });
+});
+
+describe('MoodBoardDetail board change events', () => {
+  it('filters unrelated changes and updates pins and clean metadata without replacing dirty drafts', async () => {
+    const board = { id: 'a', name: 'Board A', description: 'Saved prompt', items: [], style: { prompt: 'Ink', negativePrompt: 'Gloss' } };
+    mockGetMoodBoard.mockResolvedValueOnce(board);
+    renderPage();
+    const name = await screen.findByLabelText('Name');
+    fireEvent.click(screen.getByText('Board prompt', { selector: 'summary' }));
+    const description = screen.getByLabelText('Board prompt');
+    const changed = socketHandlers.get('mood-board:changed');
+    await act(async () => changed({ id: 'b' }));
+    expect(mockGetMoodBoard).toHaveBeenCalledTimes(1);
+
+    const oldRead = deferred();
+    mockGetMoodBoard.mockReturnValueOnce(oldRead.promise);
+    act(() => { changed({ id: 'a' }); });
+    fireEvent.change(name, { target: { value: 'Draft title' } });
+    const fresh = { ...board, name: 'External title', description: 'New prompt', items: [{ id: 'new', type: 'text', text: 'New note' }] };
+    mockGetMoodBoard.mockResolvedValueOnce(fresh);
+    await act(async () => changed({ id: 'a' }));
+    expect(await screen.findByText('New note')).toBeInTheDocument();
+    expect(name).toHaveValue('Draft title');
+    expect(description).toHaveValue('New prompt');
+    await act(async () => oldRead.resolve(board));
+    expect(screen.getByText('New note')).toBeInTheDocument();
+    expect(description).toHaveValue('New prompt');
+
+    fireEvent.change(name, { target: { value: fresh.name } });
+    fireEvent.change(description, { target: { value: 'Draft prompt' } });
+    openTool('Style');
+    const style = await screen.findByLabelText('Style prompt');
+    fireEvent.change(style, { target: { value: 'Draft style' } });
+    mockGetMoodBoard.mockResolvedValueOnce({ ...fresh, name: 'Renamed elsewhere', description: 'External prompt', style: { prompt: 'Watercolor', negativePrompt: 'Noise' } });
+    await act(async () => changed({}));
+    expect(name).toHaveValue('Renamed elsewhere');
+    expect(description).toHaveValue('Draft prompt');
+    expect(style).toHaveValue('Draft style');
+    expect(screen.getByLabelText('Negative prompt (optional)')).toHaveValue('Noise');
+    expect(beforeUnload()).toBe(true);
+  });
 });
 
 describe('MoodBoardDetail item removal', () => {
