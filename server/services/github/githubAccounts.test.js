@@ -11,7 +11,7 @@ const ACCOUNTS_FILE = join(TEST_DATA_ROOT, 'github-accounts.json');
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 
-vi.mock('./github.js', async (importOriginal) => ({
+vi.mock('./ghCli.js', async (importOriginal) => ({
   ...(await importOriginal()),
   execGh: vi.fn(),
 }));
@@ -21,7 +21,7 @@ vi.mock('./githubNotificationTriage.js', async (importOriginal) => ({
   retriageOpenThreads: vi.fn(async () => 0),
 }));
 
-const { execGh } = await import('./github.js');
+const { execGh } = await import('./ghCli.js');
 const { retriageOpenThreads } = await import('./githubNotificationTriage.js');
 const { errorMiddleware } = await import('../../lib/errorHandler.js');
 const { default: githubRoutes } = await import('../../routes/github.js');

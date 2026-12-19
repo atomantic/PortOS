@@ -1,0 +1,383 @@
+/** Execute GitHub CLI calls with credential-scoped quota backoff and caller accounting. */
+
+import { spawn } from '../../lib/childProcess.js';
+import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { createHash } from 'node:crypto';
+import { safeJSONParse } from '../../lib/fileUtils.js';
+import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
+import { isForgeNoAccessMessage, parseForgeMissingScopes } from '../../lib/forgeAccessErrors.js';
+
+export const GITHUB_HOST = 'github.com';
+export const DEFAULT_EXEC_GH_TIMEOUT_MS = 60000;
+
+// Consecutive-failure backoff, opt-in per call via `backoffKey`. A caller that
+// polls the same gh read on every scheduler tick (branch-reconcile's `pr list`,
+// updateChecker's release check, …) must not re-fire it on the very next tick
+// after a failure — that is what piled up concurrent 60s-timeout `gh`
+// processes across every managed repo during a real `gh` blip (branch-reconcile,
+// updateChecker, and repeated retries all hit the same struggling `gh` at once).
+// One-off/mutating calls (create a PR, merge, set a secret) intentionally opt
+// out by not passing `backoffKey` — silently skipping those would be a correctness
+// surprise, not a load-shedding win. In-memory only: a stuck cooldown clears
+// itself after GH_BACKOFF_MAX_MS, same as a server restart would clear it.
+const GH_BACKOFF_BASE_MS = 30_000;
+const GH_BACKOFF_MAX_MS = 15 * 60 * 1000;
+const ghCallBackoff = new Map();
+
+function ghBackoffActive(key, now = Date.now()) {
+  const entry = ghCallBackoff.get(key);
+  return Boolean(entry && now < entry.retryAfter);
+}
+
+function recordGhCallOutcome(key, ok, maxMs = GH_BACKOFF_MAX_MS, now = Date.now()) {
+  if (ok) {
+    ghCallBackoff.delete(key);
+    return;
+  }
+  const failures = (ghCallBackoff.get(key)?.failures || 0) + 1;
+  const delay = Math.min(GH_BACKOFF_BASE_MS * 2 ** (failures - 1), maxMs);
+  ghCallBackoff.set(key, { failures, retryAfter: now + delay });
+}
+
+/** Test seam — drops the in-memory `execGh` backoff state between runs. */
+export function __resetGhCallBackoff() {
+  ghCallBackoff.clear();
+  ghQuotaScopes.clear();
+  ghCallCounts.clear();
+  ghAccountedSince = 0;
+}
+
+// Per-call-site counts for the commands that spend the hourly core quota.
+// `gh` itself does not say which PortOS job issued the call, and a busy
+// install was exhausting 5000 requests with nothing in the pm2 log. The
+// label is the first stack frame outside this module. A line is logged at
+// most once per window so the top callers stay visible without a new endpoint.
+const GH_ACCOUNT_LOG_MS = 15 * 60 * 1000;
+const ghCallCounts = new Map();
+let ghAccountedSince = 0;
+
+function ghCallerLabel() {
+  const frames = String(new Error().stack || '').split('\n').slice(1);
+  for (const frame of frames) {
+    if (/[\\/]services[\\/]github[\\/](?:github|ghCli|ghHealth|githubRepos|githubPullRequests)\.js:/.test(frame)) continue;
+    const named = frame.match(/at (?:async )?([^\s(]+) \(/);
+    const file = frame.match(/\/(server\/[^:)]+):\d+:\d+/);
+    const site = file ? file[1] : null;
+    const fn = named && !named[1].includes('file:') && named[1] !== 'async' ? named[1].replace(/^Object\./, '') : '';
+    if (site || fn) return site && fn ? `${site}:${fn}` : (site || fn);
+  }
+  return 'unknown';
+}
+
+function noteGhCall(args) {
+  const kind = args?.[0];
+  if (!['api', 'pr', 'issue', 'repo', 'auth'].includes(kind) || (kind === 'auth' && args[1] !== 'status')) return;
+  if (isGhRateLimitProbe(args)) return;
+  const now = Date.now();
+  if (ghAccountedSince === 0) ghAccountedSince = now;
+  if (now - ghAccountedSince >= GH_ACCOUNT_LOG_MS) {
+    const rows = ghCallAccountingSnapshot();
+    ghCallCounts.clear();
+    ghAccountedSince = now;
+    if (rows.length > 0) {
+      const totals = rows.reduce((sum, row) => ({
+        api: sum.api + row.api, pr: sum.pr + row.pr, issue: sum.issue + row.issue,
+        repo: sum.repo + row.repo, auth: sum.auth + row.auth,
+      }), { api: 0, pr: 0, issue: 0, repo: 0, auth: 0 });
+      const top = rows.slice(0, 5).map((row) => `${row.caller}×${row.total}`).join(' ');
+      console.log(`📊 gh calls ${totals.api} api, ${totals.pr} pr, ${totals.issue} issue, ${totals.repo} repo, ${totals.auth} auth status; top ${top}`);
+    }
+  }
+  const label = ghCallerLabel();
+  const row = ghCallCounts.get(label) || { api: 0, pr: 0, issue: 0, repo: 0, auth: 0 };
+  row[kind] += 1;
+  ghCallCounts.set(label, row);
+}
+
+/** In-memory counts since the last log window. Highest totals first. */
+export function ghCallAccountingSnapshot() {
+  return [...ghCallCounts.entries()]
+    .map(([caller, counts]) => ({ caller, ...counts, total: counts.api + counts.pr + counts.issue + counts.repo + counts.auth }))
+    .sort((a, b) => b.total - a.total || a.caller.localeCompare(b.caller));
+}
+
+// Pause the credential and API bucket GitHub actually limited. CLI commands
+// with opaque transport honor all known buckets for that credential.
+const GH_QUOTA_PROBE_MS = 15_000;
+const GH_QUOTA_FALLBACK_MS = 60_000;
+const GH_QUOTA_MAX_MS = 65 * 60 * 1000;
+const ghQuotaScopes = new Map();
+
+function ghFlag(args, name) {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] : args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1);
+}
+
+/**
+ * Cache/quota key for one gh credential on one host. Selects the dotcom or
+ * enterprise token the way gh will, and never embeds the raw token: ambient
+ * keyring operations are scoped by host alone, while explicit environment
+ * credentials never share a key with a different token.
+ */
+export function ghCredentialCacheKey(host, env) {
+  const token = host === GITHUB_HOST || host.endsWith('.ghe.com')
+    ? env.GH_TOKEN || env.GITHUB_TOKEN
+    : env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN;
+  return `${host}#${token ? createHash('sha256').update(token).digest('hex') : 'keyring'}`;
+}
+
+function ghQuotaContext(args, env) {
+  const repo = ghFlag(args, '--repo') || ghFlag(args, '-R');
+  const host = (ghFlag(args, '--hostname') || repo?.match(/^(?:https?:\/\/)?([^/]+)\/[^/]+\/[^/]+(?:\/|$)/)?.[1]
+    || env.GH_HOST || GITHUB_HOST).toLowerCase();
+  const key = ghCredentialCacheKey(host, env);
+  const flagsWithValue = new Set(['--hostname', '-H', '--header', '-X', '--method', '-f', '-F', '--raw-field', '--field', '--input', '--cache', '--jq', '-q', '--template', '-t']);
+  let path;
+  if (args[0] === 'api') {
+    for (let index = 1; index < args.length; index++) {
+      if (flagsWithValue.has(args[index])) index++;
+      else if (!args[index].startsWith('-')) { path = args[index].replace(/^\/+/, ''); break; }
+    }
+  }
+  const resource = path === 'graphql' ? 'graphql' : path?.startsWith('search/')
+    ? (path.startsWith('search/code') ? 'code_search' : 'search')
+    : path || (args[0] === 'auth' && args[1] === 'status') ? 'core' : null;
+  return { host, key, resource };
+}
+
+function ghQuotaFor({ key, resource }, now) {
+  const scope = ghQuotaScopes.get(key);
+  if (!scope) return 0;
+  for (const [bucket, until] of scope.waits) if (until <= now) scope.waits.delete(bucket);
+  if (!scope.waits.size && !scope.probe) ghQuotaScopes.delete(key);
+  const common = Math.max(scope.waits.get('*') || 0, scope.probingUntil || 0);
+  return resource ? Math.max(common, scope.waits.get(resource) || 0)
+    : Math.max(common, ...scope.waits.values());
+}
+
+function ghQuotaError(until) {
+  return Object.assign(new Error(`Waiting for GitHub quota: backing off until ${new Date(until).toISOString()} after the GitHub API rate limit`), {
+    code: 'GITHUB_QUOTA_WAIT', retryAt: until,
+  });
+}
+
+function isGhRateLimitProbe(args) {
+  return Array.isArray(args) && args[0] === 'api' && args.includes('rate_limit') && !args.includes('--method');
+}
+
+const isLocalGhCommand = args => args[0] === 'auth' && args[1] === 'token';
+
+export function ghRateLimitExceeded(stderr) {
+  const text = String(stderr || '');
+  if (/rate limiting is not enabled/i.test(text)) return false;
+  return /rate limit exceeded|secondary rate limit|HTTP 429/i.test(text);
+}
+
+function ghRetryAfterMs(stderr, now) {
+  const value = String(stderr || '').match(/(?:^|\n)retry-after:[ \t]*([^\r\n]+)/i)?.[1]?.trim()
+    || String(stderr || '').match(/retry[- ]after:?[ \t]*(\d+)/i)?.[1];
+  if (!value) return null;
+  const until = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(until) ? Math.min(Math.max(now + 1000, until), now + GH_QUOTA_MAX_MS) : null;
+}
+
+function ghInlineResetMs(stderr, now) {
+  const match = String(stderr || '').match(/\breset(?:s| at)?[:\s]+(\d{10})\b/i);
+  if (!match) return null;
+  const ms = Number(match[1]) * 1000;
+  if (!Number.isFinite(ms)) return null;
+  if (ms <= now) return now + GH_QUOTA_FALLBACK_MS;
+  return Math.min(ms, now + GH_QUOTA_MAX_MS);
+}
+
+function readRateLimitReset(context, env, now) {
+  return new Promise((resolve) => {
+    const child = spawn('gh', ['api', 'rate_limit', '--hostname', context.host], { shell: false, env });
+    let stdout = '';
+    let settled = false;
+    const done = (value) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ gh rate-limit probe: failed to kill child: ${err.message}`); }
+      done(null);
+    }, GH_QUOTA_PROBE_MS);
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
+    child.on('error', () => done(null));
+    child.on('close', (code) => {
+      if (code !== 0) return done(null);
+      const resources = safeJSONParse(stdout, null)?.resources || {};
+      done(Object.entries(resources).flatMap(([bucket, row]) =>
+        row?.remaining === 0 && Number.isFinite(row.reset) && row.reset * 1000 > now
+          ? [[bucket, Math.min(row.reset * 1000, now + GH_QUOTA_MAX_MS)]] : []));
+    });
+  });
+}
+
+function armGhRateLimit(stderr, env, context) {
+  const now = Date.now();
+  const secondary = /secondary rate limit|HTTP 429/i.test(String(stderr || ''));
+  const bucket = secondary ? '*' : context.resource || '*';
+  const fallback = now + GH_QUOTA_FALLBACK_MS;
+  const known = Math.max(ghInlineResetMs(stderr, now) || 0, ghRetryAfterMs(stderr, now) || 0);
+  const scope = ghQuotaScopes.get(context.key) || { waits: new Map(), probe: null };
+  ghQuotaScopes.set(context.key, scope);
+  const extend = (family, until) => {
+    const previous = scope.waits.get(family) || 0;
+    if (until <= previous) return false;
+    scope.waits.set(family, until);
+    return previous <= now;
+  };
+  const announce = (until) => console.log(`⏳ GitHub API rate limit exceeded; gh calls back off until ${new Date(until).toISOString()}`);
+  if (known || secondary) {
+    if (extend(bucket, known || fallback)) announce(known || fallback);
+    return known || fallback;
+  }
+  if (bucket !== '*') extend(bucket, fallback);
+  if (!scope.probe) {
+    scope.probingUntil = bucket === '*' ? fallback : 0;
+    scope.probe = readRateLimitReset(context, env, now)
+      .then(waiting => {
+        if (ghQuotaScopes.get(context.key) !== scope) return;
+        if (waiting?.length) {
+          for (const [family, until] of waiting) extend(family, until);
+        } else if (scope.probingUntil) extend('*', fallback);
+        announce(Math.max(fallback, ...scope.waits.values()));
+      })
+      .catch(err => console.error(`❌ gh rate-limit probe failed: ${err.message}`))
+      .finally(() => { scope.probe = null; scope.probingUntil = 0; });
+  } else if (bucket === '*') scope.probingUntil ||= fallback;
+  return fallback;
+}
+
+/**
+ * Execute a gh CLI command safely using spawn. `gh` hits the network, so a
+ * stalled call (bad credentials prompt, hung network) would otherwise leave
+ * the returned promise pending forever and wedge scheduled jobs (prWatcher,
+ * issueReconcile, branchReconcile, updateChecker) while orphaning the child
+ * process. `timeoutMs` kills the child and rejects with a clear error; it's
+ * cleared on normal exit so it never fires for a completed run. `input`, when
+ * supplied, is written to stdin (used by structured `gh api --input -` calls).
+ * `backoffKey`, when supplied, opts this call into the consecutive-failure
+ * backoff above — see the comment there for why it's opt-in. `backoffMaxMs`
+ * overrides the default cap: it MUST exceed the calling scheduler's own tick
+ * interval, or the cooldown always expires before the next tick and never
+ * actually suppresses a retry — a real attempt fires every tick regardless of
+ * `backoffKey` (caught in review on the updateChecker caller: its 30-min
+ * interval exceeds the 15-min default cap, so the backoff there was a no-op).
+ */
+export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal } = {}) {
+  if (signal?.aborted) return Promise.reject(new DOMException('gh command cancelled', 'AbortError'));
+  const now = Date.now();
+  const baseEnv = env || process.env;
+  const context = ghQuotaContext(args, baseEnv);
+  const until = ghQuotaFor(context, now);
+  if (until > now && !isGhRateLimitProbe(args) && !isLocalGhCommand(args)) {
+    return Promise.reject(ghQuotaError(until));
+  }
+  if (backoffKey !== null && ghBackoffActive(backoffKey)) {
+    return Promise.reject(Object.assign(new Error(`gh command backing off for ${backoffKey} after repeated failures`), { code: 'GH_BACKOFF_ACTIVE' }));
+  }
+  noteGhCall(args);
+  return new Promise((resolve, reject) => {
+    const operation = 'gh command';
+    const child = spawn('gh', args, {
+      shell: false,
+      ...(cwd ? { cwd, env: withSpawnCwdEnv(baseEnv, cwd) } : (env ? { env } : {}))
+    });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    let settled = false;
+    const settle = (ok) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', onAbort);
+      if (backoffKey !== null && ok !== null) recordGhCallOutcome(backoffKey, ok, backoffMaxMs);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      clearTimeout(timer);
+      settle(null);
+      try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ execGh: failed to kill cancelled ${operation}: ${err.message}`); }
+      reject(new DOMException('gh command cancelled', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      // setTimeout callback boundary — guard so a kill() throw can't crash
+      // the process (e.g. the child already exited between checks).
+      try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ execGh: failed to kill timed-out ${operation}: ${err.message}`); }
+      settle(false);
+      reject(Object.assign(new Error(`${operation} timed out after ${timeoutMs}ms`), { ghStderr: stderr.trim() }));
+    }, timeoutMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
+    child.stderr.on('data', (d) => { stderr += d.toString(); });
+    child.on('close', (code, exitSignal) => {
+      if (timedOut || settled) return;
+      clearTimeout(timer);
+      if (exitSignal === 'SIGTERM' || (code !== 0 && isHostShuttingDown())) {
+        // PM2 may deliver SIGTERM to the child before the host latch is set.
+        // Other signals count as failures unless the host confirms shutdown.
+        // Cancellation says nothing about forge health; preserve prior backoff.
+        settle(null);
+        reject(Object.assign(new Error(exitSignal ? `gh command cancelled by ${exitSignal}` : 'gh command cancelled during host shutdown'), {
+          name: 'AbortError', signal: exitSignal, terminated: Boolean(exitSignal)
+        }));
+      } else if (code !== 0) {
+        const detail = stderr.trim();
+        // A no-access 404 is PERMANENT until credentials change, so it must not
+        // feed the consecutive-failure backoff: that would park the shared
+        // `repoSpec` key for every other caller over a condition retrying can
+        // never clear. `settle(null)` preserves whatever backoff a genuinely
+        // transient failure already recorded. See lib/forgeAccessErrors.js.
+        const noAccess = isForgeNoAccessMessage(detail);
+        // A missing OAuth scope is permanent until the token is refreshed, the
+        // same as no-access: retrying cannot clear it, so it stays out of backoff.
+        const missingScopes = parseForgeMissingScopes(detail);
+        const headers = /^HTTP\//.test(stdout) && (args.includes('--include') || args.includes('-i'))
+          ? stdout.split(/\r?\n\r?\n/, 1)[0] : '';
+        const rateLimited = ghRateLimitExceeded(detail) || /x-ratelimit-remaining:[ \t]*0(?:\r?\n|$)/i.test(headers);
+        const retryAt = rateLimited ? armGhRateLimit(`${detail}\n${headers}`, baseEnv, context) : null;
+        // A rate-limit pause is the global quota window, not another
+        // exponential step on this key.
+        settle(noAccess || missingScopes.length > 0 || rateLimited ? null : false);
+        const error = new Error(detail || `gh exited with ${exitSignal ? `signal ${exitSignal}` : `code ${code}`}`);
+        error.ghExitCode = code;
+        error.ghStderr = detail;
+        if (result) error.ghStdout = stdout.trim();
+        if (retryAt) Object.assign(error, { code: 'GITHUB_QUOTA_WAIT', retryAt });
+        if (noAccess) error.ghNoAccess = true;
+        if (missingScopes.length > 0) error.ghMissingScopes = missingScopes;
+        reject(error);
+      } else {
+        settle(true);
+        resolve(result ? { stdout: stdout.trim(), stderr: stderr.trim(), code: 0 } : stdout.trim());
+      }
+    });
+    child.on('error', (err) => {
+      if (timedOut) return;
+      clearTimeout(timer);
+      settle(false);
+      reject(Object.assign(err, { ghStderr: stderr.trim() }));
+    });
+    if (input !== null && input !== undefined) {
+      child.stdin.on('error', (err) => {
+        if (timedOut || err.code === 'EPIPE') return;
+        clearTimeout(timer);
+        settle(false);
+        reject(err);
+      });
+      child.stdin.end(String(input));
+    }
+  });
+}
+
+/** CLI-shaped result for detector callers migrating from ungated spawn helpers. */
+export function runGitHubCli(args, timeoutMs, options) {
+  return execGh(args, timeoutMs, { ...options, result: true }).catch(error => ({
+    stdout: error.ghStdout || '',
+    stderr: error.retryAt ? [error.ghStderr, ghQuotaError(error.retryAt).message].filter(Boolean).join('\n') : error.ghStderr || error.message,
+    code: error.ghExitCode ?? -1,
+    ...(error.retryAt ? { retryAt: error.retryAt } : {}),
+  }));
+}
