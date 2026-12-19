@@ -15,6 +15,7 @@ import lazyDomainRoutes from './routes/lazyDomainRoutes';
 import RedirectWithSearch from './routes/RedirectWithSearch';
 import UniverseRouteRedirect from './routes/UniverseRouteRedirect';
 import useDocumentTitle from './hooks/useDocumentTitle.js';
+import './services/navReadInvalidation.js';
 
 // Route chunk loaders keyed by first URL segment ('' = '/'). Shared by the
 // lazy route components below and the hover/focus prefetcher so Vite dedupes
