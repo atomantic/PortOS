@@ -4,6 +4,8 @@ import Pill from '../ui/Pill';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import AddToThreadButton from '../threads/AddToThreadButton';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import {
   CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL
@@ -48,6 +50,7 @@ const READING_PROVENANCE = {
 export default function GoalDetailPanel({ goal: treeGoal, allGoals, onClose, onRefresh }) {
   const s = useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh });
   const { goal } = s;
+  const editGuard = useUnsavedChangesGuard(s.isEditDirty && !s.saving);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const panelRef = useRef(null);
@@ -119,6 +122,14 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, onClose, onR
         </div>
       </div>
 
+      <UnsavedChangesConfirm
+        guard={editGuard}
+        when={!s.saving}
+        question="Discard your unsaved goal edits?"
+        label="Discard unsaved goal edits"
+        onDiscard={() => { s.setEditing(false); editGuard.proceed(); }}
+      />
+
       {s.editing ? (
         <GoalEditForm
           form={s.form}
@@ -131,6 +142,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, onClose, onR
           parentOptions={parentOptions}
           saveEdit={s.saveEdit}
           saving={s.saving}
+          isDirty={s.isEditDirty}
           onCancel={() => s.setEditing(false)}
         />
       ) : (
