@@ -200,6 +200,36 @@ describe('POST /api/providers — creating both execution modes at once', () => 
 });
 
 
+describe('POST /api/providers — conflict and name validation', () => {
+  const body = { name: 'Example Agent', type: 'cli', command: 'example' };
+
+  it('answers a duplicate id with 409 PROVIDER_EXISTS rather than a 500', async () => {
+    const createProvider = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Provider with this ID already exists'), { status: 409, code: 'PROVIDER_EXISTS' }),
+    );
+    const res = await request(appWith({ createProvider })).post('/api/providers').send(body);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('PROVIDER_EXISTS');
+  });
+
+  it('answers a punctuation-only name with 400 INVALID_PROVIDER_ID', async () => {
+    const createProvider = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Provider name must include at least one letter or digit, or specify an explicit id'), { status: 400, code: 'INVALID_PROVIDER_ID' }),
+    );
+    const res = await request(appWith({ createProvider })).post('/api/providers').send({ ...body, name: '!!!' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_PROVIDER_ID');
+  });
+
+  it('rejects a whitespace-only name at the validation boundary', async () => {
+    const createProvider = vi.fn();
+    const res = await request(appWith({ createProvider })).post('/api/providers').send({ ...body, name: '   ' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(createProvider).not.toHaveBeenCalled();
+  });
+});
+
 describe('provider configuration invalidation', () => {
   const handleExpectedError = () => {};
   beforeEach(() => errorEvents.on('error', handleExpectedError));

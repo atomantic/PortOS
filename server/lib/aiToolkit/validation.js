@@ -93,7 +93,7 @@ const presetSlugField = z.string().regex(PRESET_ID_RE, 'must be a slug (lowercas
 export const providerSchema = z.object({
   // Sample providers post a stable id so the server adopts it verbatim rather than slugifying the name.
   id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'id must be lowercase alphanumeric with hyphens').max(80).optional(),
-  name: z.string().min(1).max(100),
+  name: z.string().trim().min(1).max(100),
   type: z.enum(['cli', 'api', 'tui']),
   command: z.string().trim().optional(),
   args: z.array(z.string()).optional(),

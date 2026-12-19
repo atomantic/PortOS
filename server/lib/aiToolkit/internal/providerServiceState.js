@@ -3,6 +3,7 @@ import { readFile, rename } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { atomicWrite } from '../../fileCore.js';
+import { PRESET_ID_RE } from '../../provider/providerRef.js';
 import { ensureAntigravityPrintArgs, ensureAntigravityTuiArgs, isAntigravityCommand, ANTIGRAVITY_CLI_ID, ANTIGRAVITY_CONFIGURED_DEFAULT, ANTIGRAVITY_TUI_ID, LEGACY_GEMINI_CLI_ID, LEGACY_GEMINI_TUI_ID } from './antigravity.js';
 import { unifyProviderModes } from './providerModes.js';
 import { modelContextWindowPatch } from './modelCatalog.js';
@@ -405,9 +406,14 @@ export function createProviderServiceState(config = {}) {
     await notifyProvidersSaved(data);
   }
 
+  const MAX_PROVIDER_ID_LENGTH = 80;
+
   function buildProviderRecord(existing, providerData) {
-    const id = providerData.id || providerData.name.toLowerCase().replace(/[^a-z0-9]/g, '-');
-    if (existing[id]) throw new Error('Provider with this ID already exists');
+    const id = providerData.id || providerData.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, MAX_PROVIDER_ID_LENGTH).replace(/-+$/, '');
+    if (!PRESET_ID_RE.test(id)) {
+      throw Object.assign(new Error('Provider name must include at least one letter or digit, or specify an explicit id'), { status: 400, code: 'INVALID_PROVIDER_ID' });
+    }
+    if (existing[id]) throw Object.assign(new Error('Provider with this ID already exists'), { status: 409, code: 'PROVIDER_EXISTS' });
     const modelAccess = normalizeModelAccess(providerData.modelAccess);
     const provider = {
       id,

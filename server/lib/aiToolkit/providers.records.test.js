@@ -544,7 +544,25 @@ it('should throw error for duplicate provider', async () => {
     ).rejects.toThrow('Provider with this ID already exists');
   });
 
-// Guards the regression noted in AGENTS.md: `updateProvider` uses spread so
+it('tags duplicate ids as a 409 PROVIDER_EXISTS conflict, including a colliding dual-mode sibling', async () => {
+    await providerService.createProvider({ name: 'Dup', id: 'dup-agent', type: 'cli', command: 'x' });
+    await expect(providerService.createProvider({ name: 'Dup', id: 'dup-agent', type: 'cli', command: 'x' }))
+      .rejects.toMatchObject({ status: 409, code: 'PROVIDER_EXISTS' });
+    await providerService.createProvider({ name: 'Dup Two', id: 'dup-two-tui', type: 'tui', command: 'x' });
+    await expect(providerService.createProviderModes({ name: 'Dup Two', type: 'cli', command: 'x', modes: { cli: {}, tui: {} } }))
+      .rejects.toMatchObject({ status: 409, code: 'PROVIDER_EXISTS' });
+  });
+
+  it('derives a clean slug id from the name and rejects names with no letter or digit', async () => {
+    const created = await providerService.createProvider({ name: '  --My  Provider!! ', type: 'cli', command: 'x' });
+    expect(created.id).toBe('my-provider');
+    for (const name of ['!!!', '---']) {
+      await expect(providerService.createProvider({ name, type: 'cli', command: 'x' }))
+        .rejects.toMatchObject({ status: 400, code: 'INVALID_PROVIDER_ID' });
+    }
+  });
+
+  // Guards the regression noted in AGENTS.md: `updateProvider` uses spread so
   // existing providers preserve custom fields, but `createProvider` has an
   // explicit field list. A field added to the schema without being added to
   // `createProvider` would silently disappear on the create → save → load

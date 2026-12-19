@@ -72,6 +72,11 @@ describe('providerSchema', () => {
     expect(providerSchema.safeParse(minimalProvider).success).toBe(true);
   });
 
+  it('rejects a whitespace-only name and trims the rest', () => {
+    expect(providerSchema.safeParse({ ...minimalProvider, name: '   ' }).success).toBe(false);
+    expect(providerSchema.safeParse({ ...minimalProvider, name: '  Codex  ' }).data.name).toBe('Codex');
+  });
+
   it('normalizes surrounding command whitespace before persistence', () => {
     const result = providerSchema.safeParse({ ...minimalProvider, command: '  codex  ' });
     expect(result.success).toBe(true);
