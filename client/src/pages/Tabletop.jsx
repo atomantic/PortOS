@@ -17,11 +17,14 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from '../lib/router/index.js';
+import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import { ArrowLeft, BookOpen, Dices, FlaskConical, Gamepad2, Layers, Plus, Printer, ScrollText, Settings2, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
+import Banner from '../components/ui/Banner';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
 import toast from '../components/ui/Toast';
@@ -78,14 +81,13 @@ function TabletopIndex() {
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
-    setLoadFailed(false);
     const rows = await listTabletopGames(silent).catch(() => null);
     // A failed read is not "no games".
-    if (!rows) setLoadFailed(true);
-    else setGames(rows);
+    setLoadFailed(!rows);
+    if (rows) setGames(rows);
   }, []);
-  useEffect(() => { load(); }, [load]);
   const refresh = useCoalescedRead(load);
+  useEffect(() => { refresh(); }, [refresh]);
   useSocketEvent('tabletop:changed', refresh, { reconcile: refresh });
 
   const create = async (event) => {
@@ -178,8 +180,13 @@ function TabletopIndex() {
           </button>
         </form>
 
-        {loadFailed ? (
-          <LoadFailedState title="Could not load your games." hint="Nothing was changed." onRetry={load} />
+        {games && loadFailed && (
+          <Banner tone="error" className="mb-3" actions={<button type="button" className="port-btn port-btn-secondary" onClick={refresh}>Retry</button>}>
+            Could not refresh your games. Showing the last loaded games.
+          </Banner>
+        )}
+        {!games && loadFailed ? (
+          <LoadFailedState title="Could not load your games." hint="Nothing was changed." onRetry={refresh} />
         ) : !games ? (
           <PageSkeleton label="Loading games" />
         ) : games.length ? (
@@ -216,6 +223,7 @@ function TabletopIndex() {
 function TabletopEditor({ id }) {
   const navigate = useNavigate();
   const { tab: tabParam } = useParams();
+  const { pathname } = useLocation();
   const tab = TAB_IDS.includes(tabParam) ? tabParam : 'overview';
   const [game, setGame] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -223,6 +231,25 @@ function TabletopEditor({ id }) {
   const [loadError, setLoadError] = useState(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [dirtyDrafts, setDirtyDrafts] = useState(() => new Set());
+  const onDirtyChange = useCallback((key, dirty) => {
+    setDirtyDrafts((previous) => {
+      if (previous.has(key) === dirty) return previous;
+      const next = new Set(previous);
+      if (dirty) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  const routeGuard = useUnsavedChangesGuard(dirtyDrafts.size > 0, { searchParam: tab === 'components' ? 'component' : undefined });
+  const discardPrompt = (
+    <UnsavedChangesConfirm
+      guard={routeGuard}
+      question="Discard your unsaved changes to this game?"
+      label="Discard unsaved game changes"
+      onDiscard={routeGuard.proceed}
+    />
+  );
   const loadSeq = useRef(0);
   const hasGame = useRef(false);
 
@@ -351,12 +378,13 @@ function TabletopEditor({ id }) {
         className="px-4"
       />
 
+      {tab !== 'components' && discardPrompt}
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={tabButtonId('tabletop-panel', tab)}>
-          {tab === 'overview' && <TabletopOverview game={game} mutate={mutate} />}
-          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} />}
-          {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} />}
-          {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} />}
+        <div key={pathname} id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={tabButtonId('tabletop-panel', tab)}>
+          {tab === 'overview' && <TabletopOverview game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
+          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} />}
+          {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
+          {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
           {tab === 'play' && <TabletopPlayPanel game={game} />}
           {tab === 'simulate' && <TabletopSimulatePanel game={game} />}
           {tab === 'print' && <TabletopPrintPanel game={game} />}

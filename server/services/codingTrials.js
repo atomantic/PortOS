@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
   DOCKER_CONTAINMENT_DEFAULT_NODE_MAJOR, DOCKER_CONTAINMENT_FEATURE_ID, DOCKER_CONTAINMENT_PATHS, DOCKER_CONTAINMENT_SETTINGS_KEY,
@@ -16,6 +17,11 @@ import { getSettings } from './settings.js';
 import { listCodingTrialCandidates, publicTrialCandidate, resolveCodingTrialCandidates, verifyCodingTrialModel } from './codingTrialCandidates.js';
 import { CODING_TRIALS_FIXTURES, CODING_TRIALS_SUITE_VERSION, codingTrialPrompt, createTrialWorkspace, stageTrialPatch } from './codingTrialFixtures.js';
 import { codingTrialHarnessAvailability, resolveCodingTrialExecutable, runCodingTrialHarness } from './codingTrialHarness.js';
+
+// macOS keeps /private/tmp because Docker Desktop shares it by default; other platforms have no such path.
+export function codingTrialTempPrefix(platform = process.platform, baseTmp = tmpdir()) {
+  return platform === 'darwin' ? '/private/tmp/portos-coding-trial-' : join(baseTmp, 'portos-coding-trial-');
+}
 
 // Storage: file-primary, machine-local and included in backups. Results depend on
 // this install's hardware and harnesses, so federation would misattribute scores.
@@ -126,7 +132,7 @@ async function execute(current, candidates, settings, claim) {
         if (signal.aborted) break;
         run.current = { candidateId: candidate.id, fixtureId: fixture.id, pass, phase: 'coding' };
         notify(current);
-        const root = await realpath(await mkdtemp('/private/tmp/portos-coding-trial-'));
+        const root = await realpath(await mkdtemp(codingTrialTempPrefix()));
         const start = performance.now();
         try {
           const verdict = await scoreCodingTrialFixture({

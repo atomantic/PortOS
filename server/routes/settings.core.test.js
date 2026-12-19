@@ -323,6 +323,32 @@ describe('Settings routes — actor presets round trip (#21719)', () => {
   });
 });
 
+describe('Settings routes — theme mode', () => {
+  beforeEach(() => {
+    store = { theme: 'kestrel-neon' };
+    vi.clearAllMocks();
+  });
+
+  it('round trips both theme modes with the theme id through the settings API', async () => {
+    const app = buildApp();
+    expect((await request(app).get('/api/settings')).body.themeMode).toBeUndefined();
+    for (const themeMode of ['system', 'manual']) {
+      const payload = { theme: 'kestrel-neon-day', themeMode };
+      const put = await request(app).put('/api/settings').send(payload);
+      expect(put.status).toBe(200);
+      expect(put.body).toMatchObject(payload);
+      expect((await request(app).get('/api/settings')).body).toMatchObject(payload);
+    }
+  });
+
+  it.each(['automatic', null, true])('rejects invalid theme mode %j before writing', async (themeMode) => {
+    const response = await request(buildApp()).put('/api/settings').send({ themeMode });
+    expect(response.status).toBe(400);
+    expect(store).toEqual({ theme: 'kestrel-neon' });
+    expect(updateSettingsWith).not.toHaveBeenCalled();
+  });
+});
+
 describe('Settings routes — apiAccess slice', () => {
   beforeEach(() => {
     store = {};

@@ -317,6 +317,52 @@ describe('a download caller following the job to its outcome', () => {
     expect(await getVideoDownloadOutcome(jobId)).toEqual({ outcome: 'complete' });
   });
 
+  it('cancels a download before yt-dlp spawns, killing a child that registers late', async () => {
+    let downloader;
+    downloadVideoToDir.mockImplementationOnce((opts) => new Promise((resolve) => { downloader = { opts, resolve }; }));
+    const onSettled = vi.fn();
+    const { jobId } = await startVideoDownload('https://youtu.be/example0005', { onSettled });
+    await vi.waitFor(() => expect(downloader).toBeDefined());
+    const job = __testing.downloadJobs.get(jobId);
+    expect(job.process).toBeNull();
+    expect(cancelVideoDownload(jobId)).toBe(true);
+    expect(job.canceled).toBe(true);
+    expect(downloader.opts.isCanceled()).toBe(true);
+    const proc = { exitCode: null, signalCode: null, kill: vi.fn() };
+    downloader.opts.registerProcess(proc);
+    expect(proc.kill).toHaveBeenCalledWith('SIGTERM');
+    downloader.opts.registerProcess(null);
+    downloader.resolve({ outcome: 'canceled' });
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledWith({ outcome: 'canceled' }, jobId));
+    expect(historyStore.items).toEqual([]);
+  });
+
+  it('honors a cancel that lands after yt-dlp exits but before publication', async () => {
+    let downloader;
+    downloadVideoToDir.mockImplementationOnce((opts) => new Promise((resolve) => { downloader = { opts, resolve }; }));
+    const onSettled = vi.fn();
+    const { jobId } = await startVideoDownload('https://youtu.be/example0006', { onSettled });
+    await vi.waitFor(() => expect(downloader).toBeDefined());
+    expect(cancelVideoDownload(jobId)).toBe(true);
+    downloader.resolve({ outcome: 'complete', filename: `downloaded-${jobId}.mp4`, title: 'Example clip' });
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledWith({ outcome: 'canceled' }, jobId));
+    expect(historyStore.items).toEqual([]);
+  });
+
+  it('refuses to cancel once the download is publishing', async () => {
+    const release = await acquireBackupSnapshotCut();
+    downloadVideoToDir.mockResolvedValueOnce({ outcome: 'complete', filename: 'downloaded-fin.mp4', title: 'Example clip' });
+    const onSettled = vi.fn();
+    const { jobId } = await startVideoDownload('https://youtu.be/example0007', { onSettled });
+    try {
+      await vi.waitFor(() => expect(__testing.downloadJobs.get(jobId).finalizing).toBe(true));
+      expect(cancelVideoDownload(jobId)).toEqual({ ok: false, code: 'ALREADY_TERMINAL' });
+    } finally {
+      release();
+    }
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalledWith({ outcome: 'complete' }, jobId));
+  });
+
   it("settles a failed or canceled download with the downloader's reason, and a lost job as missing", async () => {
     downloadVideoToDir.mockResolvedValueOnce({ outcome: 'failed', reason: 'ERROR: Video unavailable' });
     const onFailed = vi.fn();

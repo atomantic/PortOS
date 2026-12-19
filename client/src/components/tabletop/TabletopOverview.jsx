@@ -7,7 +7,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import DeckLlmPinPicker from '../decks/DeckLlmPinPicker';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { RENDER_TARGET, modeLabel } from '../../lib/imageGenBackends';
@@ -36,12 +36,16 @@ function draftFrom(game) {
   };
 }
 
-export default function TabletopOverview({ game, mutate }) {
+export default function TabletopOverview({ game, mutate, onDirtyChange }) {
   const [draft, setDraft] = useState(() => draftFrom(game));
   const [saving, setSaving] = useState(false);
   const { imageCfg, backends } = useImageRenderSettings({ record: game, target: RENDER_TARGET.TABLETOP, needsInputImages: false });
   const baseline = useMemo(() => draftFrom(game), [game]);
   const dirty = Object.keys(baseline).some((key) => String(baseline[key]) !== String(draft[key]));
+  useEffect(() => {
+    onDirtyChange?.('overview', dirty);
+    return () => onDirtyChange?.('overview', false);
+  }, [dirty, onDirtyChange]);
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));
   const minPlayers = intOrNull(draft.minPlayers, TABLETOP_LIMITS.PLAYERS_MAX);
   const maxPlayers = intOrNull(draft.maxPlayers, TABLETOP_LIMITS.PLAYERS_MAX);

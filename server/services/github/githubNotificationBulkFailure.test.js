@@ -12,7 +12,7 @@ vi.mock('../../lib/db.js', () => ({
   query: mocks.query,
   withTransaction: async (run) => run({ query: mocks.query }),
 }));
-vi.mock('./github.js', () => ({ execGh: mocks.gh }));
+vi.mock('./ghCli.js', () => ({ execGh: mocks.gh }));
 vi.mock('./githubAccounts.js', () => ({
   getAccount: mocks.account, listAccounts: mocks.accounts, resolveGitHubAccountEnv: mocks.env,
 }));

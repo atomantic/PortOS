@@ -27,6 +27,7 @@
 
 import { join } from 'path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { getGoals } from './identity/goals.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -387,6 +388,14 @@ export function formatScorecardDigestLine(scorecard) {
 // unreadable file would otherwise write DEFAULT_SETTINGS over the user's
 // configured provider/model/week-start on the next settings PATCH.
 const settingsStore = createSettingsStore(SETTINGS_FILE, DEFAULT_SETTINGS);
+const queueScorecardWrite = createFileWriteQueue();
+const queueRulesWrite = createFileWriteQueue();
+
+// Fence live backup restores of `insights/goal-scorecard*` against in-flight
+// scorecard, rules, and settings writes.
+export function withLiveRestore(restore) {
+  return queueScorecardWrite(() => queueRulesWrite(() => settingsStore.withLiveRestore(restore)));
+}
 
 export const getSettings = settingsStore.get;
 
@@ -405,11 +414,13 @@ export async function getRuleOverrides() {
   return loaded && typeof loaded === 'object' ? loaded : {};
 }
 
-export async function saveRuleOverrides(overrides = {}) {
+export function saveRuleOverrides(overrides = {}) {
   const clean = overrides && typeof overrides === 'object' ? overrides : {};
-  await ensureDir(INSIGHTS_DIR);
-  await atomicWrite(RULES_FILE, clean);
-  return clean;
+  return queueRulesWrite(async () => {
+    await ensureDir(INSIGHTS_DIR);
+    await atomicWrite(RULES_FILE, clean);
+    return clean;
+  });
 }
 
 // Load active goals from digital-twin. Returns [] when the file is missing.
@@ -513,8 +524,10 @@ export async function computeWeeklyScorecard({ weekStart } = {}) {
     return { ...scorecard, available: true };
   }
 
-  await ensureDir(INSIGHTS_DIR);
-  await atomicWrite(SCORECARD_FILE, scorecard);
+  await queueScorecardWrite(async () => {
+    await ensureDir(INSIGHTS_DIR);
+    await atomicWrite(SCORECARD_FILE, scorecard);
+  });
 
   if (settings.enabled && settings.feedBrainDigest) {
     const line = formatScorecardDigestLine(scorecard);
@@ -612,9 +625,21 @@ export async function refreshScorecardNarrative(providerId, model) {
   const text = (result?.text || '').trim();
   if (!text) return { available: false, reason: 'generation_failed' };
 
-  const updated = { ...scorecard, narrative: text, narrativeGeneratedAt: new Date().toISOString(), narrativeModel: selectedModel };
-  await ensureDir(INSIGHTS_DIR);
-  await atomicWrite(SCORECARD_FILE, updated);
-  console.log(`🎯 Goal scorecard narrative generated (${text.length} chars, model ${selectedModel})`);
-  return { ...updated, available: true };
+  const narrativeGeneratedAt = new Date().toISOString();
+  const committed = await queueScorecardWrite(async () => {
+    const fresh = await readJSONFile(SCORECARD_FILE, null, { strict: true });
+    if (!fresh) return { available: false, reason: 'not_computed' };
+    if (fresh.weekStart !== scorecard.weekStart) return { available: false, reason: 'week_changed' };
+    const updated = { ...fresh, narrative: text, narrativeGeneratedAt, narrativeModel: selectedModel };
+    await ensureDir(INSIGHTS_DIR);
+    await atomicWrite(SCORECARD_FILE, updated);
+    return { ...updated, available: true };
+  });
+
+  if (committed.available) {
+    console.log(`🎯 Goal scorecard narrative generated (${text.length} chars, model ${selectedModel})`);
+  } else {
+    console.log(`🎯 Goal scorecard narrative skipped (${committed.reason})`);
+  }
+  return committed;
 }

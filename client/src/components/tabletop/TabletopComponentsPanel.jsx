@@ -9,7 +9,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, LayoutGrid, PencilLine, Plus, Trash2, X } from '../icons';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
 import MediaPreview from '../media/MediaPreview';
@@ -45,7 +45,7 @@ function readInitialDensity() {
   return TABLETOP_GALLERY_DENSITIES.some((d) => d.id === saved) ? saved : 'medium';
 }
 
-export default function TabletopComponentsPanel({ game, setGame, mutate }) {
+export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt }) {
   const [params, updateParams] = useUrlParams();
   const kindParam = params.get('kind');
   const filter = FILTERS.includes(kindParam) ? kindParam : 'all';
@@ -282,12 +282,14 @@ export default function TabletopComponentsPanel({ game, setGame, mutate }) {
             />
           </div>
 
+          {discardPrompt}
           {open ? (
             <ComponentEditor
               key={open.id}
               game={game}
               component={open}
               mutate={mutate}
+              onDirtyChange={onDirtyChange}
               onClose={() => updateParams({ component: null })}
               onRender={() => render({ componentIds: [open.id] })}
               rendering={rendering}
@@ -402,11 +404,15 @@ function draftFromComponent(component) {
   };
 }
 
-function ComponentEditor({ game, component, mutate, onClose, onRender, rendering }) {
+function ComponentEditor({ game, component, mutate, onClose, onRender, rendering, onDirtyChange }) {
   const baseline = draftFromComponent(component);
   const [draft, setDraft] = useState(baseline);
   // Renders read the saved record, so unsaved edits gate Save and Render.
   const dirty = Object.keys(baseline).some((key) => String(draft[key]) !== String(baseline[key]));
+  useEffect(() => {
+    onDirtyChange?.(`component:${component.id}`, dirty);
+    return () => onDirtyChange?.(`component:${component.id}`, false);
+  }, [component.id, dirty, onDirtyChange]);
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const set = (key) => (e) => setDraft((d) => ({ ...d, [key]: e.target.value }));

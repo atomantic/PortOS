@@ -15,6 +15,10 @@ import { Check, Info, Link2, ListTodo, Pin, Plus, Search, Trash2, X } from '../.
 import useUrlParams from '../../../hooks/useUrlParams';
 import useDrawerTab from '../../../hooks/useDrawerTab';
 import useAsyncAction from '../../../hooks/useAsyncAction';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import useCoalescedRead from '../../../hooks/useCoalescedRead';
+import useLatestRequest from '../../../hooks/useLatestRequest';
+import useMounted from '../../../hooks/useMounted';
 import {
   getThread,
   listThreads,
@@ -124,7 +128,7 @@ const loadRecord = (id) => getThread(id, { silent: true });
 
 const inputClass = 'w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
 
-function UnavailableState({ title, message, onRetry }) {
+function UnavailableState({ title, message, onRetry, retryDisabled = false }) {
   return (
     <div role="alert" className="rounded-lg border border-port-error/40 bg-port-error/10 p-4 text-sm text-gray-300">
       <p className="font-medium text-port-error">{title}</p>
@@ -132,6 +136,7 @@ function UnavailableState({ title, message, onRetry }) {
       <button
         type="button"
         onClick={onRetry}
+        disabled={retryDisabled}
         className="mt-3 min-h-[44px] rounded bg-port-card px-3 text-port-accent hover:text-white"
       >
         Retry
@@ -200,11 +205,13 @@ export default function ThreadsTab() {
   const [draft, setDraft] = useState(null);
   const [recordLoading, setRecordLoading] = useState(false);
   const [recordError, setRecordError] = useState(false);
-  const [recordRetry, setRecordRetry] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [completingSource, setCompletingSource] = useState(false);
   const [newRef, setNewRef] = useState({ kind: 'url', id: '', label: '' });
-  const listRequestRef = useRef(0);
+  const beginListRead = useLatestRequest();
+  const listReadPending = useRef(false);
+  const beginRecordRead = useLatestRequest();
+  const mounted = useMounted();
 
   // Two-stage search (the Catalog page's pattern): `searchInput` is what the
   // user is typing; `q` (the URL) drives the fetch and only moves after a
@@ -223,62 +230,65 @@ export default function ThreadsTab() {
   const listStatus = statusView === 'all' ? WORKING_SET : statusView;
   const listKey = JSON.stringify({ q, tag, status: listStatus });
   const hasCurrentList = threadsKey === listKey;
-  const loadThreads = useCallback(() => {
-    const requestId = ++listRequestRef.current;
-    const requestKey = listKey;
-    let active = true;
+  const loadThreads = useCallback(async () => {
+    const isCurrent = beginListRead();
+    listReadPending.current = true;
     setLoading(true);
     setListError(false);
-    listThreads(
-      { q, tag, status: listStatus },
-      { silent: true },
-    )
-      .then((res) => {
-        if (!active || requestId !== listRequestRef.current) return;
-        setThreads(Array.isArray(res?.threads) ? res.threads : []);
-        setThreadsKey(requestKey);
-      })
-      .catch(() => {
-        if (active && requestId === listRequestRef.current) setListError(true);
-      })
-      .finally(() => {
-        if (active && requestId === listRequestRef.current) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [listKey, listStatus, q, tag]);
+    try {
+      const res = await listThreads({ q, tag, status: listStatus }, { silent: true });
+      if (!isCurrent()) return;
+      setThreads(Array.isArray(res?.threads) ? res.threads : []);
+      setThreadsKey(listKey);
+    } catch {
+      if (isCurrent()) setListError(true);
+    } finally {
+      if (isCurrent()) {
+        listReadPending.current = false;
+        setLoading(false);
+      }
+    }
+  }, [listKey, listStatus, q, tag, beginListRead]);
 
-  useEffect(() => loadThreads(), [loadThreads]);
+  useEffect(() => { loadThreads(); }, [loadThreads]);
+  const currentListRead = useRef(loadThreads);
+  currentListRead.current = loadThreads;
+  const refreshList = useCoalescedRead(useCallback(() => {
+    if (mounted.current) return currentListRead.current();
+  }, [mounted]));
 
   // Open record — keyed to the URL so a deep link and a row click share the path.
-  useEffect(() => {
-    if (!selectedId) {
-      setRecord(null);
-      setDraft(null);
-      setRecordLoading(false);
-      setRecordError(false);
-      setConfirmDelete(false);
-      return undefined;
+  const canRefreshRecord = useRef(false);
+  const readRecord = useCallback(async (background = false) => {
+    if (!selectedId || (background && !canRefreshRecord.current)) return;
+    const isCurrent = beginRecordRead();
+    if (!background) setRecordLoading(true);
+    setRecordError(false);
+    try {
+      const full = await loadRecord(selectedId);
+      if (!isCurrent() || (background && !canRefreshRecord.current)) return;
+      setRecord(full);
+      setDraft(toDraft(full));
+    } catch {
+      if (isCurrent() && (!background || canRefreshRecord.current)) setRecordError(true);
+    } finally {
+      if (isCurrent()) setRecordLoading(false);
     }
-    let active = true;
+  }, [selectedId, beginRecordRead]);
+  useEffect(() => {
     setRecord(null);
     setDraft(null);
-    setRecordLoading(true);
+    setRecordLoading(false);
     setRecordError(false);
-    loadRecord(selectedId)
-      .then((full) => {
-        if (!active) return;
-        setRecord(full);
-        setDraft(toDraft(full));
-      })
-      .catch(() => {
-        if (!active) return;
-        setRecordError(true);
-      })
-      .finally(() => {
-        if (active) setRecordLoading(false);
-      });
-    return () => { active = false; };
-  }, [selectedId, recordRetry]);
+    setConfirmDelete(false);
+    if (selectedId) readRecord();
+    return () => { beginRecordRead(); };
+  }, [selectedId, readRecord, beginRecordRead]);
+  const currentRecordRead = useRef(readRecord);
+  currentRecordRead.current = readRecord;
+  const refreshRecord = useCoalescedRead(useCallback(() => {
+    if (mounted.current) return currentRecordRead.current(true);
+  }, [mounted]));
 
   const groups = useMemo(
     () => (statusView === 'all'
@@ -294,12 +304,17 @@ export default function ThreadsTab() {
 
   // Swap an updated record into the list where the server's order would put
   // it, or drop it when it no longer belongs to the current view.
-  const replaceRow = (thread) => setThreads((prev) => {
-    const visible = statusView === 'all' ? !isTerminalThreadStatus(thread.status) : thread.status === statusView;
-    const without = prev.filter((t) => t.id !== thread.id);
-    return visible ? [thread, ...without].sort(compareThreads) : without;
-  });
+  const replaceRow = (thread) => {
+    setThreads((prev) => {
+      const visible = statusView === 'all' ? !isTerminalThreadStatus(thread.status) : thread.status === statusView;
+      const without = prev.filter((t) => t.id !== thread.id);
+      return visible ? [thread, ...without].sort(compareThreads) : without;
+    });
+    // A read started before the mutation could still return the older row.
+    if (listReadPending.current) currentListRead.current();
+  };
   const adoptRecord = (full) => {
+    beginRecordRead();
     setRecord(full);
     replaceRow(full);
   };
@@ -309,6 +324,7 @@ export default function ThreadsTab() {
     // The user can navigate while a save is pending. Never replace another
     // drawer's record, or discard edits typed while the request was in flight.
     if (selectedIdRef.current !== updated.id) return;
+    beginRecordRead();
     setRecord((prev) => ({ ...prev, ...updated }));
     setDraft((prev) => ({ ...prev, status: updated.status }));
   };
@@ -349,6 +365,7 @@ export default function ThreadsTab() {
   const [remove, removing] = useAsyncAction(async () => {
     await deleteThread(record.id, { silent: true });
     setThreads((prev) => prev.filter((t) => t.id !== record.id));
+    if (listReadPending.current) currentListRead.current();
     closeDrawer();
     toast.success('Thread deleted');
     return true;
@@ -370,12 +387,22 @@ export default function ThreadsTab() {
     return true;
   }, { errorMessage: 'Failed to remove link' });
 
-  const patchDraft = (patch) => setDraft((prev) => ({ ...prev, ...patch }));
+  const patchDraft = (patch) => {
+    beginRecordRead();
+    setDraft((prev) => ({ ...prev, ...patch }));
+  };
   const baseline = useMemo(() => (record ? toDraft(record) : null), [record]);
   const dirty = useMemo(
     () => Boolean(baseline && draft && Object.keys(baseline).some((k) => baseline[k] !== draft[k])),
     [baseline, draft],
   );
+
+  canRefreshRecord.current = !dirty && !saving && !removing && !completingSource;
+  const refreshFromChange = payload => {
+    refreshList();
+    if (selectedId && (!payload?.id || payload.id === selectedId)) refreshRecord();
+  };
+  useSocketEvent('brain:threads:changed', refreshFromChange, { reconcile: () => refreshFromChange() });
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -475,7 +502,8 @@ export default function ThreadsTab() {
           <UnavailableState
             title="Thread unavailable"
             message="This thread could not be read, so the drawer was left open for a retry."
-            onRetry={() => setRecordRetry((value) => value + 1)}
+            onRetry={() => readRecord(Boolean(record && draft))}
+            retryDisabled={dirty || saving || removing || completingSource}
           />
         )}
         {record && draft && record.id === selectedId && (

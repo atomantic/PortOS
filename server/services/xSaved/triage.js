@@ -144,22 +144,25 @@ async function wakeMindIfRunning() {
   return true;
 }
 
-/** Return posts a finished or vanished triage task left undecided to `new`, keeping the task id so they are not re-queued. */
+/** Return posts a finished or vanished triage task left undecided to `new`, keeping the task id so they are not re-queued; resolves to how many rows were released. */
 export async function releaseFinishedTriage(accountId) {
   const { rows } = await query(
     `SELECT DISTINCT triage_task_id FROM x_saved_posts WHERE account_id = $1 AND state = 'triaging' AND triage_task_id IS NOT NULL`,
     [accountId],
   );
-  if (!rows.length) return;
+  if (!rows.length) return 0;
   const { getTaskById } = await import('../cos/cosTaskStore.js');
+  let released = 0;
   for (const { triage_task_id: taskId } of rows) {
     if (!isTriageTaskFinished(await lookupTask(getTaskById, taskId))) continue;
-    await query(
+    const result = await query(
       `UPDATE x_saved_posts SET state = 'new', note = CASE WHEN note = '' THEN $3 ELSE note END, updated_at = NOW()
        WHERE account_id = $1 AND state = 'triaging' AND triage_task_id = $2`,
       [accountId, taskId, TRIAGE_UNDECIDED_NOTE],
     );
+    released += result.rowCount ?? 0;
   }
+  return released;
 }
 
 const MIND_POST_BODY_EXCERPT_CHARS = 600;

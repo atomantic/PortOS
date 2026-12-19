@@ -2,7 +2,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { getAccount, resolveGitHubAccountEnv } from './githubAccounts.js';
-import { execGh } from './github.js';
+import { execGh } from './ghCli.js';
 
 const TOKEN_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
 const TIMEOUT_MS = 10_000;

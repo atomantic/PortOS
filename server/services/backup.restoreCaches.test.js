@@ -60,6 +60,7 @@ import * as autobiography from './autobiography.js';
 import * as sharingBuckets from './sharing/buckets.js';
 import * as calendarAccounts from './calendarAccounts.js';
 import * as epigenetic from './epigenetic.js';
+import * as goalScorecard from './goalScorecard.js';
 import { mutateGoals, queueDerivedIdentityWrite, loadJSON, saveJSON, GOALS_FILE, CHRONOTYPE_FILE, LONGEVITY_FILE } from './identity/store.js';
 
 vi.mock('../lib/jevPaths.js', async importOriginal => ({
@@ -993,5 +994,41 @@ describe('live file restore caches', () => {
       readinessSubscribers.delete(readinessSocket);
       await Promise.allSettled([pendingRestore, inFlightJobWrite, ...queuedWrites]);
     }
+  });
+
+  it('fences goalScorecard writes during a live restore of insights', async () => {
+    const insightsDir = join(PATHS.data, 'insights');
+    const settingsPath = join(insightsDir, 'goal-scorecard-settings.json');
+    const rulesPath = join(insightsDir, 'goal-scorecard-rules.json');
+    await fs.mkdir(insightsDir, { recursive: true });
+    await fs.writeFile(settingsPath, JSON.stringify({ enabled: false, provider: 'before', weekStartsOn: 1 }));
+    await fs.writeFile(rulesPath, JSON.stringify({ g1: { keywords: ['before'] } }));
+
+    const proc = fakeProc();
+    spawn.mockReturnValueOnce(proc);
+    const pendingRestore = restoreSnapshot('/dest', 'snap-insights', { dryRun: false, subdirFilter: 'insights' });
+    await flush();
+
+    // Concurrent writes must wait behind the goalScorecard live-restore fence.
+    const patchingSettings = goalScorecard.updateSettings({ feedBrainDigest: true });
+    const savingRules = goalScorecard.saveRuleOverrides({ g1: { keywords: ['after-restore'] } });
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(JSON.parse(await fs.readFile(settingsPath, 'utf8')).provider).toBe('before');
+    expect(JSON.parse(await fs.readFile(rulesPath, 'utf8'))).toEqual({ g1: { keywords: ['before'] } });
+
+    await fs.writeFile(settingsPath, JSON.stringify({ enabled: true, provider: 'restored', weekStartsOn: 7 }));
+    await fs.writeFile(rulesPath, JSON.stringify({ g1: { keywords: ['restored'] } }));
+    proc.emit('close', 0);
+
+    const [, updatedSettings] = await Promise.all([pendingRestore, patchingSettings, savingRules]);
+    expect(updatedSettings).toMatchObject({ enabled: true, provider: 'restored', weekStartsOn: 7, feedBrainDigest: true });
+    expect(JSON.parse(await fs.readFile(settingsPath, 'utf8'))).toMatchObject({
+      enabled: true,
+      provider: 'restored',
+      weekStartsOn: 7,
+      feedBrainDigest: true,
+    });
+    expect(JSON.parse(await fs.readFile(rulesPath, 'utf8'))).toEqual({ g1: { keywords: ['after-restore'] } });
   });
 });

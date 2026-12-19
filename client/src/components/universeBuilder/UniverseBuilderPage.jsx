@@ -15,6 +15,8 @@ import {
   MapPin, Network, Package, Plus, Save, Trash2, Upload, Users,
 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import AddToThreadButton from '../threads/AddToThreadButton';
 import toast from '../ui/Toast';
 import {
@@ -158,6 +160,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
     retryDraft,
     imageCfg,
     imageModels,
+    isDirty,
     loading,
     setupFailed,
     refresh,
@@ -193,6 +196,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
     updateCompositeSheets,
     updateDraft,
   } = useUniverseDraft({ selectedId, goToWorld });
+  const routeGuard = useUnsavedChangesGuard(isDirty);
   useRecordTitle(selectedId && draft.id === selectedId ? draft.name : undefined);
   const {
     canRender,
@@ -531,6 +535,13 @@ export default function UniverseBuilder({ pageHeader = null }) {
       {setupFailed && <ListLoadError what="universe setup data" onRetry={refresh} retrying={loading} />}
       {restoringStarter && <p role="status">Restoring latest Reality starter…</p>}
       <section inert={restoringStarter || undefined} className="flex-1 flex flex-col gap-3 p-4 min-h-0 overflow-y-auto">
+        <UnsavedChangesConfirm
+          guard={routeGuard}
+          when={!saving}
+          question="Discard your unsaved universe changes?"
+          label="Discard unsaved universe changes"
+          onDiscard={routeGuard.proceed}
+        />
         {/* Back to the universe index (list/table at /universes). */}
         <Link
           to="/universes"

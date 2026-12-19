@@ -1,21 +1,33 @@
 // Displays theme selection and appearance settings with a compact option.
 
+import { useId } from 'react';
 import { Sun, Moon } from './icons';
 import { useThemeContext } from './ThemeContext';
 import { getFamilyIcon } from '../themes/familyIcons';
+import ToggleChip from './ui/ToggleChip.jsx';
 import { groupThemesByFamily } from '../themes/portosThemes';
 
 const FAMILIES = groupThemesByFamily();
 
 export default function ThemePickerPanel({ compact = false }) {
-  const { themeId, setTheme } = useThemeContext();
+  const { themeId, theme, themeMode, setThemeMode, setTheme, selectFamily } = useThemeContext();
+  const followSystemId = useId();
 
   return (
     <div className={compact ? 'grid gap-2' : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
+      <div className="col-span-full">
+        <ToggleChip
+          id={followSystemId}
+          label="Follow system light/dark mode"
+          checked={themeMode === 'system'}
+          onToggle={event => setThemeMode(event.target.checked ? 'system' : 'manual')}
+        />
+      </div>
       {FAMILIES.map(group => {
         const Icon = getFamilyIcon(group.family);
         const activeMode = themeId === group.day?.id ? 'day' : themeId === group.night?.id ? 'night' : null;
-        const displayed = activeMode === 'day' ? group.day : group.night ?? group.day;
+        const showDay = activeMode === 'day' || (themeMode === 'system' && theme?.mode === 'day');
+        const displayed = showDay ? group.day ?? group.night : group.night ?? group.day;
         const cardActive = activeMode !== null;
         return (
           <div
@@ -29,7 +41,7 @@ export default function ThemePickerPanel({ compact = false }) {
             <div className="flex items-start justify-between gap-3">
               <button
                 type="button"
-                onClick={() => setTheme(displayed.id)}
+                onClick={() => selectFamily(displayed.id)}
                 aria-pressed={cardActive}
                 className="flex items-center gap-2 min-w-0 flex-1 text-left group"
               >

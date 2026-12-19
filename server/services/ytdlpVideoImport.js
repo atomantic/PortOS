@@ -59,17 +59,23 @@ export async function cleanupProducedFiles(filePrefix, dir) {
  * @param {number}   opts.maxDurationSec  `--match-filters duration<=` cap.
  * @param {function} opts.onProgress      ({ percent, stage }) => void
  * @param {function} opts.registerProcess (proc|null) => void — lets the caller wire cancel.
+ * @param {function} [opts.isCanceled] () => boolean — a pre-spawn cancel skips yt-dlp.
  * @returns {Promise<{ outcome:'complete'|'canceled'|'failed', filename?:string, title?:string, reason?:string }>}
  *
  * Never throws for a yt-dlp runtime failure (returns `failed` + `reason`). Cleans
  * partial files on `canceled`/`failed`; on `complete` the caller owns the file.
  */
 export async function downloadVideoToDir({
-  url, ytDlp, ffmpeg, outDir, filePrefix, maxBytes, maxDurationSec, onProgress, registerProcess,
+  url, ytDlp, ffmpeg, outDir, filePrefix, maxBytes, maxDurationSec, onProgress, registerProcess, isCanceled,
 }) {
   // The destination may not exist on a fresh install (setup-data.js doesn't create
   // data/videos); yt-dlp would fail before producing a file.
   await ensureDir(outDir);
+  // A cancel that arrived before the spawn: never start yt-dlp.
+  if (isCanceled?.()) {
+    await cleanupProducedFiles(filePrefix, outDir);
+    return { outcome: 'canceled' };
+  }
 
   const args = [
     // Prefer an h264/aac mp4 pair that merges cleanly; then best single-file mp4, then best.

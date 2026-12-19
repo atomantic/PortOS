@@ -2,6 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../lib/router/index.js';
+import socket from '../services/socket';
+
+vi.mock('../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
 
 // The page pulls in network-y siblings (sync integrity hook, share/sync peer
 // buttons) that fetch on mount. Stub them so the test only exercises the
@@ -60,6 +66,30 @@ beforeEach(() => {
 });
 
 describe('Universes page — duplicate detection', () => {
+  it('refreshes universe rows and linked series counts without dropping rows during a failed read', async () => {
+    listUniverseDuplicates.mockResolvedValue({ groups: [] });
+    await renderPage();
+    const row = () => screen.getAllByRole('link', { name: 'Clandestiny' })[0];
+    expect(row()).toBeInTheDocument();
+    let rejectRead;
+    listUniverseSummaries.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectRead = reject; }));
+    await act(async () => { socket.emit('universe:changed', { id: 'u-new' }); });
+    expect(row()).toBeInTheDocument();
+    expect(screen.queryByLabelText('Loading universes')).not.toBeInTheDocument();
+    await act(async () => rejectRead(new Error('offline')));
+    expect(row()).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load universes');
+
+    listUniverseSummaries.mockResolvedValue([{ id: 'u-new', name: 'Renamed world' }]);
+    listPipelineSeriesSummaries.mockResolvedValue([{ id: 's1', universeId: 'u-new' }]);
+    await act(async () => { socket.emit('pipeline-series:changed', { id: 's1' }); });
+    expect(screen.getAllByRole('link', { name: 'Renamed world' }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('link', { name: 'Clandestiny' })).toHaveLength(0);
+    expect(screen.getByText('1 series')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+
   it('shows the universe list error and retries without rendering the empty copy', async () => {
     listUniverseSummaries.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([]);
     const user = userEvent.setup();

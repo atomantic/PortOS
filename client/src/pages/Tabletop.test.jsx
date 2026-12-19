@@ -5,8 +5,8 @@
  * proposals reach the create route.
  */
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider, MemoryRouter, Route, Routes } from '../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const baseGame = {
@@ -182,6 +182,137 @@ describe('Tabletop page', () => {
     expect(api.getTabletopGame).toHaveBeenCalledTimes(3);
   });
 
+  it.each(['tabletop:changed', 'connect'])('keeps the games grid loaded when %s refresh fails and retries', async (event) => {
+    renderAt('/tabletop');
+    expect(await screen.findByText('Harbor Lights')).toBeInTheDocument();
+    api.listTabletopGames.mockRejectedValueOnce(new Error('Connection reset'));
+
+    await act(async () => { socket.emit(event); });
+
+    expect(await screen.findByText(/could not refresh your games/i)).toBeInTheDocument();
+    expect(screen.getByText('Harbor Lights')).toBeInTheDocument();
+    api.listTabletopGames.mockResolvedValueOnce([{ ...baseGame, name: 'Updated harbor' }]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Updated harbor')).toBeInTheDocument();
+    expect(screen.queryByText(/could not refresh your games/i)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['overview', 'Name', 'New harbor'],
+    ['components?component=cmp-1', 'Deck or set', 'New deck'],
+    ['rulebook', 'Section text', 'New setup'],
+    ['rules', 'Rules spec JSON', '{"draft":true}'],
+  ])('protects the draft on %s during tab switches, route exits and reload', async (tab, label, value) => {
+    renderAt(`/tabletop/tabletop-1/${tab}`);
+    const field = await screen.findByLabelText(label);
+    const original = field.value;
+    fireEvent.change(field, { target: { value } });
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(field).toHaveValue(value);
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('tab', { name: 'Print' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${tab.split('?')[0]}`, 'i') }));
+    if (tab.startsWith('components')) fireEvent.click(await screen.findByRole('button', { name: /^Storm Surge/ }));
+    const reopened = await screen.findByLabelText(label);
+    expect(reopened).toHaveValue(original);
+
+    fireEvent.change(reopened, { target: { value } });
+    fireEvent.click(screen.getByRole('link', { name: 'All games' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Harbor Lights')).toBeInTheDocument();
+    const cleanUnload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+  });
+
+  it('allows navigation after successfully saving a draft, including a parked exit', async () => {
+    renderAt('/tabletop/tabletop-1/overview');
+    const field = await screen.findByLabelText('Name');
+    fireEvent.change(field, { target: { value: 'Saved harbor' } });
+    api.updateTabletopGame.mockResolvedValueOnce({ ...baseGame, name: 'Saved harbor' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    expect(await screen.findByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Print' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it('keeps the Rulebook guard until every edited section has been saved', async () => {
+    const game = {
+      ...baseGame,
+      rulebook: [...baseGame.rulebook, { id: 'sec-2', title: 'Turns', body: 'Clockwise.', status: 'draft' }],
+    };
+    api.getTabletopGame.mockResolvedValueOnce(game);
+    renderAt('/tabletop/tabletop-1/rulebook');
+    const [first, second] = await screen.findAllByLabelText('Section text');
+    fireEvent.change(first, { target: { value: 'First draft' } });
+    fireEvent.change(second, { target: { value: 'Second draft' } });
+    const savedFirst = { ...game, rulebook: [{ ...game.rulebook[0], body: 'First draft' }, game.rulebook[1]] };
+    api.updateTabletopSection.mockResolvedValueOnce(savedFirst);
+    const [firstSave, secondSave] = screen.getAllByRole('button', { name: 'Save' });
+    fireEvent.click(firstSave);
+    await waitFor(() => expect(firstSave).toBeDisabled());
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    expect(await screen.findByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    api.updateTabletopSection.mockResolvedValueOnce({
+      ...savedFirst, rulebook: [savedFirst.rulebook[0], { ...game.rulebook[1], body: 'Second draft' }],
+    });
+    fireEvent.click(secondSave);
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Print' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+  });
+
+  it('guards switching, closing and browser Back from a dirty component and leaves filters usable', async () => {
+    api.getTabletopGame.mockResolvedValueOnce({
+      ...baseGame,
+      components: [baseGame.components[0], { ...baseGame.components[0], id: 'cmp-2', name: 'Tide Turn' }],
+    });
+    const route = '/tabletop/tabletop-1/components';
+    const router = createMemoryRouter([
+      { path: '/tabletop/:id/:tab', element: <Tabletop /> },
+    ], { initialEntries: [route, `${route}?component=cmp-1`], initialIndex: 1 });
+    render(<RouterProvider router={router} />);
+    const first = await screen.findByRole('form', { name: 'Edit Storm Surge' });
+    const deck = within(first).getByLabelText('Deck or set');
+    fireEvent.change(deck, { target: { value: 'Dirty deck' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Cards/ }));
+    expect(deck).toHaveValue('Dirty deck');
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Tide Turn/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(deck).toHaveValue('Dirty deck');
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(deck).toHaveValue('Dirty deck');
+
+    // Back first reverses the filter, then closes the editor.
+    await act(async () => { await router.navigate(-1); });
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+    await act(async () => { await router.navigate(-1); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(deck).toHaveValue('Dirty deck');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Tide Turn/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByRole('form', { name: 'Edit Tide Turn' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Deck or set')).toHaveValue('Event deck');
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit Tide Turn' })).not.toBeInTheDocument());
+  });
+
   it('lists games and creates a new one', async () => {
     renderAt('/tabletop');
     expect(await screen.findByText('Harbor Lights')).toBeInTheDocument();
@@ -310,6 +441,9 @@ describe('Tabletop page', () => {
     await waitFor(() => expect(renderArt).toBeEnabled());
     expect(screen.getByLabelText('Deck or set')).toHaveValue('Storm deck');
     expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit Storm Surge' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
   });
 
   it('saves the starter rules spec from the Rules tab', async () => {
@@ -318,6 +452,10 @@ describe('Tabletop page', () => {
     expect(await screen.findByText(/no issues — ready to play/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await waitFor(() => expect(api.setTabletopRules).toHaveBeenCalledWith('tabletop-1', starterTabletopRules(baseGame), { silent: true }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled());
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Print' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
   });
 
   it('reports a partial rules spec as errors instead of crashing the Rules tab', async () => {

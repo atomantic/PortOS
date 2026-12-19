@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, writeFile, rm } from 'fs/promises';
+import { mkdtemp, writeFile, rm, readdir } from 'fs/promises';
 import { EventEmitter } from 'events';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -122,5 +122,12 @@ describe('downloadVideoToDir — argv and failure prose', () => {
   it('reports canceled on SIGTERM', async () => {
     mockChild({ code: null, signal: 'SIGTERM' });
     await expect(downloadVideoToDir(baseArgs())).resolves.toEqual({ outcome: 'canceled' });
+  });
+
+  it('never spawns yt-dlp for a cancel that arrived first, and clears leftover files', async () => {
+    await writeFile(join(dir, 'downloaded-run.mp4.part'), 'x');
+    await expect(downloadVideoToDir({ ...baseArgs(), isCanceled: () => true })).resolves.toEqual({ outcome: 'canceled' });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await readdir(dir)).toEqual([]);
   });
 });

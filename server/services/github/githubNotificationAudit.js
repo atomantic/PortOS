@@ -10,7 +10,7 @@ import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { AUDIT_WINDOW_DAYS, buildAuditSuggestions } from '../../lib/githubNotificationAudit.js';
 import { toPgJson } from '../../lib/pgJson.js';
-import { execGh } from './github.js';
+import { execGh } from './ghCli.js';
 import { getAccount, listAccounts, resolveGitHubAccountEnv } from './githubAccounts.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';

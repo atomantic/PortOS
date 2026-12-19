@@ -335,7 +335,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
   cachedStoreOwner('notifications.json', () => import('../notifications.js')),
   cachedStoreOwner('feeds.json', () => import('../feeds.js')),
   cachedStoreOwner('loops.json', () => import('../loops.js')),
-  cachedStoreOwner('github-repos.json', () => import('../github/github.js')),
+  cachedStoreOwner('github-repos.json', () => import('../github/githubRepos.js')),
   {
     name: 'message drafts',
     appliesTo: scope => restoresFile(scope, 'messages/drafts.json'),
@@ -374,6 +374,12 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     name: 'YouTube ingest',
     appliesTo: scope => restoresFile(scope, 'brain/youtube/index.json') || restoresFile(scope, 'brain/youtube-ingest-settings.json'),
     hold: async inner => (await import('../youtubeIngest.js')).withLiveRestore(inner),
+  },
+  {
+    name: 'goal scorecard',
+    appliesTo: scope => ['goal-scorecard.json', 'goal-scorecard-rules.json', 'goal-scorecard-settings.json']
+      .some(name => restoresFile(scope, `insights/${name}`)),
+    hold: async inner => (await import('../goalScorecard.js')).withLiveRestore(inner),
   },
   {
     name: 'Apple Health day files',

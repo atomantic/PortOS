@@ -14,7 +14,7 @@ vi.mock('../lib/childProcess.js', async (original) => ({ ...(await original()), 
 // vs. inferred account split explicit per test.
 vi.mock('./agent/agentAppWorkspace.js', () => ({ listForgePinnedApps: vi.fn(async () => []) }));
 vi.mock('./github/githubAccounts.js', () => ({ getAccount: vi.fn(), resolveGitHubAccountEnv: vi.fn() }));
-vi.mock('./github/github.js', async (original) => ({ ...(await original()), execGh: vi.fn() }));
+vi.mock('./github/ghCli.js', async (original) => ({ ...(await original()), execGh: vi.fn() }));
 
 import { spawn } from '../lib/childProcess.js';
 vi.mock('../lib/windowsGitProcess.js', async importOriginal => ({
@@ -24,7 +24,7 @@ import { listForgePinnedApps } from './agent/agentAppWorkspace.js';
 import { resolveForgeForRepo, resolveForgeTokenEnv, getWorkflowScopeStatus, __resetWorkflowScopeCache, __resetForgeAuthProbeCaches } from './forgeAuth.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { getAccount, resolveGitHubAccountEnv } from './github/githubAccounts.js';
-import { execGh, __resetGhCallBackoff } from './github/github.js';
+import { execGh, __resetGhCallBackoff } from './github/ghCli.js';
 
 describe('notification account credentials', () => {
   beforeEach(() => {

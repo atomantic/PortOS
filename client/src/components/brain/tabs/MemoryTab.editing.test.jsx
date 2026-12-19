@@ -50,6 +50,18 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('Brain record editor ownership', () => {
+  it('refreshes memories without replacing an inline edit draft', async () => {
+    const original = memory('a');
+    await mount([original]);
+    edit('Example a');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), { target: { value: 'Local draft' } });
+    api.getBrainMemories.mockResolvedValue([memory('a', { title: 'External title' }), memory('b')]);
+    const changed = socket.on.mock.calls.find(([event]) => event === 'brain:changed')[1];
+    await act(async () => changed({ type: 'memories', id: 'a' }));
+    expect(await screen.findByRole('button', { name: 'Read Example b' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Local draft');
+  });
+
   it('retains a saved body across an older reconnect read and a subsequent title-only save', async () => {
     const stale = deferred();
     const replay = deferred();

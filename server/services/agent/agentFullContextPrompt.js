@@ -36,6 +36,16 @@ import {
   usesSwarmClaim, mergeHandoffEnabled, reviewLoopPromptMetadata, worktreeBranchSuffix, DRAFT_PR_RULE,
 } from './agentPromptSections.js';
 
+/** Format a .planning/ file excerpt with a dynamic tilde fence and explicit truncation notice when over cap. */
+export function formatPlanningExcerpt(heading, filename, content, cap) {
+  const truncated = content.length > cap;
+  const excerpt = truncated
+    ? `${content.slice(0, cap)}\n... [truncated from ${content.length} to ${cap} chars — read .planning/${filename} for full contents]`
+    : content;
+  const fence = '~'.repeat(Math.max(3, ...(excerpt.match(/~+/g) || ['']).map((run) => run.length + 1)));
+  return `### ${heading}\n${fence}\n${excerpt}\n${fence}`;
+}
+
 export async function buildFullContextPrompt({
   task, workspaceDir, worktreeInfo, taskFlags, skipDevContext,
   providerType, providerId, providerCommand, providerModel, leanMode, isTui, agentId,
@@ -345,9 +355,9 @@ ${task.metadata.jiraBranch ? 'Commit your changes to this branch. Do NOT switch 
         tryReadFile(join(planningPath, 'CONCERNS.md')),
         tryReadFile(join(planningPath, 'ROADMAP.md'))
       ]);
-      if (stateContent) planningParts.push(`### Current State\n\`\`\`\n${stateContent.slice(0, 1000)}\n\`\`\``);
-      if (concernsContent) planningParts.push(`### Known Concerns\n\`\`\`\n${concernsContent.slice(0, 1500)}\n\`\`\``);
-      if (roadmapContent) planningParts.push(`### Roadmap\n\`\`\`\n${roadmapContent.slice(0, 1000)}\n\`\`\``);
+      if (stateContent) planningParts.push(formatPlanningExcerpt('Current State', 'STATE.md', stateContent, 1000));
+      if (concernsContent) planningParts.push(formatPlanningExcerpt('Known Concerns', 'CONCERNS.md', concernsContent, 1500));
+      if (roadmapContent) planningParts.push(formatPlanningExcerpt('Roadmap', 'ROADMAP.md', roadmapContent, 1000));
       if (planningParts.length > 0) {
         planningContextSection = `\n## Project Planning Context (.planning/)\nThis project has GSD planning documents. Use this context to understand priorities and known issues.\n\n${planningParts.join('\n\n')}\n`;
       }

@@ -506,13 +506,19 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
 
   const handleDelete = async () => {
     if (!selectedId) return;
+    const visit = visitRef.current;
     const deleted = await deleteUniverse(selectedId, { silent: true })
       .then(() => true)
       .catch((error) => { toast.error(`Delete failed: ${error.message}`); return false; });
     if (!deleted) return;
     setWorlds((previous) => previous.filter((universe) => universe.id !== selectedId));
+    if (!mountedRef.current || visitRef.current !== visit) return;
+    const empty = createEmptyUniverseDraft();
+    markDraftSaved(empty);
+    setDraft(empty);
+    setCanonDirty(false);
+    clearPendingCanonAdditions();
     goToWorld(null);
-    setDraft(createEmptyUniverseDraft());
     setPendingDeleteId(null);
     toast.success('World deleted');
   };
@@ -823,6 +829,7 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     imageCfg,
     imageModels,
     isDraftDirty,
+    isDirty: draftReady && (canonDirty || savedDraftSnapshotRef.current !== universeDraftSnapshot(draft)),
     loading,
     setupFailed,
     markDraftSaved,

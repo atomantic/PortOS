@@ -17,7 +17,7 @@ import { parseGitRemoteUrl, readOriginRemoteUrl } from '../../lib/gitRemote.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { execGh } from './github.js';
+import { execGh } from './ghCli.js';
 import { createGithubActorTrust } from '../forgeActorTrust.js';
 import { listAccounts } from './githubAccounts.js';
 

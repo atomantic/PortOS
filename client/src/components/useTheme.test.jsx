@@ -1,6 +1,9 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { renderHook, act, waitFor } from '@testing-library/react';
+import { renderHook, render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import useTheme from './useTheme.js';
+import { ThemeProvider } from './ThemeContext.jsx';
+import ThemePickerPanel from './ThemePickerPanel.jsx';
+import ThemeModeToggle from './ThemeModeToggle.jsx';
 import { DEFAULT_THEME_ID, THEME_IDS, THEMES } from '../themes/portosThemes.js';
 
 // Pick any non-default valid theme to prove in-memory switching still works.
@@ -13,6 +16,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   document.documentElement.removeAttribute('style');
   document.documentElement.removeAttribute('data-port-theme');
   document.documentElement.removeAttribute('data-port-theme-effects');
@@ -87,6 +91,7 @@ describe('useTheme localStorage resilience', () => {
   it('starts a fresh instance with Kestrel Neon', () => {
     const { result } = renderHook(() => useTheme());
     expect(result.current.themeId).toBe('kestrel-neon');
+    expect(result.current.themeMode).toBe('manual');
     expect(document.documentElement.dataset.portTheme).toBe('kestrel-neon');
   });
 
@@ -155,5 +160,113 @@ describe('useTheme localStorage resilience', () => {
       await Promise.resolve();
     });
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('system color scheme following', () => {
+  function mockColorScheme(dark) {
+    const media = new EventTarget();
+    media.matches = dark;
+    Object.assign(media, {
+      addEventListener: vi.spyOn(media, 'addEventListener'),
+      removeEventListener: vi.spyOn(media, 'removeEventListener'),
+    });
+    vi.stubGlobal('matchMedia', vi.fn(() => media));
+    return {
+      media,
+      change(matches) {
+        act(() => {
+          media.matches = matches;
+          media.dispatchEvent(new Event('change'));
+        });
+      },
+    };
+  }
+
+  function mockSettings(settings = {}) {
+    globalThis.fetch.mockImplementation(async (_, options) => {
+      if (options?.method === 'PUT') Object.assign(settings, JSON.parse(options.body));
+      return { ok: true, json: async () => ({ ...settings }) };
+    });
+    return settings;
+  }
+
+  it('follows live system changes, keeps the family on selection, and removes the listener', async () => {
+    const scheme = mockColorScheme(false);
+    const settings = mockSettings();
+    const { result, unmount } = renderHook(() => useTheme());
+    act(() => result.current.setThemeMode('system'));
+    await waitFor(() => expect(result.current.themeId).toBe('kestrel-neon-day'));
+    await waitFor(() => expect(settings).toEqual({ theme: 'kestrel-neon-day', themeMode: 'system' }));
+
+    scheme.change(true);
+    await waitFor(() => expect(result.current.themeId).toBe('kestrel-neon'));
+    expect(settings.theme).toBe('kestrel-neon-day');
+
+    act(() => result.current.selectFamily('classic-midnight'));
+    await waitFor(() => expect(result.current.themeId).toBe('classic-midnight'));
+    scheme.change(false);
+    await waitFor(() => expect(result.current.theme.mode).toBe('day'));
+    expect(result.current.theme.family).toBe('classic');
+    expect(result.current.themeMode).toBe('system');
+
+    const listener = scheme.media.addEventListener.mock.calls.find(([name]) => name === 'change')[1];
+    unmount();
+    expect(scheme.media.removeEventListener).toHaveBeenCalledWith('change', listener);
+  });
+
+  it('restores saved local mode on reload and resolves against the current system scheme', async () => {
+    const scheme = mockColorScheme(true);
+    const settings = mockSettings();
+    const first = renderHook(() => useTheme());
+    act(() => first.result.current.setThemeMode('system'));
+    await waitFor(() => expect(localStorage.getItem('portos-theme-mode')).toBe('system'));
+    await waitFor(() => expect(settings.themeMode).toBe('system'));
+    first.unmount();
+
+    scheme.change(false);
+    const second = renderHook(() => useTheme());
+    await waitFor(() => expect(second.result.current.themeId).toBe('kestrel-neon-day'));
+    expect(second.result.current.themeMode).toBe('system');
+  });
+
+  it('hydrates the synchronized mode and family without writing the OS variant back to the server', async () => {
+    mockColorScheme(false);
+    mockSettings({ theme: 'classic-midnight', themeMode: 'system' });
+    const { result } = renderHook(() => useTheme());
+    await waitFor(() => expect(result.current.theme.family).toBe('classic'));
+    expect(result.current.theme.mode).toBe('day');
+    expect(result.current.themeMode).toBe('system');
+    expect(localStorage.getItem('portos-theme-mode')).toBe('system');
+    expect(globalThis.fetch.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+  });
+
+  it('supports the picker family button and both manual override controls', async () => {
+    const scheme = mockColorScheme(false);
+    const settings = mockSettings();
+    render(<ThemeProvider><ThemePickerPanel /><ThemeModeToggle /></ThemeProvider>);
+    const follow = screen.getByRole('checkbox', { name: 'Follow system light/dark mode' });
+    fireEvent.click(follow);
+    await waitFor(() => expect(follow).toBeChecked());
+    fireEvent.click(screen.getByRole('button', { name: /^Classic Noon/i, pressed: false }));
+    await waitFor(() => expect(document.documentElement.dataset.portThemeFamily).toBe('classic'));
+    expect(document.documentElement.dataset.portThemeMode).toBe('day');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use Classic Midnight mode' }));
+    await waitFor(() => expect(follow).not.toBeChecked());
+    expect(document.documentElement.dataset.portTheme).toBe('classic-midnight');
+    await waitFor(() => expect(settings.themeMode).toBe('manual'));
+    scheme.change(true);
+    scheme.change(false);
+    expect(document.documentElement.dataset.portTheme).toBe('classic-midnight');
+
+    fireEvent.click(follow);
+    await waitFor(() => expect(follow).toBeChecked());
+    fireEvent.click(screen.getByRole('button', { name: /Toggle day\/night mode/ }));
+    await waitFor(() => expect(follow).not.toBeChecked());
+    expect(document.documentElement.dataset.portTheme).toBe('classic-midnight');
+    expect(localStorage.getItem('portos-theme-mode')).toBe('manual');
+    await waitFor(() => expect(settings).toEqual({ theme: 'classic-midnight', themeMode: 'manual' }));
   });
 });
