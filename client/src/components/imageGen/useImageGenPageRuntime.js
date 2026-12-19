@@ -282,21 +282,30 @@ export function useImageGenPageRuntime() {
   }, [actions.restoreActiveJob, startRun, updateStreamProgress, gallery.refreshRecent]);
 
   const regenAvailable = !!regenInfo?.available;
+  const regenLoadedRef = useRef(false);
+  const previewOpen = !!gallery.preview.value;
   const refreshRegenAvailability = useCallback(() => {
+    regenLoadedRef.current = true;
     getRegenAvailability().then((availability) => setRegenInfo(availability || null)).catch(() => {});
   }, []);
-  useEffect(() => { refreshRegenAvailability(); }, [refreshRegenAvailability]);
+  useEffect(() => {
+    if (previewOpen && !regenLoadedRef.current) {
+      refreshRegenAvailability();
+    }
+  }, [previewOpen, refreshRegenAvailability]);
 
   const wasSettingsOpenRef = useRef(false);
   useEffect(() => {
     if (wasSettingsOpenRef.current && !settingsOpen) {
-      refreshRegenAvailability();
+      if (previewOpen || regenLoadedRef.current) {
+        refreshRegenAvailability();
+      }
       form.settings.reloadBackends();
       refreshHfTokenStatus();
       backend.refreshStatus(effectiveMode, fields.modelId);
     }
     wasSettingsOpenRef.current = settingsOpen;
-  }, [settingsOpen, refreshRegenAvailability, form.settings.reloadBackends, refreshHfTokenStatus, backend.refreshStatus, effectiveMode, fields.modelId]);
+  }, [settingsOpen, previewOpen, refreshRegenAvailability, form.settings.reloadBackends, refreshHfTokenStatus, backend.refreshStatus, effectiveMode, fields.modelId]);
 
   const { data: queueJobs, updateData: updateQueueJobs } = useSocketResource(
     () => listMediaJobs({ kind: 'image' }),
