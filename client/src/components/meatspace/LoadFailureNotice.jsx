@@ -16,3 +16,10 @@ export default function LoadFailureNotice({ message, onRetry }) {
     </div>
   );
 }
+
+// A background refresh failed while earlier data is still on screen. Keeps the
+// loaded records mounted and offers a retry, unlike the full-card notice above.
+export function RefreshFailureNotice({ what, show, onRetry }) {
+  if (!show) return null;
+  return <LoadFailureNotice message={`Could not refresh ${what}. Showing the last loaded data.`} onRetry={onRetry} />;
+}

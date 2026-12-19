@@ -1,7 +1,7 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { Calendar, Pencil, Trash2 } from '../../icons';
 import { Link } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
@@ -15,6 +15,8 @@ import {
   removeLifeEvent,
 } from '../../../services/apiMeatspace.js';
 import BrailleSpinner from '../../BrailleSpinner';
+import { RefreshFailureNotice } from '../LoadFailureNotice';
+import { useMeatspaceResource } from '../useMeatspaceResource';
 import { IconForName } from './calendar/icons';
 import { CADENCE_LABELS } from './calendar/lifeGridMath';
 import LifeGrid from './calendar/LifeGrid';
@@ -46,16 +48,14 @@ const activityMatcher = ({ id, name }) => {
   return null;
 };
 
+const fetchCalendar = () => getLifeCalendar({ silent: true });
+
 export default function CalendarTab() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  // Bumped by each read and each optimistic removal; a read applies only if no
-  // newer read or removal started after it, so a snapshot taken before a delete
-  // cannot resurrect the removed row.
-  const generationRef = useRef(0);
-  const readsInFlightRef = useRef(0);
+  // Reloads on calendar and death-clock changes. A delete or edit response goes
+  // through updateData, which supersedes any read that started before it, so an
+  // older snapshot cannot resurrect a removed row.
+  const { data, loading, error, failed, refreshFailed, refetch, updateData } = useMeatspaceResource('calendar', fetchCalendar);
   // Identity keys (see activityKey) of rows with a delete in flight. Keyed by
   // identity, not index, because an earlier removal shifts later rows. The ref is
   // the synchronous guard a second click reads before React has re-rendered.
@@ -64,28 +64,11 @@ export default function CalendarTab() {
   // Identity key (see activityKey) of the activity whose edit form is open.
   const [editingKey, setEditingKey] = useState(null);
 
-  const fetchData = useCallback(async () => {
-    const generation = ++generationRef.current;
-    readsInFlightRef.current++;
-    const result = await getLifeCalendar({ silent: true }).catch(err => {
-      if (generation === generationRef.current) setError(err.message);
-      return null;
-    });
-    readsInFlightRef.current--;
-    if (generation === generationRef.current && result) {
-      setData(result);
-      setError(null);
-    }
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
-
   const handleAddActivity = useSingleFlight(async (activity) => {
     const result = await addActivity(activity).catch(() => null);
     if (result) {
       toast.success(`Added ${activity.name}`);
-      fetchData();
+      refetch();
     }
   }, (activity) => activity.name);
 
@@ -100,7 +83,7 @@ export default function CalendarTab() {
     const result = await removeActivity(index, target, { silent: true }).catch(err => {
       if (err?.code === 'ACTIVITY_MOVED') {
         toast.error(`${label} moved; the list was refreshed`);
-        fetchData();
+        refetch();
       } else {
         toast.error(`Failed to remove ${label}`);
       }
@@ -110,25 +93,21 @@ export default function CalendarTab() {
     setRemovingKeys([...removingRef.current]);
     if (result) {
       toast.success(`Removed ${label}`);
-      // A read started before this delete may still show the row, so it is dropped;
-      // if one was pending, refetch so the list is not left without a fresh read.
-      const readPending = readsInFlightRef.current > 0;
-      generationRef.current++;
       const matches = activityMatcher(target);
       if (!matches) {
         // A row with neither id nor name cannot be matched to a slot, so take the server's list.
-        fetchData();
+        refetch();
       } else {
         // Budgets are independent per activity, so dropping this entry matches the
         // server without a refetch. Match the slot by identity: an earlier removal
-        // may have shifted it, and a newer read may already have dropped it.
-        setData(prev => {
+        // may have shifted it, and a newer read may already have dropped it. A read
+        // already in flight is superseded and re-run (reconcilePending).
+        updateData(prev => {
           if (!prev?.budgets) return prev;
           const at = matches(prev.budgets[index]) ? index : prev.budgets.findIndex(matches);
           if (at === -1) return prev;
           return { ...prev, budgets: prev.budgets.filter((_, i) => i !== at) };
-        });
-        if (readPending) fetchData();
+        }, { reconcilePending: true });
       }
     }
   };
@@ -141,7 +120,7 @@ export default function CalendarTab() {
       if (err?.code === 'ACTIVITY_MOVED') {
         toast.error(`${label} moved; the list was refreshed`);
         setEditingKey(null);
-        fetchData();
+        refetch();
       } else {
         toast.error(err?.message || `Failed to save ${label}`);
       }
@@ -150,7 +129,7 @@ export default function CalendarTab() {
     if (!result) return false;
     toast.success(`Saved ${fields.name}`);
     setEditingKey(null);
-    fetchData();
+    refetch();
     return true;
   };
 
@@ -158,13 +137,13 @@ export default function CalendarTab() {
     const result = await addLifeEvent(event).catch(() => null);
     if (result) {
       toast.success(`Added ${event.name}`);
-      fetchData();
+      refetch();
     }
   }, (event) => event.name);
 
   const handleToggleEvent = async (id, enabled) => {
     const result = await updateLifeEvent(id, { enabled }).catch(() => null);
-    if (result) fetchData();
+    if (result) refetch();
   };
 
   const handleRemoveEvent = async (id) => {
@@ -172,7 +151,7 @@ export default function CalendarTab() {
     const result = await removeLifeEvent(id).catch(() => null);
     if (result) {
       toast.success(`Removed ${event?.name || 'event'}`);
-      fetchData();
+      refetch();
     }
   };
 
@@ -184,13 +163,14 @@ export default function CalendarTab() {
     );
   }
 
-  if (error || data?.error) {
-    const isBirthDateMissing = (error || data?.error || '').includes('Birth date not set');
+  if (failed || data?.error) {
+    const message = failed ? error.message : data.error;
+    const isBirthDateMissing = (message || '').includes('Birth date not set');
     return (
       <div className="text-center py-12 max-w-md mx-auto">
         <Calendar size={48} className="text-gray-600 mx-auto mb-4" />
         <p className="text-gray-400 mb-2">Life calendar unavailable</p>
-        <p className="text-sm text-gray-500 mb-4">{error || data.error}</p>
+        <p className="text-sm text-gray-500 mb-4">{message}</p>
         {isBirthDateMissing && (
           <div className="space-y-3">
             <Link
@@ -216,6 +196,7 @@ export default function CalendarTab() {
 
   return (
     <div className="space-y-4">
+      <RefreshFailureNotice what="the life calendar" show={refreshFailed} onRetry={refetch} />
       {/* Top summary row: age + progress + key stats */}
       <div className="bg-port-card border border-port-border rounded-lg p-3">
         <div className="flex flex-wrap items-center gap-4">

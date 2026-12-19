@@ -1,5 +1,6 @@
 /** Share the MeatSpace substance log's history, entry drafts, and quick-add button management. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMeatspaceResource } from './useMeatspaceResource';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import { getAppleHealthCorrelation } from '../../services/apiHealth.js';
@@ -8,11 +9,17 @@ import toast from '../ui/Toast';
 
 const DAYS_PER_PAGE = 50;
 
-export default function useSubstanceLog({ getSummary, entry, button }) {
-  const [summary, setSummary] = useState(null);
-  const [allEntries, setAllEntries] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+// `resources` names the meatspace:changed resources that invalidate this log's reads.
+export default function useSubstanceLog({ getSummary, entry, button, resources }) {
+  // Summary and history are separate reads so one failing keeps the other (and its
+  // own last loaded data) on screen. Mutations here refetch explicitly; the socket
+  // events cover mirrored writers (MortalLoom sync, backup restore).
+  const { data: summary, loading: summaryLoading, error: summaryError, refetch: refetchSummary } = useMeatspaceResource(
+    resources, () => getSummary({ silent: true }));
+  const { data: allEntries, loading: entriesLoading, error: entriesError, refetch: refetchEntries } = useMeatspaceResource(
+    resources, () => entry.read(undefined, undefined, { silent: true }));
+  const loading = summaryLoading || entriesLoading;
+  const loadFailed = summaryError != null || entriesError != null;
   const [logging, setLogging] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [visibleDays, setVisibleDays] = useState(DAYS_PER_PAGE);
@@ -31,7 +38,6 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
   const [buttonForm, setButtonForm] = useState(button.emptyDraft);
 
   const [chartView, setChartView] = useState('30d');
-  const [correlationData, setCorrelationData] = useState(null);
 
   const cancelEditButton = useCallback(() => {
     setEditingButtonIdx(null);
@@ -49,25 +55,11 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
     if (!ok) cancelEditButton();
   }, [button, cancelEditButton]);
 
-  const fetchData = useCallback(async () => {
-    const [summaryResult, entriesResult] = await Promise.allSettled([
-      getSummary({ silent: true }),
-      entry.read(undefined, undefined, { silent: true })
-    ]);
-    // Keep previously loaded data visible when either read fails.
-    if (summaryResult.status === 'fulfilled') setSummary(summaryResult.value);
-    if (entriesResult.status === 'fulfilled') setAllEntries(entriesResult.value);
-    setLoadFailed(summaryResult.status === 'rejected' || entriesResult.status === 'rejected');
-    setLoading(false);
-  }, [getSummary, entry]);
+  const fetchData = useCallback(() => Promise.all([refetchSummary(), refetchEntries()]), [refetchSummary, refetchEntries]);
 
   useEffect(() => {
     fetchButtons();
   }, [fetchButtons]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData, refreshKey]);
 
   const { correlationFrom, correlationTo } = useMemo(() => {
     const days = { '7d': 7, '30d': 30, '90d': 90 }[chartView] || 30;
@@ -76,13 +68,18 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
     return { correlationFrom: localDateKey(d), correlationTo: localDateKey() };
   }, [chartView]);
 
-  useEffect(() => {
-    let active = true;
-    getAppleHealthCorrelation(correlationFrom, correlationTo, { silent: true })
-      .then(data => { if (active) setCorrelationData(data); })
-      .catch(() => { if (active) setCorrelationData(null); });
-    return () => { active = false; };
-  }, [correlationFrom, correlationTo]);
+  // Apple Health imports change the correlation inputs too. A failed refresh keeps the last chart data.
+  const { data: correlationData } = useMeatspaceResource(
+    [...resources, 'healthBody'],
+    () => getAppleHealthCorrelation(correlationFrom, correlationTo, { silent: true }),
+    { resourceKey: `${correlationFrom}:${correlationTo}` }
+  );
+
+  // Own writes refetch directly; the socket events only cover other writers.
+  const refreshAfterMutation = () => {
+    setRefreshKey(k => k + 1);
+    fetchData();
+  };
 
   const logEntry = async (payload) => {
     setLogging(true);
@@ -93,7 +90,7 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
 
   const handleQuickAdd = async (record, date) => {
     await logEntry({ ...entry.fromButton(record), count: 1, date: date || undefined });
-    setRefreshKey(k => k + 1);
+    refreshAfterMutation();
   };
 
   const handleCustomAdd = async (event, date, extraFields) => {
@@ -107,12 +104,12 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
     // Keep the draft when the request fails.
     if (!result) return;
     setEntryForm(entry.emptyDraft);
-    setRefreshKey(k => k + 1);
+    refreshAfterMutation();
   };
 
   const handleRemove = async (entryDate, index, id) => {
     await entry.remove(entryDate, index, id).catch(() => null);
-    setRefreshKey(k => k + 1);
+    refreshAfterMutation();
   };
 
   const startEdit = (entryDate, index, record) => {
@@ -134,7 +131,7 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
     // Keep the editor open without refreshing the row underneath the draft.
     if (!result) return;
     cancelEdit();
-    setRefreshKey(k => k + 1);
+    refreshAfterMutation();
   };
 
   const handleAddButton = useSingleFlight(async () => {
