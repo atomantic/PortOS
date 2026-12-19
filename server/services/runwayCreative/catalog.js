@@ -373,5 +373,18 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, re
     tool: generationTools[kind], args, videoReference, imageReference: referenceImages.length ? references : null,
     frames: frames ? controls.frames : null, frameArg: (name, url) => frameValue(tool, name, url),
     acceptsArgs: value => supportsCall(tool, value),
+    estimateCredits: () => estimateCredits(client, tools, args),
   };
+}
+
+// Only a tool whose name says it estimates is called: a dry-run or preview tool could still bill.
+const ESTIMATE_TOOL = /^estimate_(credits?|cost|generate_video)$/;
+const estimateSchema = z.object({ credits: z.number().min(0).finite() });
+
+/** Workspace credits Runway estimates for these args, or null when no estimator is advertised or it declines. */
+async function estimateCredits(client, tools, { startFrame, endFrame, ...args }) {
+  const estimator = tools.find(item => ESTIMATE_TOOL.test(item.name) && supportsCall(item, args));
+  if (!estimator) return null;
+  const parsed = readStructured(await client.call(estimator.name, args), estimateSchema);
+  return parsed.success ? parsed.data.credits : null;
 }

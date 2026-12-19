@@ -78,9 +78,11 @@ const stillNames = request => request.kind === 'video'
 export async function previewRunwayCreative(request) {
   const stills = await readStills(request);
   return withClient(async (client) => {
-    const { args, frames } = await verifyCreativeSubmission(client, request);
+    const { args, frames, estimateCredits } = await verifyCreativeSubmission(client, request);
     assertStageable(stills, frames);
+    const credits = await estimateCredits().catch(() => null);
     return {
+      credits,
       model: request.model, prompt: args.promptText,
       settings: {
         duration: args.duration, ratio: args.ratio, ...(args.resolution ? { resolution: args.resolution } : {}),

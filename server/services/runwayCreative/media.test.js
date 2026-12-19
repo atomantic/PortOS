@@ -588,6 +588,19 @@ describe('Runway Creative video with gallery frames, duration and settings', () 
     expect(paidCalls()).toEqual([]);
   });
 
+  it('shows a credit estimate only from an advertised estimate tool, and never calls a dry-run tool', async () => {
+    const body = { ...clip, duration: 6, resolution: '720p' };
+    const base = await mocks.listTools();
+    mocks.listTools.mockResolvedValue([...base, tool('dry_run_video', ['promptText', 'model', 'rationale', 'duration', 'ratio', 'resolution'])]);
+    expect((await post('preview', body)).body.credits).toBeNull();
+    mocks.listTools.mockResolvedValue([...base, tool('estimate_credits', ['promptText', 'model', 'rationale', 'duration', 'ratio', 'resolution'])]);
+    const call = mocks.call.getMockImplementation();
+    mocks.call.mockImplementation(async (name, args) => name === 'estimate_credits'
+      ? { structuredContent: { credits: 42 } } : call(name, args));
+    expect((await post('preview', body)).body.credits).toBe(42);
+    expect(paidCalls()).toEqual([]);
+  });
+
   it.each([
     ['an invalid duration for the resolution', { duration: 6, resolution: '1080p' }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
     ['a duration the model does not list', { duration: 9 }, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE'],
