@@ -243,7 +243,7 @@ it('partitions complete browser profiles before per-shard memo reuse and preserv
     const animaticOwner = owner('services/musicVideo/animaticCapture.browser.test.js');
     expect(animaticOwner).toBe(owner('services/musicVideo/documentTemplateParity.browser.test.js'));
     expect(animaticOwner).not.toBe(owner('routes/musicVideoRichAuthoring.browser.test.js'));
-    const gpu = 'lib/filmLookGpu.browser.test.js';
+    const gpu = 'lib/film/filmLookGpu.browser.test.js';
     expect(owner(gpu)).toBe(0);
     expect(selections.smoke[1]).toContain(gpu);
     expect(selections.smoke[0]).toContain('services/musicVideo/animaticCapture.browser.test.js');

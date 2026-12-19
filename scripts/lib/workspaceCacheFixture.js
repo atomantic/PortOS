@@ -86,7 +86,7 @@ function checkout(host, name, workspace, configName, dependencies) {
     for (const file of ['src/test/timeouts.js', 'vite.fsAllow.js', 'vite.react.js']) copyFileSync(join(REPO, 'client', file), join(root, file));
   }
   if (workspace === 'server' && configName === 'vitest.config.js') {
-    put(join(root, 'lib/filmLook.browser.test.js'), "import { test, expect } from 'vitest'; test('synthetic capture project', () => expect(true).toBe(true));");
+    put(join(root, 'lib/film/filmLook.browser.test.js'), "import { test, expect } from 'vitest'; test('synthetic capture project', () => expect(true).toBe(true));");
   }
   // Exercise the documented npm command's loader, including the DB entry point.
   const scripts = JSON.parse(readFileSync(join(REPO, workspace, 'package.json'), 'utf8')).scripts;

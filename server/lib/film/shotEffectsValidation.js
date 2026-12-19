@@ -38,7 +38,7 @@ export const shotCutEffectSchema = z.object({
 
 // Per-shot finishing fields shared by Music Video scenes and Film draft shots.
 export const shotFinishingFields = {
-  // The shot's own film look (lib/filmLook.js); null follows the camera/project look.
+  // The shot's own film look (lib/film/filmLook.js); null follows the camera/project look.
   filmLook: filmLookSchema.nullable().optional(),
   // A glitch over the cut into / out of this shot (musicVideoTransitions.js); null clears it.
   transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).nullable().optional(),

@@ -3,7 +3,7 @@
  * copy beside the original (the original is never changed).
  *
  * The bake renders the SAME SVG filter the live preview and the final render
- * use (lib/filmLook.js), in the sandboxed composition browser: a one-file page
+ * use (lib/film/filmLook.js), in the sandboxed composition browser: a one-file page
  * sized to the image, the image filtered on its root, one screenshot. So what
  * the editor shows on a phone is what lands in the gallery, at the image's own
  * resolution.
