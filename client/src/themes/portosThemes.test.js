@@ -217,6 +217,11 @@ describe('shared twelve-theme color contract', () => {
   );
 });
 
+it('matches legacy foreground utilities at token boundaries, not inside state variants', () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'), 'utf8');
+  expect(css).not.toMatch(/\[class\s*\*=\s*["']text-/);
+});
+
 describe('themed input placeholder contrast', () => {
   const entries = Object.values(THEMES);
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'), 'utf8');

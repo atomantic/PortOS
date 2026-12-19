@@ -109,6 +109,52 @@ describe.skipIf(!chrome)('theme chooser', () => {
     }
   }, 45000);
 
+  it.each(THEME_IDS)('applies legacy text variants only in their active state on %s', async themeId => {
+    const page = await browser.newPage();
+    try {
+      await page.addInitScript(id => localStorage.setItem('portos-theme', id), themeId);
+      await page.route('**/api/**', route => route.fulfill({ json: {} }));
+      await page.goto(`${origin}theme-switcher-test`);
+      await page.waitForFunction(id => document.documentElement.dataset.portTheme === id, themeId);
+      await page.evaluate(() => {
+        const fixture = document.createElement('div');
+        fixture.innerHTML = `
+          <button id="remove" class="text-gray-500 hover:text-red-400">Remove</button>
+          <button id="close" class="text-gray-400 hover:text-white">Close</button>
+          <input id="field" class="text-white placeholder:text-gray-600" placeholder="Enter value">
+          <a href="#field" id="skip" class="focus:bg-port-accent focus:text-port-on-accent">Skip</a>
+        `;
+        document.body.append(fixture);
+      });
+      const remove = page.locator('#remove');
+      const close = page.locator('#close');
+      const field = page.locator('#field');
+      const skip = page.locator('#skip');
+      const color = (locator, pseudo = null) => locator.evaluate((element, pseudo) =>
+        getComputedStyle(element, pseudo).color, pseudo);
+      const ink = name => `rgb(${THEMES[themeId].colors[name].split(' ').join(', ')})`;
+
+      expect(await color(remove)).toBe(ink('--port-text-muted'));
+      expect(await color(close)).toBe(ink('--port-text-muted'));
+      expect(await color(field, '::placeholder')).toBe(ink('--port-text-muted'));
+      await field.fill('Typed text');
+      expect(await color(field)).toBe(ink('--port-text'));
+
+      await remove.hover();
+      await expect.poll(() => color(remove)).toBe(ink('--port-error-text'));
+      await close.hover();
+      await expect.poll(() => color(remove)).toBe(ink('--port-text-muted'));
+      await expect.poll(() => color(close)).toBe(ink('--port-text'));
+
+      await skip.focus();
+      await expect.poll(() => color(skip)).toBe(ink('--port-on-accent'));
+      await expect.poll(() => skip.evaluate(element => getComputedStyle(element).backgroundColor))
+        .toBe(ink('--port-accent'));
+    } finally {
+      await page.close();
+    }
+  }, 15000);
+
   it.each([{ width: 640, height: 400 }, { width: 360, height: 400 }, { width: 1280, height: 800 }])(
     'keeps selected and keyboard-focused themes visible at $width×$height', async ({ width, height }) => {
       const page = await browser.newPage({ viewport: { width, height } });
