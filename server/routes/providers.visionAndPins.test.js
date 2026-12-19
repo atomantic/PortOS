@@ -9,6 +9,7 @@ import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { request } from '../lib/testHelper.js';
 import { getProviderById } from '../services/provider/providers.js';
 import { createPortOSProviderRoutes } from './providers.js';
+import { ensureManagedRuntimeReady } from '../services/provider/providerExecutionReadiness.js';
 
 vi.mock('../lib/paths.js', async original => {
   const { lazyTempDataRoot, makePathsProxy } = await import('../lib/mockPathsDataRoot.js');
@@ -87,6 +88,44 @@ describe('provider vision test', () => {
     expect(res.status).toBe(404);
     expect(res.body.code).toBe('SCREENSHOT_NOT_FOUND');
     expect(fetchWithTimeout).not.toHaveBeenCalled();
+  });
+
+  it('returns 503 when the managed runtime cannot wake, without calling the endpoint', async () => {
+    await mkdir(PATHS.screenshots, { recursive: true });
+    await copyFile(new URL('../../data.reference/templates/character-reference-sheet.png', import.meta.url), join(PATHS.screenshots, screenshot));
+    ensureManagedRuntimeReady.mockResolvedValueOnce({ success: false, error: 'runtime did not start' });
+
+    const res = await request(app()).post(testRoute).send({ imagePath: screenshot, expectedContent: ['boat'] });
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('MANAGED_RUNTIME_UNAVAILABLE');
+    expect(fetchWithTimeout).not.toHaveBeenCalled();
+  });
+
+  it('returns 502 with bounded text when the vision endpoint replies non-2xx', async () => {
+    await mkdir(PATHS.screenshots, { recursive: true });
+    await copyFile(new URL('../../data.reference/templates/character-reference-sheet.png', import.meta.url), join(PATHS.screenshots, screenshot));
+    fetchWithTimeout.mockResolvedValueOnce(new Response('upstream down '.repeat(200), { status: 500 }));
+
+    const res = await request(app()).post(testRoute).send({ imagePath: screenshot, expectedContent: ['boat'] });
+
+    expect(res.status).toBe(502);
+    expect(res.body.code).toBe('VISION_API_ERROR');
+    expect(res.body.error.length).toBeLessThan(600);
+  });
+
+  it('returns 502 when the vision endpoint is unreachable and 504 on timeout', async () => {
+    await mkdir(PATHS.screenshots, { recursive: true });
+    await copyFile(new URL('../../data.reference/templates/character-reference-sheet.png', import.meta.url), join(PATHS.screenshots, screenshot));
+    fetchWithTimeout.mockRejectedValueOnce(new TypeError('fetch failed'));
+
+    const unreachable = await request(app()).post(testRoute).send({ imagePath: screenshot, expectedContent: ['boat'] });
+    expect(unreachable.status).toBe(502);
+    expect(unreachable.body.code).toBe('VISION_API_UNREACHABLE');
+
+    fetchWithTimeout.mockRejectedValueOnce(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+    const timedOut = await request(app()).post(testRoute).send({ imagePath: screenshot, expectedContent: ['boat'] });
+    expect(timedOut.status).toBe(504);
   });
 
   it.each(['boat', 'train'])('reports whether the vision response contains %s', async expectedTerm => {

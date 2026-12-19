@@ -212,6 +212,70 @@ describe('Vision Test Service', () => {
       })).rejects.toThrow('Vision API error 500');
     });
 
+    it('maps upstream HTTP errors to a typed 502 with bounded error text', async () => {
+      getProviderById.mockResolvedValue(mockProvider);
+      resolveScreenshot.mockReturnValue('/mock/screenshots/image.png');
+      readFile.mockResolvedValue(mockImageBuffer);
+
+      global.fetch.mockResolvedValue({
+        ok: false,
+        status: 503,
+        text: () => Promise.resolve('x'.repeat(2000))
+      });
+
+      const err = await testVision({
+        imagePath: '/test/image.png',
+        prompt: 'Describe this image',
+        expectedContent: ['test']
+      }).catch(e => e);
+
+      expect(err.status).toBe(502);
+      expect(err.code).toBe('VISION_API_ERROR');
+      expect(err.context).toEqual({ upstreamStatus: 503 });
+      expect(err.message.length).toBeLessThan(600);
+    });
+
+    it('maps network refusals to a typed 502 but keeps timeouts as TimeoutError', async () => {
+      getProviderById.mockResolvedValue(mockProvider);
+      resolveScreenshot.mockReturnValue('/mock/screenshots/image.png');
+      readFile.mockResolvedValue(mockImageBuffer);
+
+      global.fetch.mockRejectedValueOnce(new TypeError('fetch failed'));
+      const refused = await testVision({
+        imagePath: '/test/image.png',
+        prompt: 'Describe this image',
+        expectedContent: ['test']
+      }).catch(e => e);
+      expect(refused.status).toBe(502);
+      expect(refused.code).toBe('VISION_API_UNREACHABLE');
+
+      global.fetch.mockRejectedValueOnce(Object.assign(new Error('timed out'), { name: 'TimeoutError' }));
+      const timedOut = await testVision({
+        imagePath: '/test/image.png',
+        prompt: 'Describe this image',
+        expectedContent: ['test']
+      }).catch(e => e);
+      expect(timedOut.name).toBe('TimeoutError');
+      expect(timedOut.status).toBeUndefined();
+    });
+
+    it('reports a failed managed-runtime wake as a typed 503', async () => {
+      getProviderById.mockResolvedValue(mockProvider);
+      resolveScreenshot.mockReturnValue('/mock/screenshots/image.png');
+      readFile.mockResolvedValue(mockImageBuffer);
+      ensureManagedRuntimeReady.mockResolvedValueOnce({ success: false, error: 'runtime did not start' });
+
+      const err = await testVision({
+        imagePath: '/test/image.png',
+        prompt: 'Describe this image',
+        expectedContent: ['test']
+      }).catch(e => e);
+
+      expect(err.status).toBe(503);
+      expect(err.code).toBe('MANAGED_RUNTIME_UNAVAILABLE');
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
     it('should use custom model when specified', async () => {
       getProviderById.mockResolvedValue(mockProvider);
       resolveScreenshot.mockReturnValue('/mock/screenshots/image.png');
