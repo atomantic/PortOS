@@ -185,6 +185,37 @@ shot advances. Lyrics and host overlays draw above the combined picture. For
 an older Canvas document that skips a selected wipe, use **Update layered engine** in
 Document source to keep the authored sections and add wipe rendering.
 
+## Check story and continuity
+
+For a narrative, look at the opening without the synopsis. Can a new viewer tell
+who is there, what the character wants and why the central image matters? Show
+who reaches for a prop before cutting to a hand. Give a transformation a visible
+trigger and keep its effects consistent. Put a readable action before a change
+of expression. Use **Shot intent** in Treatment to record the starting state,
+timed actions and reactions, camera constraints and what would prove the beat.
+Apply the direction to the board.
+
+From **Board** or **Produce**, open **Contact sheet** and choose **Compare
+continuity**. Pick a reference shot and compare a neighbor or a distant return.
+The comparison includes decided and imported shots regardless of the pending
+filter. Start with the pictures alone. Compare landmarks at similar angles,
+body and prop proportions, contact points, surface state and drawing style.
+If the starting image already contradicts the story, fix the layout before
+animating it.
+
+**Show direction** reveals the applied intent and selected start frame check.
+The intent count measures authored instructions. A shot-sheet checkmark does
+not verify the frame. A reaction with no earlier action in the same shot can
+be intentional. Check the preceding shot for its cause. **Play cached shots**
+opens independent muted previews where available. Check stale warnings.
+The comparison never requests a new render or records approval.
+
+Before batching, cut a short test around the hardest interaction. Watch the
+actual transition in a continuous proof, first muted and then with the song.
+Follow each moving part against a fixed landmark. After trimming, verify
+that the cause is still visible before the reaction. Recheck neighboring
+cuts and distant returns whenever you replace a take.
+
 ## Compare takes
 
 Open **Compare takes** in a shot's **Clip** tab when it has two or more video

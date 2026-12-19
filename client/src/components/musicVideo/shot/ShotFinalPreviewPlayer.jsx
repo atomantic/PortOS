@@ -49,7 +49,7 @@ const shotPreviewInputsKey = (project, scene) => JSON.stringify([
  * end of its timeline span, with the final film look applied) and offers a
  * one-shot re-render when the shot was edited after the last final render.
  */
-export default function ShotFinalPreviewPlayer({ project, scene, disabled = false }) {
+export default function ShotFinalPreviewPlayer({ project, scene, disabled = false, readOnly = false }) {
   const projectId = project?.id;
   const sceneId = scene?.sceneId;
   const inputsKey = useMemo(() => shotPreviewInputsKey(project, scene), [project, scene]);
@@ -136,7 +136,7 @@ export default function ShotFinalPreviewPlayer({ project, scene, disabled = fals
           ) : (
             <>
               <p>{UNAVAILABLE_MESSAGES[data?.reason] || 'Final-look preview is not cached for this shot yet.'}</p>
-              {data?.canRender && (
+              {!readOnly && data?.canRender && (
                 <button type="button" className={BUTTON} onClick={handleRender} disabled={disabled || rendering}>
                   <Film size={12} aria-hidden="true" /> Render shot preview
                 </button>
@@ -156,7 +156,7 @@ export default function ShotFinalPreviewPlayer({ project, scene, disabled = fals
               Edited since final render
             </span>
           )}
-          {data.canRender && (data.stale || rendering) && (
+          {!readOnly && data.canRender && (data.stale || rendering) && (
             <button type="button" className={`${BUTTON} ml-auto`} onClick={handleRender} disabled={disabled || rendering}>
               {rendering
                 ? <><Activity size={12} className="animate-spin" aria-hidden="true" /> Rendering…</>

@@ -1,6 +1,8 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { RefreshCw } from '../icons';
 import Drawer from '../Drawer.jsx';
+import ContinuityComparison from './shot/ContinuityComparison.jsx';
+import { shotButtonClass } from './controlClasses.js';
 import SceneTakeStrip from './scene/SceneTakeStrip.jsx';
 import { sceneHasPendingDecision } from '../../lib/musicVideoTakes.js';
 
@@ -22,6 +24,8 @@ export default function ContactSheetDrawer({
 }) {
   const listRef = useRef(null);
   const allScenes = project?.scenes || [];
+  const [comparing, setComparing] = useState(false);
+  const compare = comparing && allScenes.length > 1;
   const scenes = useMemo(
     () => (pendingOnly ? allScenes.filter(sceneHasPendingDecision) : allScenes),
     [allScenes, pendingOnly],
@@ -45,7 +49,16 @@ export default function ContactSheetDrawer({
 
   return (
     <Drawer open={open} onClose={onClose} title="Contact sheet" subtitle={project?.name} size="xl" closeLabel="Close contact sheet">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      {allScenes.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" className={shotButtonClass} aria-pressed={compare} onClick={() => setComparing(!compare)}>
+            {compare ? 'Back to takes' : 'Compare continuity'}
+          </button>
+          <span className="text-xs text-port-text-muted">Shot intent · {allScenes.filter((scene) => scene.direction?.actionContract).length} of {allScenes.length}</span>
+        </div>
+      )}
+      {compare && <ContinuityComparison key={project.id} project={project} onOpenPreview={onOpenPreview} />}
+      <div className="mb-3 flex items-center justify-between gap-2" hidden={compare}>
         <label className="flex items-center gap-2 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <input type="checkbox" checked={pendingOnly} onChange={(e) => onPendingOnlyChange?.(e.target.checked)} />
           Pending decisions
@@ -53,8 +66,8 @@ export default function ContactSheetDrawer({
         <span className="text-[11px] text-port-text-muted">{scenes.length} of {allScenes.length} scenes</span>
       </div>
       {allScenes.length === 0 && <p className="text-sm text-port-text-muted">No scenes yet.</p>}
-      {allScenes.length > 0 && scenes.length === 0 && <p className="text-sm text-port-text-muted">No scenes have undecided candidates.</p>}
-      <ol ref={listRef} onKeyDown={onKeyDown} className="space-y-3">
+      {!compare && allScenes.length > 0 && scenes.length === 0 && <p className="text-sm text-port-text-muted">No scenes have undecided candidates.</p>}
+      <ol hidden={compare} ref={listRef} onKeyDown={onKeyDown} className="space-y-3">
         {scenes.map((scene) => {
           const index = allScenes.indexOf(scene);
           return (

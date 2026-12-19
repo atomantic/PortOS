@@ -28,6 +28,8 @@ describe('planStripTimes (#9272)', () => {
     const prompt = buildAutoReviewPrompt({ spanSec: 20, sections: sections(2, 20), frameTimes: [1.5, 12], tiled: true });
     expect(prompt).toContain('1.50s, 12.00s');
     expect(prompt).toContain('contact sheets');
+    expect(prompt).toContain('adjacent shots and distant returns within the excerpt');
+    expect(prompt).toContain('cause outside this excerpt is insufficient evidence');
   });
 
   it('frames the concept as whole-video context so a shot is judged on its own intent', () => {

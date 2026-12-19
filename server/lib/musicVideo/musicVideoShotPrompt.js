@@ -64,8 +64,8 @@ export const authoredShotPrompt = (scene) => scene?.prompt?.trim() || storyboard
  * fixes, so prompts don't grow with each review round.
  */
 const PROMPT_WRITING_SHARED = 'Name people, places and cameras by name, and leave out what the shot\'s references, look, sheet, camera rule, camera move and route already carry (faces, wardrobe, props, set dressing, period, lighting rules). When revising, rewrite the whole prompt to this length; never append rules to it.';
-export const FRAME_PROMPT_WRITING = `Write the frame prompt as one still picture in one to three plain sentences, about 50 words at most: who is in frame and where, their pose and the framing. No motion. An in-world camera's holder may show at the edge of frame. ${PROMPT_WRITING_SHARED}`;
-export const CLIP_PROMPT_WRITING = `Write the clip prompt in one to three plain sentences, about 50 words at most: one main action, what moves and which way, what the camera does and how the shot ends. It starts from the frame, so never repeat what the frame prompt already shows. ${PROMPT_WRITING_SHARED}`;
+export const FRAME_PROMPT_WRITING = `Write the frame prompt as one still picture in one to three plain sentences, about 50 words at most: who is in frame and where, their pose and the framing. No motion. Stage the state before the action. Preserve relative scale. For an insert, show whose body part or prop it is. Describe surfaces literally so a later transformation does not appear early. An in-world camera's holder may show at the edge of frame. ${PROMPT_WRITING_SHARED}`;
+export const CLIP_PROMPT_WRITING = `Write the clip prompt in one to three plain sentences, about 50 words at most: one main action, what moves and which way, what the camera does and how the shot ends. Keep attachments and contact points physically consistent. Choose a view that shows the direction of travel against a fixed landmark. Let any reaction follow its visible trigger. It starts from the frame, so never repeat what the frame prompt already shows. ${PROMPT_WRITING_SHARED}`;
 
 const addition = (id, label, text) => {
   const trimmed = typeof text === 'string' ? text.trim() : '';
