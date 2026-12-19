@@ -34,7 +34,7 @@ import { MUSIC_VIDEO_AUTOMATION_TOOLS } from '../../../lib/musicVideo/musicVideo
 import { falSceneTake, isPerformanceScene, performanceBlockedReason, runwaySceneTake } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { isContinuingScene } from '../../../lib/musicVideo/musicVideoSourceTake.js';
 import { getRunwayVideoModel } from '../../../lib/runwayVideoModels.js';
-import { supportsCloudModelOverride } from '../../../lib/imageGenCapabilities.js';
+import { supportsCloudModelOverride } from '../../../lib/image/imageGenCapabilities.js';
 import { resolveVideoSupportedModes } from '../../../lib/video/videoModeProfiles.js';
 import { isHardwareCompatible } from '../../../lib/systemCapabilities.js';
 import { poolHasRoute, routeKey } from './production.js';

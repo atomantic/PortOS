@@ -4,9 +4,9 @@ import { pickGuideMedia, rejectedReferenceKeys } from '../../lib/catalog/catalog
 import { promptAddition } from '../../lib/modelInput.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
-import { maxInputImages } from '../../lib/imageGenCapabilities.js';
+import { maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
-import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../lib/imageLimits.js';
+import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../lib/image/imageLimits.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';

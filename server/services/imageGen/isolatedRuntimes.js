@@ -1,6 +1,6 @@
 /** Dispatch metadata and adapters for self-managed local image runtimes. */
 import { ServerError } from '../../lib/errorHandler.js';
-import { IMAGE_RUNTIME, IMAGE_RUNTIME_READINESS, IMAGE_RUNTIME_REMEDY } from '../../lib/imageRuntimeRemedies.js';
+import { IMAGE_RUNTIME, IMAGE_RUNTIME_READINESS, IMAGE_RUNTIME_REMEDY } from '../../lib/image/imageRuntimeRemedies.js';
 import { diagnoseFlux3Runtime, flux3Env, flux3RenderArgs, resolveFlux3Snapshot } from './flux3Runtime.js';
 import {
   diagnoseMinimaxH3ImageRuntime, loadMinimaxH3Runtime, minimaxH3ImageEnv, minimaxH3ImageRenderArgs, minimaxH3ImageWeightsCached,

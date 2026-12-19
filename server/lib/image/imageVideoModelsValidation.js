@@ -1,7 +1,7 @@
 // Zod request schemas for the image video models routes.
 
-import { z } from './schema/index.js';
-import { ADDABLE_IMAGE_RUNNERS, ADDABLE_VIDEO_RUNTIMES } from './huggingfaceModel.js';
+import { z } from '../schema/index.js';
+import { ADDABLE_IMAGE_RUNNERS, ADDABLE_VIDEO_RUNTIMES } from '../huggingfaceModel.js';
 
 export const availabilitySchema = z.object({ enabled: z.boolean() }).strict();
 

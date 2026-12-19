@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import sharp from 'sharp';
 import { deflateSync } from 'zlib';
-import { crc32 } from './zipWriter.js';
+import { crc32 } from '../zipWriter.js';
 import {
   describeFrameStats,
   isDegenerateFrame,

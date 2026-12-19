@@ -19,7 +19,7 @@ import { isAppleSilicon } from '../../lib/platform.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { verifyCachedRepoFiles } from '../../lib/hfCache.js';
 import { imageModelDownloadTargets } from '../../lib/mediaModels/metadata.js';
-import { IMAGE_RUNTIME_REMEDY } from '../../lib/imageRuntimeRemedies.js';
+import { IMAGE_RUNTIME_REMEDY } from '../../lib/image/imageRuntimeRemedies.js';
 import { assertMinimaxH3ImageInputs, MINIMAX_H3_IMAGE_STEPS } from '../../lib/localImageModelInputs.js';
 import { withoutServerSecretsEnv } from '../../lib/processEnv.js';
 

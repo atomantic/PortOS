@@ -19,7 +19,7 @@ import { getImageModels } from '../../lib/mediaModels.js';
 import { getSetupCheck } from './setup.js';
 import { isFlux2VenvHealthy, FLUX2_VENV_DEFAULT } from '../../lib/pythonSetup.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from './modes.js';
-import { IMAGE_RUNTIME, IMAGE_RUNTIME_LABELS, IMAGE_RUNTIME_READINESS, IMAGE_RUNTIME_REMEDY, imageRuntimeFor as imageRuntimeIdFor } from '../../lib/imageRuntimeRemedies.js';
+import { IMAGE_RUNTIME, IMAGE_RUNTIME_LABELS, IMAGE_RUNTIME_READINESS, IMAGE_RUNTIME_REMEDY, imageRuntimeFor as imageRuntimeIdFor } from '../../lib/image/imageRuntimeRemedies.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
 
 const { READY, UNAVAILABLE, UNKNOWN } = IMAGE_RUNTIME_READINESS;

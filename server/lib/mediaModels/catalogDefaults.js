@@ -1,6 +1,6 @@
 /** Shipped image and video catalog entries, weight pins, and model profiles. */
 
-import { MOSS_IMAGE_MODEL_ID, MINIMAX_H3_IMAGE_MODEL_ID } from '../imageRuntimeRemedies.js';
+import { MOSS_IMAGE_MODEL_ID, MINIMAX_H3_IMAGE_MODEL_ID } from '../image/imageRuntimeRemedies.js';
 import { flux2RepoRevision, diffusersRepoRevision } from '../runners.js';
 import { applyVideoDisclosures } from '../video/videoDisclosure.js';
 import { applyVideoFinishProfiles } from '../video/videoFinishProfiles.js';

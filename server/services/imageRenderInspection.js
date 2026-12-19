@@ -1,6 +1,6 @@
 /** Shared tool-free, prompt-bound inspection for generated reference images. */
 import { resolveGalleryImage } from '../lib/pathSafety.js';
-import { RENDER_DEFECTS } from '../lib/imageRenderQuality.js';
+import { RENDER_DEFECTS } from '../lib/image/imageRenderQuality.js';
 import { extractJson } from '../lib/jsonExtract.js';
 import { isOllamaBackedProvider } from '../lib/aiToolkit/internal/ollamaBacked.js';
 

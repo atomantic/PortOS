@@ -101,7 +101,7 @@ import { runPromptThroughProvider } from './promptRunner.js';
 import { editImageSidecar, readImageSidecar } from './imageGen/sidecarStore.js';
 import { stopRun } from './runner.js';
 import { getSettings, saveSettings } from './settings.js';
-import { MAX_CONFIRMATION_DEFECTS } from '../lib/imageVerification.js';
+import { MAX_CONFIRMATION_DEFECTS } from '../lib/image/imageVerification.js';
 
 describe('imageVerifier service settings and profiles', () => {
   it('reads verifier settings with defaults', async () => {

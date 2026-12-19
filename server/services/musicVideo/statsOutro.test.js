@@ -26,7 +26,7 @@ vi.mock('../../lib/ffmpeg.js', () => ({
     return { ok: true };
   },
 }));
-vi.mock('../../lib/imageThumbnail.js', () => ({ ensureImageThumbnail: async () => false }));
+vi.mock('../../lib/image/imageThumbnail.js', () => ({ ensureImageThumbnail: async () => false }));
 vi.mock('../mediaCollections.js', () => ({
   musicVideoCollectionId: (id) => `mvc-${id}`,
   getCollection: async () => ({ items: [{ kind: 'image', ref: 'floor.png' }, { kind: 'image', ref: 'photo.jpg' }, { kind: 'video', ref: 'clip-floor' }] }),

@@ -9,7 +9,7 @@ import { fableLoomMultipartUnsupported, prepareFableLoomImageParams } from './fa
 import { getRunwayImageModel, RUNWAY_IMAGE_DEFAULT_MODEL } from '../../lib/runwayImageModels.js';
 import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
 import { isEditCapableMode } from './modes.js';
-import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/imageInputProvenance.js';
+import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/image/imageInputProvenance.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
 import { FAL_IMAGE_DEFAULT_MODEL, falImageFamily } from '../../lib/falImageModels.js';
 import { HIGGSFIELD_IMAGE_DEFAULT_MODEL, higgsfieldImageFamily } from '../../lib/higgsfieldImageModels.js';

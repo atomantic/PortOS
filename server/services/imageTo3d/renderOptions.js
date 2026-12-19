@@ -9,8 +9,8 @@
  */
 
 import { randomInt } from 'node:crypto';
-import { RENDER_STEPS_MIN, RENDER_STEPS_MAX, RENDER_SEED_MAX, DETAIL_TIERS, ALPHA_MODES, SUBJECT_SCALE_MIN_EXCLUSIVE, SUBJECT_SCALE_MAX } from '../../lib/imageTo3dRenderLimits.js';
-export { RENDER_STEPS_MIN, RENDER_STEPS_MAX, RENDER_SEED_MAX, DETAIL_TIERS, ALPHA_MODES, SUBJECT_SCALE_MIN_EXCLUSIVE, SUBJECT_SCALE_MAX } from '../../lib/imageTo3dRenderLimits.js';
+import { RENDER_STEPS_MIN, RENDER_STEPS_MAX, RENDER_SEED_MAX, DETAIL_TIERS, ALPHA_MODES, SUBJECT_SCALE_MIN_EXCLUSIVE, SUBJECT_SCALE_MAX } from '../../lib/image/imageTo3dRenderLimits.js';
+export { RENDER_STEPS_MIN, RENDER_STEPS_MAX, RENDER_SEED_MAX, DETAIL_TIERS, ALPHA_MODES, SUBJECT_SCALE_MIN_EXCLUSIVE, SUBJECT_SCALE_MAX } from '../../lib/image/imageTo3dRenderLimits.js';
 
 /** A fresh random seed for an unpinned run. */
 export function randomRenderSeed() {

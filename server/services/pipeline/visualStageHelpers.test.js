@@ -18,7 +18,7 @@ vi.mock('../../lib/runners.js', () => ({ loraCompatKey: (...args) => mocks.loraC
 vi.mock('../characterLoraResolver.js', () => ({
   resolveCharacterLoras: (...args) => mocks.resolveCharacterLoras(...args),
 }));
-vi.mock('../../lib/imageCleanDefaults.js', () => ({
+vi.mock('../../lib/image/imageCleanDefaults.js', () => ({
   resolveImageCleaners: vi.fn(() => ({ cleanC2PA: false, denoise: false })),
 }));
 

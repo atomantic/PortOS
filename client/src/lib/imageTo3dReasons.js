@@ -1,10 +1,10 @@
 /**
- * Image-to-3D unavailable-reason labels (re-exported from `server/lib/imageTo3dReasons.js`) plus the `isTargetReady` readiness predicate.
+ * Image-to-3D unavailable-reason labels (re-exported from `server/lib/image/imageTo3dReasons.js`) plus the `isTargetReady` readiness predicate.
  *
  * The server returns stable kebab-case reason codes (`requires-cuda`, `cuda-probe-failed`, …) on every unavailable target; the label side the UI renders is the one definition in the server leaf.
  */
 
-export { UNAVAILABLE_REASONS, UNAVAILABLE_REASON_FALLBACK, unavailableReasonLabel } from '../../../server/lib/imageTo3dReasons.js';
+export { UNAVAILABLE_REASONS, UNAVAILABLE_REASON_FALLBACK, unavailableReasonLabel } from '../../../server/lib/image/imageTo3dReasons.js';
 
 /**
  * Is this target ready to render on this host? `installed` is TRI-STATE: `true` = local weights present, `false` = installable but not installed, `null` = no install concept (a hosted API lane), ready as soon as it is available.

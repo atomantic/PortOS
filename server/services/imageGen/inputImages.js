@@ -20,7 +20,7 @@
 import { readFile, writeFile } from 'fs/promises';
 import { basename, extname, join } from 'path';
 import { resolveImageInputPath } from '../../lib/fileUtils.js';
-import { stripImageMetadataPreservingOrientation } from '../../lib/imageClean.js';
+import { stripImageMetadataPreservingOrientation } from '../../lib/image/imageClean.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { maxInputImages } from './cloudProviderConfig.js';

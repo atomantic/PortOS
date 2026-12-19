@@ -10,7 +10,7 @@
  * Single source of truth: derive the array from `Object.values(...)`.
  *
  * The backend alphabets live in `lib/generationModes.js` and the per-backend
- * capability literals in `lib/imageGenCapabilities.js`, both below validation
+ * capability literals in `lib/image/imageGenCapabilities.js`, both below validation
  * and this service module. They are re-exported here so existing generation
  * callers keep the same service-local import path.
  */
@@ -28,7 +28,7 @@ import {
   EDIT_INCAPABLE_IMAGE_MODES,
   LOCAL_IMAGEGEN_DEFAULT_MODEL,
   isEditCapableMode,
-} from '../../lib/imageGenCapabilities.js';
+} from '../../lib/image/imageGenCapabilities.js';
 
 export {
   CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, IMAGE_GEN_MODES, QUEUEABLE_IMAGE_MODES,
@@ -37,7 +37,7 @@ export {
 // The queue resolver lives beside the install default it starts from (#23018).
 export { resolveQueueImageMode } from '../../lib/renderModeLadder.js';
 
-// The per-backend capability literals live in `lib/imageGenCapabilities.js`,
+// The per-backend capability literals live in `lib/image/imageGenCapabilities.js`,
 // a dependency-free leaf the browser bundle can import — this module cannot be,
 // because `editIncapableModeError` below needs `ServerError` and through it
 // Node's `events`. Re-exported here so every existing service-local import site

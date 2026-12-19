@@ -1,7 +1,7 @@
 import { query } from '../../lib/db.js';
 import { listSheetPointers } from '../../lib/sheetPointers.js';
 import { resolveGalleryImage, resolveImageRef } from '../../lib/pathSafety.js';
-import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/imageInputProvenance.js';
+import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/image/imageInputProvenance.js';
 
 // Only structured, direct provenance is evidence of a relationship. Prompts can
 // contain a whole production bible, and universe/collection membership does not

@@ -31,7 +31,7 @@ import {
 } from '../../lib/imageGenBackends';
 import useLocalImageRuntime from '../../hooks/useLocalImageRuntime';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
-import { resolveDefaultImageMode } from '../../../../server/lib/imageGenCapabilities.js';
+import { resolveDefaultImageMode } from '../../../../server/lib/image/imageGenCapabilities.js';
 import ImageGenBackendSections from './ImageGenBackendSections';
 import ImageGenProviderSections, { PARALLEL_FALLBACK, clampParallel } from './ImageGenProviderSections';
 import ImageGenServiceSections from './ImageGenServiceSections';
@@ -165,7 +165,7 @@ const mediaFormFromSettings = (s) => {
   const bounds = cx.parallelLimitBounds && Number.isFinite(cx.parallelLimitBounds.max)
     ? cx.parallelLimitBounds
     : PARALLEL_FALLBACK;
-  // Per-mode cleaner reads via the shared helper (mirrored from server/lib/imageClean.js).
+  // Per-mode cleaner reads via the shared helper (mirrored from server/lib/image/imageClean.js).
   const cleaners = Object.fromEntries([
     [IMAGE_GEN_MODE.EXTERNAL, ig.external], [IMAGE_GEN_MODE.LOCAL, ig.local], [IMAGE_GEN_MODE.CODEX, cx],
     [IMAGE_GEN_MODE.GROK, gk], [IMAGE_GEN_MODE.AGY, ay], [IMAGE_GEN_MODE.FAL, fl], [IMAGE_GEN_MODE.RUNWAY, ig.runway],

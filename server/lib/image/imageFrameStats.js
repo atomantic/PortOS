@@ -19,7 +19,7 @@
  */
 
 import { createHash } from 'crypto';
-import { createBoundedStateMap } from './boundedStateMap.js';
+import { createBoundedStateMap } from '../boundedStateMap.js';
 
 // Per-channel stdev (8-bit levels) under which a channel counts as flat. Half a level is below what an
 // 8-bit encoder can represent, so no real render lands beneath it; quantization noise sits far above.

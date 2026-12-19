@@ -17,7 +17,7 @@ import {
   matchCharactersInText, matchObjectsInText, matchPlacesInText,
 } from '../../lib/scenePrompt.js';
 import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/imageGenCapabilities.js';
+import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
 import { imageRuntimeFor } from '../imageGen/isolatedRuntimes.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';

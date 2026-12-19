@@ -30,7 +30,7 @@ import { RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_RESOLUTIONS } from './runwayImageM
 import { isPlausibleFalEndpointId } from './falImageModels.js';
 import { HIGGSFIELD_IMAGE_MODEL_IDS } from './higgsfieldImageModels.js';
 import { GOOGLE_IMAGE_MODEL_IDS } from './googleImageModels.js';
-import { MAX_IMAGE_EDGE } from './imageLimits.js';
+import { MAX_IMAGE_EDGE } from './image/imageLimits.js';
 
 const gpuReservationTime = z.string().datetime({ offset: true });
 export const gpuQuietHoursScheduleSchema = z.object({

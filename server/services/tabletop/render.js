@@ -44,7 +44,7 @@ export async function renderTabletopComponents(gameId, { componentIds, onlyMissi
     { resolveLocalImageModel }, { resolveImageCleaners },
   ] = await Promise.all([
     import('../mediaJobQueue/index.js'), import('../settings.js'), import('../imageGen/cloudProviderConfig.js'),
-    import('../imageGen/prepareParams.js'), import('../../lib/imageCleanDefaults.js'),
+    import('../imageGen/prepareParams.js'), import('../../lib/image/imageCleanDefaults.js'),
   ]);
   const game = await requireTabletopGame(gameId);
   const targets = selectComponentsToRender(game.components, { componentIds, onlyMissing });

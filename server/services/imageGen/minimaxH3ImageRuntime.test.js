@@ -12,7 +12,7 @@ vi.mock('../../lib/hfCache.js', () => ({ verifyCachedRepoFiles: (...args) => ver
 vi.mock('../../lib/platform.js', () => ({ isAppleSilicon: () => true }));
 
 import { getImageModels, imageModelDownloadTargets } from '../../lib/mediaModels.js';
-import { MINIMAX_H3_IMAGE_MODEL_ID } from '../../lib/imageRuntimeRemedies.js';
+import { MINIMAX_H3_IMAGE_MODEL_ID } from '../../lib/image/imageRuntimeRemedies.js';
 import {
   diagnoseMinimaxH3ImageRuntime, loadMinimaxH3Runtime, minimaxH3ImageEnv, minimaxH3ImageRenderArgs, minimaxH3ImageWeightsCached,
 } from './minimaxH3ImageRuntime.js';

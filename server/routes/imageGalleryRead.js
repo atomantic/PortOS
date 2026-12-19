@@ -1,5 +1,5 @@
 // Shared production collection reads; safe to mount without generation routes.
-import { galleryQuerySchema, galleryLookupSchema } from '../lib/imageGalleryReadValidation.js';
+import { galleryQuerySchema, galleryLookupSchema } from '../lib/image/imageGalleryReadValidation.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 

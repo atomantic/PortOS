@@ -12,7 +12,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { atomicWrite, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
-import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
+import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
 import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';
 import { imageGenEvents } from '../imageGenEvents.js';

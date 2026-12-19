@@ -75,7 +75,7 @@ export async function queueMindMediaDraft({ kind, backend = 'local', prompt, acc
   let queued;
   if (kind === 'image') {
     const [{ executeImageGenerate }, { generateSchema }] = await Promise.all([
-      import('../imageGen/submitJob.js'), import('../../lib/imageGenValidation.js'),
+      import('../imageGen/submitJob.js'), import('../../lib/image/imageGenValidation.js'),
     ]);
     const data = generateSchema.parse({ mode: backend, prompt, width: 768, height: 768,
       ...requestDefaults[backend]?.image });

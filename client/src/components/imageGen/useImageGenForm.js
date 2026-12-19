@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useListResource from '../../hooks/useListResource';
-import { resolveDefaultImageMode } from '../../../../server/lib/imageGenCapabilities.js';
+import { resolveDefaultImageMode } from '../../../../server/lib/image/imageGenCapabilities.js';
 import { composeStyledPrompt } from '../../lib/composeStyledPrompt';
 import { universeStylePreset, withUniverseLabel } from '../../lib/universeStylePreset';
 import { RUNNER_FAMILIES, loraCompatKey, usesDiffusersRunner } from '../../lib/runnerFamilies';

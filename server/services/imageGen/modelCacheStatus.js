@@ -1,5 +1,5 @@
 /** Per-model image weight download and structural integrity status, shared by Image Gen and the Setup guide. */
-import { usesMossSwift } from '../../lib/imageRuntimeRemedies.js';
+import { usesMossSwift } from '../../lib/image/imageRuntimeRemedies.js';
 import { mossModelCacheStatus } from './mossWeights.js';
 import { requiredRepoSpecsForModel, imageModelDownloadTargets } from '../../lib/mediaModels.js';
 import { inspectModelCache, verifyModelCache, aggregateVerifies, verifyCachedRepoFiles } from '../../lib/hfCache.js';

@@ -26,9 +26,9 @@ import {
   IMAGE_GEN_MODE, describeFidelity, nearestAspectRatio, visualReferenceRole,
 } from './modes.js';
 import { detectGrokCatalog, grokImageToolFor } from './grokCatalog.js';
-import { GROK_ASPECT_RATIOS } from '../../lib/imageGenCapabilities.js';
+import { GROK_ASPECT_RATIOS } from '../../lib/image/imageGenCapabilities.js';
 import { cliPromptImageName, cliPromptImageNames, resolveInputImages, stageCliPromptImages } from './inputImages.js';
-import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/imageInputProvenance.js';
+import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/image/imageInputProvenance.js';
 import { assertSnapshotForAdapter } from './reviewedReference.js';
 import { cloudPromptRequired } from './cloudProviderConfig.js';
 import { agentInstructionsAddition, carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
@@ -52,7 +52,7 @@ const DEFAULT_HARVEST_TIMEOUT_MS = 5000;
 let harvestTimeoutMs = DEFAULT_HARVEST_TIMEOUT_MS;
 
 // The tool's aspect-ratio alphabet lives in the dependency-free
-// `lib/imageGenCapabilities.js` leaf (Settings offers it as the default-ratio
+// `lib/image/imageGenCapabilities.js` leaf (Settings offers it as the default-ratio
 // picker, and this module is unreachable from the browser bundle). Re-exported
 // so `videoGen/grok.js` and the render paths keep importing it from here.
 export { GROK_ASPECT_RATIOS };

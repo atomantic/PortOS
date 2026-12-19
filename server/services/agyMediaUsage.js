@@ -3,7 +3,7 @@
  * lives in usage/mediaUsageLedger.js; this binds it to the Antigravity family.
  */
 
-import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/imageGenCapabilities.js';
+import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/image/imageGenCapabilities.js';
 import { createMediaUsageRecorder } from './usage/mediaUsageLedger.js';
 
 const recorder = createMediaUsageRecorder({

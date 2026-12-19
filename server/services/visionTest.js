@@ -10,11 +10,11 @@ import { tmpdir } from 'os';
 import { extname, join } from 'path';
 import { getProviderById } from './provider/providers.js';
 import { PATHS, resolveScreenshot } from '../lib/fileUtils.js';
-import { describeFrameStats, isDegenerateFrame } from '../lib/imageFrameStats.js';
+import { describeFrameStats, isDegenerateFrame } from '../lib/image/imageFrameStats.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { decodeImageDataUrl } from './visionCli.js';
-import { canShowImagesToolFree } from '../lib/imageReviewProviders.js';
+import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
 import { assertSecretEndpoint, evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 
 const SCREENSHOTS_DIR = PATHS.screenshots;

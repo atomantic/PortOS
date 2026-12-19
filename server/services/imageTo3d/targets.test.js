@@ -3,7 +3,7 @@ import {
   UNAVAILABLE_REASONS,
   UNAVAILABLE_REASON_FALLBACK,
   unavailableReasonLabel,
-} from '../../lib/imageTo3dReasons.js';
+} from '../../lib/image/imageTo3dReasons.js';
 import {
   EXECUTION_LANE,
   OUTPUT_KIND,

@@ -33,7 +33,7 @@ vi.mock('../../videoGen/modelSelection.js', () => ({
 vi.mock('./productionService.js', () => ({ assertProductionSubmission: vi.fn(async () => {}) }));
 const assertRevisionOpen = vi.fn(async () => {});
 vi.mock('../revisionService.js', () => ({ assertRevisionOpen: (...a) => assertRevisionOpen(...a) }));
-vi.mock('../../../lib/imageCleanDefaults.js', () => ({ resolveImageCleaners: () => ({ cleanC2PA: false, denoise: false }) }));
+vi.mock('../../../lib/image/imageCleanDefaults.js', () => ({ resolveImageCleaners: () => ({ cleanC2PA: false, denoise: false }) }));
 
 const { dispatchProductionStep, dispatchStoryboardStillClip } = await import('./productionDispatch.js');
 const { assertProductionSubmission } = await import('./productionService.js');

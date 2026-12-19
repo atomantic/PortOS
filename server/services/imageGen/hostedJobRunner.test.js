@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ atomicWrite: vi.fn(async () => {}), unlink: vi.fn(async () => {}) }));
 vi.mock('../../lib/fileUtils.js', async (load) => ({ ...await load(), atomicWrite: m.atomicWrite, unlinkGuarded: m.unlink }));
 vi.mock('./frameGuard.js', () => ({ rejectDegenerateFrame: async () => null }));
-vi.mock('../../lib/imageClean.js', () => ({ autoCleanGeneratedImage: async () => {} }));
+vi.mock('../../lib/image/imageClean.js', () => ({ autoCleanGeneratedImage: async () => {} }));
 
 import { imageGenEvents } from '../imageGenEvents.js';
 import { createHostedImageJobRunner } from './hostedJobRunner.js';

@@ -1,5 +1,5 @@
 /** Assemble review prompts for the operator-started Music Video checkpoints. */
-import { RENDER_DEFECTS } from '../../lib/imageRenderQuality.js';
+import { RENDER_DEFECTS } from '../../lib/image/imageRenderQuality.js';
 import { SUNO_LIMITS } from '../../lib/musicVideo/musicVideoAutonomous.js';
 import { ORCHESTRATOR_ART_FIELDS } from './orchestratorReviewVerdict.js';
 

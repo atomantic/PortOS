@@ -14,7 +14,7 @@
  * `server/lib/renderTargets.js`, and the per-backend CAPABILITY literals —
  * input-image caps, the prompt rule, model-override support, the shipped
  * default models/effort, the aspect-ratio alphabets — from
- * `server/lib/imageGenCapabilities.js` (#6590). So a backend added or re-probed
+ * `server/lib/image/imageGenCapabilities.js` (#6590). So a backend added or re-probed
  * server-side reaches every client picker in the same commit. A hand-copied
  * alphabet is how fal.ai and Reactor video renders came to be filed under
  * "Local machine" (#6292), and the shipped defaults were free to drift
@@ -59,13 +59,13 @@ import {
   cloudPromptRequired,
   maxInputImages,
   supportsCloudModelOverride,
-} from '../../../server/lib/imageGenCapabilities.js';
+} from '../../../server/lib/image/imageGenCapabilities.js';
 import {
   IMAGE_RUNTIME_READINESS,
   IMAGE_RUNTIME_REMEDY,
   MOSS_IMAGE_MODEL_ID,
   isSelfManagedLocalImageModelId,
-} from '../../../server/lib/imageRuntimeRemedies.js';
+} from '../../../server/lib/image/imageRuntimeRemedies.js';
 import {
   FAL_FEATURED_EDIT_MODEL_IDS,
   FAL_FEATURED_IMAGE_MODEL_IDS,

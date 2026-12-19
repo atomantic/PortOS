@@ -20,7 +20,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { canShowImagesToolFree } from '../../lib/imageReviewProviders.js';
+import { canShowImagesToolFree } from '../../lib/image/imageReviewProviders.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 
 export {

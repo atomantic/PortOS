@@ -356,7 +356,7 @@ export const generateBodySchema = z.object({
   // requeue via getRenderConfigForItem() (which emits exactly these fields)
   // round-trip with no per-page translation. Multipart sends each array as
   // repeated keys; a SINGLE entry arrives as a bare string and scales arrive as
-  // strings, so wrap+coerce in preprocess (mirrors server/lib/imageGenValidation.js).
+  // strings, so wrap+coerce in preprocess (mirrors server/lib/image/imageGenValidation.js).
   // `filename` rejects path separators here; the service re-validates with
   // assertSafeLoraFilename before touching disk.
   loraFilenames: z.preprocess(

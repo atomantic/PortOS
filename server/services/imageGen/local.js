@@ -24,11 +24,11 @@ import { assertLocalImageModelInputs, DEFAULT_LOCAL_IMAGE_DIMENSION } from '../.
 import { ServerError } from '../../lib/errorHandler.js';
 import { finishedImageAdmission } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
+import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay, dispatchCanceledJob, dispatchTerminalEvent } from '../../lib/sseUtils.js';
 import { FLUX2_VENV_DEFAULT, isFlux2VenvHealthy, invalidateFlux2Health } from '../../lib/pythonSetup.js';
-import { usesTorchVenv } from '../../lib/imageRuntimeRemedies.js';
+import { usesTorchVenv } from '../../lib/image/imageRuntimeRemedies.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
 import { hfChildEnv } from '../hfToken.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';

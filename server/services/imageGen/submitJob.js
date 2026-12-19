@@ -5,7 +5,7 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
-import { REFERENCE_IMAGE_FIELDS } from '../../lib/imageGenValidation.js';
+import { REFERENCE_IMAGE_FIELDS } from '../../lib/image/imageGenValidation.js';
 import { buildFederatedMediaRequest } from '../../lib/federatedMediaRequest.js';
 import { externalImageJobParams } from './external.js';
 import { prepareFableLoomImageParams } from './fableLoomParams.js';

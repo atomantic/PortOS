@@ -20,7 +20,7 @@ import { optionalUploadFields, optionalUpload } from '../lib/multipart.js';
 import * as imageGen from '../services/imageGen/index.js';
 import { local, IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../services/imageGen/index.js';
 import setupRouter, { streamMossAction } from './imageGenSetup.js';
-import { usesMossSwift } from '../lib/imageRuntimeRemedies.js';
+import { usesMossSwift } from '../lib/image/imageRuntimeRemedies.js';
 import { downloadMossWeights, verifyMossWeights, repairMossWeights } from '../services/imageGen/mossWeights.js';
 import { attachSseClient as attachQueueSseClient, cancelJob, enqueueJob, listJobs, laneConcurrencyFor } from '../services/mediaJobQueue/index.js';
 import { mediaJobExecutionLane } from '../lib/generationModes.js';
@@ -70,7 +70,7 @@ import {
   statusQuerySchema,
   updatePromptSchema,
   uploadImageSchema,
-} from '../lib/imageGenValidation.js';
+} from '../lib/image/imageGenValidation.js';
 import { enqueueLoggedImage, executeImageGenerate, queuedImageResponse, submitObservedImage } from '../services/imageGen/submitJob.js';
 const router = Router();
 

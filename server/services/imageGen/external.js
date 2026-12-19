@@ -15,10 +15,10 @@ import { getSettings } from '../settings.js';
 import { atomicWrite, ensureDir, PATHS, UUID_RE } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
-import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
+import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { IMAGE_GEN_MODE, configuredSdUrl } from '../../lib/generationModes.js';
-import { requestTakesInputImages } from '../../lib/imageGenCapabilities.js';
+import { requestTakesInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { writeLocalImageSidecarIfMissing } from './imageRecords.js';
 
 const PROGRESS_POLL_INTERVAL = 500;

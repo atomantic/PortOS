@@ -1,6 +1,6 @@
 // Zod request schemas for the image gen setup routes.
 
-import { z } from './schema/index.js';
+import { z } from '../schema/index.js';
 export const checkSchema = z.object({ pythonPath: z.string().min(1) });
 
 export const venvSchema = z.object({

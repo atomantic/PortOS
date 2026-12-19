@@ -2,7 +2,7 @@
  * CLI image-input provenance markers and read-time normalization for legacy sidecars.
  */
 
-import { IMAGE_GEN_MODE } from './generationModes.js';
+import { IMAGE_GEN_MODE } from '../generationModes.js';
 
 // CLI drivers choose their own subsequent image-tool calls. These markers
 // describe only what PortOS supplied to the driver, not provider use.

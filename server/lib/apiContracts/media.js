@@ -2,8 +2,8 @@
 
 import { zodToOpenApiSchema } from '../apiContractSchemas.js';
 import { footageSearchSchema } from '../footageArchive/validation.js';
-import { galleryLookupSchema, galleryQuerySchema } from '../imageGalleryReadValidation.js';
-import { generateSchema as imageGenerateSchema, imageUpscaleBodySchema } from '../imageGenValidation.js';
+import { galleryLookupSchema, galleryQuerySchema } from '../image/imageGalleryReadValidation.js';
+import { generateSchema as imageGenerateSchema, imageUpscaleBodySchema } from '../image/imageGenValidation.js';
 import { videoDownloadAnalysisBodySchema, videoDownloadIdParamSchema } from '../mediaGenerationValidation.js';
 import { videoCanvasSchema } from '../mediaModels/videoCanvas.js';
 import {

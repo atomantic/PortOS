@@ -7,7 +7,7 @@
  */
 
 import { isFlux2 } from './runners.js';
-import { IMAGE_RUNTIME } from './imageRuntimeRemedies.js';
+import { IMAGE_RUNTIME } from './image/imageRuntimeRemedies.js';
 
 export const DEFAULT_LOCAL_IMAGE_DIMENSION = 1024;
 

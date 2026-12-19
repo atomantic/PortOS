@@ -66,7 +66,7 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   const greybox = await loadMusicVideoGreybox(project, scene);
   const [{ resolveRenderTargetConfig }, { resolveImageCleaners }, { enqueueJob }] = await Promise.all([
     import('../../imageGen/cloudProviderConfig.js'),
-    import('../../../lib/imageCleanDefaults.js'),
+    import('../../../lib/image/imageCleanDefaults.js'),
     import('../../mediaJobQueue/index.js'),
   ]);
   // A scene frame is conditioned on its cast media, greybox set and style references, which are

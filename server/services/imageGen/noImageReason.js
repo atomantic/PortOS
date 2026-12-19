@@ -30,7 +30,7 @@ export function buildNoImageReason(stdoutTail = '', { hint, dropLine, describe }
 }
 
 // Frames that decode but have no content (#4173): the verdict is a `reason` from
-// `lib/imageFrameStats.js`, not stdout.
+// `lib/image/imageFrameStats.js`, not stdout.
 const DEGENERATE_FRAME_DETAIL = {
   'solid-fill': 'it is a single flat color',
   'fully-transparent': 'it is fully transparent',

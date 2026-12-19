@@ -10,7 +10,7 @@
  *   with `needsInputImages: true` through the caller's own resolver (so it reaches only what an
  *   image-input request would have reached from the start) and one line is logged.
  */
-import { isEditCapableMode } from '../../lib/imageGenCapabilities.js';
+import { isEditCapableMode } from '../../lib/image/imageGenCapabilities.js';
 import { isTestRunner } from '../../lib/runtimeEnv.js';
 
 /**

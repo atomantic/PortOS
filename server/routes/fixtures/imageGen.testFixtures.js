@@ -4,7 +4,7 @@ vi.mock('../../services/musicVideo/catalogCheckin.js', async original => ({ ...a
 vi.mock('../../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: vi.fn(async id => id) }));
 import { vi, beforeEach, afterAll } from 'vitest';
 import express from '../../lib/http/index.js';
-import { resolveImageCleaners } from '../../lib/imageCleanDefaults.js';
+import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 

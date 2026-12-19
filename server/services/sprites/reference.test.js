@@ -52,7 +52,7 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   mediaJobEvents: { on: () => {}, off: () => {} },
 }));
 
-vi.mock('../../lib/imageCleanDefaults.js', () => ({
+vi.mock('../../lib/image/imageCleanDefaults.js', () => ({
   resolveImageCleaners: () => ({ cleanC2PA: false, denoise: false }),
 }));
 vi.mock('../../lib/mediaModels.js', async (importOriginal) => ({

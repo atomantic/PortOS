@@ -1,11 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createTempDataRoot, makePathsProxy } from './mockPathsDataRoot.js';
+import { createTempDataRoot, makePathsProxy } from '../mockPathsDataRoot.js';
 
 const tempRoot = createTempDataRoot('portos-image-thumbnails-');
 const sharpCalls = vi.hoisted(() => ({ count: 0 }));
-vi.mock('./fileUtils.js', async (original) => makePathsProxy(await original(), { dataRoot: tempRoot }));
+vi.mock('../fileUtils.js', async (original) => makePathsProxy(await original(), { dataRoot: tempRoot }));
 vi.mock('sharp', async (original) => {
   const real = (await original()).default;
   const wrapped = (...args) => { sharpCalls.count += 1; return real(...args); };

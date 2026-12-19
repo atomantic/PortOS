@@ -6,7 +6,7 @@ import { z } from './schema/index.js';
 import { paginationQuerySchema } from './queryValidation.js';
 import { GENERATION_METADATA_LIMITS } from './pngMetadata.js';
 import { isValidKey, parseKey } from './mediaItemKey.js';
-import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from './imageLimits.js';
+import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from './image/imageLimits.js';
 import { QUEUEABLE_IMAGE_MODES } from './generationModes.js';
 import { influencesSchema, lockedSchema } from './universeBuilderValidation.js';
 import { STYLE_NOTES_MAX } from './universeBibleLimits.js';

@@ -22,7 +22,7 @@ import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib
 import { ServerError } from '../lib/errorHandler.js';
 import { describeFetchError } from '../lib/fetchErrorChain.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { stripImageMetadataPreservingOrientation } from '../lib/imageClean.js';
+import { stripImageMetadataPreservingOrientation } from '../lib/image/imageClean.js';
 import { detectImageFormat } from '../lib/mimeTypes.js';
 
 export const FAL_QUEUE_BASE = 'https://queue.fal.run';

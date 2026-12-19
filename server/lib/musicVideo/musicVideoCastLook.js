@@ -8,7 +8,7 @@
  */
 
 import { musicVideoCastGuideReferences, musicVideoReferenceChoices } from './musicVideoConditioning.js';
-import { IMAGE_REFERENCE_REQUEST_LIMIT } from '../imageGenCapabilities.js';
+import { IMAGE_REFERENCE_REQUEST_LIMIT } from '../image/imageGenCapabilities.js';
 
 /**
  * Cast inputs recorded on a music-video still (#14154).

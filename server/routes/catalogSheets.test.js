@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
   imageFiles: new Set(),
 }));
 
-vi.mock('../lib/imageCleanDefaults.js', () => ({
+vi.mock('../lib/image/imageCleanDefaults.js', () => ({
   resolveImageCleaners: vi.fn(() => ({ cleanC2PA: false, denoise: false })),
 }));
 vi.mock('../services/catalog/catalogDB.js', () => ({

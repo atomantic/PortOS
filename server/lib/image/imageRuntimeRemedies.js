@@ -3,7 +3,7 @@
  * remedy kinds that name the ONE action that fixes each unavailable state.
  */
 
-import { isFlux2, usesDiffusersRunner } from './runners.js';
+import { isFlux2, usesDiffusersRunner } from '../runners.js';
 
 export const MOSS_IMAGE_MODEL_ID = 'moss-image-sft-bf16';
 export const MINIMAX_H3_IMAGE_MODEL_ID = 'minimax-h3-image-bf16';

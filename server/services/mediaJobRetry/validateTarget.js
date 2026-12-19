@@ -6,7 +6,7 @@ import { isRemoteMediaJob } from '../mediaJobQueue/remoteMediaJob.js';
 import { hostedVideoRetryValidator } from '../videoGen/hostedSubmission.js';
 import { refineImagePixelCap, PIXEL_CAP_MESSAGE } from '../../lib/sharedSchemas.js';
 import { mediaJobExecutionLane } from '../../lib/generationModes.js';
-import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../../lib/imageGenCapabilities.js';
+import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../../lib/image/imageGenCapabilities.js';
 import { assertLocalImageModelInputs } from '../../lib/localImageModelInputs.js';
 import { resolveContinuityRequest } from '../../lib/video/videoContinuity.js';
 

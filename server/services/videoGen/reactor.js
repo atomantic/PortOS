@@ -22,7 +22,7 @@ import {
   REACTOR_ASPECTS, reactorCanvas,
 } from '../../lib/reactorVideoClip.js';
 import { extractEvaluationFrames } from '../../lib/ffmpeg.js';
-import { describeFrameStats, isDegenerateFrame } from '../../lib/imageFrameStats.js';
+import { describeFrameStats, isDegenerateFrame } from '../../lib/image/imageFrameStats.js';
 import { ensureReactorRuntime } from './reactorRuntime.js';
 import { prepareReactorStartingFrame } from '../../lib/reactorStartingFrame.js';
 

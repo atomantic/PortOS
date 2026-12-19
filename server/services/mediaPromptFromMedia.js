@@ -25,7 +25,7 @@ import { clampToCharLimit, trimTo } from '../lib/textUtils.js';
 import { extractJson } from '../lib/jsonExtract.js';
 import { PATHS, resolveGalleryImage } from '../lib/fileUtils.js';
 import { extractEvaluationFrames, safeUnder } from '../lib/ffmpeg.js';
-import { canShowImagesToolFree } from '../lib/imageReviewProviders.js';
+import { canShowImagesToolFree } from '../lib/image/imageReviewProviders.js';
 import { isLocalSplashProvider, probeSplashEndpoint } from '../lib/splashProbe.js';
 import {
   assertVisionRunUsedImages,

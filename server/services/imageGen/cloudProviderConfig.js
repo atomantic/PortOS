@@ -15,7 +15,7 @@ import {
   cloudPromptRequired,
   IMAGE_GEN_PROVIDER_CAPABILITIES,
   maxInputImages,
-} from '../../lib/imageGenCapabilities.js';
+} from '../../lib/image/imageGenCapabilities.js';
 import {
   assertInputImagesFact,
   isModeUsable,
@@ -47,7 +47,7 @@ const googleModelFrom = (c, override) => override
   || (googleImageFamily(c.model) ? c.model.trim() : GOOGLE_IMAGE_DEFAULT_MODEL);
 
 // The pure capability half of the specs below, plus the predicates that read it, live
-// in the dependency-free `lib/imageGenCapabilities.js` leaf so the client shares them.
+// in the dependency-free `lib/image/imageGenCapabilities.js` leaf so the client shares them.
 // Re-exported because existing callers import them from this module.
 export { cloudPromptRequired, maxInputImages };
 
@@ -72,7 +72,7 @@ export { isModeUsable, pickUsableMode, renderTargetDefaults };
  *                   reports what actually renders.
  *  - the pure capability flags (`supportsModelOverride`, `maxInputImages`,
  *    `promptRequiredWithInputImage`) are spread in from
- *    IMAGE_GEN_PROVIDER_CAPABILITIES (lib/imageGenCapabilities.js).
+ *    IMAGE_GEN_PROVIDER_CAPABILITIES (lib/image/imageGenCapabilities.js).
  *
  * `modelId`/`params` take `(config, override)` where `override` is the per-render
  * model id (falsy when inheriting). Precedence: override → saved default → provider default.

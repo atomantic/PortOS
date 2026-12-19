@@ -23,7 +23,7 @@
 import { ANTIGRAVITY_CLI_ID } from '../lib/antigravity.js';
 import { CODEX_CLI_ID } from '../lib/codex.js';
 import { IMAGE_GEN_MODE, METERED_IMAGE_GEN_MODES } from '../lib/generationModes.js';
-import { MODEL_OVERRIDE_CAPABLE_MODES } from '../lib/imageGenCapabilities.js';
+import { MODEL_OVERRIDE_CAPABLE_MODES } from '../lib/image/imageGenCapabilities.js';
 import { resolveGoalFidelityConfig } from '../lib/goalFidelity.js';
 import { catalogOfferings, pinProviderIds, reconcileModelPins } from '../lib/modelPinReconcile.js';
 import { isProviderReviewer, normalizeReviewerModel, reviewerModelsFromDefaults } from '../lib/reviewerConfig.js';

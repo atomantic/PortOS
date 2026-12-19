@@ -21,14 +21,14 @@ import { composeStyledPrompt } from '../../lib/composeStyledPrompt.js';
 import { buildVisualStyleClause, mergeNegativePromptTokens } from '../../lib/universeVisualStyle.js';
 import { loraCompatKey } from '../../lib/runners.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { MAX_PROMPT_LENGTH } from '../../lib/imageGenValidation.js';
+import { MAX_PROMPT_LENGTH } from '../../lib/image/imageGenValidation.js';
 import { resolveCharacterLoras } from '../characterLoraResolver.js';
 import { pickCanon } from './seriesCanon.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { imageModeCandidates, pickUsableMode } from '../../lib/renderModeLadder.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
-import { resolveImageCleaners } from '../../lib/imageCleanDefaults.js';
+import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 
 const joinStyleParts = (...parts) =>

@@ -33,7 +33,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { PATHS, ensureDir, atomicWrite, tryReadFile, resolveImageCleanTmp } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { compositeIgnoreZone, IGNORE_ZONE_FEATHER_DEFAULT } from '../../lib/imageClean.js';
+import { compositeIgnoreZone, IGNORE_ZONE_FEATHER_DEFAULT } from '../../lib/image/imageClean.js';
 import { resolveRegenBackend, buildRegenParams, resolveRegenStrengthDefault } from './regen.js';
 import { enqueueJob, getJob } from '../mediaJobQueue/index.js';
 

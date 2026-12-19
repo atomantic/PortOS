@@ -57,7 +57,7 @@ import {
 } from '../../lib/borderKey.js';
 import { DEFAULT_SUBJECT_SCALE, isValidSubjectScale } from './renderOptions.js';
 import { atomicWrite, readJSONFile, sha256File } from '../../lib/fileUtils.js';
-import { decodeRgbaFrame, encodePng } from '../../lib/imageRgba.js';
+import { decodeRgbaFrame, encodePng } from '../../lib/image/imageRgba.js';
 import {
   detectSolidBorderColor,
   KEY_TOLERANCE,

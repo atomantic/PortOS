@@ -17,7 +17,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
     overrides: { atomicWrite: vi.fn(actual.atomicWrite) },
   });
 });
-vi.mock('../../lib/imageClean.js', () => ({ autoCleanGeneratedImage: vi.fn() }));
+vi.mock('../../lib/image/imageClean.js', () => ({ autoCleanGeneratedImage: vi.fn() }));
 vi.mock('../imageGenEvents.js', () => ({ imageGenEvents }));
 vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
 

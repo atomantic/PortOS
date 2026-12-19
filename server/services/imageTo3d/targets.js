@@ -285,8 +285,8 @@ export function isTargetAvailable(target, caps = {}) {
   return unavailableReason(target, caps) === null;
 }
 
-// The code → label map is the browser-safe leaf `lib/imageTo3dReasons.js` (the client re-exports it too); API/SSE surfaces read it through here.
-export { unavailableReasonLabel } from '../../lib/imageTo3dReasons.js';
+// The code → label map is the browser-safe leaf `lib/image/imageTo3dReasons.js` (the client re-exports it too); API/SSE surfaces read it through here.
+export { unavailableReasonLabel } from '../../lib/image/imageTo3dReasons.js';
 
 /**
  * Reason codes meaning "this machine's hardware will never run that target", as opposed to a blocker the user can

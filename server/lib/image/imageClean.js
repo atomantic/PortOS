@@ -12,9 +12,9 @@
 // honest about that distinction.
 
 import { basename } from 'node:path';
-import { ServerError } from './errorHandler.js';
-import { tryReadFile, safeJSONParse, atomicWrite } from './fileUtils.js';
-import { detectImageFormat } from './mimeTypes.js';
+import { ServerError } from '../errorHandler.js';
+import { tryReadFile, safeJSONParse, atomicWrite } from '../fileUtils.js';
+import { detectImageFormat } from '../mimeTypes.js';
 
 
 // There is intentionally no decoded-byte cap. The HTTP route streams raw bytes

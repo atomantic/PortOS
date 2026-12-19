@@ -18,7 +18,7 @@ import {
   flux2QuerySchema,
   flux3RuntimeQuerySchema,
   mossRuntimeQuerySchema,
-} from '../lib/imageGenSetupValidation.js';
+} from '../lib/image/imageGenSetupValidation.js';
 import { Router } from '../lib/http/index.js';
 import { join } from 'node:path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

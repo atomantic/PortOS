@@ -23,7 +23,7 @@ import { ServerError, sendErrorResponse } from '../lib/errorHandler.js';
 import { ASSET_ROUTE_PREFIXES, SERVER_OWNED_PREFIXES } from '../lib/assetRoutePrefixes.js';
 import { wrWorksDir, WORK_ID_RE } from './writersRoom/_shared.js';
 import { escapeRegExp } from '../lib/textUtils.js';
-import { ensureImageThumbnail, ensureVideoPosterThumbnail } from '../lib/imageThumbnail.js';
+import { ensureImageThumbnail, ensureVideoPosterThumbnail } from '../lib/image/imageThumbnail.js';
 import { requireHostControl } from './authGate.js';
 import { PEER_API_SURFACE } from '../lib/apiAccessPolicy.js';
 
