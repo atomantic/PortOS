@@ -399,7 +399,6 @@ describe('BrowseTab unsaved edit guard (#24352)', () => {
   it('guards the Cancel button', async () => {
     const editor = await startEditing();
     fireEvent.change(editor, { target: { value: 'edited' } });
-
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
     expect(screen.getByLabelText('Note content')).toHaveValue('edited');
