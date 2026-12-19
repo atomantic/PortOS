@@ -1,5 +1,5 @@
 /**
- * Plans, applies and verifies a module move: `git mv`, every specifier that names the module, repo-path strings in rule tables and docs, and a resolution check.
+ * Plans, applies and verifies a module move: `git mv`, every specifier that names the module, repo and workspace-relative path strings, and a resolution check.
  *
  * `planModuleMoves` is read-only and returns the full result (new file contents, edit counts, leftovers) so `--dry-run` and a real run print the same summary;
  * `applyModuleMoves` performs it. Dirty-tree and destination refusals live in the plan.
@@ -9,7 +9,9 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join, posix } from 'node:path';
 import { readWorktreeGit } from '../../lib/gitWorktree.js';
 import { trackedFiles, workingTreeFiles } from '../../lib/trackedFiles.js';
-import { companionMoves, HISTORICAL_RE, leftoverLines, MAX_TEXT_BYTES, outgrownGlobs, pathTextEdits, TEXT_FILE_RE } from './moduleMovePaths.js';
+import {
+  companionMoves, HISTORICAL_RE, leftoverLines, MAX_TEXT_BYTES, outgrownGlobs, pathTextEdits, TEXT_FILE_RE, workspaceRelativeMoves, workspaceStringEdits,
+} from './moduleMovePaths.js';
 import {
   applyEdits, collectSpecifierSites, emitRawSpecifier, isRelativeSpecifier, JS_SOURCE_RE, rawTargetOf, reemitSpecifier, resolveSpecifier,
 } from './moduleMoveSpecifiers.js';
@@ -142,6 +144,7 @@ export function planModuleMoves({ root, requested }) {
   const parseEverything = [...moves.keys()].some((path) => /(?:^|\/)index\.[^/]+$/.test(path));
   const oldPaths = [...moves.keys()];
   const basenames = oldPaths.map((path) => posix.basename(path));
+  const workspacePaths = workspaceRelativeMoves(moves, tracked);
   const changes = [];
   const review = { leftovers: [], outgrownGlobs: [], locationRelative: [] };
 
@@ -161,11 +164,13 @@ export function planModuleMoves({ root, requested }) {
     const mentionsMoved = basenames.some((name) => source.includes(name));
     if (mentionsMoved && !HISTORICAL_RE.test(path)) {
       const covered = (edit) => edits.some((other) => edit.start < other.end && other.start < edit.end);
-      edits = [...edits, ...pathTextEdits(source, newPath, moves).filter((edit) => !covered(edit))];
+      for (const edit of [...pathTextEdits(source, newPath, moves), ...workspaceStringEdits(source, newPath, workspacePaths.rewrite)]) {
+        if (!covered(edit)) edits.push(edit);
+      }
     }
     const updated = applyEdits(source, edits);
     if (edits.length > 0 || moves.has(path)) changes.push({ path, newPath, source, edits, expected, updated });
-    collectReview({ review, path, newPath, source, updated, moves, oldPaths, mentionsMoved });
+    collectReview({ review, path, newPath, source, updated, moves, oldPaths, workspaceMentions: workspacePaths.mentions, mentionsMoved });
   }
 
   const dirty = unstagedPaths(root);
@@ -181,9 +186,9 @@ export function planModuleMoves({ root, requested }) {
 }
 
 /** What a human must judge after the rewrite: surviving spellings of an old path, outgrown globs and location-relative runtime paths. */
-function collectReview({ review, path, newPath, source, updated, moves, oldPaths, mentionsMoved }) {
+function collectReview({ review, path, newPath, source, updated, moves, oldPaths, workspaceMentions, mentionsMoved }) {
   if (mentionsMoved) {
-    const lines = leftoverLines(updated, oldPaths);
+    const lines = leftoverLines(updated, oldPaths, workspaceMentions);
     if (lines.length > 0) review.leftovers.push({ file: newPath, lines });
   }
   for (const { glob, path: matched } of outgrownGlobs(updated, moves)) {

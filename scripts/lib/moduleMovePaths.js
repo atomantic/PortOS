@@ -71,15 +71,79 @@ export function pathTextEdits(source, fileRel, moves) {
   return edits;
 }
 
-/** 1-based line numbers where an old repo path (with or without its extension) still appears in `source`. */
-export function leftoverLines(source, oldPaths) {
-  const spellings = new Set(oldPaths);
-  for (const path of oldPaths) if (JS_SOURCE_RE.test(path)) spellings.add(path.replace(JS_SOURCE_RE, ''));
-  const pattern = leftoverPattern(spellings);
+/** Directories whose configs and CI lists name files relative to themselves (`'lib/a.test.js'` for `server/lib/a.test.js`). */
+const WORKSPACE_DIRS = Object.freeze(['server', 'client', 'browser']);
+/** Files whose quoted workspace-relative path strings the tool rewrites; anywhere else they are only reported. */
+const WORKSPACE_STRING_FILE_RE = /\.(?:[cm]?jsx?|jsonc?)$/i;
+
+const workspaceSplit = (path) => {
+  const [dir, ...rest] = path.split('/');
+  return WORKSPACE_DIRS.includes(dir) && rest.length > 0 ? { dir, rel: rest.join('/') } : null;
+};
+
+/**
+ * Workspace-relative spellings of the moves: `rewrite` maps an old workspace-relative path to its new one when the module stays in its workspace
+ * and neither spelling also names a file of another workspace; `mentions` holds every old workspace-relative path, rewritable or not, for the
+ * leftover scan. A string that could mean a file in a different workspace, or a module that changes workspace, is left for a human.
+ */
+export function workspaceRelativeMoves(moves, tracked) {
+  const exists = new Set(tracked);
+  const owners = new Map();
+  for (const from of moves.keys()) {
+    const old = workspaceSplit(from);
+    if (old) owners.set(old.rel, [...(owners.get(old.rel) ?? []), old.dir]);
+  }
+  const namesElsewhere = (rel, dir) => WORKSPACE_DIRS.some((other) => other !== dir && exists.has(`${other}/${rel}`));
+  const rewrite = new Map();
+  for (const [from, to] of moves) {
+    const old = workspaceSplit(from);
+    const next = workspaceSplit(to);
+    if (!old || next?.dir !== old.dir || owners.get(old.rel).length > 1) continue;
+    if (namesElsewhere(old.rel, old.dir) || namesElsewhere(next.rel, old.dir)) continue;
+    rewrite.set(old.rel, next.rel);
+  }
+  return { rewrite, mentions: [...owners.keys()] };
+}
+
+/** Edits that replace a quoted string literal equal to an old workspace-relative path (see `workspaceRelativeMoves`) in a JS or JSON file. */
+export function workspaceStringEdits(source, fileRel, rewrite) {
+  if (rewrite.size === 0 || !WORKSPACE_STRING_FILE_RE.test(fileRel)) return [];
+  const alternatives = [...rewrite.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
+  const edits = [];
+  for (const match of source.matchAll(new RegExp(`(['"\`])(${alternatives})\\1`, 'g'))) {
+    const start = match.index + 1;
+    edits.push({ start, end: start + match[2].length, text: rewrite.get(match[2]), kind: 'path' });
+  }
+  return edits;
+}
+
+/** A workspace-relative path that stands alone: not the tail of a longer path such as `server/lib/a.js` or `./lib/a.js`, but `${dir}/lib/a.js` counts. */
+const workspaceLeftoverPattern = (paths) => new RegExp(
+  `(?<![\\w.@~-])(?<![\\w.@~-]/)(?:${[...paths].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})(?![\\w/*-]|\\.\\w)`,
+  'g',
+);
+
+const withoutExtension = (paths) => {
+  const spellings = new Set(paths);
+  for (const path of paths) if (JS_SOURCE_RE.test(path)) spellings.add(path.replace(JS_SOURCE_RE, ''));
+  return spellings;
+};
+
+/**
+ * 1-based line numbers where an old repo path, or an old workspace-relative path (`workspacePaths`), still appears in `source`, with or without
+ * its extension.
+ */
+export function leftoverLines(source, oldPaths, workspacePaths = []) {
+  // An empty alternation would match every line.
+  const patterns = [];
+  if (oldPaths.length > 0) patterns.push(leftoverPattern(withoutExtension(oldPaths)));
+  if (workspacePaths.length > 0) patterns.push(workspaceLeftoverPattern(withoutExtension(workspacePaths)));
   const lines = [];
   source.split('\n').forEach((line, index) => {
-    pattern.lastIndex = 0;
-    if (pattern.test(line)) lines.push(index + 1);
+    if (patterns.some((pattern) => {
+      pattern.lastIndex = 0;
+      return pattern.test(line);
+    })) lines.push(index + 1);
   });
   return lines;
 }

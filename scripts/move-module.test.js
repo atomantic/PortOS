@@ -157,6 +157,30 @@ describe('module move on a fixture tree', () => {
   });
 });
 
+describe('workspace-relative path strings', () => {
+  const WORKSPACE_FIXTURE = {
+    'server/lib/a.browser.test.js': "import { it } from 'vitest';\nit('a', () => {});\n",
+    'server/lib/shared.js': 'export const shared = 1;\n',
+    'client/lib/shared.js': 'export const shared = 2;\n',
+    'scripts/pool.js': "export const CAPTURE = ['lib/a.browser.test.js'];\nexport const SHARED = ['lib/shared.js'];\n// The capture group (lib/a.browser.test.js) runs alone.\n",
+    'scripts/list.json': '{ "tests": ["lib/a.browser.test.js"] }\n',
+  };
+  const moves = [['server/lib/a.browser.test.js', 'server/lib/x/a.browser.test.js'], ['server/lib/shared.js', 'server/lib/x/shared.js']];
+
+  it('rewrites a quoted workspace-relative path, counts it, and lists an ambiguous string and a comment mention for review', () => {
+    const { root, read } = createRepo(WORKSPACE_FIXTURE);
+    const plan = planModuleMoves({ root, requested: moves });
+    expect(applyModuleMoves(plan).dangling).toEqual([]);
+    expect(read('scripts/pool.js')).toBe("export const CAPTURE = ['lib/x/a.browser.test.js'];\nexport const SHARED = ['lib/shared.js'];\n// The capture group (lib/a.browser.test.js) runs alone.\n");
+    expect(read('scripts/list.json')).toBe('{ "tests": ["lib/x/a.browser.test.js"] }\n');
+    expect(summarizePlan(plan)).toMatchObject({ pathCount: 2, pathFiles: 2 });
+    expect(plan.review.leftovers).toEqual([{ file: 'scripts/pool.js', lines: [2, 3] }]);
+    const lines = formatReport(plan, { dryRun: false });
+    expect(lines).toContain('📝 Path strings rewritten: 2 in 2 file(s)');
+    expect(lines).toContain('🔍 Review: old path still mentioned in scripts/pool.js:2,3');
+  });
+});
+
 describe('module move refusals', () => {
   it('refuses an existing destination, an untracked source and a non-module', () => {
     const { root } = createRepo();
