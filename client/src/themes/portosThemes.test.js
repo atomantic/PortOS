@@ -316,6 +316,32 @@ describe('theme effects', () => {
   it('is exercised by at least one theme (guards the loop above from vacuously passing)', () => {
     expect(Object.values(THEMES).some((theme) => theme.effects?.length)).toBe(true);
   });
+
+  // #24283: screen overlays must paint under lightboxes, modals and drawers so
+  // media under review is never striped, darkened or noised.
+  it('layers every screen overlay below the z-50 dialog surfaces', () => {
+    const componentsDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'components');
+    for (const file of ['media/MediaLightbox.jsx', 'ui/Modal.jsx', 'Drawer.jsx']) {
+      expect(readFileSync(join(componentsDir, file), 'utf8'), file).toContain('z-50');
+    }
+    const overlayZ = Number(/--port-fx-overlay-z:\s*(\d+)\s*;/.exec(css)?.[1]);
+    expect(overlayZ).toBeGreaterThan(0);
+    expect(overlayZ).toBeLessThan(40);
+    for (const selector of ['.port-fx-layer::after', '.port-fx-sweep', '.port-fx-grain']) {
+      const rule = css.split('}').find((block) => block.includes(`${selector} {`) && block.includes('position: fixed'));
+      expect(rule, selector).toContain('z-index: var(--port-fx-overlay-z)');
+    }
+  });
+
+  it('pauses the ambient animated layers while a WebGL surface is mounted', () => {
+    const guard = 'body:has([data-port-graphics-surface="webgl"])';
+    const rule = css.split('}').find((block) => block.includes(`${guard} .port-fx-aurora`));
+    expect(rule).toBeTruthy();
+    for (const target of ['.port-fx-aurora', '.port-fx-sweep', '.port-fx-layer::before']) {
+      expect(rule, target).toContain(`${guard} ${target}`);
+    }
+    expect(rule).toContain('animation-play-state: paused');
+  });
 });
 
 // index.css scopes the stronger focus glow to an opt-in theme list, partly by
