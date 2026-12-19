@@ -34,6 +34,7 @@ import useDrawerTab from '../hooks/useDrawerTab.js';
 import { useSocketResource } from '../hooks/useSocketResource.js';
 import { useSpritePendingRenders } from '../hooks/useSpritePendingRenders.js';
 import { buildCollectionActions } from '../lib/spriteCollectionActions.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 // Secondary detail tools stay out of the `/sprites` library catalog chunk until
 // a user opens Loop Trimmer, Animation Types, ambient/publish, or asset cards.
@@ -79,6 +80,8 @@ export default function Sprites() {
   const detailState = detailError
     ? ([400, 404].includes(detailError.status) ? 'missing' : 'error')
     : detail ? 'loaded' : 'loading';
+  // `detail` trails the route by one refetch, so only a record for THIS id names the page.
+  useRecordTitle(detail?.record && detail.record.id === id ? detail.record.name : undefined);
   // Catalog card thumbnails: id → record-relative locked main-reference path.
   // Only characters with a frozen main reference have one; everything else
   // falls back to its group icon.

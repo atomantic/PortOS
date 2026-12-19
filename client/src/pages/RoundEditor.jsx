@@ -38,6 +38,7 @@ import { lazyWithReload } from '../lib/lazyWithReload';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 // The analysis workbench is only needed once ?analyze= opens, so keep it out of the editor chunk.
 const ReferenceAnalysis = lazyWithReload(() => import('../components/songs/ReferenceAnalysis'));
@@ -51,6 +52,7 @@ export default function RoundEditor() {
     setField, save, saving, refreshTemplate, refreshing, applyGenerated,
   } = useRoundDraft({ id, analyzeId, setAnalyze });
   const rows = useRoundRows({ song, setSong });
+  useRecordTitle(song?.title);
   const { partnerSongs, otherSongs, togglePartner } = useRoundPartners({ id, song, setSong });
 
   // Takes and training progress live only in the draft until Save, so every exit

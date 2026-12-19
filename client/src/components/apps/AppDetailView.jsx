@@ -31,6 +31,7 @@ import DesktopLaunchProgress from './DesktopLaunchProgress';
 import OverviewTab from './tabs/OverviewTab';
 import TabPills, { tabButtonId } from '../ui/TabPills';
 import { lazyWithReload } from '../../lib/lazyWithReload';
+import useRecordTitle from '../../hooks/useRecordTitle.js';
 
 const EditAppDrawer = lazyWithReload(() => import('./EditAppDrawer'));
 
@@ -121,6 +122,7 @@ function AppDetail() {
     events: APP_EVENTS, matchesEvent: matchesAppEvent, resourceKey: appId,
   });
   const notFound = !loading && !loadError && !app;
+  useRecordTitle(app?.name);
 
   // Deep-link into the Edit App drawer (e.g. the Layered Intelligence overview
   // links here with `?edit=1&appTab=intelligence` to open the Intelligence tab).

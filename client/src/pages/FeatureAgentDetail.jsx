@@ -18,6 +18,7 @@ import OutputTab from '../components/feature-agents/OutputTab';
 import GitTab from '../components/feature-agents/GitTab';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const AGENT_EVENTS = ['cos:feature-agent:status', 'cos:feature-agent:run-complete'];
 
@@ -42,6 +43,7 @@ export default function FeatureAgentDetail() {
     { events: AGENT_EVENTS, resourceKey: id, matchesEvent: matchesAgent, enabled: !isCreate }
   );
   const loading = !isCreate && agentLoading;
+  useRecordTitle(agent && agent.id === id ? agent.name : undefined);
   const { items: apps, error: appsError, retry: retryApps } = useListResource(fetchApps);
 
   // A failed background refresh keeps the record on screen and says so.

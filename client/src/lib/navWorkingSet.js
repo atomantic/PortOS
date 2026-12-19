@@ -68,6 +68,19 @@ export const migrateLegacyNavPath = (path, commands) => {
   return previousPathTarget(best.redirect, { pathname: bare, search: query ? `?${query}` : '', hash: hash ? `#${hash}` : '' });
 };
 
+// The entry whose `path` is the stored path itself or the longest route containing it
+// (`/mood-boards/abc` -> `/mood-boards`), or null. The ONE rule the sidebar and the palette
+// share, so a record page resolves to its parent page identically in both.
+export const longestParentMatch = (path, entries) => {
+  let match = null;
+  for (const entry of asList(entries)) {
+    const exact = entry.path === path;
+    const containsDeepLink = entry.path !== '/' && path.startsWith(`${entry.path}/`);
+    if ((exact || containsDeepLink) && (!match || entry.path.length > match.path.length)) match = entry;
+  }
+  return match;
+};
+
 // Resolve stored recent paths against the server-backed nav manifest. Exact
 // routes win; deep-link selections fall back to the longest matching base route
 // while preserving the stored destination path for navigation.
@@ -86,18 +99,24 @@ export const resolveRecentNavEntries = (paths, commands, {
     if (!isPath(path) || path === currentPath || seenPaths.has(path)) continue;
     seenPaths.add(path);
 
-    let match = null;
-    for (const command of commandList) {
-      const exact = command.path === path;
-      const containsDeepLink = command.path !== '/' && path.startsWith(`${command.path}/`);
-      if ((exact || containsDeepLink) && (!match || command.path.length > match.path.length)) {
-        match = command;
-      }
-    }
+    const match = longestParentMatch(path, commandList);
 
     if (match) resolved.push({ ...match, path });
     if (resolved.length >= limit) break;
   }
 
   return resolved;
+};
+
+// Display names of record pages (`/mood-boards/<id>` -> the board's name), kept beside the
+// path lists so the sidebar can label a row the nav manifest only knows by its parent page.
+export const RECORD_TITLES_KEY = 'portos-nav-record-titles';
+
+// Keep only titles for `keepPaths`. Returns the SAME object when nothing was dropped so
+// callers can skip a write.
+export const pruneRecordTitles = (titles, keepPaths) => {
+  const keep = new Set(asList(keepPaths));
+  const entries = Object.entries(titles);
+  const kept = entries.filter(([path]) => keep.has(path));
+  return kept.length === entries.length ? titles : Object.fromEntries(kept);
 };

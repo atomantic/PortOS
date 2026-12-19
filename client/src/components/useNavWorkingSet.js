@@ -11,6 +11,7 @@ import {
   RECENT_KEY, PINNED_KEY,
   recordVisit, togglePin as togglePinPure, isPinned as isPinnedPure,
 } from '../lib/navWorkingSet.js';
+import { pruneStoredRecordTitles } from '../lib/recordTitles.js';
 import { safeReadJsonStorage, safeWriteStorage } from '../lib/safeStorage.js';
 
 // Read a JSON string[] from localStorage, tolerating absent/corrupt/throwing storage.
@@ -70,6 +71,11 @@ export function useNavWorkingSet() {
       return next;
     });
   }, [location.pathname]);
+
+  // Titles live only as long as their path is in Recent or Pinned.
+  useEffect(() => {
+    pruneStoredRecordTitles([...recentPaths, ...pinnedPaths]);
+  }, [recentPaths, pinnedPaths]);
 
   const pin = useCallback((path) => {
     setPinnedPaths((prev) => {
