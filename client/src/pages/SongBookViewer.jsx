@@ -61,6 +61,7 @@ import {
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import PageHeader from '../components/PageHeader';
+import AddToThreadButton from '../components/threads/AddToThreadButton';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import AutoSizeTextarea from '../components/ui/AutoSizeTextarea';
@@ -587,6 +588,11 @@ export default function SongBookViewer() {
               <ArrowLeft size={15} />
               <span className="max-sm:sr-only">All songs</span>
             </Link>
+            <AddToThreadButton
+              refItem={{ kind: 'brain.song', id: song.id, label: song.title || song.id }}
+              size="sm"
+              ariaLabel={`Add song "${song.title || song.id}" to Brain thread`}
+            />
             {editing ? (
               <>
                 <button

@@ -29,7 +29,8 @@ import {
   deleteBrainMemory,
 } from '../../../services/apiBrain.js';
 import { getMemoryBackendStatus } from '../../../services/apiMemory.js';
-import {Plus,
+import {
+  Plus,
   Edit2,
   Trash2,
   X,
@@ -38,7 +39,11 @@ import {Plus,
   Search,
   AlertTriangle,
   Library,
-  MessageSquareText} from '../../icons';
+  MessageSquareText,
+  Target
+} from '../../icons';
+import AddToThreadButton from '../../threads/AddToThreadButton';
+import { createGoal } from '../../../services/apiGoals.js';
 import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import { FormField } from '../../ui/FormField';
@@ -904,6 +909,49 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
           </div>
 
           <div className="flex items-center gap-2">
+            <AddToThreadButton
+              refItem={{
+                kind: {
+                  projects: 'brain.project',
+                  people: 'brain.person',
+                  admin: 'brain.admin',
+                  memories: 'brain.memory',
+                  ideas: 'brain.idea',
+                }[activeType],
+                id: record.id,
+                label: record.name || record.title || record.id,
+              }}
+              size="sm"
+              ariaLabel={`Add ${record.name || record.title || 'record'} to Brain thread`}
+            />
+            {activeType === 'projects' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const GOAL_DESC_LIMIT = 2000;
+                  const notes = typeof record.notes === 'string' ? record.notes : '';
+                  if (notes.length > GOAL_DESC_LIMIT) {
+                    toast.error(`Cannot copy notes to goal: ${notes.length} characters exceeds the ${GOAL_DESC_LIMIT}-character limit. Opening goal form with title only.`);
+                    navigate(`/goals/list?newTitle=${encodeURIComponent(record.name || '')}`);
+                    return;
+                  }
+                  const created = await createGoal({
+                    title: record.name || 'Untitled project',
+                    ...(notes ? { description: notes } : {}),
+                  }).catch(() => null);
+                  if (created?.id) {
+                    toast.success('Goal created from project', {
+                      action: { label: 'Open goal', onClick: () => navigate(`/goals/list/${encodeURIComponent(created.id)}`) },
+                    });
+                  }
+                }}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded-lg border border-port-border bg-port-bg text-gray-400 hover:text-port-accent hover:border-port-accent/40 transition-colors"
+                title="Make a goal"
+                aria-label="Make a goal"
+              >
+                <Target size={14} />
+              </button>
+            )}
             {(activeType === 'projects' || activeType === 'ideas' || activeType === 'admin') && record.status !== 'done' && (
               <button
                 onClick={() => handleMarkDone(record)}

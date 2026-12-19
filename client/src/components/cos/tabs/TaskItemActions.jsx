@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Ban, Edit3, Play, RefreshCw, Trash2, Unlock } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
+import AddToThreadButton from '../../threads/AddToThreadButton';
 import toast from '../../ui/Toast';
 import { forceSpawnTask, resetSpawnBudgetAndRun } from '../../../services/apiAgents.js';
 import { isDeliveryCleanupHeld, isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
@@ -25,6 +26,11 @@ export default function TaskItemActions({ task, agent, unconfirmed, editing, ret
           />
         ) : (
           <>
+            <AddToThreadButton
+              refItem={{ kind: 'cos.task', id: task.id, label: task.description || task.title || task.id }}
+              size="sm"
+              ariaLabel={`Add task ${task.id} to Brain thread`}
+            />
             {/* Deliberately gated on the PERSISTED status, not `displayStatus`:
                 an agent record stuck at `running` (the dead-process state
                 the orphan sweep exists to clear) would otherwise take this

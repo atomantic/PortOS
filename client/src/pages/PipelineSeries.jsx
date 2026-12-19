@@ -27,6 +27,7 @@ import {
 import toast from '../components/ui/Toast';
 import PageLayout from '../components/PageLayout';
 import PageHeader from '../components/PageHeader';
+import AddToThreadButton from '../components/threads/AddToThreadButton';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import useListResource from '../hooks/useListResource';
 import ArcCanvas from '../components/pipeline/ArcCanvas';
@@ -232,6 +233,11 @@ export default function PipelineSeries() {
               <Link to="/pipeline" className="inline-flex items-center gap-1 text-sm text-gray-400 hover:text-white">
                 <ArrowLeft size={14} /> All Series
               </Link>
+              <AddToThreadButton
+                refItem={{ kind: 'series', id: series.id, label: series.name || series.id }}
+                size="sm"
+                ariaLabel={`Add series "${series.name || series.id}" to Brain thread`}
+              />
               {series.writersRoomWorkId ? (
                 <Link
                   to={`/writers-room/works/${encodeURIComponent(series.writersRoomWorkId)}`}
