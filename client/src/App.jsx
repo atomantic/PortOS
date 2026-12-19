@@ -221,35 +221,17 @@ const NotFound = lazyWithReload(() => import('./pages/NotFound'));
 
 // Multi-page domains: each is one lazy chunk holding its page imports and nested routes.
 const DevToolsRoutes = lazyDomainRoutes(() => import('./routes/DevToolsRoutes'));
-const AiRoutes = lazyDomainRoutes(() => {
-  if (import.meta.env.MODE !== 'test') import('./pages/AIProviders').catch(() => {});
-  return import('./routes/AiRoutes');
-});
-const ModelsRoutes = lazyDomainRoutes(() => {
-  if (import.meta.env.MODE !== 'test') import('./pages/Models').catch(() => {});
-  return import('./routes/ModelsRoutes');
-});
+const AiRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS.ai);
+const ModelsRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS.models);
 const AppsRoutes = lazyDomainRoutes(() => import('./routes/AppsRoutes'));
 const CatalogRoutes = lazyDomainRoutes(() => import('./routes/CatalogRoutes'));
-const CodeAnimationRoutes = lazyDomainRoutes(() => {
-  if (import.meta.env.MODE !== 'test') import('./pages/CodeAnimation').catch(() => {});
-  return import('./routes/CodeAnimationRoutes');
-});
-const MusicVideoRoutes = lazyDomainRoutes(() => {
-  if (import.meta.env.MODE !== 'test') import('./pages/MusicVideo').catch(() => {});
-  return import('./routes/MusicVideoRoutes');
-});
+const CodeAnimationRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS['code-animation']);
+const MusicVideoRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS['music-video']);
 const FableLoomRoutes = lazyDomainRoutes(() => import('./routes/FableLoomRoutes'));
 const UniversesRoutes = lazyDomainRoutes(() => import('./routes/UniversesRoutes'));
 const PipelineRoutes = lazyDomainRoutes(() => import('./routes/PipelineRoutes'));
-const MediaRoutes = lazyDomainRoutes(() => {
-  if (import.meta.env.MODE !== 'test') import('./pages/MediaGen').catch(() => {});
-  return import('./routes/MediaRoutes');
-});
-const ThreeDRoutes = lazyDomainRoutes(() => {
-  if (import.meta.env.MODE !== 'test') import('./pages/Media3DWorkspace').catch(() => {});
-  return import('./routes/ThreeDRoutes');
-});
+const MediaRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS.media);
+const ThreeDRoutes = lazyDomainRoutes(ROUTE_CHUNK_LOADERS['3d']);
 const RoundsRoutes = lazyDomainRoutes(() => import('./routes/RoundsRoutes'));
 const SongbookRoutes = lazyDomainRoutes(() => import('./routes/SongbookRoutes'));
 
