@@ -1,9 +1,10 @@
 /** Probe GitHub CLI reachability and resolve authenticated GitHub credentials. */
 
+import { safeJSONParse } from '../../lib/fileUtils.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { execGh, GITHUB_HOST, ghCredentialCacheKey, ghListQuotaWaitUntil, ghQuotaError, ghRateLimitExceeded } from './ghCli.js';
+import { execGh, GITHUB_HOST, ghCredentialCacheKey, ghListQuotaWaitUntil, ghQuotaError, observeGhQuota, ghRateLimitExceeded } from './ghCli.js';
 
 const GITHUB_ENV_TOKEN_KEYS = ['GH_TOKEN', 'GITHUB_TOKEN'];
 const githubDotComEnv = (baseEnv = process.env) => ({ ...baseEnv, GH_HOST: GITHUB_HOST });
@@ -157,6 +158,7 @@ function probeGh(timeoutMs, hostname, env = null) {
     // gated on a host it never talks to.
     const args = hostname ? ['api', 'rate_limit', '--hostname', hostname] : ['api', 'rate_limit'];
     const child = spawn('gh', args, { shell: false, ...(env ? { env } : {}) });
+    let stdout = '';
     let stderr = '';
     let settled = false;
     const done = (result) => { if (!settled) { settled = true; clearTimeout(timer); resolve(result); } };
@@ -165,9 +167,10 @@ function probeGh(timeoutMs, hostname, env = null) {
       try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ gh health probe: failed to kill child: ${err.message}`); }
       done({ code: null, stderr: `gh api rate_limit timed out after ${timeoutMs}ms`, spawnError: null });
     }, timeoutMs);
+    child.stdout.on('data', (d) => { stdout += d.toString(); });
     child.stderr.on('data', (d) => { stderr += d.toString(); });
     child.on('error', (err) => done({ code: null, stderr, spawnError: err }));
-    child.on('close', (code) => done({ code, stderr, spawnError: null }));
+    child.on('close', (code) => done({ code, stderr, stdout, spawnError: null }));
   });
 }
 
@@ -206,8 +209,9 @@ export async function checkGhHealth({ force = false, timeoutMs = GH_PROBE_TIMEOU
   const cached = ghHealthCache.get(key);
   if (!force && cached && (now - cached.at) < GH_HEALTH_TTL_MS) return cached.health;
 
-  const { status, detail } = classifyGhProbe(await healthProbes.run(JSON.stringify([key, hostname, timeoutMs]),
-    () => probeGh(timeoutMs, hostname, env)));
+  const probe = await healthProbes.run(JSON.stringify([key, hostname, timeoutMs]), () => probeGh(timeoutMs, hostname, env));
+  if (probe.code === 0) observeGhQuota(ghCredentialCacheKey(host, probeEnv), safeJSONParse(probe.stdout, null, { logError: false })?.resources);
+  const { status, detail } = classifyGhProbe(probe);
   const health = {
     status,
     ok: status === 'ok',

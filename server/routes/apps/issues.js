@@ -22,7 +22,7 @@ const router = Router();
 // tracker view the user reads before claiming.
 router.get('/:id/issues', loadApp, asyncHandler(async (req, res) => {
   const app = req.loadedApp;
-  const result = await listAppIssues(app);
+  const result = await listAppIssues(app, { interactive: true });
   res.json({ appId: app.id, appName: app.name, ...result });
 }));
 

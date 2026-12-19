@@ -537,6 +537,29 @@ describe('execGh rate limit and call accounting', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
   });
 
+  it('uses a successful API response to keep the remaining core budget available for interactive reads', async () => {
+    const child = makeChild();
+    const interactive = makeChild();
+    spawn.mockReturnValueOnce(child).mockReturnValueOnce(interactive);
+    const env = { GH_TOKEN: 'fixture-budget' };
+    const reset = Math.floor(Date.now() / 1000) + 180;
+    const api = ['api', 'repos/example/widget/issues', '--include'];
+    const first = execGh(api, 5000, { env, coalesceRead: true });
+    child.stdout.emit('data', Buffer.from(
+      `HTTP/2.0 200 OK\r\nX-RateLimit-Resource: core\r\nX-RateLimit-Limit: 10\r\nX-RateLimit-Remaining: 1\r\nX-RateLimit-Reset: ${reset}\r\n\r\n[]`,
+    ));
+    child.emit('close', 0);
+    await expect(first).resolves.toContain('200 OK');
+    await expect(execGh(api, 5000, { env, coalesceRead: true })).rejects.toMatchObject({
+      code: 'GITHUB_QUOTA_WAIT', retryAt: reset * 1000,
+    });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    const manual = execGh(api, 5000, { env, coalesceRead: true, interactive: true });
+    interactive.emit('close', 0);
+    await expect(manual).resolves.toBe('');
+    expect(spawn).toHaveBeenCalledTimes(2);
+  });
+
   it('counts api, pr and issue calls by the caller outside github.js', async () => {
     const child = makeChild();
     spawn.mockReturnValue(child);

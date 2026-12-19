@@ -78,6 +78,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `music/` | Shared music helpers, including Demucs stem modes, model plans, and output names. |
 | `pi/` | Pi provider endpoint extension. |
 | `realtime/` | Realtime client and server transport, event emitters, and wire protocol. |
+| `requestAdmission/` | In-memory request queues with bounded concurrency, priority aging, and caller-owned admission policy. |
 | `schema/` | Shared schema primitives and JSON Schema conversion. |
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
 | `setupScript/` | Shared media runtime setup-script launch, cancellation and streamed install progress. |
