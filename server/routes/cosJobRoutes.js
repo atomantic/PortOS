@@ -12,7 +12,7 @@ import { isBuiltInJob } from '../services/autonomousJobs/defaults.js';
 import { computeNextJobRun } from '../services/autonomousJobs/scheduler.js';
 import { getJobNotepad, getJobNote, setJobNote, deleteJobNote, clearJobNotes } from '../services/autonomousJobs/notepad.js';
 import { noteKeySchema, putNoteBodySchema } from '../lib/autonomousJobNotepadValidation.js';
-import { parseCronToNextRun, isValidRecurrence } from '../services/eventScheduler.js';
+import { isValidRecurrence } from '../services/eventScheduler.js';
 import { getUserTimezone } from '../services/userTimezone.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
 import { cosJobListQuerySchema, createCosJobSchema, updateCosJobSchema, triggerCosJobSchema } from '../lib/cos/cosValidation.js';
@@ -26,30 +26,6 @@ const router = Router();
 
 // The incident ledger is only read here, so keep it out of the boot import closure.
 const loadIncidents = () => import('../services/autonomousJobs/incidents.js');
-
-// Validate a 5-field cron expression for job create/update. Throws a 400
-// ServerError on a malformed field count or an unparseable expression.
-function validateCronExpression(cronExpression) {
-  const parts = cronExpression.trim().split(/\s+/);
-  if (parts.length !== 5) {
-    throw new ServerError('cronExpression must be a 5-field cron expression (minute hour dayOfMonth month dayOfWeek)', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  let nextRun;
-  try {
-    nextRun = parseCronToNextRun(cronExpression, new Date(), 'UTC');
-  } catch (err) {
-    throw new ServerError(`Invalid cronExpression: ${err?.message || 'unable to parse'}`, { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  if (nextRun === null) {
-    throw new ServerError('Invalid cronExpression: no valid run time could be determined', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-}
-
-function validateRecurrenceRule(rule) {
-  if (!isValidRecurrence(rule)) {
-    throw new ServerError('Invalid cron recurrence rule', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-}
 
 // A markdown job-skill override replaces job.promptTemplate at run time, so the
 // UI needs to know when it is active and which prompt actually runs.
@@ -121,25 +97,7 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
 router.post('/jobs', writeOriginScope, asyncHandler(async (req, res) => {
   const parsedJob = createCosJobSchema.safeParse(req.body);
   if (!parsedJob.success) failValidation(parsedJob);
-  const jobData = parsedJob.data;
-
-  if (jobData.type === 'script') {
-    throw new ServerError('Script job types cannot be created through the jobs API', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  if (jobData.type === 'shell' && !jobData.command?.trim()) {
-    throw new ServerError('command is required for shell jobs', { status: 400, code: 'VALIDATION_ERROR' });
-  }
-  if (!jobData.type || jobData.type === 'agent') {
-    if (!jobData.promptTemplate) {
-      throw new ServerError('promptTemplate is required for agent jobs', { status: 400, code: 'VALIDATION_ERROR' });
-    }
-  }
-  if (jobData.cronExpression) {
-    validateCronExpression(jobData.cronExpression);
-  }
-  if (jobData.cronSchedule) validateRecurrenceRule(jobData.cronSchedule);
-
-  const job = await autonomousJobs.createJob(jobData);
+  const job = await autonomousJobs.createJob(parsedJob.data);
   res.json({ success: true, job });
 }));
 
@@ -147,12 +105,7 @@ router.post('/jobs', writeOriginScope, asyncHandler(async (req, res) => {
 router.put('/jobs/:id', writeOriginScope, asyncHandler(async (req, res) => {
   const parsedJobUpdate = updateCosJobSchema.safeParse(req.body);
   if (!parsedJobUpdate.success) failValidation(parsedJobUpdate);
-  const jobUpdates = parsedJobUpdate.data;
-  if (jobUpdates.cronExpression) {
-    validateCronExpression(jobUpdates.cronExpression);
-  }
-  if (jobUpdates.cronSchedule) validateRecurrenceRule(jobUpdates.cronSchedule);
-  const job = await autonomousJobs.updateJob(req.params.id, jobUpdates);
+  const job = await autonomousJobs.updateJob(req.params.id, parsedJobUpdate.data);
   if (!job) {
     throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });
   }

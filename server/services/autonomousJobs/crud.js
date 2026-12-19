@@ -9,13 +9,13 @@ import { CLAIM_WORKFLOW_AUDIT_ID, CLAIM_WORKFLOW_AUDIT_JOB } from './claimWorkfl
  */
 
 import { v4 as uuidv4 } from '../../lib/uuid.js'
-import { validateCommand } from '../../lib/commandSecurity.js'
 import { ServerError } from '../../lib/http/serverError.js'
 import { cosEvents } from '../cos/cosEvents.js'
 import { withLock, resolveIntervalMs } from './constants.js'
 import { isBuiltInJob } from './defaults.js'
 import { loadJobs, saveJobs } from './store.js'
 import { getNextDueJob } from './scheduler.js'
+import { assertValidJob } from './validation.js'
 import { getUserTimezone } from '../userTimezone.js'
 import { deriveScheduleAnchor, isValidScheduleAnchor, needsScheduleAnchor, scheduleAnchorKind } from '../../lib/scheduleAnchor.js'
 
@@ -41,9 +41,10 @@ async function settleScheduleAnchor(job, { picked } = {}) {
     return
   }
   if (typeof picked === 'number' && !isValidScheduleAnchor(kind, picked)) {
-    const err = new Error(`scheduleAnchor ${picked} is not a valid ${kind === 'weekday' ? 'weekday (0-6)' : 'day of month (1-31)'} for a ${job.interval} job`)
-    err.status = 400
-    throw err
+    throw new ServerError(
+      `scheduleAnchor ${picked} is not a valid ${kind === 'weekday' ? 'weekday (0-6)' : 'day of month (1-31)'} for a ${job.interval} job`,
+      { status: 400, code: 'VALIDATION_ERROR' }
+    )
   }
   if (!needsScheduleAnchor(job)) return
   job.scheduleAnchor = deriveScheduleAnchor(job, await getUserTimezone())
@@ -87,20 +88,7 @@ async function createJob(jobData) {
     const data = await loadJobs()
     const now = new Date().toISOString()
 
-    // Validate shell command at creation time
-    if (jobData.type === 'shell') {
-      if (!jobData.command || !jobData.command.trim()) {
-        const err = new Error('Shell jobs require a non-empty command')
-        err.status = 400
-        throw err
-      }
-      const validation = validateCommand(jobData.command)
-      if (!validation.valid) {
-        const err = new Error(`Invalid command: ${validation.error}`)
-        err.status = 400
-        throw err
-      }
-    }
+    assertValidJob(jobData, { creating: true })
 
     const jobType = jobData.type || 'agent'
 
@@ -189,13 +177,17 @@ async function createJob(jobData) {
 async function updateJob(jobId, updates) {
   return withLock(async () => {
     const data = await loadJobs()
-    const job = data.jobs.find(j => j.id === jobId)
-    if (!job) return null
+    const idx = data.jobs.findIndex(j => j.id === jobId)
+    if (idx === -1) return null
+    const job = data.jobs[idx]
     if (updates.type !== undefined && updates.type !== job.type && (updates.type === 'script' || job.type === 'script')) {
-      const err = new Error('Script job types cannot be changed through the jobs API')
-      err.status = 400
-      throw err
+      throw new ServerError('Script job types cannot be changed through the jobs API', {
+        status: 400, code: 'VALIDATION_ERROR'
+      })
     }
+
+    // Build a merged copy so a validation error leaves the in-memory record untouched.
+    const next = { ...job }
 
     // Normalize falsy command values to empty string for consistent validation
     if (updates.command !== undefined && !updates.command) {
@@ -203,69 +195,58 @@ async function updateJob(jobId, updates) {
     }
 
     // If type is being changed away from shell, allow clearing the command
-    const effectiveType = updates.type ?? job.type
+    const effectiveType = updates.type ?? next.type
     if (effectiveType !== 'shell' && updates.command === '') {
       updates.command = null
     }
 
-    const previousAnchorKind = scheduleAnchorKind(job)
+    const previousAnchorKind = scheduleAnchorKind(next)
     for (const field of JOB_UPDATABLE_FIELDS) {
       if (updates[field] !== undefined) {
-        job[field] = updates[field]
+        next[field] = updates[field]
       }
     }
 
     if (jobId === CLAIM_WORKFLOW_AUDIT_ID) {
-      job.appId = CLAIM_WORKFLOW_AUDIT_JOB.appId
-      job.type = 'agent'
-      job.taskMetadata = CLAIM_WORKFLOW_AUDIT_JOB.taskMetadata
-      job.formFields = CLAIM_WORKFLOW_AUDIT_JOB.formFields
+      next.appId = CLAIM_WORKFLOW_AUDIT_JOB.appId
+      next.type = 'agent'
+      next.taskMetadata = CLAIM_WORKFLOW_AUDIT_JOB.taskMetadata
+      next.formFields = CLAIM_WORKFLOW_AUDIT_JOB.formFields
     }
 
     // Recalculate intervalMs if interval changed
     if (updates.interval) {
-      job.intervalMs = resolveIntervalMs(updates.interval, updates.intervalMs)
+      next.intervalMs = resolveIntervalMs(updates.interval, updates.intervalMs)
       // Switching to a no-recurrence cadence (on-demand) leaves no schedule for
       // a pinned time-of-day to align to.
-      if (job.intervalMs == null) job.scheduledTime = null
+      if (next.intervalMs == null) next.scheduledTime = null
     }
 
     // A weekday and a day of month are not interchangeable, so moving between them
     // drops the old anchor unless the same request supplies a new one.
-    if (updates.scheduleAnchor === undefined && previousAnchorKind && scheduleAnchorKind(job) !== previousAnchorKind) {
-      job.scheduleAnchor = null
+    if (updates.scheduleAnchor === undefined && previousAnchorKind && scheduleAnchorKind(next) !== previousAnchorKind) {
+      next.scheduleAnchor = null
     }
     // A null pick on an anchorable job means "default it", not "no anchor".
-    await settleScheduleAnchor(job, { picked: updates.scheduleAnchor ?? undefined })
+    await settleScheduleAnchor(next, { picked: updates.scheduleAnchor ?? undefined })
 
-    // Validate shell jobs have a valid command after all fields are applied
-    if (job.type === 'shell') {
-      if (!job.command || !job.command.trim()) {
-        const err = new Error('Shell jobs require a non-empty command')
-        err.status = 400
-        throw err
-      }
-      const cmdValidation = validateCommand(job.command)
-      if (!cmdValidation.valid) {
-        const err = new Error(`Invalid command: ${cmdValidation.error}`)
-        err.status = 400
-        throw err
-      }
-    }
+    // Validate the merged record after all fields are applied
+    assertValidJob(next, { creating: false })
 
     // Strip agent-specific triggerAction values from shell jobs
     const agentOnlyActions = ['spawn-agent', 'create-task']
-    if (job.type === 'shell' && agentOnlyActions.includes(job.triggerAction)) {
-      job.triggerAction = 'log-only'
+    if (next.type === 'shell' && agentOnlyActions.includes(next.triggerAction)) {
+      next.triggerAction = 'log-only'
     }
 
-    job.updatedAt = new Date().toISOString()
+    next.updatedAt = new Date().toISOString()
+    data.jobs[idx] = next
     await saveJobs(data)
 
-    console.log(`🤖 Autonomous job updated: ${job.name}`)
-    cosEvents.emit('jobs:updated', { id: job.id, updates })
+    console.log(`🤖 Autonomous job updated: ${next.name}`)
+    cosEvents.emit('jobs:updated', { id: next.id, updates })
 
-    return job
+    return next
   })
 }
 
