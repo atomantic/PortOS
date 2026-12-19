@@ -10,7 +10,8 @@ vi.mock('../../services/apiAgents.js', () => ({
   updateCosConfig: vi.fn(),
   rehearseMindResponsibilities: vi.fn(),
 }));
-vi.mock('./PersistentMindMaintainerControls', () => ({ default: () => null }));
+// An uncontrolled input stands in for the maintainer draft: it keeps its DOM value only while mounted.
+vi.mock('./PersistentMindMaintainerControls', () => ({ default: () => <input aria-label="Maintainer draft" /> }));
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn() }));
 vi.mock('../../services/socket', () => ({ default: socket }));
 const handlers = new Map();
@@ -257,4 +258,17 @@ it('only enables prompt saving for valid changes', () => {
   expect(input).toHaveValue('12345');
   expect(screen.getByText('5 / 4 · 1 character over the limit')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Save prompt' })).toBeDisabled();
+});
+
+it('keeps the maintainer draft while the context view switches away and back', () => {
+  const Harness = () => {
+    const [view, setView] = useState('role');
+    return <MemoryRouter><PersistentMindContextPanel context={{ data: { memories: [], prompt: {}, preview: {} } }} view={view} onViewChange={setView} /></MemoryRouter>;
+  };
+  render(<Harness />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Maintainer draft' }), { target: { value: 'unsaved edit' } });
+  fireEvent.click(screen.getByRole('tab', { name: 'Inspect context' }));
+  expect(screen.getByRole('textbox', { name: 'Maintainer draft', hidden: true })).not.toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: 'Role & playbook' }));
+  expect(screen.getByRole('textbox', { name: 'Maintainer draft' })).toHaveValue('unsaved edit');
 });

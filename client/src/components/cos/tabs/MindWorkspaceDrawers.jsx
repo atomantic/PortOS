@@ -99,16 +99,18 @@ export default function MindWorkspaceDrawers({
       closeOnEsc={!setupSaving && !editingPresetId}
       closeOnBackdrop={!setupSaving && !editingPresetId}
       tabs={MIND_PANEL_TABS}
+      keepTabContent
       activeTab={activePanel || 'context'}
       onTabChange={openPanel}
     >
       {activePanel && unsavedConfirm}
       <Suspense fallback={<PanelFallback />}>
-        {activePanel === 'context' && (
+        {(visitedPanels.has('context') || activePanel === 'context') && <div hidden={activePanel !== 'context'}>
           <PersistentMindContextPanel
             context={context}
             limits={mind?.limits}
             view={MIND_CONTEXT_VIEWS.some(item => item.id === contextView) ? contextView : 'role'}
+            active={activePanel === 'context'}
             onViewChange={(view) => setMindParam('contextView', view)}
             onOpenTools={() => openPanel('tools')}
             onAccessSaved={capabilities => {
@@ -123,7 +125,7 @@ export default function MindWorkspaceDrawers({
               </>
             )}
           />
-        )}
+        </div>}
         {activePanel === 'inputs' && <PersistentMindWakeSignalsPanel />}
         {(visitedPanels.has('journal') || activePanel === 'journal') && <div hidden={activePanel !== 'journal'}>
           <PersistentMindJournalPanel refreshKey={contextRefreshKey} />
