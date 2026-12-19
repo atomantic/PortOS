@@ -13,6 +13,7 @@ import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
+import FilmChapters from '../components/film/FilmChapters.jsx';
 import FilmWorkspace from '../components/film/FilmBoard';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { KIND_LABELS } from '../components/writers-room/labels.js';
@@ -187,6 +188,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
   const navigate = useNavigate();
   const [castLoaded, setCastLoaded] = useState(false);
   const playingShotRef = useRef(null);
+  const [scriptEditReset, setScriptEditReset] = useState(0);
   const workId = data.id;
   const base = `/film/${encodeURIComponent(workId)}`;
   const draft = useWorkDraftPersistence({ work: data, onChange, guardScopePath: base });
@@ -308,6 +310,9 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
               >
                 Export .fountain
               </button>
+              <FilmChapters key={revision?.id} workId={workId} workTitle={data.title} body={draft.body} plan={plan} disabled={busy}
+                revision={revision} cutDisabled={draft.dirty || busy || soundtrack.busy}
+                onChange={(body) => { draft.setBody(body); setScriptEditReset(value => value + 1); }} onJump={(id) => onView(id, script)} />
               <details className="relative">
                 <summary className="port-studio-btn cursor-pointer">Export bundle</summary>
                 <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] rounded border border-port-border bg-port-card p-3 shadow-lg">
@@ -373,6 +378,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
       />
       <FilmWorkspace
         workId={workId}
+        scriptEditReset={scriptEditReset}
         soundtrack={soundtrack}
         finishing={finishing}
         previz={previz}

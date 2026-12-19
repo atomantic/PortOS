@@ -1,0 +1,103 @@
+// Add named screenplay chapters and prepare chapter or full-film timeline cuts.
+import { useId, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import useMounted from '../../hooks/useMounted';
+import { createFilmChapterCut } from '../../services/apiWritersRoom.js';
+import { downloadBlob } from '../../lib/downloadBlob.js';
+import { formatDurationSec } from '../../lib/formatters.js';
+
+export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, revision, onChange, onJump }) {
+  const formId = useId();
+  const mounted = useMounted();
+  const [cut, setCut] = useState({ pending: false });
+  const cutBlocked = !revision?.contentHash || cutDisabled || cut.pending || !!plan.issues.length;
+  async function prepareCut(chapter) {
+    if (cutBlocked) return;
+    setCut({ pending: true });
+    try {
+      const result = await createFilmChapterCut(workId, {
+        target: chapter ? 'chapter' : 'film',
+        ...(chapter ? { chapterId: chapter.id } : {}),
+        draftId: revision.id,
+        contentHash: revision.contentHash,
+        soundtrackRevision: revision.soundtrack?.revision ?? null,
+      }, { silent: true });
+      if (mounted.current) setCut({ projectId: result.id });
+    } catch (error) {
+      if (mounted.current) setCut({ error: error.message || 'Could not prepare this cut.' });
+    }
+  }
+  const [title, setTitle] = useState('');
+  const [before, setBefore] = useState('');
+  const chapterTitle = title.trim();
+  const validTitle = !!chapterTitle && !/[[\]]/.test(chapterTitle);
+
+  function addChapter(event) {
+    event.preventDefault();
+    if (disabled || !validTitle || plan.issues.length) return;
+    const section = before ? plan.sections.find(item => String(item.number) === before) : null;
+    if (before && !section) return;
+    const at = section?.sourceStart ?? body.length;
+    const ids = new Set(plan.chapters.map(item => item.id));
+    const stem = chapterTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
+    const base = /^[a-z]/.test(stem) ? stem : `chapter${stem ? `-${stem}` : ''}`;
+    let id = base;
+    for (let index = 2; ids.has(id); index += 1) id = `${base}-${index}`;
+    const newline = body.includes('\r\n') ? '\r\n' : '\n';
+    const prefix = at > 0 && !body.slice(0, at).endsWith('\n') ? newline : '';
+    onChange(`${body.slice(0, at)}${prefix}[[CHAPTER ${id} | ${chapterTitle}]]${newline}${newline}${body.slice(at)}`);
+    setTitle('');
+    setBefore('');
+  }
+
+  return (
+    <details className="relative">
+      <summary className="port-studio-btn cursor-pointer">Chapters</summary>
+      <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1rem)] max-sm:fixed max-sm:inset-x-2 max-sm:top-24 max-sm:w-auto space-y-3 rounded border border-port-border bg-port-card p-3 shadow-lg">
+        <div className="space-y-1">
+          <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
+          <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes and soundtrack. Film Look and shot effects aren’t copied.</p>
+          {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
+          {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
+          {cut.projectId && <Link className="port-studio-btn" to={`/media/timeline/${encodeURIComponent(cut.projectId)}`}>Open cut in Video Timeline</Link>}
+          {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}</p>}
+        </div>
+        {plan.chapters.length > 0 && (
+          <ol className="max-h-52 space-y-2 overflow-y-auto">
+            {plan.chapters.map((chapter) => {
+              const first = plan.scenes.find(shot => shot.chapterId === chapter.id);
+              return (
+                <li key={chapter.sourceStart} className="flex flex-wrap items-center justify-between gap-1 border-b border-port-border/60 pb-1">
+                  <div className="min-w-0 break-words text-xs">
+                    <p className="font-semibold">{chapter.title}</p>
+                    <p className="text-port-text-muted">{chapter.shotCount ? formatDurationSec(chapter.endSec - chapter.startSec) : 'No shots yet'}</p>
+                  </div>
+                  {first && !plan.issues.length && (
+                    <div className="flex flex-wrap gap-1">
+                      <button type="button" className="port-studio-btn" onClick={() => onJump(first.sceneId)}>Go to</button>
+                      <button type="button" className="port-studio-btn" onClick={() => downloadBlob(body.slice(chapter.sourceStart, chapter.sourceEnd), `${workTitle} - ${chapter.title}.fountain`, 'text/plain')}>Export script</button>
+                      <button type="button" className="port-studio-btn" disabled={cutBlocked} onClick={() => prepareCut(chapter)}>Prepare cut</button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <form className="space-y-2" onSubmit={addChapter}>
+          <label htmlFor={`${formId}-title`} className="block text-xs">Chapter title</label>
+          <input id={`${formId}-title`} maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)}
+            className="w-full rounded border border-port-border bg-port-bg p-2 text-xs" />
+          <label htmlFor={`${formId}-before`} className="block text-xs">Position</label>
+          <select id={`${formId}-before`} value={before} onChange={(event) => setBefore(event.target.value)}
+            className="w-full rounded border border-port-border bg-port-bg p-2 text-xs">
+            <option value="">At the end</option>
+            {plan.sections.map(section => <option key={section.number} value={section.number}>Before scene {section.number}: {section.label}</option>)}
+          </select>
+          <button type="submit" className="port-studio-btn" disabled={disabled || !validTitle || !!plan.issues.length}>Add chapter</button>
+          <p className="text-xs text-port-text-muted">Save script to keep changes. Rename or move chapter notes in the full screenplay.</p>
+        </form>
+      </div>
+    </details>
+  );
+}

@@ -5,7 +5,7 @@
 
 import { promoteSchema } from '../lib/writersRoomValidation.js';
 import { Router } from '../lib/http/index.js';
-import { writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
+import { emptyQuerySchema, writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
@@ -18,6 +18,7 @@ import {
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
   writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema
 } from '../lib/pipelineValidation.js';
+import { filmChapterCutSchema } from '../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../lib/film/filmPrevizValidation.js';
 import {
   listFolders, createFolder, deleteFolder,
@@ -124,6 +125,13 @@ router.post('/works/:id/promote-to-pipeline', asyncHandler(async (req, res) => {
 }));
 
 // ---------- draft body / versions ----------
+
+router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmChapterCutSchema, req.body);
+  const { createFilmChapterCut } = await import('../services/writersRoom/filmChapterCut.js');
+  res.status(201).json(await createFilmChapterCut(req.params.id, input));
+}));
 
 router.put('/works/:id/draft', asyncHandler(async (req, res) => {
   const { body, referencedIngredientIds, baseDraft } = validateRequest(writersRoomDraftSaveSchema, req.body);

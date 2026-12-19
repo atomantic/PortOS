@@ -44,7 +44,6 @@ import {
   validateSegments,
   validateOverlays,
   validateAudio,
-  defaultAudio,
   deriveLegacyClips,
   resolveAsset,
   fitFades,
@@ -130,11 +129,12 @@ export async function getProject(id) {
   return project ? normalizeProject(project) : null;
 }
 
-export const createProject = (name) => queueProjectWrite(() => createProjectNow(name));
+export const createProject = (name, lanes) => queueProjectWrite(() => createProjectNow(name, lanes));
 
-async function createProjectNow(name) {
+async function createProjectNow(name, { segments: input, audio } = {}) {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new ServerError('Project name required', { status: 400, code: 'VALIDATION_ERROR' });
+  const segments = input == null ? [] : validateSegments(input);
   const projects = await loadProjects();
   const now = new Date().toISOString();
   const project = {
@@ -143,10 +143,10 @@ async function createProjectNow(name) {
     createdAt: now,
     updatedAt: now,
     schemaVersion: TIMELINE_SCHEMA_VERSION,
-    segments: [],
+    segments,
     overlays: [],
-    audio: defaultAudio(),
-    clips: [],
+    audio: validateAudio(audio),
+    clips: deriveLegacyClips(segments),
   };
   projects.unshift(project);
   await saveProjects(projects);

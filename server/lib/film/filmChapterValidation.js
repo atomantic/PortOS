@@ -1,0 +1,12 @@
+/** Validate saved-draft identity and chapter scope for a Film timeline handoff. */
+import { z } from '../schema/index.js';
+
+export const filmChapterCutSchema = z.object({
+  target: z.enum(['film', 'chapter']),
+  chapterId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).nullable().optional(),
+  draftId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  soundtrackRevision: z.string().max(128).nullable(),
+}).strict().refine(value => value.target === 'film' ? value.chapterId === undefined : value.chapterId !== undefined, {
+  path: ['chapterId'], message: 'Choose a chapter only for a chapter cut',
+});

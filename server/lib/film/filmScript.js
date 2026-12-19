@@ -3,6 +3,7 @@ import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
 
 const heading = /^(?:INT\.?\/EXT|INT|EXT|I\/E|EST)\.?\s+/i;
 const marker = /^\[\[SHOT\s+([\w-]+)\s+(\d+(?:\.\d{1,3})?)s(?:\s*\|\s*(.*?))?\]\]$/i;
+const chapterMarker = /^\[\[CHAPTER\s+([a-z][a-z0-9-]{0,63})\s*\|\s*([^[\]\r\n]{1,120}?)\s*\]\]$/i;
 const sound = /^\[\[SOUND\s+(.+?)\]\]$/i;
 // Script text may come from an import. A take can only name a gallery file.
 const take = /^\[\[TAKE\s+([\w-][\w.-]*\.(png|webp|jpe?g|mp4|mov|m4v|webm))(?:\s*\|\s*(.+?))?\]\]$/i;
@@ -29,11 +30,12 @@ function readBlocks(lines) {
 // A script without shot notes gets one provisional shot per scene. Never infer
 // hard cuts from blank lines between action, dialogue and parentheticals.
 export function filmScript(body) {
-  const scenes = [], sections = [], issues = [];
+  const scenes = [], sections = [], chapters = [], issues = [];
+  const chapterIds = new Set();
   const ids = new Set();
   let label = 'Opening', section = null, startSec = 0;
   let note = null, lines = [], sounds = [], takes = [];
-  let offset = 0, sourceStart = 0;
+  let offset = 0, sourceStart = 0, chapter = null, headingStart = 0;
   function flush(end) {
     const blocks = readBlocks(lines);
     lines = [];
@@ -46,14 +48,20 @@ export function filmScript(body) {
     ids.add(sceneId);
     const endSec = Math.round((startSec + duration) * 1000) / 1000;
     if (!section) {
-      section = { label, startSec, number: sections.length + 1 };
+      section = { label, startSec, sourceStart: headingStart, number: sections.length + 1 };
       sections.push(section);
     }
     section.endSec = endSec;
     // Keep headers, leading media notes and the separator before the next
     // shot outside the editable excerpt. Offsets refer to the original text.
     const sourceEnd = sourceStart + body.slice(sourceStart, end).trimEnd().length;
-    scenes.push({ sceneId, number, heading: label, section: section.number, startSec, endSec, sourceStart, sourceEnd,
+    if (!chapter) {
+      chapter = { id: null, title: 'Opening', sourceStart: headingStart, startSec, endSec: startSec, shotCount: 0 };
+      chapters.push(chapter);
+    }
+    chapter.shotCount += 1;
+    chapter.endSec = endSec;
+    scenes.push({ sceneId, number, heading: label, section: section.number, chapterId: chapter.id, startSec, endSec, sourceStart, sourceEnd,
       direction: note?.[3] || '', estimated: !note, ...blocks, sound: sounds.join('\n'), takes });
     startSec = endSec;
     sounds = [];
@@ -67,15 +75,30 @@ export function filmScript(body) {
     const line = raw.trim();
     if (index === 0 && /^Title:/i.test(line)) titlePage = true;
     if (titlePage && !/^[a-z ]+:/i.test(line) && !/^\s+\S/.test(raw)) titlePage = false;
+    const chapterNote = line.match(chapterMarker);
     const cut = line.match(marker);
     const cue = line.match(sound);
     const media = line.match(take);
-    if (heading.test(line)) {
+    if (chapterNote && chapterNote[2].trim()) {
+      flush(lineStart);
+      if (chapter) chapter.sourceEnd = lineStart;
+      const id = chapterNote[1].toLowerCase();
+      if (chapterIds.has(id)) issues.push(`Chapter ID “${id}” appears twice.`);
+      chapterIds.add(id);
+      chapter = { id, title: chapterNote[2].trim(), sourceStart: lineStart, startSec, endSec: startSec, shotCount: 0 };
+      chapters.push(chapter);
+      headingStart = offset;
+      sourceStart = offset;
+      label = chapter.title;
+      section = null;
+      titlePage = false;
+    } else if (heading.test(line)) {
       flush(lineStart);
       sourceStart = offset;
       titlePage = false;
       section = null;
       label = line;
+      headingStart = lineStart;
     } else if (cut) {
       flush(lineStart);
       sourceStart = offset;
@@ -87,13 +110,14 @@ export function filmScript(body) {
       if (lineStart === sourceStart) sourceStart = offset;
       const video = /^(mp4|mov|m4v|webm)$/i.test(media[2]);
       takes.push({ name: media[3] || media[1], video, src: `/data/${video ? 'videos' : 'images'}/${media[1]}` });
-    } else if (/^\[\[(?:SHOT|SOUND|TAKE)\b/i.test(line)) {
+    } else if (/^\[\[(?:SHOT|SOUND|TAKE|CHAPTER)\b/i.test(line)) {
       issues.push(`Check the note on line ${index + 1}.`);
     } else if (titlePage || (!line && lineStart === sourceStart)) {
       sourceStart = offset;
     } else lines.push(line);
   }
   flush(body.length);
+  if (chapter) chapter.sourceEnd = body.length;
   const tracks = [['Narration', 'narration'], ['Dialogue', 'dialogue'], ['Sound', 'sound']].map(([label, key]) => ({
     label,
     cues: scenes.filter(shot => shot[key].length).map(shot => ({
@@ -101,7 +125,7 @@ export function filmScript(body) {
       text: key === 'sound' ? shot.sound : shot[key].map(line => line.text).join(' '),
     })),
   })).filter(track => track.cues.length);
-  return { scenes, sections, tracks, duration: startSec, issues };
+  return { scenes, sections, chapters, tracks, duration: startSec, issues };
 }
 
 export const isProvisionalFilmShotId = (id) => /^auto-\d+$/i.test(id);
