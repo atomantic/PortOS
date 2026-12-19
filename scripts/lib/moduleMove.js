@@ -1,6 +1,5 @@
 /**
- * Plans, applies and verifies a module move: `git mv`, every specifier that names the module, repo-path strings in rule tables and docs, quoted
- * workspace-relative path strings in CI lists and configs, and a resolution check.
+ * Plans, applies and verifies a module move: `git mv`, every specifier that names the module, repo and workspace-relative path strings, and a resolution check.
  *
  * `planModuleMoves` is read-only and returns the full result (new file contents, edit counts, leftovers) so `--dry-run` and a real run print the same summary;
  * `applyModuleMoves` performs it. Dirty-tree and destination refusals live in the plan.
