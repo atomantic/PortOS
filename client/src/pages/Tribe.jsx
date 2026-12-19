@@ -25,8 +25,11 @@ import OutreachQueue from '../components/tribe/OutreachQueue';
 import TribeCircleMap from '../components/tribe/TribeCircleMap.jsx';
 import TribeStatsBar from '../components/tribe/TribeStatsBar';
 import { safeReadStorage, safeRemoveStorage } from '../lib/safeStorage.js';
-import { STATUS_FILTER_IDS, matchesStatusFilter, ringFor, tagsToArray, tagsToInput } from '../lib/tribe.js';
+import { RINGS, STATUS_FILTER_IDS, matchesStatusFilter, ringFor, tagsToArray, tagsToInput } from '../lib/tribe.js';
 import { useSingleFlight } from '../hooks/useSingleFlight';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import InlineConfirmRow from '../components/ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 
 const STORAGE_KEY = 'portos-tribe-v1';
 const TABS = [
@@ -42,6 +45,19 @@ const DEFAULT_STATUS = 'all';
 const emptyDraft = () => ({
   id: null, name: '', relationship: '', ring: 'tribe', cadenceDays: 45, lastContact: '',
   channel: '', energy: 'steady', tags: '', emails: '', phones: '', nextMove: '', notes: '',
+});
+
+const draftFields = Object.keys(emptyDraft()).filter((key) => key !== 'id');
+
+const populateDraft = (contact) => ({
+  ...emptyDraft(),
+  ...contact,
+  lastContact: contact.lastContact || '',
+  loadedLastContact: contact.lastContact || '',
+  tags: tagsToInput(contact.tags),
+  emails: tagsToInput(contact.emails),
+  phones: tagsToInput(contact.phones),
+  cadenceDays: contact.cadenceDays || ringFor(contact.ring).cadenceDays,
 });
 
 const withParam = (params, key, value, defaultValue) => {
@@ -65,9 +81,16 @@ const EMPTY_CONTACTS = [];
 
 export default function Tribe() {
   const [draft, setDraft] = useState(emptyDraft);
-  const [query, setQuery] = useState('');
-  const [ringFilter, setRingFilter] = useState('all');
+  const [baseline, setBaseline] = useState(emptyDraft);
+  const [pendingSwitch, setPendingSwitch] = useState(null);
+  const isDraftDirty = draftFields.some((key) => String(draft[key] ?? '') !== String(baseline[key] ?? ''));
+  const routeGuard = useUnsavedChangesGuard(isDraftDirty);
   const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get('q') || '';
+  const rawRing = searchParams.get('ring');
+  const ringFilter = RINGS.some((ring) => ring.id === rawRing) ? rawRing : 'all';
+  const setQuery = (next) => setSearchParams((prev) => withParam(new URLSearchParams(prev), 'q', next, ''), { replace: true });
+  const setRingFilter = (next) => setSearchParams((prev) => withParam(new URLSearchParams(prev), 'ring', next, 'all'), { replace: true });
   const rawTab = searchParams.get('tab');
   const activeTab = TAB_IDS.includes(rawTab) ? rawTab : DEFAULT_TAB;
   const setActiveTab = (next) => {
@@ -102,24 +125,30 @@ export default function Tribe() {
   const cardRefs = useRef({});
   const selectedId = draft.id;
 
-  const populateDraft = (contact) => setDraft({
-    ...emptyDraft(),
-    ...contact,
-    loadedLastContact: contact.lastContact || '',
-    tags: tagsToInput(contact.tags),
-    emails: tagsToInput(contact.emails),
-    phones: tagsToInput(contact.phones),
-    cadenceDays: contact.cadenceDays || ringFor(contact.ring).cadenceDays,
-  });
+  const resetDraft = (next) => {
+    setDraft(next);
+    setBaseline(next);
+    setPendingSwitch(null);
+  };
 
-  const selectContact = (contact, { tab } = {}) => {
-    populateDraft(contact);
+  const applyContact = (contact, { tab, scroll } = {}) => {
+    resetDraft(populateDraft(contact));
     appliedPersonRef.current = contact.id;
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev);
       params.set('person', contact.id);
       return tab ? withParam(params, 'tab', tab, DEFAULT_TAB) : params;
     }, { replace: true });
+    if (scroll) pendingScrollPersonRef.current = contact.id;
+  };
+
+  const selectContact = (contact, options) => {
+    if (isDraftDirty && contact.id === draft.id) {
+      if (options?.tab) setActiveTab(options.tab);
+      return;
+    }
+    if (isDraftDirty) setPendingSwitch({ contact, options });
+    else applyContact(contact, options);
   };
 
   const readContacts = async ({ signal }) => {
@@ -159,7 +188,7 @@ export default function Tribe() {
     { events: TRIBE_EVENTS }
   );
 
-  const startNewRelationship = () => {
+  const applyNewRelationship = () => {
     appliedPersonRef.current = null;
     setSearchParams((prev) => {
       const prevRaw = prev.get('tab');
@@ -169,11 +198,16 @@ export default function Tribe() {
       params.delete('person');
       return params;
     }, { replace: true });
-    setDraft(emptyDraft());
+    resetDraft(emptyDraft());
     requestAnimationFrame(() => {
       formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       nameInputRef.current?.focus();
     });
+  };
+
+  const startNewRelationship = () => {
+    if (isDraftDirty) setPendingSwitch({ contact: null });
+    else applyNewRelationship();
   };
 
   const filteredContacts = useMemo(() => {
@@ -188,21 +222,44 @@ export default function Tribe() {
   }, [contacts, query, ringFilter, statusFilter]);
 
   useEffect(() => {
-    if (!personParam) {
-      if (appliedPersonRef.current !== null) {
-        appliedPersonRef.current = null;
-        setDraft(emptyDraft());
-      }
+    if (appliedPersonRef.current === personParam || loading) return;
+    const target = personParam ? contacts.find((contact) => contact.id === personParam) : null;
+    if (personParam && !target) {
+      appliedPersonRef.current = personParam;
       return;
     }
-    if (appliedPersonRef.current === personParam || loading) return;
-    const target = contacts.find((contact) => contact.id === personParam);
-    appliedPersonRef.current = personParam;
-    if (!target) return;
-    populateDraft(target);
-    setActiveTab('circle');
-    pendingScrollPersonRef.current = personParam;
-  }, [personParam, contacts, loading]);
+    if (isDraftDirty) return;
+    if (target) applyContact(target, { tab: 'circle', scroll: true });
+    else {
+      appliedPersonRef.current = null;
+      resetDraft(emptyDraft());
+    }
+  }, [personParam, contacts, loading, isDraftDirty]);
+
+  // Same-path Back/Forward can change the person without remounting Tribe.
+  // Keep the loaded editor until the user resolves that selection change.
+  const externalTarget = personParam ? contacts.find((contact) => contact.id === personParam) : null;
+  const externalSwitch = isDraftDirty && personParam !== appliedPersonRef.current && (!personParam || externalTarget)
+    ? { contact: externalTarget, options: { tab: 'circle', scroll: true } }
+    : null;
+  const switchRequest = pendingSwitch || externalSwitch;
+
+  const cancelSwitch = () => {
+    setPendingSwitch(null);
+    if (personParam !== appliedPersonRef.current) {
+      setSearchParams((prev) => {
+        const params = new URLSearchParams(prev);
+        if (appliedPersonRef.current) params.set('person', appliedPersonRef.current);
+        else params.delete('person');
+        return params;
+      }, { replace: true });
+    }
+  };
+
+  const discardAndSwitch = () => {
+    if (switchRequest.contact) applyContact(switchRequest.contact, switchRequest.options);
+    else applyNewRelationship();
+  };
 
   useEffect(() => {
     if (!pendingScrollPersonRef.current || activeTab !== 'circle') return;
@@ -232,8 +289,7 @@ export default function Tribe() {
     setSaving(false);
     if (!resolved) return;
     setContacts((current) => current.some((c) => c.id === resolved.id) ? current.map((c) => (c.id === resolved.id ? resolved : c)) : [resolved, ...current]);
-    if (isCreate) startNewRelationship();
-    else selectContact(resolved);
+    resetDraft(isCreate ? emptyDraft() : populateDraft(resolved));
   };
 
   const deleteDraft = async () => {
@@ -248,7 +304,7 @@ export default function Tribe() {
     if (!result?.success) return;
     setContacts((current) => current.filter((contact) => contact.id !== id));
     appliedPersonRef.current = null;
-    setDraft(emptyDraft());
+    resetDraft(emptyDraft());
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev);
       params.delete('person');
@@ -266,10 +322,31 @@ export default function Tribe() {
     }, { silent: true }).catch((err) => { toast.error(err.message || 'Failed to log touchpoint'); return null; });
     if (!result?.id) return;
     setContacts((current) => current.map((contact) => (contact.id === id ? { ...contact, lastContact: date } : contact)));
-    if (draft.id === id) setDraft((current) => ({ ...current, lastContact: date, loadedLastContact: date }));
+    setBaseline((current) => current.id === id ? { ...current, lastContact: date, loadedLastContact: date } : current);
+    setDraft((current) => current.id === id ? {
+      ...current,
+      lastContact: current.lastContact === current.loadedLastContact ? date : current.lastContact,
+      loadedLastContact: date,
+    } : current);
   }, (id) => id);
 
-  const clearFilters = () => { setQuery(''); setRingFilter('all'); setStatusFilter(DEFAULT_STATUS); };
+  const clearFilters = () => setSearchParams((prev) => {
+    const params = new URLSearchParams(prev);
+    for (const key of ['q', 'ring', 'status']) params.delete(key);
+    return params;
+  }, { replace: true });
+  const switchConfirm = switchRequest && !routeGuard.blocked && (
+    <InlineConfirmRow
+      question="Discard unsaved relationship changes?"
+      confirmText="Discard"
+      tone="warning"
+      className="mb-3"
+      autoFocus
+      confirmDisabled={saving || deleting}
+      onConfirm={discardAndSwitch}
+      onCancel={cancelSwitch}
+    />
+  );
   const formProps = { draft, onChange: setDraft, onSave: saveDraft, onDelete: deleteDraft, onNew: startNewRelationship, isExisting: Boolean(draft.id), saving, deleting, nameInputRef, formRef };
 
   return (
@@ -280,6 +357,15 @@ export default function Tribe() {
           Add
         </button>
       } />
+      <UnsavedChangesConfirm
+        guard={routeGuard}
+        question="Discard unsaved relationship changes?"
+        label="Discard unsaved relationship changes"
+        cancelText="Cancel"
+        when={!saving}
+        onDiscard={() => { resetDraft(baseline); routeGuard.proceed(); }}
+      />
+      {(activeTab === 'map' || activeTab === 'focus') && switchConfirm}
       <TabPills tabs={TABS} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Tribe sections" controlsIdPrefix="tribe-panel" />
       <TabPanel prefix="tribe-panel" tabId={activeTab} className="flex-1 overflow-auto p-4">
         <div className="mx-auto grid max-w-7xl gap-4">
@@ -319,6 +405,7 @@ export default function Tribe() {
                   onLogTouch={logTouch}
                   cardRefs={cardRefs}
                   formProps={formProps}
+                  switchConfirm={switchConfirm}
                 />
               )}
 
@@ -334,7 +421,10 @@ export default function Tribe() {
                     <OutreachQueue />
                     <CareQueue contacts={contacts} statusFilter={statusFilter} onStatusFilterChange={setStatusFilter} onSelect={(contact) => selectContact(contact, { tab: 'circle' })} onLogTouch={logTouch} />
                   </div>
-                  <ContactForm {...formProps} />
+                  <div className="min-w-0">
+                    {switchConfirm}
+                    <ContactForm {...formProps} />
+                  </div>
                 </div>
               )}
 

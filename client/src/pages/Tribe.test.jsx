@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter, useLocation, useSearchParams } from '../lib/router/index.js';
+import { MemoryRouter, createMemoryRouter, RouterProvider, useLocation, useSearchParams } from '../lib/router/index.js';
 
 vi.mock('../services/apiTribe.js', () => ({
   getTribePeople: vi.fn(() => Promise.resolve({ people: [] })),
@@ -550,5 +550,136 @@ describe('Tribe failed reads', () => {
 
     expect(screen.getByText('Example Person')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+
+describe('Tribe draft protection and roster filters', () => {
+  beforeEach(() => {
+    getTribePeople.mockResolvedValue({ people: PEOPLE });
+    getTribeDuplicateIdentifiers.mockResolvedValue({ emails: [], phones: [] });
+    window.localStorage.clear();
+  });
+
+  const renderRoutes = (initialEntries) => {
+    const router = createMemoryRouter([
+      { path: '/tribe', element: <Tribe /> },
+      { path: '/away', element: <div>Away</div> },
+    ], { initialEntries });
+    render(<RouterProvider router={router} />);
+    return router;
+  };
+
+  const navigate = (router, to) => act(async () => { await router.navigate(to); });
+
+  it.each([
+    ['Name', 'Unsaved person'], ['Relationship', 'Friend'], ['Ring', 'core'],
+    ['Cadence', '10'], ['Last Contact', '2026-01-01'], ['Energy', 'nourishing'],
+    ['Channel', 'Email'], ['Tags', 'test'], ['Emails & handles', 'test@example.com'],
+    ['Phone numbers', '+15555550100'], ['Next Move', 'Call'], ['Notes', 'Unsaved note'],
+  ])('protects a new draft when only %s changes', async (label, value) => {
+    renderAt('/tribe?tab=circle');
+    const input = await screen.findByLabelText(label);
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.getByText('Discard unsaved relationship changes?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(String(input.value)).toBe(value);
+    fireEvent.click(screen.getByText('Example Person'));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Example Person');
+    await act(async () => {});
+  });
+
+  it('protects existing edits when switching contacts and clears the guard after Save', async () => {
+    renderAt('/tribe?person=p1');
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Example Person'));
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Edited notes' } });
+    fireEvent.click(screen.getByText('Sample Neighbor'));
+    expect(screen.getByTestId('location')).toHaveTextContent('person=p1');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Notes')).toHaveValue('Edited notes');
+    updateTribePerson.mockResolvedValueOnce({ ...PEOPLE[0], notes: 'Edited notes' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    fireEvent.click(screen.getByText('Sample Neighbor'));
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    expect(screen.getByLabelText('Name')).toHaveValue('Sample Neighbor');
+    await act(async () => {});
+  });
+
+  it('protects route exits and beforeunload; cancel keeps the draft and discard exits', async () => {
+    const router = renderRoutes(['/tribe?tab=circle']);
+    const notes = await screen.findByLabelText('Notes');
+    fireEvent.change(notes, { target: { value: 'Keep these notes' } });
+    const beforeUnload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(beforeUnload);
+    expect(beforeUnload.defaultPrevented).toBe(true);
+    await navigate(router, '/away');
+    expect(screen.queryByText('Away')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(notes).toHaveValue('Keep these notes');
+    await navigate(router, '/away');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Away')).toBeInTheDocument();
+    const cleanUnload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+  });
+
+  it('completes a parked route exit when a new relationship saves successfully', async () => {
+    const router = renderRoutes(['/tribe?tab=circle']);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'New person' } });
+    let release;
+    createTribePerson.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await navigate(router, '/away');
+    expect(screen.queryByText('Away')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    await act(async () => { release({ id: 'new-person', name: 'New person' }); });
+    expect(await screen.findByText('Away')).toBeInTheDocument();
+  });
+
+  it('protects an edited contact when navigating to another person in history', async () => {
+    const router = renderRoutes(['/tribe?tab=circle&person=p2', '/tribe?tab=circle&person=p1']);
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Example Person'));
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Keep' } });
+    await navigate(router, -1);
+    expect(screen.getByLabelText('Name')).toHaveValue('Example Person');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(router.state.location.search).toContain('person=p1');
+    expect(screen.getByLabelText('Notes')).toHaveValue('Keep');
+    await navigate(router, '/tribe?tab=circle&person=p2');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Sample Neighbor');
+    await act(async () => {});
+  });
+
+  it('reads roster filters from history and replaces the URL while editing or clearing them', async () => {
+    const router = renderRoutes(['/tribe?tab=circle&q=Sample&ring=core', '/tribe?tab=circle&q=Example&ring=tribe']);
+    const search = await screen.findByRole('searchbox', { name: 'Search relationships' });
+    const ring = screen.getByLabelText('Filter relationships by ring');
+    expect(search).toHaveValue('Example');
+    expect(ring).toHaveValue('tribe');
+    expect(screen.getByText('Example Person')).toBeInTheDocument();
+    expect(screen.queryByText('Sample Neighbor')).toBeNull();
+    await navigate(router, -1);
+    expect(search).toHaveValue('Sample');
+    expect(ring).toHaveValue('core');
+    expect(screen.getByText('Sample Neighbor')).toBeInTheDocument();
+    await navigate(router, 1);
+    expect(search).toHaveValue('Example');
+    fireEvent.change(search, { target: { value: 'Placeholder' } });
+    expect(router.state.location.search).toContain('q=Placeholder');
+    expect(screen.getByText('Placeholder Pal')).toBeInTheDocument();
+    fireEvent.change(ring, { target: { value: 'core' } });
+    expect(router.state.location.search).toContain('ring=core');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Search relationships' }));
+    expect(router.state.location.search).toBe('?tab=circle&ring=core');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(router.state.location.search).toBe('?tab=circle');
+    await navigate(router, -1);
+    expect(search).toHaveValue('Sample');
+    expect(ring).toHaveValue('core');
   });
 });
