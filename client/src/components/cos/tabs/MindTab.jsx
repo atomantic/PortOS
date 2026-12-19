@@ -154,7 +154,7 @@ export default function MindTab() {
     return next;
   });
 
-  const { selectPreset, prepareRepair, composerProps } = useMindComposer({
+  const { selectPreset, prepareRepair, resendMessage, composerProps } = useMindComposer({
     mind, thinkingPresets, selectedPresetId, setMindParam, closePanel,
     stickToBottomRef, appendLocalInput, loadHistory,
   });
@@ -202,6 +202,7 @@ export default function MindTab() {
             loadError={loadError}
             selectedEventId={selectedEventId}
             selectEvent={selectEvent}
+            onResend={resendMessage}
           >
             <MindComposer
               {...composerProps}

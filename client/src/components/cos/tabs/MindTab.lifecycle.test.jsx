@@ -710,4 +710,42 @@ describe('MindTab async lifecycle and socket sync', () => {
     await act(async () => send.resolve({ success: true }));
     expect(api.getPersistentMind.mock.calls.length).toBe(loads);
   });
+
+  it('shows a Resend affordance for a denied turn with requiresResubmission and fills the composer without sending', async () => {
+    const user = userEvent.setup();
+    api.getPersistentMind.mockResolvedValueOnce(response({
+      events: [
+        event({ eventId: 'msg-1', sequence: 1, kind: 'mind.message.accepted', data: { messageId: 'm1', displayText: 'Please retry this prompt' } }),
+        event({ eventId: 'wake-1', sequence: 2, kind: 'mind.wake', turnId: 'turn-denied', data: { messageIds: ['m1'] } }),
+        event({ eventId: 'fail-1', sequence: 3, kind: 'mind.failed', turnId: 'turn-denied', data: { status: 'degraded', error: 'Route revoked', requiresResubmission: true } }),
+      ],
+    }));
+    renderTab();
+    expect(await screen.findByText('Not sent. The Mind will not retry this on its own.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Resend' }));
+    const input = screen.getByLabelText('Message');
+    expect(input).toHaveValue('Please retry this prompt');
+    expect(input).toHaveFocus();
+    expect(api.sendPersistentMindMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows failed wake count and next retry time when failureCount > 0 and hides it at 0', async () => {
+    const nextEligibleWakeAt = '2026-08-25T12:30:00.000Z';
+    api.getPersistentMind.mockResolvedValueOnce(response({
+      state: { ...response().state, failureCount: 3, nextEligibleWakeAt },
+    }));
+    const first = renderTab();
+    const badge = await screen.findByTestId('mind-failure-count');
+    expect(badge).toHaveTextContent('3 failed wakes');
+    expect(badge).toHaveTextContent('Next retry');
+    expect(badge.querySelector('time')).toHaveAttribute('dateTime', nextEligibleWakeAt);
+    first.unmount();
+
+    api.getPersistentMind.mockResolvedValueOnce(response({
+      state: { ...response().state, failureCount: 0, nextEligibleWakeAt: null },
+    }));
+    renderTab();
+    await screen.findByText('Mind state');
+    expect(screen.queryByTestId('mind-failure-count')).not.toBeInTheDocument();
+  });
 });
