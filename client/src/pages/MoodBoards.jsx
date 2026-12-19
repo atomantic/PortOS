@@ -104,6 +104,7 @@ function MoodBoardCard({ board, onDelete, isConfirming, onConfirmDelete, onCance
       {/* Cover and Thumbnail Preview Area */}
       <Link
         to={`/mood-boards/${board.id}`}
+        aria-label={`Open ${board.name}`}
         className="block bg-port-bg border-b border-port-border/60 group relative"
       >
         <div className="aspect-[16/10] w-full overflow-hidden relative bg-port-bg flex items-center justify-center">
