@@ -7,10 +7,11 @@ import { renderHook, act, cleanup } from '@testing-library/react';
 // hook registers and observe the subscribe/unsubscribe emits.
 const handlers = new Map();
 const emitted = [];
-const socketState = { connected: false };
+const socketState = { connected: false, isInitialConnect: false };
 vi.mock('../services/socket', () => ({
   default: {
     get connected() { return socketState.connected; },
+    get isInitialConnect() { return socketState.isInitialConnect; },
     on: (event, fn) => {
       if (!handlers.has(event)) handlers.set(event, new Set());
       handlers.get(event).add(fn);
@@ -30,6 +31,7 @@ beforeEach(() => {
   handlers.clear();
   emitted.length = 0;
   socketState.connected = false;
+  socketState.isInitialConnect = false;
 });
 afterEach(cleanup);
 
@@ -46,20 +48,21 @@ describe('useSocketSubscription', () => {
     expect(emitted.filter(([e]) => e === 'notifications:subscribe')).toHaveLength(3);
   });
 
-  it('calls onResubscribe on the first connect after mounting disconnected', () => {
-    // A component can mount while the socket is still connecting, or while
-    // reconnecting after an outage that also broke its own initial HTTP
-    // fetch. Skipping that first connect would leave stale data uncorrected
-    // until some LATER reconnect, so onResubscribe fires for every connect,
-    // including the first one a mount observes.
+  it('skips onResubscribe on the page\'s first connect but still subscribes', () => {
+    // The initial handshake races the mount-time HTTP fetches, so refetching
+    // on it only doubles every cold-load GET (#24339). The room subscribe
+    // must still be emitted; a later reconnect refetches once.
     const onResubscribe = vi.fn();
     renderHook(() => useSocketSubscription('loops', { onResubscribe }));
 
+    socketState.isInitialConnect = true;
+    fire('connect');
+    expect(onResubscribe).not.toHaveBeenCalled();
+    expect(emitted.filter(([e]) => e === 'loops:subscribe')).toHaveLength(2);
+
+    socketState.isInitialConnect = false;
     fire('connect');
     expect(onResubscribe).toHaveBeenCalledTimes(1);
-
-    fire('connect');
-    expect(onResubscribe).toHaveBeenCalledTimes(2);
   });
 
   it('calls onResubscribe on every reconnect when mounted while already connected', () => {

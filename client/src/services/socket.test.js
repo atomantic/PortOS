@@ -115,3 +115,13 @@ it('skips the initial connection and refreshes active subscribers on reconnect',
   expect(late).toHaveBeenCalledTimes(2);
   unsubscribeLate();
 });
+
+it('stamps isInitialConnect true only for the first connect (#24339)', async () => {
+  const socket = await loadSocket();
+  const connect = socket.on.mock.calls.find(([event]) => event === 'connect')[1];
+
+  connect();
+  expect(socket.isInitialConnect).toBe(true);
+  connect();
+  expect(socket.isInitialConnect).toBe(false);
+});

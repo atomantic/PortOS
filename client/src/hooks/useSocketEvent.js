@@ -5,6 +5,7 @@
 
 import { useEffect, useRef } from 'react';
 import socket from '../services/socket';
+import { isInitialSocketConnect } from '../lib/socketInitialConnect';
 import { useSocketSubscription } from './useSocketSubscription';
 import { subscribeVisibility } from './useVisibilityEvent';
 
@@ -15,8 +16,8 @@ export function subscribeSocketEvent(event, handler, source = socket) {
   return () => source.off(event, handler);
 }
 
-/** Reconcile once when visible. Room consumers get connect via resubscribe. */
-export function subscribeSocketReconcile(reconcile, { onConnect = true, source = socket, subscribeConnect = handler => subscribeSocketEvent('connect', handler, source) } = {}) {
+/** Reconcile once when visible. The page's first connect is skipped (mount-time fetches cover it). Room consumers get connect via resubscribe. */
+export function subscribeSocketReconcile(reconcile, { onConnect = true, source = socket, subscribeConnect = handler => subscribeSocketEvent('connect', () => { if (!isInitialSocketConnect(source)) handler(); }, source) } = {}) {
   let lastVisibility = document.visibilityState;
   let reconciledThisTurn = false;
   const reconcileVisible = () => {
