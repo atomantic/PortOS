@@ -98,7 +98,7 @@ async function callVisionAPI({ provider, endpoint, apiKey, allowCustomEndpoint, 
   // dispatch.
   const { ensureManagedRuntimeReady } = await import('./provider/providerExecutionReadiness.js');
   const ready = await ensureManagedRuntimeReady(provider || { endpoint });
-  if (!ready.success) throw new Error(ready.error);
+  if (!ready.success) throw new ServerError(ready.error, { status: 503, code: 'MANAGED_RUNTIME_UNAVAILABLE' });
 
   const response = await fetchWithTimeout(`${endpoint}/chat/completions`, {
     method: 'POST',
@@ -128,11 +128,19 @@ async function callVisionAPI({ provider, endpoint, apiKey, allowCustomEndpoint, 
       max_tokens: maxTokens,
       temperature: 0.1
     })
-  }, timeout);
+  }, timeout).catch(err => {
+    // Timeouts keep their TimeoutError so errorHandler maps them to 504.
+    if (err?.name === 'TimeoutError') throw err;
+    throw new ServerError(`Vision API unreachable: ${err?.message}`, { status: 502, code: 'VISION_API_UNREACHABLE' });
+  });
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => 'Unknown error');
-    throw new Error(`Vision API error ${response.status}: ${errorText}`);
+    throw new ServerError(`Vision API error ${response.status}: ${errorText.slice(0, 500)}`, {
+      status: 502,
+      code: 'VISION_API_ERROR',
+      context: { upstreamStatus: response.status }
+    });
   }
 
   return response.json();
