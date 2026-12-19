@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { Trash2 } from '../../icons';
+import { Trash2, Plus, X, Check } from '../../icons';
 import { getAvailableHealthMetrics, getAppleHealthCorrelation } from '../../../services/apiHealth.js';
-import { getWorkouts, removeWorkout } from '../../../services/apiMeatspace.js';
+import { getWorkouts, addWorkout, removeWorkout } from '../../../services/apiMeatspace.js';
 import { METRIC_CATEGORIES } from '../healthMetrics';
 import HealthCategorySection from '../HealthCategorySection';
 import ActivityBloodCorrelation from '../ActivityBloodCorrelation';
@@ -20,6 +20,37 @@ const RANGES = [
 ];
 
 const WORKOUT_PAGE = 8;
+
+const EMPTY_WORKOUT_FORM = {
+  date: '',
+  type: '',
+  durationMinutes: '',
+  intensity: '',
+  notes: ''
+};
+
+const WORKOUT_FIELDS = new Set(Object.keys(EMPTY_WORKOUT_FORM));
+
+function mapWorkoutErrors(err) {
+  const fieldErrors = {};
+  const details = err?.context?.details;
+  let formError = null;
+  if (Array.isArray(details) && details.length > 0) {
+    for (const detail of details) {
+      const key = detail?.path;
+      const msg = detail?.message;
+      if (!msg) continue;
+      if (key && WORKOUT_FIELDS.has(key)) {
+        if (!fieldErrors[key]) fieldErrors[key] = msg;
+      } else if (!formError) {
+        formError = msg;
+      }
+    }
+  } else {
+    formError = err?.message || 'Failed to save workout';
+  }
+  return { fieldErrors, formError };
+}
 
 function getFromDate(days) {
   // Calendar-key shift, not toISOString: day files are named from the export's
@@ -41,6 +72,11 @@ export default function HealthTab() {
   const [visibleWorkouts, setVisibleWorkouts] = useState(WORKOUT_PAGE);
   const [workoutsFailed, setWorkoutsFailed] = useState(false);
   const [removingWorkoutId, setRemovingWorkoutId] = useState(null);
+  const [showWorkoutForm, setShowWorkoutForm] = useState(false);
+  const [workoutForm, setWorkoutForm] = useState(EMPTY_WORKOUT_FORM);
+  const [savingWorkout, setSavingWorkout] = useState(false);
+  const [workoutFieldErrors, setWorkoutFieldErrors] = useState({});
+  const [workoutFormError, setWorkoutFormError] = useState(null);
   const [initialized, setInitialized] = useState(false);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const sectionRefs = useRef({});
@@ -107,6 +143,49 @@ export default function HealthTab() {
 
   useEffect(() => { fetchWorkouts(); }, [fetchWorkouts]);
 
+  const openWorkoutForm = () => {
+    setWorkoutForm({ ...EMPTY_WORKOUT_FORM, date: localDateKey() });
+    setWorkoutFieldErrors({});
+    setWorkoutFormError(null);
+    setShowWorkoutForm(true);
+  };
+
+  const closeWorkoutForm = () => {
+    setShowWorkoutForm(false);
+    setWorkoutForm(EMPTY_WORKOUT_FORM);
+    setWorkoutFieldErrors({});
+    setWorkoutFormError(null);
+  };
+
+  const handleSaveWorkout = async (e) => {
+    e.preventDefault();
+    if (savingWorkout) return;
+    setWorkoutFieldErrors({});
+    setWorkoutFormError(null);
+    const payload = { type: workoutForm.type };
+    if (workoutForm.date) payload.date = workoutForm.date;
+    if (workoutForm.durationMinutes !== '') {
+      const n = Number(workoutForm.durationMinutes);
+      payload.durationMinutes = Number.isFinite(n) ? n : workoutForm.durationMinutes;
+    }
+    if (workoutForm.intensity !== '') payload.intensity = workoutForm.intensity;
+    if (workoutForm.notes !== '') payload.notes = workoutForm.notes;
+    setSavingWorkout(true);
+    try {
+      const created = await addWorkout(payload, { silent: true });
+      if (created) {
+        setWorkouts(prev => [created, ...prev]);
+        closeWorkoutForm();
+      }
+    } catch (err) {
+      const mapped = mapWorkoutErrors(err);
+      setWorkoutFieldErrors(mapped.fieldErrors);
+      setWorkoutFormError(mapped.formError);
+    } finally {
+      setSavingWorkout(false);
+    }
+  };
+
   const setRange = useCallback((newRange) => {
     const params = new URLSearchParams(searchParams);
     params.set('range', newRange);
@@ -151,11 +230,104 @@ export default function HealthTab() {
       </div>
 
       <section className="border border-port-border rounded-lg overflow-hidden">
-        <div className="px-4 py-3 border-b border-port-border bg-port-bg/40">
+        <div className="px-4 py-3 border-b border-port-border bg-port-bg/40 flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-white">
             {workoutsFailed ? 'Workouts' : `Workouts (${workouts.length})`}
           </h2>
+          {!showWorkoutForm && (
+            <button
+              type="button"
+              onClick={openWorkoutForm}
+              className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
+            >
+              <Plus size={14} /> Add Workout
+            </button>
+          )}
         </div>
+        {showWorkoutForm && (
+          <form onSubmit={handleSaveWorkout} noValidate className="bg-port-bg border-b border-port-border p-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+              <div>
+                <label htmlFor="workout-date" className="text-xs text-gray-500">Date</label>
+                <input
+                  id="workout-date"
+                  type="date"
+                  value={workoutForm.date}
+                  onChange={e => setWorkoutForm(f => ({ ...f, date: e.target.value }))}
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
+                />
+                {workoutFieldErrors.date && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.date}</p>}
+              </div>
+              <div>
+                <label htmlFor="workout-type" className="text-xs text-gray-500">Type</label>
+                <input
+                  id="workout-type"
+                  type="text"
+                  placeholder="Running"
+                  value={workoutForm.type}
+                  onChange={e => setWorkoutForm(f => ({ ...f, type: e.target.value }))}
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
+                />
+                {workoutFieldErrors.type && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.type}</p>}
+              </div>
+              <div>
+                <label htmlFor="workout-duration" className="text-xs text-gray-500">Duration (min)</label>
+                <input
+                  id="workout-duration"
+                  type="number"
+                  inputMode="numeric"
+                  step="any"
+                  placeholder="30"
+                  value={workoutForm.durationMinutes}
+                  onChange={e => setWorkoutForm(f => ({ ...f, durationMinutes: e.target.value }))}
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200 font-mono"
+                />
+                {workoutFieldErrors.durationMinutes && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.durationMinutes}</p>}
+              </div>
+              <div>
+                <label htmlFor="workout-intensity" className="text-xs text-gray-500">Intensity</label>
+                <input
+                  id="workout-intensity"
+                  type="text"
+                  placeholder="moderate"
+                  value={workoutForm.intensity}
+                  onChange={e => setWorkoutForm(f => ({ ...f, intensity: e.target.value }))}
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
+                />
+                {workoutFieldErrors.intensity && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.intensity}</p>}
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="workout-notes" className="text-xs text-gray-500">Notes</label>
+                <input
+                  id="workout-notes"
+                  type="text"
+                  placeholder="Optional notes"
+                  value={workoutForm.notes}
+                  onChange={e => setWorkoutForm(f => ({ ...f, notes: e.target.value }))}
+                  className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-gray-200"
+                />
+                {workoutFieldErrors.notes && <p className="text-xs text-port-error mt-1">{workoutFieldErrors.notes}</p>}
+              </div>
+            </div>
+            {workoutFormError && <p className="text-xs text-port-error mb-3">{workoutFormError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={savingWorkout}
+                className="flex items-center gap-1 px-3 py-1 bg-port-accent/20 text-port-accent rounded text-sm hover:bg-port-accent/30 disabled:opacity-40 pointer-coarse:min-h-11"
+              >
+                <Check size={14} /> {savingWorkout ? 'Saving…' : 'Save Workout'}
+              </button>
+              <button
+                type="button"
+                onClick={closeWorkoutForm}
+                className="flex items-center gap-1 px-3 py-1 text-gray-400 hover:text-gray-200 text-sm pointer-coarse:min-h-11"
+              >
+                <X size={14} /> Cancel
+              </button>
+            </div>
+          </form>
+        )}
         {workoutsFailed ? (
           <div className="p-3">
             <LoadFailureNotice message="Could not load workouts. Retry." onRetry={fetchWorkouts} />
