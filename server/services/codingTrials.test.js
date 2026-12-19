@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CODING_TRIALS_FIXTURES } from './codingTrialFixtures.js';
-import { codingTrialSchedule, scoreCodingTrialFixture } from './codingTrials.js';
+import { codingTrialSchedule, codingTrialTempPrefix, scoreCodingTrialFixture } from './codingTrials.js';
 
 const fixture = CODING_TRIALS_FIXTURES[0];
 let root;
@@ -84,5 +84,14 @@ describe('repeated coding trial passes', () => {
     expect(schedule.map(({ fixture, pass }) => `${pass}:${fixture.id}`).slice(0, CODING_TRIALS_FIXTURES.length + 1))
       .toEqual([...CODING_TRIALS_FIXTURES.map((f) => `1:${f.id}`), `2:${CODING_TRIALS_FIXTURES[0].id}`]);
     expect(codingTrialSchedule(CODING_TRIALS_FIXTURES, 1).every(({ pass }) => pass === 1)).toBe(true);
+  });
+});
+
+describe('codingTrialTempPrefix', () => {
+  it('keeps /private/tmp on macOS', () => {
+    expect(codingTrialTempPrefix('darwin', '/var/folders/x')).toBe('/private/tmp/portos-coding-trial-');
+  });
+  it.each([['win32', 'C:\\Users\\test\\AppData\\Local\\Temp'], ['linux', '/tmp']])('uses the OS temp dir on %s', (platform, base) => {
+    expect(codingTrialTempPrefix(platform, base)).toBe(join(base, 'portos-coding-trial-'));
   });
 });
