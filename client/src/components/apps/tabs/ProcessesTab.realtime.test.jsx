@@ -63,7 +63,7 @@ it('applies a scoped command response immediately without a delayed refetch', as
   applyProcessAction.mockResolvedValue({ processes: [{ ...process, status: 'stopped' }] });
   render(<ProcessesTab appId="app-a" />);
   await act(async () => {});
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop' })));
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop example-api' })));
   expect(applyProcessAction).toHaveBeenCalledWith('example-api', 'stop', 'app-a');
   expect(screen.getByText('stopped')).toBeInTheDocument();
   await act(async () => vi.advanceTimersByTimeAsync(10000));

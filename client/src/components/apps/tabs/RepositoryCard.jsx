@@ -47,7 +47,7 @@ export default function RepositoryCard({ source }) {
         <div>
           <div className="flex items-center gap-2">
             {isPrimary ? <GitBranch size={17} className="text-port-accent" /> : <Server size={17} className="text-cyan-400" />}
-            <h4 className="font-medium text-white">{source.label}</h4>
+            <h3 className="font-medium text-white">{source.label}</h3>
           </div>
           <p className="mt-1 text-xs text-gray-500">
             {isPrimary ? 'Application checkout' : 'Independent companion checkout · not a submodule'}

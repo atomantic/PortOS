@@ -63,7 +63,7 @@ describe('ProcessesTab', () => {
     });
     render(<ProcessesTab appId={appId} />);
 
-    const [trigger, otherTrigger] = screen.getAllByRole('button', { name: 'Stop' });
+    const [trigger, otherTrigger] = screen.getAllByRole('button', { name: /^Stop / });
     await user.click(trigger);
     expect(applyProcessAction).not.toHaveBeenCalled();
     expect(screen.getByRole('group', { name: 'Stop PortOS? This shuts down the web UI and requires terminal access to start again.' })).toHaveFocus();
@@ -82,11 +82,26 @@ describe('ProcessesTab', () => {
     }
   });
 
+  it('names each process row header and links its expand toggle to the logs panel', async () => {
+    const user = userEvent.setup();
+    useProcessSnapshot.mockReturnValue({ data: [PROCESS], loading: false, error: null, refetch: vi.fn() });
+    render(<ProcessesTab appId="app-1" />);
+
+    expect(screen.getByRole('rowheader', { name: 'example-api' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restart example-api' })).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Expand details for example-api' });
+    expect(toggle).not.toHaveAttribute('aria-controls');
+
+    await user.click(toggle);
+    const panel = screen.getByRole('region', { name: 'Live logs for example-api' });
+    expect(screen.getByRole('button', { name: 'Collapse details for example-api' })).toHaveAttribute('aria-controls', panel.id);
+  });
+
   it('stops processes for other managed apps immediately', async () => {
     const user = userEvent.setup();
     render(<ProcessesTab appId="app-1" />);
 
-    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    await user.click(screen.getByRole('button', { name: 'Stop example-api' }));
     expect(applyProcessAction).toHaveBeenCalledExactlyOnceWith('example-api', 'stop', 'app-1');
     expect(screen.queryByRole('group', { name: /^Stop PortOS\?/ })).toBeNull();
   });

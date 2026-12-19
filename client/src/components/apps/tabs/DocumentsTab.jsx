@@ -45,6 +45,9 @@ export default function DocumentsTab({ appId, repoPath }) {
   const fetchGenRef = useRef(0);
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState('');
+  const textareaRef = useRef(null);
+  const editButtonRef = useRef(null);
+  const editingRef = useRef(editing);
   const [saving, setSaving] = useState(false);
   // dir → explicit open/closed, overriding the default-open rule below
   const [groupOverrides, setGroupOverrides] = useState({});
@@ -186,6 +189,16 @@ export default function DocumentsTab({ appId, repoPath }) {
     return () => { fetchGenRef.current += 1; };
   }, [fetchDocuments]);
 
+  // Entering edit focuses the editor; leaving it focuses Edit, which re-renders
+  // only after the edit view closes.
+  useEffect(() => {
+    const wasEditing = editingRef.current;
+    editingRef.current = editing;
+    if (wasEditing === editing) return;
+    if (editing) textareaRef.current?.focus();
+    else editButtonRef.current?.focus();
+  }, [editing]);
+
   // docs/ entries grouped by their containing directory, preserving the sorted
   // order the server returned so the tree reads top-down.
   const docGroups = useMemo(() => {
@@ -277,6 +290,7 @@ export default function DocumentsTab({ appId, repoPath }) {
               <button
                 key={doc.filename}
                 onClick={() => pick({ filename: doc.filename })}
+                aria-current={activeDoc === doc.filename ? 'page' : undefined}
                 className={docButtonClass(doc.filename)}
               >
                 <FileText size={14} className="inline mr-2" />
@@ -304,6 +318,8 @@ export default function DocumentsTab({ appId, repoPath }) {
                       key={path}
                       onClick={() => pick({ filename: path })}
                       title={path}
+                      aria-label={path}
+                      aria-current={activeDoc === path ? 'page' : undefined}
                       className={`w-full truncate ${docButtonClass(path)}`}
                     >
                       <FileText size={12} className="inline mr-2" />
@@ -348,6 +364,7 @@ export default function DocumentsTab({ appId, repoPath }) {
                       else applyPick(pendingPick);
                     }}
                     onCancel={() => setPendingPick(null)}
+                    dismissOnEscape
                   />
                 )}
                 <div className="flex items-center justify-between">
@@ -374,6 +391,7 @@ export default function DocumentsTab({ appId, repoPath }) {
                   </div>
                 </div>
                 <textarea
+                  ref={textareaRef}
                   aria-label="Document content"
                   value={editContent}
                   onChange={e => setEditContent(e.target.value)}
@@ -387,6 +405,7 @@ export default function DocumentsTab({ appId, repoPath }) {
                 <div className="flex items-center justify-between mb-2 gap-2">
                   <span className="text-xs text-gray-500 truncate">{selectedDoc}</span>
                   <button
+                    ref={editButtonRef}
                     onClick={enterEditMode}
                     className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1 shrink-0"
                   >

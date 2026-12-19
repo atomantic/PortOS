@@ -58,6 +58,7 @@ export default function DeployPanel({
           ref={popoverRef}
           id={popoverId}
           role="dialog"
+          aria-modal="true"
           aria-label={popover === 'options' ? 'Deploy options' : `Confirm deploy ${appName}`}
           style={style ?? { visibility: 'hidden' }}
           onKeyDown={(e) => {

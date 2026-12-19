@@ -137,6 +137,35 @@ describe('DocumentsTab', () => {
     expect(await screen.findByRole('heading', { name: 'README.md' })).toBeInTheDocument();
   });
 
+  it('moves focus into the editor on Edit and back to Edit after Cancel', async () => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('textbox', { name: 'Document content' })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+  });
+
+  it('marks the open document and names docs/ entries by their full path', async () => {
+    renderTab();
+    expect(await screen.findByRole('button', { name: /ARCHITECTURE\.md/ })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: /README\.md/ })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('button', { name: 'docs/API.md' })).toBeInTheDocument();
+  });
+
+  it('dismisses the discard prompt on Escape and keeps the typed edit', async () => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Document content' }), { target: { value: 'typed text' } });
+    fireEvent.click(screen.getByRole('button', { name: /README\.md/ }));
+    const prompt = screen.getByRole('group', { name: 'Confirm discarding unsaved changes to ARCHITECTURE.md' });
+
+    fireEvent.keyDown(prompt, { key: 'Escape' });
+    expect(prompt).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Document content' })).toHaveValue('typed text');
+    expect(requestedPaths()).not.toContain('README.md');
+  });
+
   it('confirms dirty Cancel and exits immediately when the editor is clean', async () => {
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));

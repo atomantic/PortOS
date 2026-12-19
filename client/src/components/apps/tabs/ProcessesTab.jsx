@@ -31,6 +31,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
   const [tailLines, setTailLines] = useState(500);
   const [fullscreen, setFullscreen] = useState(false);
   const logsHeadingId = useId();
+  const logsPanelId = `${logsHeadingId}-panel`;
   const logsRef = useRef(null);
   const fullscreenLogsRef = useRef(null);
   const fullscreenButtonRef = useRef(null);
@@ -134,15 +135,14 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
                       <button
                         onClick={() => toggleExpand(proc.name)}
                         aria-expanded={expandedProcess === proc.name}
+                        aria-controls={expandedProcess === proc.name ? logsPanelId : undefined}
                         aria-label={`${expandedProcess === proc.name ? 'Collapse' : 'Expand'} details for ${proc.name}`}
                         className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] pointer-fine:lg:min-w-0 pointer-fine:lg:min-h-0 text-gray-400 hover:text-white transition-transform"
                       >
                         <span className={`inline-block transition-transform ${expandedProcess === proc.name ? 'rotate-90' : ''}`} aria-hidden="true">▶</span>
                       </button>
                     </td>
-                    <td className="px-4 py-3">
-                      <span className="font-medium text-white">{proc.name}</span>
-                    </td>
+                    <th scope="row" className="px-4 py-3 text-left font-medium text-white">{proc.name}</th>
                     <td className="px-4 py-3">
                       {(() => { const sc = getStatusClasses(proc.status); return (
                         <span className={`inline-flex items-center gap-2 px-2 py-1 rounded text-xs ${sc.badge}`}>
@@ -162,6 +162,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
                           <>
                             <button
                               onClick={() => pm2Action('restart', proc.name)}
+                              aria-label={`Restart ${proc.name}`}
                               disabled={restarting[proc.name]}
                               className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded disabled:opacity-50"
                             >
@@ -169,6 +170,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
                             </button>
                             <button
                               onClick={event => requestStop(event, proc.name)}
+                              aria-label={`Stop ${proc.name}`}
                               disabled={restarting[proc.name]}
                               className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-error/20 text-port-error hover:bg-port-error/30 rounded disabled:opacity-50"
                             >
@@ -178,6 +180,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
                         ) : (
                           <button
                             onClick={() => pm2Action('start', proc.name)}
+                            aria-label={`Start ${proc.name}`}
                             disabled={restarting[proc.name]}
                             className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-success/20 text-port-success hover:bg-port-success/30 rounded disabled:opacity-50"
                           >
@@ -221,7 +224,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
           </table>
         </div>
         {filteredProcesses.some(proc => proc.name === expandedProcess) && (
-          <section aria-labelledby={logsHeadingId} className="min-w-0 rounded-xl border border-port-border bg-port-bg">
+          <section id={logsPanelId} aria-labelledby={logsHeadingId} className="min-w-0 rounded-xl border border-port-border bg-port-bg">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-port-border">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 id={logsHeadingId} className="text-xs text-gray-400 wrap-anywhere">Live logs for {expandedProcess}</h2>

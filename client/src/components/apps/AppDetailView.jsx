@@ -288,7 +288,7 @@ function AppDetail() {
   if (notFound) {
     return (
       <div role="status" className="p-6 text-center">
-        <p className="text-lg text-gray-400 mb-4">App not found</p>
+        <h1 className="text-lg font-semibold text-gray-400 mb-4">App not found</h1>
         <Link to="/apps" className="text-port-accent hover:underline">Back to Apps</Link>
       </div>
     );

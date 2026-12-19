@@ -126,6 +126,13 @@ afterEach(() => {
 });
 
 describe('managed app repository sources', () => {
+  it('nests repository sources under the Git Status heading outline', async () => {
+    render(<MemoryRouter><RepositorySourcePanel appId="app-example" appName="Example App" /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Repository sources' })).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 3, name: 'Example App' }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('heading', { level: 4 })).toHaveLength(0);
+  });
+
   it('lets an agent prepare a copy-only Eidoverse recovery after the migration check stops an update', async () => {
     addCosTask.mockResolvedValue({ id: 'world-recovery' });
     useAppOperation.mockReturnValue({

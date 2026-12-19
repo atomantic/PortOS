@@ -419,8 +419,8 @@ describe('AppDetailView fetch lifecycle', () => {
     getApp.mockRejectedValue(Object.assign(new Error('App not found'), { status: 404 }));
     renderDetail();
 
-    const missing = await screen.findByText('App not found');
-    expect(missing).toHaveTextContent('App not found');
+    const missing = await screen.findByRole('heading', { level: 1, name: 'App not found' });
+    expect(missing).toBeInTheDocument();
     expect(screen.queryByText('App unavailable')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });

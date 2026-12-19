@@ -254,7 +254,7 @@ function AppRepositorySources({ appId, appName, onUpdated, refreshKey = 0, hasLo
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <GitFork size={19} className="text-port-accent" />
-            <h3 className="font-semibold text-white">Repository sources</h3>
+            <h2 className="font-semibold text-white">Repository sources</h2>
           </div>
           <p className="mt-1 max-w-3xl text-sm text-gray-400">
             PortOS distinguishes the local checkout, its origin fork, and canonical upstream before updating.
