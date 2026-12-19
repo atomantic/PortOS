@@ -81,7 +81,7 @@ const ADAPTERS = {
     persistLogin: bridge => bridge.persistLogin(),
     credsFromSession: () => ({}),
     pairingError: () => 'WhatsApp linking failed. Start again and scan the new code.',
-    connectionError: () => 'WhatsApp could not connect to its linked device.',
+    connectionError: error => error instanceof ServerError ? error.message : 'WhatsApp could not connect to its linked device.',
   },
   signal: {
     label: 'Signal',
@@ -363,9 +363,11 @@ async function connectBridge(accountId, attempt) {
     setStatus(accountId, { status: 'error', error: 'The saved login is missing. Unpair and pair again.' });
     return publicStatus(accountId);
   }
-  const bridge = await createBridge(account, adapter, creds);
-  setStatus(accountId, { status: 'connecting', bridge });
+  let bridge;
+  setStatus(accountId, { status: 'connecting', bridge: null });
   try {
+    bridge = await createBridge(account, adapter, creds);
+    setStatus(accountId, { status: 'connecting', bridge });
     const bindLogin = (loginKey) => updateBridgeState(accountId, {
       paired: true, loginKey, reconnect: true,
     });
@@ -374,7 +376,7 @@ async function connectBridge(accountId, attempt) {
     console.log(`🔗 ${adapter.label} bridge connected for account ${accountId}`);
     return publicStatus(accountId);
   } catch (error) {
-    await bridge.destroy().catch(() => {});
+    await bridge?.destroy().catch(() => {});
     const entry = setStatus(accountId, { status: 'error', bridge: null, error: await adapter.connectionError(error) });
     console.log(`⚠️ ${adapter.label} bridge for ${accountId} could not connect; retrying later: ${messageLogError(error)}`);
     if (entry) scheduleReconnect(accountId, attempt);

@@ -32,11 +32,15 @@ describe('telegramRuntime', () => {
     expect(provider.gzip(payload, 10)).toBeNull();
   });
 
-  it('factorizes the MTProto pq challenge with the plain-object provider', async () => {
-    const provider = createNodeCryptoProvider();
-    // 1724114033281923457 = 1229739323 × 1402015859 (MTProto documentation example).
-    const pq = hex('17ed48941a08f981');
-    const [p, q] = await provider.factorizePQ(pq);
-    expect([Buffer.from(p).toString('hex'), Buffer.from(q).toString('hex')]).toEqual(['494c553b', '53911073']);
+  it('delegates the SDK challenge operation with the active crypto provider', async () => {
+    const challenge = hex('01020304');
+    const result = [hex('01'), hex('02')];
+    let input;
+    const provider = createNodeCryptoProvider((...args) => {
+      input = args;
+      return result;
+    });
+    expect(await provider.factorizePQ(challenge)).toBe(result);
+    expect(input).toEqual([provider, challenge]);
   });
 });

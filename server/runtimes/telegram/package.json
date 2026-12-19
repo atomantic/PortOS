@@ -1,0 +1,14 @@
+{
+  "name": "portos-bridge-telegram",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0",
+    "npm": ">=11.11.0"
+  },
+  "dependencies": {
+    "@fuman/node": "0.0.24",
+    "@mtcute/core": "0.32.9"
+  }
+}

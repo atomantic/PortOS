@@ -1,11 +1,13 @@
 // Links an operator's WhatsApp device and ingests history and live chat messages via a receive-only Baileys socket.
 import { awaitWithAbort } from '../../lib/abortTimeout.js';
+import { loadBridgeSdk } from './bridgeSdk.js';
 import { createWhatsappAuth } from './whatsappAuth.js';
 import { whatsappMessageBatch } from './whatsappMessages.js';
 
 const waitForDevice = promise => awaitWithAbort(promise, AbortSignal.timeout(90_000));
 
-export function createWhatsappBridge({ accountId, onBatch, onDisconnect }) {
+export async function createWhatsappBridge({ accountId, onBatch, onDisconnect }) {
+  const api = await loadBridgeSdk('whatsapp');
   let socket;
   let auth;
   let connected;
@@ -26,7 +28,6 @@ export function createWhatsappBridge({ accountId, onBatch, onDisconnect }) {
   }
 
   async function open(session) {
-    const api = await import('@whiskeysockets/baileys');
     auth = createWhatsappAuth(accountId, api, session);
     firstQr = Promise.withResolvers();
     const restart = api.DisconnectReason.restartRequired;
