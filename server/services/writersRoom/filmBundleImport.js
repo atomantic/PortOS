@@ -9,7 +9,7 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { writersRoomWorkUpdateSchema } from '../../lib/writersRoomValidation.js';
 import { catalogMediaAttachSchema } from '../../lib/catalog/catalogValidation.js';
 import { z } from '../../lib/schema/index.js';
-import { sanitizeBibleList } from '../../lib/storyBible.js';
+import { sanitizeBibleList } from '../../lib/story/storyBible.js';
 import { planFilmBundleImport } from './filmBundleImportPlan.js';
 import { filmBundleAssetLocalName, publishFilmBundleAssets } from './filmBundleAssets.js';
 import { linkFilmBundleCatalog } from './filmBundleCatalogCommit.js';

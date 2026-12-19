@@ -20,7 +20,7 @@ import {
 import { voiceConfigPatchSchema } from './voice/voiceValidation.js';
 import { codeReviewSettingsSchema, orchestrationProfilesSettingsSchema } from './cos/cosValidation.js';
 import { imessageConfigSchema, signalConfigSchema, spotifyConfigSchema, youtubeConfigSchema } from './mediaValidation.js';
-import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
+import { pipelineEditorialChecksSettingsSchema } from './pipeline/pipelineValidation.js';
 import { privacySettingsSchema } from './privacyValidation.js';
 import { filmLookSavedPresetsSchema } from './film/filmLookValidation.js';
 import { dockerContainmentSettingsSchema } from './dockerContainment/settingsValidation.js';

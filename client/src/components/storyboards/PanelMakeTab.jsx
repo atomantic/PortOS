@@ -7,11 +7,11 @@ import SentPromptPanel from '../media/SentPromptPanel';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { getStoryboardPanelMake } from '../../services/apiStoryboards.js';
 import { formatCount } from '../../lib/formatters';
-import { newStoryboardEntityId } from '../../../../server/lib/storyboardVocabulary.js';
+import { newStoryboardEntityId } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import {
   effectiveRecipe, imageNodePrompt, nodeInputValue, panelNodeState, RECIPE_LIMITS, RECIPE_NODE_PORTS, RECIPE_PORT_LABELS, RECIPE_TYPE_TITLES,
   recipeRunOrder, settledImageFrameCount, textNodeValue, upstreamNode,
-} from '../../../../server/lib/storyboardRecipe.js';
+} from '../../../../server/lib/storyboard/storyboardRecipe.js';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import useUrlParams from '../../hooks/useUrlParams';
 import CommitField from './CommitField';

@@ -683,7 +683,7 @@ it('sends a camera photo plate first and its flat figure capture second, labeled
 
 // Public preparation path used by prompt preview and actual submission.
 it('snapshots universe photography for rendering and respects an explicit disabled override', async () => {
-  const { naturalUniverseVisualProfile } = await import('../../lib/universeVisualProfile.js');
+  const { naturalUniverseVisualProfile } = await import('../../lib/universe/universeVisualProfile.js');
   const profile = naturalUniverseVisualProfile();
   getUniverseVisualProfile.mockResolvedValue(profile);
   getSettings.mockResolvedValue({ imageGen: { mode: 'codex', ...CODEX_ON } });
@@ -698,7 +698,7 @@ it('snapshots universe photography for rendering and respects an explicit disabl
 });
 
 it('leaves FableLoom authored intent for its compiler instead of composing photography twice', async () => {
-  const { naturalUniverseVisualProfile } = await import('../../lib/universeVisualProfile.js');
+  const { naturalUniverseVisualProfile } = await import('../../lib/universe/universeVisualProfile.js');
   getSettings.mockResolvedValue({ imageGen: { mode: 'codex', ...CODEX_ON } });
   const result = await run({ prompt: 'A cautious arrival', negativePrompt: 'authored avoid', visualProfileOverride: naturalUniverseVisualProfile(), fableLoom: { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' } });
   expect(result.data.prompt).toBe('A cautious arrival');

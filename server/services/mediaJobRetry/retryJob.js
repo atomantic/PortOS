@@ -1,8 +1,8 @@
 // Build a fresh queue attempt from an archived job for both preview and retry.
 import { isRetryNegativePromptAddition, retryPromptParts } from '../mediaJobQueue/retryPrompt.js';
 import { EFFORT_CLEAR_SENTINEL } from '../../lib/mediaJobsValidation.js';
-import { universeVisualProfileSchema } from '../../lib/universeVisualProfileValidation.js';
-import { normalizeUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { universeVisualProfileSchema } from '../../lib/universe/universeVisualProfileValidation.js';
+import { normalizeUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { imageVisualProfileRevision } from '../imageGen/visualProfile.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';

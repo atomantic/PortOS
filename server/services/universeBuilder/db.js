@@ -28,7 +28,7 @@
 
 import { query, withTransaction } from '../../lib/db.js';
 import { createJsonbLeafDb } from '../../lib/jsonbLeafDb.js';
-import { LOGLINE_MAX } from '../../lib/universeBibleLimits.js';
+import { LOGLINE_MAX } from '../../lib/universe/universeBibleLimits.js';
 import { mirrorTimestamp } from '../../lib/pgTimestamp.js';
 import { toPgJson } from '../../lib/pgJson.js';
 

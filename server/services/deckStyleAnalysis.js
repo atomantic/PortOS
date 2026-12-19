@@ -23,8 +23,8 @@ import {
   DECK_KIND_LABELS, DEFAULT_LAYOUT_PROMPT, deckCardOrientation, deckCardOrientationPrompt,
 } from '../lib/deckTemplates.js';
 import { DECK_LAYOUT_PROMPT_MAX, DECK_SAMPLE_PROMPT_MAX, DECK_SAMPLE_TITLE_MAX } from '../lib/deckTemplates.js';
-import { STYLE_NOTES_MAX } from '../lib/universeBibleLimits.js';
-import { universeVisualStyleTokens } from '../lib/universeVisualStyle.js';
+import { STYLE_NOTES_MAX } from '../lib/universe/universeBibleLimits.js';
+import { universeVisualStyleTokens } from '../lib/universe/universeVisualStyle.js';
 
 export function buildDeckSamplePrompt({ deck, title }) {
   const kindLabel = DECK_KIND_LABELS[deck.kind] || deck.kind;

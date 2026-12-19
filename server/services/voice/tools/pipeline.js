@@ -7,7 +7,7 @@ import {
   PIPELINE_STAGE_ALIASES,
   PIPELINE_STAGE_LABELS,
   PIPELINE_TAB_STAGE_IDS,
-} from '../../../lib/pipelineStages.js';
+} from '../../../lib/pipeline/pipelineStages.js';
 
 // Pipeline stage navigation — fires on "next stage", "previous stage",
 // "back to prose", "open the storyboards", "open prose", "open teleplay",

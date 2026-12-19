@@ -6,12 +6,12 @@
  */
 
 import { getSeriesStore } from './seriesStore/store.js';
-import { sanitizeArc, sanitizeSeasonList } from '../../lib/storyArc.js';
+import { sanitizeArc, sanitizeSeasonList } from '../../lib/story/storyArc.js';
 import { sanitizeCharacterArcList } from '../../lib/seriesCharacterArc.js';
 import { sanitizeStyleGuide } from '../../lib/styleGuide.js';
 import { sanitizeProseExportSettings } from '../../lib/proseExportSettings.js';
-import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../lib/universeBibleLimits.js';
-import { TITLE_LOGO_MAX } from '../../lib/storyArcLimits.js';
+import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../lib/universe/universeBibleLimits.js';
+import { TITLE_LOGO_MAX } from '../../lib/story/storyArcLimits.js';
 import { sanitizeSeverityWeights, sanitizeBlockingSeverities } from '../../lib/editorial/severityConfig.js';
 import { sanitizeOrigin } from '../../lib/sharingOrigin.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
@@ -32,7 +32,7 @@ import {
   MANUSCRIPT_TYPES,
   LOCKABLE_STAGES,
   ARC_LOCKABLE_FIELDS,
-} from '../../lib/pipelineSeriesConfig.js';
+} from '../../lib/pipeline/pipelineSeriesConfig.js';
 import { sanitizeAutopilot } from './seriesAutopilotSanitize.js';
 
 export const ERR_NOT_FOUND = 'PIPELINE_SERIES_NOT_FOUND';

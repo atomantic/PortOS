@@ -19,7 +19,7 @@ import {
   musicUploadSchema,
   createPipelineMusicSchemas,
   cuePromptSchema,
-} from '../../lib/pipelineValidation.js';
+} from '../../lib/pipeline/pipelineValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { voiceOverRenderSchema } from '../../lib/projectVoiceOver.js';
@@ -56,7 +56,7 @@ import { uploadSingle } from '../../lib/multipart.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { mapServiceError } from './shared.js';
 import { assertMediaQueueRoom, enqueueJob, listJobs, partialBatchAdmissionError } from '../../services/mediaJobQueue/index.js';
-import { audioStatusAfterMusicChange, audioMusicJobOwner } from '../../lib/pipelineIssueConfig.js';
+import { audioStatusAfterMusicChange, audioMusicJobOwner } from '../../lib/pipeline/pipelineIssueConfig.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 const { musicGenerateSchema, cuesGenerateSchema, cueRenderSchema, cueBatchRenderSchema } = createPipelineMusicSchemas(ENGINES);

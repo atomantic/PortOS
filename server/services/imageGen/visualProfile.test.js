@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { naturalUniverseVisualProfile, visualProfileLook } from '../../lib/universeVisualProfile.js';
-import { universeVisualProfileSchema } from '../../lib/universeVisualProfileValidation.js';
+import { naturalUniverseVisualProfile, visualProfileLook } from '../../lib/universe/universeVisualProfile.js';
+import { universeVisualProfileSchema } from '../../lib/universe/universeVisualProfileValidation.js';
 import { applyImageVisualProfile } from './visualProfile.js';
 
 describe('universe photography submission', () => {

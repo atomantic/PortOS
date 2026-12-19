@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { naturalUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { naturalUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { finishVisualProfileImage } from './finishVisualProfile.js';
 
 const effects = vi.hoisted(() => ({ save: vi.fn(), bake: vi.fn() }));

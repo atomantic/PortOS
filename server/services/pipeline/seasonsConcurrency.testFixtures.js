@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ARC_LIMITS } from '../../lib/storyArc.js';
+import { ARC_LIMITS } from '../../lib/story/storyArc.js';
 import * as seriesSvc from './series.js';
 import * as issuesSvc from './issues.js';
 import * as seasonsSvc from './seasons.js';

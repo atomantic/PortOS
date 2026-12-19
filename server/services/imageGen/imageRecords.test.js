@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'fs'
 import { join } from 'path';
 import { tmpdir } from 'os';
 import sharp from 'sharp';
-import { naturalUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { naturalUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { finishVisualProfileImage } from './finishVisualProfile.js';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';

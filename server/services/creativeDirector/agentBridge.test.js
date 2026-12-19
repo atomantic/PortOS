@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderStoryCanonDigest } from '../../lib/universePromptRenderers.js';
+import { renderStoryCanonDigest } from '../../lib/universe/universePromptRenderers.js';
 import { registerLateBoundService } from '../../lib/lateBoundServices.js';
 
 registerLateBoundService('creativeToolRegistry', () => import('../creative/toolRegistry.js'));

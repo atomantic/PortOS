@@ -32,7 +32,7 @@
  */
 
 import { ServerError } from '../lib/errorHandler.js';
-import { sanitizeBibleField } from '../lib/storyBible.js';
+import { sanitizeBibleField } from '../lib/story/storyBible.js';
 import {
   characterFingerprint,
   characterIntegrityDepth,

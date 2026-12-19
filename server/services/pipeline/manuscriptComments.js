@@ -23,13 +23,13 @@
  * manuscriptFix.js).
  */
 
-import { DISMISS_REASONS } from '../../lib/pipelineSeriesConfig.js';
+import { DISMISS_REASONS } from '../../lib/pipeline/pipelineSeriesConfig.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { seriesStore, listSeries } from './series.js';
-import { assertValidSeriesId } from '../../lib/pipelineIds.js';
+import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { REPLACEMENT_STRATEGIES, replacementStrategyForCategory } from './arcPlanner.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import { trimTo } from '../../lib/textUtils.js';

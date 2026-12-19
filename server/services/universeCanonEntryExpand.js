@@ -21,8 +21,8 @@
 import { buildStyleClause } from './universeCanon.js';
 import { runCanonEntryExpand } from './universeCanonExpandRunner.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { BIBLE_KIND, SANITIZERS, sanitizeBibleField } from '../lib/storyBible.js';
-import { BIBLE_EXPAND_FIELDS, bibleFieldIsBlank } from '../lib/universeBibleCompleteness.js';
+import { BIBLE_KIND, SANITIZERS, sanitizeBibleField } from '../lib/story/storyBible.js';
+import { BIBLE_EXPAND_FIELDS, bibleFieldIsBlank } from '../lib/universe/universeBibleCompleteness.js';
 
 /** Kinds this module expands. Characters route to `universeCharacterExpand.js`. */
 export const CANON_ENTRY_EXPAND_KINDS = Object.freeze([BIBLE_KIND.PLACE, BIBLE_KIND.OBJECT]);

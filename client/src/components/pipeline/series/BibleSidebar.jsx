@@ -16,7 +16,7 @@ import AuthorPicker from '../AuthorPicker';
 import { sortByLabel } from '../../../lib/sortByLabel.js';
 import { recommendStructure, describeStructure } from '../../../lib/seasonStructure';
 import RecordRenderPinRow from '../../imageGen/RecordRenderPinRow';
-import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../../../../server/lib/universeBibleLimits.js';
+import { LOGLINE_MAX, PREMISE_MAX, STYLE_NOTES_MAX } from '../../../../../server/lib/universe/universeBibleLimits.js';
 import StyleGuideSection from './StyleGuideSection';
 import FactReferenceSection from './FactReferenceSection';
 import CharacterArcsSection from './CharacterArcsSection';

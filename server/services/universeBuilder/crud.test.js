@@ -19,7 +19,7 @@ vi.mock("crypto", () => h.cryptoFactory());
 
 const { TEST_DATA_ROOT, refSheetFilesByName, seedState, seedWorld, mockUuid } = h;
 const svc = await import("../universeBuilder.js");
-const { naturalUniverseVisualProfile } = await import("../../lib/universeVisualProfile.js");
+const { naturalUniverseVisualProfile } = await import("../../lib/universe/universeVisualProfile.js");
 const cj = await import("../../lib/conflictJournal.js");
 const { recordEvents, __resetSubscriptionAdapter } = await import("../sharing/recordEvents.js");
 

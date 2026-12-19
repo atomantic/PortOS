@@ -18,7 +18,7 @@ import { basename } from 'path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, buildRunwayVideoRequest, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
-import { falClipReferenceAddition } from '../../lib/storyboardGuidance.js';
+import { falClipReferenceAddition } from '../../lib/storyboard/storyboardGuidance.js';
 import { getRunwaySpecialVideoModel, buildRunwaySpecialVideoRequest } from '../../lib/runwaySpecialVideoModels.js';
 import { validateRunwayVideoInput } from './runwayVideoInputs.js';
 import { videoGenEvents } from './events.js';

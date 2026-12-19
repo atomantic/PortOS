@@ -17,7 +17,7 @@
 
 import { readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { applyVolumeOrderedNumbers } from '../../server/lib/pipelineIssueOrder.js';
+import { applyVolumeOrderedNumbers } from '../../server/lib/pipeline/pipelineIssueOrder.js';
 
 const readJson = async (path, fallback) => {
   const raw = await readFile(path, 'utf-8').catch((err) => {

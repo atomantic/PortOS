@@ -7,7 +7,7 @@ import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
-import { fitStoryboardToSong, storyboardFitSong } from '../../lib/storyboardFit.js';
+import { fitStoryboardToSong, storyboardFitSong } from '../../lib/storyboard/storyboardFit.js';
 
 const ROOT = () => lazyTempDataRoot('storyboard-fit-mv-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));

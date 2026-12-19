@@ -1,4 +1,4 @@
-import { isPhotographicVisualProfile, normalizeUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { isPhotographicVisualProfile, normalizeUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 /**
  * Catalog reference sheets: a sheet for a catalog record without needing a
@@ -30,7 +30,7 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { universeAestheticLine, universeVisualStyleTokens } from '../../lib/universeVisualStyle.js';
+import { universeAestheticLine, universeVisualStyleTokens } from '../../lib/universe/universeVisualStyle.js';
 import { getBoard } from '../moodBoard/db.js';
 import { recordRenderPin } from '../../lib/renderTargets.js';
 import { shortId } from '../../lib/fileUtils.js';

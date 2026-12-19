@@ -19,10 +19,10 @@
  */
 
 import { runStagedLLM } from './stageRunner.js';
-import { BIBLE_KIND, pickPromptFields } from '../lib/storyBible.js';
+import { BIBLE_KIND, pickPromptFields } from '../lib/story/storyBible.js';
 import { normalizeShotType, normalizeScreenDirection } from '../lib/shotGrammar.js';
 import { isStr, trimTo } from '../lib/textUtils.js';
-import { SOURCE_KIND } from '../lib/pipelineIssueConfig.js';
+import { SOURCE_KIND } from '../lib/pipeline/pipelineIssueConfig.js';
 
 export { SOURCE_KIND };
 

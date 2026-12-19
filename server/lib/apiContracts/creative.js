@@ -1,7 +1,7 @@
 /** Decks and Writers Room HTTP operation contracts. */
 
 import { zodToOpenApiSchema } from '../apiContractSchemas.js';
-import { writersRoomWorksQuerySchema, writersRoomWorksResponseSchema } from '../pipelineValidation.js';
+import { writersRoomWorksQuerySchema, writersRoomWorksResponseSchema } from '../pipeline/pipelineValidation.js';
 import { cancelOperation, operationStatus, queryParameters } from './shared.js';
 
 export const CREATIVE_API_CONTRACTS = {

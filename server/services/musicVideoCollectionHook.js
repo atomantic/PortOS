@@ -17,7 +17,7 @@ import { emitToOperators } from './socketIo.js';
 import { mediaJobEvents } from './mediaJobQueue/index.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
-import { storyboardFirstFrameFile } from '../lib/storyboardGuidance.js';
+import { storyboardFirstFrameFile } from '../lib/storyboard/storyboardGuidance.js';
 
 /** The project and asset a completed job files, or null when it names no music video. */
 function musicVideoCollectionTarget(job) {

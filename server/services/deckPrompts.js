@@ -21,7 +21,7 @@ import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { extractJson } from '../lib/jsonExtract.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { stripPromptControlChars, buildUniverseStyleContext } from './universeBuilder/compile.js';
-import { truncDesc } from '../lib/universePromptRenderers.js';
+import { truncDesc } from '../lib/universe/universePromptRenderers.js';
 import {
   DECK_KIND, DECK_KIND_LABELS, deckCardIdentityPrompt, deckCardOrientation, deckCardOrientationPrompt,
 } from '../lib/deckTemplates.js';

@@ -33,8 +33,8 @@ import {
   isFableLoomPlaybackMode,
   FABLELOOM_PROTAGONIST_PRESENCE,
 } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { renderStoryCanonDigest } from '../../lib/universePromptRenderers.js';
-import { renderSeriesDesign } from '../../lib/storyArc.js';
+import { renderStoryCanonDigest } from '../../lib/universe/universePromptRenderers.js';
+import { renderSeriesDesign } from '../../lib/story/storyArc.js';
 import { normalizeFableLoomCameraMovement } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import { startAIOp } from '../aiStatusEvents.js';
 import { buildPrompt } from '../promptService.js';

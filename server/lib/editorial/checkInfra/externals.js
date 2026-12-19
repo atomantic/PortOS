@@ -58,7 +58,7 @@ import {
   authoredRevealSummary,
 } from '../comicPacing.js';
 import { findAxisReversals, findShotTypeMonotony, summarizeStoryboardShots } from '../shotContinuity.js';
-import { revealGatedCanonRows, canonHasRevealGated } from '../../storyBible.js';
+import { revealGatedCanonRows, canonHasRevealGated } from '../../story/storyBible.js';
 
 // Re-exported so ./checks/*.js and ./checkRegistry.js import everything from here.
 export {

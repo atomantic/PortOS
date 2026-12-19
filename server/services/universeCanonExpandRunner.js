@@ -25,7 +25,7 @@
 import { getUniverse, updateUniverse } from './universeBuilder.js';
 import { runPromptRefineRaw } from './pipeline/refineHelpers.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { BIBLE_FIELD } from '../lib/storyBible.js';
+import { BIBLE_FIELD } from '../lib/story/storyBible.js';
 import { shortId } from '../lib/fileUtils.js';
 
 /**

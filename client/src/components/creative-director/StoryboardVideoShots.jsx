@@ -1,5 +1,5 @@
 import { formatTimecode, plural } from '../../lib/formatters';
-import { STORYBOARD_VIDEO_LIMITS } from '../../../../server/lib/storyboardVideo.js';
+import { STORYBOARD_VIDEO_LIMITS } from '../../../../server/lib/storyboard/storyboardVideo.js';
 
 /**
  * The shots a storyboard gives a new Video draft, exactly as they are written:

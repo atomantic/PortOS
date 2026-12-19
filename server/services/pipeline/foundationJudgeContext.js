@@ -9,9 +9,9 @@ import { createHash } from 'crypto';
 import { composeStyleNotes } from '../../lib/styleGuide.js';
 import { countWords } from '../../lib/textUtils.js';
 import { renderCharacterArcsForPrompt } from '../../lib/seriesCharacterArc.js';
-import { renderEntitiesSummary } from '../../lib/universePromptRenderers.js';
+import { renderEntitiesSummary } from '../../lib/universe/universePromptRenderers.js';
 import { isBlankString, isBlankArray } from '../universeCharacterExpand.js';
-import { normalizeBibleName, PSYCHOLOGY_DRIVE_AXES } from '../../lib/storyBible.js';
+import { normalizeBibleName, PSYCHOLOGY_DRIVE_AXES } from '../../lib/story/storyBible.js';
 import { buildCastIntegrityReport } from '../../lib/characterIntegrity.js';
 import { renderCastIntegrity } from '../../lib/castIntegrityPrompt.js';
 

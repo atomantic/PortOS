@@ -5,7 +5,7 @@
 
 import { z } from './schema/index.js';
 import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from './image/imageLimits.js';
-import { SERIES_DESIGN_MODES, SERIES_DESIGN_TEXT_MAX, SERIES_DESIGN_FIELDS } from './storyArcLimits.js';
+import { SERIES_DESIGN_MODES, SERIES_DESIGN_TEXT_MAX, SERIES_DESIGN_FIELDS } from './story/storyArcLimits.js';
 
 import { RENDER_TARGET_BACKEND_AUTO, RECORD_RENDER_MODEL_MAX } from './renderTargets.js';
 import { QUEUEABLE_IMAGE_MODES } from './generationModes.js';

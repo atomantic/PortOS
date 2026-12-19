@@ -1,4 +1,4 @@
-import { naturalUniverseVisualProfile } from '../../lib/universeVisualProfile.js';
+import { naturalUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const getUniverse = vi.fn();
@@ -139,7 +139,7 @@ describe('withStyleSnapshots (#9105)', () => {
 });
 
 it('adopts an enabled universe film recipe once while preserving explicit project overrides', async () => {
-  const { naturalUniverseVisualProfile } = await import('../../lib/universeVisualProfile.js');
+  const { naturalUniverseVisualProfile } = await import('../../lib/universe/universeVisualProfile.js');
   const profile = naturalUniverseVisualProfile();
   profile.finishing.mode = 'save';
   getUniverse.mockResolvedValue({ ...UNIVERSE, visualProfile: profile });

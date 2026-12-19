@@ -22,7 +22,7 @@ import { getCatalogIdentityAccess } from '../services/catalogDB/identityAccess.j
 
 import { createHash } from 'crypto';
 import { readMarker, writeMarker } from '../lib/migrationMarker.js';
-import { BIBLE_KINDS, BIBLE_FIELD } from '../lib/storyBible.js';
+import { BIBLE_KINDS, BIBLE_FIELD } from '../lib/story/storyBible.js';
 import { collectUniverseCanonIngredientIds } from '../lib/catalog/catalogUniverseContext.js';
 import { listUniverses, getUniverse, updateUniverse, ERR_NOT_FOUND } from '../services/universeBuilder.js';
 import * as catalogDB from '../services/catalog/catalogDB.js';

@@ -5,9 +5,9 @@
  * Extracted from `storyBuilder.js` (#21780).
  */
 
-import { pickPromptFields, BIBLE_KIND } from '../../lib/storyBible.js';
-import { STEP_IDS, isValidStepId } from '../../lib/storyBuilderSteps.js';
-import { hashUpstream, computeStaleSteps, computeSyncDrift } from '../../lib/storyBuilderIntegrity.js';
+import { pickPromptFields, BIBLE_KIND } from '../../lib/story/storyBible.js';
+import { STEP_IDS, isValidStepId } from '../../lib/story/storyBuilderSteps.js';
+import { hashUpstream, computeStaleSteps, computeSyncDrift } from '../../lib/story/storyBuilderIntegrity.js';
 import { getStoryBuilderStore } from '../storyBuilderStore/store.js';
 import { ERR_NOT_FOUND as UNIVERSE_NOT_FOUND, getUniverse, updateUniverse } from '../universeBuilder.js';
 import { getSeries, updateSeries, setArcFieldLock } from '../pipeline/series.js';

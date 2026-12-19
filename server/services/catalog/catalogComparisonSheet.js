@@ -20,7 +20,7 @@
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
-import { universeAestheticLine } from '../../lib/universeVisualStyle.js';
+import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
 import { characterHeightStat } from '../../lib/catalog/catalogAppearance.js';
 import { resolveHeight } from '../../lib/characterHeight.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';

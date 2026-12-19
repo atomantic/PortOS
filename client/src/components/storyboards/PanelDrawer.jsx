@@ -11,7 +11,7 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import IngredientPicker from '../IngredientPicker';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { listCatalogIngredientMedia, listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
-import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboardVocabulary.js';
+import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import {
   SHOT_ANGLES, SHOT_ANGLE_HINTS, SHOT_ANGLE_LABELS, SHOT_COMPOSITIONS, SHOT_COMPOSITION_HINTS, SHOT_COMPOSITION_LABELS,
   SHOT_EYELINES, SHOT_EYELINE_HINTS, SHOT_EYELINE_LABELS, SHOT_FACINGS, SHOT_FACING_HINTS, SHOT_FACING_LABELS,

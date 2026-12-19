@@ -1,5 +1,5 @@
-import { PREMISE_MAX, STYLE_NOTES_MAX } from '../../../../server/lib/universeBibleLimits.js';
-import { VISUAL_PROFILE_TEXT_MAX } from '../../../../server/lib/universeVisualProfile.js';
+import { PREMISE_MAX, STYLE_NOTES_MAX } from '../../../../server/lib/universe/universeBibleLimits.js';
+import { VISUAL_PROFILE_TEXT_MAX } from '../../../../server/lib/universe/universeVisualProfile.js';
 import { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 /**
  * Hook for the Universe Builder editable-record lifecycle: load, hydrate, create/save/delete, dirty

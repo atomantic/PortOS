@@ -8,7 +8,7 @@
  * end is a compile/lint failure instead of a silently-unmatched event.
  */
 
-import { COMIC_PAGE_VARIANTS } from '../../lib/pipelineIssueConfig.js';
+import { COMIC_PAGE_VARIANTS } from '../../lib/pipeline/pipelineIssueConfig.js';
 
 export { COMIC_PAGE_VARIANTS };
 const PREFIX = 'pipeline';

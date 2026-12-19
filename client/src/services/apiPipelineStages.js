@@ -6,9 +6,9 @@ import {
   PIPELINE_STAGE_LABELS,
   PIPELINE_TAB_STAGE_IDS,
   TEXT_STAGE_IDS,
-} from '../../../server/lib/pipelineStages.js';
+} from '../../../server/lib/pipeline/pipelineStages.js';
 
-// Stage IDs come from the browser-safe server/lib/pipelineStages.js leaf.
+// Stage IDs come from the browser-safe server/lib/pipeline/pipelineStages.js leaf.
 // `nouns` is a UI-only pseudo-stage: it has no server stage record + no LLM
 // template, and its actions wrap existing endpoints (extract scenes + the
 // generic image gen API). It appears in PIPELINE_TAB_STAGES so it gets a tab

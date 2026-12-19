@@ -4,7 +4,7 @@ import { nextShot, previousShot, shotHandoffSource } from '../../../../../server
 import { isLayeredComposition } from '../../../lib/musicVideoLayers.js';
 import { musicVideoAspect } from '../../../../../server/lib/musicVideo/musicVideoAspect.js';
 import { FOOTAGE_OPTIONAL_MODES } from '../../../lib/musicVideoStages.js';
-import { storyboardShotPanel } from '../../../../../server/lib/storyboardFit.js';
+import { storyboardShotPanel } from '../../../../../server/lib/storyboard/storyboardFit.js';
 
 /** The newest auto-review reading of each shot's selected clip, keyed `sceneId:takeId`. */
 function performanceReviewsOf(project) {

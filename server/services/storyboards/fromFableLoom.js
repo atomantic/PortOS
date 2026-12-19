@@ -11,7 +11,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { fableLoomBoardPath } from '../../lib/fableLoom/fableLoomBoard.js';
 import { asFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
-import { STORYBOARD_ASPECT_RATIOS, STORYBOARD_LIMITS as L } from '../../lib/storyboardVocabulary.js';
+import { STORYBOARD_ASPECT_RATIOS, STORYBOARD_LIMITS as L } from '../../lib/storyboard/storyboardVocabulary.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { createStoryboard } from './index.js';
 

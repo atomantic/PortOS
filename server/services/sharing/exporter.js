@@ -35,7 +35,7 @@ import { getInstanceId } from '../instanceIdentity.js';
 import { getSettings } from '../settings.js';
 import { getProducedByVersion } from './version.js';
 import { PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';
-import { listSheetPointers } from '../../lib/storyBible.js';
+import { listSheetPointers } from '../../lib/story/storyBible.js';
 import { resolveBucketSourceName as resolveSourceName } from './annotationIdentity.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeRecordId } from '../../lib/zodCompat.js';

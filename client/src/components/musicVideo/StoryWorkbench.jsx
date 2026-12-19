@@ -5,7 +5,7 @@ import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import { applyMusicVideoStory, applyMusicVideoStoryBeats, getMusicVideoStoryContext, proposeMusicVideoStory, saveMusicVideoStorySummary } from '../../services/apiMusicVideo.js';
-import { STORYBOARD_LIMITS, STORYBOARD_MUSICAL_ROLES, STORYBOARD_PANEL_FRAMINGS } from '../../../../server/lib/storyboardVocabulary.js';
+import { STORYBOARD_LIMITS, STORYBOARD_MUSICAL_ROLES, STORYBOARD_PANEL_FRAMINGS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../../../../server/lib/musicVideo/musicVideoSubjectLimits.js';
 
 const SUMMARY_LIMIT = 20000;

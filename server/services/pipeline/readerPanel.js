@@ -20,7 +20,7 @@
 
 import { join } from 'path';
 import { rm } from 'fs/promises';
-import { assertValidSeriesId } from '../../lib/pipelineIds.js';
+import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readSnapshotObject } from './snapshotFile.js';
 import { isSourceHashStale } from './sourceHashStale.js';

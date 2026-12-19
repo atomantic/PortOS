@@ -35,7 +35,7 @@ import { getCatalogIdentityAccess } from '../services/catalogDB/identityAccess.j
  */
 
 import { readMarker, writeMarker } from '../lib/migrationMarker.js';
-import { BIBLE_FIELD } from '../lib/storyBible.js';
+import { BIBLE_FIELD } from '../lib/story/storyBible.js';
 import { listUniverses, updateUniverse } from '../services/universeBuilder.js';
 import * as catalogDB from '../services/catalog/catalogDB.js';
 // Reuse the live projection's canon-entry→payload strip so a reconcile and a

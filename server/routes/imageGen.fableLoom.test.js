@@ -19,7 +19,7 @@ describe('Image Gen Routes', () => {
     const defaultCapabilities = fableLoomImageCapabilities.getMockImplementation();
     let canonLoom, canonUniverse, canonSeries, canonLoras;
     beforeEach(async () => {
-      const { naturalUniverseVisualProfile } = await import('../lib/universeVisualProfile.js');
+      const { naturalUniverseVisualProfile } = await import('../lib/universe/universeVisualProfile.js');
       canonUniverse = {
         id: 'example-universe', visualProfile: naturalUniverseVisualProfile(),
         characters: [{
@@ -66,7 +66,7 @@ describe('Image Gen Routes', () => {
       const { codexSentPrompt } = await import('../services/imageGen/codex.js');
       const { localSentPrompt } = await import('../services/imageGen/local.js');
       const { resolveInputImages } = await import('../services/imageGen/inputImages.js');
-      const { naturalUniverseVisualProfile } = await import('../lib/universeVisualProfile.js');
+      const { naturalUniverseVisualProfile } = await import('../lib/universe/universeVisualProfile.js');
       const { getImageModels } = await import('../lib/mediaModels.js');
       const body = {
         prompt: 'The scout arrives', negativePrompt: 'blur', mode,

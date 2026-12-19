@@ -13,7 +13,7 @@ import {
   renderArcShapePositionSummary,
   sanitizeArc,
   sanitizeReaderMap,
-} from '../../../lib/storyArc.js';
+} from '../../../lib/story/storyArc.js';
 import { runPromptRefineRaw, trimChanges } from '../refineHelpers.js';
 import {
   ERR_VALIDATION,

@@ -16,7 +16,7 @@
 
 import { query } from '../../../lib/db.js';
 import { createJsonbLeafDb } from '../../../lib/jsonbLeafDb.js';
-import { PIPELINE_STAGE_IDS } from '../../../lib/pipelineStages.js';
+import { PIPELINE_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
 
 const leaf = createJsonbLeafDb({
   table: 'pipeline_issues',

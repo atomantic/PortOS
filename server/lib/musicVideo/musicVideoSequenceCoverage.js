@@ -25,7 +25,7 @@
  * stay per-shot too.
  */
 
-import { falReferenceImageName } from '../storyboardGuidance.js';
+import { falReferenceImageName } from '../storyboard/storyboardGuidance.js';
 import { nearestGrokDuration } from '../grokVideoClip.js';
 import {
   FAL_DEFAULT_IMAGE_VIDEO_MODEL, falPromptExpansionAddition, falPromptExpansionMode, getFalVideoModel,

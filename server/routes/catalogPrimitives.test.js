@@ -93,7 +93,7 @@ vi.mock('../services/universeBuilder.js', () => ({
 
 import router from './catalogPrimitives.js';
 import { createOwnedPrimitive } from '../services/catalog/catalogPrimitives.js';
-import { BIBLE_LIMITS } from '../lib/storyBible.js';
+import { BIBLE_LIMITS } from '../lib/story/storyBible.js';
 
 const app = express();
 app.use(express.json());

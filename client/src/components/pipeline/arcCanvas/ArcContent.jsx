@@ -1,4 +1,4 @@
-import { SERIES_DESIGN_FIELDS, SERIES_DESIGN_TEXT_MAX } from '../../../../../server/lib/storyArcLimits.js';
+import { SERIES_DESIGN_FIELDS, SERIES_DESIGN_TEXT_MAX } from '../../../../../server/lib/story/storyArcLimits.js';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from '../../icons';

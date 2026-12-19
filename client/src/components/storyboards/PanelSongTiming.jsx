@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboardVocabulary.js';
+import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import { formatTimecode } from '../../lib/formatters';
 
 const labelClass = 'block text-[11px] text-gray-500 mb-0.5';

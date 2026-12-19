@@ -1,5 +1,5 @@
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
-import { TICKING_CLOCK_KINDS } from '../../../../../server/lib/storyArcLimits.js';
+import { TICKING_CLOCK_KINDS } from '../../../../../server/lib/story/storyArcLimits.js';
 import { Plus, Trash2, Clock } from '../../icons';
 
 // Inline editor for the arc's singular ticking clock / countdown. Edits merge

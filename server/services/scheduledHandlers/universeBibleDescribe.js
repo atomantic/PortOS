@@ -9,7 +9,7 @@
  * Order it BEFORE `universe-bible-images` in a plan: an image rendered from a name-only
  * row is a generic figure that wastes image quota.
  *
- * "Not described" is `lib/universeBibleCompleteness.js`'s definition at the job's depth:
+ * "Not described" is `lib/universe/universeBibleCompleteness.js`'s definition at the job's depth:
  * `core` (fields the entry is unusable without) or `full` (every field the expand prompt
  * fills). Category variations and composite sheets are out of scope: their sanitizer
  * already REQUIRES a prompt.
@@ -18,8 +18,8 @@
 import { expandUniverseCharacter } from '../universeCharacterExpand.js';
 import { expandUniverseCanonEntry } from '../universeCanonEntryExpand.js';
 import { getQuotaBurnInFlight, recordQuotaBurnInFlight } from '../quotaBurnStore.js';
-import { BIBLE_FIELD, BIBLE_KIND, BIBLE_KINDS } from '../../lib/storyBible.js';
-import { bibleEntryCompleteness, normalizeDescribeDepth } from '../../lib/universeBibleCompleteness.js';
+import { BIBLE_FIELD, BIBLE_KIND, BIBLE_KINDS } from '../../lib/story/storyBible.js';
+import { bibleEntryCompleteness, normalizeDescribeDepth } from '../../lib/universe/universeBibleCompleteness.js';
 import { collectUniverseBacklog } from './universeBacklog.js';
 import { noProviderReason, resolveBurnProvider } from './providerPick.js';
 

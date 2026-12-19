@@ -1,6 +1,6 @@
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useId } from 'react';
-import { SERIES_DESIGN_FIELDS, SERIES_DESIGN_TEXT_MAX } from '../../../../../server/lib/storyArcLimits.js';
+import { SERIES_DESIGN_FIELDS, SERIES_DESIGN_TEXT_MAX } from '../../../../../server/lib/story/storyArcLimits.js';
 
 const HELP = {
   episodeActivity: 'What does the cast repeatedly do in an episode?',

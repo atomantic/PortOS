@@ -5,7 +5,7 @@ import FilmLookControls from './FilmLookControls.jsx';
 import useFilmLookPresets from '../../hooks/useFilmLookPresets.js';
 import { applyImageFilmLook, getImageFilmLookSource } from '../../services/apiImageVideo';
 import { filmLookPreset, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
-import { visualProfileLook } from '../../../../server/lib/universeVisualProfile.js';
+import { visualProfileLook } from '../../../../server/lib/universe/universeVisualProfile.js';
 
 /**
  * The film look being tuned in the media viewer. The viewer shows the image

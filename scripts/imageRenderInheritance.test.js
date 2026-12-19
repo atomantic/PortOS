@@ -78,7 +78,7 @@ describe('inherited browser render preferences', () => {
   };
 
   it('carries universe photography and finishing through inherited browser preferences', async () => {
-    const { naturalUniverseVisualProfile } = await import('../server/lib/universeVisualProfile.js');
+    const { naturalUniverseVisualProfile } = await import('../server/lib/universe/universeVisualProfile.js');
     const profile = naturalUniverseVisualProfile();
     profile.finishing.mode = 'save';
     getUniverseVisualProfile.mockResolvedValue(profile);

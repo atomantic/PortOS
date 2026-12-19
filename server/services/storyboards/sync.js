@@ -22,8 +22,8 @@ import {
   setSyncBaseHash,
   withBaseHashFlushBatch,
 } from '../../lib/conflictJournal.js';
-import { sanitizeStoryboard } from '../../lib/storyboardRecord.js';
-import { isValidStoryboardId } from '../../lib/storyboardVocabulary.js';
+import { sanitizeStoryboard } from '../../lib/storyboard/storyboardRecord.js';
+import { isValidStoryboardId } from '../../lib/storyboard/storyboardVocabulary.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import {
   deleteRaw, listIds, listLiveIds, listRaw, listTombstoneIdsBefore, queueStoryboardWrite, readRaw, writeRaw,

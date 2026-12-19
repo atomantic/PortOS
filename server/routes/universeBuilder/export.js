@@ -9,8 +9,8 @@
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, failValidation, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { markdownImportSchema, markdownUniversePatchSchema } from '../../lib/universeBuilderValidation.js';
-import { parseUniverseMarkdown, universeMarkdownFilename, universeToMarkdown } from '../../lib/universeMarkdown.js';
+import { markdownImportSchema, markdownUniversePatchSchema } from '../../lib/universe/universeBuilderValidation.js';
+import { parseUniverseMarkdown, universeMarkdownFilename, universeToMarkdown } from '../../lib/universe/universeMarkdown.js';
 import * as svc from '../../services/universeBuilder.js';
 import { findSameNameUniverses } from '../../services/duplicateDetection.js';
 import { mapServiceError } from './shared.js';

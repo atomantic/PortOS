@@ -12,7 +12,7 @@
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { povRewriteSchema } from '../../lib/pipelineManuscriptValidation.js';
+import { povRewriteSchema } from '../../lib/pipeline/pipelineManuscriptValidation.js';
 import * as issuesSvc from '../../services/pipeline/issues.js';
 import * as perspectiveRewrite from '../../services/pipeline/perspectiveRewrite.js';
 import { mapServiceError } from './shared.js';

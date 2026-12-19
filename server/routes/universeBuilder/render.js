@@ -8,7 +8,7 @@
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { universeRenderSchema } from '../../lib/universeBuilderValidation.js';
+import { universeRenderSchema } from '../../lib/universe/universeBuilderValidation.js';
 import * as svc from '../../services/universeBuilder.js';
 import { renderUniverseJobs } from '../../services/universeBuilderRender.js';
 import { mapServiceError } from './shared.js';

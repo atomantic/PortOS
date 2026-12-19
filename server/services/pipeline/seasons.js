@@ -11,7 +11,7 @@
  * Phase 2 of the Story Arc Planning initiative.
  */
 
-import { ARC_LIMITS, buildSeason, sanitizeSeason } from '../../lib/storyArc.js';
+import { ARC_LIMITS, buildSeason, sanitizeSeason } from '../../lib/story/storyArc.js';
 import * as seriesSvc from './series.js';
 import * as issuesSvc from './issues.js';
 import { emitRecordUpdated, withReexportSuppressed } from '../sharing/recordEvents.js';

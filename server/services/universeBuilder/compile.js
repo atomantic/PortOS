@@ -10,8 +10,8 @@
  */
 
 import { composeStyledPrompt } from '../../lib/composeStyledPrompt.js';
-import { joinInfluenceList, universeVisualStyleTokens } from '../../lib/universeVisualStyle.js';
-import { resolveUniverseVisualProfile, visualProfileAdditions } from '../../lib/universeVisualProfile.js';
+import { joinInfluenceList, universeVisualStyleTokens } from '../../lib/universe/universeVisualStyle.js';
+import { resolveUniverseVisualProfile, visualProfileAdditions } from '../../lib/universe/universeVisualProfile.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { flattenCanonDescriptorFragments, richCanonDescriptorFragments } from '../../lib/canonPrompt.js';
 import { getWorldCategoryKeys, normalizeCategoryKey, ENTRY_REF_KIND } from './sanitize.js';

@@ -19,7 +19,7 @@ import {
   setLockSchema,
   entryPatchSchema,
   imageRefParamsSchema,
-} from '../../lib/universeBuilderValidation.js';
+} from '../../lib/universe/universeBuilderValidation.js';
 import * as canonSvc from '../../services/universeCanon.js';
 import { expandUniverseCharacter } from '../../services/universeCharacterExpand.js';
 import {

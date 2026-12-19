@@ -16,7 +16,7 @@ import {
   autoSortSchema,
   generateVariationsSchema,
   refinePromptsSchema,
-} from '../../lib/universeBuilderValidation.js';
+} from '../../lib/universe/universeBuilderValidation.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { expandWorldTemplate, generateCategoryVariations } from '../../services/universeBuilderExpand.js';
 import { refineWorldPrompts } from '../../services/universeBuilderRefine.js';

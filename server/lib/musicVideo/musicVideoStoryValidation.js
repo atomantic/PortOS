@@ -10,7 +10,7 @@ import { musicVideoPrevizSchema, musicVideoShotSheetSchema, musicVideoTreatmentB
 import { worldMapSchema } from '../worldMapValidation.js';
 import { PREVIZ_CAMERA_STYLES } from './musicVideoPrevizLimits.js';
 import { SHOT_SHEET_PROPOSE_BATCH } from './musicVideoShotSheet.js';
-import { STORYBOARD_MUSICAL_ROLES, STORYBOARD_PANEL_FRAMINGS, STORYBOARD_LIMITS } from '../storyboardVocabulary.js';
+import { STORYBOARD_MUSICAL_ROLES, STORYBOARD_PANEL_FRAMINGS, STORYBOARD_LIMITS } from '../storyboard/storyboardVocabulary.js';
 
 const text = (max) => z.string().max(max);
 const id = z.string().min(1).max(120).optional();

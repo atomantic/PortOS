@@ -12,7 +12,7 @@ import {
   ATTACHMENT_ROLES,
   VOICE_CANON_SOURCE_POLICIES,
   IDENTITY_ASSET_ROLES,
-} from './storyBible.js';
+} from './story/storyBible.js';
 import {
   CHARACTER_ARC_TYPES,
   CHARACTER_FRAMEWORK_LIMITS,

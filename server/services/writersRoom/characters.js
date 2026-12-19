@@ -6,7 +6,7 @@
  * `createBibleStore` factory; this module just supplies the per-kind config.
  */
 
-import { BIBLE_KIND, normalizeBibleName } from '../../lib/storyBible.js';
+import { BIBLE_KIND, normalizeBibleName } from '../../lib/story/storyBible.js';
 import { CHARACTER_FRAMEWORK_FIELDS } from '../../lib/characterFramework.js';
 import { createBibleStore } from '../bibleStore.js';
 

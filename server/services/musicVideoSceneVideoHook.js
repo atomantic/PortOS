@@ -39,7 +39,7 @@ import { alignPerformanceInstruction } from './musicVideo/takeAudioAlignment.js'
 import { getHistoryItem } from './videoGen/history.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { extendTakeInPointFrames } from '../lib/musicVideo/musicVideoSequenceTake.js';
-import { storyboardFirstFrameFile } from '../lib/storyboardGuidance.js';
+import { storyboardFirstFrameFile } from '../lib/storyboard/storyboardGuidance.js';
 import { safeUnder } from '../lib/ffmpeg.js';
 
 // #11210: a provider that pads the clip's start (fal OmniHuman) would sing

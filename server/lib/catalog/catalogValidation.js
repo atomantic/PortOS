@@ -9,7 +9,7 @@
  * schemas through `validateRequest`.
  *
  * Payload shapes for character/place/object intentionally accept the
- * server/lib/storyBible.js field set verbatim — backfilled and freshly
+ * server/lib/story/storyBible.js field set verbatim — backfilled and freshly
  * ingested records produce identical rows on the wire.
  */
 
@@ -17,8 +17,8 @@ import { z } from '../schema/index.js';
 import { CATALOG_PAYLOAD_MAX_CHARS, CATALOG_COMPARISON_VARIANT_ID, CATALOG_LOOK_VARIANT_ID, REVISION_SOURCES } from './catalogTypes.js';
 import { isSafeIngestUrl } from '../safeUrlFetch.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../musicVideo/musicVideoSubjectLimits.js';
-import { universeVisualProfileSchema } from '../universeVisualProfileValidation.js';
-import { BIBLE_LIMITS, FORM_ID_PATTERN } from '../storyBible.js';
+import { universeVisualProfileSchema } from '../universe/universeVisualProfileValidation.js';
+import { BIBLE_LIMITS, FORM_ID_PATTERN } from '../story/storyBible.js';
 import { REFERENCE_REVIEW_STATUSES, REFERENCE_REVIEW_WRITE_STATUSES, REFERENCE_FEEDBACK_MAX } from './catalogMediaLibrary.js';
 import {
   INGREDIENT_TYPE_IDS,

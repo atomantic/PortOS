@@ -1,5 +1,5 @@
 import { toPgJson } from '../../lib/pgJson.js';
-import { sanitizeStoryboard, summarizeStoryboard } from '../../lib/storyboardRecord.js';
+import { sanitizeStoryboard, summarizeStoryboard } from '../../lib/storyboard/storyboardRecord.js';
 
 export async function up(client) {
   // Derive from the same sanitizer and summary used by the old list. Keep the

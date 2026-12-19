@@ -12,7 +12,7 @@ import useDrawerTab from '../../hooks/useDrawerTab.js';
 import toast from '../ui/Toast';
 import { createCreativeDirectorProject, updateCreativeDirectorProject } from '../../services/apiCreativeDirector.js';
 import { startVideoFromStoryboard } from '../../services/apiStoryboards.js';
-import { storyboardVideoPlan } from '../../../../server/lib/storyboardVideo.js';
+import { storyboardVideoPlan } from '../../../../server/lib/storyboard/storyboardVideo.js';
 import { ASPECT_RATIOS } from '../../../../server/lib/creative/creativeDirectorPresets.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../../../../server/lib/geminiWebVideo.js';
 import StoryboardVideoShots from './StoryboardVideoShots.jsx';

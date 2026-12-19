@@ -9,7 +9,7 @@
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { universeMergeSchema, universeMergeAIResolveSchema } from '../../lib/universeBuilderValidation.js';
+import { universeMergeSchema, universeMergeAIResolveSchema } from '../../lib/universe/universeBuilderValidation.js';
 import * as svc from '../../services/universeBuilder.js';
 import { findDuplicateUniverseGroups } from '../../services/duplicateDetection.js';
 import { mergeUniverses } from '../../services/recordMerge.js';

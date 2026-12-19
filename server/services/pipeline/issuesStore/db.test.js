@@ -6,7 +6,7 @@
 import { describe, it, expect, afterAll, beforeAll, beforeEach, vi } from 'vitest';
 import { checkHealth, ensureSchema, query, close } from '../../../lib/db.js';
 import * as dbConnection from '../../../lib/db.js';
-import { PIPELINE_STAGE_IDS } from '../../../lib/pipelineStages.js';
+import { PIPELINE_STAGE_IDS } from '../../../lib/pipeline/pipelineStages.js';
 import { requireDbOrSkip } from '../../../lib/dbTestGate.js';
 
 // Exercise the real PG facade/service without importing this install's legacy

@@ -17,7 +17,7 @@ import {
   writersRoomCharacterUpdateSchema, writersRoomPlaceCreateSchema, writersRoomPlaceUpdateSchema,
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
   writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema
-} from '../lib/pipelineValidation.js';
+} from '../lib/pipeline/pipelineValidation.js';
 import { filmChapterCutSchema } from '../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../lib/film/filmPrevizValidation.js';
 import {

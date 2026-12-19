@@ -48,7 +48,7 @@ import { downloadBlob } from '../../lib/downloadBlob';
 import { totalVariationCount } from '../../lib/universeBuilderCounts';
 import { universeMarkdownFilename } from '../../lib/universeMarkdownFilename';
 import { ensureDraftCategories } from '../../lib/universeBuilderShared';
-import { parseUniverseMarkdown } from '../../../../server/lib/universeMarkdown.js';
+import { parseUniverseMarkdown } from '../../../../server/lib/universe/universeMarkdown.js';
 import {
   TAB_BIBLE,
   TAB_CAST,

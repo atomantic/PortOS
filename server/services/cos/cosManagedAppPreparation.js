@@ -4,7 +4,7 @@ import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 import { auditQualityInstructions } from '../../lib/auditQuality.js';
 import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
 import { sanitizeTaskMetadata, SWARM_COUNT_MIN } from '../../lib/cos/cosTaskMetadata.js';
-import { applyProviderModelPin, applyRequestProviderPin } from '../../lib/pipelineStageExecution.js';
+import { applyProviderModelPin, applyRequestProviderPin } from '../../lib/pipeline/pipelineStageExecution.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { emitLog } from './cosEvents.js';
 import { PRIORITY_VALUES } from '../../lib/taskParser.js';

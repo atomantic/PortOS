@@ -69,7 +69,7 @@ export const discoverSeriesVoice = (id, opts = {}, requestOptions = {}) =>
   });
 
 // Cap comes from the server leaf so the client input and the sanitizer can't drift.
-export { TITLE_LOGO_MAX as SERIES_TITLE_LOGO_MAX } from '../../../server/lib/storyArcLimits.js';
+export { TITLE_LOGO_MAX as SERIES_TITLE_LOGO_MAX } from '../../../server/lib/story/storyArcLimits.js';
 
 // ---- Issues ----
 export const listPipelineIssues = (seriesId, options = {}) =>

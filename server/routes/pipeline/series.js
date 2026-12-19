@@ -20,7 +20,7 @@ import {
   seriesGenerateSchema,
   titleLogoGenerateSchema,
   voiceDiscoverSchema,
-} from '../../lib/pipelineValidation.js';
+} from '../../lib/pipeline/pipelineValidation.js';
 import { asyncHandler, normalizeError, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';

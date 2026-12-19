@@ -25,7 +25,7 @@ import { SHOT_EFFECT_OPTIONS, shotEffectCounts, shotEffectLabel, shotEffects, sh
 import { FOOTAGE_OPTIONAL_MODES } from '../../../lib/musicVideoStages.js';
 import { parseSceneFilter, sceneAttention, sceneMatchesFilter, sceneMediaKind, SCENE_ATTENTION_LABELS, SCENE_MEDIA_LABELS } from '../../../lib/musicVideoSceneAttention.js';
 import { formatTimecode } from '../../../lib/formatters.js';
-import { storyboardShotPanel } from '../../../../../server/lib/storyboardFit.js';
+import { storyboardShotPanel } from '../../../../../server/lib/storyboard/storyboardFit.js';
 
 const ShotCardHost = lazyWithReload(() => import('../shot/ShotCardHost.jsx'));
 

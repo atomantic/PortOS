@@ -36,8 +36,8 @@ import {
 import {
   bibleFieldIsBlank,
   characterPsychologyIsBlank,
-} from './universeBibleCompleteness.js';
-import { PSYCHOLOGY_DRIVE_AXES } from './storyBible.js';
+} from './universe/universeBibleCompleteness.js';
+import { PSYCHOLOGY_DRIVE_AXES } from './story/storyBible.js';
 import { INTEGRITY_DIMENSION_IDS, INTEGRITY_FINDING_KINDS } from './characterIntegrityVocabulary.js';
 import { isEmptyScalar } from './objects.js';
 

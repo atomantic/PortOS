@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { sanitizeCharacter } from '../../lib/storyBible.js';
+import { sanitizeCharacter } from '../../lib/story/storyBible.js';
 
 // I/O is the only thing mocked in fileUtils — PATHS/safeJSONParse stay real so
 // the snapshot round-trip logic runs against the actual parser.

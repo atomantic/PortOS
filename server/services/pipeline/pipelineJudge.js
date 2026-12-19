@@ -30,7 +30,7 @@
 import { clampScore } from './scoreClamps.js';
 import { join } from 'path';
 import { contentHash } from './contentHash.js';
-import { assertValidIssueId } from '../../lib/pipelineIds.js';
+import { assertValidIssueId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
 import { readSnapshotObject, getIssueSnapshotWithStale } from './snapshotFile.js';
 import { runStagedLLM, resolveStageContext, resolveJudgeForStage } from '../stageRunner.js';
@@ -38,7 +38,7 @@ import { manuscriptContentBudgetChars, assertContentFitsWindow, estimateTokens }
 import { computeSlopPenalty } from '../../lib/editorial/slopScore.js';
 import { getStage } from '../promptService.js';
 import { composeStyleNotes } from '../../lib/styleGuide.js';
-import { renderEntitiesSummary } from '../../lib/universePromptRenderers.js';
+import { renderEntitiesSummary } from '../../lib/universe/universePromptRenderers.js';
 import { getUniverse } from '../universeBuilder.js';
 import { scopeCharactersForIssue, stageContentOf } from './textStages.js';
 import { pickAnalyzableContent } from './editorialAnalysis.js';

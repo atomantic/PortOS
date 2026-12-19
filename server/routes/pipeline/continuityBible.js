@@ -7,7 +7,7 @@
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { manuscriptAnalysisGenerateSchema } from '../../lib/pipelineManuscriptValidation.js';
+import { manuscriptAnalysisGenerateSchema } from '../../lib/pipeline/pipelineManuscriptValidation.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as continuityBible from '../../services/pipeline/continuityBible.js';
 import { mapServiceError } from './shared.js';

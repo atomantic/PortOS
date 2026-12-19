@@ -5,7 +5,7 @@ import { canonicalStringify } from '../../lib/objects.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { CATALOG_OWNER_ROLE, catalogUniverseContext, collectUniverseCanonIngredientIds } from '../../lib/catalog/catalogUniverseContext.js';
 import { ingredientIdPrefix } from '../../lib/catalog/catalogTypes.js';
-import { BIBLE_LIMITS } from '../../lib/storyBible.js';
+import { BIBLE_LIMITS } from '../../lib/story/storyBible.js';
 import { CATALOG_REDESIGN_FIELDS } from '../../lib/catalog/catalogRedesign.js';
 import { normalizeLibrary } from '../../lib/catalog/catalogMediaLibrary.js';
 import { createIngredient, getIngredient, getIngredientIdentityIds } from '../catalogDB/ingredients.js';

@@ -46,7 +46,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { finishedImageAdmission } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { agentInstructionsAddition, carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
-import { storyboardGuidanceAddition, storyboardGuidanceText } from '../../lib/storyboardGuidance.js';
+import { storyboardGuidanceAddition, storyboardGuidanceText } from '../../lib/storyboard/storyboardGuidance.js';
 
 // 30 minutes — an image-first video turn is two sequential tool calls
 // (image_gen then image_to_video render + download), so it runs meaningfully

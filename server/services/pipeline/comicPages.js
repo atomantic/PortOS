@@ -16,7 +16,7 @@ import {
   matchPlacesInText, matchObjectsInText,
 } from '../../lib/scenePrompt.js';
 import { flattenCanonDescriptorFragments, richCanonDescriptorFragments } from '../../lib/canonPrompt.js';
-import { resolveStoryboardTarget } from '../../lib/storyboardScenes.js';
+import { resolveStoryboardTarget } from '../../lib/storyboard/storyboardScenes.js';
 import { sameComicScene } from '../../lib/comicScriptParser.js';
 import { runPromptRefine, runImagePromptCandidates } from './refineHelpers.js';
 import {

@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { updateSeries } from './series.js';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { getUniverse, insertUniverseWithId, updateUniverse, ERR_DUPLICATE } from '../universeBuilder.js';
-import { mergeExtractedBible, BIBLE_FIELD, BIBLE_SOURCE } from '../../lib/storyBible.js';
+import { mergeExtractedBible, BIBLE_FIELD, BIBLE_SOURCE } from '../../lib/story/storyBible.js';
 import { isDirectlyInvoked } from '../../../scripts/lib/directInvocation.js';
 
 // Derive a stable universe id from the importing series so a retry after a

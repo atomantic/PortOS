@@ -10,7 +10,7 @@ import {
   BIBLE_LIMITS,
   IDENTITY_ASSET_ROLES,
   VOICE_CANON_SOURCE_POLICIES,
-} from './storyBible.js';
+} from './story/storyBible.js';
 import { isNonBlankStr, trimTo } from './textUtils.js';
 
 const IDENTITY_ASSET_ROLE_SET = new Set(IDENTITY_ASSET_ROLES);

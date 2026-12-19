@@ -62,7 +62,7 @@ vi.mock('../../universeBuilder.js', async (importOriginal) => ({
 
 const seriesSvc = await import('../series.js');
 const issuesSvc = await import('../issues.js');
-const { isSeriesScopedCanonEntry } = await import('../../../lib/storyBible.js');
+const { isSeriesScopedCanonEntry } = await import('../../../lib/story/storyBible.js');
 const { unlockSeriesForAutopilot, countSeriesLocks } = await import('./unlockPass.js');
 
 const charEntry = (over = {}) => ({ id: 'c1', name: 'Kai', physicalDescription: 'Tall.', ...over });

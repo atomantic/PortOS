@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { normalizeUniverseVisualProfile, visualProfileAdditions } from '../../lib/universeVisualProfile.js';
+import { normalizeUniverseVisualProfile, visualProfileAdditions } from '../../lib/universe/universeVisualProfile.js';
 
 export const imageVisualProfileRevision = profile => createHash('sha256').update(JSON.stringify(normalizeUniverseVisualProfile(profile))).digest('hex');
 

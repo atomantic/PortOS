@@ -1,6 +1,6 @@
 import { runStagedLLM } from '../stageRunner.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { IMAGE_PROMPT_CANDIDATE_MAX } from '../../lib/pipelineIssueConfig.js';
+import { IMAGE_PROMPT_CANDIDATE_MAX } from '../../lib/pipeline/pipelineIssueConfig.js';
 
 export { IMAGE_PROMPT_CANDIDATE_MAX };
 

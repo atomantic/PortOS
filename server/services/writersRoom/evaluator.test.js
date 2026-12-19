@@ -8,7 +8,7 @@ vi.mock('../aiProvider.js', () => ({ stripCodeFences: (s) => String(s ?? '') }))
 vi.mock('../stageRunner.js', () => ({ runStagedLLM: vi.fn() }));
 vi.mock('../bibleExtractor.js', () => ({ extractBible: vi.fn() }));
 vi.mock('../sceneExtractor.js', () => ({ extractScenes: vi.fn(), SOURCE_KIND: { PROSE: 'prose' } }));
-vi.mock('../../lib/storyBible.js', () => ({ BIBLE_KIND: { CHARACTER: 'character', PLACE: 'place', OBJECT: 'object' } }));
+vi.mock('../../lib/story/storyBible.js', () => ({ BIBLE_KIND: { CHARACTER: 'character', PLACE: 'place', OBJECT: 'object' } }));
 vi.mock('./local.js', () => ({ getWorkWithBody: vi.fn(), ensureWorkMediaCollection: vi.fn() }));
 vi.mock('../mediaCollections.js', () => ({ addItem: vi.fn(), ERR_DUPLICATE: 'DUP' }));
 vi.mock('./characters.js', () => ({ listCharacters: vi.fn(), mergeExtractedCharacters: vi.fn() }));

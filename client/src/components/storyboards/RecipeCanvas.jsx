@@ -1,5 +1,5 @@
 import GraphCanvas from '../graphCanvas/GraphCanvas';
-import { RECIPE_NODE_PORTS, RECIPE_PORT_LABELS } from '../../../../server/lib/storyboardRecipe.js';
+import { RECIPE_NODE_PORTS, RECIPE_PORT_LABELS } from '../../../../server/lib/storyboard/storyboardRecipe.js';
 
 export const RECIPE_NODE_W = 200;
 const HEADER_H = 40;

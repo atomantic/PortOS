@@ -108,7 +108,7 @@ export function scopeCanonForSeries(universe, series, issues = []) {
  * reveal-gating contract is: a **writer-facing generative prompt** (prose /
  * script drafting, alternate-POV rewrite) must run the result through
  * `filterCanonForIssue` / `filterCanonListForIssue` from
- * `server/lib/storyBible.js` before injecting it, so a later-reveal secret
+ * `server/lib/story/storyBible.js` before injecting it, so a later-reveal secret
  * can't leak into an earlier issue. The **judge, editorial checks, canon
  * extraction, and scene planning** intentionally consume the full canon (they
  * need the truth and have no single issue number). Arc/episode planning uses

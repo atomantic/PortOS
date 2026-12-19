@@ -3,7 +3,7 @@
 import { z } from './schema/index.js';
 import { historyRecordIdSchema } from './video/videoHistoryReadValidation.js';
 import { a2vLoraStageStrengthsSchema } from './video/videoLoraStageValidation.js';
-import { universeVisualProfileSchema } from './universeVisualProfileValidation.js';
+import { universeVisualProfileSchema } from './universe/universeVisualProfileValidation.js';
 import { CODEX_EFFORT_LEVELS } from './provider/providerModels.js';
 import { I2V_REFERENCE_MODES } from './video/videoReferenceModes.js';
 import { VIDEO_TILING_MODES } from './video/videoTiling.js';

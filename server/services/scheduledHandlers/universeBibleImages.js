@@ -22,8 +22,8 @@ import { getWorldCategoryKeys } from '../universeBuilder/sanitize.js';
 import { renderUniverseJobs } from '../universeBuilderRender.js';
 import { CLOUD_IMAGE_GEN_MODES } from '../imageGen/modes.js';
 import { getQuotaBurnInFlight, recordQuotaBurnInFlight } from '../quotaBurnStore.js';
-import { BIBLE_FIELD, BIBLE_KEYS, BIBLE_KINDS } from '../../lib/storyBible.js';
-import { bibleEntryIsDescribed } from '../../lib/universeBibleCompleteness.js';
+import { BIBLE_FIELD, BIBLE_KEYS, BIBLE_KINDS } from '../../lib/story/storyBible.js';
+import { bibleEntryIsDescribed } from '../../lib/universe/universeBibleCompleteness.js';
 import { collectUniverseBacklog } from './universeBacklog.js';
 
 // Universe array key → the canon kind `bibleEntryIsDescribed` measures. Derived

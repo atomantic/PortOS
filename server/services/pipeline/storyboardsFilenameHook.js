@@ -15,7 +15,7 @@
  */
 
 import { parseStoryboardsShotOwner } from './owners.js';
-import { resolveStoryboardTarget } from '../../lib/storyboardScenes.js';
+import { resolveStoryboardTarget } from '../../lib/storyboard/storyboardScenes.js';
 import { createFilenameHook } from './filenameHookFactory.js';
 
 const hook = createFilenameHook({

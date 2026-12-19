@@ -6,7 +6,7 @@ import { request } from './apiCore.js';
 
 export { listUniverseNames } from './apiNavNames.js';
 
-export { WORLD_CATEGORIES } from '../../../server/lib/universeWorldCategories.js';
+export { WORLD_CATEGORIES } from '../../../server/lib/universe/universeWorldCategories.js';
 export const WORLD_CATEGORY_KEY_MAX = 64;
 export const COMPOSITE_PROMPT_MAX = 4000;
 // Universe bible field caps — used by the Universe Builder + Pipeline forms
@@ -20,7 +20,7 @@ export {
   INFLUENCE_ENTRY_MAX as WORLD_INFLUENCE_ENTRY_MAX,
   INFLUENCES_PER_LIST_MAX as WORLD_INFLUENCES_PER_LIST_MAX,
   STYLE_REFERENCES_MAX as WORLD_STYLE_REFERENCES_MAX,
-} from '../../../server/lib/universeBibleLimits.js';
+} from '../../../server/lib/universe/universeBibleLimits.js';
 
 // Every request whose response completes a persisted universe write outside the
 // general draft snapshot is tracked here, including LLM-backed mutations.
@@ -277,7 +277,7 @@ export const refineWorldPrompts = ({
 
 // The lock UI iterates this so a new lockable field only needs adding in two
 // places. Re-exported from the shared leaf (#6818).
-export { LOCKABLE_FIELDS as WORLD_LOCKABLE_FIELDS } from '../../../server/lib/universeBibleLimits.js';
+export { LOCKABLE_FIELDS as WORLD_LOCKABLE_FIELDS } from '../../../server/lib/universe/universeBibleLimits.js';
 
 // Coerce whatever shape the server / draft / patch hands us into a strict
 // `{ embrace: [], avoid: [] }` so consumers never have to guard undefined.

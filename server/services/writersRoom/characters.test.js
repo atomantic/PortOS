@@ -458,7 +458,7 @@ describe('writers room — story-scoped evolution lens (#6445)', () => {
 
 describe('writers room — route schema and store allowlist agree', () => {
   it('accepts nothing on the wire the store would silently drop', async () => {
-    const { writersRoomCharacterUpdateSchema } = await import('../../lib/pipelineValidation.js');
+    const { writersRoomCharacterUpdateSchema } = await import('../../lib/pipeline/pipelineValidation.js');
     // `name` is a primaryField, handled ahead of the allowlist; everything else
     // the schema accepts has to be writable, or the PATCH 200s and does nothing.
     const wireFields = Object.keys(writersRoomCharacterUpdateSchema.shape).filter((f) => f !== 'name');

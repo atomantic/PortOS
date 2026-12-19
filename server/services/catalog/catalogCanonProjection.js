@@ -23,7 +23,7 @@ import * as catalogDB from './catalogDB.js';
 import { catalogEvents } from './catalogEvents.js';
 import { getCatalogIdentityAccess } from '../catalogDB/identityAccess.js';
 import { collectUniverseCanonIngredientIds } from '../../lib/catalog/catalogUniverseContext.js';
-import { BIBLE_KEYS } from '../../lib/storyBible.js';
+import { BIBLE_KEYS } from '../../lib/story/storyBible.js';
 
 // Fields that live on the embedded canon entry but are NOT part of the catalog
 // row's `payload` (the catalog row owns `id`/`name`/timestamps as columns, and

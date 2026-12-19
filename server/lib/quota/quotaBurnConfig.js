@@ -15,7 +15,7 @@ import {
   normalizeQuotaBurnParams,
   normalizeQuotaBurnTaskRef,
 } from './quotaBurnTaskRef.js';
-import { BIBLE_DESCRIBE_DEPTHS, BIBLE_DESCRIBE_SCOPES } from '../universeBibleCompleteness.js';
+import { BIBLE_DESCRIBE_DEPTHS, BIBLE_DESCRIBE_SCOPES } from '../universe/universeBibleCompleteness.js';
 import { trimTo } from '../textUtils.js';
 
 /** Provider quota families a burn plan may target. Mirrors `providerUsage.js`'s card ids. */

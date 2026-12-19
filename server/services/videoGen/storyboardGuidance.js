@@ -11,7 +11,7 @@ import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { getFalVideoModel } from '../../lib/falVideoModels.js';
 import {
   FAL_STORYBOARD_GUIDANCE_MODEL, STORYBOARD_GUIDANCE_MAX_REFERENCES, falStoryboardGuidanceProblem,
-} from '../../lib/storyboardGuidance.js';
+} from '../../lib/storyboard/storyboardGuidance.js';
 import { VIDEO_GEN_MODE } from './modes.js';
 
 const refuse = (message, code = 'STORYBOARD_GUIDANCE_INVALID') => new ServerError(message, { status: 400, code });

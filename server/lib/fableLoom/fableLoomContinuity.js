@@ -20,7 +20,7 @@ import {
   resolveFableLoomProtagonistPresence,
   validateAudioOccupancy,
 } from './fableLoomPlayback.js';
-import { characterIdentityPackReadiness } from '../storyBible.js';
+import { characterIdentityPackReadiness } from '../story/storyBible.js';
 import { isNonBlankStr } from '../textUtils.js';
 
 export const CONTINUITY_CODES = Object.freeze({

@@ -11,8 +11,8 @@ import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createDualCollectionStore, createMemoizedDualStore } from '../../lib/dualCollectionStore.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
-import { sanitizeStoryboard, summarizeStoryboard } from '../../lib/storyboardRecord.js';
-import { STORYBOARD_ID_PATTERN } from '../../lib/storyboardVocabulary.js';
+import { sanitizeStoryboard, summarizeStoryboard } from '../../lib/storyboard/storyboardRecord.js';
+import { STORYBOARD_ID_PATTERN } from '../../lib/storyboard/storyboardVocabulary.js';
 
 function summarizeRows(rows) {
   return rows.map(sanitizeStoryboard).filter((board) => board && !board.deleted).map(summarizeStoryboard);

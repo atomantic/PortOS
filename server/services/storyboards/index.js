@@ -11,11 +11,11 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { sanitizeStoryboard, sanitizeTake } from '../../lib/storyboardRecord.js';
-import { defaultStoryboardStyle, defaultStoryboardSystemPrompt, isDefaultStoryboardStyle } from '../../lib/storyboardRecipe.js';
+import { sanitizeStoryboard, sanitizeTake } from '../../lib/storyboard/storyboardRecord.js';
+import { defaultStoryboardStyle, defaultStoryboardSystemPrompt, isDefaultStoryboardStyle } from '../../lib/storyboard/storyboardRecipe.js';
 import {
   isValidStoryboardId, newStoryboardEntityId, newStoryboardId, STORYBOARD_LIMITS,
-} from '../../lib/storyboardVocabulary.js';
+} from '../../lib/storyboard/storyboardVocabulary.js';
 import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } from '../sharing/recordEvents.js';
 import { listSummaries, listSummaryPage, queueStoryboardWrite, readRaw, writeRaw } from './store.js';
 import { STORYBOARD_KIND } from './sync.js';

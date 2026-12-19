@@ -24,12 +24,12 @@ import {
   comicPagePatchSchema,
   autoRunSchema,
   restoreSchema,
-} from '../../lib/pipelineValidation.js';
+} from '../../lib/pipeline/pipelineValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as issuesSvc from '../../services/pipeline/issues.js';
-import { MANUSCRIPT_STAGE_IDS } from '../../lib/pipelineStages.js';
+import { MANUSCRIPT_STAGE_IDS } from '../../lib/pipeline/pipelineStages.js';
 import { generateStage } from '../../services/pipeline/textStages.js';
 import * as textStageProgress from '../../services/pipeline/textStageProgress.js';
 import * as autoRunner from '../../services/pipeline/autoRunner.js';
@@ -53,7 +53,7 @@ import { startEpisodeVideoForIssue } from '../../services/pipeline/episodeVideo.
 import { extractScenes, scenesFromBeatSheet } from '../../services/sceneExtractor.js';
 import { resolveSeriesLlmOverride } from '../../lib/seriesLlmOverride.js';
 import { parseComicScript } from '../../lib/comicScriptParser.js';
-import { ARC_ROLES } from '../../lib/storyArc.js';
+import { ARC_ROLES } from '../../lib/story/storyArc.js';
 import { mapServiceError, countExtractedCanon } from './shared.js';
 
 import textStageRecoveryRouter from './textStageRecovery.js';

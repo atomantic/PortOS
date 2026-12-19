@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Flag, Pencil, Timer, X } from '../icons';
 import { formatCount, formatTimecode } from '../../lib/formatters';
-import { newStoryboardEntityId, STORYBOARD_LIMITS as L } from '../../../../server/lib/storyboardVocabulary.js';
+import { newStoryboardEntityId, STORYBOARD_LIMITS as L } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import CommitField from './CommitField';
 
 const smallButton = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-2 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';

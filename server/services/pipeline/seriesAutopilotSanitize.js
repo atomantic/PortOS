@@ -8,7 +8,7 @@
 
 import { CHECK_SEVERITIES } from '../../lib/editorial/checkInfra/taxonomy.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
-import { AUTOPILOT_LLM_STAGE_KINDS } from '../../lib/pipelineSeriesConfig.js';
+import { AUTOPILOT_LLM_STAGE_KINDS } from '../../lib/pipeline/pipelineSeriesConfig.js';
 import { DIAGNOSIS_MAX_FILED } from './seriesAutopilot/diagnosisCore.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 

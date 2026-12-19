@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
-import { defaultStoryboardSystemPrompt, effectiveRecipe } from '../../lib/storyboardRecipe.js';
+import { defaultStoryboardSystemPrompt, effectiveRecipe } from '../../lib/storyboard/storyboardRecipe.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>

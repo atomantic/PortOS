@@ -2,7 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Loader2, X, BookText } from '../../icons';
 import { WORLD_PREMISE_MAX } from '../../../services/apiUniverseBuilder.js';
-import { ARC_LIMITS } from '../../../../../server/lib/storyArcLimits.js';
+import { ARC_LIMITS } from '../../../../../server/lib/story/storyArcLimits.js';
 
 // UI ceiling for derived issue synopsis textareas; the server accepts a larger
 // stage input, but this review panel keeps pasted suggestions bounded.

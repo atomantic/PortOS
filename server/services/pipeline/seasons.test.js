@@ -64,7 +64,7 @@ describe('pipeline seasons service', () => {
 
   it('createSeason rejects past SEASONS_PER_SERIES_MAX', async () => {
     const s = await setupSeries();
-    const { ARC_LIMITS } = await import('../../lib/storyArc.js');
+    const { ARC_LIMITS } = await import('../../lib/story/storyArc.js');
     for (let i = 1; i <= ARC_LIMITS.SEASONS_PER_SERIES_MAX; i++) {
       await svc.createSeason(s.id, { title: `s${i}` });
     }

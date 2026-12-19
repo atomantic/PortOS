@@ -12,7 +12,7 @@ import { mockNoPeerSync, mockNoPeers } from '../../lib/mockPathsDataRoot.js';
 // guard at the bottom of this file. promptTemplate.js is pure and storyArc.js
 // is not mocked here, so importing them directly is safe alongside the mocks.
 import { applyTemplate } from '../../lib/promptTemplate.js';
-import { renderTickingClock } from '../../lib/storyArc.js';
+import { renderTickingClock } from '../../lib/story/storyArc.js';
 
 const fileStore = new Map();
 

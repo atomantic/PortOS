@@ -24,8 +24,8 @@ import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/crea
 import {
   effectiveRecipe, imageNodePrompt, nodeInputValue, panelNodeState, RECIPE_LIMITS, recipeRunOrder, sanitizeRecipe, STORYBOARD_RENDER_SIZES,
   settledImageFrameCount, upstreamNode,
-} from '../../lib/storyboardRecipe.js';
-import { newStoryboardEntityId, STORYBOARD_LIMITS } from '../../lib/storyboardVocabulary.js';
+} from '../../lib/storyboard/storyboardRecipe.js';
+import { newStoryboardEntityId, STORYBOARD_LIMITS } from '../../lib/storyboard/storyboardVocabulary.js';
 import { getStoryboard, mutateStoryboard } from './index.js';
 import { listRaw } from './store.js';
 

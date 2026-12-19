@@ -6,7 +6,7 @@ import { stripAnsi } from '../../../lib/ansiStrip.js';
 import { ARC_LOCKABLE_FIELDS, getSeries, updateSeries } from '../series.js';
 import { listIssues, recomputeIssueNumbersForSeries, updateIssue } from '../issues.js';
 import { emitRecordUpdated, withReexportSuppressed } from '../../sharing/recordEvents.js';
-import { sanitizeSeasonList } from '../../../lib/storyArc.js';
+import { sanitizeSeasonList } from '../../../lib/story/storyArc.js';
 import { ERR_VALIDATION } from './context.js';
 
 // Preserve per-field arc locks. When `currentSeries.locked.arcFields[k]` is

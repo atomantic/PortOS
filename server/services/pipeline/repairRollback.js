@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { characterIdentityKey } from '../../lib/characterEvolution.js';
 import { CHARACTER_ARC_LIMITS } from '../../lib/seriesCharacterArc.js';
-import { ARC_LIMITS } from '../../lib/storyArcLimits.js';
+import { ARC_LIMITS } from '../../lib/story/storyArcLimits.js';
 
 const identity = (entry) => entry.id;
 

@@ -8,16 +8,16 @@
  */
 
 import { Router } from '../../lib/http/index.js';
-import { universeStarterPatch } from '../../lib/universeStarters.js';
+import { universeStarterPatch } from '../../lib/universe/universeStarters.js';
 import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   universeCreateSchema,
   universePatchSchema,
   universeRestoreStarterSchema,
-} from '../../lib/universeBuilderValidation.js';
+} from '../../lib/universe/universeBuilderValidation.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../../lib/queryValidation.js';
-import { pruneStaleReferenceSheets } from '../../lib/storyBible.js';
+import { pruneStaleReferenceSheets } from '../../lib/story/storyBible.js';
 import * as svc from '../../services/universeBuilder.js';
 import { findSameNameUniverses } from '../../services/duplicateDetection.js';
 import { mapServiceError } from './shared.js';

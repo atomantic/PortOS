@@ -11,7 +11,7 @@ vi.mock('../sharing/recordEvents.js', () => ({
 
 const { flushBaseHashes, __resetBaseHashCacheForTests } = await import('../../lib/conflictJournal.js');
 const { sanitizeRecordForWire } = await import('../../lib/syncWire.js');
-const { sanitizeStoryboard } = await import('../../lib/storyboardRecord.js');
+const { sanitizeStoryboard } = await import('../../lib/storyboard/storyboardRecord.js');
 const { buildStoryboardAssetManifest } = await import('../sharing/peerSyncAssets.js');
 const { PORTOS_SCHEMA_VERSIONS, RECORD_KIND_SCHEMA_CATEGORIES, compareSchemaVersions, scopeVersionDiff } = await import('../../lib/schemaVersions.js');
 const events = await import('../sharing/recordEvents.js');

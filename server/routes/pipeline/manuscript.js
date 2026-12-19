@@ -18,7 +18,7 @@ import {
   manuscriptSectionSaveSchema,
   manuscriptReformatSchema,
   manuscriptViewQuerySchema,
-} from '../../lib/pipelineManuscriptValidation.js';
+} from '../../lib/pipeline/pipelineManuscriptValidation.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as arcPlanner from '../../services/pipeline/arcPlanner.js';
 import * as manuscriptReview from '../../services/pipeline/manuscriptReview.js';

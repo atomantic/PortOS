@@ -1,4 +1,4 @@
-import { compareIssuesInSeries } from '../../../lib/pipelineIssueOrder.js';
+import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.js';
 /**
  * arcPlanner/context.js — shared context-building + collection helpers.
  *
@@ -10,7 +10,7 @@ import { compareIssuesInSeries } from '../../../lib/pipelineIssueOrder.js';
 
 import { MANUSCRIPT_TYPES } from '../series.js';
 import { listIssues, STAGE_INPUT_MAX } from '../issues.js';
-import { ARC_LIMITS, ARC_ROLES as ARC_ROLE_LIST, ARC_SHAPE_IDS, READER_MAP_BEAT_KINDS, buildSeason, renderArcShapeGuidance, renderTickingClock, renderSeriesDesign, sanitizeSeasonList } from '../../../lib/storyArc.js';
+import { ARC_LIMITS, ARC_ROLES as ARC_ROLE_LIST, ARC_SHAPE_IDS, READER_MAP_BEAT_KINDS, buildSeason, renderArcShapeGuidance, renderTickingClock, renderSeriesDesign, sanitizeSeasonList } from '../../../lib/story/storyArc.js';
 import { composeStyleNotes } from '../../../lib/styleGuide.js';
 import {
   CHARACTER_ARC_LIMITS,
@@ -21,7 +21,7 @@ import { describeStructure, recommendStructure } from '../../../lib/seasonStruct
 import { computeIssueTargets, CUSTOM_PAGE_MIN, CUSTOM_PAGE_MAX, CUSTOM_MINUTE_MIN, CUSTOM_MINUTE_MAX, DEFAULT_LENGTH_PROFILE, LENGTH_PROFILE_NAMES } from '../../../lib/issueLength.js';
 import { getUniverse } from '../../universeBuilder.js';
 import { getSeriesPlanningCanon } from '../seriesCanon.js';
-import { CHARACTER_NARRATIVE_ARC_MAX, renderCanonForPrompt, renderCategoriesForPrompt, renderCharacterNarrativeContext, renderCompositesForPrompt, renderEntitiesSummary } from '../../../lib/universePromptRenderers.js';
+import { CHARACTER_NARRATIVE_ARC_MAX, renderCanonForPrompt, renderCategoriesForPrompt, renderCharacterNarrativeContext, renderCompositesForPrompt, renderEntitiesSummary } from '../../../lib/universe/universePromptRenderers.js';
 import { trimToClause } from '../../../lib/textUtils.js';
 
 export const ERR_VALIDATION = 'PIPELINE_ARC_VALIDATION';
@@ -74,7 +74,7 @@ export const NO_LINKED_UNIVERSE_PLACEHOLDER = '(none — series has no linked Un
 // causal Lie/Want/Need chain without hauling the whole story bible twice.
 //
 // The ranking + field vocabulary now lives in the shared renderer
-// (`lib/universePromptRenderers.js`) so the arc planner, the FableLoom canon
+// (`lib/universe/universePromptRenderers.js`) so the arc planner, the FableLoom canon
 // digest and the series-concept seed all teach the LLM the same labels — this
 // stays as the arc planner's named entry point and its cap.
 const CHARACTER_FOUNDATION_PROMPT_MAX = CHARACTER_NARRATIVE_ARC_MAX;

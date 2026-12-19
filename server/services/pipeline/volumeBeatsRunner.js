@@ -32,7 +32,7 @@ import { listIssues, isStageReady } from './issues.js';
 import { getSeries } from './series.js';
 import { compareIssuesByPosition } from './arcPlanner.js';
 import { getSeason } from './seasons.js';
-import { VOLUME_BEATS_MODES } from '../../lib/pipelineSeriesConfig.js';
+import { VOLUME_BEATS_MODES } from '../../lib/pipeline/pipelineSeriesConfig.js';
 
 export { VOLUME_BEATS_MODES };
 

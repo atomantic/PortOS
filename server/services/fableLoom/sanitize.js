@@ -9,7 +9,7 @@ import { sanitizeShot } from '../../lib/fableLoom/fableLoomShots.js';
 import { randomUUID } from 'crypto';
 import { sanitizeLlmRoutePin } from '../../lib/llmRoutePin.js';
 import { sanitizeCharacterEvolutionList } from '../../lib/characterEvolution.js';
-import { sanitizeSeriesDesign } from '../../lib/storyArc.js';
+import { sanitizeSeriesDesign } from '../../lib/story/storyArc.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { LOOM_LIMITS } from './limits.js';
 import { asLoomFormat, isLoomFormat } from './formats.js';

@@ -6,7 +6,7 @@
 
 import { z } from './schema/index.js';
 import { optionalString, nonEmptyString } from './sharedSchemas.js';
-import { stageConfigUpdateSchema } from './pipelineValidation.js';
+import { stageConfigUpdateSchema } from './pipeline/pipelineValidation.js';
 
 // Prompt stage names and variable keys become `stages/<name>.md` / a
 // variables.json key, so they must be a single safe path segment (#9152).

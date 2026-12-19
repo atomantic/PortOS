@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { assembleUniverseStyleText } from '../../server/lib/universeVisualStyle.js';
+import { assembleUniverseStyleText } from '../../server/lib/universe/universeVisualStyle.js';
 import { REALITY_STARTER_V1 } from '../../server/lib/realityStarterV1.js';
 import { REALITY_STARTER_V2 } from '../../server/lib/realityStarterV2.js';
 
