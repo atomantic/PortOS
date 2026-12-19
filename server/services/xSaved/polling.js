@@ -130,7 +130,7 @@ async function enrichPost(accountId, remoteId, { refresh = false, check = false 
        remote_created_at = COALESCE(remote_created_at, $7),
        updated_at = NOW()
      WHERE account_id = $1 AND remote_id = $2 AND (
-       ($11::boolean AND state = 'new' AND ${needsSignalInspection('$12')})
+       ($11::boolean AND state IN ('new', 'baseline') AND ${needsSignalInspection('$12')})
        OR (NOT $11::boolean AND ($8::boolean OR signals->>'readable' IS DISTINCT FROM 'true'))
      )
      RETURNING *`,
@@ -235,15 +235,22 @@ async function checkSavedPostsUnlocked(accountId, trigger) {
     'UPDATE x_accounts SET saved_checked_at = NOW(), saved_check_error = $2 WHERE id = $1',
     [accountId, errors.join(' · ').slice(0, 500)],
   );
-  // Inspect first-time and stale previews within the same oldest-first budget.
+  // Inspect first-time and stale previews within the same oldest-first budget;
+  // spend any unused budget on uninspected baseline posts without changing their state.
   const { rows: inspections } = await query(
     `SELECT remote_id, sources, signals->>'readable' IS DISTINCT FROM 'true' AS unread
        FROM x_saved_posts WHERE account_id = $1 AND state = 'new' AND ${needsSignalInspection('$3')}
      ORDER BY first_seen_at ASC, remote_id ASC LIMIT $2`,
     [accountId, MAX_ENRICH_PER_CHECK, X_SAVED_SIGNALS_VERSION],
   );
+  const remainingBudget = MAX_ENRICH_PER_CHECK - inspections.length;
+  const { rows: baselineInspections } = remainingBudget > 0 ? await query(
+    `SELECT remote_id FROM x_saved_posts WHERE account_id = $1 AND state = 'baseline' AND ${needsSignalInspection('$3')}
+     ORDER BY first_seen_at ASC, remote_id ASC LIMIT $2`,
+    [accountId, remainingBudget, X_SAVED_SIGNALS_VERSION],
+  ) : { rows: [] };
   let enriched = 0;
-  for (const { remote_id: remoteId } of inspections) {
+  for (const { remote_id: remoteId } of [...inspections, ...baselineInspections]) {
     if (await enrichPost(accountId, remoteId, { check: true })) enriched += 1;
   }
   await releaseFinishedTriage(accountId);
