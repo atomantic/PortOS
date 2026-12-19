@@ -170,8 +170,11 @@ function makeFileBackend() {
       return ids.filter((_, i) => manifests[i] && manifests[i].deleted !== true);
     },
     listWorks: loadLiveManifests,
-    listOrderedWorkIds: async () => (await loadLiveManifests())
-      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || a.id.localeCompare(b.id))
+    listOrderedWorkIds: async ({ kind, q, sort } = {}) => (await loadLiveManifests())
+      .filter(work => (!kind || kind === work.kind) && (!q || work.title.toLowerCase().includes(q.toLowerCase())))
+      .sort((a, b) => (sort === 'title'
+        ? a.title.toLowerCase().localeCompare(b.title.toLowerCase())
+        : (b.updatedAt || '').localeCompare(a.updatedAt || '')) || a.id.localeCompare(b.id))
       .map((work) => work.id),
     listWorkSummaries: async (ids) => {
       const works = ids

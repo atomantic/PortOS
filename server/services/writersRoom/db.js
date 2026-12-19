@@ -318,9 +318,14 @@ export async function listWorkIds({ includeDeleted = false } = {}) {
 }
 
 /** Snapshot membership only: no work bodies or draft history are hydrated. */
-export async function listOrderedWorkIds() {
+export async function listOrderedWorkIds({ kind, q, sort } = {}) {
+  const values = [];
+  const filters = ['deleted = FALSE'];
+  if (kind) filters.push(`kind = $${values.push(kind)}`);
+  if (q) filters.push(`strpos(lower(title), lower($${values.push(q)}::text)) > 0`);
+  const order = sort === 'title' ? 'lower(title) ASC' : 'updated_at DESC';
   const { rows } = await query(
-    `SELECT id FROM writers_room_works WHERE deleted = FALSE ORDER BY updated_at DESC, id ASC`,
+    `SELECT id FROM writers_room_works WHERE ${filters.join(' AND ')} ORDER BY ${order}, id ASC`, values,
   );
   return rows.map(row => row.id);
 }

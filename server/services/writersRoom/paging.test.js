@@ -1,9 +1,21 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 vi.mock('../../lib/db.js', () => ({ query: vi.fn(), withTransaction: vi.fn() }));
 import { query } from '../../lib/db.js';
 import { listOrderedWorkIds, listWorkSummaries } from './db.js';
 
 describe('Postgres library paging', () => {
+  beforeEach(() => { query.mockClear(); });
+
+  it('binds film filters as data and sorts matching IDs before paging', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: 'a' }] });
+    await listOrderedWorkIds({ kind: 'screenplay', q: "A 10%_' test", sort: 'title' });
+    const [sql, values] = query.mock.calls.at(-1);
+    expect(values).toEqual(['screenplay', "A 10%_' test"]);
+    expect(sql).toContain('kind = $1');
+    expect(sql).toContain('strpos(lower(title), lower($2::text)) > 0');
+    expect(sql).toContain('ORDER BY lower(title) ASC, id ASC');
+  });
+
   it('captures ordered IDs without hydrating data and restricts draft reads to the selected live page', async () => {
     query.mockResolvedValueOnce({ rows: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
     expect(await listOrderedWorkIds()).toEqual(['a', 'b', 'c']);

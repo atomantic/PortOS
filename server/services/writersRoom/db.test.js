@@ -152,6 +152,17 @@ describe.skipIf(!runDb)('Writers Room DB adapter round-trip', () => {
     expect(dcol.content_hash).toBe('h'.repeat(64));
   });
 
+  it('finds screenplays by literal title fragments and orders them before the page is read', async () => {
+    for (const [id, title, kind] of [
+      ['a', 'Winter 20%_', 'screenplay'], ['b', 'spring 20%_', 'screenplay'],
+      ['c', 'Autumn 20%_', 'essay'], ['d', 'Summer 2000', 'screenplay'],
+    ]) {
+      await db.writeWork(manifest(id, { title, kind, drafts: [], activeDraftVersionId: null }));
+    }
+    expect(await db.listOrderedWorkIds({ kind: 'screenplay', q: '20%_', sort: 'title' })).toEqual(['b', 'a']);
+    expect(await db.listOrderedWorkIds({ q: 'SPRING' })).toEqual(['b']);
+  });
+
   it('projects library summaries with active word counts and preserves snapshot order', async () => {
     await db.writeWork(manifest('wr-work-1', {
       activeDraftVersionId: 'wr-draft-b', pipelineSeriesId: 'example-series',
