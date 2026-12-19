@@ -15,7 +15,7 @@ import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { musicVideoEvents } from '../musicVideo/events.js';
 import { nativeUsageEvents } from '../nativeUsageEvents.js';
 import { providerQuotaEvents } from '../provider/providerQuotaEvents.js';
-import { quotaBurnEvents } from '../quotaBurnEvents.js';
+import { quotaBurnEvents } from '../provider/quotaBurnEvents.js';
 import { settingsEvents } from './settingsEvents.js';
 import { emitToOperators } from '../socketIo.js';
 import { updateEvents } from './updateEvents.js';

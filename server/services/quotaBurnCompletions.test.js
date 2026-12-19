@@ -50,7 +50,7 @@ describe('getQuotaBurnCompletions', () => {
 
 describe('quota burn change events', () => {
   it('announces a recorded and a cleared completion, but not a refused or no-op write', async () => {
-    const { quotaBurnEvents } = await import('./quotaBurnEvents.js');
+    const { quotaBurnEvents } = await import('./provider/quotaBurnEvents.js');
     const changed = vi.fn();
     quotaBurnEvents.on('changed', changed);
     try {

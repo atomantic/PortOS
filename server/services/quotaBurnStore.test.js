@@ -87,7 +87,7 @@ describe('quotaBurnStore absent files', () => {
 
 describe('quotaBurnStore change events', () => {
   it('announces a recorded run and a settled run, but not a settle that finds no row', async () => {
-    const { quotaBurnEvents } = await import('./quotaBurnEvents.js');
+    const { quotaBurnEvents } = await import('./provider/quotaBurnEvents.js');
     const changed = vi.fn();
     quotaBurnEvents.on('changed', changed);
     try {

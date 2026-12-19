@@ -326,7 +326,7 @@ describe('socket.js — initSocket', () => {
   });
 
   it('forwards quota burn changes without run data', async () => {
-    const { quotaBurnEvents } = await import('./quotaBurnEvents.js');
+    const { quotaBurnEvents } = await import('./provider/quotaBurnEvents.js');
     io.emitted.length = 0;
     quotaBurnEvents.emit('changed', { runs: ['example'] });
     expect(io.emitted).toEqual([['quota-burn:changed', {}]]);

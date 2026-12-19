@@ -23,7 +23,7 @@
  */
 
 import { join } from 'path';
-import { notifyQuotaBurnChanged } from './quotaBurnEvents.js';
+import { notifyQuotaBurnChanged } from './provider/quotaBurnEvents.js';
 import { atomicWrite, PATHS, readJSONFile, readJSONFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
