@@ -37,8 +37,9 @@ const isReviewHeldOpen = (branch) => Boolean(branch.openPr) && !branch.openPr.is
  * first so each release binds to the exact row it names. Returns the retired
  * rows and the attempted retirements that stayed held.
  */
-async function retireCompletedLocalWork(app, result, { cleanupMerged, heldLive }) {
-  if (cleanupMerged === false || !result.wip?.some(isCompletionReviewRequired)) return { held: [], retired: [] };
+async function retireCompletedLocalWork(app, result, { cleanupMerged, reapSuperseded, heldLive }) {
+  const shippedSuperseded = reapSuperseded !== false && result.superseded?.some(row => row.holdReason === 'worktree-dirty');
+  if (cleanupMerged === false || (!shippedSuperseded && !result.wip?.some(isCompletionReviewRequired))) return { held: [], retired: [] };
   const { describeIdleReconcilePark } = await import('../branchReconcile.js');
   const { recordBranchReconcileOutcome } = await import('../branchReconcileOutcome.js');
   const inventory = describeIdleReconcilePark(result.skipped || [], heldLive, {
@@ -48,7 +49,7 @@ async function retireCompletedLocalWork(app, result, { cleanupMerged, heldLive }
   await recordBranchReconcileOutcome(app.id, { status: 'running', reason: 'retiring-merged-checkouts',
     remaining: inventory.remaining, nextAction: 'Retire merged local checkouts, then continue the sweep.' });
   const { retireCompletedCheckouts } = await import('../heldCheckoutRecovery.js');
-  return retireCompletedCheckouts(app, result);
+  return retireCompletedCheckouts(app, result, { shippedSuperseded });
 }
 
 // Fold branches the retirement pass already retired out of every scan list and
@@ -61,7 +62,15 @@ function dropRetiredBranches(result, retirements) {
   result.merged = result.merged?.filter(live);
   result.skipped = result.skipped.filter(live);
   result.worktreeInventory = result.worktreeInventory.filter(live);
-  result.cleaned.push(...retiredNames);
+  result.superseded = result.superseded?.filter(live);
+  for (const row of retirements.retired) {
+    if (row.delivery === 'superseded') {
+      result.reapedSuperseded ??= [];
+      result.reapedSuperseded.push(row.branch);
+    } else {
+      result.cleaned.push(row.branch);
+    }
+  }
 }
 
 // A clean, unowned in-flight checkout strictly ahead of its PR's published head
@@ -96,6 +105,9 @@ async function resolveDeliveryHoldReason(app, result, branch, actions, { inFligh
   const review = await inspectOrQueueCompletedReview({ repoPath: app.repoPath,
     branch: branch.branch, prUrl: branch.openPr.url, headSha: delivery.headSha, worktreePath: tree.path, forgeAccount: app.forgeAccount ?? null, repairEvidence: delivery.evidence })
     .catch(() => ({ reason: 'completed-review-inspection-unavailable' }));
+  if (review?.disposition === 'reconcile-repair' && tree.managed === true && !branch.liveOwnerReason
+    && !branch.worktreeDirty && !branch.worktreeStatusUnavailable && delivery.actionable === true
+    && review.reviewTarget?.headSha === branch.tip && tree.head === branch.tip) return { repair: delivery.evidence };
   const reason = review?.reason || delivery.reason || 'completed-review-target-unverified';
   const nextAction = [
     reason === 'review-owner-ambiguous' ? 'Resolve competing or unverified execution owners before resuming the original review workflow.' : null,
@@ -121,8 +133,9 @@ async function classifyInFlightDelivery(app, result, actions) {
   for (const branch of [...result.inFlight, ...reviewHeldOpen]) {
     const heldForReview = reviewHeldOpen.includes(branch);
     if (branch.state !== 'IN_REVIEW' && !heldForReview) { cognitiveInFlight.push(branch); continue; }
-    const { fastForward, ...hold } = await resolveDeliveryHoldReason(app, result, branch, actions, { inFlight: !heldForReview });
+    const { fastForward, repair, ...hold } = await resolveDeliveryHoldReason(app, result, branch, actions, { inFlight: !heldForReview });
     if (fastForward) cognitiveInFlight.push({ ...branch, unpublishedFastForward: fastForward });
+    else if (repair) cognitiveInFlight.push({ ...branch, state: 'IN_REVIEW', deliveryRepair: repair });
     else routineDeliveryHolds.push({ branch: branch.branch, ...hold });
   }
   return { cognitiveInFlight, routineDeliveryHolds };
@@ -240,7 +253,6 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
   // held by a lock, a live agent, or the reapSuperseded toggle — so name them rather than letting them
   // vanish into a quiet park; the invisibility is the same failure mode as a
   // lingering worktree reported as "cleaned 0".
-  const supersededSuffix = countSuffix(result.superseded, 'branch(es) verified superseded, reap held back', (b) => b.holdReason);
   // Branches somebody is actively working in (a running CoS agent, a live human
   // /claim, a locked worktree) are classified WIP and never reach `inFlight` — the
   // reconcile is DONE when they are all that's left, not stuck. Named in the park
@@ -251,8 +263,11 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
   const detachedSuffix = countSuffix(result.detachedWorktrees, 'detached worktree(s) held back', (d) => d.reason);
   // Merged local work the scan held back retires before dispatch; each release
   // binds to the inventory row published first.
-  const retirements = await retireCompletedLocalWork(app, result, { cleanupMerged: actions.cleanupMerged, heldLive });
+  const retirements = await retireCompletedLocalWork(app, result, { cleanupMerged: actions.cleanupMerged, reapSuperseded: metadata.reapSuperseded, heldLive });
   dropRetiredBranches(result, retirements);
+  const backedUp = retirements.retired.filter(row => row.delivery === 'superseded');
+  if (backedUp.length) emitLog('info', `🔀 branch-reconcile ${app.name}: backed up and retired ${backedUp.length} shipped stale checkout(s)`, { appId: app.id });
+  const supersededSuffix = countSuffix(result.superseded, 'branch(es) verified superseded, reap held back', (b) => b.holdReason);
   const { cognitiveInFlight, routineDeliveryHolds } = await classifyInFlightDelivery(app, result, actions);
   const allActionable = filterActionable(cognitiveInFlight, actions);
   const actionableNames = new Set(allActionable.map(branch => branch.branch));

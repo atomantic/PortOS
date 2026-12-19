@@ -20,10 +20,12 @@ vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => (
 vi.mock('./branchCompletionPolicy.js', async importOriginal => mockBranchCompletionPolicy(await importOriginal()));
 vi.mock('./taskScheduleStore.js', async importOriginal => mockTaskScheduleStore(await importOriginal()));
 vi.mock('./forgeAuth.js', async importOriginal => ({ ...await importOriginal(), resolveForgeForRepo: async () => ({ cli: 'gh', env: null }) }));
+const probe = vi.hoisted(() => ({ delivered: false }));
 vi.mock('./prProbe.js', async importOriginal => ({ ...await importOriginal(),
   isMergedPrHead: async () => false,
-  probePrForBranch: async () => ({ readable: true, cli: 'gh', prState: null, prHead: null, prUrl: null }) }));
-vi.mock('./mergedPrEvidence.js', () => ({ readMergedPrDelivery: async () => null }));
+  probePrForBranch: async () => ({ readable: true, cli: 'gh',
+    prState: probe.delivered ? 'MERGED' : null, prHead: null, prUrl: probe.delivered ? 'https://github.com/example/repo/pull/7' : null }) }));
+vi.mock('./mergedPrEvidence.js', () => ({ readMergedPrDelivery: async () => probe.delivered ? { scopeProof: 'ancestor-of-delivered-head' } : null }));
 vi.mock('./apps.js', () => ({ getAppById: async (id) => (injected.app?.id === id ? injected.app : null) }));
 vi.mock('../lib/processCwdProbe.js', () => ({ probeProcessCwdInside: async () => false, hasProcessCwdInside: async () => false }));
 
@@ -83,6 +85,20 @@ describeHeldCheckoutRecovery(() => {
     expect(await readFile(join(restored, 'initial.txt'), 'utf8')).toBe('tracked edit\n');
     const outcome = await getBranchReconcileOutcome('app-1');
     expect(outcome.retired[0]).toMatchObject({ path, archiveDir: result.archiveDir, branchDeleted: true });
+  });
+
+  it('requires forge delivery before automatically backing up or removing a superseded worktree', async () => {
+    const { path, release } = await supersededCheckout('automatic-shipment');
+    const before = await backupCount();
+    expect(await retireSuperseded(release, { requireShipped: true })).toEqual({ ok: false, reason: 'superseded-delivery-unverified' });
+    expect(existsSync(path)).toBe(true);
+    expect(await backupCount()).toBe(before);
+    probe.delivered = true;
+    try {
+      expect(await retireSuperseded(release, { requireShipped: true })).toMatchObject({ ok: true, branchDeleted: true });
+      expect(existsSync(path)).toBe(false);
+      expect(await backupCount()).toBe(before + 1);
+    } finally { probe.delivered = false; }
   });
 
   it('keeps a dirty checkout without a verdict and writes no backup', async () => {

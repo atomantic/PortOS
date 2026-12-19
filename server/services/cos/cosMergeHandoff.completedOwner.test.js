@@ -82,6 +82,26 @@ describe('completed owner required review inspection', () => {
     expect(await inspect()).toMatchObject({ disposition: 'held', reason: 'review-task-missing' });
     expect(f.pending).toEqual([]);
   });
+  it('permits separate reconciliation of an exhausted merge-on-green delivery, not retries or operator holds', async () => {
+    f.hold = null;
+    f.tasks.task.status = 'blocked';
+    Object.assign(f.tasks.task.metadata, { prCompletion: 'merge-on-green', blockedCategory: 'task-recovery-exhausted', deliveryDecisionAgentId: 'owner' });
+    const repairEvidence = { head, checks: [{ name: 'CI Gate' }] };
+    const result = await inspect({ repairEvidence });
+    expect(result).toMatchObject({ disposition: 'reconcile-repair', reviewTarget: { headSha: head } });
+    expect(f.tasks.task.status).toBe('blocked');
+    expect(await validateCleanupReviewTarget({ target: result.reviewTarget, workspacePath: workspace })).toBe('review-task-not-completed');
+    expect(await inspect()).toMatchObject({ reason: 'review-task-not-completed' });
+    expect(await inspect({ repairEvidence: { ...repairEvidence, head: 'b'.repeat(40) } })).toMatchObject({ reason: 'review-task-not-completed' });
+    f.tasks.task.metadata.deliveryDecisionAgentId = 'older-owner';
+    expect(await inspect({ repairEvidence })).toMatchObject({ reason: 'review-task-not-completed' });
+    f.tasks.task.metadata.deliveryDecisionAgentId = 'owner';
+    f.tasks.task.metadata.blockedCategory = 'user-terminated';
+    expect(await inspect({ repairEvidence })).toMatchObject({ reason: 'review-task-not-completed' });
+    Object.assign(f.tasks.task.metadata, { blockedCategory: 'task-recovery-exhausted', prCompletion: 'review-then-merge' });
+    expect(await inspect({ repairEvidence })).toMatchObject({ reason: 'review-task-not-completed' });
+  });
+
   it('distinguishes a missing task from an unreadable task store', async () => {
     delete f.tasks.task;
     expect(await inspect()).toMatchObject({ disposition: 'held', reason: 'review-task-missing' });

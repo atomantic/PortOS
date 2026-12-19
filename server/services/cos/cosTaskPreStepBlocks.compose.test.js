@@ -94,7 +94,7 @@ const forgeDelivery = vi.fn(async () => 'none');
 vi.mock('../heldCheckoutRecovery.js', async (original) => {
   const real = await original();
   return { ...real, retireInventoriedCheckout: (...args) => retireCheckout(...args),
-    retireCompletedCheckouts: (app, result) => real.retireCompletedCheckouts(app, result, { retire: retireCheckout, readForgeDelivery: forgeDelivery }) };
+    retireCompletedCheckouts: (app, result, opts) => real.retireCompletedCheckouts(app, result, { ...opts, retire: retireCheckout, readForgeDelivery: forgeDelivery, checkoutIdleMs: async () => 3 * 86_400_000 }) };
 });
 const reconcileMock = vi.fn();
 vi.mock('../branchReconcile.js', async (importActual) => ({
@@ -209,6 +209,26 @@ describe('prepareManagedAppImprovementTask composes the extracted pre-step layer
     getTaskInterval.mockResolvedValue({ type: 'on-demand', perpetual: true, drainDispatchCap: 5, taskMetadata: { branchesPerAgent: 3, ...taskMetadata } });
     await generate();
     expect(reconcileMock).toHaveBeenCalledWith(APP.repoPath, expect.objectContaining({ reapSuperseded: expected }));
+  });
+
+  it.each(['retired', 'retirement-refused', 'cleanup-disabled'])('continues to a failed delivery when a dirty stale worktree is %s', async retirement => {
+    const old = { branch: 'claim/issue-15', worktreePath: '/example/checkouts/15', tip: 'a'.repeat(40), holdReason: 'worktree-dirty' };
+    const repair = { branch: 'claim/issue-16', worktreePath: '/example/checkouts/16', tip: 'b'.repeat(40), state: 'IN_REVIEW',
+      openPr: { number: 16, url: 'https://github.com/example/repo/pull/16', isDraft: false } };
+    const treeFor = ({ branch, worktreePath, tip }) => ({ branch, path: worktreePath, head: tip, managed: true, locked: false, lockReason: null });
+    reconcileMock.mockResolvedValue(scan({ superseded: [old], inFlight: [repair], worktreeInventory: [treeFor(old), treeFor(repair)] }));
+    if (retirement === 'retirement-refused') retireCheckout.mockResolvedValue({ ok: false, reason: 'superseded-delivery-unverified' });
+    if (retirement === 'cleanup-disabled') getTaskInterval.mockResolvedValue({ type: 'on-demand', taskMetadata: { reapSuperseded: false } });
+    inspectOpenDeliveryRepair.mockResolvedValue({ actionable: true, headSha: repair.tip,
+      evidence: { head: repair.tip, conflicts: false, changesRequested: false, checks: [{ name: 'CI Gate', conclusion: 'FAILURE' }] } });
+    inspectOrQueueCompletedReview.mockResolvedValue({ disposition: 'reconcile-repair', reviewTarget: { headSha: repair.tip } });
+
+    expect((await generate())?.description).toContain('Delivery repair at scanned head');
+    if (retirement === 'cleanup-disabled') expect(retireCheckout).not.toHaveBeenCalled();
+    else expect(retireCheckout).toHaveBeenCalledExactlyOnceWith({ appId: APP.id, release: expect.objectContaining({ branch: old.branch }), superseded: true },
+      { beforeMutation: expect.any(Function), requireShipped: true });
+    const remaining = recordBranchReconcileOutcome.mock.calls.at(-1)[1].remaining;
+    expect(remaining.some(row => row.branch === old.branch)).toBe(retirement !== 'retired');
   });
 
   it('does not generate repeated agents for a healthy open PR waiting for CI', async () => {

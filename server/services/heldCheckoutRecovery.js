@@ -16,9 +16,9 @@
  * HEAD or branch is an ownership change and refuses. Live owners and manual
  * handoffs always keep the checkout.
  *
- * One exception is a person's explicit `retireSupersededCheckout`: a dirty
- * checkout whose edits a fresh SUPERSEDED verdict covers is backed up first
- * (#21425), then removed through the same ownership, lock and head gates.
+ * A dirty checkout covered by a fresh SUPERSEDED verdict can be backed up
+ * before retirement (#21425). Automatic retirement additionally requires a
+ * managed, idle checkout and a forge-confirmed merge containing its tip.
  */
 
 import { readLocalBranchPresence } from './repoCleanupObservation.js';
@@ -283,8 +283,8 @@ async function readSupersededVerdict(repoPath, defaultBranch, release) {
 
 /**
  * Back up, then remove, one dirty checkout whose uncommitted edits a SUPERSEDED
- * verdict covers. Only a person's click reaches this; automatic cleanup keeps
- * such a checkout. The backup is written inside the ownership section, and
+ * verdict covers. Automatic callers must also prove that the PR delivered
+ * this tip. The backup is written inside the ownership section, and
  * removal re-proves at Git's mutation boundary that the verdict, head and
  * every captured byte are unchanged.
  *
@@ -310,6 +310,7 @@ async function retireSupersededCheckout({ repoPath, release }, opts = {}) {
     if (step.hold) return refuse(step.hold.reason);
     const verdict = await readSupersededVerdict(repoPath, defaultBranch, release);
     if (!verdict) return refuse('superseded-verdict-invalid');
+    if (opts.requireShipped && !DELIVERED.has(await readForgeDelivery(repoPath, branch, release.head))) return refuse('superseded-delivery-unverified');
     const snapshot = await readCheckoutSnapshot(release.path);
     if (!snapshot.ok) return refuse(snapshot.reason);
     const { archiveDir } = await writeCheckoutBackup(snapshot, { appId: opts.appId, branch, head: release.head, path: release.path, verdict })
@@ -320,9 +321,10 @@ async function retireSupersededCheckout({ repoPath, release }, opts = {}) {
     const kept = await execGit(['update-ref', `refs/portos/superseded/${release.head}`, release.head], repoPath, { ignoreExitCode: true }).catch(() => null);
     if (kept?.exitCode !== 0) return refuse('recovery-ref-failed');
     const verify = async () => {
+      if (opts.requireShipped && !DELIVERED.has(await readForgeDelivery(repoPath, branch, release.head))) return 'superseded-delivery-unverified';
+      if (!await readSupersededVerdict(repoPath, defaultBranch, release)) return 'superseded-verdict-invalid';
       const current = await readCheckoutSnapshot(release.path);
-      if (!current.ok || current.fingerprint !== snapshot.fingerprint) return 'worktree-changed-since-backup';
-      return await readSupersededVerdict(repoPath, defaultBranch, release) ? null : 'superseded-verdict-invalid';
+      return current.ok && current.fingerprint === snapshot.fingerprint ? null : 'worktree-changed-since-backup';
     };
     console.log(`🗄️ superseded checkout backed up to ${archiveDir}; retiring ${release.path}`);
     const result = await removeHeldCheckout({ repoPath, release, tree: step.admit.tree, branch, defaultBranch, deliveredHead: null, disposableHead: null },
@@ -486,6 +488,18 @@ export async function retireCompletedCheckouts(app, result, deps = {}) {
       .catch(error => ({ ok: false, reason: AUTOMATIC_GATE_REASONS.has(error.message) ? error.message : 'retirement-outcome-uncertain' }));
     if (outcome.ok && outcome.branchDeleted === true) retired.push(release);
     else held.push({ ...release, reason: outcome.reason || outcome.branchRetainedReason || 'retirement-outcome-uncertain' });
+  }
+  if (deps.shippedSuperseded) for (const row of result.superseded || []) {
+    if (row.holdReason !== 'worktree-dirty' || row.openPr || row.liveOwnerReason) continue;
+    const tree = result.worktreeInventory?.find(item => item.branch === row.branch && item.path === row.worktreePath);
+    if (!tree || tree.managed !== true || tree.locked !== false || tree.head !== row.tip || !(await isIdleCheckout(tree.path, deps))) continue;
+    const release = { branch: tree.branch, path: tree.path, head: tree.head, locked: false, lockReason: null };
+    const outcome = await retire({ appId: app.id, release, superseded: true }, {
+      beforeMutation: assertAutomaticRetirementAllowed, requireShipped: true,
+    }).catch(error => ({ ok: false, reason: AUTOMATIC_GATE_REASONS.has(error.message) ? error.message : 'retirement-outcome-uncertain' }));
+    const entry = { ...release, delivery: 'superseded' };
+    if (outcome.ok && outcome.branchDeleted === true) retired.push(entry);
+    else held.push({ ...entry, reason: outcome.reason || outcome.branchRetainedReason || 'retirement-outcome-uncertain' });
   }
   return { held, retired };
 }
