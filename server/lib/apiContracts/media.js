@@ -7,7 +7,7 @@ import { generateSchema as imageGenerateSchema, imageUpscaleBodySchema } from '.
 import { videoDownloadAnalysisBodySchema, videoDownloadIdParamSchema } from '../mediaGenerationValidation.js';
 import { videoCanvasSchema } from '../mediaModels/videoCanvas.js';
 import {
-  RUNWAY_VIDEO_REFERENCE_MAX_BYTES, runwayCreativeGenerateSchema, runwayCreativeUploadGenerateSchema,
+  RUNWAY_VIDEO_REFERENCE_MAX_BYTES, runwayCreativeGenerateSchema, runwayCreativePreviewResponseSchema, runwayCreativePreviewSchema, runwayCreativeUploadGenerateSchema,
 } from '../runwayCreativeValidation.js';
 import { promptPreviewBodySchema } from '../videoGenValidation.js';
 import { cancelOperation, jsonBody, queryParameters, summarized, validationFailure } from './shared.js';
@@ -64,6 +64,20 @@ export const MEDIA_API_CONTRACTS = {
       responses: {
         202: { description: 'Runway task ID and output kind' },
         400: { description: 'Unsupported model, reference clip, or input' },
+      },
+    },
+  },
+  '/api/video-gen/runway-creative/preview': {
+    post: {
+      summary: 'Preview one Runway Creative generation request and credit estimate',
+      description: 'Verify image, video, or audio generation inputs against the live Runway Creative catalog and return the exact sent prompt, settings, and credit estimate without uploading or starting a generation.',
+      requestBody: jsonBody(runwayCreativePreviewSchema, { io: 'input' }),
+      responses: {
+        200: {
+          description: 'Exact sent prompt, model, settings, and optional credit estimate',
+          content: { 'application/json': { schema: zodToOpenApiSchema(runwayCreativePreviewResponseSchema) } },
+        },
+        400: { description: 'Unsupported model, reference, or input' },
       },
     },
   },

@@ -131,9 +131,12 @@ export default function RunwayCreative() {
   const frameLimits = kind === 'video' ? choice?.frames : null;
   const sentStart = frameLimits ? startFrame : null;
   const sentEnd = frameLimits?.end && sentStart ? endFrame : null;
+  const defaultRatio = choice?.defaults?.ratio;
+  const defaultResolution = choice?.defaults?.resolution;
+  const defaultDuration = choice?.defaults?.duration;
   const clipRatios = kind === 'video' ? sentStart ? frameLimits.ratios : choice?.ratios ?? [] : [];
-  // Frames need a ratio the model lists for image-to-video, so default to 16:9 when offered rather than the text-only default.
-  const sentVideoRatio = clipRatios.includes(videoRatio) ? videoRatio : sentStart ? clipRatios.find(value => value === '16:9') ?? clipRatios[0] ?? '' : '';
+  // Frames need a ratio the model lists for image-to-video, so prefer the catalog default when offered rather than a literal fallback.
+  const sentVideoRatio = clipRatios.includes(videoRatio) ? videoRatio : sentStart ? clipRatios.find(value => value === defaultRatio) ?? clipRatios[0] ?? '' : '';
   const clipResolutions = kind === 'video' ? choice?.resolutions ?? [] : [];
   const sentResolution = clipResolutions.some(item => item.value === resolution) ? resolution : '';
   const clipDurations = (sentResolution ? clipResolutions.find(item => item.value === sentResolution)?.durations : choice?.durations) ?? [];
@@ -146,7 +149,8 @@ export default function RunwayCreative() {
     ...(sentDuration ? { duration: sentDuration } : {}), ...(sentAudio ? { audio: true } : {}),
     ...(sentStart ? { startFrame: sentStart.filename } : {}), ...(sentEnd ? { endFrame: sentEnd.filename } : {}),
   };
-  const requestKey = JSON.stringify(input);
+  const previewInput = videoFile ? { ...input, uploadedReference: true } : input;
+  const requestKey = JSON.stringify(previewInput);
   const addStill = (item) => {
     setStillError(null);
     if (!REFERENCE_NAME.test(item.filename ?? '') || (item.fileSizeBytes ?? 0) > REFERENCE_MAX_BYTES) {
@@ -184,7 +188,7 @@ export default function RunwayCreative() {
     if (result.catalog?.status === 'ready') setModels(result.models);
   });
   const showPreview = () => act(async () => {
-    setPreview({ key: requestKey, ...await runwayCreativePreview(input, OPTIONS) });
+    setPreview({ key: requestKey, ...await runwayCreativePreview(previewInput, OPTIONS) });
   });
   const generate = (event) => {
     event.preventDefault();
@@ -288,7 +292,7 @@ export default function RunwayCreative() {
                   {clipRatios.length > 0 && (
                     <label className="space-y-1" htmlFor="runway-creative-video-ratio">Aspect ratio
                       <select id="runway-creative-video-ratio" className={field} value={sentVideoRatio} onChange={event => setVideoRatio(event.target.value)}>
-                        {!sentStart && <option value="">Default (16:9)</option>}
+                        {!sentStart && <option value="">{defaultRatio ? `Default (${defaultRatio})` : 'Model default'}</option>}
                         {clipRatios.map(value => <option key={value} value={value}>{value}</option>)}
                       </select>
                     </label>
@@ -296,7 +300,7 @@ export default function RunwayCreative() {
                   {clipResolutions.length > 0 && (
                     <label className="space-y-1" htmlFor="runway-creative-resolution">Resolution
                       <select id="runway-creative-resolution" className={field} value={sentResolution} onChange={event => setResolution(event.target.value)}>
-                        <option value="">Model default</option>
+                        <option value="">{defaultResolution ? `Default (${defaultResolution})` : 'Model default'}</option>
                         {clipResolutions.map(({ value }) => <option key={value} value={value}>{value}</option>)}
                       </select>
                     </label>
@@ -304,7 +308,7 @@ export default function RunwayCreative() {
                   {clipDurations.length > 0 && (
                     <label className="space-y-1" htmlFor="runway-creative-duration">Duration
                       <select id="runway-creative-duration" className={field} value={sentDuration ?? ''} onChange={event => setDuration(event.target.value)}>
-                        <option value="">5 seconds (default)</option>
+                        <option value="">{defaultDuration ? `${defaultDuration} seconds (default)` : 'Model default'}</option>
                         {clipDurations.map(value => <option key={value} value={value}>{value} seconds</option>)}
                       </select>
                     </label>
@@ -333,22 +337,35 @@ export default function RunwayCreative() {
               <label className="space-y-1" htmlFor="runway-creative-prompt">{kind === 'audio' ? soundtrack ? 'Soundtrack direction' : 'Script or sound description' : 'Prompt'}
                 <LimitedTextarea id="runway-creative-prompt" rows={4} limit={promptLimit} className={field} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
               </label>
-              {kind === 'video' && (
-                <div className="space-y-2">
-                  <button type="button" className={button} disabled={busy || !canGenerate} onClick={showPreview}>Preview exact request</button>
-                  {preview?.key === requestKey && (
-                    <div className="space-y-1 text-sm" aria-live="polite">
-                      <p className="text-port-muted">Sent to {preview.model} exactly as written:</p>
-                      <pre className="whitespace-pre-wrap break-words rounded border border-port-border p-2">{preview.prompt}</pre>
-                      <p>{preview.settings.duration} seconds, {preview.settings.ratio}{preview.settings.resolution ? `, ${preview.settings.resolution}` : ''}{preview.settings.audio ? ', with generated audio' : ''}</p>
-                      {preview.frames.map(({ role, filename }) => <p key={role}>{role === 'start' ? 'Start' : 'End'} frame: {filename}</p>)}
-                      {typeof preview.credits === 'number'
-                        ? <p>Runway estimates {preview.credits} workspace credits for this request.</p>
-                        : <p className="text-port-muted">Credits are billed by your Runway workspace; Runway did not provide an estimate for this request.</p>}
-                    </div>
-                  )}
-                </div>
-              )}
+              <div className="space-y-2">
+                <button type="button" className={button} disabled={busy || !canGenerate} onClick={showPreview}>Preview exact request</button>
+                {preview?.key === requestKey && (
+                  <div className="space-y-1 text-sm" aria-live="polite">
+                    <p className="text-port-muted">Sent to {preview.model} exactly as written:</p>
+                    <pre className="whitespace-pre-wrap break-words rounded border border-port-border p-2">{preview.prompt}</pre>
+                    {preview.kind === 'image' ? (
+                      <>
+                        <p>{preview.settings?.ratio ? `Aspect ratio: ${preview.settings.ratio}` : 'Aspect ratio: model default'}</p>
+                        {preview.referenceImages?.length > 0 && <p>Reference images: {preview.referenceImages.join(', ')}</p>}
+                      </>
+                    ) : preview.kind === 'audio' ? (
+                      <p>
+                        {preview.settings?.mode === 'soundtrack' ? 'Soundtrack' : 'Voice'}
+                        {preview.settings?.referenceTaskId ? ` (reference task: ${preview.settings.referenceTaskId})` : ''}
+                        {preview.settings?.note ? ` — ${preview.settings.note}` : ''}
+                      </p>
+                    ) : (
+                      <>
+                        <p>{preview.settings.duration} seconds, {preview.settings.ratio}{preview.settings.resolution ? `, ${preview.settings.resolution}` : ''}{preview.settings.audio ? ', with generated audio' : ''}</p>
+                        {(preview.frames ?? []).map(({ role, filename }) => <p key={role}>{role === 'start' ? 'Start' : 'End'} frame: {filename}</p>)}
+                      </>
+                    )}
+                    {typeof preview.credits === 'number'
+                      ? <p>Runway estimates {preview.credits} workspace credits for this request.</p>
+                      : <p className="text-port-muted">Credits are billed by your Runway workspace; Runway did not provide an estimate for this request.</p>}
+                  </div>
+                )}
+              </div>
               <div><button type="submit" className={button} disabled={busy || !canGenerate}>Generate with Runway credits</button></div>
             </form>
           )}

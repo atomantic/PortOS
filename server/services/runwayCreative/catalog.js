@@ -5,7 +5,7 @@ import {
   RUNWAY_VIDEO_AUDIO_SECONDS, runwayCreativeModelIdSchema, runwayCreativeRatioSchema,
 } from '../../lib/runwayCreativeValidation.js';
 import { z } from '../../lib/schema/index.js';
-import { creativeError } from './client.js';
+import { CREATIVE_ESTIMATE_TOOLS, creativeError } from './client.js';
 
 const generationTools = { image: 'generate_image', video: 'generate_video', audio: 'generate_speech' };
 const rationale = 'The user explicitly requested one generation in PortOS Media Gen.';
@@ -242,13 +242,18 @@ function videoControls(tools, tool, model) {
   };
 }
 
+function modelDefaults(kind, model) {
+  if (kind !== 'video') return {};
+  return { duration: 5, ratio: '16:9', ...(model === 'seedance-2.5' ? { resolution: '720p' } : {}) };
+}
+
 function generationArgs(kind, model, promptText, reference) {
   if (kind === 'audio') return { model, text: promptText, rationale,
     ...(reference ? { seedAudio: { referenceVideo: reference } } : {}),
   };
   return {
     model, promptText, rationale,
-    ...(kind === 'video' ? { duration: 5, ratio: '16:9', ...(model === 'seedance-2.5' ? { resolution: '720p' } : {}) } : { count: 1 }),
+    ...(kind === 'video' ? modelDefaults(kind, model) : { count: 1 }),
   };
 }
 
@@ -297,7 +302,9 @@ export async function discoverCreativeModels(client) {
         ...(!taskReference ? { taskUnavailable: true } : {}) } : null;
       const still = row.modality === 'image' ? stillControls(tools, tools.find(tool => tool.name === row.tool), detail) : {};
       const clip = row.modality === 'video' ? videoControls(tools, speech, detail) : {};
-      models[row.modality].push({ id: row.id, label: row.name, ...(still.ratios ? { ratios: still.ratios } : {}),
+      const defaults = modelDefaults(row.modality, row.id);
+      models[row.modality].push({ id: row.id, label: row.name, ...(Object.keys(defaults).length ? { defaults } : {}),
+        ...(still.ratios ? { ratios: still.ratios } : {}),
         ...(clip.ratios?.length ? { ratios: clip.ratios } : {}), ...(clip.durations?.length ? { durations: clip.durations } : {}),
         ...(clip.resolutions?.length ? { resolutions: clip.resolutions } : {}), ...(clip.frames ? { frames: clip.frames } : {}),
         ...(clip.audio ? { audio: true } : {}),
@@ -318,7 +325,7 @@ const incompatible = (message = 'This model cannot run the current PortOS reques
   message, 'RUNWAY_CREATIVE_MODEL_INCOMPATIBLE', 400,
 );
 
-export async function verifyCreativeSubmission(client, { kind, model, prompt, referenceTaskId, referenceFile, ratio, referenceImages = [], duration, resolution, audio, startFrame, endFrame }) {
+export async function verifyCreativeSubmission(client, { kind, model, prompt, referenceTaskId, referenceFile, uploadedReference, ratio, referenceImages = [], duration, resolution, audio, startFrame, endFrame }) {
   const tools = await client.listTools();
   requireTool(tools, 'get_task', { id: 'discovery-only' });
   const result = await listModels(client, tools, { modality: kind, query: model });
@@ -327,7 +334,8 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, re
   }
   const row = result.models.find(entry => entry.id === model && entry.modality === kind);
   const tool = tools.find(item => item.name === row?.tool);
-  const wantsVideo = referenceFile || referenceTaskId;
+  const wantsUpload = !!(referenceFile || uploadedReference);
+  const wantsVideo = wantsUpload || referenceTaskId;
   const videoReference = wantsVideo ? referenceLimits(tool) : null;
   const key = referenceImages.length ? referenceKey(tool) : null;
   const audioName = audio ? audioField(tool) : undefined;
@@ -335,7 +343,7 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, re
     end: endFrame ? frameValue(tool, 'endFrame', imagePlaceholder) : undefined } : null;
   const clip = kind === 'video' && (duration !== undefined || resolution || audio || startFrame || ratio);
   const args = {
-    ...generationArgs(kind, model, prompt, referenceFile && videoReference
+    ...generationArgs(kind, model, prompt, wantsUpload && videoReference
       ? { ...uploadReference, durationSeconds: videoReference.min }
       : referenceTaskId ? { taskId: referenceTaskId } : null),
     ...(ratio ? { ratio } : {}),
@@ -348,7 +356,7 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, re
   };
   const stills = kind === 'image' && (ratio || referenceImages.length);
   if (!row || !eligible(row, kind) || (kind !== 'image' && referenceImages.length) || (kind === 'audio' && ratio)
-    || (wantsVideo && !videoReference) || (referenceFile && !canUpload(tools, tool, row))
+    || (wantsVideo && !videoReference) || (wantsUpload && !canUpload(tools, tool, row))
     || (audio && !audioName) || (startFrame && frames.start === undefined) || (endFrame && frames?.end === undefined)) throw incompatible();
   if (!supportsCall(tool, args)) {
     throw stills ? incompatible(STILL_MISMATCH) : clip ? incompatible(CLIP_MISMATCH) : incompatible();
@@ -378,12 +386,12 @@ export async function verifyCreativeSubmission(client, { kind, model, prompt, re
 }
 
 // Only a tool whose name says it estimates is called: a dry-run or preview tool could still bill.
-const ESTIMATE_TOOL = /^estimate_(credits?|cost|generate_video)$/;
+const ESTIMATE_TOOLS = new Set(CREATIVE_ESTIMATE_TOOLS);
 const estimateSchema = z.object({ credits: z.number().min(0).finite() });
 
 /** Workspace credits Runway estimates for these args, or null when no estimator is advertised or it declines. */
-async function estimateCredits(client, tools, { startFrame, endFrame, ...args }) {
-  const estimator = tools.find(item => ESTIMATE_TOOL.test(item.name) && supportsCall(item, args));
+async function estimateCredits(client, tools, { startFrame, endFrame, referenceImages, ...args }) {
+  const estimator = tools.find(item => ESTIMATE_TOOLS.has(item.name) && supportsCall(item, args));
   if (!estimator) return null;
   const parsed = readStructured(await client.call(estimator.name, args), estimateSchema);
   return parsed.success ? parsed.data.credits : null;

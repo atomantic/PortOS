@@ -39,10 +39,45 @@ export const runwayCreativeGenerateSchema = z.union([
   z.object({ kind: z.literal('video'), model: runwayCreativeModelIdSchema, prompt, ...videoSettings }).strict().refine(framesInOrder, FRAME_ORDER_MESSAGE),
   z.object({ kind: z.literal('audio'), model: z.enum(RUNWAY_SEED_AUDIO_MODELS), prompt: audioPrompt, referenceTaskId: id.optional() }).strict(),
 ]);
-/** The same body as a video generate request, checked against the live Creative catalog without starting a generation. */
-export const runwayCreativePreviewSchema = z.object({
-  kind: z.literal('video'), model: runwayCreativeModelIdSchema, prompt, ...videoSettings,
-}).strict().refine(framesInOrder, FRAME_ORDER_MESSAGE);
+/** The same body as a generate request (plus an uploaded-reference flag for audio), checked against the live Creative catalog without starting a generation. */
+export const runwayCreativePreviewSchema = z.union([
+  z.object({ kind: z.literal('image'), model: runwayCreativeModelIdSchema, prompt, ...stillSettings }).strict(),
+  z.object({ kind: z.literal('video'), model: runwayCreativeModelIdSchema, prompt, ...videoSettings }).strict().refine(framesInOrder, FRAME_ORDER_MESSAGE),
+  z.object({
+    kind: z.literal('audio'), model: z.enum(RUNWAY_SEED_AUDIO_MODELS), prompt: audioPrompt,
+    referenceTaskId: id.optional(), uploadedReference: z.boolean().optional(),
+  }).strict().refine(value => !(value.referenceTaskId && value.uploadedReference), 'Choose either a video upload or a Runway video task ID'),
+]);
+const previewBase = { credits: z.number().min(0).nullable(), model: runwayCreativeModelIdSchema, prompt: z.string() };
+export const runwayCreativePreviewResponseSchema = z.union([
+  z.object({
+    ...previewBase,
+    kind: z.literal('image'),
+    settings: z.object({ count: z.number().int().min(1), ratio: runwayCreativeRatioSchema.optional() }).strict(),
+    referenceImages: z.array(galleryImage),
+  }).strict(),
+  z.object({
+    ...previewBase,
+    kind: z.literal('video'),
+    settings: z.object({
+      duration: z.number().int().min(1).max(30),
+      ratio: runwayCreativeRatioSchema,
+      resolution: z.string().regex(/^[1-9]\d{2,3}p$/).optional(),
+      audio: z.boolean(),
+    }).strict(),
+    frames: z.array(z.object({ role: z.enum(['start', 'end']), filename: galleryImage }).strict()),
+  }).strict(),
+  z.object({
+    ...previewBase,
+    kind: z.literal('audio'),
+    settings: z.object({
+      mode: z.enum(['voice', 'soundtrack']),
+      referenceTaskId: id.optional(),
+      uploadedReference: z.literal(true).optional(),
+      note: z.string().optional(),
+    }).strict(),
+  }).strict(),
+]);
 export const runwayCreativeUploadGenerateSchema = z.object({
   kind: z.literal('audio'), model: z.literal('seed-audio-1.5'), prompt: audioPrompt,
 }).strict();

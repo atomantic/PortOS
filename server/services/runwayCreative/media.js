@@ -78,12 +78,37 @@ const stillNames = request => request.kind === 'video'
 export async function previewRunwayCreative(request) {
   const stills = await readStills(request);
   return withClient(async (client) => {
-    const { args, frames, estimateCredits } = await verifyCreativeSubmission(client, request);
-    assertStageable(stills, frames);
+    const { args, imageReference, frames, estimateCredits } = await verifyCreativeSubmission(client, request);
+    assertStageable(stills, imageReference ?? frames);
     const credits = await estimateCredits().catch(() => null);
+    if (request.kind === 'image') {
+      return {
+        kind: 'image',
+        credits,
+        model: request.model,
+        prompt: args.promptText,
+        settings: { count: args.count, ...(args.ratio ? { ratio: args.ratio } : {}) },
+        referenceImages: request.referenceImages ?? [],
+      };
+    }
+    if (request.kind === 'audio') {
+      return {
+        kind: 'audio',
+        credits,
+        model: request.model,
+        prompt: args.text,
+        settings: {
+          mode: request.referenceTaskId || request.uploadedReference ? 'soundtrack' : 'voice',
+          ...(request.referenceTaskId ? { referenceTaskId: request.referenceTaskId } : {}),
+          ...(request.uploadedReference ? { uploadedReference: true, note: 'plus the uploaded reference video' } : {}),
+        },
+      };
+    }
     return {
+      kind: 'video',
       credits,
-      model: request.model, prompt: args.promptText,
+      model: request.model,
+      prompt: args.promptText,
       settings: {
         duration: args.duration, ratio: args.ratio, ...(args.resolution ? { resolution: args.resolution } : {}),
         audio: !!request.audio,
