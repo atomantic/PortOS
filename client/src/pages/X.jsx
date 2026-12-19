@@ -1,10 +1,11 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
-import { AtSign, BarChart3, Bookmark, Check, ExternalLink, FilePen, Plus, RefreshCw, ShieldAlert, X as XIcon } from '../components/icons';
+import { AtSign, BarChart3, Bookmark, Check, ExternalLink, FilePen, Flame, Link2, Plus, RefreshCw, ShieldAlert, X as XIcon } from '../components/icons';
 import {
   getXAccounts,
   getXPosts,
+  getXGrowth,
   getXDrafts,
   updateXAccount,
   createXAccount,
@@ -13,6 +14,7 @@ import {
   openXAccountDestination,
   createXDraft,
   updateXDraft,
+  linkXDraft,
   deleteXDraft,
   reviewXDraft,
   openXDraft,
@@ -21,6 +23,8 @@ import Drawer from '../components/Drawer';
 import XSavedPanel from '../components/x/XSavedPanel';
 import XDraftAttachments, { attachmentsEqual, toAttachmentRefs } from '../components/x/XDraftAttachments';
 import XDraftMediaEditor from '../components/x/XDraftMediaEditor';
+import XDraftTagsFields, { XDraftTagBadges, draftTagsEqual, emptyDraftTags, tagsFromDraft } from '../components/x/XDraftTagsFields';
+import XGrowthPanel from '../components/x/XGrowthPanel';
 import PageHeader from '../components/PageHeader';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
@@ -63,21 +67,31 @@ function StatusBadge({ value, children }) {
   return <span className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs ${classes}`}>{value === true ? <Check size={13} /> : value === false ? <XIcon size={13} /> : null}{children}</span>;
 }
 
-function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
+function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onLink, onRemove, onReview, onOpen }) {
   const [editBody, setEditBody] = useState(null);
   const [editAttachments, setEditAttachments] = useState([]);
+  const [editTags, setEditTags] = useState(emptyDraftTags);
+  const [linking, setLinking] = useState(false);
+  const [linkInput, setLinkInput] = useState('');
   const [confirming, setConfirming] = useState(false);
   const editFieldId = useId();
+  const linkInputId = useId();
+  const linkSelectId = useId();
   const deleteButtonRef = useRef(null);
   const canEdit = draft.state === 'draft' || draft.state === 'rejected';
   const editing = canEdit && editBody !== null;
+  const linkedPost = draft.publishedRemoteId ? posts.find((post) => post.remoteId === draft.publishedRemoteId) || null : null;
+  const originalPosts = posts.filter((post) => post.kind !== 'reply');
+
   const startEdit = () => {
     setEditBody(draft.body);
     setEditAttachments(Array.isArray(draft.attachments) ? draft.attachments : []);
+    setEditTags(tagsFromDraft(draft));
   };
   const closeEditor = () => {
     setEditBody(null);
     setEditAttachments([]);
+    setEditTags(emptyDraftTags);
   };
 
   const saveEdit = (event) => {
@@ -87,8 +101,32 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
     if (!attachmentsEqual(editAttachments, draft.attachments)) {
       payload.attachments = toAttachmentRefs(editAttachments);
     }
+    if (!draftTagsEqual(editTags, tagsFromDraft(draft))) {
+      payload.pillar = editTags.pillar.trim() || null;
+      payload.format = editTags.format.trim() || null;
+      payload.hookType = editTags.hookType.trim() || null;
+    }
     onUpdate(draft, payload, closeEditor);
   };
+
+  const startLinking = () => {
+    setLinkInput(draft.publishedRemoteId || '');
+    setLinking(true);
+  };
+  const closeLinking = () => {
+    setLinking(false);
+    setLinkInput('');
+  };
+  const submitLink = (event) => {
+    event.preventDefault();
+    const trimmed = linkInput.trim();
+    if (busy || !trimmed) return;
+    onLink(draft, trimmed, closeLinking);
+  };
+
+  const linkedUrl = draft.publishedRemoteId
+    ? (linkedPost?.sourceUrl || (draft.username ? `https://x.com/${draft.username}/status/${draft.publishedRemoteId}` : `https://x.com/i/status/${draft.publishedRemoteId}`))
+    : null;
 
   return (
     <article className="rounded border border-port-border p-3">
@@ -100,6 +138,7 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
         <form className="mt-3 space-y-2" onSubmit={saveEdit}>
           <label htmlFor={editFieldId} className="sr-only">Edit draft text</label>
           <LimitedTextarea id={editFieldId} className={fieldClass} rows="4" limit={DRAFT_LIMIT} disabled={busy} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+          <XDraftTagsFields value={editTags} onChange={setEditTags} suggestions={tagSuggestions} disabled={busy} />
           <XDraftMediaEditor attachments={editAttachments} onChange={setEditAttachments} disabled={busy} />
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" className={buttonClass} disabled={busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT)}>Save changes</button>
@@ -109,6 +148,7 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
       ) : (
         <>
           <p className="mt-3 whitespace-pre-wrap wrap-anywhere text-sm text-gray-200">{draft.body}</p>
+          <XDraftTagBadges pillar={draft.pillar} format={draft.format} hookType={draft.hookType} className="mt-2" />
           <XDraftAttachments
             attachments={draft.attachments}
             state={draft.state}
@@ -116,6 +156,55 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
             showHandoffAccess={draft.state === 'approved' || draft.state === 'opened'}
             onStartEdit={canEdit ? startEdit : undefined}
           />
+          {draft.publishedRemoteId && !linking && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-port-border bg-port-bg px-2.5 py-1.5 text-xs text-gray-300">
+              <Link2 size={13} className="text-port-accent" />
+              <span>Linked post:</span>
+              <a className="text-port-accent hover:underline" href={linkedUrl} target="_blank" rel="noreferrer">#{draft.publishedRemoteId}</a>
+              {linkedPost?.impressions != null && <span className="text-gray-400">· {formatCount(linkedPost.impressions)} impressions</span>}
+              <button type="button" className="ml-auto text-gray-400 hover:text-white disabled:opacity-50" disabled={busy} onClick={startLinking}>Change</button>
+              <button type="button" className="text-gray-400 hover:text-port-error disabled:opacity-50" disabled={busy} onClick={() => onLink(draft, null, closeLinking)}>Unlink</button>
+            </div>
+          )}
+          {linking && (
+            <form className="mt-2 space-y-2 rounded border border-port-border bg-port-bg p-2.5" onSubmit={submitLink}>
+              {originalPosts.length > 0 && (
+                <div>
+                  <label htmlFor={linkSelectId} className="mb-1 block text-xs text-gray-400">Pick a captured post</label>
+                  <select
+                    id={linkSelectId}
+                    className={fieldClass}
+                    disabled={busy}
+                    value={originalPosts.some((post) => post.remoteId === linkInput) ? linkInput : ''}
+                    onChange={(event) => { if (event.target.value) setLinkInput(event.target.value); }}
+                  >
+                    <option value="">Select a captured original post…</option>
+                    {originalPosts.slice(0, 30).map((post) => (
+                      <option key={post.remoteId} value={post.remoteId}>
+                        {post.remoteId} — {(post.body || '(no text)').slice(0, 60)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label htmlFor={linkInputId} className="mb-1 block text-xs text-gray-400">Published X post ID or status URL</label>
+                <input
+                  id={linkInputId}
+                  type="text"
+                  disabled={busy}
+                  placeholder="https://x.com/handle/status/1234567890 or 1234567890"
+                  className={fieldClass}
+                  value={linkInput}
+                  onChange={(event) => setLinkInput(event.target.value)}
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className={buttonClass} disabled={busy || !linkInput.trim()}>Save link</button>
+                <button type="button" className={secondaryButton} disabled={busy} onClick={closeLinking}>Cancel</button>
+              </div>
+            </form>
+          )}
           {confirming ? (
             <fieldset disabled={busy} className="mt-3 disabled:opacity-50">
               <InlineConfirmRow question="Delete this local draft?" onConfirm={() => onRemove(draft)} onCancel={() => setConfirming(false)} autoFocus returnFocusRef={deleteButtonRef} />
@@ -131,6 +220,11 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
                 <span className="self-center text-xs text-port-warning">Approval expired</span>
                 <button type="button" className={secondaryButton} disabled={busy} onClick={() => onReview(draft, 'pending_review')}>Re-submit for review</button>
               </> : <button type="button" className={buttonClass} disabled={busy} onClick={() => onOpen(draft)}><ExternalLink size={15} className="mr-1 inline" />Open compose in X</button>)}
+              {!draft.publishedRemoteId && !linking && draft.state === 'opened' && (
+                <button type="button" className={secondaryButton} disabled={busy} onClick={startLinking}>
+                  <Link2 size={14} className="mr-1 inline" />Link to post
+                </button>
+              )}
               {canEdit && <button type="button" className={secondaryButton} disabled={busy} onClick={startEdit}>Edit</button>}
               <button type="button" ref={deleteButtonRef} className={secondaryButton} disabled={busy} onClick={() => setConfirming(true)}>Delete</button>
             </div>
@@ -150,11 +244,13 @@ export default function XPage() {
   const [accounts, setAccounts] = useState([]);
   const [posts, setPosts] = useState([]);
   const [drafts, setDrafts] = useState([]);
+  const [growth, setGrowth] = useState(null);
   const [resourcesAccountId, setResourcesAccountId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [accountsReadError, setAccountsReadError] = useState('');
   const [postRead, setPostRead] = useState({ status: 'loading', error: '' });
   const [draftRead, setDraftRead] = useState({ status: 'loading', error: '' });
+  const [growthRead, setGrowthRead] = useState({ status: 'loading', error: '' });
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -164,8 +260,9 @@ export default function XPage() {
   const [deleteAccountId, setDeleteAccountId] = useState(null);
   const [draftBody, setDraftBody] = useState('');
   const [draftAttachments, setDraftAttachments] = useState([]);
+  const [draftTags, setDraftTags] = useState(emptyDraftTags);
   const [draftDeletion, setDraftDeletion] = useState(null);
-  const selectedLoadRef = useRef({ posts: 0, drafts: 0 });
+  const selectedLoadRef = useRef({ posts: 0, drafts: 0, growth: 0 });
   const accountsLoadRef = useRef(0);
   const accountsLoadedRef = useRef(false);
   const currentAccountIdRef = useRef(null);
@@ -191,6 +288,13 @@ export default function XPage() {
   const unsavedAccountNotice = accountFormDirty && <div className="mt-4 flex flex-wrap items-center gap-2 rounded border border-port-warning/40 bg-port-warning/10 p-3"><p className="text-sm text-port-warning">Unsaved changes to this account. Save it before running these checks.</p><button type="button" className={secondaryButton} disabled={Boolean(busy)} onClick={discardAccountEdits}>Discard changes</button></div>;
   const visiblePosts = resourcesAccountId === accountId ? posts : [];
   const visibleDrafts = resourcesAccountId === accountId ? drafts : [];
+  const visibleGrowth = resourcesAccountId === accountId ? growth : null;
+  const tagSuggestions = visibleGrowth?.tagSuggestions || {};
+  const breakoutIds = new Set((visibleGrowth?.breakouts || []).map((item) => item.remoteId));
+  const draftsByRemoteId = new Map();
+  for (const draft of visibleDrafts) {
+    if (draft.publishedRemoteId) draftsByRemoteId.set(draft.publishedRemoteId, draft);
+  }
   const currentDeletion = draftDeletion?.accountId === accountId ? draftDeletion : null;
   const queuedDrafts = [...visibleDrafts];
   // The socket notification can remove this row before the DELETE response arrives.
@@ -243,15 +347,16 @@ export default function XPage() {
   const loadResource = useCallback(async (kind, refresh = false) => {
     const requestedAccountId = accountId;
     const requestId = ++selectedLoadRef.current[kind];
-    const setRead = kind === 'posts' ? setPostRead : setDraftRead;
-    const setItems = kind === 'posts' ? setPosts : setDrafts;
-    const read = kind === 'posts' ? getXPosts : getXDrafts;
+    const setRead = kind === 'posts' ? setPostRead : kind === 'drafts' ? setDraftRead : setGrowthRead;
+    const read = kind === 'posts' ? getXPosts : kind === 'drafts' ? getXDrafts : getXGrowth;
     if (!refresh) setRead({ status: 'loading', error: '' });
     if (!requestedAccountId) return;
     try {
       const result = await read(requestedAccountId, { silent: true });
       if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) return;
-      setItems(result[kind] || []);
+      if (kind === 'posts') setPosts(result.posts || []);
+      else if (kind === 'drafts') setDrafts(result.drafts || []);
+      else setGrowth(result || null);
       setRead({ status: 'ready', error: '' });
     } catch (err) {
       if (selectedLoadRef.current[kind] !== requestId || currentAccountIdRef.current !== requestedAccountId) return;
@@ -266,9 +371,11 @@ export default function XPage() {
     if (!refresh) {
       setPosts([]);
       setDrafts([]);
+      setGrowth(null);
     }
     loadResource('posts', refresh);
     loadResource('drafts', refresh);
+    loadResource('growth', refresh);
   }, [accountId, loadResource]);
 
   const resourceError = (message, retry, label) => <div role="alert" className="mt-3 rounded border border-port-error p-3 text-sm text-port-error">{message} <button type="button" className={secondaryButton} onClick={retry}>Retry {label}</button></div>;
@@ -298,6 +405,7 @@ export default function XPage() {
     if (switched) {
       setDraftBody('');
       setDraftAttachments([]);
+      setDraftTags(emptyDraftTags);
       setDraftDeletion(null);
       setDeleteAccountId(null);
       setAccountFormError('');
@@ -372,7 +480,10 @@ export default function XPage() {
     setPosts(result.posts || []);
     setResourcesAccountId(selected.id);
     setPostRead({ status: 'ready', error: '' });
-    setNotice(`Diagnostic complete: ${result.ingested} public post(s) captured.`);
+    void loadResource('growth', true);
+    if (result.linkedDrafts > 0) void loadResource('drafts', true);
+    const linkSuffix = result.linkedDrafts > 0 ? ` Linked ${result.linkedDrafts} opened draft(s) to published posts.` : '';
+    setNotice(`Diagnostic complete: ${result.ingested} public post(s) captured.${linkSuffix}`);
   });
 
   const openDestination = (kind) => selected && finish(`open-${kind}`, openXAccountDestination(selected.id, kind, { silent: true }), () => {
@@ -387,12 +498,17 @@ export default function XPage() {
       accountId: selected.id,
       body: draftBody.trim(),
       ...(draftAttachments.length ? { attachments: toAttachmentRefs(draftAttachments) } : {}),
+      ...(draftTags.pillar.trim() ? { pillar: draftTags.pillar.trim() } : {}),
+      ...(draftTags.format.trim() ? { format: draftTags.format.trim() } : {}),
+      ...(draftTags.hookType.trim() ? { hookType: draftTags.hookType.trim() } : {}),
     };
     finish('create-draft', createXDraft(payload, { silent: true }), (result) => {
       if (currentAccountIdRef.current !== accountId) return;
       setDrafts((previous) => [result, ...previous]);
       setDraftBody('');
       setDraftAttachments([]);
+      setDraftTags(emptyDraftTags);
+      void loadResource('growth', true);
       setNotice('Draft saved locally. Submit it for review when you are ready.');
     });
   };
@@ -403,8 +519,31 @@ export default function XPage() {
       if (currentAccountIdRef.current !== result.accountId) return;
       setDrafts((previous) => previous.map((candidate) => candidate.id === result.id ? result : candidate));
       closeEditor();
+      void loadResource('growth', true);
       setNotice('Draft changes saved.');
     });
+  };
+
+  const linkDraft = (draft, publishedRemoteId, closeLinking) => {
+    ++selectedLoadRef.current.drafts;
+    finish(`link-draft-${draft.id}`, linkXDraft(draft.id, publishedRemoteId, { silent: true }), (result) => {
+      if (currentAccountIdRef.current !== result.accountId) return;
+      setDrafts((previous) => previous.map((candidate) => candidate.id === result.id ? result : candidate));
+      closeLinking();
+      void loadResource('growth', true);
+      setNotice(result.publishedRemoteId ? `Linked draft to post #${result.publishedRemoteId}.` : 'Unlinked draft from published post.');
+    });
+  };
+
+  const handleDraftFollowUp = (breakout) => {
+    if (!accountId) return;
+    setDraftTags({
+      pillar: breakout?.draft?.pillar || '',
+      format: breakout?.draft?.format || '',
+      hookType: '',
+    });
+    navigate(xAccountPath(accountId, 'drafts'));
+    setNotice(`Drafting a follow-up for breakout post #${breakout.remoteId} (${breakout.multiplier}× median).`);
   };
 
   const removeDraft = (draft) => {
@@ -485,11 +624,22 @@ export default function XPage() {
         </div>
         {selected.lastSyncAt && <p className="mt-3 text-xs text-gray-500">Last checked {formatDate(selected.lastSyncAt)}{selected.lastError ? ` · Last error: ${selected.lastError}` : ''}</p>}
       </section>
+      <XGrowthPanel
+        growth={visibleGrowth}
+        status={resourcesAccountId === selected?.id ? growthRead.status : 'loading'}
+        error={growthRead.error}
+        onRetry={() => loadResource('growth')}
+        onDraftFollowUp={handleDraftFollowUp}
+      />
       <section className="rounded border border-port-border bg-port-card p-4"><h2 className="font-semibold text-white">What this can and cannot conclude</h2><div className="mt-2 space-y-2 text-sm text-gray-300"><p>These checks rule out several hard visibility failures: the profile is public, the handle is searchable, and recent posts are returned in Latest search when a snapshot succeeds.</p><p>They cannot prove that X is recommending the account in Home or Explore. PortOS intentionally reports that as unknown instead of calling ordinary low reach a shadowban.</p><p className="text-gray-400">Automatic posting, follow/unfollow behavior, and background AI activity are off. Approved drafts only open X’s compose screen for a final human check.</p></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('people')}>Open account search</button><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('latest')}>Open Latest search</button><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={() => openDestination('settings')}>Open settings in X</button></div></section>
     </div>;
   };
 
-  const renderPosts = () => <section className="rounded border border-port-border bg-port-card p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold text-white">Captured post reach</h2><p className="mt-1 text-sm text-gray-400">Public metrics from the last browser diagnostic; counts are impressions, not unique people.</p></div><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={sync}><RefreshCw size={15} className="mr-1 inline" />Refresh</button></div>{resourcesAccountId === selected?.id && postRead.status === 'error' ? resourceError(postRead.error, () => loadResource('posts'), 'posts') : resourcesAccountId !== selected?.id || postRead.status === 'loading' ? <div className="mt-4 text-sm text-gray-400"><BrailleSpinner text="Loading posts…" /></div> : !visiblePosts.length ? <p className="mt-4 text-sm text-gray-500">No captured posts yet. Run a diagnostic from Reach &amp; health.</p> : <div className="mt-4 space-y-2">{visiblePosts.map((post) => <article key={post.id} className="rounded border border-port-border p-3"><div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500"><span>{post.kind === 'reply' ? 'Reply' : 'Post'} · {formatDate(post.remoteCreatedAt)}</span><span>{post.sourceUrl ? <a className="text-port-accent hover:underline" href={post.sourceUrl} target="_blank" rel="noreferrer">Open on X</a> : null}</span></div><p className="mt-2 whitespace-pre-wrap text-sm text-gray-200">{post.body || '(no text captured)'}</p><div className="mt-3 flex flex-wrap gap-3 text-xs text-gray-400"><span><strong className="text-white">{formatCount(post.impressions)}</strong> impressions</span><span><strong className="text-white">{formatCount(post.engagements)}</strong> engagements</span><span>{formatCount(post.likes)} likes</span><span>{formatCount(post.reposts)} reposts</span><span>{formatCount(post.replies)} replies</span></div></article>)}</div>}</section>;
+  const renderPosts = () => <section className="rounded border border-port-border bg-port-card p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold text-white">Captured post reach</h2><p className="mt-1 text-sm text-gray-400">Public metrics from the last browser diagnostic; counts are impressions, not unique people.</p></div><button type="button" className={secondaryButton} disabled={accountActionsDisabled} onClick={sync}><RefreshCw size={15} className="mr-1 inline" />Refresh</button></div>{resourcesAccountId === selected?.id && postRead.status === 'error' ? resourceError(postRead.error, () => loadResource('posts'), 'posts') : resourcesAccountId !== selected?.id || postRead.status === 'loading' ? <div className="mt-4 text-sm text-gray-400"><BrailleSpinner text="Loading posts…" /></div> : !visiblePosts.length ? <p className="mt-4 text-sm text-gray-500">No captured posts yet. Run a diagnostic from Reach &amp; health.</p> : <div className="mt-4 space-y-2">{visiblePosts.map((post) => {
+    const linkedDraft = post.remoteId ? draftsByRemoteId.get(post.remoteId) : null;
+    const isBreakout = Boolean(post.remoteId && breakoutIds.has(post.remoteId));
+    return <article key={post.id} className={`rounded border p-3 ${isBreakout ? 'border-port-warning/40 bg-port-warning/5' : 'border-port-border'}`}><div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500"><span className="flex flex-wrap items-center gap-2"><span>{post.kind === 'reply' ? 'Reply' : 'Post'} · {formatDate(post.remoteCreatedAt)}</span>{isBreakout && <span className="inline-flex items-center gap-1 rounded border border-port-warning/50 bg-port-warning/15 px-1.5 py-0.5 font-semibold text-port-warning"><Flame size={11} /> Breakout</span>}</span><span>{post.sourceUrl ? <a className="text-port-accent hover:underline" href={post.sourceUrl} target="_blank" rel="noreferrer">Open on X</a> : null}</span></div><p className="mt-2 whitespace-pre-wrap text-sm text-gray-200">{post.body || '(no text captured)'}</p>{linkedDraft && <XDraftTagBadges pillar={linkedDraft.pillar} format={linkedDraft.format} hookType={linkedDraft.hookType} className="mt-2" />}<div className="mt-3 flex flex-wrap gap-3 text-xs text-gray-400"><span><strong className="text-white">{formatCount(post.impressions)}</strong> impressions</span><span><strong className="text-white">{formatCount(post.engagements)}</strong> engagements</span><span>{formatCount(post.likes)} likes</span><span>{formatCount(post.reposts)} reposts</span><span>{formatCount(post.replies)} replies</span></div></article>;
+  })}</div>}</section>;
 
   const renderDrafts = () => (
     <div className="space-y-4">
@@ -499,6 +649,7 @@ export default function XPage() {
         <form className="mt-3 space-y-3" onSubmit={createDraft}>
           <label htmlFor="x-draft-body" className="sr-only">X draft text</label>
           <LimitedTextarea id="x-draft-body" className={fieldClass} rows="5" limit={DRAFT_LIMIT} placeholder="Write something you actually want to say…" value={draftBody} onChange={(event) => setDraftBody(event.target.value)} />
+          <XDraftTagsFields value={draftTags} onChange={setDraftTags} suggestions={tagSuggestions} disabled={Boolean(busy)} />
           <XDraftMediaEditor attachments={draftAttachments} onChange={setDraftAttachments} disabled={Boolean(busy)} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button type="submit" className={buttonClass} disabled={!draftBody.trim() || Boolean(busy) || isTextOverLimit(draftBody, DRAFT_LIMIT)}>Save draft</button>
@@ -520,7 +671,7 @@ export default function XPage() {
                   setDraftDeletion(null);
                 }}
               >
-                <DraftCard draft={draft} busy={Boolean(busy || currentDeletion)} onUpdate={updateDraft} onRemove={removeDraft} onReview={reviewDraft} onOpen={openDraft} />
+                <DraftCard draft={draft} posts={visiblePosts} tagSuggestions={tagSuggestions} busy={Boolean(busy || currentDeletion)} onUpdate={updateDraft} onLink={linkDraft} onRemove={removeDraft} onReview={reviewDraft} onOpen={openDraft} />
               </CollapsibleListItem>
             ))}
           </div>}

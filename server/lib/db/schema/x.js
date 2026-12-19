@@ -43,6 +43,10 @@ export const xDdl = [
     account_id UUID NOT NULL REFERENCES x_accounts (id) ON DELETE CASCADE,
     body TEXT NOT NULL,
     attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
+    pillar TEXT,
+    format TEXT,
+    hook_type TEXT,
+    published_remote_id TEXT,
     state TEXT NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','pending_review','approved','rejected','opened')),
     review_note TEXT NOT NULL DEFAULT '',
     result JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -51,7 +55,23 @@ export const xDdl = [
     updated_at TIMESTAMPTZ DEFAULT NOW()
   )`,
   `ALTER TABLE x_drafts ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb`,
+  `ALTER TABLE x_drafts ADD COLUMN IF NOT EXISTS pillar TEXT`,
+  `ALTER TABLE x_drafts ADD COLUMN IF NOT EXISTS format TEXT`,
+  `ALTER TABLE x_drafts ADD COLUMN IF NOT EXISTS hook_type TEXT`,
+  `ALTER TABLE x_drafts ADD COLUMN IF NOT EXISTS published_remote_id TEXT`,
   `CREATE INDEX IF NOT EXISTS idx_x_drafts_account_state ON x_drafts (account_id, state, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_x_drafts_account_published ON x_drafts (account_id, published_remote_id) WHERE published_remote_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS x_follower_snapshots (
+    id UUID PRIMARY KEY,
+    account_id UUID NOT NULL REFERENCES x_accounts (id) ON DELETE CASCADE,
+    snapshot_date DATE NOT NULL,
+    followers INTEGER,
+    following INTEGER,
+    post_count INTEGER,
+    captured_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (account_id, snapshot_date)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_x_follower_snapshots_account_date ON x_follower_snapshots (account_id, snapshot_date DESC)`,
   // Saved-post watch: the owner's own likes and bookmarks, read from the signed-in
   // managed browser. Machine-local: each install watches its own browser profile,
   // so federating the triage state would replay downloads and tasks on a peer.

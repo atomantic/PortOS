@@ -8,6 +8,7 @@ const api = {
   getXSaved: vi.fn(),
   updateXSavedWatch: vi.fn(),
   getXPosts: vi.fn(),
+  getXGrowth: vi.fn(),
   getXDrafts: vi.fn(),
   createXAccount: vi.fn(),
   updateXAccount: vi.fn(),
@@ -16,6 +17,7 @@ const api = {
   openXAccountDestination: vi.fn(),
   createXDraft: vi.fn(),
   updateXDraft: vi.fn(),
+  linkXDraft: vi.fn(),
   deleteXDraft: vi.fn(),
   reviewXDraft: vi.fn(),
   openXDraft: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock('../services/apiX.js', () => ({
   getXSaved: api.getXSaved,
   updateXSavedWatch: api.updateXSavedWatch,
   getXPosts: api.getXPosts,
+  getXGrowth: api.getXGrowth,
   getXDrafts: api.getXDrafts,
   createXAccount: api.createXAccount,
   updateXAccount: api.updateXAccount,
@@ -33,6 +36,7 @@ vi.mock('../services/apiX.js', () => ({
   openXAccountDestination: api.openXAccountDestination,
   createXDraft: api.createXDraft,
   updateXDraft: api.updateXDraft,
+  linkXDraft: api.linkXDraft,
   deleteXDraft: api.deleteXDraft,
   reviewXDraft: api.reviewXDraft,
   openXDraft: api.openXDraft,
@@ -81,11 +85,29 @@ function renderPage(path) {
   );
 }
 
+const emptyGrowth = {
+  accountId: account.id,
+  originalsCount: 0,
+  medianImpressions: null,
+  breakouts: [],
+  followerSnapshots: [],
+  followerDelta: null,
+  batchReview: {
+    batchSize: 30,
+    totalOriginals: 0,
+    completedBatches: 0,
+    nextBatchProgress: { count: 0, target: 30 },
+    batches: [],
+  },
+  tagSuggestions: { pillars: [], formats: [], hookTypes: [] },
+};
+
 describe('X page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.getXAccounts.mockResolvedValue({ accounts: [account] });
     api.getXPosts.mockResolvedValue({ posts: [] });
+    api.getXGrowth.mockResolvedValue(emptyGrowth);
     api.getXDrafts.mockResolvedValue({ drafts: [] });
     api.getXSaved.mockResolvedValue({ watch: { enabled: false, sources: ['like'], intervalMinutes: 30, triage: 'manual' }, posts: [] });
   });
@@ -539,6 +561,132 @@ describe('X page', () => {
     await user.click(screen.getByRole('button', { name: /Open compose in X/ }));
     expect(api.openXDraft).toHaveBeenCalledWith('draft-approved', { silent: true });
     expect(await screen.findByText(/Manually attach the 1 approved media file/)).toBeInTheDocument();
+  });
+
+  it('surfaces breakout posts, follower history, and 30-original batch review on Reach & health and drafts follow-ups', async () => {
+    const user = userEvent.setup();
+    api.getXGrowth.mockResolvedValue({
+      accountId: account.id,
+      originalsCount: 32,
+      medianImpressions: 200,
+      breakouts: [{
+        postId: 'p-breakout',
+        remoteId: '1750000000000000999',
+        body: 'Fresh breakout post about local-first dev tools',
+        sourceUrl: 'https://x.com/example_user/status/1750000000000000999',
+        remoteCreatedAt: '2026-08-10T06:00:00.000Z',
+        impressions: 1400,
+        multiplier: 7,
+        ageHours: 6,
+        draft: { id: 'd-1', pillar: 'shipping', format: 'demo', hookType: 'metric' },
+      }],
+      followerSnapshots: [
+        { date: '2026-08-10', followers: 1320, following: 500, postCount: 120, capturedAt: '2026-08-10T10:00:00.000Z' },
+        { date: '2026-08-09', followers: 1300, following: 498, postCount: 118, capturedAt: '2026-08-09T10:00:00.000Z' },
+      ],
+      followerDelta: { followers: 20, following: 2, postCount: 2, sinceDate: '2026-08-09', previousFollowersDelta: 20 },
+      batchReview: {
+        batchSize: 30,
+        totalOriginals: 32,
+        completedBatches: 1,
+        nextBatchProgress: { count: 2, target: 30 },
+        batches: [{
+          batchNumber: 1,
+          postCount: 30,
+          impressionsCount: 30,
+          from: '2026-07-01T00:00:00.000Z',
+          to: '2026-08-08T00:00:00.000Z',
+          medianImpressions: 200,
+          taggedCount: 4,
+          outliers: [{
+            postId: 'p-out',
+            remoteId: '1750000000000000500',
+            body: 'Standout batch post',
+            sourceUrl: 'https://x.com/example_user/status/1750000000000000500',
+            impressions: 1200,
+            multiplier: 6,
+            isBreakout: true,
+            draft: { id: 'd-out', pillar: 'shipping', format: 'thread', hookType: null },
+          }],
+          byPillar: [{ tag: 'shipping', count: 3, medianImpressions: 600, avgImpressions: 650, maxImpressions: 1200 }],
+          byFormat: [{ tag: 'thread', count: 2, medianImpressions: 700, avgImpressions: 700, maxImpressions: 1200 }],
+          byHookType: [],
+        }],
+      },
+      tagSuggestions: { pillars: ['shipping'], formats: ['demo', 'thread'], hookTypes: ['metric'] },
+    });
+
+    renderPage(`/x/${account.id}/health`);
+    expect(await screen.findByText('Fresh breakout post about local-first dev tools')).toBeInTheDocument();
+    expect(screen.getByText('7× median')).toBeInTheDocument();
+    expect(screen.getByText('+20 followers since 2026-08-09')).toBeInTheDocument();
+    expect(screen.getByText('Batch #1')).toBeInTheDocument();
+    expect(screen.getByText('Standout batch post')).toBeInTheDocument();
+    expect(screen.getByText('By pillar')).toBeInTheDocument();
+    expect(screen.getByText('By format')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Draft follow-up' }));
+    expect(await screen.findByRole('heading', { name: 'Draft a post for review' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Pillar (optional)')).toHaveValue('shipping');
+    expect(screen.getByLabelText('Format (optional)')).toHaveValue('demo');
+  });
+
+  it('creates a draft with optional tags and manually links/unlinks an opened draft to a published post', async () => {
+    const user = userEvent.setup();
+    const openedDraft = {
+      id: 'draft-opened',
+      accountId: account.id,
+      username: account.username,
+      body: 'Already opened in X',
+      pillar: 'shipping',
+      format: 'demo',
+      hookType: 'metric',
+      publishedRemoteId: null,
+      state: 'opened',
+      updatedAt: '2026-08-10T10:00:00.000Z',
+    };
+    api.getXDrafts.mockResolvedValue({ drafts: [openedDraft] });
+    api.getXPosts.mockResolvedValue({
+      posts: [{ id: 'p1', remoteId: '1750000000000000777', kind: 'post', body: 'Already opened in X', impressions: 450 }],
+    });
+    api.createXDraft.mockResolvedValueOnce({
+      id: 'draft-new',
+      accountId: account.id,
+      body: 'New tagged draft',
+      pillar: 'growth',
+      format: 'thread',
+      hookType: 'contrarian',
+      publishedRemoteId: null,
+      state: 'draft',
+    });
+    api.linkXDraft
+      .mockResolvedValueOnce({ ...openedDraft, publishedRemoteId: '1750000000000000777' })
+      .mockResolvedValueOnce({ ...openedDraft, publishedRemoteId: null });
+
+    renderPage(`/x/${account.id}/drafts`);
+    await screen.findByText('Already opened in X');
+
+    await user.type(screen.getByLabelText('X draft text'), 'New tagged draft');
+    await user.type(screen.getByLabelText('Pillar (optional)'), 'growth');
+    await user.type(screen.getByLabelText('Format (optional)'), 'thread');
+    await user.type(screen.getByLabelText('Hook type (optional)'), 'contrarian');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+
+    expect(api.createXDraft).toHaveBeenCalledWith(
+      { accountId: account.id, body: 'New tagged draft', pillar: 'growth', format: 'thread', hookType: 'contrarian' },
+      { silent: true },
+    );
+
+    await user.click(screen.getByRole('button', { name: /Link to post/ }));
+    await user.selectOptions(screen.getByLabelText('Pick a captured post'), '1750000000000000777');
+    await user.click(screen.getByRole('button', { name: 'Save link' }));
+
+    expect(api.linkXDraft).toHaveBeenCalledWith('draft-opened', '1750000000000000777', { silent: true });
+    expect(await screen.findByRole('link', { name: '#1750000000000000777' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Unlink' }));
+    expect(api.linkXDraft).toHaveBeenCalledWith('draft-opened', null, { silent: true });
+    await waitFor(() => expect(screen.queryByRole('link', { name: '#1750000000000000777' })).not.toBeInTheDocument());
   });
 
 });

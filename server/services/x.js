@@ -6,6 +6,13 @@ import { ServerError } from '../lib/errorHandler.js';
 import { mapPgConstraintErrors } from '../lib/pgConstraintErrors.js';
 import { toPgJson } from '../lib/pgJson.js';
 import { hydrateDraftAttachments, validateDraftAttachments } from './x/draftMedia.js';
+import {
+  collectTagSuggestions,
+  computeBatchReview,
+  computeFollowerDelta,
+  detectBreakoutPosts,
+  matchDraftsToPosts,
+} from '../lib/x/growth.js';
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{1,15}$/;
 const DRAFT_STATES = new Set(['draft', 'pending_review', 'approved', 'rejected', 'opened']);
@@ -27,6 +34,11 @@ const safeUsername = (value) => {
 };
 
 const boundedText = (value, max) => typeof value === 'string' ? value.replace(/\0/g, '').slice(0, max) : '';
+const normalizeTag = (value) => {
+  if (value === null || value === undefined) return null;
+  const trimmed = boundedText(String(value), 80).trim();
+  return trimmed || null;
+};
 const stableHash = (value) => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex');
 const safeDate = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 
@@ -68,12 +80,24 @@ const draftView = (row, attachments = []) => ({
   username: row.username || '',
   body: row.body,
   attachments,
+  pillar: row.pillar ?? null,
+  format: row.format ?? null,
+  hookType: row.hook_type ?? null,
+  publishedRemoteId: row.published_remote_id ?? null,
   state: row.state,
   reviewNote: row.review_note || '',
   result: row.result || {},
   approvedAt: row.approved_at,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
+});
+
+const snapshotView = (row) => ({
+  date: row.snapshot_date instanceof Date ? row.snapshot_date.toISOString().slice(0, 10) : String(row.snapshot_date || '').slice(0, 10),
+  followers: row.followers,
+  following: row.following,
+  postCount: row.post_count,
+  capturedAt: row.captured_at,
 });
 
 async function hydrateDraftRow(row) {
@@ -239,6 +263,7 @@ async function syncAccountUnlocked(accountId) {
   const readError = buildXReadError(diagnostics);
   if (readError) console.warn(`⚠️ X read for account ${accountId} came back empty — reporting affected visibility checks as unknown`);
 
+  let linkedDrafts = 0;
   await withTransaction(async (client) => {
     // Rows an older sync stored for someone else's repost; only ids seen in this read are purged.
     if (foreignIds.length) await client.query('DELETE FROM x_posts WHERE account_id=$1 AND remote_id = ANY($2)', [accountId, foreignIds]);
@@ -256,13 +281,49 @@ async function syncAccountUnlocked(accountId) {
           post.impressions, post.engagements, post.replies, post.reposts, post.likes, post.bookmarks, stableHash(post.body), post.authorHandle || null],
       );
     }
+    const followers = safeMetric(profile.followers);
+    const following = safeMetric(profile.following);
+    const postCount = safeMetric(profile.postCount);
+    if (diagnostics.profileRead && (followers !== null || following !== null || postCount !== null)) {
+      await client.query(
+        `INSERT INTO x_follower_snapshots (id,account_id,snapshot_date,followers,following,post_count,captured_at)
+         VALUES ($1,$2,CURRENT_DATE,$3,$4,$5,NOW())
+         ON CONFLICT (account_id,snapshot_date) DO UPDATE SET
+           followers=COALESCE(EXCLUDED.followers,x_follower_snapshots.followers),
+           following=COALESCE(EXCLUDED.following,x_follower_snapshots.following),
+           post_count=COALESCE(EXCLUDED.post_count,x_follower_snapshots.post_count),
+           captured_at=NOW()`,
+        [randomUUID(), accountId, followers, following, postCount],
+      );
+    }
+    const originalPosts = posts.filter((post) => post.kind !== 'reply');
+    if (originalPosts.length > 0) {
+      const openedResult = await client.query(
+        `SELECT id,body,created_at,updated_at,published_remote_id
+         FROM x_drafts WHERE account_id=$1 AND (state='opened' OR published_remote_id IS NOT NULL)`,
+        [accountId],
+      );
+      const alreadyLinked = new Set(openedResult.rows.map((row) => row.published_remote_id).filter(Boolean));
+      const unlinkedOpened = openedResult.rows
+        .filter((row) => !row.published_remote_id)
+        .map((row) => ({ id: row.id, body: row.body, createdAt: row.created_at, updatedAt: row.updated_at }));
+      const matches = matchDraftsToPosts({ drafts: unlinkedOpened, posts: originalPosts, alreadyLinkedRemoteIds: alreadyLinked });
+      for (const match of matches) {
+        await client.query(
+          `UPDATE x_drafts SET published_remote_id=$2,updated_at=NOW()
+           WHERE id=$1 AND account_id=$3 AND published_remote_id IS NULL`,
+          [match.draftId, match.remoteId, accountId],
+        );
+        linkedDrafts += 1;
+      }
+    }
     await client.query(
       `UPDATE x_accounts SET profile_snapshot=$2,last_sync_at=NOW(),last_error=$3,updated_at=NOW() WHERE id=$1`,
       [accountId, snapshot, readError],
     );
   });
   const [nextAccount, nextPosts] = await Promise.all([getAccount(accountId), listPosts(accountId)]);
-  return { account: nextAccount, posts: nextPosts, ingested: posts.length, diagnostics };
+  return { account: nextAccount, posts: nextPosts, ingested: posts.length, diagnostics, linkedDrafts };
 }
 
 export async function syncAccount(accountId) {
@@ -301,13 +362,14 @@ export async function listDrafts(accountId) {
   return Promise.all(result.rows.map(hydrateDraftRow));
 }
 
-export async function createDraft({ accountId, body, attachments }) {
+export async function createDraft({ accountId, body, attachments, pillar, format, hookType }) {
   const account = await getAccountRow(accountId);
   if (!account) throw new ServerError('X account not found', { status: 404 });
   const storedAttachments = attachments !== undefined ? await validateDraftAttachments(attachments) : [];
   const result = await query(
-    'INSERT INTO x_drafts (id,account_id,body,attachments) VALUES ($1,$2,$3,$4::jsonb) RETURNING *',
-    [randomUUID(), accountId, boundedText(body, 4_000).trim(), toPgJson(storedAttachments)],
+    'INSERT INTO x_drafts (id,account_id,body,attachments,pillar,format,hook_type) VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7) RETURNING *',
+    [randomUUID(), accountId, boundedText(body, 4_000).trim(), toPgJson(storedAttachments),
+      normalizeTag(pillar), normalizeTag(format), normalizeTag(hookType)],
   );
   return hydrateDraftRow({ ...result.rows[0], account_label: account.label, username: account.username });
 }
@@ -322,7 +384,7 @@ async function updatedDraftView(id, row) {
   return hydrateDraftRow({ ...row, account_label: account?.label, username: account?.username });
 }
 
-export async function updateDraft(id, { body, attachments } = {}) {
+export async function updateDraft(id, { body, attachments, pillar, format, hookType } = {}) {
   const storedAttachments = attachments !== undefined ? await validateDraftAttachments(attachments) : undefined;
   const sets = [];
   const params = [id];
@@ -334,6 +396,18 @@ export async function updateDraft(id, { body, attachments } = {}) {
     params.push(toPgJson(storedAttachments));
     sets.push(`attachments=$${params.length}::jsonb`);
   }
+  if (pillar !== undefined) {
+    params.push(normalizeTag(pillar));
+    sets.push(`pillar=$${params.length}`);
+  }
+  if (format !== undefined) {
+    params.push(normalizeTag(format));
+    sets.push(`format=$${params.length}`);
+  }
+  if (hookType !== undefined) {
+    params.push(normalizeTag(hookType));
+    sets.push(`hook_type=$${params.length}`);
+  }
   sets.push("state='draft'", "review_note=''", 'approved_at=NULL', 'updated_at=NOW()');
   const result = await query(
     `UPDATE x_drafts SET ${sets.join(',')}
@@ -341,6 +415,52 @@ export async function updateDraft(id, { body, attachments } = {}) {
     params,
   );
   return updatedDraftView(id, result.rows[0]);
+}
+
+export async function linkDraftToPost(id, publishedRemoteId) {
+  const normalized = publishedRemoteId ? boundedText(String(publishedRemoteId), 25).trim() : null;
+  const result = await query(
+    'UPDATE x_drafts SET published_remote_id=$2,updated_at=NOW() WHERE id=$1 RETURNING *',
+    [id, normalized || null],
+  );
+  const row = result.rows[0];
+  if (!row) throw new ServerError('X draft not found', { status: 404 });
+  const account = await getAccountRow(row.account_id);
+  return hydrateDraftRow({ ...row, account_label: account?.label, username: account?.username });
+}
+
+export async function getAccountGrowth(accountId, { nowMs = Date.now() } = {}) {
+  const [postsResult, draftsResult, snapshotsResult] = await Promise.all([
+    query(`SELECT * FROM x_posts WHERE account_id=$1 AND kind='post' ORDER BY COALESCE(remote_created_at,received_at) DESC`, [accountId]),
+    query('SELECT id,pillar,format,hook_type,published_remote_id FROM x_drafts WHERE account_id=$1', [accountId]),
+    query('SELECT snapshot_date,followers,following,post_count,captured_at FROM x_follower_snapshots WHERE account_id=$1 ORDER BY snapshot_date DESC LIMIT 90', [accountId]),
+  ]);
+
+  const originalPosts = postsResult.rows.map(postView);
+  const drafts = draftsResult.rows.map((row) => ({
+    id: row.id,
+    pillar: row.pillar ?? null,
+    format: row.format ?? null,
+    hookType: row.hook_type ?? null,
+    publishedRemoteId: row.published_remote_id ?? null,
+  }));
+  const draftsByRemoteId = new Map();
+  for (const draft of drafts) {
+    if (draft.publishedRemoteId) draftsByRemoteId.set(draft.publishedRemoteId, draft);
+  }
+  const followerSnapshots = snapshotsResult.rows.map(snapshotView);
+  const breakoutSummary = detectBreakoutPosts({ posts: originalPosts, draftsByRemoteId, nowMs });
+
+  return {
+    accountId,
+    originalsCount: breakoutSummary.originalsCount,
+    medianImpressions: breakoutSummary.medianImpressions,
+    breakouts: breakoutSummary.breakouts,
+    followerSnapshots,
+    followerDelta: computeFollowerDelta(followerSnapshots),
+    batchReview: computeBatchReview({ posts: originalPosts, draftsByRemoteId }),
+    tagSuggestions: collectTagSuggestions(drafts),
+  };
 }
 
 export async function deleteDraft(id) {

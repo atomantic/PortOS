@@ -5,7 +5,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { X_SAVED_SIGNALS_VERSION } from '../lib/xSavedPosts.js';
 import {
-  xAccountSchema, xAccountUpdateSchema, xDraftCreateSchema, xDraftUpdateSchema,
+  xAccountSchema, xAccountUpdateSchema, xDraftCreateSchema, xDraftLinkSchema, xDraftUpdateSchema,
   xHandoffSchema, xIdSchema, xReviewSchema,
   xSavedActionSchema, xSavedAddSchema, xSavedListQuerySchema, xSavedRemoteIdSchema, xSavedStudyIdSchema, xSavedStudyResultSchema,
   xSavedUpdateSchema, xSavedWatchSchema,
@@ -68,6 +68,13 @@ router.get('/accounts/:id/posts', asyncHandler(async (req, res) => {
   requireId(req.params.id, 'account ID');
   await requireAccount(req.params.id);
   res.json({ posts: await x.listPosts(req.params.id) });
+}));
+
+router.get('/accounts/:id/growth', asyncHandler(async (req, res) => {
+  requireId(req.params.id, 'account ID');
+  validateRequest(emptyQuerySchema, req.query);
+  await requireAccount(req.params.id);
+  res.json(await x.getAccountGrowth(req.params.id));
 }));
 
 // Saved posts (the owner's likes and bookmarks). The check drives the signed-in
@@ -168,6 +175,14 @@ router.patch('/drafts/:id', asyncHandler(async (req, res) => {
   requireId(req.params.id, 'draft ID');
   const draft = await x.updateDraft(req.params.id, validateRequest(xDraftUpdateSchema, req.body ?? {}));
   if (!draft) throw new ServerError('Only saved or rejected X drafts can be edited', { status: 409 });
+  emitChanged(req, draft.accountId);
+  res.json(draft);
+}));
+
+router.patch('/drafts/:id/link', asyncHandler(async (req, res) => {
+  requireId(req.params.id, 'draft ID');
+  const { publishedRemoteId } = validateRequest(xDraftLinkSchema, req.body ?? {});
+  const draft = await x.linkDraftToPost(req.params.id, publishedRemoteId);
   emitChanged(req, draft.accountId);
   res.json(draft);
 }));

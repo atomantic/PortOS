@@ -27,6 +27,33 @@ const hasSupportedImageExtension = (filename) => {
 
 const xDraftBodySchema = z.string().trim().min(1).max(4_000).refine((body) => !body.includes('\0'), 'must not contain null characters');
 
+const xDraftTagSchema = z.preprocess(
+  (value) => {
+    if (value === null || value === undefined || typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? null : trimmed;
+  },
+  z.string().max(80).refine((tag) => !tag.includes('\0'), 'must not contain null characters').nullable().optional(),
+);
+
+const X_STATUS_URL_CAPTURE = /^https:\/\/(?:x|twitter)\.com\/(?:(?:[A-Za-z0-9_]{1,15}|i)\/)?status\/(\d{1,25})(?:[/?#].*)?$/i;
+
+export const xPublishedRemoteIdSchema = z.preprocess(
+  (value) => {
+    if (value === null || value === undefined) return value;
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const urlMatch = X_STATUS_URL_CAPTURE.exec(trimmed);
+    return urlMatch ? urlMatch[1] : trimmed;
+  },
+  z.string().regex(/^\d{1,25}$/, 'must be an X post ID or status URL').nullable(),
+);
+
+export const xDraftLinkSchema = z.object({
+  publishedRemoteId: xPublishedRemoteIdSchema,
+}).strict();
+
 export const xDraftAttachmentRefSchema = z.object({
   kind: z.enum(['image', 'video']),
   ref: z.string().trim().min(1).max(256),
@@ -67,12 +94,21 @@ export const xDraftAttachmentsSchema = z.array(xDraftAttachmentRefSchema).max(X_
 export const xDraftUpdateSchema = z.object({
   body: xDraftBodySchema.optional(),
   attachments: xDraftAttachmentsSchema.optional(),
-}).strict().refine((value) => value.body !== undefined || value.attachments !== undefined, 'body or attachments is required');
+  pillar: xDraftTagSchema,
+  format: xDraftTagSchema,
+  hookType: xDraftTagSchema,
+}).strict().refine(
+  (value) => value.body !== undefined || value.attachments !== undefined || value.pillar !== undefined || value.format !== undefined || value.hookType !== undefined,
+  'body, attachments, or a tag field is required',
+);
 
 export const xDraftCreateSchema = z.object({
   accountId: xIdSchema,
   body: xDraftBodySchema,
   attachments: xDraftAttachmentsSchema.optional(),
+  pillar: xDraftTagSchema,
+  format: xDraftTagSchema,
+  hookType: xDraftTagSchema,
 }).strict();
 export const xReviewSchema = z.object({ state: z.enum(['pending_review', 'approved', 'rejected']), reviewNote: z.string().max(2_000).optional() }).strict();
 export const xHandoffSchema = z.object({ kind: z.enum(['profile', 'latest', 'people', 'settings']) }).strict();
