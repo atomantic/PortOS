@@ -10,6 +10,7 @@ import {
   cancelModelAbuseGuardInstall,
   runModelAbuseScan,
 } from '../../services/modelAbuseGuard.js'
+import { requestHasHostControl } from '../../lib/requestOrigin.js'
 
 const router = Router()
 
@@ -18,10 +19,10 @@ const router = Router()
 // `ready` covers only the Prompt Guard classifier. GitHub contribution
 // assessment also needs a provider and model, reported separately so a green
 // guard cannot hide a coordinator that can never assess a pull request.
-router.get('/security-guard/status', asyncHandler(async (_req, res) => {
+router.get('/security-guard/status', asyncHandler(async (req, res) => {
   const { getContributionAssessmentReadiness } = await import('../../services/untrustedContent.js')
   const [status, contributionAssessment] = await Promise.all([
-    getModelAbuseGuardStatus(),
+    getModelAbuseGuardStatus({ reuseProbe: !requestHasHostControl(req) }),
     getContributionAssessmentReadiness(),
   ])
   res.json({ ...status, contributionAssessment })
@@ -84,8 +85,8 @@ const CANDIDATE_INSTALL_FAILURES = new Map([
   ['guard-candidate-unavailable', [503, 'This server does not own the install\'s local runtimes.']],
 ])
 
-router.get('/security-guard/candidate/status', asyncHandler(async (_req, res) => {
-  res.json(await (await candidateService()).getModelAbuseGuardCandidateStatus())
+router.get('/security-guard/candidate/status', asyncHandler(async (req, res) => {
+  res.json(await (await candidateService()).getModelAbuseGuardCandidateStatus({ reuseProbe: !requestHasHostControl(req) }))
 }))
 
 router.get('/security-guard/candidate/agreement', asyncHandler(async (_req, res) => {
