@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import Brain from '../../../pages/Brain';
@@ -20,6 +20,7 @@ vi.mock('../../ui/Toast');
 
 import { listThreads, getThread, updateThread, createThread, addThreadRef } from '../../../services/apiBrainThreads.js';
 import ThreadsTab from './ThreadsTab';
+import socket from '../../../services/socket';
 
 const FAR_FUTURE = '2999-01-01T00:00:00.000Z';
 const PAST = '2000-01-01T00:00:00.000Z';
@@ -53,6 +54,57 @@ describe('ThreadsTab', () => {
     vi.clearAllMocks();
     listThreads.mockResolvedValue({ threads: ROWS, total: ROWS.length });
     getThread.mockImplementation(async (id) => ({ ...ROWS.find((r) => r.id === id), notes: 'body', resolvedRefs: RESOLVED }));
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('refreshes the list and clean drawer on events, preserving a draft typed during a pending refresh', async () => {
+    renderTab('/brain/threads?thread=op');
+    const title = await screen.findByLabelText('Title');
+    const updated = { ...ROWS[2], title: 'External edit', notes: 'body', resolvedRefs: RESOLVED };
+    listThreads.mockResolvedValue({ threads: [updated], total: 1 });
+    getThread.mockResolvedValue(updated);
+    await act(async () => socket.emit('brain:threads:changed', { id: 'op' }));
+    expect(title).toHaveValue('External edit');
+    expect(within(document.getElementById('brain-threads-all')).getByText('External edit')).toBeTruthy();
+
+    const pending = deferred();
+    getThread.mockReturnValueOnce(pending.promise);
+    await act(async () => socket.emit('brain:threads:changed', { id: 'op' }));
+    fireEvent.change(title, { target: { value: 'Local draft' } });
+    await act(async () => pending.resolve({ ...updated, title: 'Later external edit' }));
+    expect(title).toHaveValue('Local draft');
+    const reads = getThread.mock.calls.length;
+    await act(async () => socket.emit('brain:threads:changed', { id: 'op' }));
+    expect(getThread).toHaveBeenCalledTimes(reads);
+    expect(title).toHaveValue('Local draft');
+  });
+
+  it('reconciles list and selected record on reconnect and keeps previous rows on failure', async () => {
+    renderTab('/brain/threads?thread=op');
+    await screen.findByLabelText('Title');
+    const updated = { ...ROWS[2], title: 'Reconnected loop', notes: 'body', resolvedRefs: [] };
+    listThreads.mockResolvedValueOnce({ threads: [updated], total: 1 });
+    getThread.mockResolvedValueOnce(updated);
+    await act(async () => socket.emit('connect'));
+    expect(screen.getByLabelText('Title')).toHaveValue('Reconnected loop');
+    expect(within(document.getElementById('brain-threads-all')).getByText('Reconnected loop')).toBeTruthy();
+    listThreads.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => socket.emit('brain:threads:changed', { id: 'other' }));
+    expect(screen.getByText('Threads are unavailable')).toBeTruthy();
+    expect(within(document.getElementById('brain-threads-all')).getByText('Reconnected loop')).toBeTruthy();
+    expect(getThread).toHaveBeenCalledTimes(2);
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    visibility.mockReturnValue('hidden');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    const visible = { ...updated, title: 'Visible loop' };
+    listThreads.mockResolvedValueOnce({ threads: [visible], total: 1 });
+    getThread.mockResolvedValueOnce(visible);
+    visibility.mockReturnValue('visible');
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(screen.getByLabelText('Title')).toHaveValue('Visible loop');
+    expect(within(document.getElementById('brain-threads-all')).getByText('Visible loop')).toBeTruthy();
   });
 
   it('asks the server for the working set and groups it pinned / overdue / open / waiting', async () => {
