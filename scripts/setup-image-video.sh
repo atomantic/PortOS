@@ -1246,22 +1246,18 @@ if [[ "$INSTALL_MUSICGEN" == "1" ]]; then
     # no install-time resolution, so a new or compromised transitive release can't
     # land on the next Repair. Direct pins: scripts/ml/requirements/requirements-musicgen-mlx.txt.
     # mlx + numpy run the model; transformers + sentencepiece provide the T5
-    # text conditioner's tokenizer. torch is required because
-    # MusicGen.from_pretrained loads the upstream PyTorch checkpoints
-    # (torch.load) before converting to MLX — without it generation fails at
-    # model-load even though the class imports fine. We write WAV via the stdlib
-    # `wave` module in the sidecar and never import mlx-examples' utils.py, so
-    # neither soundfile nor scipy is needed.
-    "$MUSICGEN_PY" -m pip install --require-hashes --no-deps -r "$SCRIPT_DIR/ml/requirements/requirements-musicgen-mlx.lock.txt"
+    # text conditioner's tokenizer. No torch: scripts/ml/_musicgen_weights.py
+    # reads the upstream PyTorch ZIP checkpoints with stdlib zipfile + numpy.
+    # We write WAV via the stdlib `wave` module in the sidecar and never import
+    # mlx-examples' utils.py, so neither soundfile nor scipy is needed.
+    "$MUSICGEN_PY" -m pip install --require-hashes --no-deps --only-binary :all: -r "$SCRIPT_DIR/ml/requirements/requirements-musicgen-mlx.lock.txt"
     pin_venv_arm64 "$MUSICGEN_VENV"
-    # Verify BOTH that the class imports AND that torch loaded — the import alone
-    # passed even when torch was missing, so install used to report ready and
-    # then fail on the first generation.
+    # Verify the MusicGen class and the owned checkpoint reader both load (torch is not installed).
     probe_or_fail \
-      "MusicGen venv built but 'import torch; from musicgen import MusicGen' failed." \
-      "Check that ${MLX_EXAMPLES_DIR}/musicgen exists and torch installed cleanly." \
-      env "PORTOS_MUSICGEN_RUNTIME_DIR=${MLX_EXAMPLES_DIR}/musicgen" \
-      "$MUSICGEN_PY" -c "import sys, os, torch; sys.path.insert(0, os.environ['PORTOS_MUSICGEN_RUNTIME_DIR']); from musicgen import MusicGen"
+      "MusicGen venv built but 'from musicgen import MusicGen' or the checkpoint reader failed." \
+      "Check that ${MLX_EXAMPLES_DIR}/musicgen exists and the MusicGen packages installed cleanly." \
+      env "PORTOS_MUSICGEN_RUNTIME_DIR=${MLX_EXAMPLES_DIR}/musicgen" "PORTOS_ML_DIR=${SCRIPT_DIR}/ml" \
+      "$MUSICGEN_PY" -c "import sys, os; sys.path.insert(0, os.environ['PORTOS_MUSICGEN_RUNTIME_DIR']); sys.path.insert(0, os.environ['PORTOS_ML_DIR']); from musicgen import MusicGen; import _musicgen_weights"
     echo "✅ MusicGen venv ready: $MUSICGEN_PY (runtime: ${MLX_EXAMPLES_DIR}/musicgen @ ${MLX_EXAMPLES_PIN:0:12})"
   fi
 fi

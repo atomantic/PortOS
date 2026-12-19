@@ -1,4 +1,5 @@
 """Drive the MusicGen CLI through stub loaders and record every checkpoint fetch."""
+import json
 import os
 import sys
 import tempfile
@@ -46,6 +47,7 @@ class StubHub:
         for name in SNAPSHOT_FILES:
             if not (repo_id in self.partial and name == "model.safetensors"):
                 (folder / name).touch()
+        (folder / "config.json").write_text(json.dumps({"text_encoder": {}, "audio_encoder": {}, "decoder": {}}))
         return str(folder)
 
 
@@ -74,12 +76,21 @@ def stub_runtime(hub, text_encoder=ALIAS, audio_encoder=ENCODEC):
             load("encodec", name)
 
     class MusicGen:
-        @classmethod
-        def from_pretrained(cls, path):
-            load("musicgen", path)
+        """Mirror upstream: sanitize the checkpoint, construct, then load the weights."""
+        loaded = []
+
+        @staticmethod
+        def sanitize(weights):
+            return {f"sanitized.{key}": value for key, value in weights.items()}
+
+        def __init__(self, config):
+            self.config = config
             runtime.T5.from_pretrained(text_encoder)
             runtime.EncodecModel.from_pretrained(audio_encoder)
-            return SimpleNamespace(generate=Mock(side_effect=ReachedGenerate))
+            self.generate = Mock(side_effect=ReachedGenerate)
+
+        def load_weights(self, items):
+            MusicGen.loaded.append(items)
 
     T5Model.__module__ = t5_runtime.__name__
     MusicGen.__module__ = runtime.__name__
@@ -93,6 +104,11 @@ class MusicGenDependencies(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = directory.name
+        self.checkpoints = []
+
+    def read_weights(self, path):
+        self.checkpoints.append(str(path))
+        return {"decoder.weight": object()}
 
     def run_cli(self, hub, runtime, t5_runtime, revision=REVISION):
         argv = ["generate_musicgen", "--model", PRIMARY, "--text", "ambient music", "--output", "unused.wav"]
@@ -106,7 +122,8 @@ class MusicGenDependencies(unittest.TestCase):
         originals = (runtime.T5, runtime.EncodecModel, getattr(t5_runtime, "Tokenizer", None))
         try:
             with patch.dict(sys.modules, modules), patch.object(sys, "argv", argv), \
-                 patch.object(generate_musicgen, "_import_musicgen", return_value=runtime.MusicGen):
+                 patch.object(generate_musicgen, "_import_musicgen", return_value=runtime.MusicGen), \
+                 patch.object(generate_musicgen, "load_best_state", side_effect=self.read_weights):
                 generate_musicgen.main()
         finally:
             self.assertEqual(
@@ -127,12 +144,20 @@ class MusicGenDependencies(unittest.TestCase):
         for _repo, revision, _local in hub.fetches:
             self.assertRegex(revision, r"^[0-9a-f]{40}$")
         self.assertEqual(hub.patterns[PRIMARY], ["*.json", "state_dict.bin"])
+        self.assertEqual(self.checkpoints, [os.path.join(hub.path(PRIMARY), "state_dict.bin")])
         self.assertEqual(loads, [
-            ("musicgen", hub.path(PRIMARY)),
             ("t5", hub.path(T5)),
             ("tokenizer", hub.path(T5)),
             ("encodec", hub.path(ENCODEC)),
         ])
+
+    def test_the_checkpoint_loads_sanitized_before_the_model_takes_the_weights(self):
+        hub = StubHub(self.root)
+        runtime, t5_runtime, _loads = stub_runtime(hub)
+        runtime.MusicGen.loaded.clear()
+        with self.assertRaises(ReachedGenerate):
+            self.run_cli(hub, runtime, t5_runtime)
+        self.assertEqual([[key for key, _ in items] for items in runtime.MusicGen.loaded], [["sanitized.decoder.weight"]])
 
     def test_t5_cached_under_the_legacy_alias_is_reused_only_when_complete(self):
         for partial, source in (((), ALIAS), ((ALIAS,), T5)):

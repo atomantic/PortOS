@@ -76,7 +76,7 @@ describe.each([
 
   it('installs from the lock with --require-hashes and resolves nothing at install time', () => {
     const section = source.slice(source.indexOf(from), source.indexOf(to));
-    const binaryOnly = lockName === 'requirements-minimax-music3-mlx.lock.txt' ? ' --only-binary :all:' : '';
+    const binaryOnly = ' --only-binary :all:';
     expect(section).toContain(`pip install --require-hashes --no-deps${binaryOnly} -r "$SCRIPT_DIR/ml/requirements/${lockName}"`);
     expect(section).not.toMatch(/pip install --upgrade/);
   });
@@ -85,9 +85,19 @@ describe.each([
     it('omits unused scipy from the MusicGen MLX lock', () => {
       const names = new Set(Array.from(lock.matchAll(/^([a-z0-9][a-z0-9._-]*)==/gim), ([, name]) => name.toLowerCase()));
       expect(names.has('scipy')).toBe(false);
-      for (const kept of ['mlx', 'mlx-metal', 'numpy', 'torch', 'transformers', 'sentencepiece', 'huggingface-hub']) {
+      for (const kept of ['mlx', 'mlx-metal', 'numpy', 'transformers', 'sentencepiece', 'huggingface-hub']) {
         expect(names.has(kept), kept).toBe(true);
       }
+    });
+
+    it('drops torch and the packages only it required from the MusicGen MLX lock and probe', () => {
+      const names = new Set(Array.from(lock.matchAll(/^([a-z0-9][a-z0-9._-]*)==/gim), ([, name]) => name.toLowerCase()));
+      for (const gone of ['torch', 'sympy', 'mpmath', 'networkx', 'jinja2', 'markupsafe', 'setuptools']) {
+        expect(names.has(gone), gone).toBe(false);
+      }
+      const section = source.slice(source.indexOf(from), source.indexOf(to));
+      expect(section).toContain('import _musicgen_weights');
+      expect(section).not.toMatch(/import[^\n]*\btorch\b/);
     });
   }
 });

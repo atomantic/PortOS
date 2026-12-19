@@ -26,12 +26,16 @@ depending on scipy/soundfile, so the runtime's dependency surface stays small.
 """
 
 import argparse
+import json
 import os
 import sys
 from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _musicgen_dependencies import pinned_dependencies  # noqa: E402
+from _musicgen_weights import load_best_state  # noqa: E402
 from _runner_common import emit_result, heartbeat, log_stage, write_pcm16_wav  # noqa: E402
 
 
@@ -61,6 +65,38 @@ def _import_musicgen(runtime_dir):
             "`INSTALL_MUSICGEN=1 bash scripts/setup-image-video.sh` to clone "
             f"ml-explore/mlx-examples and build the venv (looked in: {runtime_dir})."
         ) from exc
+
+
+def load_musicgen_model(MusicGen, model_path, dependencies=None):
+    """Build a MusicGen model the way upstream `MusicGen.from_pretrained` does, without torch.
+
+    Upstream (mlx-examples `musicgen/musicgen.py`, `MLX_EXAMPLES_PIN`) loads
+    `state_dict.bin` with `torch.load`; `_musicgen_weights` reads the same PyTorch
+    ZIP checkpoint with stdlib + NumPy instead. Everything else mirrors upstream:
+    resolve the snapshot, nest `config.json` into namespaces, sanitize the weights,
+    construct the model and load the weights. `dependencies` is the context that
+    pins T5/EnCodec while the constructor fetches them. Re-check this against
+    upstream when moving `MLX_EXAMPLES_PIN`.
+    """
+    path = Path(model_path)
+    if not path.exists():
+        from huggingface_hub import snapshot_download
+
+        path = Path(snapshot_download(repo_id=model_path, allow_patterns=["*.json", "state_dict.bin"]))
+
+    with open(path / "config.json", "r") as f:
+        config = SimpleNamespace(**json.load(f))
+    config.text_encoder = SimpleNamespace(**config.text_encoder)
+    config.audio_encoder = SimpleNamespace(**config.audio_encoder)
+    config.decoder = SimpleNamespace(**config.decoder)
+
+    # Enter the pins before reading the multi-GB weights so a runtime that no
+    # longer matches them is refused up front.
+    with dependencies or nullcontext():
+        weights = MusicGen.sanitize(load_best_state(path / "state_dict.bin"))
+        model = MusicGen(config)
+    model.load_weights(list(weights.items()))
+    return model
 
 
 def _to_int16_pcm(audio):
@@ -118,8 +154,7 @@ def main():
                 repo_id=args.model, revision=args.revision, allow_patterns=["*.json", "state_dict.bin"],
             )
             dependencies = pinned_dependencies(MusicGen)
-        with dependencies:
-            model = MusicGen.from_pretrained(model_path)
+        model = load_musicgen_model(MusicGen, model_path, dependencies)
 
     log_stage("generate", f"{duration:.1f}s/{max_steps}steps")
     with heartbeat("generate"):
