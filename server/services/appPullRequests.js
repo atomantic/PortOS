@@ -11,6 +11,8 @@
  */
 
 import { execGh, ensureForgeReachable } from './github/github.js';
+import { ghRemedy } from './github/ghHealth.js';
+import { isExpectedGhSkipError, logExpectedGhSkip } from '../lib/ghHandledWait.js';
 import { execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
@@ -180,13 +182,20 @@ async function fetchGithubPullRequests(repoSpec, apiHost, { repoPath = null, for
     };
   }
 
+  let quotaWait = false;
   const raw = await execGh([
     'pr', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(GH_LIST_LIMIT), '--json', GH_PR_FIELDS,
   ], undefined, { cwd, env }).catch(err => {
-    console.error(`❌ app-pull-requests: gh pr list failed for ${repoSpec}: ${err.message}`);
+    if (isExpectedGhSkipError(err)) logExpectedGhSkip('app-pull-requests', `gh pr list for ${repoSpec}`, err);
+    else console.error(`❌ app-pull-requests: gh pr list failed for ${repoSpec}: ${err.message}`);
+    quotaWait = err.code === 'GITHUB_QUOTA_WAIT';
     return null;
   });
+  if (quotaWait) {
+    // The quota window opened between the reachability probe and the list call.
+    return { pullRequests: [], reason: 'gh-rate-limited', transient: true, remedy: ghRemedy('rate-limited', { hostname: apiHost }) };
+  }
   const rows = safeJSONParse(raw, null);
   if (!Array.isArray(rows)) {
     return {

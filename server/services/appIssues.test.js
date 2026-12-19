@@ -133,6 +133,33 @@ describe('listAppIssues — GitHub', () => {
     expect(execGh).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['GITHUB_QUOTA_WAIT', 'gh-rate-limited'],
+    ['GH_BACKOFF_ACTIVE', 'fetch-failed'],
+  ])('a mid-flight %s is a handled wait: no stderr, reason %s (#24301)', async (code, reason) => {
+    execGh.mockRejectedValue(Object.assign(new Error('gh is waiting'), { code }));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const result = await listAppIssues(APP);
+    expect(result).toMatchObject({ reason, transient: true, issues: [] });
+    if (code === 'GITHUB_QUOTA_WAIT') expect(result.remedy).toMatch(/quota/i);
+    expect(err).not.toHaveBeenCalled();
+    expect(out).toHaveBeenCalledWith(expect.stringContaining('app-issues'));
+    err.mockRestore();
+    out.mockRestore();
+  });
+
+  it('a cancelled gh call (shutdown AbortError) logs on stdout, not stderr (#24301)', async () => {
+    execGh.mockRejectedValue(new DOMException('gh command cancelled', 'AbortError'));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await expect(listAppIssues(APP)).resolves.toMatchObject({ reason: 'fetch-failed', transient: true });
+    expect(err).not.toHaveBeenCalled();
+    expect(out).toHaveBeenCalledWith(expect.stringContaining('🛑'));
+    err.mockRestore();
+    out.mockRestore();
+  });
+
   it('a failed / unparseable gh list is transient', async () => {
     execGh.mockRejectedValue(new Error('bad file descriptor'));
     const failed = await listAppIssues(APP);
