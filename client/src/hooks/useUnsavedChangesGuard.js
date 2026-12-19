@@ -17,17 +17,21 @@ import { useBlocker } from '../lib/router/index.js';
 //
 // `scopePath`: the path prefix this editor OWNS, for an editor whose in-page moves change the pathname (a splat route like `/pipeline/series/:id/manuscript/*` swaps the issue segment without remounting, so a
 // plain pathname comparison would confirm on every issue tab click). Navigation under the prefix passes through; leaving it parks. A plain string, not a predicate, so an unmemoized inline function can't re-register the blocker every render.
-export default function useUnsavedChangesGuard(isDirty, { beforeUnload = true, scopePath } = {}) {
-  // Same-location navigations (re-clicking the current link, a search-param tweak) don't unmount the editor, so there's nothing to guard.
+export default function useUnsavedChangesGuard(isDirty, { beforeUnload = true, scopePath, searchParam } = {}) {
+  // Most query changes keep the editor mounted. Opt in when a query parameter
+  // selects the edited record and changing it would unmount the draft.
   const shouldBlock = useCallback(({ currentLocation, nextLocation }) => {
     if (!isDirty) return false;
-    if (currentLocation.pathname === nextLocation.pathname) return false;
+    if (currentLocation.pathname === nextLocation.pathname) {
+      return !!searchParam && new URLSearchParams(currentLocation.search).get(searchParam)
+        !== new URLSearchParams(nextLocation.search).get(searchParam);
+    }
     // Segment-aware, not a bare `startsWith`: a sibling that merely shares the prefix (`/…/manuscript-export`) is a real exit, and letting it through would discard the draft silently.
     const inScope = !!scopePath && (
       nextLocation.pathname === scopePath || nextLocation.pathname.startsWith(`${scopePath}/`)
     );
     return !inScope;
-  }, [isDirty, scopePath]);
+  }, [isDirty, scopePath, searchParam]);
   const blocker = useBlocker(shouldBlock);
   const blocked = blocker.state === 'blocked';
   // A caller's discard handler and the clean-draft effect can both run in one commit; the effect retains the old blocker object, so its state alone can't prevent a second proceed().
