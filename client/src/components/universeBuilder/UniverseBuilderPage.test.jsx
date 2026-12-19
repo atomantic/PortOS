@@ -18,7 +18,6 @@ const hookMocks = vi.hoisted(() => ({
   useUniverseRender: vi.fn(),
   useUniverseTabs: vi.fn(),
   useUniverseBucketActions: vi.fn(),
-  useUniverseNav: vi.fn(),
 }));
 
 vi.mock('../../services/apiUniverseBuilder.js', async (importOriginal) => ({
@@ -34,8 +33,7 @@ vi.mock('./useUniverseGallery', () => ({ default: hookMocks.useUniverseGallery }
 vi.mock('./useUniverseRender', () => ({ default: hookMocks.useUniverseRender }));
 vi.mock('./useUniverseTabs', () => ({ default: hookMocks.useUniverseTabs }));
 vi.mock('./useUniverseBucketActions', () => ({ default: hookMocks.useUniverseBucketActions }));
-vi.mock('./useUniverseNav', () => ({ useUniverseNav: hookMocks.useUniverseNav }));
-vi.mock('../EntityCombobox', () => ({ default: () => null }));
+vi.mock('../EntityCombobox', () => ({ default: ({ onPick }) => <button type="button" onClick={() => onPick({ id: 'u2' })}>Pick second universe</button> }));
 vi.mock('../media/MediaPreview', () => ({ default: () => null }));
 vi.mock('../sharing/OriginBadge', () => ({ default: () => null }));
 vi.mock('../sharing/ShareToButton', () => ({ default: () => null }));
@@ -85,7 +83,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   navigateRef.current = null;
   apiMocks.waitForUniverseWrites.mockResolvedValue(true);
-  hookMocks.useUniverseNav.mockReturnValue(vi.fn());
   hookMocks.useUniverseDraft.mockImplementation(({ selectedId }) => {
     const draft = makeDraft(selectedId);
     return {
@@ -166,6 +163,59 @@ beforeEach(() => {
 });
 
 describe('UniverseBuilderPage draft admission', () => {
+  it('guards universe switches and route exits, but allows search changes and a saved draft to leave', async () => {
+    const defaultDraft = hookMocks.useUniverseDraft.getMockImplementation();
+    let dirty = true;
+    hookMocks.useUniverseDraft.mockImplementation(args => ({ ...defaultDraft(args), isDirty: dirty }));
+    const view = () => (
+      <MemoryRouter initialEntries={['/universes/u1']}>
+        <NavigationProbe />
+        <Routes>
+          <Route path="/universes/:universeId" element={<UniverseBuilderPage />} />
+          <Route path="/universes" element={<p>Universe index</p>} />
+          <Route path="/away" element={<p>Other page</p>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(view());
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+
+    await act(() => navigateRef.current('/universes/u1?tab=cast&bucket=heroes&series=s1'));
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+    await act(() => navigateRef.current('/universes/u2'));
+    expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(screen.getByRole('link', { name: 'All Universes' }));
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    await act(() => navigateRef.current('/away'));
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+
+    dirty = false;
+    rerender(view());
+    expect(await screen.findByText('Other page')).toBeInTheDocument();
+    const cleanUnload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+  });
+
+  it('discards the draft when the user confirms a universe switch', async () => {
+    const defaultDraft = hookMocks.useUniverseDraft.getMockImplementation();
+    hookMocks.useUniverseDraft.mockImplementation(args => ({ ...defaultDraft(args), isDirty: args.selectedId === 'u1' }));
+    render(
+      <MemoryRouter initialEntries={['/universes/u1']}>
+        <NavigationProbe />
+        <Routes><Route path="/universes/:universeId" element={<UniverseBuilderPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Pick second universe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(hookMocks.useUniverseDraft).toHaveBeenLastCalledWith(expect.objectContaining({ selectedId: 'u2' })));
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+  });
+
   it('offers a retry for failed setup reads on the new universe route', () => {
     const defaultDraft = hookMocks.useUniverseDraft.getMockImplementation();
     const refresh = vi.fn();
