@@ -2568,6 +2568,7 @@ CREATE TABLE IF NOT EXISTS x_drafts (
     id UUID PRIMARY KEY,
     account_id UUID NOT NULL REFERENCES x_accounts (id) ON DELETE CASCADE,
     body TEXT NOT NULL,
+    attachments JSONB NOT NULL DEFAULT '[]'::jsonb,
     state TEXT NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','pending_review','approved','rejected','opened')),
     review_note TEXT NOT NULL DEFAULT '',
     result JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -2575,6 +2576,8 @@ CREATE TABLE IF NOT EXISTS x_drafts (
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
   );
+
+ALTER TABLE x_drafts ADD COLUMN IF NOT EXISTS attachments JSONB NOT NULL DEFAULT '[]'::jsonb;
 
 CREATE INDEX IF NOT EXISTS idx_x_drafts_account_state ON x_drafts (account_id, state, created_at DESC);
 
