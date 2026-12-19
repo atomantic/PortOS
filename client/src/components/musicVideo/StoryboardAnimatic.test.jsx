@@ -48,6 +48,29 @@ describe('StoryboardAnimatic', () => {
     }
   });
 
+  it('preloads the treated version of an upcoming still, not its original', () => {
+    const requested = [];
+    vi.stubGlobal('Image', function Loader() { return { set src(url) { requested.push(url); }, decode: () => Promise.resolve() }; });
+    try {
+      const shots = [
+        { sceneId: 'a', startSec: 0, endSec: 1 },
+        { sceneId: 'b', startSec: 1, endSec: 2, referenceImageId: 'snapshot.png',
+          imageTreatments: [{ imageId: 'snapshot.png', type: 'quartz', date: '1985-07-14' }] },
+      ];
+      const { container } = render(<StoryboardAnimatic project={{ id: 'p', scenes: shots }} audioUrl="/song.mp3" />);
+      const beforeCut = [...requested];
+      const audio = screen.getByLabelText('Song for the storyboard animatic');
+      audio.currentTime = 1;
+      fireEvent.timeUpdate(audio);
+      const shown = container.querySelector('img').getAttribute('src');
+      expect(shown).toContain('/api/music-video/p/scenes/b/image-treatment?');
+      expect(beforeCut).toContain(shown);
+      expect(beforeCut).not.toContain('/data/images/snapshot.png');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // Uniquely catches the moving previous still surviving a cut between audio timeupdates.
   it('shows each still on the playback frame that crosses its cut, and after seeks', () => {
     const frames = new Map();
@@ -475,6 +498,37 @@ describe('StoryboardAnimatic clips', () => {
     expect(screen.getByLabelText('Clip for Two')).toBe(next);
     expect(next.parentElement.className).toContain('opacity-100');
     expect(await screen.findByLabelText('Clip for Four')).toBeTruthy();
+  });
+
+  it('keeps preloaded video elements ready when cuts add and remove camera framing', async () => {
+    const project = {
+      id: 'p',
+      cameras: [{ id: 'narrow', frame: { aspect: '4:3' }, osd: { record: true } }],
+      scenes: [
+        { sceneId: 'a', label: 'Wide', startSec: 0, endSec: 1, referenceImageId: 'still.png' },
+        { sceneId: 'b', label: 'Narrow', startSec: 1, endSec: 2, videoHistoryId: 'clip-b', shotSheet: { cameraId: 'narrow' } },
+        { sceneId: 'c', label: 'Wide again', startSec: 2, endSec: 3, videoHistoryId: 'clip-c' },
+      ],
+    };
+    render(<StoryboardAnimatic project={project} audioUrl="/song.mp3" />);
+    const audio = screen.getByLabelText('Song for the storyboard animatic');
+    fireEvent.seeked(audio);
+    const narrow = await screen.findByLabelText('Clip for Narrow');
+    const wide = screen.getByLabelText('Clip for Wide again');
+    for (const clip of [narrow, wide]) {
+      Object.defineProperty(clip, 'readyState', { value: 4, configurable: true });
+      fireEvent.loadedData(clip);
+    }
+    expect(screen.queryByTestId('animatic-osd')).toBeNull();
+    for (const [time, label, clip, width] of [[1, 'Narrow', narrow, '75%'], [2, 'Wide again', wide, '100%']]) {
+      audio.currentTime = time;
+      fireEvent.timeUpdate(audio);
+      expect(screen.getByLabelText(`Clip for ${label}`)).toBe(clip);
+      expect(clip).toHaveAttribute('data-ready', 'true');
+      expect(clip.parentElement.className).toContain('opacity-100');
+      expect(clip.closest('[data-testid="animatic-camera-frame"]').style.width).toBe(width);
+    }
+    expect(screen.queryByTestId('animatic-osd')).toBeNull();
   });
 
   // Uniquely catches a slow link stuck re-seeking: each seek restarts the download, so a clip chased every time update never plays.

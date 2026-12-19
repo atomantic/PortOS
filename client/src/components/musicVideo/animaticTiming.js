@@ -21,23 +21,22 @@ export function shotStillIds(scene) {
 }
 
 /**
- * Starts loading and decoding `ids` before the cut that shows them. A still mounted at the
- * cut otherwise fetches there, and on a phone's slower link the frame (and any effect
- * drawn from it) stays black until it arrives. The loaders are kept so the decoded
+ * Loads and decodes the displayed stills before their cuts. Without this, a slow
+ * fetch at the cut leaves the frame (and any effect) black. Keep the loaders so decoded
  * images stay in the browser's memory cache until the window moves past them.
  */
-export function useImagePreload(ids) {
+export function useImagePreload(urls) {
   const loaders = useRef(new Map());
-  const key = ids.join('|');
+  const key = JSON.stringify(urls);
   useEffect(() => {
-    const wanted = new Set(key ? key.split('|') : []);
-    for (const id of loaders.current.keys()) if (!wanted.has(id)) loaders.current.delete(id);
-    for (const id of wanted) {
-      if (loaders.current.has(id) || typeof Image !== 'function') continue;
+    const wanted = new Set(JSON.parse(key));
+    for (const url of loaders.current.keys()) if (!wanted.has(url)) loaders.current.delete(url);
+    for (const url of wanted) {
+      if (loaders.current.has(url) || typeof Image !== 'function') continue;
       const img = new Image();
-      img.src = `/data/images/${id}`;
+      img.src = url;
       img.decode?.().catch(() => {});
-      loaders.current.set(id, img);
+      loaders.current.set(url, img);
     }
   }, [key]);
 }

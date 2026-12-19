@@ -333,12 +333,12 @@ function resolveStageWindow(project, pictureShot) {
   const showWindow = inset && !!(frameCss || overscan > 0 || osdRecord || osdDate);
   const matte = /^#[0-9a-f]{6}$/i.test(windowCamera?.frame?.matte || '') ? windowCamera.frame.matte : '#000000';
   const pictureZoom = overscan > 0 ? 100 / (100 - 2 * Math.min(8, overscan)) : 1;
-  return { showWindow, frameCss, matte, pictureZoom, osdRecord, osdDate };
+  return showWindow ? { frameCss, matte, pictureZoom, osdRecord, osdDate } : {};
 }
 
 function AnimaticCameraWindow({ windowState, children }) {
-  const { showWindow, frameCss, matte, pictureZoom, osdRecord, osdDate } = windowState;
-  if (!showWindow) return children;
+  const { frameCss, matte, pictureZoom = 1, osdRecord, osdDate } = windowState;
+  // Changing the framing at a cut must not unmount the preloaded clips inside it.
   return (
     <div className="flex h-full w-full items-center justify-center" style={frameCss ? { background: matte } : undefined}>
       <div className="relative overflow-hidden" style={frameCss || { width: '100%', height: '100%' }} data-testid="animatic-camera-frame">
