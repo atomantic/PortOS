@@ -99,6 +99,9 @@ export const xSavedListQuerySchema = z.object({
   state: z.enum([...X_SAVED_STATES, 'pending']).optional(),
   remoteId: xSavedRemoteIdSchema.optional(),
   before: xSavedBeforeSchema.optional(),
+  q: z.string().trim().min(1).max(200).optional(),
+  media: z.enum(['video', 'images', 'software']).optional(),
+  source: z.enum(['like', 'bookmark', 'manual']).optional(),
 }).strict();
 export const xSavedAddSchema = z.object({ url: z.string().trim().min(1).max(2_000) }).strict();
 export const xSavedUpdateSchema = z.object({

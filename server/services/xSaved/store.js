@@ -131,9 +131,29 @@ const SAVED_POST_VISIBLE = `(p.state <> 'new' OR ${SAVED_POST_READY}
   OR (p.sources = ARRAY['like']::text[] AND p.signals->>'readable' = 'false'))`;
 const PENDING_SAVED_STATES = ['new', 'triaging'];
 
-export async function readSavedPostRows(accountId, { state, remoteId, before, limit }) {
+const MEDIA_FILTERS = {
+  video: `p.signals->>'hasVideo' = 'true'`,
+  images: `COALESCE((p.signals->>'imageCount') ~ '^[0-9]+$' AND (p.signals->>'imageCount')::int > 0, false)`,
+  software: `p.signals->>'software' = 'true'`,
+};
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
+
+// Search, media and source narrow the list and the tab counts alike, so a count
+// always matches what its tab lists. The search text binds as a parameter with
+// LIKE wildcards (and the escape character) escaped, so it matches literally.
+function pushContentFilters(filters, params, { q, media, source } = {}) {
+  if (q) {
+    const pattern = params.push(`%${escapeLike(q)}%`);
+    filters.push(`(p.body ILIKE $${pattern} ESCAPE '\\' OR p.author_handle ILIKE $${pattern} ESCAPE '\\')`);
+  }
+  if (media) filters.push(MEDIA_FILTERS[media]);
+  if (source) filters.push(`$${params.push(source)}::text = ANY(p.sources)`);
+}
+
+export async function readSavedPostRows(accountId, { state, remoteId, before, limit, q, media, source }) {
   const params = [accountId];
   const filters = ['p.account_id = $1'];
+  pushContentFilters(filters, params, { q, media, source });
   if (state) {
     filters.push(`p.state = ANY($${params.push(state === 'pending' ? PENDING_SAVED_STATES : [state])}::text[])`);
   }
@@ -154,11 +174,14 @@ export async function readSavedPostRows(accountId, { state, remoteId, before, li
 }
 
 
-export async function countSavedPostTabs(accountId) {
+export async function countSavedPostTabs(accountId, contentFilters) {
+  const params = [accountId];
+  const filters = ['p.account_id = $1', SAVED_POST_VISIBLE];
+  pushContentFilters(filters, params, contentFilters);
   const { rows } = await query(
     `SELECT p.state, COUNT(*)::int AS count ${ACCOUNT_SAVED_POSTS}
-      WHERE p.account_id = $1 AND ${SAVED_POST_VISIBLE} GROUP BY p.state`,
-    [accountId],
+      WHERE ${filters.join(' AND ')} GROUP BY p.state`,
+    params,
   );
   const states = Object.fromEntries(rows.map(({ state, count }) => [state, count]));
   return {

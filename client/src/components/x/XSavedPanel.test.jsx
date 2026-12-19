@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { MemoryRouter, useNavigate } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getXSaved: vi.fn(), updateXSavedWatch: vi.fn(), checkXSaved: vi.fn(), addXSaved: vi.fn(),
@@ -27,7 +27,7 @@ const videoPost = {
   signals: { v: signalsVersion, readable: true, partialText: false, hasVideo: true, imageCount: 0, repos: [], software: false },
   suggestions: [{ action: 'download-video', reason: 'The post has a video.' }],
 };
-const renderPanel = () => render(<MemoryRouter><XSavedPanel account={account} /></MemoryRouter>);
+const renderPanel = (entry = '/') => render(<MemoryRouter initialEntries={[entry]}><XSavedPanel account={account} /></MemoryRouter>);
 
 describe('XSavedPanel', () => {
   beforeEach(() => {
@@ -85,6 +85,47 @@ describe('XSavedPanel', () => {
       [account.id, { state: 'baseline' }, { silent: true, signal: expect.any(AbortSignal) }],
       [account.id, { state: 'baseline', before: nextBefore }, { silent: true, signal: expect.any(AbortSignal) }],
     ]);
+  });
+
+  it('restores tab, search and filters from the URL and offers to clear them when nothing matches', async () => {
+    const user = userEvent.setup();
+    api.getXSaved.mockResolvedValue({ watch, posts: [], counts: { pending: 0, baseline: 0, done: 0, all: 0 } });
+    renderPanel('/?state=done&q=100%25_off&media=video&source=bookmark');
+    expect(await screen.findByText(/No saved posts match these filters/)).toBeInTheDocument();
+    expect(api.getXSaved.mock.calls[0]).toEqual([
+      account.id, { state: 'done', q: '100%_off', media: 'video', source: 'bookmark' }, { silent: true, signal: expect.any(AbortSignal) },
+    ]);
+    expect(screen.getByRole('searchbox', { name: 'Search saved posts' })).toHaveValue('100%_off');
+    expect(screen.getByRole('checkbox', { name: 'With video' })).toBeChecked();
+    await user.click(screen.getAllByRole('button', { name: 'Clear filters' })[0]);
+    await waitFor(() => expect(api.getXSaved.mock.calls.at(-1)[1]).toEqual({ state: 'done' }));
+    expect(screen.getByRole('searchbox', { name: 'Search saved posts' })).toHaveValue('');
+  });
+
+  it('debounces the search into one query-wide request', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await screen.findByText('a short film');
+    await user.type(screen.getByRole('searchbox', { name: 'Search saved posts' }), 'film');
+    await waitFor(() => expect(api.getXSaved.mock.calls.at(-1)[1]).toEqual({ state: 'pending', q: 'film' }));
+    expect(api.getXSaved.mock.calls.filter(([, query]) => query.q).length).toBe(1);
+  });
+
+  it('replaces the search field when the URL query changes outside the panel', async () => {
+    const user = userEvent.setup();
+    let navigate;
+    const NavProbe = () => { navigate = useNavigate(); return null; };
+    render(<MemoryRouter initialEntries={['/?q=film']}><NavProbe /><XSavedPanel account={account} /></MemoryRouter>);
+    const search = await screen.findByRole('searchbox', { name: 'Search saved posts' });
+    expect(search).toHaveValue('film');
+    act(() => navigate('/?q=robots'));
+    await waitFor(() => expect(search).toHaveValue('robots'));
+    await waitFor(() => expect(api.getXSaved.mock.calls.at(-1)[1]).toEqual({ state: 'pending', q: 'robots' }));
+    act(() => navigate('/'));
+    await waitFor(() => expect(search).toHaveValue(''));
+    await user.type(search, 'cats');
+    await waitFor(() => expect(api.getXSaved.mock.calls.at(-1)[1]).toEqual({ state: 'pending', q: 'cats' }));
+    expect(search).toHaveValue('cats');
   });
 
   it('ignores a late response after switching to another tab', async () => {
