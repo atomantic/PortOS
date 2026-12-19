@@ -328,6 +328,16 @@ export default function Security() {
     };
   }, [cleanupPlayback]);
 
+  // Closing the tab or browser runs no React cleanup; pagehide fires there, so
+  // stop host capture immediately (the server idle timer is the backstop).
+  useEffect(() => {
+    const onPageHide = () => {
+      if (streamingRef.current) api.post('/media/stop', undefined, { silent: true, keepalive: true }).catch(() => {});
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, []);
+
   // The AudioContext and its MediaElementSourceNode are scoped to the <audio>
   // element's lifetime (setupAudioAnalyser builds them once and reuses them
   // across restarts), so they're closed only here — the element itself is

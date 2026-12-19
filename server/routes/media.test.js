@@ -22,6 +22,7 @@ vi.mock('../services/mediaService.js', () => ({
     startVideoStream: (...args) => mocks.startVideoStream(...args),
     startAudioStream: (...args) => mocks.startAudioStream(...args),
     stopAll: vi.fn(),
+    addViewer: () => vi.fn(),
     getVideoStream: (...args) => mocks.getVideoStream(...args),
     getAudioStream: (...args) => mocks.getAudioStream(...args),
   },

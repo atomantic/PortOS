@@ -147,3 +147,52 @@ describe('media device probe bounds', () => {
     await expect(devices).resolves.toEqual({ video: [{ id: '0', name: 'Example Camera' }], audio: [{ id: '1', name: 'Example Microphone' }] });
   });
 });
+
+describe('mediaService idle viewer stop', () => {
+  it.each([
+    ['video', 'startVideoStream', 'isVideoStreaming'],
+    ['audio', 'startAudioStream', 'isAudioStreaming'],
+  ])('stops %s capture once after the last viewer leaves, and spares it while one remains', (kind, start, isOn) => {
+    vi.useFakeTimers();
+    const proc = fakeProcess();
+    spawn.mockReturnValueOnce(proc);
+    mediaService[start]('0');
+    const first = mediaService.addViewer(kind);
+    const second = mediaService.addViewer(kind);
+
+    vi.advanceTimersByTime(60_000);
+    expect(mediaService[isOn]()).toBe(true);
+
+    first();
+    first();
+    vi.advanceTimersByTime(60_000);
+    expect(mediaService[isOn]()).toBe(true);
+
+    second();
+    vi.advanceTimersByTime(29_999);
+    expect(mediaService[isOn]()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(mediaService[isOn]()).toBe(false);
+    expect(proc.kill).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels the pending stop when a new viewer arrives inside the grace period', () => {
+    vi.useFakeTimers();
+    spawn.mockReturnValueOnce(fakeProcess());
+    mediaService.startVideoStream('0');
+    mediaService.addViewer('video')();
+    vi.advanceTimersByTime(20_000);
+    const release = mediaService.addViewer('video');
+    vi.advanceTimersByTime(60_000);
+    expect(mediaService.isVideoStreaming()).toBe(true);
+    release();
+  });
+
+  it('stops a started capture that never gets a viewer', () => {
+    vi.useFakeTimers();
+    spawn.mockReturnValueOnce(fakeProcess());
+    mediaService.startVideoStream('0');
+    vi.advanceTimersByTime(30_000);
+    expect(mediaService.isVideoStreaming()).toBe(false);
+  });
+});
