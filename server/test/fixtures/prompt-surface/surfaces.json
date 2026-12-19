@@ -115,7 +115,7 @@
     "voice.default": {
       "promptTokens": 0,
       "toolCount": 44,
-      "toolTokens": 8978,
+      "toolTokens": 9062,
       "tools": [
         "brain_capture",
         "brain_list_recent",

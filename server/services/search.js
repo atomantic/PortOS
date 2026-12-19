@@ -208,7 +208,7 @@ async function searchApps(query) {
       id: a.id,
       title: a.name,
       snippet: extractSnippet(a.description, query),
-      url: '/apps',
+      url: `/apps/${encodeURIComponent(a.id)}`,
       type: 'app'
     }))
     .slice(0, 5);

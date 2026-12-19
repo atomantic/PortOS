@@ -12,6 +12,10 @@
         "type": "string",
         "description": "Title of the Music Video Studio project to open, as spoken by the user."
       },
+      "record": {
+        "type": "string",
+        "description": "Exact title of any other named record to open (mood board, storyboard, deck, sprite, round, collection, 3D model, app, universe, goal, ...), as spoken by the user. Opens it only when exactly one title matches; otherwise the candidates are listed."
+      },
       "path": {
         "type": "string",
         "description": "Explicit route path starting with / (e.g. \"/cos/tasks\"). Only when page doesn't fit."

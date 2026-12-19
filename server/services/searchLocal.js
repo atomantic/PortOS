@@ -33,6 +33,76 @@ const SOURCES = [
     url: (r) => `/universes/${encodeURIComponent(r.id)}`
   },
   {
+    id: 'moodBoards', label: 'Mood Boards', icon: 'Palette', type: 'mood-board',
+    load: async () => {
+      const { listBoardNames } = await import('./moodBoard/db.js');
+      return { records: await listBoardNames() };
+    },
+    title: (r) => r.name,
+    fields: () => [],
+    url: (r) => `/mood-boards/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'storyboards', label: 'Storyboards', icon: 'Clapperboard', type: 'storyboard',
+    load: async () => {
+      const { listStoryboards } = await import('./storyboards/index.js');
+      return { records: await listStoryboards() };
+    },
+    title: (r) => r.name,
+    fields: (r) => [r.logline],
+    url: (r) => `/storyboards/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'decks', label: 'Decks', icon: 'Spade', type: 'deck',
+    load: async () => {
+      const { listDeckNames } = await import('./decks.js');
+      return { records: await listDeckNames() };
+    },
+    title: (r) => r.name,
+    fields: (r) => [r.description],
+    url: (r) => `/decks/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'sprites', label: 'Sprites', icon: 'Gamepad2', type: 'sprite',
+    load: async () => {
+      const { listRecords } = await import('./sprites/records.js');
+      return { records: await listRecords() };
+    },
+    title: (r) => r.name,
+    fields: () => [],
+    url: (r) => `/sprites/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'rounds', label: 'Rounds', icon: 'ListMusic', type: 'round',
+    load: async () => {
+      const { listRounds } = await import('./rounds.js');
+      return { records: await listRounds() };
+    },
+    title: (r) => r.title,
+    fields: (r) => [r.artist],
+    url: (r) => `/rounds/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'collections', label: 'Collections', icon: 'FolderOpen', type: 'collection',
+    load: async () => {
+      const { listCollections } = await import('./mediaCollections/collectionStore.js');
+      return { records: await listCollections() };
+    },
+    title: (r) => r.name,
+    fields: (r) => [r.description],
+    url: (r) => `/media/collections/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'threejsModels', label: '3D Models', icon: 'Box', type: 'threejs-model',
+    load: async () => {
+      const { listModels } = await import('./threejsModels/index.js');
+      return { records: await listModels({ summary: true }) };
+    },
+    title: (r) => r.name,
+    fields: () => [],
+    url: (r) => `/3d/threejs/${encodeURIComponent(r.id)}`
+  },
+  {
     id: 'pipeline', label: 'Series Pipeline', icon: 'Layers', type: 'series',
     load: async () => {
       const { listSeriesSummaries } = await import('./pipeline/series.js');

@@ -46,13 +46,17 @@ export const UI_TOOLS = [
           type: 'string',
           description: 'Title of the Music Video Studio project to open, as spoken by the user.',
         },
+        record: {
+          type: 'string',
+          description: 'Exact title of any other named record to open (mood board, storyboard, deck, sprite, round, collection, 3D model, app, universe, goal, ...), as spoken by the user. Opens it only when exactly one title matches; otherwise the candidates are listed.',
+        },
         path: {
           type: 'string',
           description: 'Explicit route path starting with / (e.g. "/cos/tasks"). Only when page doesn\'t fit.',
         },
       },
     },
-    execute: async ({ page, path, musicVideoProject } = {}, ctx = {}) => {
+    execute: async ({ page, path, musicVideoProject, record } = {}, ctx = {}) => {
       if (typeof musicVideoProject === 'string') {
         const title = normalizeLabel(musicVideoProject);
         const { listProjectNames } = await import('../../musicVideo/projects.js');
@@ -66,6 +70,27 @@ export const UI_TOOLS = [
         const projectPath = `/music-video/${encodeURIComponent(project.id)}`;
         ctx.sideEffects?.push({ type: 'navigate', path: projectPath });
         return { ok: true, path: projectPath, summary: `Opened ${project.name}.` };
+      }
+
+      if (typeof record === 'string') {
+        const title = normalizeLabel(record);
+        const { fanOutSearch } = await import('../../search.js');
+        const { sources } = title ? await fanOutSearch(record.trim()) : { sources: [] };
+        const matches = sources.flatMap(({ label, results }) => results
+          .filter((hit) => normalizeLabel(hit.title) === title)
+          .map((hit) => ({ label, title: hit.title, url: hit.url })));
+        if (matches.length !== 1) {
+          return matches.length > 1
+            ? {
+              ok: false,
+              candidates: matches.map(({ label, title: name }) => ({ source: label, title: name })),
+              summary: `Several records are called that: ${matches.map(({ label, title: name }) => `${name} in ${label}`).join(', ')}. Which one?`,
+            }
+            : { ok: false, summary: 'No record matches that title.' };
+        }
+        const [hit] = matches;
+        ctx.sideEffects?.push({ type: 'navigate', path: hit.url });
+        return { ok: true, path: hit.url, summary: `Opened ${hit.title}.` };
       }
 
       let target = null;
