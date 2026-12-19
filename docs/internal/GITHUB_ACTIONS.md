@@ -172,14 +172,33 @@ it opens or updates the alert with the runner-capacity reason.
 
 ### Release Dependabot CI after review
 
-Dependabot PRs start with admission only. On attempt 1 the impact and
-SuperCollider checks stop before dependency installation. Review the diff,
-then choose **Re-run all jobs** on the current SHA or use
-`gh run rerun RUN_ID`. Repository writers can release the run this way.
-A GitHub rerun preserves the original SHA and ref. A new commit requires
-fresh review and release of its own run. Bot reruns, labels, PR review state
-and rerunning only the gate do not release admission. Tests must pass before
-merging.
+Dependabot PRs run admission (`scripts/ci-dependabot-admission.js`) before
+dependency installation or test planning. Same-repository `dependabot[bot]`
+updates that pass every static safety check on the exact PR merge diff
+(`HEAD^1..HEAD`) auto-admit on attempt 1:
+
+- only modified `package.json` / `package-lock.json` files (mode `100644`) in
+  npm directories listed in base `.github/dependabot.yml` whose base `.npmrc`
+  enforces `ignore-scripts=true`;
+- `package.json` changes only existing `dependencies`/`devDependencies`
+  versions upward within the same major version (patch-only on `0.x`, no
+  prereleases, no `scripts`/`overrides`/`engines` edits);
+- no changes to `TRUSTED_REBUILDS` native packages (`node-pty`, `sharp`);
+- every added or modified lockfile entry resolves from
+  `https://registry.npmjs.org/` with an integrity hash, is not a `link`, and
+  introduces no new `hasInstallScript: true` (and lockfile-only updates stay
+  within the same major version).
+
+`.github/dependabot.yml` also enforces release cooldowns on version updates
+(security updates still open immediately). Any PR outside this safe allowlist —
+including major bumps, `0.x` minors, trusted-rebuild packages, workflow/action
+or Docker image updates, and `runtime-image-security.yml` runs — stays held on
+attempt 1 with the reason printed in the log. Review the diff, then choose
+**Re-run all jobs** on the current SHA or use `gh run rerun RUN_ID`. Repository
+writers can release a held run this way. A GitHub rerun preserves the original
+SHA and ref. A new commit requires fresh review and release of its own run. Bot
+reruns, labels, PR review state and rerunning only the gate do not release a
+held update. Tests must pass before merging.
 
 ## Runtime image security (`runtime-image-security.yml`)
 

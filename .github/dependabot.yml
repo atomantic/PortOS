@@ -16,6 +16,13 @@ updates:
       - /server/runtimes/remote-desktop
     schedule:
       interval: weekly
+    # Let newly published npm versions bake before Dependabot opens version-update
+    # PRs whose patch/minor bumps auto-admit into CI; security alerts bypass cooldown.
+    cooldown:
+      default-days: 7
+      semver-patch-days: 3
+      semver-minor-days: 7
+      semver-major-days: 14
     # Preserve the combined budget of the former two ten-PR entries.
     open-pull-requests-limit: 20
     groups:
@@ -36,6 +43,8 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
   # Image digest bumps are the only fix for a runtime-image advisory
   # (docs/internal/GITHUB_ACTIONS.md, "Runtime image security"). The pgvector digest
