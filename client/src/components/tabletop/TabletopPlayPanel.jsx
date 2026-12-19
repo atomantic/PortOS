@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Bot, Pause, Play, RotateCcw, Undo2, User } from '../icons';
+import MediaImage from '../MediaImage';
 import {
   chooseTabletopMove, createTabletopEngine, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, tabletopDecisionRandom,
 } from '../../lib/tabletop.js';
@@ -305,7 +306,7 @@ function ZoneView({ engine, state, zone, player, faceUp }) {
                 className="flex max-w-[10rem] items-center gap-1 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-white"
               >
                 {component?.primaryImageRef ? (
-                  <img src={`/data/images/${encodeURIComponent(component.primaryImageRef)}`} alt="" className="h-6 w-5 shrink-0 rounded-sm object-cover" />
+                  <MediaImage thumbnail loading="lazy" src={`/data/images/${encodeURIComponent(component.primaryImageRef)}`} alt="" className="h-6 w-5 shrink-0 rounded-sm object-cover" />
                 ) : null}
                 <span className="truncate">{component?.name || card.componentId}</span>
               </li>

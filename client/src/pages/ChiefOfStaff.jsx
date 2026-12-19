@@ -20,37 +20,58 @@ import CosAgentPanel, { CosStatusPlaceholder } from '../components/cos/CosAgentP
 import CosStatsCards from '../components/cos/CosStatsCards';
 import useCosPageData from '../components/cos/useCosPageData';
 
+const TAB_LOADERS = {
+  dashboard: () => {
+    import('../components/cos/dashboard/CallRail').catch(() => {});
+    return import('../components/cos/tabs/DashboardTab');
+  },
+  agents: () => import('../components/cos/tabs/AgentsTab'),
+  tasks: () => import('../components/cos/tabs/TasksTab'),
+  runs: () => import('../components/cos/tabs/RunsTab'),
+  'run-events': () => import('../components/cos/tabs/RunEventsTab'),
+  mind: () => import('../components/cos/tabs/MindTab'),
+  jobs: () => import('../components/cos/tabs/JobsTab'),
+  schedule: () => import('../components/cos/tabs/ScheduleTab'),
+  workflow: () => import('../components/cos/tabs/WorkflowTab'),
+  digest: () => import('../components/cos/tabs/DigestTab'),
+  gsd: () => import('../components/cos/tabs/GsdTab'),
+  learning: () => import('../components/cos/tabs/LearningTab'),
+  memory: () => import('../components/cos/tabs/MemoryTab'),
+  config: () => import('../components/cos/tabs/ConfigTab'),
+  briefing: () => import('../components/cos/tabs/BriefingTab'),
+};
+
 // The landing view: every panel reuses the tabs' own cards and the page's
 // shared snapshot, so it adds layout rather than another data owner.
-const DashboardTab = lazyWithReload(() => import('../components/cos/tabs/DashboardTab'));
+const DashboardTab = lazyWithReload(TAB_LOADERS.dashboard);
 const CallRail = lazyWithReload(() => import('../components/cos/dashboard/CallRail'));
-const AgentsTab = lazyWithReload(() => import('../components/cos/tabs/AgentsTab'));
+const AgentsTab = lazyWithReload(TAB_LOADERS.agents);
 
 // Task editing is not needed to view agents, so keep its forms and drag/drop
 // dependencies out of the agents page's initial download.
-const TasksTab = lazyWithReload(() => import('../components/cos/tabs/TasksTab'));
+const TasksTab = lazyWithReload(TAB_LOADERS.tasks);
 
 // The Runs tab (full AI run history + its log modal) is lazy-loaded so its weight
 // stays out of the eager CoS chunk every /cos/* visit pays for — same reason the
 // avatars in `CosAgentPanel` are not re-exported from the components/cos barrel.
-const RunsTab = lazyWithReload(() => import('../components/cos/tabs/RunsTab'));
+const RunsTab = lazyWithReload(TAB_LOADERS.runs);
 // The run-event diagnostic is lazy for the same reason as Runs: it is a
 // post-mortem surface nobody opens on a normal day, and it pulls the whole
 // ledger read path with it.
-const RunEventsTab = lazyWithReload(() => import('../components/cos/tabs/RunEventsTab'));
-const MindTab = lazyWithReload(() => import('../components/cos/tabs/MindTab'));
+const RunEventsTab = lazyWithReload(TAB_LOADERS['run-events']);
+const MindTab = lazyWithReload(TAB_LOADERS.mind);
 // Collection views and editors load only on their selected tab.
 // Every other tab is loaded only when selected so the common queue view does
 // not pay for charts, memory graphs, briefing readers, or configuration forms.
-const JobsTab = lazyWithReload(() => import('../components/cos/tabs/JobsTab'));
-const ScheduleTab = lazyWithReload(() => import('../components/cos/tabs/ScheduleTab'));
-const WorkflowTab = lazyWithReload(() => import('../components/cos/tabs/WorkflowTab'));
-const DigestTab = lazyWithReload(() => import('../components/cos/tabs/DigestTab'));
-const GsdTab = lazyWithReload(() => import('../components/cos/tabs/GsdTab'));
-const LearningTab = lazyWithReload(() => import('../components/cos/tabs/LearningTab'));
-const MemoryTab = lazyWithReload(() => import('../components/cos/tabs/MemoryTab'));
-const ConfigTab = lazyWithReload(() => import('../components/cos/tabs/ConfigTab'));
-const BriefingTab = lazyWithReload(() => import('../components/cos/tabs/BriefingTab'));
+const JobsTab = lazyWithReload(TAB_LOADERS.jobs);
+const ScheduleTab = lazyWithReload(TAB_LOADERS.schedule);
+const WorkflowTab = lazyWithReload(TAB_LOADERS.workflow);
+const DigestTab = lazyWithReload(TAB_LOADERS.digest);
+const GsdTab = lazyWithReload(TAB_LOADERS.gsd);
+const LearningTab = lazyWithReload(TAB_LOADERS.learning);
+const MemoryTab = lazyWithReload(TAB_LOADERS.memory);
+const ConfigTab = lazyWithReload(TAB_LOADERS.config);
+const BriefingTab = lazyWithReload(TAB_LOADERS.briefing);
 
 function TabLoadFallback({ label }) {
   return <div className="flex items-center justify-center py-12"><BrailleSpinner text={`Loading ${label}`} /></div>;
@@ -69,6 +90,11 @@ export default function ChiefOfStaff() {
   const { isFeatureEnabled } = useInstanceFeatures();
   const visibleTabs = filterNavByFeatures(TABS, isFeatureEnabled);
   const visibleActiveTab = visibleTabs.find(({ id }) => id === activeTab);
+  // Preload the active tab chunk while the initial CoS snapshot is in flight
+  // instead of waiting until `loading` clears to start fetching the tab bundle.
+  useEffect(() => {
+    TAB_LOADERS[activeTab]?.().catch(() => {});
+  }, [activeTab]);
   const cos = useCosPageData({ activeTab, selectedTask });
   const {
     status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,

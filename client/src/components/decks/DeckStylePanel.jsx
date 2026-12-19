@@ -1,6 +1,7 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useState } from 'react';
 import { ImagePlus, Trash2 } from '../icons';
+import MediaImage from '../MediaImage';
 import InfluenceChipsInput from '../universeBuilder/InfluenceChipsInput';
 import DeckSampleModal from './DeckSampleModal';
 import DeckStyleSources from './DeckStyleSources';
@@ -137,7 +138,9 @@ export default function DeckStylePanel({ deck, universes, onPatch, onDeckReplace
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {samples.map((sample) => (
               <li key={sample.id} className="flex gap-3 rounded-lg border border-port-border bg-port-bg/40 p-2">
-                <img
+                <MediaImage
+                  thumbnail
+                  loading="lazy"
                   src={`/data/images/${encodeURIComponent(sample.imageRef || '')}`}
                   alt={sample.title}
                   style={deckCardAspectStyle(deck)}

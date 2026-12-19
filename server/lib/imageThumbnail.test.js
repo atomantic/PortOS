@@ -57,4 +57,13 @@ describe('image thumbnails', () => {
     }
     expect(sharpCalls.count).toBe(0);
   });
+
+  it('generates multiple distinct thumbnails concurrently within the bounded gate', async () => {
+    const names = Array.from({ length: 6 }, (_, i) => `batch-${i}`);
+    await Promise.all(names.map((name) => source(`${name}.png`)));
+    sharpCalls.count = 0;
+    const results = await Promise.all(names.map((name) => ensureImageThumbnail(`${name}.webp`)));
+    expect(results).toEqual(Array(6).fill(true));
+    expect(sharpCalls.count).toBe(6);
+  });
 });

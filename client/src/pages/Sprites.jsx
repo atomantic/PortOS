@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { PersonStanding, LayoutGrid, Images, Scissors, Film } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -6,6 +6,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import EmptyState from '../components/EmptyState';
 import ListLoadError from '../components/ui/ListLoadError.jsx';
 import toast from '../components/ui/Toast';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import useListResource from '../hooks/useListResource.js';
 import {
   listSpriteRecords, getSpriteRecord,
@@ -14,19 +15,23 @@ import {
 } from '../services/apiSprites.js';
 import { getSettings } from '../services/apiSystem.js';
 import { deriveAvailableBackends, renderPinLadder } from '../lib/imageGenBackends.js';
-import ReferenceWorkflow from '../components/sprites/ReferenceWorkflow.jsx';
-import WalkWorkflow from '../components/sprites/WalkWorkflow.jsx';
-import TrackWorkflow from '../components/sprites/TrackWorkflow.jsx';
-import AmbientWorkflow from '../components/sprites/AmbientWorkflow.jsx';
-import AnimationTypesDrawer from '../components/sprites/AnimationTypesDrawer.jsx';
 import { GROK_VIDEO_DEFAULT_DURATION } from '../lib/grokVideoClip.js';
-import LoopTrimmer from '../components/sprites/LoopTrimmer.jsx';
-import PublishWorkflow from '../components/sprites/PublishWorkflow.jsx';
-import AssetCollection from '../components/sprites/AssetCollection.jsx';
 import {
   correctionPromptPayload, anchorCorrectionKey, walkCorrectionKey,
   AMBIENT_REFERENCE_CORRECTION_KEY,
 } from '../components/sprites/CorrectionNote.jsx';
+
+import ReferenceWorkflow from '../components/sprites/ReferenceWorkflow.jsx';
+import WalkWorkflow from '../components/sprites/WalkWorkflow.jsx';
+import TrackWorkflow from '../components/sprites/TrackWorkflow.jsx';
+
+// Secondary detail tools stay out of the `/sprites` library catalog chunk until
+// a user opens Loop Trimmer, Animation Types, ambient/publish, or asset cards.
+const AmbientWorkflow = lazyWithReload(() => import('../components/sprites/AmbientWorkflow.jsx'));
+const AnimationTypesDrawer = lazyWithReload(() => import('../components/sprites/AnimationTypesDrawer.jsx'));
+const LoopTrimmer = lazyWithReload(() => import('../components/sprites/LoopTrimmer.jsx'));
+const PublishWorkflow = lazyWithReload(() => import('../components/sprites/PublishWorkflow.jsx'));
+const AssetCollection = lazyWithReload(() => import('../components/sprites/AssetCollection.jsx'));
 import SpriteCatalog from '../components/sprites/SpriteCatalog.jsx';
 import SpriteDetailHeader from '../components/sprites/SpriteDetailHeader.jsx';
 import ImportPanel from '../components/sprites/ImportPanel.jsx';
@@ -554,6 +559,7 @@ export default function Sprites() {
                 />
               )}
               <TabPanel prefix="sprite-panel" tabId={detail.record.kind === 'character' ? spriteTab : null} className="space-y-4">
+              <Suspense fallback={<PageSkeleton layout="cards" label="Loading sprite tools" cards={3} />}>
               {detail.record.kind === 'character' && spriteTab === 'trimmer' ? (
                 <LoopTrimmer
                   record={detail.record}
@@ -658,6 +664,7 @@ export default function Sprites() {
                   )}
                 </>
               )}
+              </Suspense>
               </TabPanel>
             </div>
           )}
@@ -668,13 +675,17 @@ export default function Sprites() {
           A newly-authored type only reaches an OPEN record's workflow list on the
           next detail fetch — so refetch when the drawer reports a change, and skip
           the (recursive-readdir) detail fetch entirely on a peek-and-close. */}
-      <AnimationTypesDrawer
-        open={animationTypesOpen}
-        onClose={(changed) => {
-          setAnimationTypesOpen(false);
-          if (changed && id) refreshDetail();
-        }}
-      />
+      {animationTypesOpen && (
+        <Suspense fallback={null}>
+          <AnimationTypesDrawer
+            open={animationTypesOpen}
+            onClose={(changed) => {
+              setAnimationTypesOpen(false);
+              if (changed && id) refreshDetail();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

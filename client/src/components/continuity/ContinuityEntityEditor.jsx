@@ -2,6 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useId, useState } from 'react';
 import { uuidv4 } from '../../lib/uuid.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker.jsx';
+import MediaImage from '../MediaImage';
 
 const DESCRIPTION_LIMIT = 2000;
 
@@ -30,7 +31,7 @@ export function ContinuityDetailsView({ details }) {
       {details.negatives.map(({ id, text }) => <li key={id} className="break-words">{text}</li>)}
     </ul>}
     {details.referenceImages.length > 0 && <div className="flex flex-wrap gap-2">
-      {details.referenceImages.map(filename => <img key={filename} src={`/data/images/${encodeURIComponent(filename)}`}
+      {details.referenceImages.map(filename => <MediaImage key={filename} thumbnail loading="lazy" src={`/data/images/${encodeURIComponent(filename)}`}
         alt={filename} className="h-20 max-w-full rounded object-contain" />)}
     </div>}
   </div>;
@@ -94,7 +95,7 @@ export default function ContinuityEntityEditor({ initial, override = false, allo
         <p>Reference stills</p>
         <div className="flex flex-wrap gap-2">
           {details.referenceImages.map(filename => <div key={filename} className="space-y-1">
-            <img src={`/data/images/${encodeURIComponent(filename)}`} alt={filename} className="h-20 max-w-full rounded object-contain" />
+            <MediaImage thumbnail loading="lazy" src={`/data/images/${encodeURIComponent(filename)}`} alt={filename} className="h-20 max-w-full rounded object-contain" />
             <button type="button" className={continuityButton} aria-label={`Remove reference ${filename}`}
               onClick={() => update('referenceImages', details.referenceImages.filter(item => item !== filename))}>Remove</button>
           </div>)}

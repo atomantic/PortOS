@@ -1,4 +1,4 @@
-import { useCallback, useState, Suspense } from 'react';
+import { useCallback, useEffect, useState, Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { useNavigate } from '../lib/router/index.js';
 import { getBrainSummary, getBrainSettings } from '../services/apiBrain.js';
@@ -13,30 +13,53 @@ import { sameJsonShape } from '../lib/sameJsonShape';
 import { TABS, FULL_BLEED_TAB_IDS } from '../components/brain/constants';
 import { timeAgo } from '../lib/formatters';
 
+const TAB_LOADERS = {
+  inbox: () => import('../components/brain/tabs/InboxTab'),
+  links: () => import('../components/brain/tabs/LinksTab'),
+  memory: () => import('../components/brain/tabs/MemoryTab'),
+  meditation: () => import('../components/brain/tabs/MeditationTab'),
+  ideas: () => import('../components/brain/tabs/IdeasTab'),
+  digest: () => import('../components/brain/tabs/DigestTab'),
+  feeds: () => import('../components/brain/tabs/FeedsTab'),
+  trust: () => import('../components/brain/tabs/TrustTab'),
+  notes: () => import('../components/brain/tabs/NotesTab'),
+  'daily-log': () => import('../components/brain/tabs/DailyLogTab'),
+  config: () => import('../components/brain/tabs/ConfigTab'),
+  import: () => import('../components/brain/tabs/ImportTab'),
+  graph: () => import('../components/brain/tabs/BrainGraph'),
+  spotify: () => import('../components/brain/tabs/SpotifyTab'),
+  youtube: () => import('../components/brain/tabs/YoutubeTab'),
+  threads: () => import('../components/brain/tabs/ThreadsTab'),
+};
+
 // Lazy-load tab bodies so opening one tab doesn't pull in all ten. BrainGraph in
 // particular drags in the three.js stack, so it must stay out of the eager set.
-const InboxTab = lazyWithReload(() => import('../components/brain/tabs/InboxTab'));
-const LinksTab = lazyWithReload(() => import('../components/brain/tabs/LinksTab'));
-const MemoryTab = lazyWithReload(() => import('../components/brain/tabs/MemoryTab'));
-const MeditationTab = lazyWithReload(() => import('../components/brain/tabs/MeditationTab'));
-const IdeasTab = lazyWithReload(() => import('../components/brain/tabs/IdeasTab'));
-const DigestTab = lazyWithReload(() => import('../components/brain/tabs/DigestTab'));
-const FeedsTab = lazyWithReload(() => import('../components/brain/tabs/FeedsTab'));
-const TrustTab = lazyWithReload(() => import('../components/brain/tabs/TrustTab'));
-const NotesTab = lazyWithReload(() => import('../components/brain/tabs/NotesTab'));
-const DailyLogTab = lazyWithReload(() => import('../components/brain/tabs/DailyLogTab'));
-const ConfigTab = lazyWithReload(() => import('../components/brain/tabs/ConfigTab'));
-const ImportTab = lazyWithReload(() => import('../components/brain/tabs/ImportTab'));
-const BrainGraph = lazyWithReload(() => import('../components/brain/tabs/BrainGraph'));
-const SpotifyTab = lazyWithReload(() => import('../components/brain/tabs/SpotifyTab'));
-const YoutubeTab = lazyWithReload(() => import('../components/brain/tabs/YoutubeTab'));
-const ThreadsTab = lazyWithReload(() => import('../components/brain/tabs/ThreadsTab'));
+const InboxTab = lazyWithReload(TAB_LOADERS.inbox);
+const LinksTab = lazyWithReload(TAB_LOADERS.links);
+const MemoryTab = lazyWithReload(TAB_LOADERS.memory);
+const MeditationTab = lazyWithReload(TAB_LOADERS.meditation);
+const IdeasTab = lazyWithReload(TAB_LOADERS.ideas);
+const DigestTab = lazyWithReload(TAB_LOADERS.digest);
+const FeedsTab = lazyWithReload(TAB_LOADERS.feeds);
+const TrustTab = lazyWithReload(TAB_LOADERS.trust);
+const NotesTab = lazyWithReload(TAB_LOADERS.notes);
+const DailyLogTab = lazyWithReload(TAB_LOADERS['daily-log']);
+const ConfigTab = lazyWithReload(TAB_LOADERS.config);
+const ImportTab = lazyWithReload(TAB_LOADERS.import);
+const BrainGraph = lazyWithReload(TAB_LOADERS.graph);
+const SpotifyTab = lazyWithReload(TAB_LOADERS.spotify);
+const YoutubeTab = lazyWithReload(TAB_LOADERS.youtube);
+const ThreadsTab = lazyWithReload(TAB_LOADERS.threads);
 
 const BRAIN_EVENTS = ['brain:changed'];
 
 export default function Brain() {
   const navigate = useNavigate();
   const activeTab = useValidTab(TABS, 'inbox');
+  // Start downloading the active tab chunk while summary/settings load.
+  useEffect(() => {
+    TAB_LOADERS[activeTab]?.().catch(() => {});
+  }, [activeTab]);
   // Full-bleed tabs own their internal scroll and fill height, so the shared
   // wrapper must NOT add padding or a second scrollbar (issue #1177). The set
   // is derived from the TABS registry so it can't drift from the tab list.

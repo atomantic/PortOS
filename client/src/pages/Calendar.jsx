@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useNavigate } from '../lib/router/index.js';
 import { CalendarDays, Calendar as CalendarIcon, ClipboardList, Clock, Columns, LayoutGrid, RefreshCw, Settings } from '../components/icons';
 import { getCalendarAccounts } from '../services/apiCalendar.js';
@@ -13,14 +13,25 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import { lazyWithReload } from '../lib/lazyWithReload';
 
-const AgendaTab = lazyWithReload(() => import('../components/calendar/AgendaTab'));
-const DayView = lazyWithReload(() => import('../components/calendar/DayView'));
-const WeekView = lazyWithReload(() => import('../components/calendar/WeekView'));
-const MonthView = lazyWithReload(() => import('../components/calendar/MonthView'));
-const ConfigTab = lazyWithReload(() => import('../components/calendar/ConfigTab'));
-const ReviewTab = lazyWithReload(() => import('../components/calendar/ReviewTab'));
-const CalendarLifetimeTab = lazyWithReload(() => import('../components/meatspace/tabs/CalendarTab'));
-const SyncTab = lazyWithReload(() => import('../components/calendar/SyncTab'));
+const TAB_LOADERS = {
+  agenda: () => import('../components/calendar/AgendaTab'),
+  day: () => import('../components/calendar/DayView'),
+  week: () => import('../components/calendar/WeekView'),
+  month: () => import('../components/calendar/MonthView'),
+  config: () => import('../components/calendar/ConfigTab'),
+  review: () => import('../components/calendar/ReviewTab'),
+  lifetime: () => import('../components/meatspace/tabs/CalendarTab'),
+  sync: () => import('../components/calendar/SyncTab'),
+};
+
+const AgendaTab = lazyWithReload(TAB_LOADERS.agenda);
+const DayView = lazyWithReload(TAB_LOADERS.day);
+const WeekView = lazyWithReload(TAB_LOADERS.week);
+const MonthView = lazyWithReload(TAB_LOADERS.month);
+const ConfigTab = lazyWithReload(TAB_LOADERS.config);
+const ReviewTab = lazyWithReload(TAB_LOADERS.review);
+const CalendarLifetimeTab = lazyWithReload(TAB_LOADERS.lifetime);
+const SyncTab = lazyWithReload(TAB_LOADERS.sync);
 
 // Icon (and any other presentation-only detail) per tab id. The manifest
 // (`tabGroup: 'calendar'`) owns id/label/order — this page owns only how each
@@ -50,6 +61,9 @@ export const TABS = buildPageNavTabs(getPageNavTabs('calendar'), TAB_PRESENTATIO
 export default function Calendar() {
   const navigate = useNavigate();
   const activeTab = useValidTab(TABS, 'agenda');
+  useEffect(() => {
+    TAB_LOADERS[activeTab]?.().catch(() => {});
+  }, [activeTab]);
   const [searchParams] = useUrlParams();
   // This persistent boundary owns read failures; avoid a second toast layer.
   const { data: accounts, loading, error, refetch: fetchAccounts, updateData: updateAccounts } = useSocketResource(fetchAccountList, { events: CALENDAR_EVENTS });

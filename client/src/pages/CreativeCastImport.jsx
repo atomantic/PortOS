@@ -57,7 +57,7 @@ function ImportRow({ project, item, choice, onChange, onPick }) {
     <li className="flex items-center gap-3 py-2 min-w-0">
       <div className="w-12 h-16 shrink-0 rounded bg-port-bg border border-port-border overflow-hidden flex items-center justify-center">
         {item.imageId
-          ? <MediaImage src={`/data/images/${item.imageId}`} alt={item.name} className="w-full h-full object-cover" loading="lazy" />
+          ? <MediaImage thumbnail src={`/data/images/${item.imageId}`} alt={item.name} className="w-full h-full object-cover" loading="lazy" />
           : <Sparkles size={16} className="text-gray-600" aria-hidden="true" />}
       </div>
       <div className="min-w-0 flex-1">

@@ -6,8 +6,21 @@
 // the current page does not grow Back history. An absolute URL on another
 // origin renders as a plain anchor.
 
+import { useEffect, useRef } from 'react';
 import { isAbsoluteUrl } from './history.js';
 import { useLocation, useNavigate, useResolvedPath, useRouterContext } from './hooks.js';
+
+const HOVER_PREFETCH_DELAY_MS = 75;
+let routePrefetcher = null;
+
+/** Register a pathname chunk prefetcher invoked on link hover/focus. */
+export function registerRoutePrefetcher(fn) {
+  routePrefetcher = typeof fn === 'function' ? fn : null;
+}
+
+function canPrefetch() {
+  return Boolean(routePrefetcher) && !(typeof navigator !== 'undefined' && navigator.connection?.saveData);
+}
 
 function shouldProcessLinkClick(event, target) {
   const element = event.currentTarget;
@@ -31,23 +44,56 @@ function parseTo(to) {
 }
 
 /** An in-app link: `to` (path or `{ pathname, search, hash }`), `replace`, `state`, `target`, plus any anchor props. */
-export function Link({ onClick, replace, state, target, to: toProp, ref, children, ...rest }) {
+export function Link({ onClick, onMouseEnter, onMouseLeave, onFocus, replace, state, target, to: toProp, ref, children, ...rest }) {
   const parsed = parseTo(toProp);
   const { to } = parsed;
   const { router } = useRouterContext('<Link>');
   const path = useResolvedPath(to);
   const navigate = useNavigate();
+  const hoverTimerRef = useRef(null);
+
+  const cancelPrefetch = () => {
+    if (hoverTimerRef.current !== null) {
+      clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+  useEffect(() => cancelPrefetch, []);
+
   const handleClick = (event) => {
+    cancelPrefetch();
     onClick?.(event);
     if (event.defaultPrevented || !shouldProcessLinkClick(event, target)) return;
     event.preventDefault();
     navigate(to, { replace, state });
   };
+  const handleMouseEnter = (event) => {
+    onMouseEnter?.(event);
+    if (parsed.isExternal || !canPrefetch()) return;
+    cancelPrefetch();
+    const targetPath = path.pathname;
+    hoverTimerRef.current = setTimeout(() => {
+      hoverTimerRef.current = null;
+      routePrefetcher?.(targetPath);
+    }, HOVER_PREFETCH_DELAY_MS);
+  };
+  const handleMouseLeave = (event) => {
+    cancelPrefetch();
+    onMouseLeave?.(event);
+  };
+  const handleFocus = (event) => {
+    onFocus?.(event);
+    if (!parsed.isExternal && canPrefetch()) routePrefetcher?.(path.pathname);
+  };
+
   return (
     <a
       {...rest}
       href={parsed.absoluteURL || router.createHref(path)}
       onClick={parsed.isExternal ? onClick : handleClick}
+      onMouseEnter={parsed.isExternal ? onMouseEnter : handleMouseEnter}
+      onMouseLeave={parsed.isExternal ? onMouseLeave : handleMouseLeave}
+      onFocus={parsed.isExternal ? onFocus : handleFocus}
       ref={ref}
       target={target}
     >

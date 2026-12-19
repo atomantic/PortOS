@@ -112,8 +112,11 @@ function offlineFallbackResponse() {
 const ASSET_CACHE_MAX_ENTRIES = 1500;
 
 // Same-origin static assets that are safe to serve stale-while-revalidate:
-// fonts, icons, the PWA manifest, sky textures, the logo. Matched by path.
-const STATIC_PATH_RE = /^\/(fonts|sky|app-icons)\//;
+// icons, the PWA manifest, sky textures, the logo, instance icons. Self-hosted
+// fonts under `/fonts/` rarely change and are served cache-first below so repeat
+// loads don't revalidate every font file on the network.
+const FONT_PATH_RE = /^\/fonts\//;
+const STATIC_PATH_RE = /^\/(sky|app-icons|instance-icon)\//;
 const STATIC_FILE_RE = /^\/(manifest\.json|favicon\.(?:ico|svg)|apple-touch-icon\.png|icon-\d+\.png|portos-logo\.png)$/;
 
 // Matches the `/assets/...` references (entry chunk + modulepreload deps + CSS)
@@ -239,7 +242,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static public assets (icons, fonts, manifest, textures): stale-while-revalidate.
+  // Self-hosted webfonts: cache-first to avoid per-navigation revalidation.
+  if (FONT_PATH_RE.test(url.pathname)) {
+    event.respondWith(cacheFirst(event, STATIC_CACHE));
+    return;
+  }
+
+  // Static public assets (icons, manifest, textures): stale-while-revalidate.
   if (STATIC_PATH_RE.test(url.pathname) || STATIC_FILE_RE.test(url.pathname)) {
     event.respondWith(staleWhileRevalidate(event, STATIC_CACHE));
     return;

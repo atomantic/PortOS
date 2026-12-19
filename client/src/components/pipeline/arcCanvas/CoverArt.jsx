@@ -24,6 +24,7 @@ export default function CoverArt({ record, label, className = '', placeholderCla
   if (filename) {
     return (
       <MediaImage
+        thumbnail
         src={`/data/images/${filename}`}
         alt={label}
         className={`w-full h-full object-cover ${className}`}

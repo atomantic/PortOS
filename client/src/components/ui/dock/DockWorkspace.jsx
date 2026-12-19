@@ -47,6 +47,10 @@ export default function DockWorkspace({
   const tabStripNodes = useRef(new Map());
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
   const [mobilePanelId, setMobilePanelId] = useState(() => panels[0]?.id ?? '');
+  // Track panels that have been shown at least once so inactive tabs and
+  // collapsed/folded panes don't mount until first visibility, yet never
+  // unmount afterward (preserving players, audio engines, and draft state).
+  const [visitedIds, setVisitedIds] = useState(() => new Set());
   const [drag, setDrag] = useState(null); // { panelId, sourcePaneId, startX, startY, x, y, active, dropTarget }
   const [announcement, setAnnouncement] = useState('');
 
@@ -93,6 +97,23 @@ export default function DockWorkspace({
     }
     return map;
   }, [rects]);
+
+  useEffect(() => {
+    const newlyVisible = [];
+    if (isMobile) {
+      if (mobilePanelId && !visitedIds.has(mobilePanelId)) newlyVisible.push(mobilePanelId);
+    } else {
+      for (const id of panelRectById.keys()) {
+        if (!visitedIds.has(id)) newlyVisible.push(id);
+      }
+    }
+    if (newlyVisible.length === 0) return;
+    setVisitedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of newlyVisible) next.add(id);
+      return next;
+    });
+  }, [isMobile, mobilePanelId, panelRectById, visitedIds]);
 
   const registerTabStrip = useCallback((paneId, el) => {
     if (el) tabStripNodes.current.set(paneId, el);
@@ -275,6 +296,7 @@ export default function DockWorkspace({
           <div className="relative min-h-0 flex-1 overflow-auto rounded-lg border border-port-border bg-port-card">
             {panels.map((panel) => {
               const active = panel.id === mobilePanelId;
+              const mounted = Boolean(panel.eager) || active || visitedIds.has(panel.id);
               return (
                 <div
                   key={panel.id}
@@ -289,7 +311,7 @@ export default function DockWorkspace({
                       {panel.headerActions}
                     </div>
                   )}
-                  {panel.content}
+                  {mounted ? panel.content : null}
                 </div>
               );
             })}
@@ -349,6 +371,7 @@ export default function DockWorkspace({
           {panels.map((panel) => {
             const rect = panelRectById.get(panel.id);
             const visible = !!rect;
+            const mounted = Boolean(panel.eager) || visible || visitedIds.has(panel.id);
             return (
               <div
                 key={panel.id}
@@ -365,7 +388,7 @@ export default function DockWorkspace({
                 } : undefined}
               >
                 <div className={panel.padless ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'min-h-0 flex-1 overflow-auto p-2.5'}>
-                  {panel.content}
+                  {mounted ? panel.content : null}
                 </div>
               </div>
             );

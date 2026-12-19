@@ -507,7 +507,7 @@ export default function MediaCollections() {
                         // A cover can point at a pruned video thumbnail or an unpulled
                         // peer asset; MediaImage degrades to the syncing tile instead
                         // of the browser's broken-image icon.
-                        <MediaImage src={c.cover} alt={c.name} className="w-full h-full object-cover" loading="lazy" />
+                        <MediaImage thumbnail src={c.cover} alt={c.name} className="w-full h-full object-cover" loading="lazy" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-gray-600" aria-hidden="true">
                           {c.synthetic ? <Inbox className="w-12 h-12" /> : <FolderOpen className="w-12 h-12" />}

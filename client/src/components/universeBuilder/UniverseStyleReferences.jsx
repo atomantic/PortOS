@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ImagePlus, Loader2, Sparkles, Trash2, X } from '../icons';
 import { analyzeUniverseStyleReference, WORLD_STYLE_REFERENCES_MAX } from '../../services/apiUniverseBuilder.js';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
+import MediaImage from '../MediaImage';
 import Modal from '../ui/Modal';
 import toast from '../ui/Toast';
 import VisionProviderPicker from '../universe/VisionProviderPicker';
@@ -110,7 +111,9 @@ export default function UniverseStyleReferences({
             const filename = reference.imageRefs?.[0];
             return (
               <article key={reference.id} className="flex gap-3 rounded-lg border border-port-border bg-port-bg/40 p-2">
-                <img
+                <MediaImage
+                  thumbnail
+                  loading="lazy"
                   src={`/data/images/${encodeURIComponent(filename || '')}`}
                   alt={reference.title}
                   className="h-24 w-24 shrink-0 rounded object-cover bg-port-bg"

@@ -50,6 +50,47 @@ function Harness() {
 describe('DockWorkspace', () => {
   afterEach(() => cleanup());
 
+  it('defers mounting inactive tabs until first selected and preserves their state afterward', () => {
+    const mounted = [];
+    function TrackedPanel({ name }) {
+      const [count, setCount] = useState(() => {
+        mounted.push(name);
+        return 0;
+      });
+      return (
+        <div>
+          <span>{name} count: {count}</span>
+          <button type="button" onClick={() => setCount((c) => c + 1)}>Increment {name}</button>
+        </div>
+      );
+    }
+    function LazyHarness() {
+      const [layout, setLayout] = useState(initialLayout);
+      const panels = [
+        { id: 'shots', title: 'Shots', content: <TrackedPanel name="Shots" /> },
+        { id: 'prompt', title: 'Prompt', content: <TrackedPanel name="Prompt" /> },
+        { id: 'stage', title: 'Stage', content: <TrackedPanel name="Stage" /> },
+        { id: 'script', title: 'Script', content: <TrackedPanel name="Script" /> },
+        { id: 'cast', title: 'Cast', content: <TrackedPanel name="Cast" /> },
+      ];
+      return <DockWorkspace layout={layout} onLayoutChange={setLayout} panels={panels} ariaLabel="Studio" />;
+    }
+
+    render(<LazyHarness />);
+    // Script sits in an inactive tab behind Stage, so it stays unmounted initially.
+    expect(mounted).not.toContain('Script');
+    expect(mounted).toContain('Stage');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Script' }));
+    expect(mounted).toContain('Script');
+    fireEvent.click(screen.getByRole('button', { name: 'Increment Script' }));
+    expect(screen.getByText('Script count: 1')).toBeVisible();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Stage' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Script' }));
+    expect(screen.getByText('Script count: 1')).toBeVisible();
+  });
+
   it('switches tabs, moves panels across panes without unmounting state, collapses rails, folds panes, and resizes via keyboard', () => {
     render(<Harness />);
 

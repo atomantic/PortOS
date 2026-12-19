@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { isPublicGuestRoute } from './lib/publicGuestRoutes';
-import { Routes, Route, Navigate, useLocation, useParams } from './lib/router/index.js';
+import { Routes, Route, Navigate, registerRoutePrefetcher, useLocation, useParams } from './lib/router/index.js';
 import Layout from './components/Layout';
 import DocumentTitleContext from './components/DocumentTitleContext.js';
 import InstanceAppIconContext from './components/InstanceAppIconContext.js';
@@ -15,6 +15,120 @@ import lazyDomainRoutes from './routes/lazyDomainRoutes';
 import RedirectWithSearch from './routes/RedirectWithSearch';
 import UniverseRouteRedirect from './routes/UniverseRouteRedirect';
 import useDocumentTitle from './hooks/useDocumentTitle.js';
+
+// Route chunk loaders keyed by first URL segment ('' = '/'). Shared by the
+// lazy route components below and the hover/focus prefetcher so Vite dedupes
+// every dynamic import to the same chunk without adding eager entry bytes.
+const ROUTE_CHUNK_LOADERS = {
+  '': () => import('./pages/Dashboard'),
+  ambient: () => import('./pages/Ambient'),
+  eidoverse: () => import('./pages/Eidoverse'),
+  'feature-agents': () => import('./pages/FeatureAgents'),
+  calendar: () => import('./pages/Calendar'),
+  messages: () => import('./pages/Messages'),
+  'stacker-news': () => import('./pages/StackerNews'),
+  x: () => import('./pages/X'),
+  tribe: () => import('./pages/Tribe'),
+  timeline: () => import('./pages/Timeline'),
+  goals: () => import('./pages/Goals'),
+  cos: () => import('./pages/ChiefOfStaff'),
+  ask: () => import('./pages/Ask'),
+  'html-pages': () => import('./pages/HtmlPages'),
+  authors: () => import('./pages/Authors'),
+  music: () => import('./pages/Music'),
+  'creative-director': () => import('./pages/CreativeDirector'),
+  'creative-commission': () => import('./pages/CreativeCommissions'),
+  game: () => import('./pages/Game'),
+  tabletop: () => import('./pages/Tabletop'),
+  film: () => import('./pages/Film'),
+  sprites: () => import('./pages/Sprites'),
+  'mood-boards': () => import('./pages/MoodBoards'),
+  storyboards: () => import('./pages/Storyboards'),
+  decks: () => import('./pages/Decks'),
+  explorer: () => import('./pages/Explorer'),
+  templates: () => import('./pages/Templates'),
+  prompts: () => import('./pages/PromptManager'),
+  brain: () => import('./pages/Brain'),
+  security: () => import('./pages/Security'),
+  'digital-twin': () => import('./pages/DigitalTwin'),
+  privacy: () => import('./pages/Privacy'),
+  uploads: () => import('./pages/Uploads'),
+  settings: () => import('./pages/Settings'),
+  voices: () => import('./pages/VoiceStudio'),
+  'api-reference': () => import('./pages/ApiExplorer'),
+  'local-llm': () => import('./pages/LocalLlmPlayground'),
+  shell: () => import('./pages/Shell'),
+  browser: () => import('./pages/Browser'),
+  data: () => import('./pages/DataManager'),
+  insights: () => import('./pages/Insights'),
+  instances: () => import('./pages/Instances'),
+  'workspace-contexts': () => import('./pages/WorkspaceContexts'),
+  'system-resources': () => import('./pages/SystemHealthPage'),
+  capabilities: () => import('./pages/CapabilityMap'),
+  meatspace: () => import('./pages/MeatSpace'),
+  post: () => import('./pages/Post'),
+  review: () => import('./pages/Review'),
+  loops: () => import('./pages/Loops'),
+  character: () => import('./pages/CharacterSheet'),
+  wiki: () => import('./pages/Wiki'),
+  'rapid-reader': () => import('./pages/RapidReader'),
+  'writers-room': () => import('./pages/WritersRoom'),
+  sharing: () => import('./pages/Sharing'),
+  importer: () => import('./pages/Importer'),
+  'start-story': () => import('./pages/StartStory'),
+  'story-builder': () => import('./pages/StoryBuilder'),
+  devtools: () => import('./routes/DevToolsRoutes'),
+  ai: () => {
+    if (import.meta.env.MODE !== 'test') import('./pages/AIProviders').catch(() => {});
+    return import('./routes/AiRoutes');
+  },
+  models: () => {
+    if (import.meta.env.MODE !== 'test') import('./pages/Models').catch(() => {});
+    return import('./routes/ModelsRoutes');
+  },
+  apps: () => import('./routes/AppsRoutes'),
+  catalog: () => import('./routes/CatalogRoutes'),
+  'code-animation': () => {
+    if (import.meta.env.MODE !== 'test') import('./pages/CodeAnimation').catch(() => {});
+    return import('./routes/CodeAnimationRoutes');
+  },
+  'music-video': () => {
+    if (import.meta.env.MODE !== 'test') import('./pages/MusicVideo').catch(() => {});
+    return import('./routes/MusicVideoRoutes');
+  },
+  fableloom: () => import('./routes/FableLoomRoutes'),
+  universes: () => import('./routes/UniversesRoutes'),
+  pipeline: () => import('./routes/PipelineRoutes'),
+  media: () => {
+    if (import.meta.env.MODE !== 'test') import('./pages/MediaGen').catch(() => {});
+    return import('./routes/MediaRoutes');
+  },
+  '3d': () => {
+    if (import.meta.env.MODE !== 'test') import('./pages/Media3DWorkspace').catch(() => {});
+    return import('./routes/ThreeDRoutes');
+  },
+  rounds: () => import('./routes/RoundsRoutes'),
+  songbook: () => import('./routes/SongbookRoutes'),
+};
+
+const prefetchedSegments = new Set();
+
+export function prefetchRoute(pathname) {
+  if (typeof pathname !== 'string') return false;
+  const segment = pathname.replace(/^\/+/, '').split('/')[0] || '';
+  if (prefetchedSegments.has(segment)) return false;
+  const loader = ROUTE_CHUNK_LOADERS[segment];
+  if (!loader) return false;
+  prefetchedSegments.add(segment);
+  Promise.resolve().then(loader).catch(() => {
+    prefetchedSegments.delete(segment);
+  });
+  return true;
+}
+
+if (import.meta.env.MODE !== 'test') {
+  registerRoutePrefetcher(prefetchRoute);
+}
 
 // Direct links to other pages should not download the dashboard's grid/editor.
 const Dashboard = lazyWithReload(() => import('./pages/Dashboard'));
@@ -107,17 +221,35 @@ const NotFound = lazyWithReload(() => import('./pages/NotFound'));
 
 // Multi-page domains: each is one lazy chunk holding its page imports and nested routes.
 const DevToolsRoutes = lazyDomainRoutes(() => import('./routes/DevToolsRoutes'));
-const AiRoutes = lazyDomainRoutes(() => import('./routes/AiRoutes'));
-const ModelsRoutes = lazyDomainRoutes(() => import('./routes/ModelsRoutes'));
+const AiRoutes = lazyDomainRoutes(() => {
+  if (import.meta.env.MODE !== 'test') import('./pages/AIProviders').catch(() => {});
+  return import('./routes/AiRoutes');
+});
+const ModelsRoutes = lazyDomainRoutes(() => {
+  if (import.meta.env.MODE !== 'test') import('./pages/Models').catch(() => {});
+  return import('./routes/ModelsRoutes');
+});
 const AppsRoutes = lazyDomainRoutes(() => import('./routes/AppsRoutes'));
 const CatalogRoutes = lazyDomainRoutes(() => import('./routes/CatalogRoutes'));
-const CodeAnimationRoutes = lazyDomainRoutes(() => import('./routes/CodeAnimationRoutes'));
-const MusicVideoRoutes = lazyDomainRoutes(() => import('./routes/MusicVideoRoutes'));
+const CodeAnimationRoutes = lazyDomainRoutes(() => {
+  if (import.meta.env.MODE !== 'test') import('./pages/CodeAnimation').catch(() => {});
+  return import('./routes/CodeAnimationRoutes');
+});
+const MusicVideoRoutes = lazyDomainRoutes(() => {
+  if (import.meta.env.MODE !== 'test') import('./pages/MusicVideo').catch(() => {});
+  return import('./routes/MusicVideoRoutes');
+});
 const FableLoomRoutes = lazyDomainRoutes(() => import('./routes/FableLoomRoutes'));
 const UniversesRoutes = lazyDomainRoutes(() => import('./routes/UniversesRoutes'));
 const PipelineRoutes = lazyDomainRoutes(() => import('./routes/PipelineRoutes'));
-const MediaRoutes = lazyDomainRoutes(() => import('./routes/MediaRoutes'));
-const ThreeDRoutes = lazyDomainRoutes(() => import('./routes/ThreeDRoutes'));
+const MediaRoutes = lazyDomainRoutes(() => {
+  if (import.meta.env.MODE !== 'test') import('./pages/MediaGen').catch(() => {});
+  return import('./routes/MediaRoutes');
+});
+const ThreeDRoutes = lazyDomainRoutes(() => {
+  if (import.meta.env.MODE !== 'test') import('./pages/Media3DWorkspace').catch(() => {});
+  return import('./routes/ThreeDRoutes');
+});
 const RoundsRoutes = lazyDomainRoutes(() => import('./routes/RoundsRoutes'));
 const SongbookRoutes = lazyDomainRoutes(() => import('./routes/SongbookRoutes'));
 

@@ -220,7 +220,7 @@ describe('NounsStage', () => {
     await act(async () => { socket.emit('image-gen:completed', { generationId: 'job-1', filename: 'cedar.png' }); });
 
     expect(screen.getAllByAltText('Cedar reference').map((image) => image.getAttribute('src')))
-      .toContain('/data/images/cedar.png');
+      .toContain('/data/image-thumbnails/cedar.webp');
     expect(renderReference).toBeEnabled();
   });
 

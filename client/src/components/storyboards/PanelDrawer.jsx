@@ -5,6 +5,7 @@ import {
   StickyNote, Trash2, Users, Wand2, X,
 } from '../icons';
 import Drawer from '../Drawer';
+import MediaImage from '../MediaImage';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import IngredientPicker from '../IngredientPicker';
@@ -364,7 +365,7 @@ function LinkedImagePicker({ panel, names, onPatch }) {
         return (
           <div key={id} className="flex items-center gap-2">
             {shown ? (
-              <img src={`/data/images/${encodeURIComponent(shown.mediaKey)}`} alt="" className="h-11 w-11 shrink-0 rounded object-cover bg-port-bg" />
+              <MediaImage thumbnail loading="lazy" src={`/data/images/${encodeURIComponent(shown.mediaKey)}`} alt="" className="h-11 w-11 shrink-0 rounded object-cover bg-port-bg" />
             ) : (
               <span className="h-11 w-11 shrink-0 rounded bg-port-bg" aria-hidden="true" />
             )}

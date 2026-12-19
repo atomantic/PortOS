@@ -14,6 +14,7 @@ import {
   createMemoryRouter,
   createRoutesFromElements,
   isRouteErrorResponse,
+  registerRoutePrefetcher,
   useBlocker,
   useLocation,
   useMatch,
@@ -554,5 +555,51 @@ describe('memory router', () => {
     expect(identities.size).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'path' }));
     expect(identities.size).toBe(2);
+  });
+
+  it('prefetches internal link routes on debounced hover and immediate focus, canceling on mouseLeave', () => {
+    vi.useFakeTimers();
+    const prefetch = vi.fn();
+    registerRoutePrefetcher(prefetch);
+    try {
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route path="*" element={(
+              <>
+                <Link to="/brain/inbox">Brain</Link>
+                <Link to="/cos/dashboard">CoS</Link>
+                <Link to="https://example.com/out">External</Link>
+              </>
+            )} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      const brain = screen.getByRole('link', { name: 'Brain' });
+      const cos = screen.getByRole('link', { name: 'CoS' });
+      const external = screen.getByRole('link', { name: 'External' });
+
+      // Brief hover canceled before debounce fires nothing.
+      fireEvent.mouseEnter(brain);
+      vi.advanceTimersByTime(40);
+      fireEvent.mouseLeave(brain);
+      vi.advanceTimersByTime(100);
+      expect(prefetch).not.toHaveBeenCalled();
+
+      // Sustained hover prefetches the resolved pathname.
+      fireEvent.mouseEnter(brain);
+      vi.advanceTimersByTime(80);
+      expect(prefetch).toHaveBeenCalledWith('/brain/inbox');
+
+      // Keyboard focus prefetches immediately; external anchors are ignored.
+      fireEvent.focus(cos);
+      expect(prefetch).toHaveBeenCalledWith('/cos/dashboard');
+      fireEvent.focus(external);
+      expect(prefetch).toHaveBeenCalledTimes(2);
+    } finally {
+      registerRoutePrefetcher(null);
+      vi.useRealTimers();
+    }
   });
 });

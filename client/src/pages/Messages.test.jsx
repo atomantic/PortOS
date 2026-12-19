@@ -102,11 +102,12 @@ describe('Messages — header account count scope (#30/#35)', () => {
   // The header's "N accounts" reads the generic email-provider account list
   // (Gmail/Outlook/Teams) — it must not render on a bridge tab that has
   // nothing to do with that list, or it reads as a wrong count for the bridge.
-  it('does not show the provider-account count on the iMessage tab', async () => {
+  it('does not show the provider-account count or fetch provider accounts on the iMessage tab', async () => {
     renderAt('/messages/imessage');
 
     await screen.findByText('imessage panel');
     expect(screen.queryByText(/accounts?$/i)).toBeNull();
+    expect(getMessageAccounts).not.toHaveBeenCalled();
   });
 
   it('still shows the provider-account count on tabs that use it (Inbox)', async () => {

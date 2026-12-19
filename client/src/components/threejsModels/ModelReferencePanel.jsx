@@ -17,7 +17,7 @@ export default function ModelReferencePanel({ record }) {
           <ul className="mt-1 grid grid-cols-3 gap-1">
             {record.referenceImages.map((ref) => (
               <li key={ref.filename} title={`${ref.role}${ref.label ? ` — ${ref.label}` : ''}`}>
-                <MediaImage src={`/data/images/${encodeURIComponent(ref.filename)}`} alt={`${ref.role} reference`} className="aspect-square w-full rounded object-cover" />
+                <MediaImage thumbnail loading="lazy" src={`/data/images/${encodeURIComponent(ref.filename)}`} alt={`${ref.role} reference`} className="aspect-square w-full rounded object-cover" />
                 <span className="block truncate text-[10px] text-gray-500">{ref.role}</span>
               </li>
             ))}

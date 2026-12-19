@@ -32,7 +32,7 @@ export default function PhotorealCameraList({ shots, chosen, media, readOnly, ru
             </label>
             {latest ? (
               <>
-                <MediaImage src={`/data/images/${encodeURIComponent(latest.mediaKey)}`} loading="lazy" decoding="async" alt={latest.caption || shot.label}
+                <MediaImage thumbnail src={`/data/images/${encodeURIComponent(latest.mediaKey)}`} loading="lazy" decoding="async" alt={latest.caption || shot.label}
                   className="w-full rounded bg-black object-contain" />
                 <p className="text-[11px] text-gray-500 line-clamp-2">{latest.caption}</p>
                 {!readOnly && (

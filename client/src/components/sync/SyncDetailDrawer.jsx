@@ -138,6 +138,8 @@ function CollectionPreview({ collection, loading, error }) {
           {imageItems.map((it) => (
             <MediaImage
               key={`${it.kind}:${it.ref}`}
+              thumbnail
+              loading="lazy"
               src={`/data/images/${it.ref}`}
               alt={it.ref}
               className="w-full aspect-square object-cover rounded"
