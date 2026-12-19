@@ -13,7 +13,7 @@ vi.mock('../services/apiMedia', () => ({
 const batchApi = vi.hoisted(() => ({ importGalleryFile: vi.fn(), assignImportedMedia: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from '../lib/router/index.js';
+import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 
 const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
 const primaryApi = vi.hoisted(() => ({ listMediaCollectionSummaries: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
@@ -66,7 +66,78 @@ beforeEach(() => {
   listImageVariants.mockImplementation(async () => ({ items: [] }));
   deleteImage.mockImplementation(async filename => { rows = rows.filter(row => row.data.filename !== filename); return { ok: true }; });
 });
+function LocationControls() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return <>
+    <output data-testid="location">{location.pathname}{location.search}</output>
+    <button type="button" onClick={() => navigate('/media/image')}>Leave history</button>
+    <button type="button" onClick={() => navigate(-1)}>Browser back</button>
+    <button type="button" onClick={() => navigate(1)}>Browser forward</button>
+  </>;
+}
+
 const open = (url = '/media/history', props = {}) => render(<MemoryRouter initialEntries={[url]}><MediaHistory {...props} /></MemoryRouter>);
+const openTracked = (url, props = {}) => render(<MemoryRouter initialEntries={[url]}><MediaHistory {...props} /><LocationControls /></MemoryRouter>);
+const currentLocation = () => new URL(screen.getByTestId('location').textContent, 'https://example.test');
+
+describe('URL-backed media filters', () => {
+  it.each([
+    ['/media/history', false, 'history'],
+    ['/media/gallery', true, 'gallery'],
+  ])('stores filters on %s and restores them through navigation and remount', async (path, galleryRoute, label) => {
+    const { unmount } = openTracked(path, { galleryRoute });
+    await screen.findByRole('button', { name: 'Picture 0' });
+    fireEvent.change(screen.getByRole('searchbox', { name: `Search media ${label}` }), { target: { value: 'Picture 6' } });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Filter by collection' }), { target: { value: 'col-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
+    fireEvent.click(screen.getByRole('button', { name: 'On this machine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Video file size' }), { target: { value: String(100 * 1024 ** 2) } });
+    const location = currentLocation();
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      q: 'Picture 6', collection: 'col-1', fav: '1', local: '1',
+      rating: 'good', minBytes: String(100 * 1024 ** 2), kind: 'video',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Leave history' }));
+    expect(currentLocation().pathname).toBe('/media/image');
+    fireEvent.click(screen.getByRole('button', { name: 'Browser back' }));
+    expect(currentLocation().href).toBe(location.href);
+    fireEvent.click(screen.getByRole('button', { name: 'Browser forward' }));
+    expect(currentLocation().pathname).toBe('/media/image');
+    unmount();
+    openTracked(location.pathname + location.search, { galleryRoute });
+    const search = screen.getByRole('searchbox', { name: `Search media ${label}` });
+    expect(search).toHaveValue('Picture 6');
+    expect(screen.getByRole('button', { name: 'Good' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Favorites' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'On this machine' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('combobox', { name: 'Video file size' })).toHaveValue(String(100 * 1024 ** 2));
+    expect(await screen.findByRole('combobox', { name: 'Filter by collection' })).toHaveValue('col-1');
+    await waitFor(() => expect(fetchPage).toHaveBeenLastCalledWith(expect.objectContaining({
+      q: 'Picture 6', collectionId: 'col-1', starred: true, localOnly: true, rating: 'good',
+      kind: 'video', videoSizeOverBytes: 100 * 1024 ** 2,
+    }), { silent: true }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Images / })));
+    expect(currentLocation().searchParams.has('minBytes')).toBe(false);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: `Clear Search media ${label}` })));
+    expect(search).toHaveValue('');
+    expect(currentLocation().searchParams.has('q')).toBe(false);
+  });
+
+  it.each(['preview', 'item'])('clears every filter without deleting the %s deep link', async (param) => {
+    openTracked(`/media/history?q=missing&kind=video&collection=col-1&fav=1&local=1&rating=bad&minBytes=104857600&${param}=image%3A0.png`);
+    await screen.findByRole('button', { name: 'Clear filters' });
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 0');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(Object.fromEntries(currentLocation().searchParams)).toEqual({ [param]: 'image:0.png' });
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Favorites' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Bad' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('combobox', { name: 'Video file size' })).toHaveValue('');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 0');
+  });
+});
 
 describe('batch image verification', () => {
   it('sends the selected provider and model to every image in the batch', async () => {

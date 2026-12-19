@@ -11,9 +11,11 @@
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link } from '../lib/router/index.js';
-import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw } from '../components/icons';
+import { Combine, Image as ImageIcon, Film, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import FilePickerButton from '../components/ui/FilePickerButton';
+import SearchField from '../components/ui/SearchField';
+import useUrlParams from '../hooks/useUrlParams';
 import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../lib/fileUpload';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
@@ -74,15 +76,27 @@ const FILTERS = [
 export default function MediaHistory({ galleryRoute = false }) {
   const isGalleryRoute = galleryRoute;
   const pageLabel = isGalleryRoute ? 'media gallery' : 'media history';
-  const [filter, setFilter] = useState('all');
-  const [query, setQuery] = useState('');
-  const [videoSizeOverBytes, setVideoSizeOverBytes] = useState('');
+  const [searchParams, updateParams] = useUrlParams();
+  const kind = searchParams.get('kind');
+  const filter = FILTERS.some(f => f.id === kind) ? kind : 'all';
+  // Keep the location current even when navigation beats the existing 250ms
+  // request debounce in useGalleryPage.
+  const query = searchParams.get('q') || '';
+  const minBytes = searchParams.get('minBytes');
+  const videoSizeOverBytes = filter === 'video' && VIDEO_SIZE_FILTERS.some(([bytes]) => String(bytes) === minBytes) ? minBytes : '';
+  const collectionId = searchParams.get('collection') || '';
+  const favoritesOnly = searchParams.get('fav') === '1';
+  const localOnly = searchParams.get('local') === '1';
+  const rating = searchParams.get('rating');
+  const ratingFilter = rating === 'good' || rating === 'bad' ? rating : null;
+  const hasFilters = filter !== 'all' || Boolean(query || collectionId || favoritesOnly || localOnly || ratingFilter || videoSizeOverBytes);
+  const setFilters = patch => updateParams(patch, { replace: true });
+  const setQuery = value => setFilters({ q: value });
   const [stitchMode, setStitchMode] = useState(false);
   const [showHosting, setShowHosting] = useState(false);
   // The /media/gallery route opens in gallery view; /media/history restores the
   // stored preference. App.jsx passes `galleryRoute` and keys the two routes apart so each remounts.
   const [galleryView, setGalleryView] = useState(() => isGalleryRoute || safeReadStorage(HISTORY_GALLERY_KEY) === '1');
-  const [collectionId, setCollectionId] = useState('');
   const [densityId, setDensityId] = useState(readInitialDensity);
   const density = DENSITIES.find((d) => d.id === densityId) || DENSITIES[1];
   const handleDensityChange = useCallback((id) => {
@@ -111,9 +125,6 @@ export default function MediaHistory({ galleryRoute = false }) {
   // at enqueue: a repeat POST of the same ids returns the live job server-side.
   const stitchJobsRef = useRef(new Set());
   const mounted = useMounted();
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [localOnly, setLocalOnly] = useState(false);
-  const [ratingFilter, setRatingFilter] = useState(null);
   const { annotations, updateAnnotation: saveAnnotation, getCardProps } = useMediaAnnotations();
   const [annotationSaves, setAnnotationSaves] = useState(0);
   const updateAnnotation = useCallback(async (...args) => {
@@ -274,32 +285,18 @@ export default function MediaHistory({ galleryRoute = false }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto sm:flex-1 sm:min-w-[200px]">
-          <div className="relative w-full min-w-0 sm:flex-1 sm:max-w-md">
-            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500 pointer-events-none" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              aria-label={`Search ${pageLabel}`}
-              placeholder="Search prompt, model, character, place…"
-              className="w-full min-h-[44px] pointer-fine:sm:min-h-0 pl-7 pr-12 pointer-fine:sm:pr-8 py-1 bg-port-bg border border-port-border rounded text-xs text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-6 pointer-fine:sm:min-w-6 inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-gray-500 hover:text-white"
-                title="Clear search" aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+          <SearchField
+            label={`Search ${pageLabel}`}
+            value={query}
+            onChange={setQuery}
+            placeholder="Search prompt, model, character, place…"
+            className="min-w-0 sm:flex-1 sm:max-w-md"
+          />
           {collections.length > 0 && (
             <select
               aria-label="Filter by collection"
               value={collectionId}
-              onChange={(e) => setCollectionId(e.target.value)}
+              onChange={(e) => setFilters({ collection: e.target.value })}
               className="min-h-[44px] pointer-fine:sm:min-h-0 w-full sm:w-auto sm:max-w-[220px] rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-xs text-port-text truncate"
             >
               <option value="">All media</option>
@@ -316,8 +313,7 @@ export default function MediaHistory({ galleryRoute = false }) {
               type="button"
               aria-pressed={filter === f.id}
               onClick={() => {
-                setFilter(f.id);
-                if (f.id !== 'video') setVideoSizeOverBytes('');
+                setFilters({ kind: f.id === 'all' ? null : f.id, minBytes: f.id === 'video' ? videoSizeOverBytes : null });
               }}
               className={`min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 rounded-full border ${
                 filter === f.id
@@ -339,12 +335,12 @@ export default function MediaHistory({ galleryRoute = false }) {
           Filters &amp; tools
         </button>
         <div id={filtersAndToolsId} className={`${showFiltersAndTools ? 'flex' : 'hidden'} flex-wrap items-center gap-1 text-xs sm:flex`}>
-          <FavoritesFilterChip active={favoritesOnly} onToggle={() => setFavoritesOnly((v) => !v)} size="md" />
+          <FavoritesFilterChip active={favoritesOnly} onToggle={() => setFilters({ fav: favoritesOnly ? null : '1' })} size="md" />
           <button
             type="button"
             aria-pressed={localOnly}
             onClick={() => {
-              setLocalOnly(value => !value);
+              setFilters({ local: localOnly ? null : '1' });
               setSelected([]);
               setSelectedVerify([]);
             }}
@@ -356,15 +352,14 @@ export default function MediaHistory({ galleryRoute = false }) {
           >
             On this machine
           </button>
-          <RatingFilterChips value={ratingFilter} onChange={setRatingFilter} />
+          <RatingFilterChips value={ratingFilter} onChange={value => setFilters({ rating: value })} />
           <select
             aria-label="Video file size"
             title="Filter by original video size on this machine"
             value={videoSizeOverBytes}
             onChange={event => {
               const value = event.target.value;
-              setVideoSizeOverBytes(value);
-              if (value) setFilter('video');
+              setFilters(value ? { minBytes: value, kind: 'video' } : { minBytes: null });
               setSelected([]);
               setSelectedVerify([]);
             }}
@@ -524,18 +519,33 @@ export default function MediaHistory({ galleryRoute = false }) {
       ) : items.length === 0 ? (
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500 text-sm">
           {query.trim()
-            ? <>No matches for <span className="text-gray-300">"{query}"</span>. <button type="button" onClick={() => setQuery('')} className="text-port-accent hover:underline">Clear search</button></>
+            ? <>No matches for <span className="text-gray-300">"{query}"</span>.</>
             : collectionId
               ? 'No matching media in this collection.'
             : videoSizeOverBytes
               ? 'No videos on this machine match this size filter.'
               : localOnly
               ? 'No matching media on this machine.'
+              : favoritesOnly || ratingFilter
+              ? 'No matching media.'
               : filter === 'video'
               ? <>No videos yet. <Link to="/media/video" className="text-port-accent hover:underline">Generate one →</Link></>
               : filter === 'image'
                 ? <>No images yet. <Link to="/media/image" className="text-port-accent hover:underline">Generate one →</Link></>
                 : <>Nothing here yet. Try <Link to="/media/image" className="text-port-accent hover:underline">Image</Link> or <Link to="/media/video" className="text-port-accent hover:underline">Video</Link>.</>}
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setFilters({ q: null, kind: null, collection: null, fav: null, local: null, rating: null, minBytes: null });
+                setSelected([]);
+                setSelectedVerify([]);
+              }}
+              className="block mx-auto mt-3 port-btn port-btn-secondary"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <>
