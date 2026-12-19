@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from '../../lib/router/index.js';
 import { findEnabledByLabelText } from '../../test/enabledBarrier.js';
 
 vi.mock('../../services/apiSystem.js', () => ({
@@ -509,4 +509,79 @@ it.each([false, true])('retries an unread assignment list (has assignments: %s)'
   await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByText(hasAssignments ? 'Production planning model' : /No assignments match/)).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+describe('AiAssignmentsTab unsaved edits and URL filters', () => {
+  const ROWS = [
+    entry({ id: 'a', label: 'Alpha row', area: 'Brain', assignmentType: 'Scheduled tasks', providerId: 'ollama', model: 'gemma2:9b' }),
+    entry({ id: 'b', label: 'Bravo row', area: 'Memory', assignmentType: 'Creative workflows', providerId: 'openai', model: 'gpt-4o' }),
+  ];
+
+  const LocationProbe = () => <output data-testid="search">{useLocation().search}</output>;
+
+  const renderAt = (url) => render(<MemoryRouter initialEntries={[url]}><AiAssignmentsTab /><LocationProbe /></MemoryRouter>);
+
+  it('writes search, area, type and provider filters to the URL', async () => {
+    getAiAssignments.mockResolvedValue(payload(ROWS));
+    renderAt('/settings/ai-assignments');
+
+    await userEvent.type(await screen.findByLabelText('Search assignments'), 'row');
+    await userEvent.selectOptions(screen.getByLabelText('Filter by area'), 'Brain');
+    await userEvent.selectOptions(screen.getByLabelText('Filter by assignment type'), 'Scheduled tasks');
+    await userEvent.click(screen.getByRole('button', { name: /^Ollama\s*1$/ }));
+
+    const params = new URLSearchParams(screen.getByTestId('search').textContent);
+    expect(Object.fromEntries(params)).toEqual({ q: 'row', area: 'Brain', type: 'Scheduled tasks', provider: 'ollama' });
+  });
+
+  it('restores every filter from the URL on load', async () => {
+    getAiAssignments.mockResolvedValue(payload(ROWS));
+    renderAt('/settings/ai-assignments?area=Memory&type=Creative+workflows&provider=openai&q=bravo');
+
+    expect(await screen.findByText('Bravo row')).toBeInTheDocument();
+    expect(screen.queryByText('Alpha row')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by area')).toHaveValue('Memory');
+    expect(screen.getByLabelText('Filter by assignment type')).toHaveValue('Creative workflows');
+    expect(screen.getByLabelText('Search assignments')).toHaveValue('bravo');
+  });
+
+  it('ignores an area from a stale link that no longer exists', async () => {
+    getAiAssignments.mockResolvedValue(payload(ROWS));
+    renderAt('/settings/ai-assignments?area=Retired');
+    expect(await screen.findByText('Alpha row')).toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by area')).toHaveValue('all');
+  });
+
+  it('parks navigation while a row has an unsaved draft, and discards on confirm', async () => {
+    getAiAssignments.mockResolvedValue(payload(ROWS));
+    const router = createMemoryRouter([
+      { path: '/settings/ai-assignments', element: <AiAssignmentsTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/ai-assignments'] });
+    render(<RouterProvider router={router} />);
+
+    await userEvent.selectOptions(await screen.findByLabelText('Model for Alpha row'), 'qwen3.6:35b');
+    // Filtering is a same-path query change and never trips the guard.
+    await userEvent.type(screen.getByLabelText('Search assignments'), 'a');
+    expect(screen.queryByText(/Discard your unsaved AI assignment edits/)).not.toBeInTheDocument();
+
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.getByText('Discard your unsaved AI assignment edits and leave?')).toBeInTheDocument();
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Elsewhere');
+  });
+
+  it('lets navigation through when no draft differs from the saved row', async () => {
+    getAiAssignments.mockResolvedValue(payload(ROWS));
+    const router = createMemoryRouter([
+      { path: '/settings/ai-assignments', element: <AiAssignmentsTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/ai-assignments'] });
+    render(<RouterProvider router={router} />);
+    await screen.findByText('Alpha row');
+    await act(async () => { await router.navigate('/elsewhere'); });
+    await screen.findByText('Elsewhere');
+  });
 });

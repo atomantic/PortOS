@@ -11,6 +11,9 @@ import { mergeObservedContextWindows, withRuntimeContextWindow } from '../../lib
 import { isOllamaBackedProvider } from '../../lib/providers/providerTypes';
 import Banner from '../ui/Banner';
 import Drawer from '../Drawer';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { buildProviderPayload, findProviderFormError, initialProviderFormData, liveHardwareFor, liveModelsFor } from './providerFormData';
 import ProviderConnectionTab from './ProviderConnectionTab';
@@ -147,6 +150,18 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
     || modelsText !== initialForm.models.join(', ')
     || Boolean(harnessContextDraft || newEnvKey || newEnvValue || newEnvSecret || alsoTui || tuiArgs);
 
+  // Router exits (sidebar, Back, tab close) park behind the route guard; the
+  // drawer's own exits (x, Cancel, Esc) park behind `pendingClose` — a clean
+  // form closes immediately, a save or conversion in flight blocks both.
+  const busy = saving || converting;
+  const routeGuard = useUnsavedChangesGuard(isDirty && !busy);
+  const [pendingClose, setPendingClose] = useState(false);
+  const requestClose = () => {
+    if (busy) return;
+    if (isDirty) setPendingClose(true);
+    else onClose();
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
 
@@ -173,15 +188,37 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
   return (
     <Drawer
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={provider ? 'Edit Provider' : 'Add Provider'}
       subtitle={provider ? provider.name : undefined}
       size="lg"
       tabs={PROVIDER_FORM_TABS}
       activeTab={activeTab}
       onTabChange={setActiveTab}
-      closeOnEsc={!isDirty && !saving && !converting}
+      closeOnEsc={!busy}
       closeOnBackdrop={false}
+      beforeBody={<>
+        <UnsavedChangesConfirm
+          guard={routeGuard}
+          question="Discard your unsaved provider changes and leave?"
+          label="Discard unsaved provider changes"
+          onDiscard={() => { routeGuard.proceed(); onClose(); }}
+        />
+        {pendingClose && isDirty && !routeGuard.blocked && (
+          <InlineConfirmRow
+            className="shrink-0"
+            variant="separator"
+            tone="warning"
+            question="Discard unsaved provider changes?"
+            confirmText="Discard"
+            cancelText="Keep editing"
+            onConfirm={onClose}
+            onCancel={() => setPendingClose(false)}
+            autoFocus
+            aria-label="Discard unsaved provider changes"
+          />
+        )}
+      </>}
     >
         {/* The Drawer body remounts per active tab (key={currentTab}), so this
             whole form subtree is torn down and rebuilt on every tab switch. All
@@ -268,7 +305,7 @@ export default function ProviderForm({ provider, daemonReadiness = null, onClose
           <div className="flex justify-end gap-3 pt-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="px-4 py-2 text-gray-400 hover:text-white"
             >
               Cancel

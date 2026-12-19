@@ -1,16 +1,21 @@
 import ListLoadError from '../ui/ListLoadError';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from '../../lib/router/index.js';
-import { ArrowRight, Bot, RefreshCw, Save, Search } from '../icons';
+import { Link } from '../../lib/router/index.js';
+import { ArrowRight, Bot, RefreshCw, Save } from '../icons';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import FormField from '../ui/FormField';
+import SearchField from '../ui/SearchField.jsx';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm.jsx';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import EffortSelect from '../cos/EffortSelect.jsx';
 import ToolUseWarning from '../ui/ToolUseWarning.jsx';
 import TabPills from '../ui/TabPills.jsx';
 import { getAiAssignments, updateAiAssignment } from '../../services/apiSystem.js';
 import useMediaQuery from '../../hooks/useMediaQuery.js';
+import useSearchQuery from '../../hooks/useSearchQuery.js';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
+import useUrlParams from '../../hooks/useUrlParams.js';
 import useVisionModelIds from '../../hooks/useVisionModelIds.js';
 import useToolUseModelIds from '../../hooks/useToolUseModelIds.js';
 import {
@@ -62,11 +67,16 @@ export default function AiAssignmentsTab() {
   const [data, setData] = useState({ providers: [], assignments: [] });
   const [drafts, setDrafts] = useState({});
   const isLg = useMediaQuery('(min-width: 1024px)');
-  const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(() => searchParams.get('q') || '');
-  const [area, setArea] = useState('all');
-  const [assignmentType, setAssignmentType] = useState('all');
-  const [providerFilter, setProviderFilter] = useState('');
+  // Filters live in the URL (?q=&area=&type=&provider=) so a reload or shared
+  // link keeps the view. Replace-mode writes: filtering is not navigation.
+  const [query, setQuery] = useSearchQuery();
+  const [searchParams, updateParams] = useUrlParams();
+  const areaParam = searchParams.get('area') || 'all';
+  const typeParam = searchParams.get('type') || 'all';
+  const providerFilter = searchParams.get('provider') || '';
+  const setArea = (value) => updateParams({ area: value === 'all' ? null : value }, { replace: true });
+  const setAssignmentType = (value) => updateParams({ type: value === 'all' ? null : value }, { replace: true });
+  const setProviderFilter = (value) => updateParams({ provider: value }, { replace: true });
   const [fromProvider, setFromProvider] = useState('');
   const [fromModel, setFromModel] = useState('');
   const [toProvider, setToProvider] = useState('');
@@ -108,6 +118,11 @@ export default function AiAssignmentsTab() {
     () => ['all', ...Array.from(new Set((data.assignments || []).map((entry) => entry.assignmentType))).filter(Boolean).sort()],
     [data.assignments]
   );
+
+  // A stale shared link naming an area/type that no longer exists falls back to
+  // "all" rather than silently filtering to an empty table the select can't show.
+  const area = areas.includes(areaParam) ? areaParam : 'all';
+  const assignmentType = assignmentTypes.includes(typeParam) ? typeParam : 'all';
 
   const sourceProviders = useMemo(() => {
     const assigned = new Set((data.assignments || []).map((entry) => entry.providerId).filter(Boolean));
@@ -191,6 +206,10 @@ export default function AiAssignmentsTab() {
         count,
       })),
   ]), [data.providers, preProviderFiltered.length, providerCounts]);
+
+  const hasUnsavedDrafts = (data.assignments || []).some((entry) => drafts[entry.id] && !sameDraft(entry, drafts[entry.id]));
+  const anySaving = Object.values(saving).some(Boolean);
+  const routeGuard = useUnsavedChangesGuard(hasUnsavedDrafts && !bulkSaving && !anySaving);
 
   const setDraft = (id, patch) => {
     setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] || {}), ...patch } }));
@@ -388,6 +407,15 @@ export default function AiAssignmentsTab() {
 
   return (
     <div className="min-w-0 space-y-5">
+      <UnsavedChangesConfirm
+        guard={routeGuard}
+        question="Discard your unsaved AI assignment edits and leave?"
+        label="Discard unsaved AI assignment edits"
+        onDiscard={() => {
+          setDrafts(Object.fromEntries((data.assignments || []).map((entry) => [entry.id, getDraft(entry)])));
+          routeGuard.proceed();
+        }}
+      />
       <div className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-gray-200">
@@ -513,18 +541,13 @@ export default function AiAssignmentsTab() {
       </div>
 
       <div className="flex flex-col lg:flex-row gap-2">
-        <div className="relative flex-1">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-          <FormField label="Search assignments" labelClassName="sr-only" className="flex-1">
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search assignments"
-              aria-label="Search assignments"
-              className="w-full bg-port-bg border border-port-border rounded pl-9 pr-3 py-2 text-sm text-white"
-            />
-          </FormField>
-        </div>
+        <SearchField
+          label="Search assignments"
+          placeholder="Search assignments"
+          value={query}
+          onChange={setQuery}
+          className="flex-1"
+        />
         <FormField label="Filter by area" labelClassName="sr-only" className="contents">
           <select value={area} onChange={(e) => setArea(e.target.value)} aria-label="Filter by area" className="bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white">
             {areas.map((a) => <option key={a} value={a}>{a === 'all' ? 'All areas' : a}</option>)}
