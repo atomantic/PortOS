@@ -1,11 +1,9 @@
 /**
- * `useMediaUsages(keys?)` → `{ '<kind>:<ref>': usages[] }`, the records using each media file, shared
- * by every mounted consumer. Only the keys on screen are looked up (`POST /media/usages/lookup`), so a
- * page never downloads the whole cross-app index; `keys` adds a consumer's keys to that set.
+ * `useMediaUsages(keys?)` → `{ '<kind>:<ref>': usages[] }`, the records using each on-screen media file.
  *
- * `noteMediaUsageKey(key)` registers one card's key (`useMediaAnnotations().getCardProps`);
- * `refreshMediaUsages()` re-checks the active keys after a delete. Use when: A media card or viewer
- * that shows where an item is used, or guards its delete.
+ * Looks up only visible keys (`POST /media/usages/lookup`); `noteMediaUsageKey(key)` and
+ * `refreshMediaUsages()` register a card and re-check after a delete. Use when: A media card or viewer
+ * shows where an item is used, or guards its delete.
  */
 
 import { subscribeSocketReconcile } from './useSocketEvent';
