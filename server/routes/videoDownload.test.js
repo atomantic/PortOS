@@ -132,6 +132,15 @@ describe('video download routes (#1946)', () => {
     expect(svc.cancelVideoDownload).toHaveBeenCalledWith('job-1');
   });
 
+  it('POST /:jobId/cancel maps an unknown job to 404 and a finalizing one to 409', async () => {
+    svc.cancelVideoDownload.mockReturnValueOnce(false);
+    expect((await request(app).post('/api/devtools/video-download/job-1/cancel')).status).toBe(404);
+    svc.cancelVideoDownload.mockReturnValueOnce({ ok: false, code: 'ALREADY_TERMINAL' });
+    const r = await request(app).post('/api/devtools/video-download/job-1/cancel');
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('ALREADY_TERMINAL');
+  });
+
   // `yt-dlp` has to stay a literal first segment rather than falling into
   // `/:jobId/events`, the same collision `downloads` is guarded against above.
   it('GET /yt-dlp reports update status instead of being read as a jobId', async () => {
