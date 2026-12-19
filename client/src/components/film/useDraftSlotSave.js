@@ -1,0 +1,115 @@
+// One queued save loop for a draft version's Film slot (soundtrack, finishing, blocking), shared so a failed save behaves the same everywhere.
+
+import { createElement, useRef, useState } from 'react';
+import useMounted from '../../hooks/useMounted';
+import toast from '../ui/Toast';
+
+/**
+ * `save({ draftId, body, meta, baseRevision })` persists one body. Edits made while a save runs
+ * coalesce into the next one, sent with the revision the previous save returned. A 409 drops the
+ * edit and calls `onConflict`; any other failure keeps the edit on screen (`pending`, `error`) until
+ * `retry()` or a newer edit. `commit(transform, { base, meta })` applies `transform` to the latest
+ * desired body (or `base`); a null/identical result is ignored.
+ */
+export default function useDraftSlotSave({ work, draftId, slot, baseRevision, save, onChange, onConflict, onSettled, label }) {
+  const [pending, setPending] = useState(null);
+  const [error, setError] = useState(null);
+  const desired = useRef(null);
+  const queued = useRef(null);
+  const kept = useRef(null);
+  const running = useRef(false);
+  const toastId = useRef(null);
+  const mounted = useMounted();
+  const latest = useRef({});
+  latest.current = { work, save, onChange, onConflict, onSettled, slot, label };
+
+  const clearError = () => {
+    kept.current = null;
+    if (toastId.current) toast.dismiss(toastId.current);
+    toastId.current = null;
+    if (mounted.current) setError(null);
+  };
+
+  const flush = async () => {
+    running.current = true;
+    // Revisions this run produced, ahead of the next render's stored value.
+    const savedRevisions = new Map();
+    let outcome = 'saved';
+    while (queued.current) {
+      const next = queued.current;
+      queued.current = null;
+      const base = savedRevisions.has(next.draftId) ? savedRevisions.get(next.draftId) : next.baseRevision;
+      let result = null;
+      let failure = null;
+      try {
+        result = await latest.current.save({ ...next, baseRevision: base });
+      } catch (err) {
+        failure = err;
+      }
+      if (failure) {
+        queued.current = null;
+        if (failure.status === 409) {
+          outcome = 'conflict';
+        } else {
+          outcome = 'failed';
+          kept.current = next;
+          // The kept edit retries against whatever revision is latest then.
+          savedRevisions.delete(next.draftId);
+          const message = failure.message || 'Save failed';
+          if (mounted.current) setError(message);
+          toastId.current = toast.error((t) => createElement(
+            'span', { className: 'flex items-center gap-3' },
+            `${latest.current.label} save failed: ${message}`,
+            createElement('button', {
+              type: 'button',
+              className: 'min-h-[44px] px-3 rounded border border-port-border text-white hover:bg-port-border/50 focus:outline-none focus:ring-2 focus:ring-port-accent',
+              onClick: () => { toast.dismiss(t.id); retryRef.current(); },
+            }, 'Retry'),
+          ), { duration: Infinity, label: `${latest.current.label} save failed` });
+        }
+        break;
+      }
+      savedRevisions.set(next.draftId, result.revision);
+      // Merge only this slot: adopting other server fields would move the prose editor's conflict baseline past text it has not loaded.
+      const slotName = latest.current.slot;
+      latest.current.onChange((current) => ({
+        ...current,
+        drafts: current.drafts.map((draft) => (draft.id === next.draftId ? { ...draft, [slotName]: result } : draft)),
+      }));
+    }
+    running.current = false;
+    if (outcome === 'failed') return;
+    desired.current = null;
+    if (mounted.current) setPending(null);
+    latest.current.onSettled?.();
+    if (outcome === 'conflict') latest.current.onConflict?.();
+  };
+
+  const enqueue = (item) => {
+    queued.current = item;
+    if (!running.current) flush();
+  };
+
+  const commit = (transform, { base, meta } = {}) => {
+    if (!draftId) return;
+    const from = desired.current ?? base;
+    const body = transform(from);
+    if (body == null || body === from) return;
+    clearError();
+    desired.current = body;
+    setPending(body);
+    enqueue({ draftId, body, meta, baseRevision: baseRevision ?? null });
+  };
+
+  const retry = () => {
+    const item = kept.current;
+    if (!item || running.current) return;
+    const storedRevision = latest.current.work.drafts?.find((draft) => draft.id === item.draftId)?.[latest.current.slot]?.revision;
+    clearError();
+    enqueue({ ...item, baseRevision: storedRevision ?? null });
+  };
+  const retryRef = useRef(retry);
+  retryRef.current = retry;
+
+  return { pending, commit, retry, error };
+}

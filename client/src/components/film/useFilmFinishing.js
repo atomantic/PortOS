@@ -1,29 +1,17 @@
 // Persist the active draft version's film look and per-shot finishing effects, one save at a time.
 
-import { useCallback, useRef, useState } from 'react';
-import useMounted from '../../hooks/useMounted';
+import { useCallback, useState } from 'react';
+import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
+import { cleanShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
 import { saveWritersRoomFinishing } from '../../services/apiWritersRoom';
-import toast from '../ui/Toast';
 
 const EMPTY_SHOTS = {};
 
 function applyShotPatch(shots, sceneId, patch) {
-  const prev = shots[sceneId] || {};
-  const merged = { ...prev, ...patch };
-  const cleaned = {};
-  if (merged.filmLook != null) {
-    const normalized = normalizeFilmLook(merged.filmLook);
-    if (normalized) cleaned.filmLook = normalized;
-  }
-  if (merged.transitionIn) cleaned.transitionIn = merged.transitionIn;
-  if (merged.transitionOut) cleaned.transitionOut = merged.transitionOut;
-  if (merged.wipeIn) cleaned.wipeIn = merged.wipeIn;
-  if (merged.wipeOut) cleaned.wipeOut = merged.wipeOut;
-  if (merged.cutEffect) cleaned.cutEffect = merged.cutEffect;
-  if (Array.isArray(merged.glitches) && merged.glitches.length > 0) cleaned.glitches = merged.glitches;
+  const cleaned = cleanShotFinishing({ ...shots[sceneId], ...patch });
   const next = { ...shots };
-  if (Object.keys(cleaned).length > 0) next[sceneId] = cleaned;
+  if (cleaned) next[sceneId] = cleaned;
   else delete next[sceneId];
   return next;
 }
@@ -36,59 +24,18 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   // `liveLook` updates on every slider drag; `pending` holds the latest committed payload in flight.
   const [liveLook, setLiveLook] = useState(undefined);
-  const [pending, setPending] = useState(null);
-  const desired = useRef(null);
-  const queued = useRef(null);
-  const running = useRef(false);
-  const mounted = useMounted();
+  const { pending, commit: commitSlot } = useDraftSlotSave({
+    work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
+    onSettled: () => setLiveLook(undefined),
+    save: ({ draftId: id, body, baseRevision }) => saveWritersRoomFinishing(
+      work.id, id, { filmLook: body.filmLook, shots: body.shots, baseRevision }, { silent: true },
+    ),
+  });
 
-  const flushRef = useRef(null);
-  flushRef.current = async () => {
-    running.current = true;
-    const saved = new Map();
-    while (queued.current) {
-      const next = queued.current;
-      queued.current = null;
-      const baseRevision = saved.has(next.draftId) ? saved.get(next.draftId) : next.baseRevision;
-      const result = await saveWritersRoomFinishing(
-        work.id,
-        next.draftId,
-        { filmLook: next.filmLook, shots: next.shots, baseRevision },
-        { silent: true },
-      ).catch((err) => {
-        if (mounted.current) toast.error(`Finishing save failed: ${err.message}`);
-        return null;
-      });
-      if (!result) {
-        queued.current = null;
-        onConflict?.();
-        break;
-      }
-      saved.set(next.draftId, result.revision);
-      // Merge only `finishing`: adopting other server fields could move the prose conflict baseline.
-      onChange((current) => ({
-        ...current,
-        drafts: current.drafts.map((draft) => (draft.id === next.draftId ? { ...draft, finishing: result } : draft)),
-      }));
-    }
-    running.current = false;
-    desired.current = null;
-    if (mounted.current) {
-      setPending(null);
-      setLiveLook(undefined);
-    }
-  };
-
-  const commit = useCallback((transform) => {
-    if (!draftId) return;
-    const current = desired.current ?? { filmLook: serverLook, shots: serverShots };
-    const next = transform(current);
-    desired.current = next;
-    queued.current = { draftId, filmLook: next.filmLook, shots: next.shots, baseRevision: stored?.revision ?? null };
-    setPending(next);
+  const commit = (transform) => {
     setLiveLook(undefined);
-    if (!running.current) flushRef.current();
-  }, [draftId, serverLook, serverShots, stored?.revision]);
+    commitSlot(transform, { base: { filmLook: serverLook, shots: serverShots } });
+  };
 
   const setFilmLookLocal = useCallback((nextLook) => {
     const normalized = nextLook ? normalizeFilmLook(nextLook) : null;

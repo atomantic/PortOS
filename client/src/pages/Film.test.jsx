@@ -370,6 +370,62 @@ describe('Film soundtrack', () => {
     expect(screen.getByLabelText('Dialogue level')).toHaveValue('1');
   });
 
+  describe('failed saves', () => {
+    const stored = [track('score', 'score.wav')];
+    const openSoundtrack = async () => {
+      getWritersRoomWork.mockResolvedValue({
+        ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', soundtrack: { revision: 'r1', tracks: stored } }],
+      });
+      open('/film/example');
+      await screen.findByText('A boat drifts.');
+      fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    };
+
+    it('keeps the edit visible after a server error and saves it on Retry', async () => {
+      saveWritersRoomSoundtrack.mockRejectedValueOnce(Object.assign(new Error('Disk full'), { status: 500 }));
+      saveWritersRoomSoundtrack.mockImplementation(async (_id, _draftId, { tracks }) => ({ revision: 'r2', tracks }));
+      await openSoundtrack();
+      const reads = getWritersRoomWork.mock.calls.length;
+      fireEvent.click(screen.getByLabelText('Mute Score'));
+      expect(await screen.findByText(/Not saved: Disk full/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Mute Score')).toBeChecked();
+      expect(getWritersRoomWork.mock.calls).toHaveLength(reads);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(2));
+      expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
+        tracks: [{ ...stored[0], muted: true }], baseRevision: 'r1',
+      }, { silent: true });
+      await waitFor(() => expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument());
+      expect(screen.getByLabelText('Mute Score')).toBeChecked();
+    });
+
+    it('reloads the draft and drops the edit when the save is refused as stale', async () => {
+      saveWritersRoomSoundtrack.mockRejectedValueOnce(Object.assign(new Error('Changed elsewhere'), { status: 409 }));
+      await openSoundtrack();
+      const reads = getWritersRoomWork.mock.calls.length;
+      fireEvent.click(screen.getByLabelText('Mute Score'));
+      await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(reads));
+      await waitFor(() => expect(screen.getByLabelText('Mute Score')).not.toBeChecked());
+      expect(screen.queryByText(/Not saved/)).not.toBeInTheDocument();
+    });
+
+    it('sends edits made during a save next, in order, with the revision the previous save returned', async () => {
+      let release;
+      saveWritersRoomSoundtrack.mockImplementationOnce((_id, _draftId, { tracks }) => new Promise((resolve) => { release = () => resolve({ revision: 'r2', tracks }); }));
+      saveWritersRoomSoundtrack.mockImplementation(async (_id, _draftId, { tracks }) => ({ revision: 'r3', tracks }));
+      await openSoundtrack();
+      fireEvent.click(screen.getByLabelText('Mute Score'));
+      await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1));
+      fireEvent.change(screen.getByLabelText('Score level'), { target: { value: '0.5' } });
+      expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1);
+      release();
+      await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(2));
+      expect(saveWritersRoomSoundtrack.mock.calls[1][2]).toEqual({
+        tracks: [{ ...stored[0], muted: true, gain: 0.5 }], baseRevision: 'r2',
+      });
+    });
+  });
+
   it('imports a local file and binds it to the active draft version', async () => {
     getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one' }] });
     uploadMusicLibraryFile.mockResolvedValue({ filename: 'music-1.wav' });
