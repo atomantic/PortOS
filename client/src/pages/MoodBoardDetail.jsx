@@ -415,6 +415,7 @@ function MoodBoardEditor({ id }) {
               size="xs"
               stretch
               mobileCompact
+              showActiveMobileLabel={false}
               tabs={BOARD_TOOLS}
               activeTab={activeTool}
               onChange={selectTool}
