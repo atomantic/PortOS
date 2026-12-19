@@ -849,6 +849,96 @@ describe('GitTab branch row accessibility', () => {
   });
 });
 
+describe('GitTab branch panel keyboard and screen-reader support', () => {
+  beforeEach(() => {
+    getBranches.mockResolvedValue({
+      branches: [
+        { name: 'main', current: true, tracking: 'origin/main', ahead: 0, behind: 0, isDefault: true, merged: false },
+        { name: 'feature/work', current: false, tracking: 'origin/feature/work', ahead: 2, behind: 1, isDefault: false, merged: true },
+      ],
+    });
+    getRemoteBranches.mockResolvedValue({
+      branches: [
+        { name: 'main', fullRef: 'refs/remotes/origin/main', merged: false, hasLocal: true, isDefault: true, isProtected: false },
+        { name: 'origin/old', fullRef: 'refs/remotes/origin/old', merged: true, hasLocal: false, isDefault: false, isProtected: false },
+      ],
+      defaultBranch: 'main',
+    });
+  });
+
+  it('moves focus into the bulk cleanup group and back to its trigger on Cancel and Escape, local and remote', async () => {
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+
+    for (const [panel, group] of [
+      ['local', 'Confirm delete of all merged local branches'],
+      ['remote', 'Confirm delete of all merged remote branches'],
+    ]) {
+      const clean = async () => {
+        const all = await screen.findAllByRole('button', { name: 'Clean 1 merged' });
+        return panel === 'local' ? all[0] : all[all.length - 1];
+      };
+      fireEvent.click(await clean());
+      const confirmGroup = screen.getByRole('group', { name: group });
+      expect(confirmGroup).toHaveFocus();
+
+      fireEvent.click(confirmGroup.querySelector('button:last-of-type'));
+      expect(screen.queryByRole('group', { name: group })).toBeNull();
+      expect(document.activeElement).toHaveAccessibleName('Clean 1 merged');
+
+      fireEvent.click(await clean());
+      fireEvent.keyDown(screen.getByRole('group', { name: group }), { key: 'Escape' });
+      expect(screen.queryByRole('group', { name: group })).toBeNull();
+      expect(document.activeElement).toHaveAccessibleName('Clean 1 merged');
+    }
+    expect(cleanupMergedBranches).not.toHaveBeenCalled();
+  });
+
+  it('dismisses row-level merge, delete and remote-delete confirmations on Escape and restores trigger focus', async () => {
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+
+    for (const [trigger, group] of [
+      ['Merge feature/work into current branch', 'Confirm merge of feature/work into current branch'],
+      ['Delete feature/work', 'Confirm delete feature/work'],
+      ['Delete branch origin/old', 'Confirm delete branch origin/old'],
+    ]) {
+      fireEvent.click(await screen.findByRole('button', { name: trigger }));
+      const confirmGroup = screen.getByRole('group', { name: group });
+      fireEvent.keyDown(confirmGroup.querySelector('button'), { key: 'Escape' });
+      expect(screen.queryByRole('group', { name: group })).toBeNull();
+      expect(screen.getByRole('button', { name: trigger })).toHaveFocus();
+    }
+    expect(mergeBranch).not.toHaveBeenCalled();
+  });
+
+  it('announces the current local branch and default remote branch to screen readers', async () => {
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+
+    const current = await screen.findByText('(current branch)');
+    expect(current).toHaveClass('sr-only');
+    expect(screen.getAllByText('(current branch)')).toHaveLength(1);
+    const def = await screen.findByText('(default branch)');
+    expect(def).toHaveClass('sr-only');
+    expect(screen.getAllByText('(default branch)')).toHaveLength(1);
+  });
+
+  it('gives every branch action button a 44px coarse-pointer hit area', async () => {
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+
+    const names = [
+      'Checkout feature/work', 'Push feature/work', 'Sync main',
+      'Merge feature/work into current branch', 'Delete feature/work', 'Delete branch origin/old',
+      'Checkout origin/old locally',
+    ];
+    for (const name of names) {
+      const btn = await screen.findByRole('button', { name });
+      expect(btn, name).toHaveClass('pointer-coarse:min-h-11', 'pointer-coarse:min-w-11');
+    }
+    for (const btn of screen.getAllByRole('button', { name: 'Clean 1 merged' })) {
+      expect(btn).toHaveClass('pointer-coarse:min-h-11');
+    }
+  });
+});
+
 describe('GitTab concurrent Git mutations', () => {
   const aheadDefault = {
     ...GIT_INFO, branch: 'main', status: { clean: true, files: [] }, originComparison: { ahead: 1, behind: 11 },

@@ -9,13 +9,15 @@ function LocalBranchRow({ branch, actions }) {
     cleaningUp, mergedDeleteConfirm, setMergedDeleteConfirm,
     handleCheckout, handlePush, handleSync, handleMerge, handleCleanupMerged,
   } = actions;
-  const { triggerRef: mergeTriggerRef, confirmRef: mergeConfirmRef } = useRowConfirmFocus(
+  const { triggerRef: mergeTriggerRef, confirmProps: mergeConfirmProps } = useRowConfirmFocus(
     mergeConfirm === branch.name,
     mergeConfirm,
+    () => setMergeConfirm(null),
   );
-  const { triggerRef: deleteTriggerRef, confirmRef: deleteConfirmRef } = useRowConfirmFocus(
+  const { triggerRef: deleteTriggerRef, confirmProps: deleteConfirmProps } = useRowConfirmFocus(
     mergedDeleteConfirm === branch.name,
     mergedDeleteConfirm,
+    () => setMergedDeleteConfirm(null),
   );
   return (
     <div
@@ -29,6 +31,7 @@ function LocalBranchRow({ branch, actions }) {
         )}
         <span className={`text-sm truncate ${branch.current ? 'text-port-accent font-medium' : 'text-gray-300'}`}>
           {branch.name}
+          {branch.current && <span className="sr-only"> (current branch)</span>}
         </span>
         {branch.merged && (
           <span className="flex items-center gap-1 text-xs text-port-success px-1.5 py-0.5 bg-port-success/10 rounded shrink-0">
@@ -102,9 +105,7 @@ function LocalBranchRow({ branch, actions }) {
         {!branch.current && (
           mergeConfirm === branch.name ? (
             <div
-              ref={mergeConfirmRef}
-              role="group"
-              tabIndex={-1}
+              {...mergeConfirmProps}
               aria-label={`Confirm merge of ${branch.name} into current branch`}
               className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
             >
@@ -138,9 +139,7 @@ function LocalBranchRow({ branch, actions }) {
         {branch.merged && !branch.current && !branch.isDefault && (
           mergedDeleteConfirm === branch.name ? (
             <div
-              ref={deleteConfirmRef}
-              role="group"
-              tabIndex={-1}
+              {...deleteConfirmProps}
               aria-label={`Confirm delete ${branch.name}`}
               className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
             >
@@ -183,6 +182,11 @@ function LocalBranchRow({ branch, actions }) {
 // `useBranchActions` so it survives the reload spinner.
 export default function LocalBranchesPanel({ appId, branches, branchesError, loading, onRetry, actions }) {
   const { reconciling, handleReconcileBranches, cleaningUp, cleanupConfirm, setCleanupConfirm, handleCleanupMerged } = actions;
+  const { triggerRef: cleanupTriggerRef, confirmProps: cleanupConfirmProps } = useRowConfirmFocus(
+    cleanupConfirm === 'local',
+    cleanupConfirm,
+    () => setCleanupConfirm(false),
+  );
 
   // Keep the action visible for every merged local branch so a worktree-held
   // branch does not make the cleanup affordance disappear. Cleanup now tears the
@@ -214,6 +218,7 @@ export default function LocalBranchesPanel({ appId, branches, branchesError, loa
           )}
           {localMergedCount > 0 && !cleanupConfirm && (
             <button
+              ref={cleanupTriggerRef}
               onClick={() => setCleanupConfirm('local')}
               disabled={!!cleaningUp}
               title={localCleanupTitle}
@@ -229,7 +234,11 @@ export default function LocalBranchesPanel({ appId, branches, branchesError, loa
             </span>
           )}
           {cleanupConfirm === 'local' && (
-            <div className="flex flex-wrap items-center gap-1">
+            <div
+              {...cleanupConfirmProps}
+              aria-label="Confirm delete of all merged local branches"
+              className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
+            >
               <button
                 onClick={() => handleCleanupMerged()}
                 disabled={!!cleaningUp}
