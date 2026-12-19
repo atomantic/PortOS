@@ -6,3 +6,6 @@
 data
 logs
 client/dist
+
+/pilot.env
+/portos-image.tar.gz
