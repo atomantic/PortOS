@@ -1,5 +1,3 @@
-// @vitest-environment node
-
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const handlers = vi.hoisted(() => ({}));
@@ -12,11 +10,12 @@ vi.mock('../components/ui/Toast', () => {
   return { default: toastFn };
 });
 
-import { listUniverseNames, getApps } from './apiNavNames.js';
+import { listUniverseNames, getApps, navReadsReady } from './apiNavNames.js';
 
 const ok = (json) => ({ ok: true, status: 200, json: async () => json });
 
-beforeEach(() => {
+beforeEach(async () => {
+  await navReadsReady;
   vi.useFakeTimers();
   global.fetch = vi.fn(async () => ok([{ id: 'u1', name: 'One' }]));
 });

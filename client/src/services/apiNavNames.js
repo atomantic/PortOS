@@ -6,7 +6,6 @@
  */
 
 import { request, singleFlightRead, invalidateReads } from './apiCore.js';
-import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 
 export const listMusicVideoProjectNames = (options = {}) => request('/music-video/names', options);
 export const listPipelineSeriesNames = (options = {}) => request('/pipeline/series/names', options);
@@ -20,8 +19,16 @@ const sharedRead = (endpoint, options) => {
 };
 
 // Record events make the short snapshot stale immediately.
-subscribeSocketEvent('universe:changed', () => invalidateReads('/universe-builder/names'));
-subscribeSocketEvent('apps:changed', () => invalidateReads('/apps'));
+// Loaded lazily and only in a browser: this module is also imported from non-UI
+// (server-side test) graphs that have no React/socket packages installed.
+export const navReadsReady = typeof window === 'undefined'
+  ? Promise.resolve()
+  : import('../hooks/useSocketEvent').then(({ subscribeSocketEvent }) => {
+      subscribeSocketEvent('universe:changed', () => invalidateReads('/universe-builder/names'));
+      subscribeSocketEvent('apps:changed', () => invalidateReads('/apps'));
+      // Reconnect reconciliation must read fresh data, not a pre-disconnect snapshot.
+      subscribeSocketEvent('connect', () => { invalidateReads('/universe-builder/names'); invalidateReads('/apps'); });
+    }).catch((err) => console.log(`ℹ️ Nav read invalidation unavailable: ${err?.message || err}`));
 
 // `options` lets a caller that owns its own error toast pass `{ silent: true }`
 // so request() doesn't also toast — see AGENTS.md "Custom catch ⇒ silent: true".
