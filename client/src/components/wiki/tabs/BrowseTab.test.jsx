@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
+import { MemoryRouter, useLocation, useNavigate } from '../../../lib/router/index.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import BrowseTab from './BrowseTab';
 import { createNote, getNote, getNotesVaultTags, updateNote } from '../../../services/apiNotes.js';
@@ -352,5 +352,87 @@ describe('BrowseTab workbench', () => {
     expect(saved).toHaveBeenCalledWith(created, 'wiki/entities');
     expect(getNote).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('BrowseTab unsaved edit guard (#24352)', () => {
+  const notePath = '?vault=v1&note=wiki%2Fsources%2Fexample.md';
+  const startEditing = async () => {
+    renderTab([`/wiki/browse${notePath}`]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    return screen.getByLabelText('Note content');
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getNote.mockImplementation(async (_vault, path) => (path === linkedNote.path ? linkedNote : sampleNote));
+  });
+
+  it('confirms before another page replaces a dirty buffer; Keep editing preserves it verbatim', async () => {
+    const editor = await startEditing();
+    fireEvent.change(editor, { target: { value: 'my unsaved words' } });
+    fireEvent.click(screen.getByRole('button', { name: 'linked' }));
+
+    expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('example.md');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Note content')).toHaveValue('my unsaved words');
+    expect(screen.getByTestId('location')).toHaveTextContent('example.md');
+  });
+
+  it('Discard completes the requested page switch', async () => {
+    const editor = await startEditing();
+    fireEvent.change(editor, { target: { value: 'my unsaved words' } });
+    fireEvent.click(screen.getByRole('button', { name: 'linked' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('linked.md'));
+    expect(screen.queryByLabelText('Note content')).toBeNull();
+  });
+
+  it('switches pages with no prompt when Edit mode was entered but nothing changed', async () => {
+    await startEditing();
+    fireEvent.click(screen.getByRole('button', { name: 'linked' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('linked.md'));
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
+  });
+
+  it('guards the Cancel button', async () => {
+    const editor = await startEditing();
+    fireEvent.change(editor, { target: { value: 'edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Note content')).toHaveValue('edited');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByLabelText('Note content')).toBeNull();
+  });
+
+  it('parks vault switches and route exits behind the confirm', async () => {
+    let go;
+    function Nav() { go = useNavigate(); return null; }
+    render(
+      <MemoryRouter initialEntries={[`/wiki/browse${notePath}`]}>
+        <BrowseTab vaultId="v1" notes={notes} rawNotes={[]} allNotes={notes} onRefresh={() => {}} onNoteCreated={vi.fn()} />
+        <LocationProbe /><Nav />
+      </MemoryRouter>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Note content'), { target: { value: 'edited' } });
+
+    act(() => { go('/wiki/browse?vault=v2&note=wiki%2Fsources%2Fexample.md', { replace: true }); });
+    expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent('vault=v1');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+    act(() => { go('/wiki/graph'); });
+    expect(await screen.findByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/wiki/graph'));
+  });
+
+  it('cancels a clean edit immediately', async () => {
+    await startEditing();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Note content')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
   });
 });
