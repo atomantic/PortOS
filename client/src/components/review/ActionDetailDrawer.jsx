@@ -4,6 +4,7 @@ import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import RequiredCiMigrationApproval from './RequiredCiMigrationApproval';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
+import XDraftAttachments from '../x/XDraftAttachments';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
@@ -171,6 +172,9 @@ export default function ActionDetailDrawer({
         ) : (
           <div className="space-y-2">
             <p className="text-sm text-gray-300 break-words">{item.summary || 'No additional context.'}</p>
+            {item.source === 'x' && item.xDraft?.attachments?.length > 0 && (
+              <XDraftAttachments attachments={item.xDraft.attachments} state="pending_review" />
+            )}
             {item.sourceWatchChange?.before && (
               <p className="text-sm text-gray-400 break-words">Previous page excerpt · {item.sourceWatchChange.before}</p>
             )}

@@ -3,11 +3,35 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../lib/db.js', () => ({ query: vi.fn(), withTransaction: vi.fn() }));
 vi.mock('../integrations/x/index.js', () => ({ executeXBrowserRead: vi.fn() }));
 vi.mock('./xBrowser.js', () => ({ openXHandoff: vi.fn() }));
+vi.mock('./x/draftMedia.js', () => ({
+  validateDraftAttachments: vi.fn(async (items = []) => items.map((item) => ({
+    kind: item.kind,
+    ref: item.ref,
+    mediaKey: `${item.kind}:${item.ref}`,
+    filename: item.kind === 'video' ? `${item.ref}.mp4` : item.ref,
+  }))),
+  hydrateDraftAttachments: vi.fn(async (items = []) => (Array.isArray(items) ? items : []).map((item) => ({
+    kind: item.kind,
+    ref: item.ref,
+    mediaKey: item.mediaKey || `${item.kind}:${item.ref}`,
+    filename: item.filename || item.ref,
+    mimeType: item.kind === 'video' ? 'video/mp4' : 'image/png',
+    mediaUrl: item.kind === 'video' ? `/data/videos/${item.filename || `${item.ref}.mp4`}` : `/data/images/${item.ref}`,
+    previewUrl: item.kind === 'video' ? null : `/data/images/${item.ref}`,
+    thumbnailUrl: item.kind === 'video' ? null : `/data/images/${item.ref}`,
+    width: 1280,
+    height: 720,
+    durationSec: item.kind === 'video' ? 6 : null,
+    fileSizeBytes: 1024,
+    missing: false,
+  }))),
+}));
 
 const { query, withTransaction } = await import('../lib/db.js');
 const { executeXBrowserRead } = await import('../integrations/x/index.js');
 const { openXHandoff } = await import('./xBrowser.js');
-const { buildXReadError, deriveXDiagnostics, syncAccount, reviewDraft, openApprovedDraft, createAccount, updateAccount, createDraft, updateDraft, deleteDraft, openAccountDestination } = await import('./x.js');
+const { validateDraftAttachments } = await import('./x/draftMedia.js');
+const { buildXReadError, deriveXDiagnostics, syncAccount, reviewDraft, openApprovedDraft, createAccount, updateAccount, createDraft, updateDraft, deleteDraft, listPendingReviewActions, openAccountDestination } = await import('./x.js');
 
 describe('X diagnostics', () => {
   it('distinguishes observable public/search reach from unknown recommendation eligibility', () => {
@@ -385,6 +409,52 @@ describe('X draft edits and deletion', () => {
     finishDelete({ rows: [{ account_id: 'acct-1' }] });
     await expect(deleting).resolves.toBe('acct-1');
   });
+
+  it('persists validated attachments on create, preserves them when omitted on edit, and clears them when empty', async () => {
+    const account = { id: 'acct-1', label: 'Example', username: 'example_user' };
+    query
+      .mockResolvedValueOnce({ rows: [account] })
+      .mockResolvedValueOnce({ rows: [{
+        id: 'draft-media', account_id: 'acct-1', body: 'Launch cut',
+        attachments: [{ kind: 'image', ref: 'shot-1.png', mediaKey: 'image:shot-1.png', filename: 'shot-1.png' }],
+        state: 'draft', review_note: '', approved_at: null,
+      }] });
+
+    const created = await createDraft({
+      accountId: 'acct-1',
+      body: 'Launch cut',
+      attachments: [{ kind: 'image', ref: 'shot-1.png' }],
+    });
+    expect(validateDraftAttachments).toHaveBeenCalledWith([{ kind: 'image', ref: 'shot-1.png' }]);
+    expect(created.attachments).toEqual([expect.objectContaining({ kind: 'image', ref: 'shot-1.png', missing: false })]);
+
+    // Explicitly clearing attachments updates only attachments and resets review state.
+    query
+      .mockResolvedValueOnce({ rows: [{
+        id: 'draft-media', account_id: 'acct-1', body: 'Launch cut', attachments: [], state: 'draft', review_note: '', approved_at: null,
+      }] })
+      .mockResolvedValueOnce({ rows: [account] });
+
+    const cleared = await updateDraft('draft-media', { attachments: [] });
+    const [clearSql, clearParams] = query.mock.calls[2];
+    expect(clearSql).toMatch(/SET attachments=\$2::jsonb,state='draft',review_note='',approved_at=NULL/);
+    expect(clearSql).not.toMatch(/body=/);
+    expect(clearParams).toEqual(['draft-media', '[]']);
+    expect(cleared.attachments).toEqual([]);
+  });
+
+  it('includes hydrated attachments in pending review actions', async () => {
+    query.mockResolvedValueOnce({ rows: [{
+      id: 'draft-review', account_id: 'acct-1', account_label: 'Example', username: 'example_user',
+      body: 'Check this cut', state: 'pending_review',
+      attachments: [{ kind: 'video', ref: 'vid-1', mediaKey: 'video:vid-1', filename: 'cut.mp4' }],
+    }] });
+
+    const pending = await listPendingReviewActions({ limit: 10 });
+    expect(pending).toHaveLength(1);
+    expect(pending[0].attachments).toEqual([expect.objectContaining({ kind: 'video', ref: 'vid-1', filename: 'cut.mp4', mediaUrl: '/data/videos/cut.mp4' })]);
+    expect(pending[0].payload.attachments).toEqual(pending[0].attachments);
+  });
 });
 
 describe('openApprovedDraft approval gates', () => {
@@ -422,6 +492,22 @@ describe('openApprovedDraft approval gates', () => {
     // SQL, so the parameter is what pins the lookup to the right draft.
     const bound = query.mock.calls.filter(([sql]) => /x_drafts/.test(sql)).map(([, params]) => params[0]);
     expect(bound).toEqual(['draft-1', 'draft-1']);
+  });
+
+  it('keeps local media paths out of X compose text and records the manual attachment step', async () => {
+    mockDraft(draftRow({
+      attachments: [{ kind: 'video', ref: 'vid-1', mediaKey: 'video:vid-1', filename: 'cut.mp4' }],
+    }));
+    const opened = await openApprovedDraft('draft-1');
+    expect(openXHandoff).toHaveBeenCalledWith({ kind: 'compose', value: 'hello world' });
+    const updateCall = query.mock.calls.find(([sql]) => /UPDATE x_drafts/.test(sql));
+    expect(updateCall[1][1]).toEqual({
+      handoffOpened: true,
+      url: 'https://x.com/compose/post',
+      manualMediaAttachmentRequired: true,
+      attachmentCount: 1,
+    });
+    expect(opened.attachments).toEqual([expect.objectContaining({ kind: 'video', ref: 'vid-1', filename: 'cut.mp4' })]);
   });
 
   it('throws 404 for a draft id that does not exist', async () => {

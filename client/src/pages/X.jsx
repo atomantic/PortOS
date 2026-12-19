@@ -19,6 +19,8 @@ import {
 } from '../services/apiX.js';
 import Drawer from '../components/Drawer';
 import XSavedPanel from '../components/x/XSavedPanel';
+import XDraftAttachments, { attachmentsEqual, toAttachmentRefs } from '../components/x/XDraftAttachments';
+import XDraftMediaEditor from '../components/x/XDraftMediaEditor';
 import PageHeader from '../components/PageHeader';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
@@ -63,17 +65,29 @@ function StatusBadge({ value, children }) {
 
 function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
   const [editBody, setEditBody] = useState(null);
+  const [editAttachments, setEditAttachments] = useState([]);
   const [confirming, setConfirming] = useState(false);
   const editFieldId = useId();
   const deleteButtonRef = useRef(null);
   const canEdit = draft.state === 'draft' || draft.state === 'rejected';
   const editing = canEdit && editBody !== null;
-  const closeEditor = () => setEditBody(null);
+  const startEdit = () => {
+    setEditBody(draft.body);
+    setEditAttachments(Array.isArray(draft.attachments) ? draft.attachments : []);
+  };
+  const closeEditor = () => {
+    setEditBody(null);
+    setEditAttachments([]);
+  };
 
   const saveEdit = (event) => {
     event.preventDefault();
     if (busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT)) return;
-    onUpdate(draft, editBody.trim(), closeEditor);
+    const payload = { body: editBody.trim() };
+    if (!attachmentsEqual(editAttachments, draft.attachments)) {
+      payload.attachments = toAttachmentRefs(editAttachments);
+    }
+    onUpdate(draft, payload, closeEditor);
   };
 
   return (
@@ -86,6 +100,7 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
         <form className="mt-3 space-y-2" onSubmit={saveEdit}>
           <label htmlFor={editFieldId} className="sr-only">Edit draft text</label>
           <LimitedTextarea id={editFieldId} className={fieldClass} rows="4" limit={DRAFT_LIMIT} disabled={busy} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+          <XDraftMediaEditor attachments={editAttachments} onChange={setEditAttachments} disabled={busy} />
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" className={buttonClass} disabled={busy || !editBody.trim() || isTextOverLimit(editBody, DRAFT_LIMIT)}>Save changes</button>
             <button type="button" className={secondaryButton} disabled={busy} onClick={closeEditor}>Cancel</button>
@@ -94,6 +109,13 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
       ) : (
         <>
           <p className="mt-3 whitespace-pre-wrap wrap-anywhere text-sm text-gray-200">{draft.body}</p>
+          <XDraftAttachments
+            attachments={draft.attachments}
+            state={draft.state}
+            disabled={busy}
+            showHandoffAccess={draft.state === 'approved' || draft.state === 'opened'}
+            onStartEdit={canEdit ? startEdit : undefined}
+          />
           {confirming ? (
             <fieldset disabled={busy} className="mt-3 disabled:opacity-50">
               <InlineConfirmRow question="Delete this local draft?" onConfirm={() => onRemove(draft)} onCancel={() => setConfirming(false)} autoFocus returnFocusRef={deleteButtonRef} />
@@ -109,7 +131,7 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
                 <span className="self-center text-xs text-port-warning">Approval expired</span>
                 <button type="button" className={secondaryButton} disabled={busy} onClick={() => onReview(draft, 'pending_review')}>Re-submit for review</button>
               </> : <button type="button" className={buttonClass} disabled={busy} onClick={() => onOpen(draft)}><ExternalLink size={15} className="mr-1 inline" />Open compose in X</button>)}
-              {canEdit && <button type="button" className={secondaryButton} disabled={busy} onClick={() => setEditBody(draft.body)}>Edit</button>}
+              {canEdit && <button type="button" className={secondaryButton} disabled={busy} onClick={startEdit}>Edit</button>}
               <button type="button" ref={deleteButtonRef} className={secondaryButton} disabled={busy} onClick={() => setConfirming(true)}>Delete</button>
             </div>
           )}
@@ -141,6 +163,7 @@ export default function XPage() {
   const [accountFormError, setAccountFormError] = useState('');
   const [deleteAccountId, setDeleteAccountId] = useState(null);
   const [draftBody, setDraftBody] = useState('');
+  const [draftAttachments, setDraftAttachments] = useState([]);
   const [draftDeletion, setDraftDeletion] = useState(null);
   const selectedLoadRef = useRef({ posts: 0, drafts: 0 });
   const accountsLoadRef = useRef(0);
@@ -274,6 +297,7 @@ export default function XPage() {
     const switched = selectedAccountIdRef.current !== selected.id;
     if (switched) {
       setDraftBody('');
+      setDraftAttachments([]);
       setDraftDeletion(null);
       setDeleteAccountId(null);
       setAccountFormError('');
@@ -359,17 +383,23 @@ export default function XPage() {
   const createDraft = (event) => {
     event.preventDefault();
     if (!selected || !draftBody.trim()) return;
-    finish('create-draft', createXDraft({ accountId: selected.id, body: draftBody.trim() }, { silent: true }), (result) => {
+    const payload = {
+      accountId: selected.id,
+      body: draftBody.trim(),
+      ...(draftAttachments.length ? { attachments: toAttachmentRefs(draftAttachments) } : {}),
+    };
+    finish('create-draft', createXDraft(payload, { silent: true }), (result) => {
       if (currentAccountIdRef.current !== accountId) return;
       setDrafts((previous) => [result, ...previous]);
       setDraftBody('');
+      setDraftAttachments([]);
       setNotice('Draft saved locally. Submit it for review when you are ready.');
     });
   };
 
-  const updateDraft = (draft, body, closeEditor) => {
+  const updateDraft = (draft, payload, closeEditor) => {
     ++selectedLoadRef.current.drafts;
-    finish(`update-draft-${draft.id}`, updateXDraft(draft.id, { body }, { silent: true }), (result) => {
+    finish(`update-draft-${draft.id}`, updateXDraft(draft.id, payload, { silent: true }), (result) => {
       if (currentAccountIdRef.current !== result.accountId) return;
       setDrafts((previous) => previous.map((candidate) => candidate.id === result.id ? result : candidate));
       closeEditor();
@@ -405,7 +435,10 @@ export default function XPage() {
   const openDraft = (draft) => finish(`open-draft-${draft.id}`, openXDraft(draft.id, { silent: true }), (result) => {
     if (currentAccountIdRef.current !== accountId) return;
     setDrafts((previous) => previous.map((candidate) => candidate.id === result.id ? result : candidate));
-    setNotice('Opened the approved draft in X for a final manual check. Nothing was posted.');
+    const mediaCount = Array.isArray(result.attachments) ? result.attachments.length : (Array.isArray(draft.attachments) ? draft.attachments.length : 0);
+    setNotice(mediaCount > 0
+      ? `Opened the approved draft text in X compose. Manually attach the ${mediaCount} approved media ${mediaCount === 1 ? 'file' : 'files'} listed on this draft in X before posting. Nothing was posted.`
+      : 'Opened the approved draft in X for a final manual check. Nothing was posted.');
   });
 
   const accountSwitcher = <div className="flex min-w-0 flex-wrap items-end gap-2">
@@ -466,6 +499,7 @@ export default function XPage() {
         <form className="mt-3 space-y-3" onSubmit={createDraft}>
           <label htmlFor="x-draft-body" className="sr-only">X draft text</label>
           <LimitedTextarea id="x-draft-body" className={fieldClass} rows="5" limit={DRAFT_LIMIT} placeholder="Write something you actually want to say…" value={draftBody} onChange={(event) => setDraftBody(event.target.value)} />
+          <XDraftMediaEditor attachments={draftAttachments} onChange={setDraftAttachments} disabled={Boolean(busy)} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button type="submit" className={buttonClass} disabled={!draftBody.trim() || Boolean(busy) || isTextOverLimit(draftBody, DRAFT_LIMIT)}>Save draft</button>
           </div>

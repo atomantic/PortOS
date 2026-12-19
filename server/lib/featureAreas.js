@@ -219,6 +219,7 @@ export const FEATURE_AREAS = Object.freeze([
     id: 'x', label: 'X', instanceFeatureId: 'x',
     codeGlobs: [
       'server/{routes,services}/x.*',
+      'server/services/x/**',
       'server/services/xBrowser*',
       'server/{lib,services}/xSaved*',
       'server/services/xSaved/**',

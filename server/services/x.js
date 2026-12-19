@@ -4,6 +4,8 @@ import { executeXBrowserRead } from '../integrations/x/index.js';
 import { openXHandoff } from './xBrowser.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { mapPgConstraintErrors } from '../lib/pgConstraintErrors.js';
+import { toPgJson } from '../lib/pgJson.js';
+import { hydrateDraftAttachments, validateDraftAttachments } from './x/draftMedia.js';
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{1,15}$/;
 const DRAFT_STATES = new Set(['draft', 'pending_review', 'approved', 'rejected', 'opened']);
@@ -59,12 +61,13 @@ const postView = (row) => ({
   updatedAt: row.updated_at,
 });
 
-const draftView = (row) => ({
+const draftView = (row, attachments = []) => ({
   id: row.id,
   accountId: row.account_id,
   accountLabel: row.account_label || '',
   username: row.username || '',
   body: row.body,
+  attachments,
   state: row.state,
   reviewNote: row.review_note || '',
   result: row.result || {},
@@ -72,6 +75,11 @@ const draftView = (row) => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
+
+async function hydrateDraftRow(row) {
+  const attachments = await hydrateDraftAttachments(row.attachments);
+  return draftView(row, attachments);
+}
 
 const accountSelect = 'SELECT * FROM x_accounts';
 
@@ -290,17 +298,18 @@ export async function listDrafts(accountId) {
      WHERE d.account_id=$1 ORDER BY d.created_at DESC LIMIT 100`,
     [accountId],
   );
-  return result.rows.map(draftView);
+  return Promise.all(result.rows.map(hydrateDraftRow));
 }
 
-export async function createDraft({ accountId, body }) {
+export async function createDraft({ accountId, body, attachments }) {
   const account = await getAccountRow(accountId);
   if (!account) throw new ServerError('X account not found', { status: 404 });
+  const storedAttachments = attachments !== undefined ? await validateDraftAttachments(attachments) : [];
   const result = await query(
-    'INSERT INTO x_drafts (id,account_id,body) VALUES ($1,$2,$3) RETURNING *',
-    [randomUUID(), accountId, boundedText(body, 4_000).trim()],
+    'INSERT INTO x_drafts (id,account_id,body,attachments) VALUES ($1,$2,$3,$4::jsonb) RETURNING *',
+    [randomUUID(), accountId, boundedText(body, 4_000).trim(), toPgJson(storedAttachments)],
   );
-  return draftView({ ...result.rows[0], account_label: account.label, username: account.username });
+  return hydrateDraftRow({ ...result.rows[0], account_label: account.label, username: account.username });
 }
 
 async function updatedDraftView(id, row) {
@@ -310,14 +319,26 @@ async function updatedDraftView(id, row) {
     return null;
   }
   const account = await getAccountRow(row.account_id);
-  return draftView({ ...row, account_label: account?.label, username: account?.username });
+  return hydrateDraftRow({ ...row, account_label: account?.label, username: account?.username });
 }
 
-export async function updateDraft(id, { body }) {
+export async function updateDraft(id, { body, attachments } = {}) {
+  const storedAttachments = attachments !== undefined ? await validateDraftAttachments(attachments) : undefined;
+  const sets = [];
+  const params = [id];
+  if (body !== undefined) {
+    params.push(boundedText(body, 4_000).trim());
+    sets.push(`body=$${params.length}`);
+  }
+  if (storedAttachments !== undefined) {
+    params.push(toPgJson(storedAttachments));
+    sets.push(`attachments=$${params.length}::jsonb`);
+  }
+  sets.push("state='draft'", "review_note=''", 'approved_at=NULL', 'updated_at=NOW()');
   const result = await query(
-    `UPDATE x_drafts SET body=$2,state='draft',review_note='',approved_at=NULL,updated_at=NOW()
+    `UPDATE x_drafts SET ${sets.join(',')}
      WHERE id=$1 AND state IN ('draft','rejected') RETURNING *`,
-    [id, boundedText(body, 4_000).trim()],
+    params,
   );
   return updatedDraftView(id, result.rows[0]);
 }
@@ -344,7 +365,10 @@ export async function listPendingReviewActions({ limit = 50 } = {}) {
      WHERE d.state='pending_review' ORDER BY d.created_at ASC LIMIT $1`,
     [limit],
   );
-  return result.rows.map((row) => ({ ...draftView(row), kind: 'draft_post', payload: { body: row.body } }));
+  return Promise.all(result.rows.map(async (row) => {
+    const draft = await hydrateDraftRow(row);
+    return { ...draft, kind: 'draft_post', payload: { body: row.body, attachments: draft.attachments } };
+  }));
 }
 
 // An approval past MAX_DRAFT_AGE_MS can no longer open compose, so it may return to review; a fresh one stays locked.
@@ -371,13 +395,20 @@ async function openApprovedDraftUnlocked(id) {
   if (draft.state !== 'approved') return null;
   if (!draft.approved_at || Date.now() - new Date(draft.approved_at).getTime() > MAX_DRAFT_AGE_MS) throw new ServerError('X draft approval is stale; review a fresh draft', { status: 409 });
   if (!draft.enabled) throw new ServerError('Selected X account is disabled', { status: 409 });
+  const attachments = await hydrateDraftAttachments(draft.attachments);
+  // X compose URLs accept only text; never inject local paths or URLs into the post body.
   const handoff = await openXHandoff({ kind: 'compose', value: draft.body });
+  const resultPayload = {
+    handoffOpened: true,
+    url: handoff.url,
+    ...(attachments.length ? { manualMediaAttachmentRequired: true, attachmentCount: attachments.length } : {}),
+  };
   const updated = await query(
     `UPDATE x_drafts SET state='opened',result=$2,updated_at=NOW() WHERE id=$1 AND state='approved' RETURNING *`,
-    [id, { handoffOpened: true, url: handoff.url }],
+    [id, resultPayload],
   );
   const opened = updated.rows[0];
-  return opened ? draftView({ ...opened, account_label: draft.account_label, username: draft.username }) : null;
+  return opened ? draftView({ ...opened, account_label: draft.account_label, username: draft.username }, attachments) : null;
 }
 
 export async function openApprovedDraft(id) {

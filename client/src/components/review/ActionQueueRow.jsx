@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   AlertTriangle,
+  AtSign,
   Check,
   X,
   Crown,
@@ -24,6 +25,7 @@ import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import AgentCard from '../cos/tabs/AgentCard';
 import HarnessUpdateControl from './HarnessUpdateControl';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
+import XDraftAttachments from '../x/XDraftAttachments';
 import { preventAccidentalEnter } from '../../lib/a11yKeyboard.js';
 import { timeAgo, formatCount } from '../../lib/formatters';
 import { getCosAgent } from '../../services/apiAgents.js';
@@ -34,6 +36,7 @@ const QUEUE_SOURCE_CONFIG = {
   ask: { icon: MessageCircle, color: 'text-port-accent' },
   cos: { icon: Crown, color: 'text-port-accent' },
   drafts: { icon: Mail, color: 'text-port-accent' },
+  x: { icon: AtSign, color: 'text-port-accent' },
   feedback: { icon: MessageCircle, color: 'text-port-warning' },
   health: { icon: Activity, color: 'text-port-warning' },
   watch: { icon: Bell, color: 'text-port-accent' },
@@ -124,6 +127,20 @@ function QueueMetaChips({ meta }) {
     chips.push(
       <span key="channel" className="text-[10px] px-1.5 py-0.5 rounded border border-port-border text-gray-400">
         {meta.channel}
+      </span>
+    );
+  }
+  if (meta.account) {
+    chips.push(
+      <span key="account" className="text-[10px] px-1.5 py-0.5 rounded border border-port-border text-gray-400 max-w-[12rem] truncate" title={meta.account}>
+        {meta.account}
+      </span>
+    );
+  }
+  if (typeof meta.attachmentCount === 'number' && meta.attachmentCount > 0) {
+    chips.push(
+      <span key="attachments" className="text-[10px] px-1.5 py-0.5 rounded border border-port-accent/30 text-port-accent">
+        {formatCount(meta.attachmentCount)} {meta.attachmentCount === 1 ? 'attachment' : 'attachments'}
       </span>
     );
   }
@@ -419,6 +436,9 @@ export default function ActionQueueRow({
           <p className="text-xs text-gray-500 mt-0.5 line-clamp-2 break-words">{item.summary}</p>
         )}
         <QueueMetaChips meta={item.meta} />
+        {item.source === 'x' && item.xDraft?.attachments?.length > 0 && !detailOpen && (
+          <XDraftAttachments attachments={item.xDraft.attachments} compact state="pending_review" />
+        )}
         {pullRequestUrl && (
           <a
             href={pullRequestUrl}
