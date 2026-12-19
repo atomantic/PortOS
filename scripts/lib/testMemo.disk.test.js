@@ -7,8 +7,11 @@ import { WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createDiskFs, createTes
 
 describe('blender starter reads stay inside py/starter (#17618)', () => {
   const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-  const analyzerFor = () => createTestMemoAnalyzer({
-    fs: createDiskFs(repoRoot, nodeFs, nodePath),
+  const disk = createDiskFs(repoRoot, nodeFs, nodePath);
+  // Match a fresh base install, even in a worktree sharing older node_modules.
+  const bridgeSdkManifest = /(?:^|\/)node_modules\/(?:@mtcute\/core|@fuman\/node|@whiskeysockets\/baileys)\/package\.json$/;
+  const analyzerFor = (fs = disk) => createTestMemoAnalyzer({
+    fs,
     workspaceRel: 'server',
     env: process.env,
     platform: process.platform,
@@ -21,12 +24,19 @@ describe('blender starter reads stay inside py/starter (#17618)', () => {
   });
 
   it('memoizes suites whose only starter refusal was the unbounded recursive read', () => {
-    const analyzer = analyzerFor();
+    const analyzer = analyzerFor({
+      ...disk,
+      read: (rel) => bridgeSdkManifest.test(rel) ? null : disk.read(rel),
+    });
     const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS.server, WORKSPACE_SETUP_ENTRIES.server);
     for (const test of ['server/routes/musicVideoBlender.test.js', 'server/routes/codeAnimationFilms.test.js']) {
       const info = analyzer.analyzeTest(test, { baseClosure, recorded: null });
       expect(info.floor, info.floor.reason).toMatchObject({ memoizable: true });
       expect([...info.inputs].some((rel) => rel.startsWith('server/services/film/py/starter/'))).toBe(true);
+      for (const runtime of ['telegram', 'whatsapp']) {
+        expect(info.inputs).toContain(`server/runtimes/${runtime}/package-lock.json`);
+        expect(info.inputs).toContain(`server/runtimes/${runtime}/sdk.mjs.template`);
+      }
       const recorded = analyzer.analyzeTest(test, {
         baseClosure,
         recorded: [test, 'server/services/film/sources.js'],

@@ -8,9 +8,6 @@
  */
 import { createCipheriv, createDecipheriv, createHash, createHmac, pbkdf2, randomFillSync } from 'node:crypto';
 import { gzipSync, gunzipSync, inflateSync } from 'node:zlib';
-import { connectTcp } from '@fuman/node';
-import { IntermediatePacketCodec } from '@mtcute/core';
-import { factorizePQSync } from '@mtcute/core/utils.js';
 
 const BLOCK = 16;
 
@@ -47,7 +44,7 @@ export function aesIge(key, iv, data, encrypt) {
 const toU8 = (buffer) => new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.length);
 
 /** An mtcute `ICryptoProvider` on `node:crypto` and `node:zlib`. */
-export function createNodeCryptoProvider() {
+export function createNodeCryptoProvider(factorizePQSync) {
   const provider = {
     sha1: data => toU8(createHash('sha1').update(data).digest()),
     sha256: data => toU8(createHash('sha256').update(data).digest()),
@@ -86,7 +83,7 @@ export function createNodeCryptoProvider() {
 }
 
 /** Plain TCP to Telegram's data centres with the intermediate packet framing. */
-export function createTcpTransport() {
+export function createTcpTransport({ connectTcp, IntermediatePacketCodec }) {
   return {
     connect: async (dc, abortSignal) => {
       const conn = await connectTcp({ address: dc.ipAddress, port: dc.port }, abortSignal);

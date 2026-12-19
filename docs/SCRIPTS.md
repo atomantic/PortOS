@@ -50,3 +50,9 @@ frames before exporting a silent guide. The clip appears in the shot's takes
 and Video History, with first and last PNGs available from the take card. Use
 **Refine from guide** to explicitly choose it as the source for a video edit.
 GLB layouts require a primitive replacement to use motion guides.
+
+### Optional Messages SDK smoke
+
+Run `node scripts/smoke-message-bridge-sdks.mjs` to verify both independently locked
+SDKs in a disposable install. It downloads registry packages with lifecycle scripts
+disabled and constructs the clients without linking or sending messages.

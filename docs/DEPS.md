@@ -19,9 +19,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | Package | Tier | Verdict | Where Used | Notes |
 |---------|------|---------|------------|-------|
 | **Server dependencies** | | | | |
-| `@fuman/node` | 2 | KEEP | `server/services/messageBridges/telegramRuntime.js` — TCP connections for the Telegram bridge | MIT, by the mtcute author; supplies the socket type `@mtcute/core`'s transport layer reads. No install scripts |
-| `@mtcute/core` | 2 | KEEP | `server/services/messageBridges/telegram.js` — the Telegram user login, sync and send behind Messages chat accounts (#22244) | MIT MTProto 2.0 client. Owning MTProto (auth-key exchange, TL schema, updates) would be a project of its own. `@mtcute/node` is skipped on purpose: it adds a native SQLite driver PortOS does not need, because the session is an exported string in PortOS's encrypted store. Crypto, transport and platform are owned in `telegramRuntime.js` (AES-IGE on `node:crypto`, so no WebAssembly). Pure JavaScript, no install scripts |
-| `@whiskeysockets/baileys` | 2 | KEEP | `server/services/messageBridges/whatsapp.js` links and receives from WhatsApp devices (#22248) | Exact pin for the WhatsApp Web protocol and Signal key handling. PortOS owns the encrypted auth store. |
 | `@babel/parser` | 1 | KEEP | JavaScript parsing for server features and developer tools | Parses source without executing it, including for the complexity report and prompt-stage call-site generator |
 | `@novnc/novnc` | 1 | KEEP | PortDeck remote desktop viewer | Mature RFB/VNC protocol implementation; replacing it would require owning multiple security types and framebuffer encodings |
 | `better-sqlite3-multiple-ciphers` | 2 | KEEP | `server/services/signalSnapshot.js` — read-only SQLCipher snapshot of the local Signal Desktop database | MIT build of better-sqlite3 with SQLCipher 4 compatibility. Ships prebuilds and sets `gypfile` false, so install does not compile it. `node:sqlite` cannot open SQLCipher, and a main-file copy misses committed WAL frames. A missing prebuild fails that sync closed |
@@ -53,6 +50,20 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | **Browser dependencies** | | | | |
 | _(none)_ | — | — | `browser/server.js` | Zero dependencies — Node built-ins only, plus in-repo imports from `server/lib/` and `scripts/lib/`. No Dependabot entry, and its lockfile is gitignored |
 
+## Optional Messages SDKs
+
+The Telegram and WhatsApp SDKs have separate, independently audited npm lockfiles under
+`server/runtimes/`. They are not installed with the server. Pairing or reconnecting an
+enabled, already-paired account provisions its lockfile into a private versioned
+directory using npm with lifecycle scripts disabled. Existing encrypted sessions are
+not moved or rewritten by the installer.
+
+| Package | Tier | Verdict | Where Used | Notes |
+|---------|------|---------|------------|-------|
+| `@fuman/node` | 2 | KEEP | `server/services/messageBridges/telegramRuntime.js` — TCP connections for the Telegram bridge | MIT, by the mtcute author; supplies the socket type `@mtcute/core`'s transport layer reads. No install scripts |
+| `@mtcute/core` | 2 | KEEP | `server/services/messageBridges/telegram.js` — the Telegram user login, sync and send behind Messages chat accounts (#22244) | MIT MTProto 2.0 client. Owning MTProto (auth-key exchange, TL schema, updates) would be a project of its own. `@mtcute/node` is skipped on purpose: it adds a native SQLite driver PortOS does not need, because the session is an exported string in PortOS's encrypted store. Crypto, transport and platform are owned in `telegramRuntime.js` (AES-IGE on `node:crypto`, so no WebAssembly). Pure JavaScript, no install scripts |
+| `@whiskeysockets/baileys` | 2 | KEEP | `server/services/messageBridges/whatsapp.js` links and receives from WhatsApp devices (#22248) | Exact pin for the WhatsApp Web protocol and Signal key handling. PortOS owns the encrypted auth store. |
+
 ## Runtime-loaded third-party code
 
 These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists them, so Dependabot never sees them and dependency reviews have to read them here. Their constants live in [`strudelFrame.js`](../client/src/components/music/strudelFrame.js), which plays the generated code for the Music Designer's "Code" engine.
@@ -66,7 +77,7 @@ These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists th
 - **Why fetched rather than vendored:** Strudel is AGPL-3.0, so it stays out of this repository. Tone.js uses the same path for one consistent, auditable route.
 - **Upgrading:** change the version constant and its SRI hash together.
 
-The Signal bridge installs upstream [signal-cli](https://github.com/AsamK/signal-cli) (GPL-3.0) as an unmodified standalone Java process. [Its installer](../server/services/messageBridges/signalDaemon.js) pins the release and SHA-256 together. PortOS communicates with it over a user-private Unix socket.
+The Signal bridge installs upstream [signal-cli](https://github.com/AsamK/signal-cli) (GPL-3.0) as an unmodified runtime. [Its installer](../server/services/messageBridges/signalDaemon.js) pins the release and SHA-256 together. Java-backed hosts use a user-private Unix socket; the Java-free option uses the native Linux build in a local Docker container with private subprocess pipes.
 
 ## Override Pins (`overrides`)
 

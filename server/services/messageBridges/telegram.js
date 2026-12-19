@@ -7,8 +7,7 @@
  * Incoming messages become inbox rows; the user's own messages are returned separately as `sent` rows that
  * only feed the activity timeline, matching how Gmail treats sent mail.
  */
-import { MemoryStorage, tl } from '@mtcute/core';
-import { TelegramClient } from '@mtcute/core/client.js';
+import { loadBridgeSdk } from './bridgeSdk.js';
 import { chatBridgeMessage } from './chatBridgeMessage.js';
 import { createNodeCryptoProvider, createNodePlatform, createTcpTransport } from './telegramRuntime.js';
 
@@ -127,9 +126,9 @@ const SEND_REFUSALS = {
   CHAT_WRITE_FORBIDDEN: 'Telegram does not allow sending to that conversation.',
 };
 
-function telegramSendRefusal(error) {
+function telegramSendRefusal(error, rpcError) {
   // A transport timeout, server error or duplicate random ID cannot rule out delivery.
-  if (!tl.RpcError.is(error) || ![400, 401, 403, 406, 420].includes(error.code) || error.text === 'RANDOM_ID_DUPLICATE') return null;
+  if (!rpcError?.is(error) || ![400, 401, 403, 406, 420].includes(error.code) || error.text === 'RANDOM_ID_DUPLICATE') return null;
   const reason = Object.hasOwn(SEND_REFUSALS, error.text) ? SEND_REFUSALS[error.text] : 'Telegram refused the message.';
   if (error.code === 420 && Number.isSafeInteger(error.seconds)) {
     return { success: false, status: 429, code: 'TELEGRAM_RATE_LIMITED', error: `Telegram asked PortOS to wait ${error.seconds} seconds before trying again.` };
@@ -151,13 +150,16 @@ const identityOf = (user) => ({
  * Build one account's Telegram client. `onMessage(row, { sent })` receives live messages once `connect()`
  * has run; it must not throw (the manager wraps it).
  */
-export function createTelegramBridge({ label, apiId, apiHash, onMessage, createClient }) {
-  const client = (createClient ?? ((options) => new TelegramClient(options)))({
+export async function createTelegramBridge({ label, apiId, apiHash, onMessage, createClient }) {
+  const sdk = createClient ? null : await loadBridgeSdk('telegram');
+  const client = (createClient ?? (options => new sdk.TelegramClient(options)))({
     apiId,
     apiHash,
-    storage: new MemoryStorage(),
-    crypto: createNodeCryptoProvider(),
-    transport: createTcpTransport(),
+    ...(sdk ? {
+      storage: new sdk.MemoryStorage(),
+      crypto: createNodeCryptoProvider(sdk.factorizePQSync),
+      transport: createTcpTransport(sdk),
+    } : {}),
     platform: createNodePlatform(label),
     initConnectionOptions: { deviceModel: 'PortOS', appVersion: 'PortOS' },
   });
@@ -250,7 +252,7 @@ export function createTelegramBridge({ label, apiId, apiHash, onMessage, createC
         const message = await client.sendText(chat, text, replyTo ? { replyTo } : undefined);
         return { externalId: telegramExternalId(String(chat), message.id) };
       } catch (error) {
-        const refusal = telegramSendRefusal(error);
+        const refusal = telegramSendRefusal(error, sdk?.tl.RpcError);
         if (refusal) return refusal;
         throw error;
       }

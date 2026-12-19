@@ -177,7 +177,7 @@ describe('trusted rebuild allowlist', () => {
   const DELIBERATELY_UNBUILT = {
     root: FSEVENTS_STALE_FLAG,
     client: FSEVENTS_STALE_FLAG,
-    server: [...FSEVENTS_STALE_FLAG, ...SIGNAL_SQLCIPHER_PREBUILD, ...WHATSAPP_DIAGNOSTIC_HOOKS]
+    server: [...FSEVENTS_STALE_FLAG, ...SIGNAL_SQLCIPHER_PREBUILD]
   };
 
   it.each(WORKSPACES)('%s: rebuild governance entries exist in its lockfile', (label) => {
@@ -245,12 +245,30 @@ describe('trusted rebuild allowlist', () => {
     expect(declared.has('node-pty'), 'server lockfile should mark node-pty hasInstallScript').toBe(true);
   });
 
+  // Optional bridge workspaces install into data/tools, never into a normal
+  // workspace. Keep their blocked lifecycle hooks covered even without a live install.
+  it.each([
+    ['telegram', []],
+    ['whatsapp', WHATSAPP_DIAGNOSTIC_HOOKS],
+  ])('%s optional bridge: every install hook is deliberately blocked', (bridge, expected) => {
+    const dir = join(workspaceDir('server'), 'runtimes', bridge);
+    expect(readFileSync(join(dir, '.npmrc'), 'utf8').split('\n')).toEqual(expect.arrayContaining(['ignore-scripts=true', 'audit=false']));
+    const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+    const declared = Object.entries(lock.packages)
+      .filter(([, meta]) => meta.hasInstallScript)
+      .map(([path]) => path.replace(/.*node_modules\//, ''));
+    expect(declared.sort()).toEqual([...expected].sort());
+  });
+
   it.each(WORKSPACES)('%s: every installed package with an install hook is accounted for', (label) => {
     const hooked = packagesWithInstallHooks(label);
     if (hooked === null) return; // node_modules absent in this job
     const allowed = new Set([
       ...(TRUSTED_REBUILDS[label] ?? []).flatMap((group) => group.pkgs),
-      ...(DELIBERATELY_UNBUILT[label] ?? [])
+      ...(DELIBERATELY_UNBUILT[label] ?? []),
+      // Linked worktrees can still see the prior server install until that host
+      // updates. These two hooks remain deliberately blocked and accounted for above.
+      ...(label === 'server' ? WHATSAPP_DIAGNOSTIC_HOOKS : [])
     ]);
     const unaccounted = [...hooked].filter((name) => !allowed.has(name));
     expect(

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vites
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { tl } from '@mtcute/core';
+import { telegramSdkFixture, whatsappSdkFixture } from '../test/helpers/bridgeSdkFixtures.js';
 import { DatabaseSync } from 'node:sqlite';
 import express from '../lib/http/index.js';
 import { pinPlatform, request } from '../lib/testHelper.js';
@@ -71,11 +71,11 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => {
   };
 });
 
+const tl = telegramSdkFixture.tl;
 const whatsapp = vi.hoisted(() => ({ sockets: [], numbers: [] }));
-vi.mock('@whiskeysockets/baileys', async (importOriginal) => {
-  const actual = await importOriginal();
+async function fixtureWhatsappSdk() {
   const { EventEmitter } = await import('node:events');
-  return { ...actual, makeWASocket: vi.fn(({ auth, logger }) => {
+  return { ...whatsappSdkFixture, makeWASocket: vi.fn(({ auth, logger }) => {
     expect(logger.level).toBe('silent');
     const ev = new EventEmitter();
     const socket = {
@@ -93,7 +93,7 @@ vi.mock('@whiskeysockets/baileys', async (importOriginal) => {
     whatsapp.sockets.push(socket);
     return socket;
   }) };
-});
+}
 
 const signal = vi.hoisted(() => ({ channels: [], accounts: [], pending: [], calls: [], send: vi.fn() }));
 const SIGNAL_URI = 'sgnl://linkdevice?uuid=example&pub_key=example';
@@ -157,7 +157,7 @@ vi.mock('node:net', async (importOriginal) => {
 });
 
 const fake = vi.hoisted(() => ({ clients: [], send: vi.fn() }));
-vi.mock('@mtcute/core/client.js', () => ({
+function fixtureTelegramSdk() { return { ...telegramSdkFixture,
   TelegramClient: function (options) {
     const peer = { id: 42, type: 'user', displayName: 'Friend' };
     const makeMessage = (id, text, date, isOutgoing = false) => ({
@@ -204,6 +204,9 @@ vi.mock('@mtcute/core/client.js', () => ({
     fake.clients.push(client);
     return client;
   },
+}; }
+vi.mock('../services/messageBridges/bridgeSdk.js', () => ({
+  loadBridgeSdk: async type => type === 'whatsapp' ? fixtureWhatsappSdk() : fixtureTelegramSdk(),
 }));
 
 const { errorMiddleware, errorEvents } = await import('../lib/errorHandler.js');

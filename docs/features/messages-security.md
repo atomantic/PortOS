@@ -43,6 +43,10 @@ In **Messages → Config**, add a Telegram account and follow the pairing flow t
 
 In **Messages → Config**, add a WhatsApp account and scan the pairing QR code with the intended WhatsApp account's **Linked devices** settings. The linked session is stored in the encrypted, machine-local bridge store at `data/messages/sessions/`, which backups exclude. WhatsApp is receive-only in Messages; it does not send replies.
 
+## Optional chat bridge dependencies
+
+Telegram and WhatsApp install their separately pinned SDKs when pairing or reconnecting an enabled, already-paired account. Boot skips unconfigured or disabled bridges; explicitly unlinking a saved account can also load its SDK. The first use needs access to the public npm registry. PortOS verifies the lockfile integrity and installs without npm lifecycle scripts; it does not change the encrypted session format or require pairing again after upgrade.
+
 ## Link Signal
 
 In **Messages → Config**, add a Signal account and choose **Link Signal**. In Signal on your phone, open **Settings → Linked devices** and scan the QR code. Choose **Finish linking** in PortOS. Add a separate Messages account for each Signal login. The earliest linked-device pairing on this install sets the cutoff. With a bridge paired, its live messages feed the Timeline and Tribe, while **Messages → Signal** imports Signal Desktop history dated before the cutoff. The Signal tab shows the local pairing date. Signal's linked-device interface has no history lookup.
