@@ -5,6 +5,7 @@ import MediaImage from '../MediaImage.jsx';
 import ScenePreview from '../creative-director/ScenePreview.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
+import AddToThreadButton from '../threads/AddToThreadButton.jsx';
 import { formatUsd } from '../../lib/formatters.js';
 import { selectMusicVideoPreview } from '../../lib/musicVideoPreview.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
@@ -137,6 +138,11 @@ export default function MusicVideoProjectCard({
           >
             <Copy size={13} aria-hidden="true" /> {forkLabel}
           </button>
+          <AddToThreadButton
+            refItem={{ kind: 'music-video', id: project.id, label: project.name || project.id }}
+            size="sm"
+            ariaLabel={`Add music video "${project.name || project.id}" to Brain thread`}
+          />
         </div>
 
         {project.libraryArchived === true && (isConfirmingDelete ? (

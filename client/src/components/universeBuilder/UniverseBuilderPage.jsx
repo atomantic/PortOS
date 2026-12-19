@@ -15,6 +15,7 @@ import {
   MapPin, Network, Package, Plus, Save, Trash2, Upload, Users,
 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import AddToThreadButton from '../threads/AddToThreadButton';
 import toast from '../ui/Toast';
 import {
   exportUniverseMarkdown,
@@ -603,6 +604,11 @@ export default function UniverseBuilder({ pageHeader = null }) {
               ))}
               <ShareToButton kind="universe" ids={[selectedId]} label="Share" />
               <SyncToPeerButton recordKind="universe" recordId={selectedId} label="Sync" />
+              <AddToThreadButton
+                refItem={{ kind: 'universe', id: selectedId, label: draft.name || selectedId }}
+                size="sm"
+                ariaLabel={`Add universe "${draft.name || selectedId}" to Brain thread`}
+              />
               {draft.origin ? <OriginBadge origin={draft.origin} /> : null}
               {pendingDeleteId === selectedId ? (
                 <InlineConfirmRow

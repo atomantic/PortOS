@@ -8,6 +8,7 @@ import {
   ListChecks, Clapperboard, Loader2,
 } from '../icons';
 import DeployControls from './DeployControls';
+import AddToThreadButton from '../threads/AddToThreadButton';
 import toast from '../ui/Toast';
 import AppLifecycleControls, { AppStopConfirm } from './AppLifecycleControls';
 import { useAppLifecycleActions } from './useAppLifecycleActions';
@@ -376,6 +377,11 @@ function AppDetail() {
                 <Pencil size={14} />
                 <span className="hidden sm:inline text-xs">Edit</span>
               </button>
+              <AddToThreadButton
+                refItem={{ kind: 'app', id: app.id, label: app.name || app.id }}
+                size="sm"
+                ariaLabel={`Add app "${app.name || app.id}" to Brain thread`}
+              />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1 lg:max-w-[60%]">

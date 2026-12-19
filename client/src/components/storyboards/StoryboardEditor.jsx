@@ -24,6 +24,7 @@ import { ArrowLeft, BookOpen, Clapperboard, ExternalLink, LayoutGrid, LayoutPane
 import TabPills, { TabPanel } from '../ui/TabPills';
 import ListLoadError from '../ui/ListLoadError';
 import LoadFailedState from '../ui/LoadFailedState';
+import AddToThreadButton from '../threads/AddToThreadButton';
 import toast from '../ui/Toast';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import {
@@ -408,6 +409,11 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
         )}
         <div className="flex flex-wrap items-start gap-2">
           {actions}
+          <AddToThreadButton
+            refItem={{ kind: 'storyboard', id: board.id, label: board.title || board.id }}
+            size="sm"
+            ariaLabel={`Add storyboard "${board.title || board.id}" to Brain thread`}
+          />
           <button type="button" onClick={() => setPlotOpen(true)} className={headerButton}>
             <ScrollText size={16} aria-hidden="true" /> Beats from plot
           </button>
