@@ -8,9 +8,10 @@ import { useRowConfirmFocus } from './useRowConfirmFocus';
 function RemoteBranchRow({ rb, actions }) {
   const { checkingOutRemote, handleCheckoutRemote, deleting, deleteConfirm, setDeleteConfirm, handleDeleteBranch } = actions;
   const deletable = !rb.isDefault && !rb.isProtected;
-  const { triggerRef: deleteTriggerRef, confirmRef: deleteConfirmRef } = useRowConfirmFocus(
+  const { triggerRef: deleteTriggerRef, confirmProps: deleteConfirmProps } = useRowConfirmFocus(
     deleteConfirm === rb.name,
     deleteConfirm,
+    () => setDeleteConfirm(null),
   );
   return (
     <div
@@ -21,6 +22,7 @@ function RemoteBranchRow({ rb, actions }) {
           <GitBranch size={14} className={rb.isDefault ? 'text-port-accent shrink-0' : 'text-gray-500 shrink-0'} aria-hidden="true" />
           <span className={`text-sm truncate ${rb.isDefault ? 'text-port-accent font-medium' : 'text-gray-300'}`}>
             {rb.name}
+            {rb.isDefault && <span className="sr-only"> (default branch)</span>}
           </span>
           {rb.merged && !rb.isDefault && (
             <span className="flex items-center gap-1 text-xs text-port-success px-1.5 py-0.5 bg-port-success/10 rounded shrink-0">
@@ -57,7 +59,7 @@ function RemoteBranchRow({ rb, actions }) {
             <button
               ref={deleteTriggerRef}
               onClick={() => setDeleteConfirm(rb.name)}
-              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconBtnCls} text-gray-500 hover:text-port-error hover:bg-port-bg rounded`}
+              className={`${iconBtnCls} text-gray-500 hover:text-port-error hover:bg-port-bg rounded`}
               title={`Delete branch ${rb.name}`}
               aria-label={`Delete branch ${rb.name}`}
             >
@@ -68,9 +70,7 @@ function RemoteBranchRow({ rb, actions }) {
       </div>
       {deletable && deleteConfirm === rb.name && (
         <div
-          ref={deleteConfirmRef}
-          role="group"
-          tabIndex={-1}
+          {...deleteConfirmProps}
           aria-label={`Confirm delete branch ${rb.name}`}
           className="flex flex-wrap items-center gap-1 mt-2 pl-6 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
         >
@@ -106,6 +106,11 @@ function RemoteBranchRow({ rb, actions }) {
 // the shared merged-branch cleanup (only one cleanup confirm shows at a time).
 export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesError, loadingRemote, onRefresh, localWorktreeMergedCount = 0, actions }) {
   const { cleaningUp, cleanupConfirm, setCleanupConfirm, handleCleanupMerged } = actions;
+  const { triggerRef: cleanupTriggerRef, confirmProps: cleanupConfirmProps } = useRowConfirmFocus(
+    cleanupConfirm === 'remote',
+    cleanupConfirm,
+    () => setCleanupConfirm(false),
+  );
   const mergedBranchCount = remoteBranches.filter(rb => rb.merged && !rb.isDefault && !rb.isProtected).length;
   const cleanupTitle = localWorktreeMergedCount > 0
     ? `Deletes merged branches locally and on the remote, removing the ${localWorktreeMergedCount} worktree${localWorktreeMergedCount === 1 ? '' : 's'} holding one — unless it still has uncommitted or unmerged work, or is in use`
@@ -124,6 +129,7 @@ export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesErro
         <div className="flex flex-wrap items-center gap-2">
           {mergedBranchCount > 0 && !cleanupConfirm && (
             <button
+              ref={cleanupTriggerRef}
               onClick={() => setCleanupConfirm('remote')}
               disabled={!!cleaningUp}
               title={cleanupTitle}
@@ -134,7 +140,11 @@ export default function RemoteBranchesPanel({ remoteBranches, remoteBranchesErro
             </button>
           )}
           {cleanupConfirm === 'remote' && (
-            <div className="flex flex-wrap items-center gap-1">
+            <div
+              {...cleanupConfirmProps}
+              aria-label="Confirm delete of all merged remote branches"
+              className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
+            >
               <button
                 onClick={() => handleCleanupMerged()}
                 disabled={!!cleaningUp}
