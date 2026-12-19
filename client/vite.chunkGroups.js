@@ -85,6 +85,20 @@ const isAppModule = (id) =>
   id.startsWith('\0portos-icon:')
   || (APP_MODULE.test(id) && IN_REPO.test(id) && !/[\\/]node_modules[\\/]/.test(id) && !id.startsWith('\0'));
 
+// Inline small automatic common chunks into their consumers via Rolldown's
+// `__share` runtime registry (#24225). Path-matched `shared-hooks`/`shared-api`/
+// `shared-lib`/`shared-ui` groups with `minShareCount: 2` force unrelated pages
+// (e.g. Security, Wiki) to download cross-domain helpers (+39% to +126% brotli
+// bytes, regressing #21585) and leave `components/<domain>` common chunks split
+// (~930 total JS files). Inlining automatic common chunks below `maxSize` (up
+// to `maxDuplicatedSize` total duplication across consumers) eliminates tiny
+// HTTP/1.1 requests without cross-route contamination while preserving module
+// singleton identity and execution order.
+export const INLINE_COMMON_CHUNKS = {
+  maxSize: 40_000,
+  maxDuplicatedSize: 500_000,
+};
+
 // Virtual icon ids the lazy sidebar/tab icon map (src/lib/navItemIconMap.js)
 // re-exports. Throws when the map's export list no longer parses, so the group
 // can never silently match nothing.

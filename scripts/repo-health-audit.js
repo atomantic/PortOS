@@ -321,7 +321,13 @@ function markdown(report) {
         break;
       case 'bundle':
         lines.push(`- Build assets: ${value.status}`, `- Initial/preload JS and CSS: ${value.initialBytes ?? 'unavailable'} bytes`,
+          ...(value.jsChunkCount === undefined ? [] : [`- Active JS chunks: ${value.jsChunkCount}`]),
           ...(value.retained ? [`- Retained older assets: ${value.retained.count} files, ${value.retained.bytes} bytes`] : []),
+          ...(value.routeClosures?.length ? [
+            '- Representative route JS closures:',
+            ...value.routeClosures.map(({ name, path, files, budget }) =>
+              `  - ${name} (\`${path}\`): ${files}/${budget} JS files${files > budget ? ' (OVER BUDGET)' : ''}`),
+          ] : []),
           ...(value.largest ?? []).map(({ path, bytes }) => `- \`${path}\`: ${bytes} bytes`),
           ...(value.missingInitialAssets?.length ? pathSummary('Missing initial assets', value.missingInitialAssets) : []),
           ...(value.missingBuildAssets?.length ? pathSummary('Missing build assets', value.missingBuildAssets) : []));

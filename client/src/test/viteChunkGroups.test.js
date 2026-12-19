@@ -8,9 +8,15 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { build, createLogger } from 'vite';
 
-import { CHUNK_GROUPS, navItemIconIds } from '../../vite.chunkGroups.js';
+import { CHUNK_GROUPS, INLINE_COMMON_CHUNKS, navItemIconIds } from '../../vite.chunkGroups.js';
 import viteConfig from '../../vite.config.js';
 import { parseIconBarrel } from '../../vite.splitIcons.js';
+import {
+  evaluateRouteClosureBudgets,
+  measureRouteClosures,
+  REPRESENTATIVE_ROUTE_BUDGETS,
+  TOTAL_JS_CHUNK_BUDGET,
+} from '../../../scripts/lib/repoHealthBundle.js';
 
 const CLIENT_DIR = resolve(import.meta.dirname, '../..');
 
@@ -189,9 +195,13 @@ describe('vite chunk groups', () => {
     expect(test.test('/app/server/lib/realtimeStats.js')).toBe(false);
   });
 
-  it('passes every CHUNK_GROUPS field through to rolldown, not just name/test', () => {
+  it('passes every CHUNK_GROUPS field and inlineCommonChunks config through to rolldown', () => {
     const resolved = viteConfig({ command: 'build', mode: 'production' });
-    const groups = resolved.build.rolldownOptions.output.codeSplitting.groups;
+    const { preserveEntrySignatures, output } = resolved.build.rolldownOptions;
+    const { groups, experimentalInlineCommonChunks } = output.codeSplitting;
+    expect(preserveEntrySignatures).toBe(false);
+    expect(output.format).toBe('es');
+    expect(experimentalInlineCommonChunks).toEqual(INLINE_COMMON_CHUNKS);
     expect(groups).toHaveLength(CHUNK_GROUPS.length);
     CHUNK_GROUPS.forEach(({ packages, ...expected }, i) => {
       expect(groups[i]).toEqual(expected);
@@ -200,6 +210,88 @@ describe('vite chunk groups', () => {
     // assertion is silently vacuous (both sides simply lack the key).
     const initial = groups.find((g) => g.name === 'app-initial');
     expect(initial.includeDependenciesRecursively).toBe(false);
+  });
+
+  it('preserves singleton module state across lazy chunks when inlining common chunks', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'portos-inline-singleton-'));
+    const outputDir = join(root, 'dist');
+    try {
+      writeFileSync(join(root, 'package.json'), '{"type":"module"}');
+      writeFileSync(join(root, 'state.js'), 'let count = 0;\nexport const inc = () => ++count;\n');
+      writeFileSync(join(root, 'a.js'), "import { inc } from './state.js';\nexport const runA = () => inc();\n");
+      writeFileSync(join(root, 'b.js'), "import { inc } from './state.js';\nexport const runB = () => inc();\n");
+      writeFileSync(join(root, 'entry.js'), "globalThis.__loadA = () => import('./a.js');\nglobalThis.__loadB = () => import('./b.js');\n");
+      writeFileSync(join(root, 'run.mjs'), [
+        "await import('./dist/entry.js');",
+        'const { runA } = await globalThis.__loadA();',
+        'const { runB } = await globalThis.__loadB();',
+        'console.log(JSON.stringify({ first: runA(), second: runB() }));',
+      ].join('\n'));
+
+      await build({
+        configFile: false,
+        root,
+        logLevel: 'silent',
+        build: {
+          outDir: outputDir,
+          emptyOutDir: true,
+          minify: false,
+          modulePreload: false,
+          rolldownOptions: {
+            input: resolve(root, 'entry.js'),
+            preserveEntrySignatures: false,
+            output: {
+              format: 'es',
+              strictExecutionOrder: true,
+              entryFileNames: '[name].js',
+              chunkFileNames: '[name].js',
+              codeSplitting: {
+                experimentalInlineCommonChunks: INLINE_COMMON_CHUNKS,
+              },
+            },
+          },
+        },
+      });
+
+      const emitted = readdirSync(outputDir);
+      expect(emitted).not.toContain('state.js');
+      const result = execFileSync(process.execPath, [join(root, 'run.mjs')], { encoding: 'utf-8', timeout: 10_000 });
+      expect(JSON.parse(result)).toEqual({ first: 1, second: 2 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('fails the route closure budget evaluator when a route exceeds its file budget', () => {
+    const passing = evaluateRouteClosureBudgets({
+      totalJsChunks: 550,
+      initialJsChunks: 7,
+      routes: [
+        { name: 'Dashboard', path: '/', budget: 60, files: 13, missingEntries: [], overBudget: false },
+        { name: 'Wiki', path: '/wiki', budget: 45, files: 15, missingEntries: [], overBudget: false },
+      ],
+    });
+    expect(passing.ok).toBe(true);
+    expect(passing.violations).toEqual([]);
+    expect(passing.summary).toContain('Wiki (/wiki): 15/45 JS files');
+
+    const failing = evaluateRouteClosureBudgets({
+      totalJsChunks: TOTAL_JS_CHUNK_BUDGET,
+      initialJsChunks: 7,
+      routes: [
+        { name: 'Dashboard', path: '/', budget: 60, files: 61, missingEntries: [], overBudget: true },
+        { name: 'Wiki', path: '/wiki', budget: 45, files: 46, missingEntries: [], overBudget: true },
+        { name: 'Apps', path: '/apps', budget: 45, files: 7, missingEntries: ['Apps-'], overBudget: false },
+      ],
+    });
+    expect(failing.ok).toBe(false);
+    expect(failing.violations).toEqual([
+      `Total JS chunks ${TOTAL_JS_CHUNK_BUDGET} reached budget ${TOTAL_JS_CHUNK_BUDGET}`,
+      'Dashboard (/) loads 61 JS files (budget 60)',
+      'Wiki (/wiki) loads 46 JS files (budget 45)',
+      'Apps (/apps) missing entry chunks: Apps-',
+    ]);
+    expect(failing.summary).toContain('Wiki (/wiki): 46/45 JS files [OVER BUDGET]');
   });
 
   it('preserves module execution order when a group opts out of recursive capture', () => {
@@ -324,6 +416,9 @@ describe('vite chunk groups', () => {
         .filter((name) => !jsFiles.some((file) => file.startsWith(`${name}-`) || file.startsWith(`${name}~`)));
       expect(emptyGroups).toEqual([]);
       assertRouteClosures(outDir, preloads);
+      const routeBudget = evaluateRouteClosureBudgets(measureRouteClosures(outDir));
+      expect(routeBudget.violations, routeBudget.summary).toEqual([]);
+      expect(REPRESENTATIVE_ROUTE_BUDGETS).toHaveLength(12);
       // Cold-boot JS and CSS stay free of lazy classifier metadata, modal chrome,
       // notification panel markup, and voice transceiver styles (#21759).
       const initialJsFile = jsFiles.find((file) => file.startsWith('app-initial-'));
