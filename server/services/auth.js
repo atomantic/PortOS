@@ -466,6 +466,13 @@ export const isLoginRateLimited = (ip) => loginThrottle.isLimited(ip);
 export const recordLoginFailure = (ip) => loginThrottle.recordFailure(ip);
 export const clearLoginFailures = (ip) => loginThrottle.clear(ip);
 
+export const __resetAuthStateForTests = () => {
+  sessions.clear();
+  loadPromise = null;
+  sessionsFileStamp = null;
+  enabledCache = null;
+};
+
 // Cookie parsing + token extraction are shared with sidecars. Re-exported here
 // so existing importers of this module keep working unchanged.
 export { parseCookieToken, parseSessionCookies, extractToken, extractTokens, sessionCookieNameFor };

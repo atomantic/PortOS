@@ -47,6 +47,7 @@ describe.skipIf(!canRun)('manual confirmation over the older static and command 
   });
   afterEach(async () => { await context?.close(); });
   afterAll(async () => {
+    if (browser) Promise.resolve().then(() => browser.close()).catch(() => {});
     try { if (browserServer) await reapOwnedBrowser(browserServer, 5000, { requireProfileRemoval: true }); }
     finally {
       if (io) await new Promise(resolve => io.close(resolve));

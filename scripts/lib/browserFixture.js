@@ -289,7 +289,13 @@ export async function startBrowserFixture({
     }
     const server = await chromium.launchServer(options);
     if (server.process()?.pid) crashHandlers.identify(options.timeout);
+    let client;
     const closer = async () => {
+      // Disconnect our Playwright client so launchServer().close() can shut
+      // down Chromium gracefully instead of waiting out the graceful-close
+      // deadline until SIGKILL. Never let a stalled client disconnect delay
+      // or mask the server reap verdict.
+      if (client) Promise.resolve().then(() => client.close()).catch(() => {});
       const evidence = await reapOwnedBrowser(server, phaseMs.cleanup, { requireProfileRemoval: true, crashHandlers }).catch(error => {
         retainLine(`❌ ${name} browser cleanup: ${error.message}`);
         throw error;
@@ -301,7 +307,8 @@ export async function startBrowserFixture({
     // Nobody will use a browser startup already gave up on: skip connecting.
     if (isAbandoned()) return { closer };
     try {
-      return { browser: await chromium.connect(server.wsEndpoint(), { timeout: options.timeout }), closer };
+      client = await chromium.connect(server.wsEndpoint(), { timeout: options.timeout });
+      return { browser: client, closer };
     } catch (error) {
       discard({ closer, label: 'browser' });
       throw error;

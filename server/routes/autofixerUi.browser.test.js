@@ -113,6 +113,7 @@ describe.skipIf(!canRun)('Autofixer UI accessibility', () => {
 
   afterAll(async () => {
     try {
+      if (browser) Promise.resolve().then(() => browser.close()).catch(() => {});
       if (browserServer) await reapOwnedBrowser(browserServer, 5000, { requireProfileRemoval: true });
     } finally {
       if (http) await new Promise((resolve) => http.close(resolve));

@@ -139,6 +139,20 @@
         "!src/**/*.test.js",
         "!src/**/*.test.jsx"
       ]
+    },
+    {
+      "path": "./lint-no-textarea-max-length.grit",
+      "includes": ["src/**/*.js", "src/**/*.jsx", "!src/**/*.test.js", "!src/**/*.test.jsx"]
+    },
+    {
+      "path": "./lint-no-raw-react-lazy.grit",
+      "includes": [
+        "src/**/*.js",
+        "src/**/*.jsx",
+        "!src/lib/lazyWithReload.js",
+        "!src/**/*.test.js",
+        "!src/**/*.test.jsx"
+      ]
     }
   ]
 }
