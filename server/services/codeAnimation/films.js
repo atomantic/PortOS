@@ -15,7 +15,7 @@ import { makePathResolver } from '../../lib/pathSafety.js';
 import { UPLOAD_AUDIO_EXTENSIONS } from '../../lib/mimeTypes.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { createFilmSchema, patchFilmSchema, filmAudioSchema } from '../../lib/codeAnimationFilms.js';
+import { createFilmSchema, patchFilmSchema, filmAudioSchema } from '../../lib/codeAnimation/films.js';
 import { blenderRefusal, assertInsideWithoutSymlinks } from '../film/workspace.js';
 import { emitCodeAnimationChanged, emitCodeAnimationFilm } from './events.js';
 import * as store from './projectStore.js';

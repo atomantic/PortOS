@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
-import { briefSchema } from '../../lib/codeAnimationValidation.js';
+import { briefSchema } from '../../lib/codeAnimation/codeAnimationValidation.js';
 import { PATHS } from '../../lib/paths.js';
 import { _deriveWaveSketchCues, buildCodeAnimationRequest } from './index.js';
 import { CODE_ANIMATION_LIMITS } from './prompt.js';

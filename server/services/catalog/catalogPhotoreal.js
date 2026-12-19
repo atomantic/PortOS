@@ -18,7 +18,7 @@ import { createBoundedStateMap } from '../../lib/boundedStateMap.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { CONTAINED_BLENDER_GPU_NOTICE, codeAnimationWorkerFailure } from '../../lib/codeAnimationContainment.js';
+import { CONTAINED_BLENDER_GPU_NOTICE, codeAnimationWorkerFailure } from '../../lib/codeAnimation/containment.js';
 import { H264_ENCODE_ARGS, findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { launchDetached } from '../../lib/launchDetached.js';
 import { resolveGreybox } from '../../lib/greyboxScene.js';

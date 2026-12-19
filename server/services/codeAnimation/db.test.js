@@ -37,7 +37,7 @@ import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
-import { createCodeAnimationPackage } from '../../lib/codeAnimationPackage.js';
+import { createCodeAnimationPackage } from '../../lib/codeAnimation/package.js';
 import { PATHS } from '../../lib/paths.js';
 import routes from '../../routes/codeAnimation.js';
 

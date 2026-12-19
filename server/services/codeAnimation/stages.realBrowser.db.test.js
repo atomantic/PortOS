@@ -25,7 +25,7 @@ vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await impor
 
 const { checkHealth, ensureSchema, query, close } = await import('../../lib/db.js');
 const { requireDbOrSkip } = await import('../../lib/dbTestGate.js');
-const { createCodeAnimationPackage } = await import('../../lib/codeAnimationPackage.js');
+const { createCodeAnimationPackage } = await import('../../lib/codeAnimation/package.js');
 const { createProductionProject, getProductionHistory, importProductionPackage } = await import('./projects.js');
 const { cancelProductionStageRun, startProductionStageRun } = await import('./stages.js');
 const { renderComposition } = await import('../htmlComposition/index.js');
@@ -185,7 +185,7 @@ describe.skipIf(!dbReady || !chrome || !ffmpeg || !ffprobe)('Production stages w
     const sound = data.soundtrack;
     expect(sound.measured).toMatchObject({ sampleRate: 48000, frames: 96000, durationMs: 2000, nonFinite: 0 });
     const wav = await readFile(join(PATHS.data, sound.artifact.relativePath));
-    const { synthesizeSoundtrack } = await import('../../lib/codeAnimationSound.js');
+    const { synthesizeSoundtrack } = await import('../../lib/codeAnimation/sound.js');
     expect(wav.equals(synthesizeSoundtrack(sound.timeline))).toBe(true);
     expect(createHash('sha256').update(wav).digest('hex')).toBe(data.output.audioHash);
     expect(data.output.audioEvidence).toMatchObject({ packageHash: sound.packageHash,

@@ -6,9 +6,9 @@
  * executes or stages code.
  */
 import { createHash } from 'crypto';
-import { z } from './schema/index.js';
-import { canonicalStringify } from './objects.js';
-import { EFFORT_LEVELS } from './provider/providerModels.js';
+import { z } from '../schema/index.js';
+import { canonicalStringify } from '../objects.js';
+import { EFFORT_LEVELS } from '../provider/providerModels.js';
 
 export const CODE_ANIMATION_PACKAGE_LIMITS = Object.freeze({
   files: 64,

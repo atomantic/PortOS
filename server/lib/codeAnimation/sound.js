@@ -5,8 +5,8 @@
  * measurements.
  */
 import { createHash } from 'crypto';
-import { canonicalStringify } from './objects.js';
-import { pcmToWavBuffer } from './chiptuneRender.js';
+import { canonicalStringify } from '../objects.js';
+import { pcmToWavBuffer } from '../chiptuneRender.js';
 
 export const CODE_ANIMATION_SAMPLE_RATE = 48000;
 export const soundHash = bytes => createHash('sha256').update(bytes).digest('hex');

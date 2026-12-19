@@ -47,9 +47,9 @@ vi.mock('../pipeline/audioMux.js', () => ({
 }));
 
 const { PATHS } = await import('../../lib/paths.js');
-const { createCodeAnimationPackage } = await import('../../lib/codeAnimationPackage.js');
-const { codeAnimationBudgetsSchema } = await import('../../lib/codeAnimationProjects.js');
-const { soundTimeline } = await import('../../lib/codeAnimationSound.js');
+const { createCodeAnimationPackage } = await import('../../lib/codeAnimation/package.js');
+const { codeAnimationBudgetsSchema } = await import('../../lib/codeAnimation/projects.js');
+const { soundTimeline } = await import('../../lib/codeAnimation/sound.js');
 const { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } = await import('../../lib/backupSnapshotBoundary.js');
 const { sourceHashOf, stageProjectFiles, writeRunArtifact } = await import('./projectFiles.js');
 const { startCodeAnimationGeneration } = await import('./index.js');

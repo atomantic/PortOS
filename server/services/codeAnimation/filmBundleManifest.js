@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { normalizeBlenderMotionReferences } from '../../lib/musicVideo/musicVideoBlender.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { createFilmSchema } from '../../lib/codeAnimationFilms.js';
+import { createFilmSchema } from '../../lib/codeAnimation/films.js';
 import { filmBundleCatalogSchema } from '../../lib/projectBundles/filmBundleCatalogValidation.js';
 import { isFilmBundleAssetName } from '../writersRoom/filmBundleArchive.js';
 import { filmBundleMediaAreas } from '../writersRoom/filmBundleReferences.js';

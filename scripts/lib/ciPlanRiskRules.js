@@ -262,7 +262,7 @@ export const SLASHDO_CONTRACT_SOURCE_FILES = [
 // The files the `linux-containment` job passes to `npm test --prefix server`.
 export const LINUX_CONTAINMENT_TESTS = [
   'autofixer/sandbox.verify.test.js',
-  'server/lib/codeAnimationContainment.test.js',
+  'server/lib/codeAnimation/containment.test.js',
   'server/routes/codeAnimationExecution.test.js',
   'server/services/codeAnimation/containedWorker.test.js',
   'scripts/ci-install-containment-tools.test.js',

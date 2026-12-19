@@ -13,7 +13,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { writeRunArtifact } from './projectFiles.js';
 import { resolveBlenderExecution } from './execution.js';
 import { BLENDER_DRIVER } from './blenderDriver.js';
-import { codeAnimationWorkerFailure } from '../../lib/codeAnimationContainment.js';
+import { codeAnimationWorkerFailure } from '../../lib/codeAnimation/containment.js';
 
 // Blender 5 compresses saved scenes with zstd by default; older saves start with the plain magic.
 const BLEND_ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);

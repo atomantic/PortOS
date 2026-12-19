@@ -11,7 +11,7 @@
  */
 import { join } from 'node:path';
 import { PATHS } from '../../lib/paths.js';
-import { codeAnimationWorkerFailure } from '../../lib/codeAnimationContainment.js';
+import { codeAnimationWorkerFailure } from '../../lib/codeAnimation/containment.js';
 import { blenderRefusal } from './containment.js';
 
 // Shared with every other PortOS-owned Blender run; each run owns one UUID folder in it.

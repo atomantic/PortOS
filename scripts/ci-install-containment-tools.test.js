@@ -92,7 +92,7 @@ describe.skipIf(process.platform === 'win32')('CI Linux containment prerequisite
     expect(job).toContain('run: bash scripts/ci-install-containment-tools.sh npm test --prefix server -- --run');
     for (const test of [
       '../autofixer/sandbox.verify.test.js',
-      'lib/codeAnimationContainment.test.js',
+      'lib/codeAnimation/containment.test.js',
       'routes/codeAnimationExecution.test.js',
       'services/codeAnimation/containedWorker.test.js',
       '../scripts/ci-install-containment-tools.test.js',

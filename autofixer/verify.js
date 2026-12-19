@@ -7,7 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { waitForChild } from './childProcess.js';
 import {
   CODE_ANIMATION_BUBBLEWRAP, codeAnimationContainmentMechanism,
-} from '../server/lib/codeAnimationContainment.js';
+} from '../server/lib/codeAnimation/containment.js';
 import {
   autofixVerifyBubblewrapArgs, autofixVerifyEnv, autofixVerifyProtectedPaths,
   autofixVerifySeccompFilter,

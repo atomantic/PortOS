@@ -14,7 +14,7 @@ bytes. Unrecorded seed and execution settings remain null.
 
 ## Package envelope
 
-The [shared schema and builder](../../server/lib/codeAnimationPackage.js) define
+The [shared schema and builder](../../server/lib/codeAnimation/package.js) define
 `{ schemaVersion, manifest, files, revisionHash }`. Versions 1 and 2 are
 readable. Version 2 adds versioned procedural and generated audio declarations.
 The manifest describes the renderer, format, brief, timing, entrypoints, assets,
@@ -53,7 +53,7 @@ where containment is unavailable. macOS uses Seatbelt, with Cycles CPU on
 supported Apple silicon. Linux uses bubblewrap and seccomp where supported
 by the host. Windows has no implemented containment mechanism. Read the
 [containment overview](../CONTAINMENT.md),
-[platform policy](../../server/lib/codeAnimationContainment.js) and
+[platform policy](../../server/lib/codeAnimation/containment.js) and
 [worker](../../server/services/codeAnimation/containedWorker.js).
 
 The worker stages read-only inputs and writable output, temporary and home

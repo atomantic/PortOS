@@ -4,11 +4,11 @@
  * Machine-local Production project, patch and independent budget schemas; package imports grant no
  * execution authority.
  */
-import { z } from './schema/index.js';
-import { EFFORT_LEVELS } from './provider/providerModels.js';
-import { codeAnimationManifestSchema } from './codeAnimationPackage.js';
-import { partialWithoutDefaults } from './zodCompat.js';
-import { CREATIVE_PROVIDER_POLICIES } from './codeAnimation/benchmarkParams.js';
+import { z } from '../schema/index.js';
+import { EFFORT_LEVELS } from '../provider/providerModels.js';
+import { codeAnimationManifestSchema } from './package.js';
+import { partialWithoutDefaults } from '../zodCompat.js';
+import { CREATIVE_PROVIDER_POLICIES } from './benchmarkParams.js';
 
 export const codeAnimationBudgetsSchema = z.object({
   iterations: z.number().int().min(1).max(1000).default(8),

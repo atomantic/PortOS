@@ -876,7 +876,7 @@ describe('path-gated single-purpose jobs', () => {
       .toEqual({ linuxContainment: false, supercolliderLive: false });
     // Shared helper reached through the containment suite's import closure.
     expect(gates(realPlan(['server/lib/spawnCwd.js']))).toMatchObject({ linuxContainment: true });
-    expect(gates(realPlan(['server/lib/codeAnimationContainment.js'])))
+    expect(gates(realPlan(['server/lib/codeAnimation/containment.js'])))
       .toEqual({ linuxContainment: true, supercolliderLive: false });
     expect(gates(realPlan(['server/package-lock.json']))).toMatchObject({ linuxContainment: true, supercolliderLive: true });
     expect(gates(realPlan(['.github/workflows/ci.yml'])))
@@ -1179,7 +1179,7 @@ describe('native jobs on a push to main', () => {
     expect(gates(gatedPlan(['client/src/App.jsx', 'client/src/components/Layout.jsx']))).toEqual(none);
     expect(gates(gatedPlan([]))).toEqual(none);
     expect(gates(gatedPlan(['server/lib/darwinAgentSupervisor.py']))).toEqual({ ...none, macosNative: true });
-    expect(gates(gatedPlan(['server/lib/codeAnimationContainment.js']))).toMatchObject({ linuxContainment: true, macosNative: false, nodeMinimum: false, windows: false });
+    expect(gates(gatedPlan(['server/lib/codeAnimation/containment.js']))).toMatchObject({ linuxContainment: true, macosNative: false, nodeMinimum: false, windows: false });
     expect(gates(gatedPlan(['server/services/dockerEngine.js']))).toMatchObject({ dockerContainmentLive: true, macosNative: false });
     expect(gates(gatedPlan(['package.json']))).toMatchObject({ nodeMinimum: true, supercolliderLive: true, macosNative: false });
     expect(gates(gatedPlan(['server/lib/bufferedSpawn.js']))).toMatchObject({ windows: true, supercolliderLive: true, macosNative: false });

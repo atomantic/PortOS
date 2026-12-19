@@ -24,7 +24,7 @@ import { activeDcp } from '../../services/musicVideo/dcp.js';
 import { musicVideoReferenceBreakdownSchema } from '../../lib/musicVideo/routeValidation/misc.js';
 import { Router } from '../../lib/http/index.js';
 import { unlink } from 'node:fs/promises';
-import { trustImportedFilmSchema } from '../../lib/codeAnimationFilms.js';
+import { trustImportedFilmSchema } from '../../lib/codeAnimation/films.js';
 import { bundleSpaceError, bundleUpload, isStoredZip64 } from '../../lib/projectBundles/bundleUpload.js';
 import { finishedOutsideBlocker } from '../../lib/musicVideo/musicVideoFinishedOutside.js';
 import { musicVideoCompletionBlocker } from '../../lib/musicVideo/musicVideoCompletion.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { codeAnimationBubblewrapArgs, codeAnimationSeatbeltProfile, codeAnimationSeccompFilter, codeAnimationWorkerFailure } from './codeAnimationContainment.js';
-import { autofixVerifySeccompFilter } from './autofixVerifyContainment.js';
+import { codeAnimationBubblewrapArgs, codeAnimationSeatbeltProfile, codeAnimationSeccompFilter, codeAnimationWorkerFailure } from './containment.js';
+import { autofixVerifySeccompFilter } from '../autofixVerifyContainment.js';
 
 // Interpret the small classic-BPF instruction set this security filter uses.
 // This catches ABI bypasses and jump/offset mistakes even on non-Linux hosts.

@@ -2,7 +2,7 @@
 import { createFilmRoutes } from './filmRoutes.js';
 import { Router } from '../lib/http/index.js';
 import { musicVideoFilmOwner } from '../services/musicVideo/blender/owner.js';
-import { trustImportedFilmSchema } from '../lib/codeAnimationFilms.js';
+import { trustImportedFilmSchema } from '../lib/codeAnimation/films.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 

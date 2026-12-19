@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import { BLENDER_COMPAT_PY, MIN_BLENDER_SERIES, isSupportedBlenderVersion } from '../../lib/blenderVersion.js';
-import { CONTAINED_BLENDER_GPU_NOTICE, codeAnimationWorkerFailure } from '../../lib/codeAnimationContainment.js';
+import { CONTAINED_BLENDER_GPU_NOTICE, codeAnimationWorkerFailure } from '../../lib/codeAnimation/containment.js';
 import { runContainedWorker } from './containedWorker.js';
 
 const SUPPORTED = `Blender ${MIN_BLENDER_SERIES.join('.')} or newer`;
