@@ -1,6 +1,6 @@
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from '../lib/router/index.js';
 import {
   BookOpen, Bot, Braces, CheckCircle2, Copy, ExternalLink, RadioTower, Search,
@@ -543,13 +543,17 @@ export default function ApiExplorer() {
   const navigate = useNavigate();
   const [apiCatalog, setApiCatalog] = useState(null);
   const [apiCatalogError, setApiCatalogError] = useState('');
-  const [apiCatalogRequested, setApiCatalogRequested] = useState(false);
+  const apiCatalogRequestedRef = useRef(false);
 
   useEffect(() => {
-    if ((tab !== 'catalog' && tab !== 'rest') || apiCatalogRequested) return;
-    setApiCatalogRequested(true);
-    getApiCatalog({ silent: true }).then(setApiCatalog).catch((err) => setApiCatalogError(err.message));
-  }, [tab, apiCatalogRequested]);
+    if ((tab !== 'catalog' && tab !== 'rest') || apiCatalogRequestedRef.current) return undefined;
+    let active = true;
+    apiCatalogRequestedRef.current = true;
+    getApiCatalog({ silent: true })
+      .then((value) => { if (active) setApiCatalog(value); })
+      .catch((err) => { if (active) setApiCatalogError(err.message); });
+    return () => { active = false; };
+  }, [tab]);
 
   if (!VALID_TABS.has(tab)) return <Navigate to="/api-reference/catalog" replace />;
 
