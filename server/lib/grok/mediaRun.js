@@ -227,6 +227,33 @@ const RESTRICTED_TOOL_ERRORS = {
 };
 
 /**
+ * Watch a restricted streaming-json run for a native save denial as it happens.
+ * The CLI may spend another turn regenerating after the denial, which charges
+ * the plan again and cannot save either, so the caller stops the run instead.
+ * Returns a chunk consumer that answers true for the chunk that completes the first denial, once.
+ * @param {'image'|'video'} kind
+ * @returns {(chunk: string|Buffer) => boolean}
+ */
+export function createRestrictedSaveDenialWatch(kind) {
+  const known = RESTRICTED_TOOL_ERRORS[kind];
+  let partial = '';
+  let denied = false;
+  return (chunk) => {
+    if (denied || !known) return false;
+    const lines = `${partial}${chunk}`.split('\n');
+    // Keep only a bounded unterminated tail: a tool result line is short.
+    partial = lines.pop().slice(-64 * 1024);
+    denied = lines.some((line) => {
+      let event;
+      try { event = JSON.parse(line); } catch { return false; }
+      const reason = event?.type === 'tool_call_update' && event.status === 'failed' ? event.content?.[0]?.content?.text : null;
+      return typeof reason === 'string' && known.unsaved.test(reason);
+    });
+    return denied;
+  };
+}
+
+/**
  * Explain a restricted streaming-json run from its last tool result. Only the
  * last result counts (a retry can succeed), and raw events contain private
  * input paths, prompts and workspace information, so only fixed text is returned.

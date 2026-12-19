@@ -262,6 +262,29 @@ describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
     expect(error).not.toMatch(/\/private\/|Update Grok/);
   });
 
+  it('stops the CLI at a native save denial before another turn can regenerate', async () => {
+    const failed = vi.fn();
+    videoGenEvents.on('failed', failed);
+    grok._internals.setHarvestTimeoutForTests(1);
+    await grok.generateVideo({ prompt: 'slow pan', sourceImagePath: SOURCE_FRAME });
+    const { child } = spawnCalls[0];
+    const progress = { type: 'tool_call_update', status: 'in_progress', content: [{ content: { text: 'rendering' } }] };
+    child.stdout.emit('data', Buffer.from(`${JSON.stringify(progress)}\n`));
+    expect(child.kill).not.toHaveBeenCalled();
+    const denied = JSON.stringify({ type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated video: permission denied /private/out.mp4' } }] });
+    // The denial arrives split across chunks; it counts only once the line completes.
+    child.stdout.emit('data', Buffer.from(denied.slice(0, 40)));
+    expect(child.kill).not.toHaveBeenCalled();
+    child.stdout.emit('data', Buffer.from(`${denied.slice(40)}\n`));
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    child.stdout.emit('data', Buffer.from(`${denied}\n`));
+    expect(child.kill.mock.calls.filter(([signal]) => signal === 'SIGTERM')).toHaveLength(1);
+    await closeChild(0, 1);
+    const error = failed.mock.calls[0][0].error;
+    expect(error).toContain('could not save the clip');
+    expect(error).not.toMatch(/\/private\/|canceled/i);
+  });
+
   // A delegated POST /api/video-gen reaches the provider with grokOperatorRender false (#23709).
   it('lets a delegated image-to-video render read only its staged first frame', async () => {
     const cast = join(TEST_ROOT, 'cast.png');
