@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from '../lib/router/index.js';
 import RunwayCreative from './RunwayCreative.jsx';
@@ -24,6 +24,7 @@ const page = () => render(<MemoryRouter><RunwayCreative /></MemoryRouter>);
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
   window.history.replaceState(null, '', '/media/runway');
   api.mockReset();
 });
@@ -48,7 +49,6 @@ describe('Media Gen Runway Creative', () => {
     const generate = screen.getByRole('button', { name: 'Generate with Runway credits' });
     fireEvent.click(generate);
     await screen.findByText('Submitted to Runway.');
-    expect(generate).toBeDisabled();
     fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'A different scene' } });
     unmount();
     page();
@@ -213,6 +213,82 @@ describe('Runway Seed Audio', () => {
     expect(Object.fromEntries(submits[0][1].body)).toEqual({ kind: 'audio', model: model.id, prompt: 'Quiet background.', video: file });
     const [, options] = api.mock.calls.find(([path]) => path.endsWith('/import'));
     expect(JSON.parse(options.body)).toMatchObject({ kind: 'audio', model: model.id, prompt: 'Quiet background.', outputIndex: 1, uploadedReference: true });
+  });
+});
+
+describe('Runway Creative task list', () => {
+  let nextId;
+  const mockList = () => {
+    nextId = 0;
+    api.mockImplementation(async (path) => ({
+      status: { connected: true },
+      models: { catalog: { status: 'ready' }, models: { video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
+      generate: { get id() { return `synthetic-task-${++nextId}`; }, kind: 'video' },
+      task: { status: 'ready' }, import: { key: 'video:saved' },
+    })[path.split('/').at(-1)]);
+  };
+  const generateOne = async (text) => {
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await waitFor(() => expect(api.mock.calls.filter(([path]) => path.endsWith('/generate'))).toHaveLength(nextId + 1));
+  };
+  const open = async () => {
+    mockList();
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    await screen.findByRole('textbox', { name: 'Prompt' });
+  };
+
+  it('keeps a finished unsaved result saveable when the next generation starts', async () => {
+    await open();
+    await generateOne('first');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check status' }));
+    await screen.findByRole('button', { name: 'Save to Media History' });
+    await generateOne('second');
+    await waitFor(() => expect(screen.getAllByText('Submitted to Runway.')).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Media History' }));
+    expect(await screen.findByRole('link', { name: 'Open result' })).toBeInTheDocument();
+    expect(JSON.parse(api.mock.calls.find(([path]) => path.endsWith('/import'))[1].body)).toMatchObject({ id: 'synthetic-task-1', prompt: 'first' });
+  });
+
+  it('persists tasks across reloads, migrates the old session record, and shares them with other tabs', async () => {
+    sessionStorage.setItem('portos-runway-creative-task', JSON.stringify({ id: 'legacy-task', kind: 'video', status: 'running' }));
+    await open();
+    expect(await screen.findByText('Submitted to Runway.')).toBeInTheDocument();
+    expect(sessionStorage.getItem('portos-runway-creative-task')).toBeNull();
+    await generateOne('after upgrade');
+    expect(screen.getAllByRole('button', { name: 'Check status' })).toHaveLength(2);
+    const stored = localStorage.getItem('portos-runway-creative-tasks');
+    expect(JSON.parse(stored).map(({ id }) => id)).toEqual(['synthetic-task-1', 'legacy-task']);
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([...JSON.parse(stored), { id: 'other-tab', kind: 'video', status: 'failed' }]));
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'portos-runway-creative-tasks' })); });
+    expect(await screen.findByText('Runway reported a failed generation.')).toBeInTheDocument();
+  });
+
+  it('clears only its own card and asks before discarding an unsaved ready result', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([
+      { id: 'ready-task', kind: 'video', status: 'ready' }, { id: 'failed-task', kind: 'video', status: 'failed' },
+    ]));
+    await open();
+    const clears = await screen.findAllByRole('button', { name: 'Clear result' });
+    fireEvent.click(clears[1]);
+    expect(screen.queryByText('Runway reported a failed generation.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear result' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Ready to import.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear result' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, discard' }));
+    expect(screen.queryByText('Ready to import.')).not.toBeInTheDocument();
+  });
+
+  it('caps the list at 20, evicting saved entries first and refusing when all are unsaved', async () => {
+    const unsaved = Array.from({ length: 20 }, (_, i) => ({ id: `ready-${i}`, kind: 'video', status: 'ready' }));
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify(unsaved));
+    await open();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: 'one more' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(api.mock.calls.some(([path]) => path.endsWith('/generate'))).toBe(false);
   });
 });
 

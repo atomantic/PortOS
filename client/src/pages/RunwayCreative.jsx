@@ -1,11 +1,11 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
-import { Link } from '../lib/router/index.js';
-import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
+import { loadTasks, makeRoom, saveTasks, TASKS_KEY } from '../lib/runwayCreativeTasks.js';
+import RunwayCreativeTaskCard from '../components/runwayCreative/RunwayCreativeTaskCard.jsx';
 import {
   runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
-  runwayCreativeModels, runwayCreativeGenerate, runwayCreativePreview, runwayCreativeTask, runwayCreativeImport,
+  runwayCreativeModels, runwayCreativeGenerate, runwayCreativePreview,
 } from '../services/apiRunwayCreative.js';
 
 const PROMPT_LIMIT = 1000;
@@ -13,9 +13,7 @@ const PROMPT_LIMIT = 1000;
 const REFERENCE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:png|jpe?g|webp)$/i;
 const REFERENCE_MAX_BYTES = 16 * 1024 * 1024;
 
-const CLIP_FIELDS = ['ratio', 'duration', 'resolution', 'audio', 'startFrame', 'endFrame'];
 const OPTIONS = { silent: true };
-const TASK_KEY = 'portos-runway-creative-task';
 const button = 'rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
 const field = 'w-full rounded border border-port-border bg-port-bg px-3 py-2';
 
@@ -52,16 +50,34 @@ export default function RunwayCreative() {
   const [endFrame, setEndFrame] = useState(null);
   const [preview, setPreview] = useState(null);
   const [stillError, setStillError] = useState(null);
-  const [task, setTask] = useState(() => safeReadJsonSession(TASK_KEY));
+  const [tasks, setTasks] = useState(loadTasks);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pending = useRef(false);
   const initial = useRef(null);
 
-  const applyTask = (value) => {
-    setTask(value);
-    safeWriteJsonSession(TASK_KEY, value);
+  const tasksRef = useRef(tasks);
+  const commitTasks = (next) => {
+    tasksRef.current = next;
+    setTasks(next);
+    saveTasks(next);
   };
+  // Replace one card by id (or drop it with null) against the latest list, so concurrent cards never overwrite each other.
+  const changeTask = (id, value) => commitTasks(value
+    ? tasksRef.current.map(item => item.id === id ? value : item)
+    : tasksRef.current.filter(item => item.id !== id));
+
+  // Another tab owns the same list; adopt its writes.
+  useEffect(() => {
+    const adopt = (event) => {
+      if (event.key !== TASKS_KEY && event.key !== null) return;
+      const next = loadTasks();
+      tasksRef.current = next;
+      setTasks(next);
+    };
+    window.addEventListener('storage', adopt);
+    return () => window.removeEventListener('storage', adopt);
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -152,7 +168,7 @@ export default function RunwayCreative() {
     [next[index], next[index + offset]] = [next[index + offset], next[index]];
     setStills(next);
   };
-  const canGenerate = !!connected && !!selected && !!prompt.trim() && task?.status !== 'running' && !tooFewStills
+  const canGenerate = !!connected && !!selected && !!prompt.trim() && !tooFewStills
     && !invalidFile && !isTextOverLimit(prompt, promptLimit) && (!referenceId || /^[A-Za-z0-9_-]{8,120}$/.test(referenceId));
   const connect = () => act(async () => {
     const { authorizationUrl } = await runwayCreativeConnect({ origin: window.location.origin }, OPTIONS);
@@ -174,6 +190,8 @@ export default function RunwayCreative() {
     event.preventDefault();
     if (!canGenerate) return;
     void act(async () => {
+      const room = makeRoom(tasksRef.current);
+      if (!room) throw new Error('All 20 Runway results are still unsaved. Save or clear one before generating again.');
       let body = input;
       if (videoFile) {
         body = new FormData();
@@ -181,7 +199,9 @@ export default function RunwayCreative() {
         body.set('video', videoFile);
       }
       const result = await runwayCreativeGenerate(body, OPTIONS);
-      applyTask({ ...input, ...(videoFile ? { uploadedReference: true } : {}), id: result.id, kind: result.kind, status: 'running' });
+      // Re-read after the await so a card changed meanwhile is kept.
+      const current = makeRoom(tasksRef.current) ?? tasksRef.current;
+      commitTasks([{ ...input, ...(videoFile ? { uploadedReference: true } : {}), id: result.id, kind: result.kind, status: 'running' }, ...current.filter(item => item.id !== result.id)]);
     });
   };
 
@@ -333,46 +353,9 @@ export default function RunwayCreative() {
             </form>
           )}
           <GalleryImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addStill} />
-          {task && (
-            <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-              <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.status === 'imported' ? task.kind === 'audio' ? 'Saved to Music Tracks.' : 'Saved to Media History.' : 'Runway reported a failed generation.'}</p>
-              {task.status === 'running' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                const { status, outputs } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
-                applyTask(status === 'failed' ? { id: task.id, kind: task.kind, status } : { ...task, status, ...(outputs ? { outputs } : {}) });
-              })}>Check status</button>}
-              {task.status === 'ready' && task.kind === 'audio' && task.outputs?.map(({ index, label }) => {
-                const saved = task.savedAudio?.[index];
-                return saved ? (
-                  <audio key={index} aria-label={label} controls src={`/data/music/${encodeURIComponent(saved.filename)}`} />
-                ) : (
-                  <button key={index} type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                    const { id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference } = task;
-                    const savedTrack = await runwayCreativeImport({
-                      id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference, outputIndex: index,
-                    }, OPTIONS);
-                    applyTask({ ...task, savedAudio: { ...task.savedAudio, [index]: savedTrack } });
-                  })}>Save {label} to Music Tracks</button>
-                );
-              })}
-              {task.status === 'ready' && task.kind === 'audio' && Object.keys(task.savedAudio ?? {}).length > 0 &&
-                <Link className="underline" to="/music/daw">Open Music DAW</Link>}
-              {task.status === 'ready' && task.kind !== 'audio' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                const { id, kind: taskKind, prompt: sentPrompt, model: sentModel, ratio: sentTaskRatio, referenceImages } = task;
-                // A video take keeps the settings and frame filenames it was generated with, and the stills stay in the gallery.
-                const clip = Object.fromEntries(CLIP_FIELDS.filter(name => task[name] !== undefined).map(name => [name, task[name]]));
-                const { key, width, height } = await runwayCreativeImport({
-                  id, kind: taskKind, prompt: sentPrompt,
-                  ...(taskKind === 'image' ? { model: sentModel, ...(sentTaskRatio ? { ratio: sentTaskRatio } : {}), ...(referenceImages ? { referenceImages } : {}) } : {}),
-                  ...(taskKind === 'video' ? { model: sentModel, ...clip } : {}),
-                }, OPTIONS);
-                applyTask({ id, kind: taskKind, key, status: 'imported', ...(width && height ? { width, height } : {}) });
-              })}>Save to Media History</button>}
-              {task.status === 'imported' && task.width && <p>Saved at {task.width} × {task.height} pixels.</p>}
-              {task.status === 'imported' && <Link className="underline" to={`/media/history?preview=${encodeURIComponent(task.key)}`}>Open result</Link>}
-              {task.status === 'running' && <a className="underline" href="https://app.runwayml.com/" target="_blank" rel="noreferrer">Open Runway</a>}
-              {task.status !== 'running' && <button type="button" className={button} disabled={busy} onClick={() => applyTask(null)}>Clear result</button>}
-            </div>
-          )}
+          {tasks.map(item => (
+            <RunwayCreativeTaskCard key={item.id} task={item} busy={busy} act={act} onChange={(value) => changeTask(item.id, value)} />
+          ))}
         </>
       )}
     </section>

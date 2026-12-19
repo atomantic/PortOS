@@ -1,0 +1,31 @@
+import { safeReadJsonSession, safeReadJsonStorage, safeRemoveSession, safeWriteJsonStorage } from './safeStorage.js';
+
+export const TASKS_KEY = 'portos-runway-creative-tasks';
+// Pre-list builds kept one task in session storage; it is folded into the list on first read.
+const LEGACY_SESSION_KEY = 'portos-runway-creative-task';
+export const MAX_TASKS = 20;
+
+const isTask = (value) => !!value && typeof value === 'object' && typeof value.id === 'string' && !!value.id;
+
+// An unsaved finished result exists only in the Runway workspace, so it is never evicted.
+export const isUnsaved = (task) => task.status === 'running' || (task.status === 'ready' && !Object.keys(task.savedAudio ?? {}).length);
+
+export function loadTasks() {
+  const stored = safeReadJsonStorage(TASKS_KEY, null);
+  const list = Array.isArray(stored) ? stored.filter(isTask) : [];
+  const legacy = safeReadJsonSession(LEGACY_SESSION_KEY);
+  if (!isTask(legacy)) return list;
+  safeRemoveSession(LEGACY_SESSION_KEY);
+  const merged = list.some(task => task.id === legacy.id) ? list : [legacy, ...list];
+  safeWriteJsonStorage(TASKS_KEY, merged);
+  return merged;
+}
+
+export const saveTasks = (tasks) => safeWriteJsonStorage(TASKS_KEY, tasks);
+
+// Returns the list with room for one more task, or null when all MAX_TASKS entries are unsaved.
+export function makeRoom(tasks) {
+  if (tasks.length < MAX_TASKS) return tasks;
+  const index = tasks.findLastIndex(task => !isUnsaved(task));
+  return index === -1 ? null : tasks.filter((_, i) => i !== index);
+}
