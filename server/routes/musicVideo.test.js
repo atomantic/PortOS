@@ -209,10 +209,18 @@ describe('musicVideo routes', () => {
     expect(svc.listProjects).not.toHaveBeenCalled();
   });
 
-  it('GET /names serves sidebar rows instead of treating "names" as a project id', async () => {
+  it('GET /names serves sidebar rows with completion state instead of treating "names" as a project id', async () => {
+    svc.listProjectCardHeaders.mockResolvedValue([
+      { id: 'mv-1', name: 'A', status: 'complete', libraryArchived: false },
+      { id: 'mv-2', name: 'B', status: 'draft', libraryArchived: false },
+      { id: 'mv-3', name: 'Archived', status: 'complete', libraryArchived: true },
+    ]);
     const r = await request(app).get('/api/music-video/names');
     expect(r.status).toBe(200);
-    expect(r.body).toEqual([{ id: 'mv-1', name: 'A' }]);
+    expect(r.body).toEqual([
+      { id: 'mv-1', name: 'A', isCompleted: true },
+      { id: 'mv-2', name: 'B', isCompleted: false },
+    ]);
     expect(svc.getProject).not.toHaveBeenCalled();
   });
 

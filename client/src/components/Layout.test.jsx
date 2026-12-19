@@ -911,15 +911,24 @@ describe('Layout — dynamic third-level navigation', () => {
     expect(screen.getByRole('link', { name: 'Example Universe' })).toBeTruthy();
   });
 
-  it('lists music video projects under Music Video and highlights the open project', async () => {
-    api.listMusicVideoProjectNames.mockResolvedValue([{ id: 'mv-1', name: 'Example Video' }, { id: 'mv-2', name: null }]);
+  it('lists music video projects under Music Video with theme-aware status icons and highlights the open project', async () => {
+    api.listMusicVideoProjectNames.mockResolvedValue([
+      { id: 'mv-1', name: 'Example Video', isCompleted: true },
+      { id: 'mv-2', name: null, isCompleted: false },
+    ]);
 
     await renderLayout('/music-video/mv-1/shots');
 
     const project = await screen.findByRole('link', { name: 'Example Video' });
     expect(project).toHaveAttribute('href', '/music-video/mv-1');
     expect(project).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: '(untitled music video)' })).toHaveAttribute('href', '/music-video/mv-2');
+    expect(project).toHaveAttribute('title', 'Example Video (Completed)');
+    expect(project.querySelector('svg')).toHaveClass('text-port-success');
+
+    const untitled = screen.getByRole('link', { name: '(untitled music video)' });
+    expect(untitled).toHaveAttribute('href', '/music-video/mv-2');
+    expect(untitled).toHaveAttribute('title', '(untitled music video) (In progress)');
+    expect(untitled.querySelector('svg')).toHaveClass('text-port-warning');
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse Music Video' }));
     expect(screen.queryByRole('link', { name: 'Example Video' })).toBeNull();

@@ -34,7 +34,6 @@ import { writeOriginScope } from '../../lib/writeOrigin.js';
 import { emptyQuerySchema, isPaginationRequested, parsePagination } from '../../lib/queryValidation.js';
 import {
   listProjectPickerPage,
-  listProjectNames,
   listMidiSourceRows,
   listProjectPage,
   listProjectVersionPage,
@@ -52,7 +51,7 @@ import { labelProjectReferences } from '../../services/musicVideo/referenceLabel
 import { getActiveMidiTranscriptionJobId } from '../../services/audioMidiTranscription.js';
 import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.js';
 import { presentProjectForRead } from '../../services/musicVideo/projects/projectPresentation.js';
-import { listProjectCards, listProjectCardPage } from '../../services/musicVideo/projects/projectCards.js';
+import { listProjectCards, listProjectCardPage, listProjectNavRows } from '../../services/musicVideo/projects/projectCards.js';
 import { getMusicVideoOutroStats } from '../../services/musicVideo/statsOutro.js';
 import lyricsRoutes from './lyrics.js';
 import treatmentRoutes from './treatment.js';
@@ -146,7 +145,7 @@ router.get('/catalog-completion', asyncHandler(async (req, res) => {
 
 // Sidebar sub-nav rows; registered before /:id so "names" is not read as an id.
 router.get('/names', asyncHandler(async (_req, res) => {
-  res.json(await listProjectNames({ excludeArchived: true }));
+  res.json(await listProjectNavRows({ excludeArchived: true }));
 }));
 
 // Newest MIDI transcription per linked track for the Tracks page read-through.

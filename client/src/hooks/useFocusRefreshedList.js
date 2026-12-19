@@ -4,7 +4,7 @@ import { onSocketReconnect } from '../services/socket';
 import { useSocketResource } from './useSocketResource';
 
 const EMPTY_LIST = [];
-const sigOf = (list) => list.map((item) => `${item.id}|${item.name}`).join('||');
+const sigOf = (list) => list.map((item) => `${item.id}|${item.name}|${item.isCompleted ?? ''}`).join('||');
 const byName = (a, b) =>
   (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' });
 const compare = (previous, next) => sigOf(previous ?? EMPTY_LIST) === sigOf(next);
