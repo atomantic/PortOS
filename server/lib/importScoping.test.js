@@ -171,6 +171,16 @@ it.each([
   expect(reaches(entry, orchestrator)).toBe(false);
 });
 
+it.each(['services/prReviewerSecurity.js', 'services/prConflictReview.js'])(
+  '%s resolves the login without loading the pending-merge engine or handoff poller',
+  (entry) => {
+    const closure = staticImportClosure(abs(entry)).files;
+    expect(closure.has(abs('services/prWatcher/discovery.js'))).toBe(true);
+    expect(closure.has(abs('services/prWatcher/pendingMerge.js'))).toBe(false);
+    expect(closure.has(abs('services/prWatcher/handoffFollowUp.js'))).toBe(false);
+  },
+);
+
 // `vitest related` follows dynamic imports, so a lazy import() narrows the
 // static closure above but not CI selection. Each row is an edge cut from the
 // dynamically connected CoS cluster (#12285): the entry must import its target
@@ -255,7 +265,7 @@ const SELECTION_CUTS = [
     ['services/creativeDirector/stopProject.js', 'services/agent/agentManagement.js'],
     ['services/instanceFeatures.js', /^services\/eidoverse(?:Runtime)?\.js$/],
     ['services/mindToolRecipes.js', 'services/cos/cosToolRegistry.js'],
-    ['services/prWatcher.js', 'services/agent/agentWorktreeCleanup.js'],
+    ['services/prWatcher/pendingMerge.js', 'services/agent/agentWorktreeCleanup.js'],
     ['services/telegram.js', 'services/agent/agentManagement.js'],
   ].map(([entry, target]) => [entry, target, 'loads it by name through lib/lateBoundServices.js']),
   ['services/apps.js', 'services/layeredIntelligence.js',

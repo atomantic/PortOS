@@ -3,7 +3,7 @@
  * GitHub COMMENT review. It is not security clearance or a model review.
  */
 import { execGh } from './github/github.js';
-import { getSelfLogin } from './prWatcher.js';
+import { getSelfLogin } from './prWatcher/discovery.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { findAddedConflictMarkers, matchesConflictMarkerBlock } from '../lib/prConflictMarkers.js';

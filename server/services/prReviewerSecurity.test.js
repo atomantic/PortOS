@@ -16,7 +16,7 @@ vi.mock('./github/github.js', () => ({
   execGh: (...args) => execGhMock(...args),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
 }))
-vi.mock('./prWatcher.js', () => ({
+vi.mock('./prWatcher/discovery.js', () => ({
   getSelfLogin: (...args) => getSelfLoginMock(...args),
 }))
 vi.mock('./untrustedContent.js', () => ({
