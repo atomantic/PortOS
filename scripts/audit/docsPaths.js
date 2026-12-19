@@ -6,7 +6,9 @@ import { parseArgs } from 'node:util';
 import { isDirectlyInvoked } from '../lib/directInvocation.js';
 import { REPO_ROOT, trackedFiles } from '../lib/guardCorpus.js';
 
-const EXCLUDED_PREFIXES = ['lib/slashdo/', 'node_modules/', 'dist/', 'data/'];
+// Build output, runtime data and the lib/slashdo submodule are not tracked by this checkout (the submodule is
+// empty in linked worktrees), so references into them cannot be checked here.
+const EXCLUDED_PREFIXES = ['lib/slashdo/', 'node_modules/', 'dist/', 'client/dist/', 'data/'];
 const REPO_ROOT_PREFIXES = [
   'server/',
   'client/',
@@ -58,7 +60,7 @@ function normalizeCandidatePath(raw, docFile) {
 
   if (REPO_ROOT_PREFIXES.some((prefix) => cleaned.startsWith(prefix))) {
     const resolved = posix.normalize(cleaned);
-    if (resolved.startsWith('../')) return null;
+    if (resolved.startsWith('../') || isExcluded(resolved)) return null;
     return resolved.replace(/\/$/, '');
   }
 
@@ -111,7 +113,8 @@ export function collectDocsPathFindings({ root = REPO_ROOT, files = null } = {})
       const seenOnLine = new Set();
 
       // 1. Check `npm run <script>` references (with optional --prefix <dir>).
-      for (const match of line.matchAll(/\bnpm\s+run\s+([A-Za-z0-9:_-]+)(?:\s+--prefix\s+([A-Za-z0-9_/-]+))?/g)) {
+      // Bare npm flags (`--silent`, `-s`) may precede the script name; `--prefix` takes a value and is handled below.
+      for (const match of line.matchAll(/\bnpm\s+run\s+(?:-(?!-prefix\b)-?[A-Za-z][A-Za-z-]*\s+)*([A-Za-z0-9:_-]+)(?:\s+--prefix\s+([A-Za-z0-9_/-]+))?/g)) {
         const scriptName = match[1];
         const prefix = match[2] ?? null;
         if (PLACEHOLDER_RE.test(scriptName)) continue;
@@ -150,6 +153,8 @@ export function collectDocsPathFindings({ root = REPO_ROOT, files = null } = {})
         const normalized = normalizeCandidatePath(raw, docFile);
         if (!normalized) continue;
         if (existsSync(join(root, normalized))) continue;
+        // `lib/...` in a nested AGENTS.md is relative to that file's directory (for example `client/src/lib/formatters.js`).
+        if (normalized.startsWith('lib/') && existsSync(join(root, posix.join(posix.dirname(docFile), normalized)))) continue;
 
         const key = `path:${normalized}`;
         if (seenOnLine.has(key)) continue;
