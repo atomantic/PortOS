@@ -59,7 +59,7 @@ function RemoteBranchRow({ rb, actions }) {
             <button
               ref={deleteTriggerRef}
               onClick={() => setDeleteConfirm(rb.name)}
-              className={`${iconBtnCls} text-gray-500 hover:text-port-error hover:bg-port-bg rounded`}
+              className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconBtnCls} text-gray-500 hover:text-port-error hover:bg-port-bg rounded`}
               title={`Delete branch ${rb.name}`}
               aria-label={`Delete branch ${rb.name}`}
             >
