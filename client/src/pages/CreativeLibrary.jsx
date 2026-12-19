@@ -179,17 +179,8 @@ export default function CreativeLibrary({ libraryId }) {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: '', content: '', universeId: '' });
   const [family, setFamily] = useState([]);
-  const [ownerChoices, setOwnerChoices] = useState(null);
-  const [ownerLoadError, setOwnerLoadError] = useState(false);
-  useEffect(() => {
-    if (!showForm) return;
-    let active = true;
-    listUniverseNames({ silent: true }).then((data) => {
-      if (!Array.isArray(data)) throw new Error('Invalid universe names response');
-      if (active) { setOwnerChoices(data); setOwnerLoadError(false); }
-    }).catch(() => { if (active) setOwnerLoadError(true); });
-    return () => { active = false; };
-  }, [showForm]);
+  const ownerChoices = universes.state === 'ready' ? universeNames : null;
+  const ownerLoadError = universes.state === 'error';
   const joinStory = story?.joinable && story.universeIds.includes(form.universeId) ? story : null;
   const openForm = () => {
     if (!showForm && !form.universeId && scope && scope !== UNLINKED) setForm((f) => ({ ...f, universeId: scope }));
