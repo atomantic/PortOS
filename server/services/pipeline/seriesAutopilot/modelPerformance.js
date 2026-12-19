@@ -7,7 +7,7 @@
  * effort. No parallel datastore: deleting a run also deletes its evidence.
  */
 
-import { getAllProviders } from '../../provider/providers.js';
+import { getSelectableProviders } from '../../provider/providers.js';
 import { getRun, listRuns, patchRunMetadata } from '../../runner.js';
 
 const MAX_RUNS = 5_000;
@@ -159,7 +159,7 @@ export function summarizeModelPerformance(runs = [], providers = []) {
 export async function getModelPerformanceReport() {
   const [{ runs }, providerResult] = await Promise.all([
     listRuns(MAX_RUNS, 0, 'all'),
-    getAllProviders(),
+    getSelectableProviders(),
   ]);
   const providers = Array.isArray(providerResult?.providers) ? providerResult.providers : [];
   const report = summarizeModelPerformance(runs, providers);
