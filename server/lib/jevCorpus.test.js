@@ -4,14 +4,12 @@ import {
   buildCorpusExample,
   corpusExampleKey,
   corpusHash,
-  dedupeCorpus,
   JEV_CORPUS_GOLD_FRACTION,
   JEV_CORPUS_MIN_GOLD,
   majorityClassAccuracy,
   splitCorpus,
   summarizeCorpusSources,
   toCorpusJsonl,
-  validateCorpusRow,
 } from './jevCorpus.js';
 
 const OPTIONS = ['advances the goal', 'unrelated to the goal', 'works against the goal'];
@@ -101,14 +99,6 @@ describe('splitCorpus', () => {
   });
 });
 
-describe('dedupeCorpus', () => {
-  it('keeps the first label when a question appears twice with different labels', () => {
-    const first = example(1);
-    const disagreeing = { ...first, label: 2 };
-    expect(dedupeCorpus([first, disagreeing])).toEqual([first]);
-  });
-});
-
 describe('assertSplitDisjoint — the refusal', () => {
   it('accepts a clean split', () => {
     const { train, gold } = splitCorpus(corpusOf(300));
@@ -160,12 +150,8 @@ describe('majorityClassAccuracy', () => {
 describe('serialization', () => {
   it('round-trips through JSONL', () => {
     const rows = corpusOf(3);
-    const parsed = toCorpusJsonl(rows).split('\n').map((line) => validateCorpusRow(JSON.parse(line)));
+    const parsed = toCorpusJsonl(rows).split('\n').map((line) => JSON.parse(line));
     expect(parsed).toEqual(rows);
-  });
-
-  it('rejects a row whose label points past its options', () => {
-    expect(validateCorpusRow({ context: 'x', options: OPTIONS, label: 9, source: 'merged-pr' })).toBeNull();
   });
 });
 

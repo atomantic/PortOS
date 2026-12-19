@@ -102,16 +102,3 @@ export function getStampedIndexHtml() {
   return ensureFresh().html;
 }
 
-/**
- * Force a synchronous recompute (bypassing the throttle) and return the
- * resulting snapshot. The hot-path getters recompute at most once per throttle
- * window; this is the explicit hook for callers that need the freshest value
- * right now (boot warm-up, tests).
- *
- * @returns {{id: string, html: string|null, mtimeMs: number}}
- */
-export function refreshBuildId() {
-  cached = computeSync();
-  lastCheckAt = Date.now();
-  return cached;
-}

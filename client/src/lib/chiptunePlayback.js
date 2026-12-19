@@ -14,7 +14,6 @@ import {
 import { getAudioContext as ctx, getNoiseBuffer } from './audioContext.js';
 import { createLookaheadTransport, SYNTH_TIMING } from './lookaheadTransport.js';
 import { makeSafeCall } from './scorePlayback.js';
-import { pitchToMidi } from '../../../server/lib/pitchMath.js';
 
 const { SCHEDULE_AHEAD } = SYNTH_TIMING;
 const safeCall = makeSafeCall('chiptune playback');
@@ -35,11 +34,6 @@ export function channelIntensityGain(enterAt, intensity) {
   if (level >= threshold + CHIPTUNE_INTENSITY_FADE) return 1;
   return Math.min(1, Math.max(0, (level - threshold) / CHIPTUNE_INTENSITY_FADE));
 }
-
-// MIDI number for a scientific-pitch STRING ("C4" = 60), or null — the shared
-// server/lib/pitchMath.js parser. Differs from scorePlayback.pitchToMidi, which
-// takes a parsed { letter, accidental, octave }.
-export const parseChiptunePitch = pitchToMidi;
 
 /**
  * Flatten a chiptune score into absolute-time events + the exact loop length.

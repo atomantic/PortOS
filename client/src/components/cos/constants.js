@@ -581,29 +581,24 @@ export const MEMORY_TYPE_COLORS = {
   context: 'bg-gray-500/20 text-gray-400 border-gray-500/30'
 };
 
-// Per-domain autonomy guardrails (#711). Mirrors server/lib/domainAutonomy.js —
-// each domain is independently set to off | dry-run | execute. Default is
-// `execute` (historical behavior). Keep this list in sync with the server.
-export const AUTONOMY_DOMAINS = [
-  { id: 'brain', label: 'Brain auto-classify', description: 'Auto-classify captured thoughts and file them.' },
-  { id: 'memory', label: 'Memory auto-extract', description: 'Auto-store high-confidence memories from agent runs.' },
-  { id: 'cos', label: 'CoS auto-run', description: 'Auto-spawn autonomous (non-user) tasks without approval.' },
-  { id: 'messages', label: 'Messages auto-send', description: 'Auto-forward notifications to outbound channels (Telegram).' }
-];
+// Per-domain autonomy guardrails (#711) and daily budgets — re-exported from the pure
+// server leaves so client and server share one definition and cannot drift.
+export {
+  AUTONOMY_DOMAINS,
+  DEFAULT_DOMAIN_MODE,
+  getDomainMode,
+  getCreativeAutonomyMode,
+} from '../../../../server/lib/domainAutonomy.js';
+export {
+  normalizeBudgetLimit,
+  getDomainBudget,
+} from '../../../../server/lib/domainBudgets.js';
 
 export const DOMAIN_AUTONOMY_MODES = [
   { id: 'off', label: 'Off', description: 'Never act automatically — leave it for manual action.' },
   { id: 'dry-run', label: 'Dry-run', description: 'Plan the action and surface it, but don\'t commit the side effect.' },
   { id: 'execute', label: 'Execute', description: 'Act automatically (default).' }
 ];
-
-export const DEFAULT_DOMAIN_MODE = 'execute';
-
-// Resolve a domain's mode from config, tolerating absent/partial config.
-export const getDomainMode = (config, domainId) => {
-  const candidate = config?.domainAutonomy?.[domainId];
-  return DOMAIN_AUTONOMY_MODES.some(m => m.id === candidate) ? candidate : DEFAULT_DOMAIN_MODE;
-};
 
 // Creative orchestrator autonomy (#2183, #18144). Kept outside AUTONOMY_DOMAINS so
 // an absent/null override mirrors `cos` without a separate budget/usage ledger.
@@ -624,11 +619,6 @@ export const getCreativeAutonomyOverride = (config) => {
   return DOMAIN_AUTONOMY_MODES.some(m => m.id === explicit) ? explicit : null;
 };
 
-// Effective creative mode: valid explicit override wins, else mirrors `cos`.
-export const getCreativeAutonomyMode = (config) =>
-  getCreativeAutonomyOverride(config) ?? getDomainMode(config, 'cos');
-
-// Per-domain daily autonomy budgets (#711). Mirrors server/lib/domainBudgets.js.
 // Each domain caps autonomous work on two measurable dimensions; an empty/0 cap
 // means unlimited. (No token/$ caps — CLI subscription providers expose no
 // per-run metering, so a money/token cap couldn't be enforced honestly.)
@@ -636,22 +626,6 @@ export const DOMAIN_BUDGET_FIELDS = [
   { id: 'maxActionsPerDay', label: 'Actions/day', usageKey: 'actions' },
   { id: 'maxMinutesPerDay', label: 'Minutes/day', usageKey: 'minutes' }
 ];
-
-// Coerce a cap to a positive integer or null (unlimited) — mirrors the server's
-// normalizeBudgetLimit so the UI's "is a cap set?" view matches enforcement.
-export const normalizeBudgetLimit = (value) => {
-  const n = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
-};
-
-// Resolve a domain's budget from config, tolerating absent/partial config.
-export const getDomainBudget = (config, domainId) => {
-  const b = config?.domainBudgets?.[domainId] || {};
-  return {
-    maxActionsPerDay: normalizeBudgetLimit(b.maxActionsPerDay),
-    maxMinutesPerDay: normalizeBudgetLimit(b.maxMinutesPerDay)
-  };
-};
 
 // Avatar style labels for display
 export { AVATAR_STYLE_LABELS };

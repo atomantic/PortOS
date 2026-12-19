@@ -460,6 +460,3 @@ export const VIDEO_BACKEND_DISCLOSURES = Object.freeze([
     ]),
   }),
 ]);
-
-export const videoBackendDisclosure = (backendId) =>
-  VIDEO_BACKEND_DISCLOSURES.find((b) => b.id === backendId) || null;

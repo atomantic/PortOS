@@ -463,26 +463,6 @@ function scanTagInventory(text, { formToBase, matchers }) {
   });
 }
 
-/**
- * Inventory the *speech* dialogue tags in `text` — every plain ("said", "asked")
- * or ornate ("opined") tag verb sitting beside a double-quote span, mapped back
- * to its base lemma so inflections collapse. Non-speech action "tags" ("she
- * smiled") are deliberately excluded: they aren't speech-tag vocabulary and are
- * the said-bookisms scan's concern. Reuses the same after/before quote matchers
- * and the same punctuation/case gating as findSaidBookisms(), so a narrated verb
- * ("the engine growled") or an action beat after a complete sentence is not
- * counted as a tag.
- *
- * @param {string} text
- * @param {{ allowWords?: string[], extraWords?: string[] }} [opts]
- *   allowWords — bases to mute; extraWords — extra ornate bases to count as tags.
- * @returns {Array<{ verb: string, index: number, anchor: string }>} position-ordered.
- */
-export function inventoryDialogueTags(text, opts = {}) {
-  if (typeof text !== 'string' || !text) return [];
-  return scanTagInventory(text, buildTagInventory(opts));
-}
-
 // A line is a scene divider when it is ONLY a centered break: a markdown heading
 // ("## Scene 2"), or a rule of repeated * - — – • · ~ marks ("***", "* * *",
 // "———"). Such a line ends the current scene and starts the next.

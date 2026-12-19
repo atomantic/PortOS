@@ -16,27 +16,27 @@ export const DOMAIN_MODES = ['off', 'dry-run', 'execute'];
 export const DEFAULT_DOMAIN_MODE = 'execute';
 
 // `id` is the stored key; `label`/`description` drive the settings UI. Single source of truth;
-// the client mirrors it.
+// re-exported by `client/src/components/cos/constants.js`.
 export const AUTONOMY_DOMAINS = [
   {
     id: 'brain',
     label: 'Brain auto-classify',
-    description: 'Automatically classify captured thoughts and file them to a destination.'
+    description: 'Auto-classify captured thoughts and file them.'
   },
   {
     id: 'memory',
     label: 'Memory auto-extract',
-    description: 'Automatically store high-confidence memories extracted from agent runs.'
+    description: 'Auto-store high-confidence memories from agent runs.'
   },
   {
     id: 'cos',
     label: 'CoS auto-run',
-    description: 'Automatically spawn autonomous (non-user) tasks without approval.'
+    description: 'Auto-spawn autonomous (non-user) tasks without approval.'
   },
   {
     id: 'messages',
     label: 'Messages auto-send',
-    description: 'Automatically forward notifications to outbound channels (e.g. Telegram).'
+    description: 'Auto-forward notifications to outbound channels (Telegram).'
   }
 ];
 

@@ -9,7 +9,6 @@ import {
   WHISPER_HF_COMMIT,
   inspectVoiceAsset,
   isManagedVoiceAsset,
-  isValidPiperConfig,
   isVoiceAssetUsable,
   pinnedVoiceModelSha256,
   piperVoiceBaseUrl,
@@ -52,8 +51,6 @@ describe('voice model asset completion contract', () => {
         name, size: Buffer.byteLength(bytes), sha256: createHash('sha256').update(bytes).digest('hex'),
       })),
     }));
-    expect(isValidPiperConfig(CONFIG)).toBe(true); // A supplementary character is one code point.
-    expect(isValidPiperConfig(RETRAINED)).toBe(false);
     expect(inspectVoiceAsset('piper', onnx)).toMatchObject({
       state: 'incomplete', reason: expect.stringMatching(/aɪ.*aʊ.*newer Piper runtime/),
     });

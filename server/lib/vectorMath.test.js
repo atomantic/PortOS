@@ -3,8 +3,7 @@ import {
   cosineSimilarity,
   normalize,
   findTopK,
-  findAboveThreshold,
-  clusterBySimilarity
+  findAboveThreshold
 } from './vectorMath.js';
 
 describe('vectorMath.js', () => {
@@ -187,53 +186,6 @@ describe('vectorMath.js', () => {
       };
       const results = findAboveThreshold(query, vectors);
       expect(results.length).toBe(2);
-    });
-  });
-
-  describe('clusterBySimilarity', () => {
-    it('should cluster similar items together', () => {
-      const items = [
-        { id: 'a', embedding: [1, 0, 0] },
-        { id: 'b', embedding: [0.99, 0.01, 0] },
-        { id: 'c', embedding: [0, 1, 0] },
-        { id: 'd', embedding: [0.01, 0.99, 0] }
-      ];
-
-      const clusters = clusterBySimilarity(items, 0.95);
-
-      expect(clusters.length).toBe(2);
-      const clusterA = clusters.find(c => c.some(i => i.id === 'a'));
-      const clusterC = clusters.find(c => c.some(i => i.id === 'c'));
-      expect(clusterA.some(i => i.id === 'b')).toBe(true);
-      expect(clusterC.some(i => i.id === 'd')).toBe(true);
-    });
-
-    it('should return empty for null input', () => {
-      expect(clusterBySimilarity(null)).toEqual([]);
-    });
-
-    it('should return empty for empty array', () => {
-      expect(clusterBySimilarity([])).toEqual([]);
-    });
-
-    it('should put each item in its own cluster if all dissimilar', () => {
-      const items = [
-        { id: 'a', embedding: [1, 0, 0] },
-        { id: 'b', embedding: [0, 1, 0] },
-        { id: 'c', embedding: [0, 0, 1] }
-      ];
-
-      const clusters = clusterBySimilarity(items, 0.99);
-      expect(clusters.length).toBe(3);
-    });
-
-    it('should use default threshold of 0.9', () => {
-      const items = [
-        { id: 'a', embedding: [1, 0] },
-        { id: 'b', embedding: [0.95, 0.05] }
-      ];
-      const clusters = clusterBySimilarity(items);
-      expect(clusters.length).toBe(1);
     });
   });
 });

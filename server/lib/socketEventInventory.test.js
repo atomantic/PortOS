@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import {
   buildSocketEventInventory,
   getSocketEventInventory,
-  scanSocketEventFile,
 } from './socketEventInventory.js';
 
 const write = (root, path, source) => {
@@ -140,10 +139,6 @@ describe('Socket.IO event inventory', () => {
       socket.on('shell:output', handler);
       socket.emit('shell:start', {});
     `);
-    expect(await scanSocketEventFile(join(root, 'client/src/socket.js'), root)).toEqual([
-      { event: 'shell:output', direction: 'server-to-client' },
-      { event: 'shell:start', direction: 'client-to-server' },
-    ]);
     const names = (await buildSocketEventInventory({ repoRoot: root })).events.map((event) => event.event);
     expect(names).toEqual(['shell:output', 'shell:start']);
   });

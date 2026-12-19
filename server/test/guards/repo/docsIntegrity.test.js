@@ -620,7 +620,7 @@ const findMislabelledLinks = (text) => {
 };
 
 describe('instruction file references', () => {
-  const files = AGENT_FILES;
+  const files = [...AGENT_FILES, ...DOCS.filter((file) => file.startsWith('docs/internal/'))];
   const tracked = new Set(TRACKED.map((path) => basename(path)));
 
   it('scans every tracked AGENTS.md', () => {

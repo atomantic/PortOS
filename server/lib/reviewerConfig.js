@@ -404,13 +404,6 @@ export function reviewerCatalogsFromProviders(providers = []) {
 }
 
 /**
- * Resolve per-reviewer effort pins with task-over-default precedence: a task-level map (even
- * explicitly empty) overrides the Code Review Defaults; only fall back to the defaults when the
- * task didn't pin its own. Mirrors `resolveReviewerModels`.
- */
-export const resolveReviewerEfforts = keyedReviewerPinResolver(normalizeReviewerEfforts);
-
-/**
  * Resolve a task's whole reviewer configuration against the Code Review Defaults in one call — the
  * reviewer list plus every per-reviewer pin, each with the same task-over-default precedence its
  * own resolver defines. The prompt builder resolves this set at three separate spawn paths (the

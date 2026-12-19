@@ -18,7 +18,6 @@ import { completeSafetensorsCheckpoint, findComposeFile, ifMissing, isDirectory,
 import { isSafeHfRepoRelativePath, repoToDirName } from './hfCache.js';
 import {
   projectDirIsSettled,
-  readRecordedProjectDir,
   recordProjectDir,
   resolveRecordedProjectDir,
 } from './recordedProjectDir.js';
@@ -36,16 +35,6 @@ export const VLLM_WEIGHTS_DIR_ENV = 'VLLM_QWEN_WEIGHTS_DIR';
 
 /** Where the upstream README tells the operator to clone it. */
 export const vllmDefaultProjectDir = (env = process.env) => join(resolveUserHome(env), VLLM_PROJECT_LEAF);
-
-/**
- * This stack's view of the shared `.env` record (`lib/recordedProjectDir.js`), keyed on `VLLM_QWEN_PROJECT_DIR`.
- *
- * @param {string} [envPath]
- * @returns {string}
- */
-export function readRecordedVllmProjectDir(envPath = PORTOS_ENV_PATH) {
-  return readRecordedProjectDir(VLLM_PROJECT_DIR_ENV, envPath);
-}
 
 /**
  * Remember where this project was placed, so nothing has to detect it twice.
