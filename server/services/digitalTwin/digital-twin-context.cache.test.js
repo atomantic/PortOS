@@ -163,6 +163,7 @@ describe('readTwinDoc & docContentCache (#21401)', () => {
     expect(result.content).toContain('SECOND_MARKER');
     expect(result.content).toContain('[Truncated due to token limit]');
     expect(result.content).not.toContain('THIRD_MARKER');
+    expect(result).toMatchObject({ truncated: true, documentsOmitted: 1, limit: expect.any(Number) });
     expect(result.content.indexOf('FIRST_MARKER')).toBeLessThan(result.content.indexOf('SECOND_MARKER'));
   });
 

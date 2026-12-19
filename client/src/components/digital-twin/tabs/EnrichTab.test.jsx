@@ -253,3 +253,25 @@ describe('EnrichTab category cards', () => {
     expect(incompleteCard.textContent).not.toContain('Complete');
   });
 });
+
+describe('EnrichTab context chip', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue({ providers: [] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('truncated=%s renders %i chip(s) beside the generated question', async (truncated, count) => {
+    getDigitalTwinEnrichQuestion.mockResolvedValue({
+      questionId: 'q1', question: 'Describe a formative memory.', isGenerated: true,
+      context: { truncated, chars: 7000, limit: 7000, documentsUsed: ['A.md'], documentsOmitted: truncated ? 1 : 0 }
+    });
+    render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Core Memories/ }));
+    expect(await screen.findByText('Describe a formative memory.')).toBeInTheDocument();
+    expect(screen.queryAllByTestId('twin-context-chip')).toHaveLength(count);
+  });
+});

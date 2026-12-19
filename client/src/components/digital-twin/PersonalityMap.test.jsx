@@ -55,3 +55,20 @@ describe('PersonalityMap provider picker', () => {
     expect(analyzeDigitalTwinTraits).toHaveBeenCalledWith('ollama', 'qwen3:4b', true, { silent: true });
   });
 });
+
+describe('PersonalityMap context chip', () => {
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('truncated=%s renders %i chip(s) after an analysis', async (truncated, count) => {
+    analyzeDigitalTwinTraits.mockResolvedValueOnce({
+      traits: TRAITS,
+      context: { truncated, chars: 32000, limit: 32000, documentsUsed: ['A.md'], documentsOmitted: truncated ? 1 : 0 }
+    });
+    render(<PersonalityMap traits={null} confidence={null} providers={PROVIDERS} />);
+    expect(screen.queryByTestId('twin-context-chip')).toBeNull();
+    fireEvent.click(screen.getByText('Analyze Traits'));
+    await waitFor(() => expect(analyzeDigitalTwinTraits).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryAllByTestId('twin-context-chip')).toHaveLength(count));
+  });
+});

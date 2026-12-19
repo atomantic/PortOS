@@ -10,7 +10,7 @@ import { extractJson } from '../../lib/jsonExtract.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
 import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
-import { getDigitalTwinForPrompt } from './digital-twin-context.js';
+import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 import { applyConfidenceDimensions } from './digital-twin-analysis.js';
 
 // Raise one dimension's stored confidence by CONFIDENCE_BOOST (capped at 1) and
@@ -99,7 +99,7 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
   const fallbackAlreadyAnswered = questionsAnswered > structuredTotal;
 
   // Generate follow-up question using AI
-  const existingSoul = await getDigitalTwinForPrompt({ maxTokens: 2000, includePrivacyContext: false });
+  const { content: existingSoul, ...context } = await getDigitalTwinContextWithDocs({ maxTokens: 2000, includePrivacyContext: false });
 
   const prompt = await buildPrompt('soul-enrichment', {
     category,
@@ -152,7 +152,8 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
     question,
     isGenerated: true,
     questionNumber: questionsAnswered + 1,
-    totalQuestions: null // Unlimited for generated questions
+    totalQuestions: null, // Unlimited for generated questions
+    context
   };
 }
 

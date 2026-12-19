@@ -103,9 +103,9 @@ describe('getAllTwinContent', () => {
     expect(await getAllTwinContent({ maxChars: 0 })).toBe('');
 
     const fullCtx = await getTwinContext();
-    expect(fullCtx).toEqual({ text: full, truncated: false, chars: full.length, limit: null });
+    expect(fullCtx).toEqual({ text: full, truncated: false, chars: full.length, limit: null, documentsUsed: ['HIGH_FIRST.md', 'HIGH_SECOND.md', 'LOW.md'], documentsOmitted: 0 });
     const cutCtx = await getTwinContext({ maxChars: 450 });
-    expect(cutCtx).toEqual({ text: bounded, truncated: true, chars: bounded.length, limit: 450 });
+    expect(cutCtx).toEqual({ text: bounded, truncated: true, chars: bounded.length, limit: 450, documentsUsed: ['HIGH_FIRST.md', 'HIGH_SECOND.md'], documentsOmitted: 1 });
     const roomyCtx = await getTwinContext({ maxChars: 100_000 });
     expect(roomyCtx).toMatchObject({ truncated: false, limit: 100_000 });
   });
@@ -146,6 +146,32 @@ describe('detectContradictions and validateCompleteness (#21401)', () => {
     expect(cacheModule.docContentCache.has(join(twinDir, 'FIRST.md'))).toBe(true);
     expect(cacheModule.docContentCache.has(join(twinDir, 'SECOND.md'))).toBe(true);
     expect(cacheModule.docContentCache.has(join(twinDir, 'THIRD.md'))).toBe(false);
+  });
+
+  it('reports how many documents were left out of the comparison', async () => {
+    await seedDocs([
+      { filename: 'FIRST.md', title: 'First', weight: 10, priority: 0, content: 'First doc line.\n'.repeat(600) },
+      { filename: 'SECOND.md', title: 'Second', weight: 9, priority: 1, content: 'Second doc line.\n'.repeat(600) },
+      { filename: 'THIRD.md', title: 'Third', weight: 8, priority: 2, content: 'Third doc line.' },
+      { filename: 'FOURTH.md', title: 'Fourth', weight: 7, priority: 3, content: 'Fourth doc line.' },
+    ]);
+    mocks.callProviderAI.mockResolvedValue({ text: JSON.stringify({ issues: [], summary: 'None' }) });
+
+    const result = await detectContradictions('example-provider', 'example-model');
+    expect(result.context).toMatchObject({ truncated: true, limit: 15000, documentsOmitted: 2 });
+    expect(result.message).toMatch(/^2 of 4 documents .* were not compared$/);
+  });
+
+  it('reports no shortening when every document fits', async () => {
+    await seedDocs([
+      { filename: 'FIRST.md', title: 'First', content: 'First doc line.' },
+      { filename: 'SECOND.md', title: 'Second', content: 'Second doc line.' },
+    ]);
+    mocks.callProviderAI.mockResolvedValue({ text: JSON.stringify({ issues: [], summary: 'None' }) });
+
+    const result = await detectContradictions('example-provider', 'example-model');
+    expect(result.context).toMatchObject({ truncated: false, documentsOmitted: 0 });
+    expect(result.message).toBeUndefined();
   });
 
   it('skips missing files in validateCompleteness and uses cached reads', async () => {

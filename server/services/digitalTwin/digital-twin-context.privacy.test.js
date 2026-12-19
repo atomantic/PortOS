@@ -41,7 +41,7 @@ describe('getDigitalTwinForPrompt privacy gate', () => {
     loadMeta.mockResolvedValue(metaWith({ includePrivacyContext: true }));
     const result = await getDigitalTwinContextWithDocs({ includePrivacyContext: false });
     expect(getPrivacyTwinContext).not.toHaveBeenCalled();
-    expect(result).toEqual({ content: '', documentsUsed: [] });
+    expect(result).toEqual({ content: '', documentsUsed: [], documentsOmitted: 0, truncated: false, chars: 0, limit: expect.any(Number) });
   });
 
   it.each([false, true])('skips vault retrieval for product briefings (creative: %s)', async (creative) => {

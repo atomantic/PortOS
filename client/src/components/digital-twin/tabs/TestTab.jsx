@@ -37,6 +37,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
 import { TEST_STATUS } from '../constants';
+import TwinContextChip from '../TwinContextChip';
 import { timeAgo } from '../../../lib/formatters';
 
 const pairKey = (providerId, model) => `${providerId}:${model}`;
@@ -91,6 +92,7 @@ export default function TestTab({ onRefresh }) {
   const [generatedTests, setGeneratedTests] = useState([]);
   const [generating, setGenerating] = useState(false);
   const [showGenerated, setShowGenerated] = useState(false);
+  const [generatedContext, setGeneratedContext] = useState(null);
 
   // Behavioral feedback
   const [feedbackGiven, setFeedbackGiven] = useState({}); // key: `${providerId}:${model}:${testId}` → validation
@@ -275,6 +277,7 @@ export default function TestTab({ onRefresh }) {
       toast.error(result.error);
     } else if (result.tests?.length > 0) {
       setGeneratedTests(result.tests);
+      setGeneratedContext(result.context ?? null);
       setShowGenerated(true);
       toast.success(`Generated ${result.tests.length} tests`);
     } else {
@@ -473,6 +476,7 @@ export default function TestTab({ onRefresh }) {
             <h2 className="font-semibold text-white flex items-center gap-2">
               <Wand2 className="w-5 h-5 text-port-accent-2" />
               AI-Generated Tests ({generatedTests.length})
+              <TwinContextChip context={generatedContext} />
             </h2>
             <button
               onClick={() => setShowGenerated(false)}
