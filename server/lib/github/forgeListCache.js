@@ -7,7 +7,7 @@
  * retries. `refresh: true` skips the stored entry (and joins only other refreshes, never an older
  * non-refresh load), then stores its answer. `invalidate(key)` drops one entry after a mutation.
  */
-import { createSingleFlight } from './singleFlight.js';
+import { createSingleFlight } from '../singleFlight.js';
 
 export const FORGE_LIST_CACHE_TTL_MS = 30_000;
 

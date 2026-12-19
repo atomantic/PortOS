@@ -36,7 +36,7 @@ import { CONTRIBUTOR_LABELS, EPIC_LABEL, IN_PROGRESS_LABEL, dispatchLabelSpec, t
 import { withGlabJson } from '../lib/glabArgs.js';
 import { ServerError, boundedErrorMessage } from '../lib/errorHandler.js';
 import { forgeIssueCreateArgs, forgeLabelCreateArgs, parseCreatedForgeIssue } from '../lib/forgeIssueCli.js';
-import { createForgeListCache } from '../lib/forgeListCache.js';
+import { createForgeListCache } from '../lib/github/forgeListCache.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';

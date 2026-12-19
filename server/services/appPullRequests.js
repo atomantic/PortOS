@@ -18,7 +18,7 @@ import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { forkHeadFromGithubPr } from '../lib/forkHead.js';
-import { createForgeListCache } from '../lib/forgeListCache.js';
+import { createForgeListCache } from '../lib/github/forgeListCache.js';
 
 const GH_LIST_LIMIT = 200;
 const GL_PER_PAGE = 100;
