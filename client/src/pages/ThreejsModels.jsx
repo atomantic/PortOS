@@ -185,7 +185,7 @@ export default function ThreejsModels() {
             <button
               type="submit"
               disabled={!canCreate}
-              className="inline-flex items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="port-btn port-btn-primary gap-2"
             >
               {creating ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               {creating ? 'Starting…' : 'Generate model'}

@@ -215,7 +215,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
                   : (hasRenderableCue
                     ? 'Render every cue with a prompt and a ready engine'
                     : 'No cue has both a prompt and a ready engine')}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm disabled:opacity-50"
+              className="port-btn port-btn-primary gap-2"
             >
               {renderingAllCues ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
               Render all cues
@@ -312,7 +312,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
                         : !enginesLoaded
                           ? 'Checking generator engine…'
                           : (cueReadinessMessage || (promptValue.trim() ? 'Render this cue as music' : 'Add a prompt first'))}
-                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-port-accent text-white text-xs disabled:opacity-50"
+                      className="port-studio-btn port-studio-btn-primary gap-1"
                     >
                       {isRendering ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                       {cue.trackFilename ? 'Re-render' : 'Render'}

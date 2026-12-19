@@ -50,7 +50,7 @@ export const PERSONAL_SOCKET_CONTRACTS = {
     direction: 'server-to-client',
     summary: 'Overview resource invalidation after persisted local or mirrored health changes.',
     payloadSchema: { type: 'object', required: ['resources'], additionalProperties: false,
-      properties: { resources: { type: 'array', items: { type: 'string', enum: ['overview', 'alcohol', 'body', 'healthBody', 'blood', 'epigenetic', 'eyes', 'calendar'] } } } },
+      properties: { resources: { type: 'array', items: { type: 'string', enum: ['overview', 'alcohol', 'nicotine', 'body', 'healthBody', 'blood', 'epigenetic', 'eyes', 'calendar'] } } } },
   },
   'onboarding:changed': {
     direction: 'server-to-client',

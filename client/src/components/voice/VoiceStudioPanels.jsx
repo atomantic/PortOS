@@ -12,7 +12,7 @@ const DESCRIPTION_LIMIT = 2000;
 const PREVIEW_TEXT_LIMIT = 400;
 
 const fieldClass = 'w-full min-w-0 rounded border border-port-border bg-port-bg p-2 text-sm';
-export const buttonClass = 'inline-flex items-center justify-center gap-2 rounded bg-port-accent px-3 py-2 text-sm text-white disabled:opacity-40';
+export const buttonClass = 'port-btn port-btn-primary gap-2';
 const audioUrl = filename => `/data/${filename.split('/').map(encodeURIComponent).join('/')}`;
 
 function voiceDesignDefaults({ character, source, design }) {

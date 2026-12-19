@@ -116,7 +116,7 @@ it('reports a slow child timeout and removes its scratch root', async () => {
       rootDir,
       mode: 'test',
       closedPort: await reserveClosedPort(),
-      timeoutMs: 5_000,
+      timeoutMs: 300,
       args: ['-e', [
         "require('node:fs').writeFileSync(process.env.PORTOS_DATA_ROOT + '/in-progress', 'started')",
         "console.log('migration-smoke: scratch seed (1ms)')",
@@ -124,7 +124,7 @@ it('reports a slow child timeout and removes its scratch root', async () => {
         "console.log('🔄 Running migration: 999-slow.js')",
         'setInterval(() => {}, 1000)',
       ].join('\n')],
-    })).rejects.toThrow(/timed out after \d+ms \(deadline 5000ms, signal SIGKILL\).*Last completed stage: scratch seed.*Last started migration: 999-slow\.js\. Migration loop: 1 started, 3 applied in 900ms of migration time, slowest 002-a\.js \(400ms\)/);
+    })).rejects.toThrow(/timed out after \d+ms \(deadline 300ms, signal SIGKILL\).*Last completed stage: scratch seed.*Last started migration: 999-slow\.js\. Migration loop: 1 started, 3 applied in 900ms of migration time, slowest 002-a\.js \(400ms\)/);
     expect(existsSync(join(rootDir, 'in-progress'))).toBe(true);
   });
   expect(existsSync(scratch)).toBe(false);

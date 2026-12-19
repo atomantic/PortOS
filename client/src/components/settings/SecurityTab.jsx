@@ -254,7 +254,7 @@ export function SecurityTab() {
         <button
           type="submit"
           disabled={saving || !newPassword || !confirmPassword || (enabled && !currentPassword)}
-          className="bg-port-accent text-white px-4 py-2 rounded font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90"
+          className="port-btn port-btn-primary"
         >
           {saving ? 'Saving…' : (enabled ? 'Update password' : 'Enable login')}
         </button>

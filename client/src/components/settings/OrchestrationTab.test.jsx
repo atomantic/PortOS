@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import OrchestrationTab from './OrchestrationTab';
 import {
   getOrchestrationProfiles,
@@ -58,7 +59,7 @@ describe('OrchestrationTab', () => {
   });
 
   it('renders orchestration profiles list', async () => {
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     expect(screen.getByText(/Loading orchestration profiles/i)).toBeTruthy();
 
     await waitFor(() => {
@@ -69,7 +70,7 @@ describe('OrchestrationTab', () => {
   });
 
   it('resolves provider display names from the { providers } response', async () => {
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     await waitFor(() => expect(screen.getByText('Custom Team')).toBeTruthy());
     // Falls back to the raw id ("anthropic") when the providers list fails to load.
     expect(screen.getAllByText('Anthropic').length).toBeGreaterThan(0);
@@ -78,7 +79,7 @@ describe('OrchestrationTab', () => {
 
   it('distinguishes an unavailable inventory from a successful empty retry', async () => {
     getOrchestrationProfiles.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce([]);
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     expect(await screen.findByText('Orchestration profiles are unavailable.')).toBeTruthy();
     expect(screen.queryByText('No orchestration profiles configured.')).toBeNull();
     expect(screen.queryByText('Create your first profile')).toBeNull();
@@ -90,7 +91,7 @@ describe('OrchestrationTab', () => {
 
   it('offers a single create action for an empty inventory and none while the form is open', async () => {
     getOrchestrationProfiles.mockResolvedValue([]);
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     expect(await screen.findByText('Create your first profile')).toBeTruthy();
     expect(screen.queryByText('New Profile')).toBeNull();
 
@@ -103,7 +104,7 @@ describe('OrchestrationTab', () => {
   it('recovers profiles on retry while provider metadata fails independently', async () => {
     getOrchestrationProfiles.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(mockProfiles);
     getProviders.mockRejectedValue(new Error('Unavailable'));
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     await screen.findByText('Orchestration profiles are unavailable.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Custom Team')).toBeTruthy();
@@ -114,7 +115,7 @@ describe('OrchestrationTab', () => {
 
   it('retains profiles and provider names when a refresh fails, then clears stale notices on recovery', async () => {
     getProviders.mockRejectedValueOnce(new Error('Unavailable'));
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     await screen.findByText('Custom Team');
     getOrchestrationProfiles.mockRejectedValueOnce(new Error('Unavailable'));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -139,7 +140,7 @@ describe('OrchestrationTab', () => {
       profile: {},
     });
 
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     await waitFor(() => expect(screen.getByText('Custom Team')).toBeTruthy());
 
     fireEvent.click(screen.getByText('New Profile'));
@@ -164,7 +165,7 @@ describe('OrchestrationTab', () => {
       name: 'Updated Team',
     });
 
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     await waitFor(() => expect(screen.getByText('Custom Team')).toBeTruthy());
     fireEvent.click(screen.getByLabelText('Edit profile Custom Team'));
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. Heavy Planner/i), { target: { value: 'Updated Team' } });
@@ -180,7 +181,7 @@ describe('OrchestrationTab', () => {
   it('confirms inline before deleting a non-builtin profile', async () => {
     deleteOrchestrationProfile.mockResolvedValue({ success: true });
 
-    render(<OrchestrationTab />);
+    render(<OrchestrationTab />, { wrapper: MemoryRouter });
     await waitFor(() => expect(screen.getByText('Custom Team')).toBeTruthy());
 
     fireEvent.click(screen.getByLabelText('Delete profile Custom Team'));
@@ -192,5 +193,73 @@ describe('OrchestrationTab', () => {
     });
     await waitFor(() => expect(screen.queryByText('Custom Team')).toBeNull());
     expect(getOrchestrationProfiles).toHaveBeenCalledTimes(1);
+  });
+
+  describe('unsaved profile edits', () => {
+    const openEdit = async () => {
+      render(<OrchestrationTab />, { wrapper: MemoryRouter });
+      await screen.findByText('Custom Team');
+      fireEvent.click(screen.getByLabelText('Edit profile Custom Team'));
+    };
+    const editName = (value) => fireEvent.change(screen.getByPlaceholderText(/e\.g\. Heavy Planner/i), { target: { value } });
+
+    it('closes a clean draft immediately', async () => {
+      await openEdit();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText('Edit "Custom Team"')).toBeNull();
+    });
+
+    it.each([
+      ['Cancel', () => screen.getByRole('button', { name: 'Cancel' })],
+      ['the x button', () => screen.getByRole('button', { name: 'Close' })],
+    ])('asks before %s discards an edited draft', async (_name, control) => {
+      await openEdit();
+      editName('Renamed Team');
+      fireEvent.click(control());
+      expect(screen.getByText('Discard unsaved profile changes?')).toBeTruthy();
+      expect(screen.getByDisplayValue('Renamed Team')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByDisplayValue('Renamed Team')).toBeTruthy();
+
+      fireEvent.click(control());
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(screen.queryByDisplayValue('Renamed Team')).toBeNull();
+    });
+
+    it('reads clean again once the edit is typed back', async () => {
+      await openEdit();
+      editName('Renamed Team');
+      editName('Custom Team');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText('Discard unsaved profile changes?')).toBeNull();
+    });
+
+    it("asks before another profile's Edit replaces the draft", async () => {
+      await openEdit();
+      editName('Renamed Team');
+      fireEvent.click(screen.getByLabelText('Edit profile Heavy Planning / Lean Execution'));
+      expect(screen.getByText('Discard unsaved profile changes?')).toBeTruthy();
+      expect(screen.getByDisplayValue('Renamed Team')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(screen.getByText('Edit "Heavy Planning / Lean Execution"')).toBeTruthy();
+    });
+
+    it('parks router navigation behind the discard confirm', async () => {
+      const router = createMemoryRouter([
+        { path: '/settings/orchestration', element: <OrchestrationTab /> },
+        { path: '/settings/general', element: <div>General tab</div> },
+      ], { initialEntries: ['/settings/orchestration'] });
+      render(<RouterProvider router={router} />);
+      fireEvent.click(await screen.findByLabelText('Edit profile Custom Team'));
+      editName('Renamed Team');
+      await act(async () => { await router.navigate('/settings/general'); });
+      expect(screen.getByText('Discard your unsaved orchestration profile changes and leave?')).toBeTruthy();
+      expect(screen.queryByText('General tab')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      await screen.findByText('General tab');
+    });
   });
 });

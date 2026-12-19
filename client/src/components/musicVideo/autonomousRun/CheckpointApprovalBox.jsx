@@ -70,7 +70,7 @@ export default function CheckpointApprovalBox({ awaiting, editable, draft, missi
             </div>
           </fieldset>
         )}
-        <button type="button" disabled={busy || needsVideoTool || song.invalidLink} title={needsVideoTool ? 'Choose a video tool to make the clips' : undefined} onClick={approveCheckpoint} className={`${buttonClass} bg-port-accent text-white border-port-accent`}>
+        <button type="button" disabled={busy || needsVideoTool || song.invalidLink} title={needsVideoTool ? 'Choose a video tool to make the clips' : undefined} onClick={approveCheckpoint} className={`${buttonClass} bg-port-accent text-port-on-accent border-port-accent`}>
           <Play size={14} aria-hidden="true" /> {changed ? 'Save edit & approve' : song.pickedRender ? 'Approve & download this render' : 'Approve & continue'}
         </button>
         {awaiting === 'song' && (

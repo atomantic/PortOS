@@ -664,7 +664,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
           type="button"
           onClick={handleSave}
           disabled={saving || restoreAction?.phase === 'restore' || !!fileRestoreTarget}
-          className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
+          className="port-btn port-btn-primary gap-2 min-h-[40px]"
         >
           {saving ? <BrailleSpinner /> : <Save size={16} />}
           Save

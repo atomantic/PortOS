@@ -115,7 +115,7 @@ function BootstrapForm({ draft, editing, harnesses, busy, onChange, onSubmit, on
         {draft.command || '<command>'} {draft.args} {'<harness>'} {draft.argsSeparator} {'<harness args>'}
       </p>
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy} className="px-3 py-1.5 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+        <button type="submit" disabled={busy} className="port-btn port-btn-primary">
           {busy ? 'Saving…' : editing ? 'Save bootstrap' : 'Add bootstrap'}
         </button>
         <button type="button" onClick={onCancel} className="px-3 py-1.5 text-sm rounded-lg border border-port-border text-gray-300 hover:text-white">

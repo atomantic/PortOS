@@ -146,7 +146,7 @@ export default function DeclareChangeDrawer({ open, vaultRecords, onClose, onDec
             <button type="button" onClick={onClose} className="px-3 py-2 text-sm rounded border border-port-border text-gray-300 hover:text-white">
               Cancel
             </button>
-            <button type="submit" disabled={declaring || overLimit} className="px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+            <button type="submit" disabled={declaring || overLimit} className="port-btn port-btn-primary">
               {declaring ? 'Declaring…' : 'Declare change'}
             </button>
           </div>

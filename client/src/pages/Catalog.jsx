@@ -608,7 +608,7 @@ export default function Catalog() {
               type="button"
               onClick={() => updateParams({ view: '' })}
               aria-pressed={view === 'grid'}
-              className={`inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-sm font-medium ${view === 'grid' ? 'bg-port-accent text-white' : 'bg-port-card text-gray-300 hover:text-white'}`}
+              className={`inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-sm font-medium ${view === 'grid' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:text-white'}`}
             >
               <LayoutGrid size={16} className="shrink-0" aria-hidden="true" /> Grid
             </button>
@@ -616,7 +616,7 @@ export default function Catalog() {
               type="button"
               onClick={() => updateParams({ view: 'albums' })}
               aria-pressed={view === 'albums'}
-              className={`inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-sm font-medium ${view === 'albums' ? 'bg-port-accent text-white' : 'bg-port-card text-gray-300 hover:text-white'}`}
+              className={`inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 py-2 min-h-[40px] text-sm font-medium ${view === 'albums' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:text-white'}`}
             >
               <Library size={16} className="shrink-0" aria-hidden="true" /> Albums
             </button>
@@ -682,7 +682,7 @@ export default function Catalog() {
           <button
             type="button"
             onClick={showForm ? closeForm : openForm}
-            className="inline-flex flex-1 sm:flex-none items-center justify-center gap-2 px-3 py-2 min-h-[40px] rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium"
+            className="port-btn port-btn-primary flex-1 sm:flex-none gap-2 min-h-[40px]"
           >
             <Plus size={16} className="shrink-0" aria-hidden="true" />
             New
@@ -718,7 +718,7 @@ export default function Catalog() {
           onClick={() => updateParams({ type: '' })}
           className={`pointer-coarse:min-h-11 inline-flex items-center shrink-0 whitespace-nowrap text-xs px-3 py-2 sm:py-1.5 rounded-full border ${
             selectedType === ''
-              ? 'bg-port-accent border-port-accent text-white'
+              ? 'bg-port-accent border-port-accent text-port-on-accent'
               : 'border-port-border text-gray-300 hover:text-white'
           }`}
         >
@@ -731,7 +731,7 @@ export default function Catalog() {
             onClick={() => updateParams({ type: selectedType === t.id ? '' : t.id })}
             className={`pointer-coarse:min-h-11 inline-flex items-center shrink-0 whitespace-nowrap text-xs px-3 py-2 sm:py-1.5 rounded-full border ${
               selectedType === t.id
-                ? 'bg-port-accent border-port-accent text-white'
+                ? 'bg-port-accent border-port-accent text-port-on-accent'
                 : 'border-port-border text-gray-300 hover:text-white'
             }`}
           >

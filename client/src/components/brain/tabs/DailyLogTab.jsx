@@ -912,7 +912,7 @@ export default function DailyLogTab() {
               onClick={toggleDictation}
               className={`flex shrink-0 items-center gap-1 px-3 min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-[40px] pointer-fine:sm:min-w-0 justify-center rounded text-sm ${
                 dictation
-                  ? 'bg-port-accent text-white animate-pulse'
+                  ? 'bg-port-accent text-port-on-accent animate-pulse'
                   : 'bg-port-card text-gray-300 hover:text-white'
               }`}
               title={dictation ? 'Stop voice dictation' : 'Start voice dictation (voice goes straight into this log)'}

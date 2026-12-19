@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { computeDockRects, findPaneForPanel, listDockPanes } from '../../lib/dockLayout.js';
 import { buildDashboardDockPreset } from './dashboardDockPresets.js';

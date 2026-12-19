@@ -80,8 +80,10 @@ describe('local PortOS Synth rendering', () => {
 });
 
 describe('DAW Synth lane rendering from a browser-compiled score', () => {
+  // 2 bars (4s) exercises multi-segment streaming; 1 bar (2s) suffices for studio gain & cut tests.
   const source = `import { note, song } from "portos-synth";
-export default song({ bpm: 120, bars: 8 }, { lead: note("c4 e4 d4 g4").sound("sine").gain(0.35).delaysync(3 / 16), bass: note("c2 ~ g1 ~").sound("sawtooth") });`;
+export default song({ bpm: 120, bars: 2 }, { lead: note("c4 e4 d4 g4").sound("sine").gain(0.35).delaysync(3 / 16), bass: note("c2 ~ g1 ~").sound("sawtooth") });`;
+  const shortSource = source.replace('bars: 2', 'bars: 1');
   // What the page posts: the sandbox frame's score after a JSON round trip.
   const compiled = (code) => JSON.parse(JSON.stringify(compileSongSynth(code)));
   let dir;
@@ -92,7 +94,7 @@ export default song({ bpm: 120, bars: 8 }, { lead: note("c4 e4 d4 g4").sound("si
   it('streams the same WAV bytes a whole-buffer render makes, across many write segments', async () => {
     const progress = [];
     const result = await renderDawSynthScore({ score: compiled(source), source, outputPath: out('lane.wav') }, { onProgress: (seconds) => progress.push(seconds) });
-    expect(result).toEqual({ durationSeconds: 16, sampleRate: 48000 });
+    expect(result).toEqual({ durationSeconds: 4, sampleRate: 48000 });
     const { score } = validateStudioScore(compiled(source), source);
     const { left, right } = renderSongSynth(score, { sampleRate: 48000, fadeOut: 0.03 });
     expect((await readFile(out('lane.wav'))).equals(Buffer.from(encodeSongSynthWav(left, right, 48000)))).toBe(true);
@@ -100,14 +102,14 @@ export default song({ bpm: 120, bars: 8 }, { lead: note("c4 e4 d4 g4").sound("si
   });
 
   it('applies the studio line of the lane source, as the browser does', async () => {
-    const edited = writeStudio(source, { master: { gain: 0 } });
-    await renderDawSynthScore({ score: compiled(source), source: edited, outputPath: out('silent.wav') });
+    const edited = writeStudio(shortSource, { master: { gain: 0 } });
+    await renderDawSynthScore({ score: compiled(shortSource), source: edited, outputPath: out('silent.wav') });
     expect((await readFile(out('silent.wav'))).subarray(44).every((byte) => byte === 0)).toBe(true);
   });
 
   it('cuts the pass at maxSeconds', async () => {
-    const result = await renderDawSynthScore({ score: compiled(source), source, maxSeconds: 3.5, outputPath: out('cut.wav') });
-    expect(result.durationSeconds).toBe(3.5);
+    const result = await renderDawSynthScore({ score: compiled(shortSource), source: shortSource, maxSeconds: 0.75, outputPath: out('cut.wav') });
+    expect(result.durationSeconds).toBe(0.75);
   });
 
   it.each([

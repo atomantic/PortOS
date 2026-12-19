@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
@@ -6,7 +6,8 @@ import {
 import { Trash2, Plus, X, Check } from '../icons';
 import { getBodyHistory, addBodyEntry, removeBodyEntry } from '../../services/apiMeatspace.js';
 import BrailleSpinner from '../BrailleSpinner';
-import LoadFailureNotice from './LoadFailureNotice';
+import LoadFailureNotice, { RefreshFailureNotice } from './LoadFailureNotice';
+import { useMeatspaceResource } from './useMeatspaceResource';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
@@ -52,11 +53,15 @@ function mapValidationErrors(err) {
   return { fieldErrors, formError };
 }
 
+const NO_ENTRIES = [];
+const fetchBodyHistory = () => getBodyHistory({ silent: true });
+const BODY_RESOURCES = ['body', 'healthBody'];
+
 export default function BodyCompChart() {
   const chartColors = useChartColors();
-  const [entries, setEntries] = useState([]);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const { data: history, loading, failed, refreshFailed, refetch, updateData } = useMeatspaceResource(BODY_RESOURCES, fetchBodyHistory);
+  const entries = Array.isArray(history) ? history : NO_ENTRIES;
+  const setEntries = (update) => updateData(prev => update(Array.isArray(prev) ? prev : NO_ENTRIES));
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -64,17 +69,6 @@ export default function BodyCompChart() {
   const [formError, setFormError] = useState(null);
   const [removingId, setRemovingId] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-
-  const fetchData = useCallback(async () => {
-    const history = await getBodyHistory({ silent: true }).catch(() => null);
-    setFailed(history === null);
-    setEntries(Array.isArray(history) ? history : []);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
 
   const openForm = () => {
     setForm({ ...EMPTY_FORM, date: localDateKey() });
@@ -132,7 +126,7 @@ export default function BodyCompChart() {
   }
 
   if (failed) {
-    return <LoadFailureNotice message="Could not load body composition. Retry." onRetry={fetchData} />;
+    return <LoadFailureNotice message="Could not load body composition. Retry." onRetry={refetch} />;
   }
 
   const data = entries.map(entry => ({
@@ -262,6 +256,8 @@ export default function BodyCompChart() {
     </form>
   );
 
+  const refreshNotice = <RefreshFailureNotice what="body composition" show={refreshFailed} onRetry={refetch} />;
+
   if (entries.length === 0) {
     return (
       <div className="bg-port-card border border-port-border rounded-xl p-6">
@@ -277,6 +273,7 @@ export default function BodyCompChart() {
             </button>
           )}
         </div>
+        {refreshNotice}
         {formElement}
         <p className="text-gray-500 text-sm mb-3">No body composition data yet.</p>
         <Link to="/meatspace/settings" className="inline-block border border-port-accent/40 rounded-lg px-3 py-1.5 text-sm text-port-accent hover:bg-port-accent/10 pointer-coarse:min-h-11">Import health data</Link>
@@ -317,6 +314,7 @@ export default function BodyCompChart() {
           </button>
         )}
       </div>
+      {refreshNotice}
       {formElement}
       {data.length > 0 && <ResponsiveContainer width="100%" height={300}>
         <LineChart title="Body composition over time" desc="Line chart of body composition measurements over time; exact entries are listed in the table below." data={data} margin={{ top: 5, right: 5, bottom: 5, left: 0 }}>

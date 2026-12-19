@@ -18,7 +18,7 @@ import {
 import { flattenCanonDescriptorFragments, richCanonDescriptorFragments } from '../../lib/canonPrompt.js';
 import { resolveStoryboardTarget } from '../../lib/storyboard/storyboardScenes.js';
 import { sameComicScene } from '../../lib/comicScriptParser.js';
-import { runPromptRefine, runImagePromptCandidates } from './refineHelpers.js';
+import { runPromptRefine, runImagePromptCandidates, assertPromptInputFits } from './refineHelpers.js';
 import {
   applyWorldStyle, stackStyle, formatBalloon, loadBibleContext, resolveMode,
   resolveVariant, resolveProofInitImage, resolvePageReferenceImage,
@@ -472,7 +472,7 @@ export async function refineComicPageRender(issueId, options = {}) {
       series: seriesBibleCtx(series),
       issue: issueCtx(issue),
       pageNumber: pageIndex + 1,
-      currentPrompt: currentPrompt.slice(0, 16_000),
+      currentPrompt: assertPromptInputFits('currentPrompt', currentPrompt, 16_000),
       instruction: instruction.slice(0, 2000),
     },
     options,
@@ -621,12 +621,12 @@ async function loadComicPanelPromptContext(issueId, pageIndex, panelIndex) {
     pageNumber: pi + 1,
     panelNumber: ni + 1,
     panelCount: panels.length,
-    description: (panel.description || '').slice(0, 4000),
-    caption: (panel.caption || '').slice(0, 1000),
+    description: assertPromptInputFits('description', panel.description, 4000),
+    caption: assertPromptInputFits('caption', panel.caption, 1000),
     hasCaption: !!(panel.caption || '').trim(),
     dialogue,
     hasDialogue: !!dialogue,
-    sfx: (panel.sfx || '').slice(0, 500),
+    sfx: assertPromptInputFits('sfx', panel.sfx, 500),
     hasSfx: !!(panel.sfx || '').trim(),
     hasNeighbors: !!(prev || next),
     previousPanel: neighborText(prev),

@@ -233,7 +233,7 @@ export default function CodeReviewersTab({ view } = {}) {
               type="button"
               onClick={handleSave}
               disabled={saving || loadError}
-              className="min-h-11 px-3 text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-50 text-white rounded transition-colors"
+              className="port-btn port-btn-primary min-h-11"
             >
               {saving ? 'Saving…' : 'Save defaults'}
             </button>

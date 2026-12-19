@@ -80,7 +80,7 @@ export default function AgentKeyCard() {
             type="button"
             onClick={() => run('on', () => setAgentKeyEnabled(true), 'Agent key turned on')}
             disabled={!!busy}
-            className={`${buttonClass} bg-port-accent text-white font-medium hover:opacity-90`}
+            className={`${buttonClass} bg-port-accent text-port-on-accent font-medium hover:opacity-90`}
           >
             {busy === 'on' ? 'Turning on…' : 'Turn on'}
           </button>

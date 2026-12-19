@@ -32,6 +32,10 @@ import { getSettings } from '../../settings.js';
 import { getSeries } from '../series.js';
 import { listIssuesForSeries } from '../issues.js';
 import { getSeriesCanon } from '../seriesCanon.js';
+import { TRUNCATED_TEXT_MARKER } from '../../../lib/promptFencing.js';
+
+// Headroom for the `… [truncated] (kept N of M chars)` notice appended to a cut chunk.
+const NOTICE_RESERVE_CHARS = 80;
 import { collectManuscriptSections, sectionsCorpus, manuscriptSectionHeader } from '../arcPlanner.js';
 import { getReverseOutline } from '../reverseOutline.js';
 import { getFactsLedger } from '../continuityBible.js';
@@ -270,7 +274,20 @@ export async function buildEditorialContext(seriesId, enabled, { providerOverrid
       const corpora = plan.mode === 'whole'
         ? [manuscript]
         : plan.chunks.map((c) => sectionsCorpus(c.sections));
-      const chunks = corpora.map((c) => c.slice(0, plan.usableChars));
+      // planManuscriptPass already splits every splittable oversized section into
+      // header-preserving sub-chunks; only an unsplittable unit (header alone over
+      // budget, no body) can still exceed the budget here. Cut it visibly — marker
+      // plus counts — and flag the run, never a silent tail drop.
+      let truncatedCount = 0;
+      const chunks = corpora.map((c) => {
+        if (c.length <= plan.usableChars) return c;
+        truncatedCount += 1;
+        // Reserve room for the notice so the cut chunk still fits usableChars.
+        const kept = Math.max(0, plan.usableChars - NOTICE_RESERVE_CHARS);
+        console.warn(`✂️ editorial chunk truncated — stage=${stage || 'inline'} kept=${kept} of=${c.length}`);
+        return `${c.slice(0, kept)}${TRUNCATED_TEXT_MARKER} (kept ${kept} of ${c.length} chars)`;
+      });
+      chunks.truncated = truncatedCount > 0;
       // Expose the per-chunk budget so a cross-chunk-digest check can fit its
       // digest into each chunk's spare room without overflowing the window or
       // displacing manuscript text (see runChunkedManuscriptCheck).

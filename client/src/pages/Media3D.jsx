@@ -284,7 +284,7 @@ export default function Media3D() {
                 onClick={handleGenerate}
                 disabled={!!generateGatedReason || generating}
                 title={generateGatedReason || undefined}
-                className="inline-flex items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                className="port-btn port-btn-primary gap-2"
               >
                 {generating
                   ? <><Loader2 className="h-4 w-4 animate-spin" /> Generating{Number.isFinite(genPercent) ? ` ${Math.round(genPercent)}%` : '…'}</>

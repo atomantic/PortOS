@@ -452,6 +452,23 @@ describe('refineStoryboardScenePrompt', () => {
     await expect(refineStoryboardScenePrompt('iss-test', 0)).rejects.toThrow(/no description to refine/);
   });
 
+  it.each([
+    ['description', { description: 'x'.repeat(4001) }, 4001, 4000],
+    ['slugline', { description: 'ok', slugline: 'x'.repeat(201) }, 201, 200],
+  ])('rejects an over-limit scene %s before invoking the LLM', async (field, scene, length, limit) => {
+    getIssueMock.mockResolvedValueOnce({
+      ...structuredClone(mockIssue),
+      stages: { ...mockIssue.stages, storyboards: { scenes: [scene] } },
+    });
+    runStagedLLMMock.mockClear();
+    await expect(refineStoryboardScenePrompt('iss-test', 0)).rejects.toMatchObject({
+      status: 400,
+      code: 'PIPELINE_PROMPT_INPUT_TOO_LARGE',
+      message: expect.stringContaining(`${field} is ${length} characters, over the ${limit}-character limit`),
+    });
+    expect(runStagedLLMMock).not.toHaveBeenCalled();
+  });
+
   it('rejects when the LLM returns an empty refined prompt', async () => {
     runStagedLLMMock.mockResolvedValueOnce({
       content: { prompt: '', changes: [] }, runId: 'r', providerId: 'p', model: 'm',

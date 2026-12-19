@@ -697,7 +697,7 @@ export default function CanonCard({
                       : `Pin ${ref} as ${entry.name}'s primary reference`}
                     className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 absolute top-0.5 right-0.5 p-0.5 rounded ${
                       isPrimary
-                        ? 'bg-port-accent text-white'
+                        ? 'bg-port-accent text-port-on-accent'
                         : 'bg-port-bg/80 text-gray-400 hover:text-port-accent'
                     }`}
                   >
@@ -706,7 +706,7 @@ export default function CanonCard({
                 ) : isPrimary ? (
                   <span
                     title="Primary reference image"
-                    className="absolute top-0.5 right-0.5 p-0.5 rounded bg-port-accent text-white"
+                    className="absolute top-0.5 right-0.5 p-0.5 rounded bg-port-accent text-port-on-accent"
                   >
                     <Star size={10} fill="currentColor" />
                   </span>

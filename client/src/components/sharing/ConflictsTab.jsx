@@ -134,7 +134,7 @@ function ConflictEntry({ entry, onResolved }) {
         </button>
         <div className="flex items-center gap-1.5 shrink-0">
           <button type="button" onClick={() => resolve('restore-all')} disabled={busy}
-            className="inline-flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0 px-2 py-1 rounded bg-port-accent hover:bg-port-accent/90 text-white text-[11px]" title="Restore your overwritten version">
+            className="port-btn port-btn-primary gap-1 min-h-[44px] pointer-fine:sm:min-h-0 text-[11px]" title="Restore your overwritten version">
             <RotateCcw size={12} /> Restore mine
           </button>
           <button type="button" onClick={() => resolve('discard')} disabled={busy}
@@ -185,7 +185,7 @@ function ConflictEntry({ entry, onResolved }) {
           <div className="flex justify-end">
             <button type="button" disabled={busy || selectedFields.size === 0}
               onClick={() => resolve('merge-fields', [...selectedFields])}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent hover:bg-port-accent/90 text-white text-xs disabled:opacity-50">
+              className="port-studio-btn port-studio-btn-primary gap-1.5">
               <GitMerge size={13} /> Merge {selectedFields.size || ''} selected field{selectedFields.size === 1 ? '' : 's'}
             </button>
           </div>

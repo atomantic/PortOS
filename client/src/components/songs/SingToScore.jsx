@@ -73,7 +73,7 @@ export default function SingToScore({ value = '', tempo = null, musicKey = 'C', 
           <button
             type="button"
             onClick={start}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90"
+            className="port-studio-btn port-studio-btn-primary flex gap-1.5"
             title="Count in, then sing a phrase — the notes are transcribed for review"
           >
             <Mic size={14} /> Sing
@@ -104,7 +104,7 @@ export default function SingToScore({ value = '', tempo = null, musicKey = 'C', 
               <button
                 type="button"
                 onClick={() => insert('append')}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90"
+                className="port-studio-btn port-studio-btn-primary flex gap-1.5"
               >
                 <Plus size={14} /> Append to score
               </button>

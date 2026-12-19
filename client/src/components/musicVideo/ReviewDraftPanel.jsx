@@ -11,7 +11,7 @@ export default function ReviewDraftPanel({ project, onOpen, draftState }) {
   return <section aria-label="Imported review draft" className="min-w-0 space-y-2 rounded-lg border border-port-border bg-port-card p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-medium">Review draft · v{draft.version}</h3>
-      <button type="button" onClick={() => onOpen(draft.artifactId)} className="min-h-[44px] rounded bg-port-accent px-3 text-sm text-white">Review &amp; add notes</button>
+      <button type="button" onClick={() => onOpen(draft.artifactId)} className="port-btn port-btn-primary min-h-[44px]">Review &amp; add notes</button>
     </div>
     <DevArtifactPreview key={draft.src} projectId={project.id} artifact={artifact} version={draft.version} />
     {unavailableCount > 0 && <p role="status" className="text-xs text-port-warning">Newer draft unavailable · showing {artifact.title} v{draft.version}.</p>}

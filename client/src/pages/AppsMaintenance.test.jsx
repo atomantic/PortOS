@@ -16,6 +16,8 @@ vi.mock('../hooks/useSidebarApps', () => ({ useSidebarAppsState: () => appsState
 const api = vi.hoisted(() => ({
   getAppIssues: vi.fn(),
   getAppPullRequests: vi.fn(),
+  getAppsIssues: vi.fn(),
+  getAppsPullRequests: vi.fn(),
   resolveAppPullRequest: vi.fn(),
   reviewAppPullRequest: vi.fn(),
   doReviewAppPullRequest: vi.fn(),
@@ -44,6 +46,18 @@ function renderAt(path) {
   );
 }
 
+// The batch endpoints answer { results, errors } keyed by app id; build them from
+// the per-app fixtures below so each scenario states one answer per app.
+const batchOf = perApp => async (ids) => {
+  const results = {};
+  const errors = {};
+  await Promise.all(ids.map(id => perApp(id).then(
+    data => { results[id] = data; },
+    err => { errors[id] = err.message; },
+  )));
+  return { results, errors };
+};
+
 beforeEach(() => {
   createSlashdoTask.mockReset().mockResolvedValue({ id: "issue-run", status: "pending" });
   api.doReviewAppPullRequest.mockReset().mockResolvedValue({ doReviewAction: { taskId: "review-run", status: "pending" } });
@@ -58,6 +72,8 @@ beforeEach(() => {
   api.getAppPullRequests.mockReset().mockImplementation((id) => Promise.resolve(id === 'app-beta'
     ? { forge: 'gitlab', reason: 'ok', transient: false, pullRequests: [{ number: 7, title: 'Add widget', url: 'https://example.com/mr/7', isDraft: true, checks: [{ status: 'FAILURE' }], author: 'dev' }] }
     : { forge: 'github', reason: 'no-open-pull-requests', transient: false, pullRequests: [] }));
+  api.getAppsIssues.mockReset().mockImplementation(batchOf(id => api.getAppIssues(id)));
+  api.getAppsPullRequests.mockReset().mockImplementation(batchOf(id => api.getAppPullRequests(id)));
 });
 
 describe('AppsMaintenance', () => {
@@ -82,6 +98,33 @@ describe('AppsMaintenance', () => {
     expect(await screen.findByRole('region', { name: 'Beta' })).toHaveTextContent('Add widget');
     expect(api.getAppIssues).toHaveBeenCalledTimes(APPS.length);
     expect(api.getAppPullRequests).toHaveBeenCalledTimes(APPS.length);
+  });
+
+  it('loads the active tab with one batch request, the other tab lazily, and Refresh bypasses the cache', async () => {
+    renderAt('/apps/issues');
+    await screen.findByRole('region', { name: 'Alpha' });
+
+    const ids = APPS.map(app => app.id);
+    expect(api.getAppsIssues).toHaveBeenCalledTimes(1);
+    expect(api.getAppsIssues).toHaveBeenCalledWith(ids, { refresh: false });
+    expect(api.getAppsPullRequests).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('tab', { name: /Pull Requests/ }));
+    await screen.findByRole('region', { name: 'Beta' });
+    expect(api.getAppsPullRequests).toHaveBeenCalledTimes(1);
+    expect(api.getAppsPullRequests).toHaveBeenCalledWith(ids, { refresh: false });
+
+    await userEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+    await waitFor(() => expect(api.getAppsPullRequests).toHaveBeenCalledTimes(2));
+    expect(api.getAppsPullRequests).toHaveBeenLastCalledWith(ids, { refresh: true });
+    expect(api.getAppsIssues).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the whole page as failed when the batch request itself fails', async () => {
+    api.getAppsIssues.mockRejectedValueOnce(new Error('Batch unavailable'));
+    renderAt('/apps/issues');
+
+    expect(await screen.findAllByText(/Batch unavailable/)).toHaveLength(APPS.length);
   });
 
   it('counts down a GitHub quota pause without calling either API again', async () => {

@@ -527,7 +527,7 @@ export default function Game() {
           <button
             type="submit"
             disabled={busy === 'create' || !name.trim() || !appId}
-            className="mt-3 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="port-btn port-btn-primary mt-3 min-h-[44px] gap-2"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             {busy === 'create' ? 'Creating…' : 'Create Game'}

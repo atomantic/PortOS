@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
+const execFileAsync = promisify(execFile);
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
@@ -253,7 +255,7 @@ describe('gate-tooling tests in a related plan', () => {
 
   it('lists the gate-tooling suites, each an existing file under an owner path', () => {
     expect(TOOLING_TESTS).toContain('scripts/ci-test-plan.test.js');
-    expect(TOOLING_TESTS).toHaveLength(30);
+    expect(TOOLING_TESTS).toHaveLength(40);
     const pregateSuites = inputs.trackedFiles.filter(path => /^scripts\/(?:lib\/)?pregate\w*(?:\.darwin)?\.test\.js$/.test(path));
     expect(TOOLING_TESTS).toEqual(expect.arrayContaining(pregateSuites));
     for (const test of TOOLING_TESTS) {
@@ -334,7 +336,6 @@ it('selects source-tree inventories for client listener and mounted route change
 
 it('carries transitive browser re-exports through the planner CLI and fails closed on unresolved edges', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-browser-deps-'));
-  const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const write = (path, source) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -344,12 +345,10 @@ it('carries transitive browser re-exports through the planner CLI and fails clos
   const clientSource = 'client/src/lib/consumer.js';
   const clientTest = 'client/src/lib/consumer.test.js';
   const serverOnly = 'server/lib/privateOnly.js';
-  const plan = (changedFiles) => JSON.parse(execFileSync(process.execPath, [planner], {
-    cwd: root,
-    encoding: 'utf8', stdio: PLANNER_STDIO,
-    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false',
-      CI_CHANGED_FILES: JSON.stringify(changedFiles), GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
-  }));
+  const plan = (changedFiles) => {
+    const inputs = collectPlanInputs({ baseSha: 'HEAD', forceFull: false, changedFiles, cwd: root });
+    return githubPlanOutput(buildCiTestPlan(inputs.changedFiles, inputs));
+  };
   try {
     git('init', '-q');
     WINDOWS_CONTRACT_TESTS.forEach(path => write(path, '// native inventory fixture\n'));
@@ -386,7 +385,6 @@ it('carries transitive browser re-exports through the planner CLI and fails clos
 
 it('projects test-only shared re-exports and retains unresolved consumers without selecting a build', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-client-test-deps-'));
-  const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const write = (path, source) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -396,11 +394,10 @@ it('projects test-only shared re-exports and retains unresolved consumers withou
   const unused = 'scripts/lib/unconsumed.js';
   const consumer = 'client/src/test/lifecycle.test.js';
   const unrelated = 'client/src/test/unrelated.test.js';
-  const plan = (source) => JSON.parse(execFileSync(process.execPath, [planner], {
-    cwd: root, encoding: 'utf8', stdio: PLANNER_STDIO,
-    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false',
-      CI_CHANGED_FILES: JSON.stringify([source]), GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
-  }));
+  const plan = (source) => {
+    const inputs = collectPlanInputs({ baseSha: 'HEAD', forceFull: false, changedFiles: [source], cwd: root });
+    return githubPlanOutput(buildCiTestPlan(inputs.changedFiles, inputs));
+  };
   try {
     git('init', '-q');
     write(leaf, 'export const value = 1;\n');
@@ -556,7 +553,6 @@ describe('late-bound hubs keep unrelated suites out of browser and DB plans (#17
 
 it('follows DB-only deferred dependencies through the pre-install CLI and preserves conservative and unrelated plans', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-db-deps-'));
-  const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const write = (path, source) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -565,12 +561,10 @@ it('follows DB-only deferred dependencies through the pre-install CLI and preser
   const leaf = 'server/services/example/leaf.js';
   const contract = 'server/routes/decks.db.test.js';
   const liveRestore = 'server/services/backupDatabaseDump.restore.live.test.js';
-  const plan = (changedFiles) => JSON.parse(execFileSync(process.execPath, [planner], {
-    cwd: root,
-    encoding: 'utf8', stdio: PLANNER_STDIO,
-    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false',
-      CI_CHANGED_FILES: JSON.stringify(changedFiles), GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
-  }));
+  const plan = (changedFiles) => {
+    const inputs = collectPlanInputs({ baseSha: 'HEAD', forceFull: false, changedFiles, cwd: root });
+    return githubPlanOutput(buildCiTestPlan(inputs.changedFiles, inputs));
+  };
   try {
     git('init', '-q');
     write(leaf, 'export const value = 1;\n');
@@ -1388,27 +1382,31 @@ it('emits stepped 2-shard client matrices for 4–7 browser suites and 6 shards 
   }
 });
 
-it('keeps real leaf server edits on one shard and fans out wide server hubs (#23360)', () => {
+it('keeps real leaf server edits on one shard and fans out wide server hubs (#23360)', async () => {
   const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));
-  const plan = (changedFiles) => JSON.parse(execFileSync(process.execPath, [planner], {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-    stdio: PLANNER_STDIO,
-    env: {
-      ...process.env,
-      CI_BASE_SHA: 'HEAD',
-      CI_FORCE_FULL: 'false',
-      CI_CHANGED_FILES: JSON.stringify(changedFiles),
-      GITHUB_OUTPUT: '',
-      GITHUB_STEP_SUMMARY: '',
-    },
-  }));
+  const plan = async (changedFiles) => {
+    const { stdout } = await execFileAsync(process.execPath, [planner], {
+      cwd: REPO_ROOT,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CI_BASE_SHA: 'HEAD',
+        CI_FORCE_FULL: 'false',
+        CI_CHANGED_FILES: JSON.stringify(changedFiles),
+        GITHUB_OUTPUT: '',
+        GITHUB_STEP_SUMMARY: '',
+      },
+    });
+    return JSON.parse(stdout);
+  };
 
-  const leaf = plan(['server/routes/agentActivity.js']);
+  const [leaf, hub] = await Promise.all([
+    plan(['server/routes/agentActivity.js']),
+    plan(['server/lib/jsonIo.js']),
+  ]);
   expect(leaf).toMatchObject({ full: false, server_mode: 'related', server_shards: [1] });
   expect(leaf.suite_reasons.server).not.toMatch(/sharded/);
 
-  const hub = plan(['server/lib/jsonIo.js']);
   expect(hub).toMatchObject({ full: false, server_mode: 'related', server_shards: [1, 2, 3, 4] });
   expect(hub.suite_reasons.server).toMatch(/sharded 4 ways/);
 }, 60_000);

@@ -53,7 +53,7 @@ function SegmentButton({ active, disabled, onClick, children, label }) {
       disabled={disabled}
       onClick={onClick}
       className={`min-h-[36px] min-w-[36px] px-3 py-1.5 text-xs rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${active
-        ? 'bg-port-accent text-white'
+        ? 'bg-port-accent text-port-on-accent'
         : 'text-gray-400 hover:text-white hover:bg-port-border/70'}`}
     >
       {children}

@@ -63,7 +63,7 @@ function AgentAccess({ account, onAllow, saving }) {
         onClick={() => onAllow(account.id, !allowed)}
         disabled={saving}
         aria-pressed={allowed}
-        className={`shrink-0 rounded px-3 py-1.5 text-xs disabled:opacity-50 ${allowed ? 'border border-port-border text-gray-300' : 'bg-port-accent text-white'}`}
+        className={`shrink-0 rounded px-3 py-1.5 text-xs disabled:opacity-50 ${allowed ? 'border border-port-border text-gray-300' : 'bg-port-accent text-port-on-accent'}`}
       >
         {allowed ? 'Stop allowing agents' : 'Allow agents on this account'}
       </button>

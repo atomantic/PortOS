@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const execFileAsync = promisify(execFile);
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -85,7 +87,7 @@ describe('vitestCiPool', () => {
 
 // Real workers catch inheritance/array-merging mistakes that can duplicate or
 // drop suites, or defeat exclusion, despite correct-looking config objects.
-it.each([1, 2])('runs parallel units before exclusive, nonduplicated captures and cutover proofs with %i worker(s)', maxWorkers => {
+it.concurrent.each([1, 2])('runs parallel units before exclusive, nonduplicated captures and cutover proofs with %i worker(s)', async maxWorkers => {
   const scratch = mkdtempSync(join(tmpdir(), 'portos-capture-schedule-'));
   const fixture = join(scratch, 'fixture');
   const server = fileURLToPath(new URL('../server/', import.meta.url));
@@ -118,7 +120,7 @@ it.each([1, 2])('runs parallel units before exclusive, nonduplicated captures an
       put(`${name}.test.js`, `${common}test('${name}', async () => {
         expect(existsSync(marker('capture-lock'))).toBe(false);
         writeFileSync(marker('${name}-started'), '');
-        await delay(20);
+        await delay(10);
         writeFileSync(marker('${name}-done'), '');
         record('${name}');
       });`);
@@ -144,7 +146,7 @@ it.each([1, 2])('runs parallel units before exclusive, nonduplicated captures an
         const lock = openSync(marker('capture-lock'), 'wx');
         try {
           record('${name}');
-          await delay(200);
+          await delay(20);
         } finally { closeSync(lock); unlinkSync(marker('capture-lock')); }
       });`);
     }
@@ -162,12 +164,10 @@ config.test.projects = config.test.projects.map(project => ({
 }));
 export default config;
 `);
-    const result = spawnSync(process.execPath, [join(server, 'node_modules/vitest/vitest.mjs'), 'run', '--configLoader', 'native',
+    const { stdout, stderr } = await execFileAsync(process.execPath, [join(server, 'node_modules/vitest/vitest.mjs'), 'run', '--configLoader', 'native',
       '--config', config, '--root', fixture, '--maxWorkers', String(maxWorkers),
-    ], { cwd: server, env, encoding: 'utf8', timeout: 30000 });
-    expect(result.error).toBeUndefined();
-    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(stripVTControlCharacters(result.stdout)).toMatch(/Isolate\s+15 workers spawned/);
+    ], { cwd: server, env, encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
+    expect(stripVTControlCharacters(stdout), `${stdout}\n${stderr}`).toMatch(/Isolate\s+15 workers spawned/);
     const events = readFileSync(join(fixture, 'events'), 'utf8').trim().split('\n');
     expect(events.slice(0, 2).sort()).toEqual(['unit-a', 'unit-b']);
     expect(events.slice(2).sort()).toEqual(['animatic', 'assembly', 'cutover', 'film-look', 'greybox', 'html', 'music', 'music-generation', 'ownership-recheck', 'poster', 'shared-git-recovery', 'suno', 'workspace-caches']);

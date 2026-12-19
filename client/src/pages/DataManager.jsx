@@ -146,7 +146,7 @@ function TombstoneGcSection() {
         onClick={runSweep}
         disabled={disabled}
         title={title}
-        className="bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white px-3 py-1.5 rounded text-xs font-medium transition-colors flex items-center gap-1.5"
+        className="port-studio-btn port-studio-btn-primary flex gap-1.5"
       >
         <Trash2 size={12} />
         {sweeping ? 'Cleaning up…' : 'Clean up deleted records now'}

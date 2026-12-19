@@ -175,7 +175,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
             />
           </FormField>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || !value.trim()} className={`${buttonClass} bg-port-accent text-white hover:bg-port-accent/80`}>
+            <button type="submit" disabled={busy || !value.trim()} className={`${buttonClass} bg-port-accent text-port-on-accent hover:bg-port-accent/80`}>
               {busy ? <RefreshCw size={14} className="animate-spin" /> : field.action}
             </button>
             {step !== 'start' && (

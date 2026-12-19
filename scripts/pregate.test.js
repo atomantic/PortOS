@@ -1,6 +1,8 @@
 import { EXISTING_SUITE_GROWTH_LIMIT } from './lib/importGrowth.js';
 import { describe, it, expect } from 'vitest';
-import { execFileSync, spawnSync } from 'child_process';
+import { execFile, execFileSync, spawnSync } from 'child_process';
+import { promisify } from 'util';
+const execFileAsync = promisify(execFile);
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
@@ -49,13 +51,17 @@ describe('parseArgs', () => {
 });
 
 describe('the gate end to end', () => {
-  it.each([
+  const runNodeAsync = (args) => execFileAsync(process.execPath, args, { cwd: REPO_ROOT, encoding: 'utf8' })
+    .then(({ stdout, stderr }) => ({ status: 0, stdout, stderr }))
+    .catch((error) => ({ status: error.code, stdout: error.stdout ?? '', stderr: error.stderr ?? '' }));
+
+  it.concurrent.each([
     { args: ['--help'], status: 0, expected: 'Usage: node scripts/pregate.js', stderr: false },
     { args: ['-h'], status: 0, expected: 'Usage: node scripts/pregate.js', stderr: false },
     { args: ['--unknown'], status: 2, expected: 'Unknown option: --unknown.', stderr: true },
     { args: ['--base'], status: 2, expected: '--base requires a value.', stderr: true },
     { args: ['--base', '--full'], status: 2, expected: '--base requires a value.', stderr: true },
-  ])('handles $args before starting any subprocess', ({ args, status, expected, stderr }) => {
+  ])('handles $args before starting any subprocess', async ({ args, status, expected, stderr }) => {
     const preload = `
       import childProcess from 'node:child_process';
       import { syncBuiltinESMExports } from 'node:module';
@@ -69,10 +75,10 @@ describe('the gate end to end', () => {
       childProcess.execFileSync = unexpectedSubprocess;
       syncBuiltinESMExports();
     `;
-    const result = spawnSync(process.execPath, [
+    const result = await runNodeAsync([
       '--import', `data:text/javascript,${encodeURIComponent(preload)}`,
       join(REPO_ROOT, 'scripts', 'pregate.js'), ...args,
-    ], { cwd: REPO_ROOT, encoding: 'utf8' });
+    ]);
     expect(result.status, result.stderr).toBe(status);
     expect(stderr ? result.stderr : result.stdout).toContain(expected);
     expect(`${result.stdout}\n${result.stderr}`).toContain('Usage: node scripts/pregate.js');
@@ -82,7 +88,7 @@ describe('the gate end to end', () => {
 
   // This catches validation deferred until after Git/planning, even when no
   // expensive check would run (plan-only). Every subprocess is a tripwire.
-  it.each([{ flags: [] }, { flags: ['--full'] }, { flags: ['--plan-only'] }])('rejects unsupported Node before any subprocess with flags $flags', ({ flags }) => {
+  it.concurrent.each([{ flags: [] }, { flags: ['--full'] }, { flags: ['--plan-only'] }])('rejects unsupported Node before any subprocess with flags $flags', async ({ flags }) => {
     const preload = `
       import childProcess from 'node:child_process';
       import { syncBuiltinESMExports } from 'node:module';
@@ -92,10 +98,10 @@ describe('the gate end to end', () => {
       childProcess.execFileSync = unexpectedSubprocess;
       syncBuiltinESMExports();
     `;
-    const result = spawnSync(process.execPath, [
+    const result = await runNodeAsync([
       '--import', `data:text/javascript,${encodeURIComponent(preload)}`,
       join(REPO_ROOT, 'scripts', 'pregate.js'), ...flags,
-    ], { cwd: REPO_ROOT, encoding: 'utf8' });
+    ]);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('required (found v24.14.1)');
     expect(result.stderr).toContain('see .nvmrc');
@@ -220,7 +226,8 @@ describe('pregate hidden-content invocation', () => {
     copyFileSync(join(REPO_ROOT, 'scripts/lib/importGrowth.js'), join(fixture.root, 'scripts/lib/importGrowth.js'));
     copyFileSync(join(REPO_ROOT, 'lib/guardCorpus.js'), join(fixture.root, 'lib/guardCorpus.js'));
     // Exercise the real guard in a child stage against a real Git base. Each
-    // existing suite gains enough leaves to exceed the configured limit.
+    // existing suite gains enough leaves to exceed the configured limit (importGrowth
+    // also requires a minimum server test-file count to avoid a truncated walk).
     const suiteCount = 1000;
     const leafNames = Array.from({ length: Math.floor(EXISTING_SUITE_GROWTH_LIMIT / suiteCount) + 1 }, (_, index) => `leaf-${index}.js`);
     const expectedGrowth = leafNames.length * suiteCount;

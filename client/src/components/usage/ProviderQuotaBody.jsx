@@ -145,7 +145,7 @@ export default function ProviderQuotaBody({ quota, resetTimeZone, showActivity =
                     aria-pressed={active}
                     className={`px-1.5 sm:px-2 py-0.5 rounded text-[10px] pointer-coarse:min-h-11 sm:text-xs font-medium transition-colors ${
                       active
-                        ? 'bg-port-accent text-white shadow-xs'
+                        ? 'bg-port-accent text-port-on-accent shadow-xs'
                         : 'text-gray-400 hover:text-white bg-port-bg border border-port-border'
                     }`}
                   >

@@ -318,7 +318,7 @@ export default function ComicPagesStage({ issue, onStageUpdate, actionsGated = f
                     onClick={() => handleGeneratePage(pi)}
                     disabled={renderingPages.has(pi) || !(page.panels?.length > 0) || actionsGated}
                     title={actionsGated ? 'Saving settings…' : 'Render the entire page as one image — recommended for Codex / cloud image models. Local models will produce draft-quality results.'}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/90 disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="port-studio-btn port-studio-btn-primary gap-1.5"
                   >
                     {renderingPages.has(pi)
                       ? <Loader2 size={12} className="animate-spin" />
@@ -384,7 +384,7 @@ export default function ComicPagesStage({ issue, onStageUpdate, actionsGated = f
                           onClick={() => handleGeneratePanel(pi, ni)}
                           disabled={savingIdx === `${pi}:${ni}` || actionsGated}
                           title={actionsGated ? 'Saving settings…' : undefined}
-                          className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-port-accent text-white text-xs disabled:opacity-50"
+                          className="port-studio-btn port-studio-btn-primary gap-1"
                         >
                           {savingIdx === `${pi}:${ni}` ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
                           Image

@@ -118,7 +118,7 @@ function DayButtons({ days, onChange }) {
           title={day.label}
           className={`min-h-9 min-w-9 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded text-xs font-medium transition-colors ${
             selected.has(day.value)
-              ? 'bg-port-accent text-white'
+              ? 'bg-port-accent text-port-on-accent'
               : 'border border-port-border bg-port-bg text-gray-400 hover:border-port-accent'
           }`}
         >

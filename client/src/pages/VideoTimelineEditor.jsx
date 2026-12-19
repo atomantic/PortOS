@@ -111,7 +111,7 @@ function TimelineProjectEditor({ projectId }) {
           <button
             type="button"
             onClick={() => navigate('/media/timeline')}
-            className="px-3 py-2 bg-port-accent hover:bg-port-accent/80 text-white text-sm rounded-md"
+            className="port-btn port-btn-primary"
           >
             Back to projects
           </button>

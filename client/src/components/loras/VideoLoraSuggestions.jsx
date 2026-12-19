@@ -158,7 +158,7 @@ function VideoSearchSection({ installedHfKeys, installingVideoKey, installingVid
               onClick={() => handleFamilyChange(f.id)}
               aria-pressed={family === f.id}
               className={`min-h-11 px-3 text-xs font-medium transition-colors ${
-                family === f.id ? 'bg-port-accent text-white' : 'bg-port-card text-gray-400 hover:text-gray-200'
+                family === f.id ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-400 hover:text-gray-200'
               }`}
             >
               {f.label}

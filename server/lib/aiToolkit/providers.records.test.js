@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createProviderService } from './providers.js';
+import { createProviderService, isOllamaBackedProvider } from './providers.js';
+import { providerCreateSchema, providerSchema } from './validation.js';
 
 // Temp dir, NOT a cwd-rooted one — see providerStatus.test.js (#3823).
 let TEST_DATA_DIR;
@@ -674,6 +675,103 @@ describe('getSampleProviders', () => {
       // 'existing' should NOT appear (already in user's config)
       const existing = samples.find(p => p.id === 'existing');
       expect(existing).toBeUndefined();
+    });
+  });
+
+  describe('isOllamaBackedProvider', () => {
+    it.each([
+      ['built-in ollama API provider by id', { id: 'ollama', type: 'api', endpoint: 'http://localhost:11434/v1', envVars: {} }, true],
+      ['api provider with localhost Ollama port', { id: 'local-llm', type: 'api', endpoint: 'http://192.168.1.5:11434/v1' }, true],
+      ['api provider with ollama hostname', { id: 'renamed', type: 'api', endpoint: 'https://my-ollama-box.example.com/v1' }, true],
+      ['tui provider with ollamaBacked marker', { id: 'claude-ollama', type: 'tui', ollamaBacked: true }, true],
+      ['cli provider with Ollama ANTHROPIC_BASE_URL', { id: 'claude', type: 'cli', envVars: { ANTHROPIC_BASE_URL: 'http://localhost:11434' } }, true],
+      ['cloud anthropic provider', { id: 'anthropic', type: 'api', endpoint: 'https://api.anthropic.com' }, false],
+      ['cloud openai provider', { id: 'openai', type: 'api', endpoint: 'https://api.openai.com/v1' }, false],
+      ['null input', null, false],
+      ['undefined input', undefined, false],
+      ['empty object', {}, false],
+    ])('classifies %s as %s', (_label, input, expected) => {
+      expect(isOllamaBackedProvider(input)).toBe(expected);
+    });
+  });
+
+  describe('createProviderService({ resolveCompositeProvider }) (#7564)', () => {
+    beforeEach(async () => {
+      await writeFile(join(TEST_DATA_DIR, 'providers.json'), JSON.stringify({
+        activeProvider: 'claude-code',
+        providers: { 'claude-code': { id: 'claude-code', name: 'Claude', type: 'cli', command: 'claude', enabled: true, models: [] } },
+      }));
+    });
+
+    it('hands only an unstored composite id to the resolver, and never a preset lookup', async () => {
+      const materialized = { id: 'pi.tui@nvidia-nim', type: 'tui', command: 'pi', enabled: true };
+      const resolveCompositeProvider = vi.fn(async (id) => (id === 'pi.tui@nvidia-nim' ? materialized : null));
+      const service = createProviderService({ dataDir: TEST_DATA_DIR, resolveCompositeProvider });
+
+      await expect(service.getProviderById('claude-code')).resolves.toMatchObject({ id: 'claude-code' });
+      await expect(service.getProviderById('no-such-preset')).resolves.toBeNull();
+      expect(resolveCompositeProvider).not.toHaveBeenCalled();
+
+      await expect(service.getProviderById('pi.tui@nvidia-nim')).resolves.toBe(materialized);
+      await expect(service.getProviderById('claude.cli@nowhere')).resolves.toBeNull();
+      expect(resolveCompositeProvider.mock.calls.map(([id]) => id)).toEqual(['pi.tui@nvidia-nim', 'claude.cli@nowhere']);
+      await expect(service.getProviderById('pi.gui@x')).resolves.toBeNull();
+      await expect(service.getProviderById('direct.api@ollama+corp-auth')).resolves.toBeNull();
+      expect(resolveCompositeProvider).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the stored map authoritative: a composite never appears in the list, and cannot become active', async () => {
+      const service = createProviderService({ dataDir: TEST_DATA_DIR, resolveCompositeProvider: async () => ({ id: 'pi.tui@nvidia-nim', type: 'tui' }) });
+      const { providers } = await service.getAllProviders();
+      expect(providers.map((p) => p.id)).toEqual(['claude-code']);
+      await expect(service.setActiveProvider('pi.tui@nvidia-nim')).resolves.toBeNull();
+      expect((await service.getActiveProvider()).id).toBe('claude-code');
+    });
+
+    it('answers as before with no resolver configured', async () => {
+      const service = createProviderService({ dataDir: TEST_DATA_DIR });
+      await expect(service.getProviderById('pi.tui@nvidia-nim')).resolves.toBeNull();
+    });
+  });
+
+  describe('preset structural keys and downgrade compatibility (#7565)', () => {
+    const PRESET = {
+      id: 'claude-local', name: 'Claude · local', type: 'cli', command: 'claude', args: ['--print'], enabled: true, models: ['example-llama'],
+      envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:11434', ANTHROPIC_AUTH_TOKEN: 'ollama' }, secretEnvVars: ['ANTHROPIC_AUTH_TOKEN'],
+      harnessId: 'claude', method: 'cli', serviceId: 'ollama', catalogNarrowing: ['example-llama'], credentialBootstrapId: null,
+    };
+
+    beforeEach(async () => {
+      await writeFile(join(TEST_DATA_DIR, 'providers.json'), JSON.stringify({ activeProvider: 'claude-local', providers: { 'claude-local': PRESET } }));
+    });
+
+    it('loads, executes and round-trips with preset keys intact', async () => {
+      const service = createProviderService({ dataDir: TEST_DATA_DIR, providersCacheTtlMs: 0 });
+      expect(await service.getProviderById('claude-local')).toMatchObject({ harnessId: 'claude', method: 'cli', serviceId: 'ollama', catalogNarrowing: ['example-llama'] });
+      expect(await service.getActiveProvider()).toMatchObject({ id: 'claude-local', command: 'claude' });
+      await service.updateProvider('claude-local', { effort: 'high' });
+      const written = JSON.parse(await readFile(join(TEST_DATA_DIR, 'providers.json'), 'utf8')).providers['claude-local'];
+      expect(written).toMatchObject({ effort: 'high', harnessId: 'claude', method: 'cli', serviceId: 'ollama' });
+    });
+
+    it('is created with preset keys only when named, so an ordinary create stays byte-identical', async () => {
+      const service = createProviderService({ dataDir: TEST_DATA_DIR, providersCacheTtlMs: 0 });
+      const derived = await service.createProvider({ ...PRESET, id: 'derived', credentialBootstrapId: 'corp-auth' });
+      expect(derived).toMatchObject({ harnessId: 'claude', method: 'cli', serviceId: 'ollama', catalogNarrowing: ['example-llama'], credentialBootstrapId: 'corp-auth' });
+      const legacy = await service.createProvider({ id: 'legacy', name: 'Legacy', type: 'cli', command: 'claude' });
+      for (const key of ['harnessId', 'method', 'serviceId', 'catalogNarrowing', 'credentialBootstrapId']) expect(legacy).not.toHaveProperty(key);
+    });
+
+    it('accepts preset keys, drops unknown keys, and refuses malformed structural keys', () => {
+      const parsed = providerSchema.safeParse({ ...PRESET, aKeyFromALaterRelease: { nested: true } });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data).toMatchObject({ harnessId: 'claude', method: 'cli', serviceId: 'ollama', catalogNarrowing: ['example-llama'], credentialBootstrapId: null });
+      expect(parsed.data).not.toHaveProperty('aKeyFromALaterRelease');
+      expect(providerSchema.partial().safeParse({ aKeyFromALaterRelease: 1, effort: 'high' }).success).toBe(true);
+      expect(providerCreateSchema.safeParse(PRESET).success).toBe(true);
+      for (const bad of [{ harnessId: 'Claude Code' }, { method: 'gui' }, { serviceId: 'nim@home' }]) {
+        expect(providerSchema.safeParse({ ...PRESET, ...bad }).success).toBe(false);
+      }
     });
   });
 });

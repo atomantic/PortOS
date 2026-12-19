@@ -308,7 +308,7 @@ export default function BibleTab({
                   ? { providerId: refineVision.providerId, model: refineVision.model }
                   : null)}
                 disabled={refining || !refineFeedback.trim() || !draft.starterPrompt?.trim() || (!!refineImage && !refineVision.model)}
-                className="px-3 py-2 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded flex items-center gap-2 min-h-[40px]"
+                className="port-btn port-btn-primary flex gap-2 min-h-[40px]"
               >
                 {refining ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
                 {refining ? 'Refining…' : 'Refine'}

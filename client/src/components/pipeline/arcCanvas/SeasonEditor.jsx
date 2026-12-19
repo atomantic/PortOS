@@ -125,7 +125,7 @@ export default function SeasonEditor({ series, season, seasons, onSeriesUpdate, 
           type="button"
           onClick={save}
           disabled={saving || (!seasonLocked && isTextOverLimit(draft.synopsis, SYNOPSIS_LIMIT))}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+          className="port-btn port-btn-primary gap-1"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : null}
           Save

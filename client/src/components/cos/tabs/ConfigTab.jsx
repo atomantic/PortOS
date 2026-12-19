@@ -205,7 +205,7 @@ function DomainAutomationControl({ config, usage, onDomainChange, onBudgetChange
             const colors = mode.id === null
               ? {
                   base: 'border-port-accent/30 text-port-accent hover:bg-port-accent/10',
-                  active: 'border-port-accent bg-port-accent text-white',
+                  active: 'border-port-accent bg-port-accent text-port-on-accent',
                 }
               : DOMAIN_MODE_COLORS[mode.id];
             return (

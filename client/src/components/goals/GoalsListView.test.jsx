@@ -91,7 +91,8 @@ function RoutedList({ onRefresh, data }) {
 }
 
 function LocationProbe() {
-  return <span data-testid="pathname">{useLocation().pathname}</span>;
+  const { search } = useLocation();
+  return <><span data-testid="pathname">{useLocation().pathname}</span><span data-testid="search">{search}</span></>;
 }
 
 const currentPath = () => screen.getByTestId('pathname').textContent;
@@ -513,5 +514,17 @@ describe('filtered-empty state', () => {
     expect(screen.getByText('No matching goals found.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(screen.queryByText('No matching goals found.')).not.toBeInTheDocument();
+  });
+});
+
+describe('URL-backed search (#24350)', () => {
+  it('restores the filter from ?q= and clears the param when emptied', async () => {
+    const user = userEvent.setup();
+    await renderList(vi.fn(), { path: '/goals/list?q=zzz-no-match' });
+    expect(screen.getByRole('searchbox', { name: 'Search goals' })).toHaveValue('zzz-no-match');
+    expect(screen.getByText('No matching goals found.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear Search goals' }));
+    expect(screen.queryByText('No matching goals found.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('search').textContent).not.toContain('q=');
   });
 });

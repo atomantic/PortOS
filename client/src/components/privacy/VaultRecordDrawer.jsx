@@ -174,7 +174,7 @@ export default function VaultRecordDrawer({ open, record, subjectId, onClose, on
           <button
             type="submit"
             disabled={saving || isTextOverLimit(form.notes, NOTES_LIMIT)}
-            className="px-4 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
+            className="port-btn port-btn-primary"
           >
             {saving ? 'Saving…' : (editing ? 'Save changes' : 'Create record')}
           </button>

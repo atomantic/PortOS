@@ -1,11 +1,12 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine
 } from '../ui/charts';
 import { HeartPulse, Plus, X, Check, TrendingUp, TrendingDown, Trash2 } from '../icons';
 import { getBloodPressure, addBloodPressure, removeBloodPressure } from '../../services/apiMeatspace.js';
 import BrailleSpinner from '../BrailleSpinner';
-import LoadFailureNotice from './LoadFailureNotice';
+import LoadFailureNotice, { RefreshFailureNotice } from './LoadFailureNotice';
+import { useMeatspaceResource } from './useMeatspaceResource';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
@@ -27,25 +28,23 @@ function parseNum(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+const NO_READINGS = [];
+const fetchBloodPressure = () => getBloodPressure({ silent: true });
+const BLOOD_PRESSURE_RESOURCES = ['body', 'healthBody'];
+
 export default function BloodPressureCard() {
   const chartColors = useChartColors();
-  const [readings, setReadings] = useState([]);
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const { data, loading, failed, refreshFailed, refetch, updateData } = useMeatspaceResource(BLOOD_PRESSURE_RESOURCES, fetchBloodPressure);
+  const readings = Array.isArray(data?.readings) ? data.readings : NO_READINGS;
+  const setReadings = (update) => updateData(prev => ({
+    ...prev,
+    readings: update(Array.isArray(prev?.readings) ? prev.readings : NO_READINGS)
+  }));
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [removingDate, setRemovingDate] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-
-  const fetchData = useCallback(async () => {
-    const data = await getBloodPressure({ silent: true }).catch(() => null);
-    setFailed(data === null);
-    setReadings(data?.readings || []);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
 
   const openForm = () => {
     setForm({ ...EMPTY_FORM, date: localDateKey() });
@@ -161,10 +160,12 @@ export default function BloodPressureCard() {
         </div>
       )}
 
+      <RefreshFailureNotice what="blood pressure" show={refreshFailed} onRetry={refetch} />
+
       {loading ? (
         <div className="flex justify-center py-8"><BrailleSpinner text="Loading blood pressure" /></div>
       ) : failed ? (
-        <LoadFailureNotice message="Could not load blood pressure. Retry." onRetry={fetchData} />
+        <LoadFailureNotice message="Could not load blood pressure. Retry." onRetry={refetch} />
       ) : readings.length === 0 ? (
         <p className="text-gray-500 text-sm">
           No blood pressure data yet. Add a manual reading, or enable MortalLoom iCloud sync to share readings with the mobile app.

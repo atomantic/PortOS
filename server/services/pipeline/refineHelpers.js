@@ -4,6 +4,21 @@ import { IMAGE_PROMPT_CANDIDATE_MAX } from '../../lib/pipeline/pipelineIssueConf
 
 export { IMAGE_PROMPT_CANDIDATE_MAX };
 
+/**
+ * Refuse (400) a stored authored field longer than its prompt budget instead of
+ * silently cutting it before the LLM sees it. Returns the value as written.
+ */
+export function assertPromptInputFits(field, value, limit) {
+  const text = typeof value === 'string' ? value : '';
+  if (text.length > limit) {
+    throw new ServerError(
+      `${field} is ${text.length} characters, over the ${limit}-character limit for an AI refine. Shorten it; nothing was sent or truncated.`,
+      { status: 400, code: 'PIPELINE_PROMPT_INPUT_TOO_LARGE', context: { field, length: text.length, limit } },
+    );
+  }
+  return text;
+}
+
 // Pass `logTag: null` to suppress the default runId log so a caller that
 // needs a context-rich line (e.g. universeCharacterExpand wants the
 // field-count) can emit its own after the post-merge state is known.

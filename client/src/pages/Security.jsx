@@ -386,7 +386,7 @@ export default function Security() {
             aria-expanded={showSettings}
             className={`flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg transition-colors ${
               showSettings
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'bg-port-card border border-port-border text-gray-400 hover:text-white hover:border-port-accent/50'
             }`}
           >
@@ -544,7 +544,7 @@ export default function Security() {
                 <button
                   onClick={startMedia}
                   disabled={isLoading}
-                  className="px-6 py-3 bg-port-accent text-white rounded-full font-medium hover:bg-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="port-btn port-btn-primary rounded-full px-6 py-3"
                 >
                   {isLoading ? 'Starting...' : 'Start Media'}
                 </button>

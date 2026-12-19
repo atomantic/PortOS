@@ -1,0 +1,323 @@
+/**
+ * Pure memory-item mastery, retention spot-check and due-date math. No I/O.
+ */
+
+import {
+  DEFAULT_EASE,
+  advanceSchedule,
+  defaultSchedule,
+  isScheduleDue,
+  mergeScheduleAdvance,
+  scheduleOrDefault,
+} from '../../../lib/spacedRepetition.js';
+
+// =============================================================================
+// SPACED-REPETITION SCHEDULER (SM-2 inspired)
+// =============================================================================
+//
+// Every memory item carries a lightweight review schedule:
+//   { ease, intervalDays, nextReview, lastReviewed }
+// An item is "due" when `nextReview <= now`. Practicing it advances the schedule
+// (a correct-heavy session pushes the next review further out; a miss resets it
+// to "due now" so the item resurfaces immediately). The 4-field shape is
+// additive and migration-safe — legacy items with no schedule are treated as
+// due now (see `ensureSchedule`) and get a persisted default by migration 154.
+//
+// The scheduling MATH itself now lives in `lib/spacedRepetition.js`, shared with
+// SongBook repertoire practice (#4102). It is re-exported here so the existing
+// callers and tests of this service keep their import site.
+
+export { DEFAULT_EASE, advanceSchedule, defaultSchedule, mergeScheduleAdvance };
+
+// =============================================================================
+// WINDOWED (DECAY-AWARE) MASTERY
+// =============================================================================
+//
+// Element/chunk mastery is judged over a rolling window of the most-recent
+// attempts, NOT cumulative all-time counts — so a run of recent misses lowers
+// mastery (decay-aware) instead of an early wrong answer being permanently
+// diluted, and mastery reflects whether you STILL know it. The cumulative
+// `correct`/`attempts` counts are kept for history; the window rides alongside
+// as a bounded `recent` array of per-attempt correctness (1/0, most-recent
+// last, capped at MASTERY_WINDOW). Legacy items with no `recent` array fall back
+// to the cumulative counts so old data still reports sensibly (issue #2096).
+export const MASTERY_WINDOW = 10;
+// Mastery gate: at least this many attempts (in the window) at ≥ this accuracy.
+export const MASTERY_MIN_ATTEMPTS = 3;
+export const MASTERY_TARGET_ACCURACY = 0.8;
+export const SPOT_CHECK_MIN_DAYS = 30;
+export const SPOT_CHECK_MAX_DAYS = 90;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Push a per-attempt correctness flag onto a mastery stat's rolling window. */
+export function pushRecent(stat, correct) {
+  if (!Array.isArray(stat.recent)) stat.recent = [];
+  stat.recent.push(correct ? 1 : 0);
+  if (stat.recent.length > MASTERY_WINDOW) {
+    stat.recent = stat.recent.slice(-MASTERY_WINDOW);
+  }
+}
+
+/**
+ * Recency-weighted accuracy for a mastery stat: uses the bounded `recent`
+ * window when present (decay-aware — recent misses lower it), else falls back to
+ * the cumulative all-time `correct`/`attempts` for legacy items with no window.
+ * Returns `{ attempts, accuracy }` where `attempts` is the count the mastery
+ * gate is judged against.
+ */
+export function windowedAccuracy(stat) {
+  if (Array.isArray(stat?.recent) && stat.recent.length) {
+    const attempts = stat.recent.length;
+    const correct = stat.recent.reduce((sum, r) => sum + (r ? 1 : 0), 0);
+    return { attempts, accuracy: attempts ? correct / attempts : 0 };
+  }
+  const attempts = Number.isFinite(stat?.attempts) ? stat.attempts : 0;
+  const correct = Number.isFinite(stat?.correct) ? stat.correct : 0;
+  return { attempts, accuracy: attempts ? correct / attempts : 0 };
+}
+
+/** True when a mastery stat clears the windowed gate (≥3 recent attempts, ≥0.8). */
+export function isStatMastered(stat) {
+  if (typeof stat?.masteredAt === 'string') return true;
+  const { attempts, accuracy } = windowedAccuracy(stat);
+  return attempts >= MASTERY_MIN_ATTEMPTS && accuracy >= MASTERY_TARGET_ACCURACY;
+}
+
+/** Freeze a fact once it has cleared the mastery gate. */
+export function preserveStatMastery(stat, nowIso, source = 'verified') {
+  if (!stat.masteredAt && isStatMastered(stat)) {
+    stat.masteredAt = nowIso;
+    stat.masterySource = source;
+  }
+  return stat;
+}
+
+/** Randomized one-time retention audit, 30–90 days after mastery. */
+export function scheduleSpotCheckAt(now = new Date(), random = Math.random) {
+  const sample = random();
+  const clamped = Math.max(0, Math.min(0.999999, Number.isFinite(sample) ? sample : 0));
+  const days = SPOT_CHECK_MIN_DAYS
+    + Math.floor(clamped * (SPOT_CHECK_MAX_DAYS - SPOT_CHECK_MIN_DAYS + 1));
+  return new Date(now.getTime() + days * DAY_MS).toISOString();
+}
+
+/**
+ * Guarantee an item has a valid schedule. Legacy/built-in items with none get a
+ * default anchored to their own `updatedAt`/`createdAt` (stable + in the past →
+ * due now), so "due" state doesn't flap between reads. Mutates in place.
+ */
+export function ensureSchedule(item) {
+  item.schedule = scheduleOrDefault(item);
+  return item;
+}
+
+export function ensureMastery(item) {
+  if (!item.mastery || typeof item.mastery !== 'object') {
+    item.mastery = { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } };
+  }
+  if (!item.mastery.chunks || typeof item.mastery.chunks !== 'object') item.mastery.chunks = {};
+  if (!item.mastery.elements || typeof item.mastery.elements !== 'object') item.mastery.elements = {};
+  if (!item.mastery.retention || typeof item.mastery.retention !== 'object') {
+    item.mastery.retention = { status: 'learning' };
+  }
+  return item.mastery;
+}
+
+export function targetMasteryEntries(item) {
+  ensureMastery(item);
+  if (item.id === 'elements-song' && item.content?.elementMap) {
+    return Object.keys(item.content.elementMap).map(key => [key, item.mastery.elements, item.mastery.elements[key]]);
+  }
+  return (item.content?.chunks || []).map(chunk => [chunk.id, item.mastery.chunks, item.mastery.chunks[chunk.id]]);
+}
+
+function isItemFullyMastered(item) {
+  const targets = targetMasteryEntries(item);
+  return targets.length > 0 && targets.every(([, , stat]) => isStatMastered(stat));
+}
+
+export function setAuditSchedule(item, spotCheckAt, now = new Date()) {
+  ensureSchedule(item);
+  item.schedule = {
+    ...item.schedule,
+    intervalDays: Math.max(0, Math.round((Date.parse(spotCheckAt) - now.getTime()) / DAY_MS)),
+    nextReview: spotCheckAt,
+  };
+}
+
+export function promoteCompletedMastery(item, now, random = Math.random) {
+  const mastery = ensureMastery(item);
+  const retention = mastery.retention;
+  if (!isItemFullyMastered(item) || ['attested', 'mastered'].includes(retention.status)) return false;
+  const nowIso = now.toISOString();
+  const spotCheckAt = scheduleSpotCheckAt(now, random);
+  mastery.retention = {
+    status: 'mastered',
+    masteredAt: nowIso,
+    spotCheckAt,
+    spotCheckCompletedAt: null,
+    lapsedAt: null,
+  };
+  setAuditSchedule(item, spotCheckAt, now);
+  return true;
+}
+
+export function isMemorySpotCheckDue(item, now = new Date()) {
+  const retention = item?.mastery?.retention;
+  if (!['attested', 'mastered'].includes(retention?.status) || retention.spotCheckCompletedAt) return false;
+  const dueAt = Date.parse(retention.spotCheckAt ?? '');
+  return Number.isFinite(dueAt) && dueAt <= now.getTime();
+}
+
+export function completeSpotCheck(item, now) {
+  const retention = ensureMastery(item).retention;
+  const nowIso = now.toISOString();
+  item.mastery.retention = {
+    ...retention,
+    status: 'mastered',
+    masteredAt: retention.masteredAt || nowIso,
+    spotCheckCompletedAt: nowIso,
+    lapsedAt: null,
+  };
+  for (const [, , stat] of targetMasteryEntries(item)) {
+    if (!stat) continue;
+    stat.masteredAt ||= nowIso;
+    stat.masterySource = 'verified';
+  }
+}
+
+export function resumeTrainingAfterFailedSpotCheck(item, now) {
+  const nowIso = now.toISOString();
+  for (const [, , stat] of targetMasteryEntries(item)) {
+    if (!stat) continue;
+    delete stat.masteredAt;
+    delete stat.masterySource;
+    stat.recent = [];
+  }
+  item.mastery.retention = {
+    status: 'lapsed',
+    masteredAt: null,
+    spotCheckAt: null,
+    spotCheckCompletedAt: null,
+    lapsedAt: nowIso,
+  };
+  item.schedule = defaultSchedule(nowIso);
+}
+
+/** True when an item is due for routine learning or its one-time spot check. */
+export function isMemoryItemDue(item, now = new Date()) {
+  const retention = item?.mastery?.retention;
+  if (['attested', 'mastered'].includes(retention?.status)) {
+    return isMemorySpotCheckDue(item, now);
+  }
+  return isScheduleDue(item?.schedule, now);
+}
+
+function normalizeFillBlankValue(value) {
+  return String(value ?? '').toLowerCase().trim();
+}
+
+/**
+ * Expand the indexed answer list introduced for multi-blank recall into the
+ * per-blank attempts used by mastery and scheduling. A legacy scalar question
+ * deliberately remains one attempt, even if its generated prompt once had
+ * several hidden words.
+ */
+export function expandMemoryQuestionResults(questions = []) {
+  return (Array.isArray(questions) ? questions : []).flatMap(question => {
+    if (!Array.isArray(question?.answered)) return [question];
+    return question.answered.map(answer => {
+      const answered = answer?.value ?? null;
+      // New clients send the answer key with each indexed response. For a
+      // one-entry legacy structured payload, the question-level expected value
+      // is a safe fallback; never apply a scalar key to every blank.
+      const expected = answer?.expected ?? (
+        question.answered.length === 1 && typeof question.expected === 'string'
+          ? question.expected
+          : undefined
+      );
+      const correct = typeof expected === 'string'
+        ? answered !== null && normalizeFillBlankValue(answered) === normalizeFillBlankValue(expected)
+        : Boolean(answer?.correct);
+      return {
+        ...question,
+        expected,
+        answered,
+        correct,
+        ...(answer?.element !== undefined ? { element: answer.element } : {}),
+      };
+    });
+  });
+}
+
+/** Recompute question-level correctness for persisted multi-blank results. */
+export function normalizeMemoryQuestionResults(questions = []) {
+  return (Array.isArray(questions) ? questions : []).map(question => {
+    if (!Array.isArray(question?.answered)) return question;
+    const attempts = expandMemoryQuestionResults([question]);
+    return {
+      ...question,
+      answered: question.answered.map((answer, index) => ({
+        ...answer,
+        value: attempts[index]?.answered ?? null,
+        ...(attempts[index]?.expected !== undefined ? { expected: attempts[index].expected } : {}),
+        correct: attempts[index]?.correct ?? false,
+        ...(attempts[index]?.element !== undefined ? { element: attempts[index].element } : {}),
+      })),
+      correct: attempts.length > 0 && attempts.every(attempt => attempt.correct),
+    };
+  });
+}
+
+/**
+ * Get chunk mastery stats for spaced repetition.
+ * Returns chunks sorted by mastery (lowest first) with hint level.
+ */
+export function getChunkMasteryOrder(item) {
+  const chunks = item.content?.chunks || [];
+  return chunks.map(chunk => {
+    const stats = item.mastery?.chunks?.[chunk.id];
+    const accuracy = stats?.attempts > 0 ? stats.correct / stats.attempts : 0;
+    // Hint level: 0 = full hints, 1 = partial, 2 = minimal, 3 = no hints
+    const hintLevel = accuracy >= 0.9 ? 3 : accuracy >= 0.7 ? 2 : accuracy >= 0.4 ? 1 : 0;
+    return {
+      ...chunk,
+      accuracy: Math.round(accuracy * 100),
+      attempts: stats?.attempts || 0,
+      lastPracticed: stats?.lastPracticed || null,
+      hintLevel,
+    };
+  }).sort((a, b) => a.accuracy - b.accuracy);
+}
+
+// =============================================================================
+// HELPERS
+// =============================================================================
+
+export function computeOverallMastery(item) {
+  // For elements song: mastery is per-element, judged over the recency window
+  // (decay-aware, issue #2096) — a recent run of misses lowers the count. The
+  // ≥3-attempt gate is kept, but applied to the window (or the cumulative
+  // fallback for legacy items with no window).
+  if (item.id === 'elements-song' && item.content.elementMap) {
+    const totalElements = Object.keys(item.content.elementMap).length;
+    if (totalElements === 0) return 0;
+    let masteredCount = 0;
+    for (const sym of Object.keys(item.content.elementMap)) {
+      const m = item.mastery.elements[sym];
+      if (m && isStatMastered(m)) masteredCount++;
+    }
+    return Math.round((masteredCount / totalElements) * 100);
+  }
+
+  // For generic items: durable chunks remain at 100%; learning chunks continue
+  // to show their rolling-window accuracy.
+  const chunks = Object.values(item.mastery.chunks);
+  if (!chunks.length) return 0;
+  const avgAccuracy = chunks.reduce(
+    (sum, c) => sum + (typeof c?.masteredAt === 'string' ? 1 : windowedAccuracy(c).accuracy),
+    0,
+  ) / chunks.length;
+  return Math.round(avgAccuracy * 100);
+}

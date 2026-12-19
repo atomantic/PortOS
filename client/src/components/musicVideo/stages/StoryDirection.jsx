@@ -24,7 +24,7 @@ function SongStyleFromSuno({ onRead, disabled }) {
         placeholder="https://suno.com/song/…"
         className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 text-sm" />
       <button type="button" disabled={disabled || reading || !url.trim()} onClick={read}
-        className="rounded bg-port-accent px-3 py-1 text-xs text-white disabled:opacity-50">{reading ? 'Reading…' : 'Read'}</button>
+        className="port-studio-btn port-studio-btn-primary">{reading ? 'Reading…' : 'Read'}</button>
       <button type="button" onClick={() => setOpen(false)} className="text-xs text-port-text-muted hover:underline">Cancel</button>
     </div>
   );

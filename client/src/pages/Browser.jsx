@@ -209,7 +209,7 @@ export default function BrowserPage() {
             onClick={() => setShowConfig(s => !s)}
             className={`flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg transition-colors ${
               showConfig
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'bg-port-card border border-port-border text-gray-400 hover:text-white hover:border-port-accent/50'
             }`}
           >
@@ -220,7 +220,7 @@ export default function BrowserPage() {
             onClick={() => { setShowLogs(s => !s); }}
             className={`flex items-center gap-2 px-3 py-1.5 text-sm rounded-lg transition-colors ${
               showLogs
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'bg-port-card border border-port-border text-gray-400 hover:text-white hover:border-port-accent/50'
             }`}
           >
@@ -328,7 +328,7 @@ export default function BrowserPage() {
                 <button
                   type="submit"
                   disabled={!navUrl.trim() || actionLoading !== null}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-accent text-white rounded-lg hover:bg-port-accent/80 transition-colors disabled:opacity-50"
+                  className="port-btn port-btn-primary flex gap-1.5"
                 >
                   {actionLoading === 'navigate'
                     ? <RefreshCw size={16} className="animate-spin" />

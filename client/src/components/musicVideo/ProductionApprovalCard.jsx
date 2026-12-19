@@ -7,7 +7,7 @@ import ProofReviewContent, { ProofRenderControls } from './ProofReviewContent.js
 import { reviewAnchorStyle, reviewButtonClass as buttonClass } from './controlClasses.js';
 import useMusicVideoProofReview from './hooks/useMusicVideoProofReview.js';
 
-const approveClass = 'min-h-[44px] rounded bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50';
+const approveClass = 'port-btn port-btn-primary min-h-[44px]';
 const labels = { art: 'Art direction', storyboard: 'Lyric-timed storyboard', proof: 'Animated proof' };
 // Each approval closes the step that owns its work (#10151); the page passes that step's `stage`.
 const STAGE_TABS = { art: 'cast-sets', storyboard: 'produce', proof: 'produce' };

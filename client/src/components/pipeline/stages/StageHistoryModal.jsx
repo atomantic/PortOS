@@ -128,7 +128,7 @@ export default function StageHistoryModal({
                 onClick={handleRestore}
                 disabled={!selected || restoring || !!restoreBlockedReason}
                 title={restoreBlockedReason || undefined}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80 disabled:opacity-40"
+                className="port-studio-btn port-studio-btn-primary gap-1.5"
               >
                 {restoring ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />}
                 Restore this version

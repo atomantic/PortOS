@@ -30,7 +30,7 @@ export default function ManuscriptIssueTabs({ seriesId, sections, activeNumber, 
             title={dirty ? `${label} (unsaved edits)` : label}
             className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
               active
-                ? 'bg-port-accent text-white border-port-accent'
+                ? 'bg-port-accent text-port-on-accent border-port-accent'
                 : 'bg-port-card text-gray-300 border-port-border hover:text-white hover:border-port-accent/40'
             }`}
           >

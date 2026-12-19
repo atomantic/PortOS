@@ -21,8 +21,12 @@ const FORBIDDEN_FALSE_POSITIVE_DOMAINS = [
 ];
 
 describe('socket event catalog', () => {
+  // Build the repo-wide socket catalog once per suite instead of 23 times.
+  let cachedCatalog;
+  const getCatalog = () => (cachedCatalog ??= buildSocketEventCatalog());
+
   it('projects domains, directions, and runtime-backed coverage without positional metadata', async () => {
-    const catalog = await buildSocketEventCatalog();
+    const catalog = await getCatalog();
     expect(catalog.schemaVersion).toBe(2);
     expect(catalog.stats.events).toBeGreaterThan(100);
     expect(catalog.stats.modeled).toBe(Object.keys(SOCKET_EVENT_CONTRACTS).length);
@@ -47,7 +51,7 @@ describe('socket event catalog', () => {
   });
 
   it('surfaces 100% of SOCKET_EVENT_CONTRACTS as modeled with zero dropped contracts or direction mismatches', async () => {
-    const catalog = await buildSocketEventCatalog();
+    const catalog = await getCatalog();
     const byEvent = new Map(catalog.events.map((event) => [event.event, event]));
     const dropped = [];
     const mismatches = [];
@@ -79,7 +83,7 @@ describe('socket event catalog', () => {
   });
 
   it('excludes comment, raw net.Socket, and transport lifecycle false positives', async () => {
-    const catalog = await buildSocketEventCatalog();
+    const catalog = await getCatalog();
     const eventNames = new Set(catalog.events.map((event) => event.event));
     const domainIds = new Set(catalog.domains.map((domain) => domain.id));
     for (const name of FORBIDDEN_FALSE_POSITIVE_EVENTS) {
@@ -91,7 +95,7 @@ describe('socket event catalog', () => {
   });
 
   it('models both directions of bidirectional voice:realtime:audio and voice:realtime:interrupt', async () => {
-    const catalog = await buildSocketEventCatalog();
+    const catalog = await getCatalog();
     for (const name of ['voice:realtime:audio', 'voice:realtime:interrupt']) {
       const entry = catalog.events.find((event) => event.event === name);
       expect(entry, name).toMatchObject({
@@ -107,7 +111,7 @@ describe('socket event catalog', () => {
   });
 
   it.each(FULLY_MODELED_DOMAINS)('models every event of the %s domain', async (domain) => {
-    const catalog = await buildSocketEventCatalog();
+    const catalog = await getCatalog();
     const events = catalog.events.filter((event) => event.domain === domain && !SUBSCRIPTION_ACK.test(event.event));
     expect(events.length, `${domain} has events`).toBeGreaterThan(0);
     const unmodeled = events.filter((event) => event.contractStatus !== 'modeled'
@@ -125,7 +129,7 @@ describe('socket event catalog', () => {
     'voice:qwen3:install-changed', 'voice:realtime:install-changed',
   ]);
   it.each(['voice', 'hosted', 'generated-preview', 'shell'])('models every %s event and gives each payload-bearing one a schema', async (domain) => {
-    const catalog = await buildSocketEventCatalog();
+    const catalog = await getCatalog();
     const events = catalog.events.filter((event) => event.domain === domain && !SUBSCRIPTION_ACK.test(event.event));
     expect(events.length, `${domain} has events`).toBeGreaterThan(0);
     expect(events.filter((event) => event.contractStatus !== 'modeled').map((event) => event.event)).toEqual([]);
@@ -136,7 +140,7 @@ describe('socket event catalog', () => {
   });
 
   it('keeps the modeled-event ratchet above 67% overall and 70% of client-to-server events', async () => {
-    const catalog = await buildSocketEventCatalog();
+    const catalog = await getCatalog();
     expect(catalog.stats.modeled / catalog.events.length).toBeGreaterThan(0.67);
     const inbound = catalog.events.filter((event) => event.directions.includes('client-to-server'));
     const modeledInbound = inbound.filter((event) => event.modeledDirections.includes('client-to-server'));

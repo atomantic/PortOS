@@ -301,7 +301,7 @@ export default function VisionDescribeModal({
             type="button"
             onClick={runDescribe}
             disabled={!canRun}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent text-white text-sm disabled:opacity-40 disabled:cursor-not-allowed hover:bg-port-accent/90"
+            className="port-btn port-btn-primary gap-1.5"
           >
             {describing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
             {describing ? 'Describing…' : `Describe from image${multi ? 's' : ''}`}
@@ -336,7 +336,7 @@ export default function VisionDescribeModal({
               type="button"
               onClick={applyDescription}
               disabled={!result.trim()}
-              className="px-3 py-1.5 rounded bg-port-accent text-white text-sm disabled:opacity-40 disabled:cursor-not-allowed hover:bg-port-accent/90"
+              className="port-btn port-btn-primary"
             >
               Apply description
             </button>
@@ -383,7 +383,7 @@ export default function VisionDescribeModal({
               type="button"
               onClick={applyAttributes}
               disabled={selectedFields.size === 0}
-              className="px-3 py-1.5 rounded bg-port-accent text-white text-sm disabled:opacity-40 disabled:cursor-not-allowed hover:bg-port-accent/90"
+              className="port-btn port-btn-primary"
             >
               Apply {selectedFields.size} detail{selectedFields.size > 1 ? 's' : ''}
             </button>

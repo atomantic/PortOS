@@ -101,7 +101,7 @@ export default function RoundStack({ songs = [] }) {
           <button
             type="button"
             onClick={playing ? stop : playAll}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90"
+            className="port-studio-btn port-studio-btn-primary flex gap-1.5"
           >
             {playing ? <Square size={14} /> : <Play size={14} />}
             {playing ? 'Stop' : `Play all parts (${audibleCount})`}

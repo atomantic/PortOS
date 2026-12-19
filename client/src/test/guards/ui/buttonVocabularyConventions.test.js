@@ -1,6 +1,5 @@
 /**
- * Rule: No new className literal pairing a bare `bg-port-accent` token with `text-white` or `text-port-bg` (adjacent or not, any order) under `client/src/` outside the ratcheted baseline (`client/src/test/buttonVocabularyBaseline.json`).
- *   `text-port-bg` on the accent fill measures 3.47:1 on classic-midnight (below WCAG AA), so it has no baseline entries.
+ * Rule: No new className literal pairing a bare `bg-port-accent` token with `text-white` or `text-port-bg` (adjacent or not, any order) under `client/src/`. `text-port-bg` on the accent fill also fails WCAG AA on classic-midnight. There is no baseline: migrate the literal or, for a non-button chip, badge or toggle, use `text-port-on-accent`.
  * Fix: Use `.port-btn .port-btn-primary` (or `.port-btn-secondary`, `.port-btn-tint`, `.port-btn-danger`) so button ink reads `--port-on-accent` and honours every theme.
  * What this guard cannot see:
  *   - Scoped to git-tracked non-test sources under `client/src` (comments masked).
@@ -9,7 +8,6 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { trackedSourceFiles } from '../../trackedFiles.js';
 import { lineOf, maskComments, stringLiterals } from '../../classNameScan.js';
@@ -17,11 +15,6 @@ import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
 import { readBundledCss } from '../../readBundledCss.js';
 
 const CLIENT_ROOT = join(REPO_ROOT, 'client');
-const BASELINE_PATH = join(CLIENT_ROOT, 'src/test/buttonVocabularyBaseline.json');
-const BASELINE = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'));
-const BASELINE_SET = new Set(BASELINE);
-// Lower this as files migrate; it only ever goes down.
-const BASELINE_CEILING = 287;
 
 const INK_TOKENS = ['text-white', 'text-port-bg'];
 
@@ -61,24 +54,13 @@ describe('button vocabulary conventions', () => {
     expect(violationsIn('// e.g. "bg-port-accent text-white"', 'probe.jsx')).toEqual([]);
   });
 
-  it('rejects any new file pairing bg-port-accent with text-white or text-port-bg outside the baseline', () => {
-    const violations = files
-      .filter((file) => !BASELINE_SET.has(file))
-      .flatMap((file) => findViolations(file));
+  it('rejects any file pairing bg-port-accent with text-white or text-port-bg', () => {
+    const violations = files.flatMap((file) => findViolations(file));
     expect(
       violations,
       'Use `.port-btn .port-btn-primary` instead of hand-coding `bg-port-accent` with `text-white`/`text-port-bg` '
       + 'so button text honours `--port-on-accent` in every theme (see docs/UX_DESIGN_GUIDE.md).',
     ).toEqual([]);
-  });
-
-  it('ratchets the baseline downward — every baselined file still carries a hardcoded accent primary', () => {
-    const stale = BASELINE.filter((file) => !files.includes(file) || findViolations(file).length === 0);
-    expect(
-      stale,
-      'Remove migrated files from client/src/test/buttonVocabularyBaseline.json so the count only goes down.',
-    ).toEqual([]);
-    expect(BASELINE.length).toBeLessThan(BASELINE_CEILING);
   });
 
   it('keeps .port-btn-primary and .port-studio-btn-primary on the theme elevation and Wizardry sheen of bg-port-accent', () => {

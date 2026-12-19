@@ -23,7 +23,7 @@ export default function ShotDiagramPicker({ label, options, labels, hints, value
             <button key={type} type="button" aria-pressed={checked}
               onClick={() => onChange(checked ? null : type)}
               className={`relative min-w-0 rounded border p-0.5 text-left transition-colors ${checked
-                ? 'border-port-accent bg-port-accent text-white ring-2 ring-port-accent'
+                ? 'border-port-accent bg-port-accent text-port-on-accent ring-2 ring-port-accent'
                 : 'border-port-border text-gray-300 hover:border-port-accent/50'}`}>
               {/* The drawing keeps its own backdrop and ink so it stays readable on the inverted tile. */}
               <span className="block rounded-sm bg-port-bg text-gray-300">
@@ -32,7 +32,7 @@ export default function ShotDiagramPicker({ label, options, labels, hints, value
               <span className={`mt-0.5 block px-0.5 text-[10px] leading-tight ${checked ? 'font-semibold' : ''}`}>{labels[type] || type}</span>
               {checked && (
                 <Check size={12} strokeWidth={3} aria-hidden="true"
-                  className="absolute right-0.5 top-0.5 rounded-full bg-port-accent p-0.5 text-white" />
+                  className="absolute right-0.5 top-0.5 rounded-full bg-port-accent p-0.5 text-port-on-accent" />
               )}
             </button>
           );

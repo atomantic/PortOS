@@ -314,7 +314,7 @@ export default function MediaAnnotate() {
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
             <Link
               to="/media/history"
-              className="px-3 py-1.5 text-sm bg-port-accent text-white rounded hover:bg-port-accent/80 inline-flex items-center gap-1.5"
+              className="port-btn port-btn-primary gap-1.5"
             >
               <Images className="w-4 h-4" /> Choose media
             </Link>
@@ -376,7 +376,7 @@ export default function MediaAnnotate() {
           <button
             type="button"
             onClick={() => setMode('draw')}
-            className={`px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'draw' ? 'bg-port-accent text-white' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
+            className={`px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'draw' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
             aria-pressed={mode === 'draw'}
           >
             <Pencil className="w-3.5 h-3.5" /> Draw
@@ -384,7 +384,7 @@ export default function MediaAnnotate() {
           <button
             type="button"
             onClick={() => setMode('erase')}
-            className={`px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'erase' ? 'bg-port-accent text-white' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
+            className={`px-2.5 py-1.5 text-xs flex items-center gap-1 ${mode === 'erase' ? 'bg-port-accent text-port-on-accent' : 'bg-port-card text-gray-300 hover:bg-port-border'}`}
             aria-pressed={mode === 'erase'}
           >
             <Eraser className="w-3.5 h-3.5" /> Erase
@@ -473,7 +473,7 @@ export default function MediaAnnotate() {
               type="button"
               onClick={openRerender}
               disabled={!dims || !loaded || strokes.length === 0}
-              className="px-3 py-1.5 text-xs bg-port-accent text-white rounded hover:bg-port-accent/80 disabled:opacity-40 inline-flex items-center justify-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              className="port-studio-btn port-studio-btn-primary gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               title={strokes.length === 0 ? 'Draw over the image first' : 'Re-render this image guided by your annotations'}
             >
               <Wand2 className="w-3.5 h-3.5" /> <span className="max-sm:sr-only">Re-render</span>
@@ -598,7 +598,7 @@ export default function MediaAnnotate() {
             type="button"
             onClick={handleRerender}
             disabled={rerendering || !regenAvailable}
-            className="px-3 py-1.5 text-xs bg-port-accent text-white rounded hover:bg-port-accent/80 disabled:opacity-40 inline-flex items-center gap-1"
+            className="port-studio-btn port-studio-btn-primary gap-1"
           >
             {rerendering ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
             {rerendering ? 'Starting…' : 'Re-render'}

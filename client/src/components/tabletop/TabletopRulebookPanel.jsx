@@ -71,7 +71,7 @@ export default function TabletopRulebookPanel({ game, mutate, onDirtyChange }) {
         <button
           type="submit"
           disabled={!newTitle.trim()}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+          className="port-btn port-btn-primary min-h-[44px] gap-2"
         >
           <Plus className="h-4 w-4" aria-hidden="true" /> Add section
         </button>
@@ -141,7 +141,7 @@ function SectionEditor({ game, section, index, count, mutate, onDirtyChange }) {
           <button
             type="submit"
             disabled={!dirty || saving || !title.trim() || overLimit}
-            className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+            className="port-btn port-btn-primary min-h-[44px]"
           >
             {saving ? 'Saving…' : 'Save'}
           </button>

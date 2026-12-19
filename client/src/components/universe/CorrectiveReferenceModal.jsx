@@ -140,7 +140,7 @@ export default function CorrectiveReferenceModal({
             type="button"
             onClick={analyze}
             disabled={analyzing || !image?.filename || !vision.model}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent text-white text-sm disabled:opacity-40 disabled:cursor-not-allowed hover:bg-port-accent/90"
+            className="port-btn port-btn-primary gap-1.5"
           >
             {analyzing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
             {analyzing ? 'Analyzing…' : 'Analyze image'}
@@ -172,7 +172,7 @@ export default function CorrectiveReferenceModal({
               type="button"
               onClick={apply}
               disabled={applying || !proposedText.trim() || isTextOverLimit(proposedText, PROPOSED_TEXT_LIMIT)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent text-white text-sm disabled:opacity-40 disabled:cursor-not-allowed hover:bg-port-accent/90"
+              className="port-btn port-btn-primary gap-1.5"
             >
               {applying ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
               {applying ? 'Applying…' : 'Apply correction + set as reference'}

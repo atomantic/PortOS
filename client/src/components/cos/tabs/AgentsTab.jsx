@@ -397,7 +397,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
               aria-pressed={feedbackFilter === 'all'}
               className={`px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
                 feedbackFilter === 'all'
-                  ? 'bg-port-accent text-white'
+                  ? 'bg-port-accent text-port-on-accent'
                   : 'bg-port-card border border-port-border text-gray-400 hover:text-white'
               }`}
             >

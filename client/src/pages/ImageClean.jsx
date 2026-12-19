@@ -589,7 +589,7 @@ export default function ImageClean() {
                     type="button"
                     onClick={() => { if (original?.file) runClean(original.file, steps, 'gpu'); }}
                     disabled={busy || !regen?.available}
-                    className="px-4 py-2 rounded-lg text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors flex items-center gap-2 w-full sm:w-auto"
+                    className="port-btn port-btn-primary flex gap-2 w-full sm:w-auto"
                   >
                     <Zap size={16} />
                     {busy && gpuJobId ? 'Rendering…' : 'Run GPU clean'}
@@ -678,7 +678,7 @@ export default function ImageClean() {
                 <button
                   onClick={() => { if (original?.file) runClean(original.file, steps, diffusionMode); }}
                   disabled={busy || !hasMask}
-                  className="px-3 py-1.5 rounded text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors whitespace-nowrap"
+                  className="port-btn port-btn-primary whitespace-nowrap"
                 >
                   Apply mask
                 </button>
@@ -730,7 +730,7 @@ export default function ImageClean() {
                       type="button"
                       onClick={retryClean}
                       disabled={busy}
-                      className="px-3 py-1.5 rounded text-sm bg-port-accent hover:bg-port-accent/80 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors"
+                      className="port-btn port-btn-primary"
                     >
                       Retry
                     </button>
@@ -799,7 +799,7 @@ export default function ImageClean() {
               <a
                 href={result.objectUrl}
                 download={downloadName}
-                className="px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors flex items-center gap-2"
+                className="port-btn port-btn-primary flex gap-2"
               >
                 <Download size={16} />
                 Download

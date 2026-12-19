@@ -158,7 +158,7 @@ function RouteMap({ project, map, places, greyboxPlaces, problems, onChange, onR
           return (
             <li key={stop.id} className="grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] gap-2">
               <span aria-hidden="true" className="flex flex-col items-center">
-                <span className={`mt-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-medium ${place ? 'bg-port-accent text-white' : 'bg-port-border text-port-text-muted'}`}>{at + 1}</span>
+                <span className={`mt-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-medium ${place ? 'bg-port-accent text-port-on-accent' : 'bg-port-border text-port-text-muted'}`}>{at + 1}</span>
                 {!last && <span className="w-0.5 flex-1 bg-port-accent/50" />}
               </span>
               <div className="min-w-0 space-y-1 pb-3">

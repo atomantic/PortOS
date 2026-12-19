@@ -32,7 +32,7 @@ export default function NotFound() {
           </button>
           <Link
             to="/"
-            className="px-3 py-1.5 text-sm bg-port-accent text-white rounded hover:bg-port-accent/80 inline-flex items-center gap-1.5"
+            className="port-btn port-btn-primary gap-1.5"
           >
             <LayoutDashboard className="w-4 h-4" /> Dashboard
           </Link>

@@ -34,7 +34,7 @@ export default function BackendChipStrip({
             disabled={disabled}
             aria-busy={isLoading || undefined}
             aria-pressed={isSelected}
-            className={`inline-flex min-h-[44px] min-w-[44px] max-w-full items-center justify-center gap-1 rounded-full transition-colors disabled:opacity-50 ${sizeCls} ${isSelected ? 'bg-port-accent text-white' : 'text-gray-400 hover:text-white hover:bg-port-border/40'}`}
+            className={`inline-flex min-h-[44px] min-w-[44px] max-w-full items-center justify-center gap-1 rounded-full transition-colors disabled:opacity-50 ${sizeCls} ${isSelected ? 'bg-port-accent text-port-on-accent' : 'text-gray-400 hover:text-white hover:bg-port-border/40'}`}
             title={isLoading ? `Checking ${label}…` : `${titlePrefix} ${label}`}
           >
             {isLoading ? <Loader2 className="w-3 h-3 shrink-0 animate-spin" /> : <Icon className="w-3 h-3 shrink-0" />}

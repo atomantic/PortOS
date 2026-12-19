@@ -117,7 +117,7 @@ export default function TabletopOverview({ game, mutate, onDirtyChange }) {
         <button
           type="submit"
           disabled={!dirty || saving || !draft.name.trim() || playersInvalid || numbersInvalid || overLimit}
-          className="inline-flex min-h-[44px] items-center rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="port-btn port-btn-primary min-h-[44px]"
         >
           {saving ? 'Saving…' : 'Save'}
         </button>

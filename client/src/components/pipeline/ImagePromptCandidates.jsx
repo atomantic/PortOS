@@ -86,7 +86,7 @@ export default function ImagePromptCandidates({ candidates, onApply, onDismiss, 
                   onClick={() => onApply(candidate.prompt, i)}
                   disabled={applyingIndex !== null}
                   title="Replace the description with this prompt"
-                  className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-port-accent text-white text-[11px] hover:bg-port-accent/90 disabled:opacity-50"
+                  className="port-btn port-btn-primary gap-1 text-[11px]"
                 >
                   {applyingIndex === i ? <ClipboardCheck size={11} /> : <Check size={11} />}
                   Use

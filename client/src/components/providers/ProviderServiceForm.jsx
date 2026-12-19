@@ -225,7 +225,7 @@ export default function ProviderServiceForm({ onClose, onCreated }) {
         )}
 
         <div className="flex flex-wrap gap-2 pt-2">
-          <button type="submit" disabled={busy || !definition} className="px-4 py-2 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+          <button type="submit" disabled={busy || !definition} className="port-btn port-btn-primary">
             {busy ? 'Adding…' : 'Add service'}
           </button>
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm rounded-lg border border-port-border text-gray-300 hover:text-white">

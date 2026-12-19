@@ -83,7 +83,7 @@ export default function SongAiPanel({ songId, onApplyGenerated }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => runGenerate(false)} disabled={anyBusy} className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50">
+        <button type="button" onClick={() => runGenerate(false)} disabled={anyBusy} className="port-studio-btn port-studio-btn-primary flex gap-1.5">
           {busy === 'generate' ? <Loader2 size={14} className="animate-spin" /> : <Wand2 size={14} />}
           Generate draft
         </button>

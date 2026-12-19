@@ -55,7 +55,7 @@ function parseStoryParam(value) {
 const sideItemClass = (active) => `w-full min-h-[36px] flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-sm ${
   active ? 'bg-port-accent/20 text-white' : 'text-gray-300 hover:bg-port-border/40 hover:text-white'}`;
 const chipClass = (active) => `shrink-0 inline-flex items-center gap-1.5 whitespace-nowrap text-xs px-3 py-2 rounded-full border ${
-  active ? 'bg-port-accent border-port-accent text-white' : 'border-port-border text-gray-300 hover:text-white'}`;
+  active ? 'bg-port-accent border-port-accent text-port-on-accent' : 'border-port-border text-gray-300 hover:text-white'}`;
 
 function StoryHeader({ story, library, onDraft, onAddExisting, onLinked }) {
   const kind = STORY_KINDS[story.kind] || STORY_KINDS.storyboard;
@@ -179,17 +179,8 @@ export default function CreativeLibrary({ libraryId }) {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: '', content: '', universeId: '' });
   const [family, setFamily] = useState([]);
-  const [ownerChoices, setOwnerChoices] = useState(null);
-  const [ownerLoadError, setOwnerLoadError] = useState(false);
-  useEffect(() => {
-    if (!showForm) return;
-    let active = true;
-    listUniverseNames({ silent: true }).then((data) => {
-      if (!Array.isArray(data)) throw new Error('Invalid universe names response');
-      if (active) { setOwnerChoices(data); setOwnerLoadError(false); }
-    }).catch(() => { if (active) setOwnerLoadError(true); });
-    return () => { active = false; };
-  }, [showForm]);
+  const ownerChoices = universes.state === 'ready' ? universeNames : null;
+  const ownerLoadError = universes.state === 'error';
   const joinStory = story?.joinable && story.universeIds.includes(form.universeId) ? story : null;
   const openForm = () => {
     if (!showForm && !form.universeId && scope && scope !== UNLINKED) setForm((f) => ({ ...f, universeId: scope }));
@@ -272,7 +263,7 @@ export default function CreativeLibrary({ libraryId }) {
             <button
               type="button"
               onClick={openForm}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg bg-port-accent hover:bg-port-accent/90 text-white text-sm font-medium"
+              className="port-btn port-btn-primary gap-1.5 min-h-[40px]"
             >
               <Plus size={16} aria-hidden="true" /> New
             </button>
@@ -365,7 +356,7 @@ export default function CreativeLibrary({ libraryId }) {
               <button
                 type="submit"
                 disabled={creating || !form.name.trim() || !form.universeId}
-                className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+                className="port-btn port-btn-primary gap-2 min-h-[40px]"
               >
                 {creating && <Loader2 size={14} className="animate-spin" aria-hidden="true" />} Create
               </button>

@@ -16,7 +16,7 @@ export function showStaleBuildToast() {
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="px-2 py-1 rounded bg-port-accent text-white text-xs font-medium hover:bg-port-accent/80"
+        className="port-studio-btn port-studio-btn-primary"
       >
         Reload
       </button>

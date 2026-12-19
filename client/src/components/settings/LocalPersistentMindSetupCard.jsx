@@ -271,7 +271,7 @@ export default function LocalPersistentMindSetupCard({
             () => applyLocalPersistentMindSetup({ setMindProfile: true, ...(isSplash ? { providerId: 'splash' } : {}) }, { silent: true }),
             `Persistent Mind profile pinned to ${runtimeLabel}`,
           )}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent text-white hover:bg-port-accent/80 text-xs font-medium disabled:opacity-50"
+          className="port-studio-btn port-studio-btn-primary gap-1.5"
         >
           {busy === 'mind' ? <BrailleSpinner /> : <Bot size={12} />}
           {isSplash ? 'Use Splash for Persistent Mind' : setup.providerEnabled ? 'Use Ollama for Persistent Mind' : 'Enable provider + set Mind profile'}

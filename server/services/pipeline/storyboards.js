@@ -15,7 +15,7 @@ import { resolveStoryboardTarget } from '../../lib/storyboard/storyboardScenes.j
 import { matchCharactersInText } from '../../lib/scenePrompt.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../lib/mediaModels.js';
 import { ASPECT_PRESETS } from '../../lib/creative/creativeDirectorPresets.js';
-import { runPromptRefine, runImagePromptCandidates } from './refineHelpers.js';
+import { runPromptRefine, runImagePromptCandidates, assertPromptInputFits } from './refineHelpers.js';
 import {
   composeVisualPrompt, composeVisualPromptParts, resolveMode, enqueueImageJob, loadBibleContext,
   seriesBibleCtx, issueCtx, neighborText, loadRefineContext, persistRenderOrCancel,
@@ -310,9 +310,9 @@ async function loadStoryboardScenePromptContext(issueId, sceneIndex) {
     issue: issueCtx(issue),
     sceneNumber: idx + 1,
     sceneCount: scenes.length,
-    slugline: (scene.slugline || '').slice(0, 200),
+    slugline: assertPromptInputFits('slugline', scene.slugline, 200),
     hasSlugline: !!(scene.slugline || '').trim(),
-    description: (scene.description || '').slice(0, 4000),
+    description: assertPromptInputFits('description', scene.description, 4000),
     hasNeighbors: !!(prev || next),
     previousScene: neighborText(prev),
     nextScene: neighborText(next),

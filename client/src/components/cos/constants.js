@@ -494,7 +494,7 @@ export const depfreeModeOption = (value) => DEPFREE_MODE_OPTIONS.find((o) => o.v
 export function agentOptionButtonClass(effective, hasOverride) {
   if (effective) {
     return hasOverride
-      ? 'bg-port-accent text-white border-port-accent font-semibold'
+      ? 'bg-port-accent text-port-on-accent border-port-accent font-semibold'
       : 'bg-port-accent/40 text-port-accent border-port-accent/50 font-semibold';
   }
   return hasOverride

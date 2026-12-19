@@ -367,7 +367,7 @@ export default function CreateApp() {
                   type="button"
                   onClick={handleImport}
                   disabled={!repoPath || detecting}
-                  className="flex-1 px-6 py-3 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg transition-colors disabled:opacity-50"
+                  className="port-btn port-btn-primary flex-1 px-6 py-3"
                 >
                   {detecting ? 'Detecting...' : 'Import'}
                 </button>

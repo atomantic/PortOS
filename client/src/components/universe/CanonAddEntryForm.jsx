@@ -52,7 +52,7 @@ export default function CanonAddEntryForm({ kind, creating = false, draft, onDra
           type="button"
           onClick={submitAdd}
           disabled={!newName.trim() || creating || isTextOverLimit(newDesc, kind.descFieldMax)}
-          className="inline-flex items-center gap-1 text-xs px-2 py-1 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded"
+          className="port-studio-btn port-studio-btn-primary gap-1"
         >
           {creating ? <Loader2 size={12} className="animate-spin" /> : null}
           Save

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,9 @@ import {
   normalizeThemeId,
 } from './portosThemes.js';
 import { readBundledCss } from '../test/readBundledCss.js';
+
+const THEMES_DIR = dirname(fileURLToPath(import.meta.url));
+const INDEX_CSS = readBundledCss(join(THEMES_DIR, '..', 'index.css'));
 
 // WCAG 2.x relative luminance + contrast ratio, computed straight from the
 // stored "R G B" token strings so the assertion proves the on-disk theme
@@ -219,13 +223,13 @@ describe('shared twelve-theme color contract', () => {
 });
 
 it('matches legacy foreground utilities at token boundaries, not inside state variants', () => {
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const css = INDEX_CSS;
   expect(css).not.toMatch(/\[class\s*\*=\s*["']text-/);
 });
 
 describe('themed input placeholder contrast', () => {
   const entries = Object.values(THEMES);
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const css = INDEX_CSS;
 
   it('uses the full muted ink token for themed placeholders', () => {
     expect(css).toMatch(/input::placeholder,[\s\S]*?textarea::placeholder\s*\{\s*color:\s*rgb\(var\(--port-text-muted\)\);/);
@@ -306,7 +310,7 @@ describe('content cards read as raised surfaces in every theme', () => {
 });
 
 describe('theme effects', () => {
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const css = INDEX_CSS;
 
   it('every effect a theme lists is a shared effect with a CSS block keyed on the effects attribute', () => {
     for (const theme of Object.values(THEMES)) {
@@ -357,7 +361,7 @@ describe('theme effects', () => {
 // nothing. Adding a variant to a listed family is enough to trip that silently,
 // which is why this is a test and not a comment.
 describe('the theme-scoped focus glow only matches themes that declare it', () => {
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const css = INDEX_CSS;
   // The selector prelude of the one rule whose body is `box-shadow:
   // var(--port-focus-glow)` — everything between the previous `}` and the `{`
   // that opens it. Anchored on the declaration rather than on the selector text
@@ -398,7 +402,7 @@ describe('the theme-scoped focus glow only matches themes that declare it', () =
 // clear 3:1 once the CSS applies it to a real field).
 describe('keyboard focus indicator on form fields (#7524)', () => {
   const entries = Object.values(THEMES);
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const css = INDEX_CSS;
 
   it('does not reintroduce a translucent :focus-visible outline for form fields', () => {
     // Matches any selector list that both targets a form-field element type
@@ -445,7 +449,7 @@ describe('DEFAULT_AVATAR_COLOR', () => {
 });
 
 describe('button compositor layer isolation and animation stabilization', () => {
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const css = INDEX_CSS;
 
   it('isolates buttons to their own GPU compositing layer to prevent WebKit backing-sharing ghosting', () => {
     expect(css).toMatch(/:where\(button,\s*\[role="button"\]:not\(svg \*\)\)\s*\{[^}]*isolation:\s*isolate/);
@@ -469,7 +473,7 @@ describe('button compositor layer isolation and animation stabilization', () => 
 
 describe('button vocabulary (.port-btn*) contrast across all themes', () => {
   const entries = Object.values(THEMES);
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const css = INDEX_CSS;
 
   it('defines .port-btn with its four variants, .port-studio-btn alias, and 2.75rem coarse-pointer target', () => {
     expect(css).toMatch(/\.port-btn,\s*\.port-studio-btn\s*\{/);
@@ -536,7 +540,7 @@ describe('button vocabulary (.port-btn*) contrast across all themes', () => {
 });
 
 describe('default kestrel-neon CSS fallback in index.css', () => {
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const css = INDEX_CSS;
 
   it('declares every kestrel-neon color and token identically so fresh cold boot has zero flash', () => {
     const match = css.match(/html\[data-port-theme="kestrel-neon"\]\s*\{([^}]+)\}/);
@@ -552,8 +556,7 @@ describe('default kestrel-neon CSS fallback in index.css', () => {
 });
 
 describe('theme manifest, token ownership, and lazy sheets', () => {
-  const stylesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles', 'themes');
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'));
+  const stylesDir = join(THEMES_DIR, '..', 'styles', 'themes');
   const REQUIRED_TOKEN_VARS = [
     '--port-radius-sm', '--port-radius-md', '--port-radius-lg', '--port-radius-xl', '--port-radius-pill',
     '--port-font-ui', '--port-font-display', '--port-font-mono',
@@ -619,28 +622,28 @@ describe('theme manifest, token ownership, and lazy sheets', () => {
     families.delete('classic');
     families.delete(THEMES[DEFAULT_THEME_ID].family);
     const sheetNames = [...families, 'day'];
-    expect(lazySheets.sort()).toEqual(sheetNames.map((name) => `${name}.css`).sort());
-    for (const name of sheetNames) {
-      const sheet = readFileSync(join(stylesDir, `${name}.css`), 'utf8');
+    expect([...lazySheets].sort()).toEqual(sheetNames.map((name) => `${name}.css`).sort());
+    // Iterating entries returned by readdirSync lets testMemo prove every read stays inside stylesDir.
+    for (const filename of lazySheets) {
+      const name = filename.replace(/\.css$/, '');
+      const sheet = readFileSync(join(stylesDir, filename), 'utf8');
       const scopedSelectors = name === 'day'
         ? ['data-port-theme-mode="day"']
         : [
             `data-port-theme-family="${name}"`,
             ...Object.values(THEMES).filter((theme) => theme.family === name).map((theme) => `data-port-theme="${theme.id}"`),
           ];
-      expect(scopedSelectors.some((selector) => sheet.includes(selector)), `${name}.css`).toBe(true);
+      expect(scopedSelectors.some((selector) => sheet.includes(selector)), filename).toBe(true);
     }
-    expect(css).not.toContain('data-port-theme-mode="day"');
+    expect(INDEX_CSS).not.toContain('data-port-theme-mode="day"');
   });
 });
-// @vitest-environment node
 
 // #24279: shell radius/hover-wash rules must stay scoped to the app shell's own
 // landmarks; a bare `header`/`aside nav` selector wipes the solid fill of
 // primary buttons in every page `<header>` on hover and flattens pill controls.
 describe('shell nav hover/radius scoping in index.css', () => {
-  const css = readBundledCss(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'))
-    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = INDEX_CSS.replace(/\/\*[\s\S]*?\*\//g, '');
   const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*(?:--port-hover-bg|--port-radius-lg)[^{}]*\}/g)]
     // Split on top-level commas only: `:is(a, button)` carries its own comma.
     .flatMap((match) => match[1].split(/,(?![^(]*\))/))

@@ -327,10 +327,10 @@ export default function CreativeDirector() {
                 },
               ]}
             />
-            <button onClick={() => { clearRemix(); setVideoDraftOpen(true); }} className="px-3 py-2 rounded bg-port-accent text-white text-sm">New video draft</button>
+            <button onClick={() => { clearRemix(); setVideoDraftOpen(true); }} className="port-btn port-btn-primary">New video draft</button>
             <button
               onClick={() => { setShowForm((s) => !s); clearRemix(); }}
-              className="flex items-center gap-2 bg-port-accent hover:bg-port-accent/80 text-white px-3 py-2 rounded text-sm"
+              className="port-btn port-btn-primary flex gap-2"
             >
               <Plus className="w-4 h-4" />
               New project
@@ -485,7 +485,7 @@ export default function CreativeDirector() {
             />
           </label>
           <div className="flex gap-2">
-            <button type="submit" disabled={modelsState !== 'ready' || remixPending || projectTextOverLimit} className="bg-port-accent hover:bg-port-accent/80 text-white px-3 py-1.5 rounded text-sm disabled:opacity-50">
+            <button type="submit" disabled={modelsState !== 'ready' || remixPending || projectTextOverLimit} className="port-btn port-btn-primary">
               Create
             </button>
             <button type="button" onClick={() => { setShowForm(false); clearRemix(); }} className="bg-port-card border border-port-border px-3 py-1.5 rounded text-sm">
@@ -598,7 +598,7 @@ export default function CreativeDirector() {
           <button
             onClick={handleCreateDirective}
             disabled={creatingDirective || modelsState !== 'ready' || !directiveName.trim() || !directiveDraft.goal.trim() || isTextOverLimit(directiveDraft.goal, CREATIVE_DIRECTOR_GOAL_MAX)}
-            className="px-3 py-1.5 rounded text-sm bg-port-accent text-white disabled:opacity-50"
+            className="port-btn port-btn-primary"
           >
             {creatingDirective ? 'Creating…' : 'Create directive'}
           </button>

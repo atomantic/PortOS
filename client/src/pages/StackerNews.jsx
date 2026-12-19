@@ -83,7 +83,7 @@ const emptyTerritory = { slug: '', label: '', isOwned: false, monitoringEnabled:
 const emptyDraft = { kind: 'publish_comment', itemId: '', territoryId: '', title: '', body: '', destination: 'item', intent: 'inspect' };
 const stackerNewsItemUrl = (remoteId) => remoteId ? `https://stacker.news/items/${encodeURIComponent(String(remoteId))}` : '';
 const fieldClass = 'w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white';
-const buttonClass = 'rounded bg-port-accent px-3 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50';
+const buttonClass = 'port-btn port-btn-primary';
 const secondaryButton = 'rounded border border-port-border px-3 py-2 text-sm text-gray-200 disabled:opacity-50';
 const splitList = (value) => value.split(',').map((entry) => entry.trim()).filter(Boolean);
 const accountRules = (form) => ({ guidance: form.guidance, tone: form.tone, allowedThemes: splitList(form.allowedThemes), disallowedThemes: splitList(form.disallowedThemes), escalationCues: splitList(form.escalationCues), desiredEngagement: splitList(form.desiredEngagement), actionBudget: { maxPerHour: Number(form.maxPerHour), maxPerDay: Number(form.maxPerDay), minMinutesBetween: Number(form.minMinutesBetween) } });

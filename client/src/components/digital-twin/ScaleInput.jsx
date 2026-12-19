@@ -21,7 +21,7 @@ export default function ScaleInput({ labels, value, onChange, disabled, groupLab
             onClick={() => onChange(val)}
             className={`flex-1 min-w-[48px] min-h-[48px] flex flex-col items-center justify-center rounded-lg border transition-all ${
               selected
-                ? 'bg-port-accent border-port-accent text-white'
+                ? 'bg-port-accent border-port-accent text-port-on-accent'
                 : 'bg-port-bg border-port-border text-gray-400 hover:border-gray-500 hover:text-gray-300'
             } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
           >

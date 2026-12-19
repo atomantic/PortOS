@@ -164,7 +164,7 @@ export default function FolderPicker({ value, onChange, defaultPath, mode = 'dir
                   onClick={() => handleNavigate(drive)}
                   className={`px-2 py-0.5 text-xs font-mono rounded transition-colors ${
                     currentPath.toUpperCase().startsWith(drive.charAt(0).toUpperCase())
-                      ? 'bg-port-accent text-white'
+                      ? 'bg-port-accent text-port-on-accent'
                       : 'bg-port-border text-gray-400 hover:text-white hover:bg-port-border/80'
                   }`}
                 >

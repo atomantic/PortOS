@@ -117,7 +117,7 @@ export default function GmailMboxImportPanel({ onImported }) {
                   type="button"
                   onClick={() => run(false)}
                   disabled={busy}
-                  className="inline-flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-40"
+                  className="port-btn port-btn-primary gap-2"
                 >
                   {busy && preview ? <Loader2 size={14} className="animate-spin" /> : null}
                   Import {preview.mapped} message{preview.mapped === 1 ? '' : 's'}

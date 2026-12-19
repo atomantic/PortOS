@@ -126,7 +126,7 @@ export default function PrivacyOrgsTab({ subjectId }) {
           <ChipFilter label="Category" options={ORG_CATEGORIES} value={filters.category} onChange={(v) => setFilters((f) => ({ ...f, category: v }))} />
           <ChipFilter label="Status" options={ORG_STATUSES} value={filters.status} onChange={(v) => setFilters((f) => ({ ...f, status: v }))} />
         </div>
-        <button onClick={openCreate} className="inline-flex items-center gap-1.5 px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 self-start">
+        <button onClick={openCreate} className="port-btn port-btn-primary gap-1.5 self-start">
           <Plus size={16} /> New organization
         </button>
       </div>

@@ -616,7 +616,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
             type="button"
             onClick={hasAnyDirty ? () => setConfirmRegenerate(true) : handleGenerate}
             disabled={generating || extracting || actionsGated}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-accent text-white text-sm font-medium disabled:opacity-50"
+            className="port-btn port-btn-primary gap-2"
             title={actionsGated ? 'Saving settings…' : 'Re-adapt the prose into a fresh comic script and split it into pages'}
           >
             {generating ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
@@ -663,7 +663,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
                 : coverProofInFlight
                   ? 'Proof render in progress…'
                   : 'Render a fast proof cover at the configured size — series masthead + issue number tag + your cover concept.'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/90 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="port-studio-btn port-studio-btn-primary gap-1.5"
             >
               {(busy.coverProof || coverProofInFlight) ? <Loader2 size={12} className="animate-spin" /> : <ImageIcon size={12} />}
               Render proof
@@ -693,7 +693,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
                 needsProof: useProofForCoverFinal && !coverProof?.filename,
                 defaultMsg: 'Render the hi-res final cover at the configured size. Tick "from proof" to upscale the proof rather than redraw it.',
               })}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/90 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="port-studio-btn port-studio-btn-primary gap-1.5"
             >
               {(busy.coverFinal || coverFinalInFlight) ? <Loader2 size={12} className="animate-spin" /> : <Layers size={12} />}
               Render final
@@ -747,7 +747,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
                 : backProofInFlight
                   ? 'Proof render in progress…'
                   : 'Render a fast proof back-cover at the configured size — illustration only, no text, no masthead.'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/90 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="port-studio-btn port-studio-btn-primary gap-1.5"
             >
               {(busy.backProof || backProofInFlight) ? <Loader2 size={12} className="animate-spin" /> : <ImageIcon size={12} />}
               Render proof
@@ -777,7 +777,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
                 needsProof: useProofForBackFinal && !backProof?.filename,
                 defaultMsg: 'Render the hi-res final back-cover at the configured size. Tick "from proof" to upscale the proof rather than redraw it.',
               })}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-port-accent text-white text-xs font-medium hover:bg-port-accent/90 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="port-studio-btn port-studio-btn-primary gap-1.5"
             >
               {(busy.backFinal || backFinalInFlight) ? <Loader2 size={12} className="animate-spin" /> : <Layers size={12} />}
               Render final
@@ -1066,7 +1066,7 @@ function PageRow({
             type="button"
             onClick={() => handleRender('proof')}
             disabled={renderingProof || dirty || proofInFlight}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-accent text-white font-medium disabled:opacity-40"
+            className="port-studio-btn port-studio-btn-primary gap-1"
             title={dirty
               ? 'Save changes before rendering'
               : proofInFlight
@@ -1094,7 +1094,7 @@ function PageRow({
             type="button"
             onClick={() => handleRender('final')}
             disabled={renderingFinal || dirty || finalInFlight || finalNeedsProof}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-accent text-white font-medium disabled:opacity-40"
+            className="port-studio-btn port-studio-btn-primary gap-1"
             title={finalButtonTooltip({
               gated: false,
               inFlight: finalInFlight,

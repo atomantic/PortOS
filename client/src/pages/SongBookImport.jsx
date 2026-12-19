@@ -247,7 +247,7 @@ export default function SongBookImport() {
               onClick={() => save()}
               disabled={saving || !contentText.trim()}
               title={saveHint || undefined}
-              className="flex items-center gap-1.5 px-3 py-2 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
+              className="port-btn port-btn-primary flex gap-1.5"
             >
               <Save size={15} />
               {saving ? 'Saving…' : 'Save'}
@@ -321,7 +321,7 @@ export default function SongBookImport() {
             <button
               type="submit"
               disabled={fetching || !isUrl(normalizeUrl(url) || '')}
-              className="flex items-center justify-center gap-2 px-4 py-2 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
+              className="port-btn port-btn-primary flex gap-2"
             >
               <Globe size={15} />
               {fetching ? 'Fetching…' : 'Fetch'}
@@ -413,7 +413,7 @@ export default function SongBookImport() {
           <button
             type="submit"
             disabled={saving || !contentText.trim()}
-            className="flex items-center justify-center gap-2 px-4 py-2 text-sm rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
+            className="port-btn port-btn-primary flex gap-2"
           >
             <Save size={15} />
             {saving ? 'Saving…' : 'Save song'}

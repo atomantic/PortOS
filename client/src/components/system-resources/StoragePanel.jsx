@@ -31,7 +31,7 @@ function ReportEmpty({ loading, onRun }) {
         type="button"
         onClick={onRun}
         disabled={loading}
-        className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-port-accent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-port-accent/80 disabled:opacity-50"
+        className="port-btn port-btn-primary mt-4 min-h-[40px] gap-2"
       >
         <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
         {loading ? 'Scanning…' : 'Run system report'}

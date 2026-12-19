@@ -99,7 +99,7 @@ export default function Metronome({ tempo = null, score = '', countInBars = 1 })
             <button
               type="button"
               onClick={start}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90"
+              className="port-studio-btn port-studio-btn-primary flex gap-1.5"
             >
               <Play size={14} /> Start
             </button>

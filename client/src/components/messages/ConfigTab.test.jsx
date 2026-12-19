@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   deleteMessageAccount: vi.fn(),
@@ -283,4 +283,50 @@ it('guards account toggle against double-clicks and preserves dirty config edits
   });
   expect(screen.getByRole('button', { name: /Save Config/ })).not.toBeDisabled();
   expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+});
+
+describe('Messages config unsaved changes guard (#24351)', () => {
+  const renderGuarded = () => {
+    api.getGoogleAuthStatus.mockResolvedValue({ hasCredentials: true, hasTokens: true });
+    const router = createMemoryRouter([
+      { path: '/messages/config', element: <ConfigTab accounts={[gmailAccount]} setAccounts={vi.fn()} /> },
+      { path: '/messages/inbox', element: <div>Inbox screen</div> },
+    ], { initialEntries: ['/messages/config'] });
+    render(<RouterProvider router={router} />);
+    return router;
+  };
+
+  it('asks before leaving with an edited reply template, keeps it on Keep editing and leaves on Discard', async () => {
+    const router = renderGuarded();
+    const template = await screen.findByLabelText('Reply Template');
+    fireEvent.change(template, { target: { value: 'Edited template' } });
+
+    await act(async () => { await router.navigate('/messages/inbox'); });
+    expect(screen.getByText('Discard your unsaved message config changes?')).toBeInTheDocument();
+    expect(screen.queryByText('Inbox screen')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Reply Template')).toHaveValue('Edited template');
+
+    await act(async () => { await router.navigate('/messages/inbox'); });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Inbox screen')).toBeInTheDocument();
+    expect(api.patchSettingsSlice).not.toHaveBeenCalled();
+  });
+
+  it('leaves without a prompt when nothing was edited', async () => {
+    const router = renderGuarded();
+    await screen.findByLabelText('Reply Template');
+    await act(async () => { await router.navigate('/messages/inbox'); });
+    expect(await screen.findByText('Inbox screen')).toBeInTheDocument();
+  });
+
+  it('leaves without a prompt once the edit has been saved', async () => {
+    api.patchSettingsSlice.mockResolvedValue({});
+    const router = renderGuarded();
+    fireEvent.change(await screen.findByLabelText('Reply Template'), { target: { value: 'Edited template' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Config/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Message config saved'));
+    await act(async () => { await router.navigate('/messages/inbox'); });
+    expect(await screen.findByText('Inbox screen')).toBeInTheDocument();
+  });
 });

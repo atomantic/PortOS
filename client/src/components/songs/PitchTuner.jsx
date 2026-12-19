@@ -192,7 +192,7 @@ export default function PitchTuner({ stream = null, a4 = 440 }) {
             <button
               type="button"
               onClick={startStandalone}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90"
+              className="port-studio-btn port-studio-btn-primary flex gap-1.5"
               title="Open the mic to tune — nothing is recorded"
             >
               <Music2 size={14} /> Tune

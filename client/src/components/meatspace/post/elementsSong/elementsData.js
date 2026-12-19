@@ -1,0 +1,107 @@
+import { shuffle } from '../../../../../../server/lib/arrayUtils.js';
+
+// Standard periodic table layout: [row][col] = symbol or null
+export const PERIODIC_TABLE = [
+  ['H',  null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,'He'],
+  ['Li','Be', null,null,null,null,null,null,null,null,null,null,'B', 'C', 'N', 'O', 'F', 'Ne'],
+  ['Na','Mg', null,null,null,null,null,null,null,null,null,null,'Al','Si','P', 'S', 'Cl','Ar'],
+  ['K', 'Ca','Sc','Ti','V', 'Cr','Mn','Fe','Co','Ni','Cu','Zn','Ga','Ge','As','Se','Br','Kr'],
+  ['Rb','Sr','Y', 'Zr','Nb','Mo','Tc','Ru','Rh','Pd','Ag','Cd','In','Sn','Sb','Te','I', 'Xe'],
+  ['Cs','Ba','La','Hf','Ta','W', 'Re','Os','Ir','Pt','Au','Hg','Tl','Pb','Bi','Po','At','Rn'],
+  ['Fr','Ra','Ac','Rf','Db','Sg','Bh','Hs','Mt','Ds','Rg','Cn','Nh','Fl','Mc','Lv','Ts','Og'],
+  // Lanthanides (Ce-Lu) and Actinides (Th-Lr) as separate rows
+  [null,null,null,'Ce','Pr','Nd','Pm','Sm','Eu','Gd','Tb','Dy','Ho','Er','Tm','Yb','Lu',null],
+  [null,null,null,'Th','Pa','U', 'Np','Pu','Am','Cm','Bk','Cf','Es','Fm','Md','No','Lr',null],
+];
+
+// Element categories for color coding
+export const ELEMENT_CATEGORIES = {
+  'alkali-metal': { label: 'Alkali Metal', color: 'bg-red-500/50', border: 'border-red-500/40', symbols: new Set(['Li','Na','K','Rb','Cs','Fr']) },
+  'alkaline-earth': { label: 'Alkaline Earth', color: 'bg-orange-500/50', border: 'border-orange-500/40', symbols: new Set(['Be','Mg','Ca','Sr','Ba','Ra']) },
+  'transition-metal': { label: 'Transition Metal', color: 'bg-yellow-600/40', border: 'border-yellow-600/40', symbols: new Set(['Sc','Ti','V','Cr','Mn','Fe','Co','Ni','Cu','Zn','Y','Zr','Nb','Mo','Tc','Ru','Rh','Pd','Ag','Cd','Hf','Ta','W','Re','Os','Ir','Pt','Au','Hg','Rf','Db','Sg','Bh','Hs','Mt','Ds','Rg','Cn']) },
+  'post-transition': { label: 'Post-Transition', color: 'bg-teal-500/40', border: 'border-teal-500/40', symbols: new Set(['Al','Ga','In','Sn','Tl','Pb','Bi','Nh','Fl','Mc','Lv']) },
+  'metalloid': { label: 'Metalloid', color: 'bg-cyan-500/40', border: 'border-cyan-500/40', symbols: new Set(['B','Si','Ge','As','Sb','Te']) },
+  'nonmetal': { label: 'Nonmetal', color: 'bg-green-500/50', border: 'border-green-500/40', symbols: new Set(['H','C','N','O','P','S','Se']) },
+  'halogen': { label: 'Halogen', color: 'bg-sky-500/50', border: 'border-sky-500/40', symbols: new Set(['F','Cl','Br','I','At','Ts']) },
+  'noble-gas': { label: 'Noble Gas', color: 'bg-purple-500/50', border: 'border-purple-500/40', symbols: new Set(['He','Ne','Ar','Kr','Xe','Rn','Og']) },
+  'lanthanide': { label: 'Lanthanide', color: 'bg-pink-500/40', border: 'border-pink-500/40', symbols: new Set(['La','Ce','Pr','Nd','Pm','Sm','Eu','Gd','Tb','Dy','Ho','Er','Tm','Yb','Lu']) },
+  'actinide': { label: 'Actinide', color: 'bg-rose-600/40', border: 'border-rose-600/40', symbols: new Set(['Ac','Th','Pa','U','Np','Pu','Am','Cm','Bk','Cf','Es','Fm','Md','No','Lr']) },
+};
+
+export function getCategory(sym) {
+  for (const [id, cat] of Object.entries(ELEMENT_CATEGORIES)) {
+    if (cat.symbols.has(sym)) return { id, ...cat };
+  }
+  return null;
+}
+
+export const ROW_LABELS = [null, null, null, null, null, null, null, 'Lanthanides', 'Actinides'];
+
+function bucketAccuracy(buckets) {
+  const attempted = Object.values(buckets || {})
+    .map(stat => {
+      const progress = elementMasteryProgress(stat);
+      return progress.mastered && progress.attempts === 0
+        ? { ...progress, attempts: 1, correct: 1, accuracy: 1 }
+        : progress;
+    })
+    .filter(progress => progress.attempts > 0);
+  if (attempted.length === 0) return null;
+  const attempts = attempted.reduce((sum, progress) => sum + progress.attempts, 0);
+  const correct = attempted.reduce((sum, progress) => sum + progress.correct, 0);
+  return attempts > 0 ? correct / attempts : null;
+}
+
+const ELEMENT_MASTERY_MIN_ATTEMPTS = 3;
+const ELEMENT_MASTERY_TARGET_ACCURACY = 0.8;
+
+// Mirror the server's decay-aware mastery gate for every Elements UI surface.
+// Recent answers take precedence; cumulative counts remain the legacy fallback.
+export function elementMasteryProgress(stat) {
+  const hasRecent = Array.isArray(stat?.recent) && stat.recent.length > 0;
+  const attempts = hasRecent
+    ? stat.recent.length
+    : (Number.isFinite(stat?.attempts) ? stat.attempts : 0);
+  const correct = hasRecent
+    ? stat.recent.reduce((sum, result) => sum + (result ? 1 : 0), 0)
+    : (Number.isFinite(stat?.correct) ? stat.correct : 0);
+  const accuracy = attempts > 0 ? correct / attempts : 0;
+
+  return {
+    accuracy,
+    attempts,
+    correct,
+    hasRecent,
+    mastered: typeof stat?.masteredAt === 'string' || (attempts >= ELEMENT_MASTERY_MIN_ATTEMPTS
+      && accuracy >= ELEMENT_MASTERY_TARGET_ACCURACY),
+  };
+}
+
+/**
+ * Which practice mode to lead with on the Elements page (issue #3249) — the
+ * surface offers five modes with no ordering, so a "Start here" hint answers
+ * "which do I pick?". Pure, so it's unit-testable. Follows study → test → apply:
+ *   - nothing practiced yet    → Flash Cards (study the name↔symbol pairings)
+ *   - element recall still weak → Element Flash (test those pairings)
+ *   - elements solid, verses not → Fill the Lyrics
+ *   - everything solid          → Element Flash as maintenance
+ */
+export function recommendedElementsMode(mastery) {
+  if (mastery?.retention?.status === 'attested' || mastery?.retention?.status === 'mastered') return null;
+  const elementAccuracy = bucketAccuracy(mastery?.elements);
+  if (elementAccuracy === null) return 'element-study';
+  if (elementAccuracy < 0.8) return 'element-flash';
+  const chunkAccuracy = bucketAccuracy(mastery?.chunks);
+  if (chunkAccuracy === null || chunkAccuracy < 0.8) return 'fill-blank';
+  return 'element-flash';
+}
+
+// Element [symbol, info] entries ordered weakest-mastery-first, so both the
+// study deck and the flash quiz surface the least-known elements first.
+export function weakestFirstElements(elementMap, mastery) {
+  return shuffle(Object.entries(elementMap)).sort((a, b) => {
+    const progressA = elementMasteryProgress(mastery.elements?.[a[0]]);
+    const progressB = elementMasteryProgress(mastery.elements?.[b[0]]);
+    return progressA.accuracy - progressB.accuracy;
+  });
+}

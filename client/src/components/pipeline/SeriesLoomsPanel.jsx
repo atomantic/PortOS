@@ -120,7 +120,7 @@ export default function SeriesLoomsPanel({ series }) {
               type="button"
               onClick={runCreate}
               disabled={creating || (participationMode === 'helper' && !communicationMedium.trim())}
-              className="px-2.5 py-1.5 rounded bg-port-accent text-white text-xs disabled:opacity-50"
+              className="port-studio-btn port-studio-btn-primary"
             >
               {creating ? 'Creating…' : 'Create narrative'}
             </button>

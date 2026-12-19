@@ -18,7 +18,7 @@ export default function DrawPanelButton({ panel, onDraw, disabled = false }) {
   return (
     <button type="button" disabled={drawing || disabled}
       onClick={async () => { setStarting(true); await onDraw(); setStarting(false); }}
-      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-port-accent px-3 text-sm text-white hover:bg-port-accent/80 disabled:opacity-60">
+      className="port-btn port-btn-primary min-h-[44px] gap-1.5">
       {drawing ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Brush size={16} aria-hidden="true" />}
       {drawing ? 'Drawing…' : selectedTake(panel) ? 'Redraw panel' : 'Draw panel'}
     </button>

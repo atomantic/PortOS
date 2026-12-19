@@ -151,12 +151,20 @@ export const getAlwaysRunTests = (trackedFiles) => trackedFiles
 // other tracked files stays out (runCiTestsClientFixture.test.js is that half of
 // run-ci-tests.test.js, split off so the rest can be listed).
 export const TOOLING_TESTS = [
+  'scripts/browser-fidelity.test.js',
+  'scripts/ci-base-sha.test.js',
+  'scripts/ci-dependabot-admission.test.js',
+  'scripts/ci-test-diagnostics.test.js',
+  'scripts/ci-test-memo-cache.test.js',
   'scripts/ci-test-plan.test.js',
+  'scripts/lib/guardScanners.test.js',
+  'scripts/lib/importReach.test.js',
   'scripts/lib/testMemo.test.js',
   'scripts/lib/testMemo.dynamicPaths.test.js',
   'scripts/lib/testMemo.fileFacts.test.js',
   'scripts/lib/testMemo.gitAndTools.test.js',
   'scripts/lib/testMemo.recorded.test.js',
+  'scripts/lib/testMemo/factsCache.test.js',
   'scripts/lib/testMemoRunner.test.js',
   'scripts/lib/testMemoRunner.sharding.test.js',
   'scripts/lib/testMemoRunner.vitestRecord.test.js',
@@ -168,6 +176,7 @@ export const TOOLING_TESTS = [
   'scripts/lib/pregateTreeStability.test.js',
   'scripts/lib/pregateProcessGroup.test.js',
   'scripts/lib/pregateProcessGroup.darwin.test.js',
+  'scripts/rebalance-server-shards.test.js',
   'scripts/run-ci-tests.test.js',
   'scripts/run-ci-tests.launcherIntegration.test.js',
   'scripts/run-ci-tests.selection.test.js',
@@ -180,6 +189,7 @@ export const TOOLING_TESTS = [
   'scripts/vitestSiblingSweep.test.js',
   'scripts/vitestTempRoot.test.js',
   'scripts/vitestTempRoot.darwin.test.js',
+  'scripts/workspaceCacheCancellation.test.js',
   'scripts/workspaceCaches.test.js',
 ];
 

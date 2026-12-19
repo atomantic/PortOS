@@ -6,7 +6,8 @@ import { getWorkouts, addWorkout, removeWorkout } from '../../../services/apiMea
 import { METRIC_CATEGORIES } from '../healthMetrics';
 import HealthCategorySection from '../HealthCategorySection';
 import ActivityBloodCorrelation from '../ActivityBloodCorrelation';
-import LoadFailureNotice from '../LoadFailureNotice';
+import LoadFailureNotice, { RefreshFailureNotice } from '../LoadFailureNotice';
+import { useMeatspaceResource } from '../useMeatspaceResource';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
@@ -20,6 +21,7 @@ const RANGES = [
 ];
 
 const WORKOUT_PAGE = 8;
+const HEALTH_RESOURCES = ['healthBody', 'body'];
 
 const EMPTY_WORKOUT_FORM = {
   date: '',
@@ -67,7 +69,6 @@ export default function HealthTab() {
   // Kept apart from an empty catalog: a failed read must not render as "no metrics".
   const [catalogFailed, setCatalogFailed] = useState(false);
   const [expandedSections, setExpandedSections] = useState(new Set());
-  const [correlationData, setCorrelationData] = useState(null);
   const [workouts, setWorkouts] = useState([]);
   const [visibleWorkouts, setVisibleWorkouts] = useState(WORKOUT_PAGE);
   const [workoutsFailed, setWorkoutsFailed] = useState(false);
@@ -127,13 +128,12 @@ export default function HealthTab() {
   const from = getFromDate(days);
   const to = localDateKey();
 
-  useEffect(() => {
-    let active = true;
-    getAppleHealthCorrelation(from, to, { silent: true })
-      .then(data => { if (active) setCorrelationData(data); })
-      .catch(() => { if (active) setCorrelationData(null); });
-    return () => { active = false; };
-  }, [from, to]);
+  // Reloads when Apple Health or manual body data changes; a failed refresh keeps the last data.
+  const { data: correlationData, refreshFailed: correlationRefreshFailed, refetch: refetchCorrelation } = useMeatspaceResource(
+    HEALTH_RESOURCES,
+    () => getAppleHealthCorrelation(from, to, { silent: true }),
+    { resourceKey: `${from}:${to}` }
+  );
 
   const fetchWorkouts = useCallback(() => {
     getWorkouts({ silent: true })
@@ -419,6 +419,7 @@ export default function HealthTab() {
       ))}
 
       {/* Correlation charts */}
+      <RefreshFailureNotice what="the correlation charts" show={correlationRefreshFailed} onRetry={refetchCorrelation} />
       {correlationData && (
         <div className="space-y-6 pt-2">
           <ActivityBloodCorrelation data={correlationData} range={range} />

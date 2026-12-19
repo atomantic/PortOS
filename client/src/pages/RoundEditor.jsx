@@ -123,7 +123,7 @@ export default function RoundEditor() {
                 type="button"
                 onClick={() => setMode('read')}
                 aria-pressed={!editing}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs transition-colors ${!editing ? 'bg-port-accent text-white' : 'text-gray-300 hover:text-white hover:bg-port-border/50'}`}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs transition-colors ${!editing ? 'bg-port-accent text-port-on-accent' : 'text-gray-300 hover:text-white hover:bg-port-border/50'}`}
               >
                 <Eye size={14} /> View
               </button>
@@ -131,7 +131,7 @@ export default function RoundEditor() {
                 type="button"
                 onClick={() => setMode('edit')}
                 aria-pressed={editing}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs transition-colors border-l border-port-border ${editing ? 'bg-port-accent text-white' : 'text-gray-300 hover:text-white hover:bg-port-border/50'}`}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs transition-colors border-l border-port-border ${editing ? 'bg-port-accent text-port-on-accent' : 'text-gray-300 hover:text-white hover:bg-port-border/50'}`}
               >
                 <Pencil size={14} /> Edit
               </button>
@@ -147,7 +147,7 @@ export default function RoundEditor() {
               type="button"
               onClick={() => save()}
               disabled={saving}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg bg-port-accent text-white hover:bg-port-accent/90 disabled:opacity-50"
+              className="port-studio-btn port-studio-btn-primary flex gap-1.5"
             >
               <Save size={14} />
               {saving ? 'Saving…' : 'Save'}
@@ -168,7 +168,7 @@ export default function RoundEditor() {
             <button
               type="button"
               onClick={saveAndLeave}
-              className="min-w-0 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs rounded bg-port-accent text-white hover:bg-port-accent/90"
+              className="port-studio-btn port-studio-btn-primary min-w-0 min-h-9 pointer-coarse:min-h-11"
             >
               Save
             </button>

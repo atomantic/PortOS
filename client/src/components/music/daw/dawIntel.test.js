@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { encodeMidiFile } from '../../../../../server/lib/midiFile.js';
 import { readStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';

@@ -261,7 +261,7 @@ export default function GitHubNotificationCard({ notification: sourceNotificatio
               onClick={() => setPicking(true)}
               aria-describedby={agent.refused ? refusedId : undefined}
               className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 ${canResolve
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'border border-port-border text-gray-400'}`}
             >
               <Bot size={13} aria-hidden="true" /> Resolve with agent

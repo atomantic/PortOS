@@ -270,7 +270,7 @@ export default function PrintSetupPanel({ idPrefix, description, settings, onCha
           type="button"
           onClick={run}
           disabled={downloading || !hasPrintableContent || oversizedWithBacks}
-          className="mt-2 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-port-accent px-4 text-sm font-medium text-white disabled:opacity-50"
+          className="port-btn port-btn-primary mt-2 min-h-[44px] gap-2"
         >
           <Download className="h-4 w-4" aria-hidden="true" /> {downloading ? 'Building PDF…' : 'Download print PDF'}
         </button>

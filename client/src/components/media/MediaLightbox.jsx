@@ -412,7 +412,8 @@ function SettingsPane({
 }) {
   // One subscription for the pane: feeds both the "Used in" list and the
   // delete confirm.
-  const usages = useMediaUsages()[mediaAnnotationKey(item)] ?? null;
+  const usageKey = mediaAnnotationKey(item);
+  const usages = useMediaUsages([usageKey])[usageKey] ?? null;
   const verificationRef = useRef(null);
   const scrollToVerification = () => {
     verificationRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });

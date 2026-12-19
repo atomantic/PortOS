@@ -5,6 +5,7 @@
 
 import { useEffect, useRef } from 'react';
 import socket from '../services/socket';
+import { isInitialSocketConnect } from '../lib/socketInitialConnect';
 
 /**
  * Module-level refcount registry, keyed by namespace, backing the server's refcount-FREE subscriber Set (`registerSubscriber` in `server/services/socket.js`). Room membership is per server-side socket OBJECT
@@ -31,8 +32,8 @@ function getEntry(namespace) {
  *   and re-emits it on every socket `connect` (initial connect and every
  *   reconnect) for as long as any consumer holds the namespace.
  * - The LAST consumer to unmount emits `<namespace>:unsubscribe`.
- * - `onResubscribe`, if given, runs after every socket-`connect`-triggered `<namespace>:subscribe` re-emission so a consumer can refetch what it missed while disconnected. This INCLUDES the first `connect` a mount
- *   observes (it can mount while the socket is still connecting, after an outage that also broke its initial HTTP fetch); the cost is one redundant refetch in the common case.
+ * - `onResubscribe`, if given, runs after every RECONNECT-triggered `<namespace>:subscribe` re-emission so a consumer can refetch what it missed while disconnected. The page's first `connect` only emits the
+ *   subscribe: mount-time HTTP fetches race that handshake, and refetching on it doubled every cold-load GET (#24339).
  *
  * - `payload` / `releasePayload`: a consumer that changes how the server
  *   serves the room (ChiefOfStaff's `{ taskLists: 'invalidate' }` mode, which
@@ -72,7 +73,7 @@ export function useSocketSubscription(namespace, {
     // bare subscribe lands first and this consumer's mode overrides it.
     const callback = () => {
       subscribeWithPayload();
-      onResubscribeRef.current?.();
+      if (!isInitialSocketConnect(socket)) onResubscribeRef.current?.();
     };
     entry.callbacks.add(callback);
 

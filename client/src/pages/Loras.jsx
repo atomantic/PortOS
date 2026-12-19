@@ -219,7 +219,7 @@ export default function Loras() {
             <button
               type="button"
               onClick={() => setView(VIEW_DISCOVER)}
-              className="min-h-11 shrink-0 bg-port-accent text-white px-3 rounded text-sm font-medium hover:bg-port-accent/90 flex items-center justify-center gap-2"
+              className="port-btn port-btn-primary min-h-11 shrink-0 flex gap-2"
             >
               <Download size={14} aria-hidden="true" />
               Install LoRA
@@ -366,7 +366,7 @@ function MediaFilter({ value, onChange }) {
             aria-pressed={value === f.id}
             className={`min-h-11 px-3 text-xs font-medium transition-colors ${
               value === f.id
-                ? 'bg-port-accent text-white'
+                ? 'bg-port-accent text-port-on-accent'
                 : 'bg-port-card text-gray-400 hover:text-gray-200'
             }`}
           >

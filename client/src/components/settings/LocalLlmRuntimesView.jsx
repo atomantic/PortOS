@@ -438,7 +438,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
             {!confirmationCopy && <p className="text-xs text-gray-400">This stages the PortOS-supported version. Existing providers and other runtimes are not changed.</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => setRuntimeConfirm(null)} className="min-h-[44px] rounded border border-port-border px-3 text-sm text-gray-300">Cancel</button>
-              <button type="button" onClick={confirmRuntimeAction} disabled={busy} className="min-h-[44px] rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50">
+              <button type="button" onClick={confirmRuntimeAction} disabled={busy} className="port-btn port-btn-primary min-h-[44px]">
                 {runtimeConfirm.action === 'install' ? 'Install and download' : RUNTIME_CHANGE_LABELS[runtimeConfirm.action]}
               </button>
             </div>

@@ -342,7 +342,7 @@ export function CategoryEditor({
             <button
               onClick={addVariation}
               disabled={!newLabel.trim() || !newPrompt.trim() || isTextOverLimit(newPrompt, VARIATION_PROMPT_LIMIT)}
-              className="text-xs px-2 py-1 bg-port-accent hover:bg-port-accent/90 disabled:opacity-50 text-white rounded min-h-[40px] sm:min-h-0"
+              className="port-studio-btn port-studio-btn-primary min-h-[40px] sm:min-h-0"
             >
               Save
             </button>
@@ -457,7 +457,7 @@ function VariationCard({
               limit={VARIATION_PROMPT_LIMIT}
             />
             <div className="flex gap-2">
-              <button onClick={saveEdit} disabled={isTextOverLimit(editPrompt, VARIATION_PROMPT_LIMIT)} className="text-xs px-2 py-1 bg-port-accent text-white rounded min-h-[40px] sm:min-h-0">Save</button>
+              <button onClick={saveEdit} disabled={isTextOverLimit(editPrompt, VARIATION_PROMPT_LIMIT)} className="port-studio-btn port-studio-btn-primary min-h-[40px] sm:min-h-0">Save</button>
               <button onClick={cancelEdit} className="text-xs px-2 py-1 bg-port-bg text-gray-300 rounded min-h-[40px] sm:min-h-0">Cancel</button>
             </div>
           </div>

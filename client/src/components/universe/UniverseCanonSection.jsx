@@ -828,7 +828,7 @@ export default function UniverseCanonSection({
               type="button"
               onClick={handleExtract}
               disabled={extracting || !extractText.trim()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-port-accent text-white text-xs disabled:opacity-40"
+              className="port-studio-btn port-studio-btn-primary gap-1.5"
             >
               {extracting ? <Loader2 size={12} className="animate-spin" /> : <Library size={12} />}
               Extract

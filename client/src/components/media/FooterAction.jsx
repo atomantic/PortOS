@@ -4,7 +4,7 @@ const BASE = 'flex-1 min-h-[44px] min-w-[44px] flex items-center justify-center 
 const BUSY = 'disabled:opacity-50 disabled:cursor-not-allowed';
 const TONES = {
   accent80: 'bg-port-accent/80 text-white hover:opacity-90 rounded',
-  accent: 'bg-port-accent text-white hover:opacity-90 rounded',
+  accent: 'bg-port-accent text-port-on-accent hover:opacity-90 rounded',
   success: 'bg-port-success text-white hover:opacity-90 rounded',
   accent80Busy: `bg-port-accent/80 text-white hover:opacity-90 rounded ${BUSY}`,
 };

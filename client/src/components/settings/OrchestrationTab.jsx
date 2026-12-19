@@ -4,6 +4,9 @@ import { Plus, Edit2, Trash2, Cpu, Check, X, Shield, Sparkles } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import ProviderModelSelector from '../ProviderModelSelector';
 import {
@@ -22,6 +25,23 @@ const ROLES = [
 ];
 
 const GENERAL_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+
+const roleDraft = (role) => ({
+  provider: role?.provider || '',
+  model: role?.model || '',
+  effort: role?.effort || '',
+});
+
+const profileToDraft = (profile) => ({
+  id: profile.id,
+  name: profile.name,
+  description: profile.description || '',
+  profile: {
+    architect: roleDraft(profile.profile?.architect),
+    implementer: roleDraft(profile.profile?.implementer),
+    reviewer: roleDraft(profile.profile?.reviewer),
+  },
+});
 
 const emptyProfileDraft = () => ({
   id: '',
@@ -43,6 +63,8 @@ export default function OrchestrationTab() {
   const [providerError, setProviderError] = useState(false);
   const loadGeneration = useRef(0);
   const [editingProfile, setEditingProfile] = useState(null);
+  const [baseline, setBaseline] = useState(null);
+  const [pendingAction, setPendingAction] = useState(null);
   const [isNew, setIsNew] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
@@ -74,41 +96,38 @@ export default function OrchestrationTab() {
     return () => { loadGeneration.current += 1; };
   }, [loadData]);
 
-  const handleStartCreate = () => {
-    setEditingProfile(emptyProfileDraft());
-    setIsNew(true);
+  // `baseline` is the draft as it was opened; dirty means the working copy
+  // differs from it, so typing a value back reads clean again.
+  const openDraft = (draft, creating) => {
+    setEditingProfile(draft);
+    setBaseline(draft);
+    setIsNew(creating);
+    setPendingAction(null);
   };
-
-  const handleStartEdit = (profile) => {
-    setEditingProfile({
-      id: profile.id,
-      name: profile.name,
-      description: profile.description || '',
-      profile: {
-        architect: {
-          provider: profile.profile?.architect?.provider || '',
-          model: profile.profile?.architect?.model || '',
-          effort: profile.profile?.architect?.effort || '',
-        },
-        implementer: {
-          provider: profile.profile?.implementer?.provider || '',
-          model: profile.profile?.implementer?.model || '',
-          effort: profile.profile?.implementer?.effort || '',
-        },
-        reviewer: {
-          provider: profile.profile?.reviewer?.provider || '',
-          model: profile.profile?.reviewer?.model || '',
-          effort: profile.profile?.reviewer?.effort || '',
-        },
-      },
-    });
-    setIsNew(false);
-  };
-
-  const handleCancelEdit = () => {
+  const isDirty = !!editingProfile && JSON.stringify(editingProfile) !== JSON.stringify(baseline);
+  const routeGuard = useUnsavedChangesGuard(isDirty && !saving);
+  const closeEditor = () => {
     setEditingProfile(null);
+    setBaseline(null);
     setIsNew(false);
+    setPendingAction(null);
   };
+  const runAction = (action) => {
+    if (action.type === 'edit') openDraft(profileToDraft(action.profile), false);
+    else if (action.type === 'create') openDraft(emptyProfileDraft(), true);
+    else closeEditor();
+  };
+  // Every way out of a dirty draft (x, Cancel, another profile's Edit, New
+  // Profile) parks behind one inline confirm; a clean draft proceeds at once.
+  const requestAction = (action) => {
+    if (saving) return;
+    if (isDirty) setPendingAction(action);
+    else runAction(action);
+  };
+
+  const handleStartCreate = () => requestAction({ type: 'create' });
+  const handleStartEdit = (profile) => requestAction({ type: 'edit', profile });
+  const handleCancelEdit = () => requestAction({ type: 'close' });
 
   const handleSave = async () => {
     if (!editingProfile.name.trim()) {
@@ -141,8 +160,7 @@ export default function OrchestrationTab() {
       setProfiles((prev) => (prev.some((p) => p.id === saved.id)
         ? prev.map((p) => (p.id === saved.id ? saved : p))
         : [...prev, saved]));
-      setEditingProfile(null);
-      setIsNew(false);
+      closeEditor();
     } catch (err) {
       toast.error(`Failed to save profile: ${err.message}`);
     } finally {
@@ -202,7 +220,7 @@ export default function OrchestrationTab() {
         {!editingProfile && profilesLoaded && profiles.length > 0 && (
           <button
             onClick={handleStartCreate}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm font-medium transition-colors self-start sm:self-auto"
+            className="port-btn port-btn-primary gap-2 self-start sm:self-auto"
           >
             <Plus size={16} />
             New Profile
@@ -230,6 +248,27 @@ export default function OrchestrationTab() {
 
       {editingProfile ? (
         <div className="bg-port-card border border-port-border rounded-xl p-6 space-y-6">
+          <UnsavedChangesConfirm
+            guard={routeGuard}
+            when={!saving}
+            question="Discard your unsaved orchestration profile changes and leave?"
+            label="Discard unsaved orchestration profile changes"
+            onDiscard={() => { closeEditor(); routeGuard.proceed(); }}
+          />
+          {pendingAction && isDirty && !routeGuard.blocked && (
+            <InlineConfirmRow
+              className="shrink-0"
+              variant="separator"
+              tone="warning"
+              question="Discard unsaved profile changes?"
+              confirmText="Discard"
+              cancelText="Keep editing"
+              onConfirm={() => runAction(pendingAction)}
+              onCancel={() => setPendingAction(null)}
+              autoFocus
+              aria-label="Discard unsaved orchestration profile changes"
+            />
+          )}
           <div className="flex items-center justify-between border-b border-port-border pb-4">
             <h3 className="text-lg font-medium text-white">
               {isNew ? 'Create Orchestration Profile' : `Edit "${editingProfile.name}"`}
@@ -364,7 +403,7 @@ export default function OrchestrationTab() {
             <button
               onClick={handleSave}
               disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm font-medium transition-colors disabled:opacity-50"
+              className="port-btn port-btn-primary gap-2"
             >
               <Check size={16} />
               {saving ? 'Saving…' : 'Save Profile'}
@@ -380,7 +419,7 @@ export default function OrchestrationTab() {
           <p className="text-gray-400">No orchestration profiles configured.</p>
           <button
             onClick={handleStartCreate}
-            className="px-4 py-2 bg-port-accent hover:bg-port-accent/80 text-white rounded-lg text-sm font-medium transition-colors"
+            className="port-btn port-btn-primary"
           >
             Create your first profile
           </button>

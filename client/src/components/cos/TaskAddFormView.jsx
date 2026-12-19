@@ -247,7 +247,7 @@ function TaskTypeFields({ form, compact, queueFirst }) {
             type="button"
             aria-pressed={state.orchestrationMode === 'direct'}
             onClick={() => setField('orchestrationMode', 'direct')}
-            className={`px-2.5 py-1 rounded text-xs transition-colors ${state.orchestrationMode === 'direct' ? 'bg-port-accent text-white font-medium' : 'bg-port-border/40 text-gray-400 hover:text-white'}`}
+            className={`px-2.5 py-1 rounded text-xs transition-colors ${state.orchestrationMode === 'direct' ? 'bg-port-accent text-port-on-accent font-medium' : 'bg-port-border/40 text-gray-400 hover:text-white'}`}
           >
             Direct
           </button>
@@ -255,7 +255,7 @@ function TaskTypeFields({ form, compact, queueFirst }) {
             type="button"
             aria-pressed={state.orchestrationMode === 'orchestrated'}
             onClick={() => setField('orchestrationMode', 'orchestrated')}
-            className={`px-2.5 py-1 rounded text-xs transition-colors ${state.orchestrationMode === 'orchestrated' ? 'bg-port-accent text-white font-medium' : 'bg-port-border/40 text-gray-400 hover:text-white'}`}
+            className={`px-2.5 py-1 rounded text-xs transition-colors ${state.orchestrationMode === 'orchestrated' ? 'bg-port-accent text-port-on-accent font-medium' : 'bg-port-border/40 text-gray-400 hover:text-white'}`}
           >
             Orchestrated
           </button>
