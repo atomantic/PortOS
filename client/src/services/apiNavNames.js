@@ -5,14 +5,15 @@
  * load without them. The route modules re-export the same implementations.
  */
 
-import { request } from './apiCore.js';
+import { request, singleFlightRead } from './apiCore.js';
 
 export const listMusicVideoProjectNames = (options = {}) => request('/music-video/names', options);
 export const listPipelineSeriesNames = (options = {}) => request('/pipeline/series/names', options);
 
 // `options` lets a caller that owns its own error toast pass `{ silent: true }`
 // so request() doesn't also toast — see AGENTS.md "Custom catch ⇒ silent: true".
-export const listUniverseNames = (options = {}) => request('/universe-builder/names', options);
+export const listUniverseNames = (options = {}) =>
+  singleFlightRead('/universe-builder/names', () => request('/universe-builder/names', options), options);
 
 // Apps. The default response remains the PM2-enriched list; `view=nav` and
 // `view=probe` are explicit projections for hot name-only and peer callers.
@@ -21,5 +22,7 @@ export const getApps = ({ includeQuality = false, view, ...options } = {}) => {
   if (includeQuality) query.set('includeQuality', 'true');
   if (view) query.set('view', view);
   const suffix = query.toString() ? `?${query}` : '';
-  return request(`/apps${suffix}`, options);
+  return view === 'nav' && !includeQuality
+    ? singleFlightRead(`/apps${suffix}`, () => request(`/apps${suffix}`, options), options)
+    : request(`/apps${suffix}`, options);
 };

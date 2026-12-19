@@ -11,7 +11,6 @@ import BrailleSpinner from '../components/BrailleSpinner';
 import { copyToClipboard } from '../lib/clipboard';
 import {
   getApiCatalog,
-  getInternalOpenApiSpec,
   getOpenApiSpec,
   getSocketEventCatalog,
   getSettings,
@@ -22,7 +21,7 @@ import { formatCount } from '../lib/formatters';
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD', 'TRACE'];
 const HTTP_METHOD_SET = new Set(HTTP_METHODS);
 
-function operationsFromOpenApi(spec) {
+export function operationsFromOpenApi(spec) {
   if (!spec?.paths || typeof spec.paths !== 'object') return [];
   return Object.entries(spec.paths).flatMap(([path, item]) => {
     if (!item || typeof item !== 'object') return [];
@@ -37,6 +36,29 @@ function operationsFromOpenApi(spec) {
       }];
     });
   });
+}
+
+export function operationsFromCatalog(catalog) {
+  if (!Array.isArray(catalog?.operations)) return [];
+  return catalog.operations.map((operation) => ({
+    method: String(operation.method || '').toUpperCase(),
+    path: operation.path,
+    summary: typeof operation.summary === 'string' ? operation.summary : '',
+    tags: Array.isArray(operation.tags)
+      ? operation.tags.filter((tag) => typeof tag === 'string')
+      : operation.domainLabel ? [operation.domainLabel] : [],
+  }));
+}
+
+function usePagedList(items, pageSize, resetKey) {
+  const [limit, setLimit] = useState(pageSize);
+  useEffect(() => {
+    if (resetKey !== undefined) setLimit(pageSize);
+  }, [pageSize, resetKey]);
+  const visible = useMemo(() => items.slice(0, limit), [items, limit]);
+  const remaining = Math.max(0, items.length - limit);
+  const showMore = () => setLimit((value) => value + pageSize);
+  return { visible, remaining, showMore };
 }
 
 const TABS = buildPageNavTabs(getPageNavTabs('api-explorer'), { catalog: { icon: BookOpen }, rest: { icon: Braces }, events: { icon: RadioTower }, tools: { icon: Bot } }, 'API Explorer');
@@ -62,18 +84,11 @@ function Stat({ label, value, hint }) {
   );
 }
 
-function CatalogView() {
-  const [catalog, setCatalog] = useState(null);
-  const [error, setError] = useState('');
+function CatalogView({ catalog, error }) {
   const [query, setQuery] = useState('');
   const [method, setMethod] = useState('all');
   const [domain, setDomain] = useState('all');
   const [coverage, setCoverage] = useState('all');
-  const [limit, setLimit] = useState(PAGE_SIZE);
-
-  useEffect(() => {
-    getApiCatalog({ silent: true }).then(setCatalog).catch((err) => setError(err.message));
-  }, []);
 
   const filtered = useMemo(() => {
     if (!catalog?.operations) return [];
@@ -85,7 +100,7 @@ function CatalogView() {
       && (!needle || `${operation.method} ${operation.path} ${operation.summary} ${operation.domain}`.toLowerCase().includes(needle)));
   }, [catalog, coverage, domain, method, query]);
 
-  useEffect(() => { setLimit(PAGE_SIZE); }, [coverage, domain, method, query]);
+  const { visible, remaining, showMore } = usePagedList(filtered, PAGE_SIZE, `${coverage}|${domain}|${method}|${query}`);
 
   if (error) return <div className="p-6 text-port-error">API catalog unavailable: {error}</div>;
   if (!catalog) return <div className="p-6"><BrailleSpinner text="Loading API catalog" /></div>;
@@ -148,7 +163,7 @@ function CatalogView() {
 
       <div className="rounded-xl border border-port-border overflow-hidden">
         <div className="divide-y divide-port-border">
-          {filtered.slice(0, limit).map((operation) => (
+          {visible.map((operation) => (
             <div key={`${operation.method}-${operation.path}`} className="bg-port-card px-3 py-2.5 hover:bg-port-border/20">
               <div className="flex items-start gap-2">
                 <span className={`mt-0.5 w-16 shrink-0 rounded border px-1.5 py-0.5 text-center text-[11px] font-bold ${METHOD_STYLE[operation.method] || 'text-gray-300 border-port-border'}`}>
@@ -174,36 +189,46 @@ function CatalogView() {
           {filtered.length === 0 && <div className="bg-port-card p-8 text-center text-sm text-gray-500">No operations match these filters.</div>}
         </div>
       </div>
-      {limit < filtered.length && (
-        <button type="button" onClick={() => setLimit((value) => value + PAGE_SIZE)} className="block mx-auto rounded-lg border border-port-border bg-port-card px-4 py-2 text-sm text-white hover:border-port-accent">
-          Show {Math.min(PAGE_SIZE, filtered.length - limit)} more
+      {remaining > 0 && (
+        <button type="button" onClick={showMore} className="block mx-auto rounded-lg border border-port-border bg-port-card px-4 py-2 text-sm text-white hover:border-port-accent">
+          Show {Math.min(PAGE_SIZE, remaining)} more
         </button>
       )}
     </div>
   );
 }
 
-function RestReferenceView() {
+function RestReferenceView({ catalog, catalogError }) {
   const [surface, setSurface] = useState('internal');
-  const [spec, setSpec] = useState(null);
-  const [error, setError] = useState('');
+  const [publicSpec, setPublicSpec] = useState(null);
+  const [publicError, setPublicError] = useState('');
   const [query, setQuery] = useState('');
   const [method, setMethod] = useState('all');
-  const [limit, setLimit] = useState(PAGE_SIZE);
   const specPath = surface === 'internal' ? '/api/api-docs/internal/openapi.json' : '/api/api-docs/openapi.json';
 
   useEffect(() => {
+    if (surface !== 'public') return undefined;
     let cancelled = false;
-    const load = surface === 'internal' ? getInternalOpenApiSpec : getOpenApiSpec;
-    setSpec(null);
-    setError('');
-    load({ silent: true })
-      .then((value) => { if (!cancelled) setSpec(value); })
-      .catch((err) => { if (!cancelled) setError(err.message); });
+    setPublicSpec(null);
+    setPublicError('');
+    getOpenApiSpec({ silent: true })
+      .then((value) => { if (!cancelled) setPublicSpec(value); })
+      .catch((err) => { if (!cancelled) setPublicError(err.message); });
     return () => { cancelled = true; };
   }, [surface]);
 
-  const operations = useMemo(() => operationsFromOpenApi(spec), [spec]);
+  const isInternal = surface === 'internal';
+  const error = isInternal ? catalogError : publicError;
+  const loaded = isInternal ? Boolean(catalog) : Boolean(publicSpec);
+
+  const operations = useMemo(
+    () => (isInternal ? operationsFromCatalog(catalog) : operationsFromOpenApi(publicSpec)),
+    [isInternal, catalog, publicSpec],
+  );
+  const pathCount = useMemo(
+    () => (isInternal ? new Set(operations.map((op) => op.path)).size : Object.keys(publicSpec?.paths || {}).length),
+    [isInternal, operations, publicSpec],
+  );
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return operations.filter((operation) =>
@@ -211,13 +236,13 @@ function RestReferenceView() {
       && (!needle || `${operation.method} ${operation.path} ${operation.summary} ${operation.tags.join(' ')}`.toLowerCase().includes(needle)));
   }, [method, operations, query]);
 
-  useEffect(() => { setLimit(PAGE_SIZE); }, [method, query, surface]);
+  const { visible, remaining, showMore } = usePagedList(filtered, PAGE_SIZE, `${method}|${query}|${surface}`);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-port-border bg-port-card px-3 py-2">
         <div>
-          <div className="text-sm font-medium text-white">{surface === 'internal' ? 'Complete internal surface' : 'Currently exposed public surface'}</div>
+          <div className="text-sm font-medium text-white">{isInternal ? 'Complete internal surface' : 'Currently exposed public surface'}</div>
           <div className="text-xs text-gray-500">Read-only OpenAPI inventory; request execution stays off this tab.</div>
         </div>
         <div role="group" aria-label="REST API surface" className="flex rounded-lg border border-port-border p-0.5">
@@ -229,14 +254,14 @@ function RestReferenceView() {
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto bg-port-bg">
-        {error && <div role="status" className="p-6 text-port-error">OpenAPI spec unavailable: {error}</div>}
-        {!error && !spec && <div className="p-6"><BrailleSpinner text="Loading REST reference" /></div>}
-        {!error && spec && (
+        {error && <div role="status" className="p-6 text-port-error">{isInternal ? 'API catalog unavailable' : 'OpenAPI spec unavailable'}: {error}</div>}
+        {!error && !loaded && <div className="p-6"><BrailleSpinner text="Loading REST reference" /></div>}
+        {!error && loaded && (
           <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-              <Stat label="HTTP operations" value={operations.length} hint={`${Object.keys(spec.paths || {}).length} paths`} />
-              <Stat label="OpenAPI" value={spec.openapi || '—'} hint={spec.info?.title || 'PortOS'} />
-              <Stat label="Spec version" value={spec.info?.version || '—'} hint={surface === 'internal' ? 'Internal surface' : 'Exposed surface'} />
+              <Stat label="HTTP operations" value={operations.length} hint={`${pathCount} paths`} />
+              <Stat label="OpenAPI" value={isInternal ? '3.1' : (publicSpec?.openapi || '—')} hint={isInternal ? 'PortOS Internal' : (publicSpec?.info?.title || 'PortOS')} />
+              <Stat label="Spec version" value={isInternal ? (catalog?.stats?.specVersion || '—') : (publicSpec?.info?.version || '—')} hint={isInternal ? 'Internal surface' : 'Exposed surface'} />
             </div>
             <div className="rounded-xl border border-port-border bg-port-card p-3 space-y-3">
               <div className="flex flex-col lg:flex-row gap-2">
@@ -267,7 +292,7 @@ function RestReferenceView() {
             </div>
             <div className="rounded-xl border border-port-border overflow-hidden">
               <div className="divide-y divide-port-border">
-                {filtered.slice(0, limit).map((operation) => (
+                {visible.map((operation) => (
                   <div key={`${operation.method}-${operation.path}`} className="bg-port-card px-3 py-2.5 hover:bg-port-border/20">
                     <div className="flex items-start gap-2">
                       <span className={`mt-0.5 w-16 shrink-0 rounded border px-1.5 py-0.5 text-center text-[11px] font-bold ${METHOD_STYLE[operation.method] || 'text-gray-300 border-port-border'}`}>
@@ -291,9 +316,9 @@ function RestReferenceView() {
                 {filtered.length === 0 && <div className="bg-port-card p-8 text-center text-sm text-gray-500">No operations match these filters.</div>}
               </div>
             </div>
-            {limit < filtered.length && (
-              <button type="button" onClick={() => setLimit((value) => value + PAGE_SIZE)} className="block mx-auto rounded-lg border border-port-border bg-port-card px-4 py-2 text-sm text-white hover:border-port-accent">
-                Show {Math.min(PAGE_SIZE, filtered.length - limit)} more
+            {remaining > 0 && (
+              <button type="button" onClick={showMore} className="block mx-auto rounded-lg border border-port-border bg-port-card px-4 py-2 text-sm text-white hover:border-port-accent">
+                Show {Math.min(PAGE_SIZE, remaining)} more
               </button>
             )}
           </div>
@@ -324,6 +349,12 @@ function EventCatalogView() {
       && (coverage === 'all' || event.contractStatus === coverage)
       && (!needle || `${event.event} ${event.summary} ${event.domain}`.toLowerCase().includes(needle)));
   }, [catalog, coverage, direction, domain, query]);
+
+  const { visible: visibleEvents, remaining: remainingEvents, showMore: showMoreEvents } = usePagedList(
+    events,
+    PAGE_SIZE,
+    `${coverage}|${direction}|${domain}|${query}`,
+  );
 
   if (error) return <div className="p-6 text-port-error">Event catalog unavailable: {error}</div>;
   if (!catalog) return <div className="p-6"><BrailleSpinner text="Loading event catalog" /></div>;
@@ -376,7 +407,7 @@ function EventCatalogView() {
       </div>
 
       <div className="rounded-xl border border-port-border overflow-hidden divide-y divide-port-border">
-        {events.map((event) => (
+        {visibleEvents.map((event) => (
           <div key={event.event} className="bg-port-card px-3 py-3 hover:bg-port-border/20">
             <div className="flex items-start gap-3">
               <RadioTower size={15} className="mt-1 shrink-0 text-port-accent" />
@@ -400,6 +431,11 @@ function EventCatalogView() {
         ))}
         {events.length === 0 && <div className="bg-port-card p-8 text-center text-sm text-gray-500">No events match these filters.</div>}
       </div>
+      {remainingEvents > 0 && (
+        <button type="button" onClick={showMoreEvents} className="block mx-auto rounded-lg border border-port-border bg-port-card px-4 py-2 text-sm text-white hover:border-port-accent">
+          Show {Math.min(PAGE_SIZE, remainingEvents)} more
+        </button>
+      )}
     </div>
   );
 }
@@ -505,6 +541,15 @@ function AgentToolsView() {
 export default function ApiExplorer() {
   const { tab = 'catalog' } = useParams();
   const navigate = useNavigate();
+  const [apiCatalog, setApiCatalog] = useState(null);
+  const [apiCatalogError, setApiCatalogError] = useState('');
+  const [apiCatalogRequested, setApiCatalogRequested] = useState(false);
+
+  useEffect(() => {
+    if ((tab !== 'catalog' && tab !== 'rest') || apiCatalogRequested) return;
+    setApiCatalogRequested(true);
+    getApiCatalog({ silent: true }).then(setApiCatalog).catch((err) => setApiCatalogError(err.message));
+  }, [tab, apiCatalogRequested]);
 
   if (!VALID_TABS.has(tab)) return <Navigate to="/api-reference/catalog" replace />;
 
@@ -525,8 +570,8 @@ export default function ApiExplorer() {
       <RouteTabsHeader tabs={TABS} activeTab={tab} ariaLabel="API Explorer sections" />
       <div role="tabpanel" aria-labelledby="api-explorer-panel-heading" className="min-h-0 flex-1 overflow-auto">
         <h2 id="api-explorer-panel-heading" className="sr-only">{activeTabLabel}</h2>
-        {tab === 'catalog' && <CatalogView />}
-        {tab === 'rest' && <RestReferenceView />}
+        {tab === 'catalog' && <CatalogView catalog={apiCatalog} error={apiCatalogError} />}
+        {tab === 'rest' && <RestReferenceView catalog={apiCatalog} catalogError={apiCatalogError} />}
         {tab === 'events' && <EventCatalogView />}
         {tab === 'tools' && <AgentToolsView />}
       </div>
