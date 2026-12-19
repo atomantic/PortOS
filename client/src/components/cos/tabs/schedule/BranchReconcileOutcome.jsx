@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatCount, formatDateTime } from '../../../../lib/formatters';
-import { retireBranchReconcileCheckout, retireSupersededBranchReconcileCheckout, refreshBranchReconcileInventory } from '../../../../services/apiAgents.js';
+import { retireBranchReconcileCheckout, retireSupersededBranchReconcileCheckout, refreshBranchReconcileInventory, getBranchReconcileOutcomes } from '../../../../services/apiAgents.js';
 import useMounted from '../../../../hooks/useMounted';
 import { isHttpUrl } from '../../../../lib/urlNormalize';
 
@@ -104,6 +104,22 @@ export default function BranchReconcileOutcome({ outcomes, apps }) {
   const latestOutcomes = useRef(outcomes);
   const mounted = useMounted();
   useLayoutEffect(() => { latestOutcomes.current = outcomes; }, [outcomes]);
+  // The list carries counts only; a row's full inventory loads once it is opened
+  // and again whenever the stored outcome's updatedAt moves past the loaded copy.
+  const [openApps, setOpenApps] = useState(NONE);
+  const [details, setDetails] = useState({});
+  const detailRequests = useRef(new Map());
+  useEffect(() => {
+    for (const appId of openApps) {
+      const stored = outcomes?.[appId];
+      if (!stored || details[appId]?.updatedAt === stored.updatedAt || detailRequests.current.get(appId) === stored.updatedAt) continue;
+      detailRequests.current.set(appId, stored.updatedAt);
+      getBranchReconcileOutcomes(appId, { silent: true })
+        .then(result => { if (result?.outcomes?.[appId]) setDetails(current => ({ ...current, [appId]: result.outcomes[appId] })); })
+        .catch(() => {})
+        .finally(() => { if (detailRequests.current.get(appId) === stored.updatedAt) detailRequests.current.delete(appId); });
+    }
+  }, [openApps, outcomes, details]);
   const refreshStatus = refreshStates.source === outcomes ? refreshStates.values : {};
   const retiredKeys = retired.source === outcomes ? retired.keys : NONE;
   if (!outcomes || !Object.keys(outcomes).length) return null;
@@ -130,21 +146,30 @@ export default function BranchReconcileOutcome({ outcomes, apps }) {
   return (
     <div className="mx-4 mb-3 space-y-2 text-xs">
       {Object.entries(outcomes).map(([appId, storedOutcome]) => {
-        const outcome = (refreshed.source === outcomes && refreshed.values[appId]) || storedOutcome;
+        const loaded = details[appId]?.updatedAt === storedOutcome.updatedAt ? details[appId] : null;
+        const outcome = (refreshed.source === outcomes && refreshed.values[appId]) || loaded || storedOutcome;
+        // Counts-only outcome: the arrays have not been loaded for this row yet.
+        const summaryOnly = !Array.isArray(outcome.remaining) && typeof outcome.remainingCount === 'number';
         const recorded = Array.isArray(outcome.remaining) ? outcome.remaining.filter(entry => !retiredKeys.has(checkoutKey(appId, entry))) : null;
         const historical = recorded?.filter(entry => entry.checkoutMissing || entry.branchMissing) || [];
         const remaining = recorded?.filter(entry => !entry.checkoutMissing && !entry.branchMissing && entry.reason !== 'remote-branch-held') ?? null;
         const remote = [...(outcome.remoteInventory?.reported || []), ...(recorded?.filter(entry => entry.reason === 'remote-branch-held') || [])];
         // Sweep interruptions and retirement can leave an incomplete outcome
         // with no recorded work. This does not establish a newly drained scan.
-        const incompleteEmptyInventory = outcome.status === 'incomplete' && outcome.observedAt && remaining?.length === 0 && historical.length === 0;
+        const remainingCount = summaryOnly ? outcome.remainingCount : remaining?.length;
+        const historicalCount = summaryOnly ? outcome.historicalCount ?? 0 : historical.length;
+        const incompleteEmptyInventory = outcome.status === 'incomplete' && outcome.observedAt && remainingCount === 0 && historicalCount === 0;
         return (
-          <details key={appId} className="rounded border border-port-border p-2">
+          <details key={appId} className="rounded border border-port-border p-2"
+            onToggle={event => {
+              const isOpen = event.currentTarget.open;
+              setOpenApps(current => (current.has(appId) === isOpen ? current : (next => { if (isOpen) next.add(appId); else next.delete(appId); return next; })(new Set(current))));
+            }}>
             <summary className="cursor-pointer text-gray-300">
               {apps?.find(app => app.id === appId)?.name || (appId === 'null' ? 'Repository' : appId)}
               {' · '}{incompleteEmptyInventory ? 'No remaining recorded work' : STATUS_LABELS[outcome.status] || 'Outcome unavailable'}
-              {remaining && ` · ${formatCount(remaining.length)} remaining`}
-              {historical.length > 0 && ` · ${formatCount(historical.length)} unresolved missing checkouts`}
+              {typeof remainingCount === 'number' && ` · ${formatCount(remainingCount)} remaining`}
+              {historicalCount > 0 && ` · ${formatCount(historicalCount)} unresolved missing checkouts`}
             </summary>
             <div className="mt-2 space-y-2 text-gray-400">
               <p>{outcome.observedAt ? `Last inventory: ${formatDateTime(outcome.observedAt)}` : 'No readable inventory yet.'}</p>
@@ -169,7 +194,8 @@ export default function BranchReconcileOutcome({ outcomes, apps }) {
                   </ul>
                 </details>
               )}
-              {!remaining && <p>Remaining work is unknown.</p>}
+              {summaryOnly && <p role="status">Loading inventory…</p>}
+              {!summaryOnly && !remaining && <p>Remaining work is unknown.</p>}
               <ul className="space-y-2 max-h-64 overflow-y-auto">
                 {(remaining || []).map((entry, index) => <InventoryEntry key={`${entry.path || entry.branch || entry.issue || entry.reason}:${index}`} appId={appId} entry={entry} onRetired={markRetired} />)}
               </ul>

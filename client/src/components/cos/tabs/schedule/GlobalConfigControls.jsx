@@ -1,5 +1,6 @@
 import { Link } from '../../../../lib/router/index.js';
 import { useState, useEffect } from 'react';
+import useTaskPrompt from '../../../../hooks/useTaskPrompt';
 import useFieldDraft from '../../../../hooks/useFieldDraft';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_TASK_TYPES, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, ISSUE_AUTHOR_FILTER_TASK_TYPES, SWARM_TASK_TYPES } from '../../constants';
 import { FormField } from '../../../ui/FormField';
@@ -23,7 +24,11 @@ import { pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, managedAgentO
 
 export default function GlobalConfigControls({ taskType, config, onUpdate, onTrigger, category: _category, providers, providersLoaded = true, activeProviderId, apps, appsStatus, updating, setUpdating, allTaskTypes, improvementDisabled, dataInputCatalog, onDirtyChange }) {
   const [editingPrompt, setEditingPrompt] = useState(false);
-  const [promptValue, setPromptValue] = useState(config.prompt || '');
+  // The list payload omits prompt bodies; they load when the drawer opens.
+  // `null` = not loaded yet (distinct from a loaded, empty prompt).
+  const { detail: promptDetail, error: promptError, setPrompt: setLoadedPrompt } = useTaskPrompt(taskType, config.hasCustomPrompt);
+  const loadedPrompt = promptDetail?.prompt || '';
+  const [promptValue, setPromptValue] = useState('');
   // Every save routes through here so `updating` covers the whole in-flight PATCH:
   // RunTaskButton (client/src/AGENTS.md's "gate on in-flight saves, not just the
   // form" rule) can't fire against the pre-edit value and Esc can't close the
@@ -54,11 +59,9 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
   );
   const pins = useTaskModelPins({ taskType, config, providers, activeProviderId, onUpdate, onBusyChange: setUpdating });
 
-  useEffect(() => {
-    if (!editingPrompt) {
-      setPromptValue(config.prompt || '');
-    }
-  }, [config.prompt, editingPrompt]);
+    useEffect(() => {
+    if (!editingPrompt) setPromptValue(loadedPrompt);
+  }, [loadedPrompt, editingPrompt]);
 
   const activeApps = apps?.filter(app => !app.archived) || [];
 
@@ -67,14 +70,17 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
   const handleSavePrompt = async () => {
     const prompt = promptValue.trim() === '' ? null : promptValue;
     const ok = await runUpdate({ prompt }).catch(() => false);
-    if (ok !== false) setEditingPrompt(false);
+    if (ok !== false) {
+      setLoadedPrompt(prompt);
+      setEditingPrompt(false);
+    }
   };
 
   const status = config.status || {};
   const userInvokable = config.invocation?.userInvokable !== false;
   const invocationDescription = config.invocation?.description || 'Runs as part of another automation and is not directly invokable.';
 
-  const hasUnsavedPrompt = editingPrompt && promptValue !== (config.prompt || '');
+  const hasUnsavedPrompt = editingPrompt && promptValue !== loadedPrompt;
   const dirty = Boolean(hasUnsavedPrompt || edit.hasUnsavedSchedule || labelsDraft.isDirty || descriptionDraft.isDirty);
   // Report unsaved drafts to the drawer; clear on unmount so the flag can't stick.
   useEffect(() => {
@@ -179,6 +185,9 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
 
         <PromptEditor
           config={config}
+          stagePrompts={promptDetail?.stagePrompts ?? null}
+          promptLoaded={promptDetail !== null}
+          promptError={promptError}
           promptValue={promptValue}
           setPromptValue={setPromptValue}
           editingPrompt={editingPrompt}

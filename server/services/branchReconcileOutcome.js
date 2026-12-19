@@ -89,11 +89,17 @@ export async function getBranchReconcileInventory(appId) {
   return change ? (await persistInventories([[appId, change]])).get(appId) : outcome;
 }
 
-export async function annotateMissingCheckouts(status) {
-  const outcomes = status?.tasks?.['branch-reconcile']?.reconcileOutcomes;
-  const targets = Object.entries(outcomes ?? {}).filter(([, outcome]) => hasInventory(outcome));
-  if (!targets.length) return status;
+/** Rows whose checkout or branch no longer exists: unresolved history, not current work. */
+const isHistoricalRow = row => Boolean(row.checkoutMissing || row.branchMissing);
 
+/**
+ * Read-only: observes Git for the recorded inventories and annotates missing
+ * checkouts in memory. Persisting is left to an explicit refresh or a scheduled
+ * reconcile, so a GET never writes task-schedule.json.
+ */
+async function observeOutcomes(outcomes) {
+  const targets = Object.entries(outcomes ?? {}).filter(([, outcome]) => hasInventory(outcome));
+  if (!targets.length) return { ...outcomes };
   const snapshot = await readScheduleSnapshot();
   const observations = await mapWithConcurrency(targets, 8, async ([appId]) => {
     const app = await getAppById(appId);
@@ -101,16 +107,47 @@ export async function annotateMissingCheckouts(status) {
     return { appId, outcome, change: app ? await observeInventory(app, outcome) : null };
   });
   const current = new Map(Object.entries(outcomes));
-  const updates = [];
   for (const { appId, outcome, change } of observations) {
-    current.set(appId, outcome);
-    if (change) updates.push([appId, change]);
+    current.set(appId, outcome && change ? { ...outcome, remaining: change.remaining } : outcome);
   }
-  if (updates.length) {
-    for (const [appId, outcome] of await persistInventories(updates)) current.set(appId, outcome);
-  }
-  status.tasks['branch-reconcile'].reconcileOutcomes = Object.fromEntries([...current].filter(([, outcome]) => outcome));
+  return Object.fromEntries([...current].filter(([, outcome]) => outcome));
+}
+
+export async function annotateMissingCheckouts(status) {
+  const outcomes = status?.tasks?.['branch-reconcile']?.reconcileOutcomes;
+  if (outcomes) status.tasks['branch-reconcile'].reconcileOutcomes = await observeOutcomes(outcomes);
   return status;
+}
+
+/** Counts and status without the per-row checkout and remote inventory arrays. */
+function summarizeOutcome({ remaining, remoteInventory, retired, ...rest }) {
+  const rows = Array.isArray(remaining) ? remaining : null;
+  return {
+    ...rest,
+    remainingCount: rows ? rows.filter(row => !isHistoricalRow(row) && row.reason !== 'remote-branch-held').length : null,
+    historicalCount: rows ? rows.filter(isHistoricalRow).length : 0,
+    remoteCount: (remoteInventory?.reported?.length ?? 0) + (rows ? rows.filter(row => row.reason === 'remote-branch-held').length : 0),
+    retiredCount: Array.isArray(retired) ? retired.length : 0,
+  };
+}
+
+export function compactBranchReconcileOutcomes(status) {
+  const task = status?.tasks?.['branch-reconcile'];
+  if (task?.reconcileOutcomes) {
+    task.reconcileOutcomes = Object.fromEntries(Object.entries(task.reconcileOutcomes)
+      .map(([appId, outcome]) => [appId, summarizeOutcome(outcome)]));
+  }
+  return status;
+}
+
+/** Full per-app inventories on demand, optionally for one app, annotated in memory. */
+export async function getBranchReconcileOutcomes({ appId } = {}) {
+  const schedule = await readScheduleSnapshot();
+  const perApp = schedule.executions?.['task:branch-reconcile']?.perApp ?? {};
+  const stored = Object.fromEntries(Object.entries(perApp)
+    .filter(([id, record]) => record?.branchReconcileOutcome && (appId === undefined || id === appId))
+    .map(([id, record]) => [id, record.branchReconcileOutcome]));
+  return observeOutcomes(stored);
 }
 
 const RETIRED_CHECKOUTS_KEPT = 20;

@@ -369,6 +369,8 @@ export const getCosDecisionSummary = (options) => request('/cos/decisions/summar
 // Task Schedule (Configurable Intervals)
 export const getCosUpcomingTasks = (limit = 10, options) => request(`/cos/upcoming?${new URLSearchParams({ limit })}`, options);
 export const getCosSchedule = (options) => request('/cos/schedule', options);
+export const getCosTaskPrompt = (taskType, options) => request(`/cos/schedule/task/${encodeURIComponent(taskType)}/prompt`, options);
+export const getBranchReconcileOutcomes = (appId, options) => request(`/cos/schedule/branch-reconcile${appId ? `?appId=${encodeURIComponent(appId)}` : ''}`, options);
 // Unified task interval update
 export const updateCosTaskInterval = (taskType, settings, options = {}) => {
   const autopilot = settings?.taskMetadata?.musicVideoAutopilot;

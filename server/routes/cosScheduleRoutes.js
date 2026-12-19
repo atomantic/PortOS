@@ -7,6 +7,7 @@ import {
   cosScheduleTriggerBodySchema,
   cosScheduleUnparkBodySchema,
   branchReconcileRefreshBodySchema,
+  branchReconcileOutcomesQuerySchema,
   heldCheckoutRetireBodySchema,
   scheduleTaskSettingsSchema,
   maintenanceRunStartSchema,
@@ -26,8 +27,23 @@ const router = Router();
 
 // GET /api/cos/schedule - Get full schedule status
 router.get('/schedule', asyncHandler(async (req, res) => {
-  const { annotateMissingCheckouts } = await import('../services/branchReconcileOutcome.js');
-  res.json(await annotateMissingCheckouts(await taskSchedule.getScheduleStatus()));
+  const { annotateMissingCheckouts, compactBranchReconcileOutcomes } = await import('../services/branchReconcileOutcome.js');
+  // Read-only and compact: prompt bodies and checkout inventories load on demand.
+  res.json(compactBranchReconcileOutcomes(await annotateMissingCheckouts(await taskSchedule.getScheduleStatus())));
+}));
+
+// GET /api/cos/schedule/branch-reconcile[?appId=] - full per-app checkout inventories
+router.get('/schedule/branch-reconcile', asyncHandler(async (req, res) => {
+  const { appId } = validateRequest(branchReconcileOutcomesQuerySchema, req.query);
+  const { getBranchReconcileOutcomes } = await import('../services/branchReconcileOutcome.js');
+  res.json({ outcomes: await getBranchReconcileOutcomes({ appId }) });
+}));
+
+// GET /api/cos/schedule/task/:taskType/prompt - prompt bodies the list payload omits
+router.get('/schedule/task/:taskType/prompt', asyncHandler(async (req, res) => {
+  const detail = await taskSchedule.getTaskPromptDetail(req.params.taskType);
+  if (!detail) throw new ServerError('Task type not found', { status: 404, code: 'TASK_TYPE_NOT_FOUND' });
+  res.json(detail);
 }));
 
 // GET /api/cos/upcoming - Get upcoming tasks preview

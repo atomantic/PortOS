@@ -5,7 +5,7 @@ import { execGit } from '../lib/execGit.js';
 import { atomicWrite, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { getAppById } from './apps.js';
 import { dashboardEvents } from './dashboardEvents.js';
-import { annotateMissingCheckouts, getBranchReconcileOutcome, recordBranchReconcileOutcome } from './branchReconcileOutcome.js';
+import { annotateMissingCheckouts, compactBranchReconcileOutcomes, getBranchReconcileOutcome, getBranchReconcileOutcomes, recordBranchReconcileOutcome } from './branchReconcileOutcome.js';
 import { ensureExecutionRecord, readScheduleSnapshot, updateSchedule } from './taskScheduleStore.js';
 
 vi.mock('../lib/fileUtils.js', async importOriginal => {
@@ -82,56 +82,39 @@ describe('schedule branch inventory annotations', () => {
     }
   });
 
-  it('persists pruned rows from multiple apps in one schedule queue turn', async () => {
+  it('annotates pruned rows from multiple apps in memory without any schedule write', async () => {
     const first = await seedOutcome('one', [missingRow('fix/one')]);
     const second = await seedOutcome('two', [missingRow('fix/two')]);
     vi.clearAllMocks();
 
     const status = await annotateMissingCheckouts(scheduleStatus({ one: first, two: second }));
 
-    expect(readJSONFile).toHaveBeenCalledTimes(2);
-    expect(updateSchedule).toHaveBeenCalledTimes(1);
-    expect(atomicWrite).toHaveBeenCalledTimes(1);
     for (const appId of ['one', 'two']) {
-      const outcome = getOutcomes(status)[appId];
-      expect(outcome.remaining).toEqual([]);
-      expect(await getBranchReconcileOutcome(appId)).toEqual(outcome);
+      expect(getOutcomes(status)[appId].remaining).toEqual([]);
+      expect((await getBranchReconcileOutcome(appId)).remaining).toEqual(appId === 'one' ? first.remaining : second.remaining);
     }
+    expect(updateSchedule).not.toHaveBeenCalled();
+    expect(atomicWrite).not.toHaveBeenCalled();
   });
 
-  it('allows unrelated writes during Git observation and returns newer inventory without overwriting it', async () => {
-    const original = await seedOutcome('racing', [missingRow('fix/old')]);
-    const started = Promise.withResolvers();
-    const release = Promise.withResolvers();
-    execGit.mockImplementation(async args => {
-      if (args[0] === 'show-ref') {
-        started.resolve();
-        await release.promise;
-      }
-      return absentBranch(args);
-    });
+  it('serves full inventories on demand, narrowed to one app, still without writing', async () => {
+    await seedOutcome('one', [missingRow('fix/one')]);
+    const two = await seedOutcome('two', [{ branch: 'fix/two', reason: 'remote-branch-held' }]);
+    vi.clearAllMocks();
 
-    const annotation = annotateMissingCheckouts(scheduleStatus({ racing: original }));
-    let writer;
-    try {
-      await Promise.race([started.promise, annotation.then(() => {
-        throw new Error('Schedule annotation finished without inspecting the ref');
-      })]);
-      const writeCompleted = vi.fn();
-      writer = updateSchedule(schedule => {
-        ensureExecutionRecord(schedule, 'security').count = 17;
-        return { changed: true };
-      }).then(writeCompleted);
-      await vi.waitFor(() => expect(writeCompleted).toHaveBeenCalledOnce(), { timeout: 3000 });
-      const newer = await seedOutcome('racing', [{ branch: 'fix/new', reason: 'remote-branch-held' }]);
+    expect(Object.keys(await getBranchReconcileOutcomes())).toEqual(expect.arrayContaining(['one', 'two']));
+    expect(await getBranchReconcileOutcomes({ appId: 'two' })).toEqual({ two });
+    expect(updateSchedule).not.toHaveBeenCalled();
+    expect(atomicWrite).not.toHaveBeenCalled();
+  });
 
-      release.resolve();
-      expect(getOutcomes(await annotation).racing).toEqual(newer);
-      expect(await getBranchReconcileOutcome('racing')).toEqual(newer);
-      expect((await readScheduleSnapshot()).executions['task:security'].count).toBe(17);
-    } finally {
-      release.resolve();
-      await Promise.allSettled([annotation, writer]);
-    }
+  it('compacts outcomes to counts, dropping the checkout and remote arrays', () => {
+    const rows = [{ branch: 'a', reason: 'x' }, { branch: 'b', reason: 'remote-branch-held' }, { branch: 'c', branchMissing: true, reason: 'x' }];
+    const status = compactBranchReconcileOutcomes(scheduleStatus({
+      one: { status: 'incomplete', reason: 'r', updatedAt: 'u', remaining: rows, remoteInventory: { reported: ['x', 'y'] }, retired: [{}] },
+      two: { status: 'incomplete' },
+    }));
+    expect(getOutcomes(status).one).toEqual({ status: 'incomplete', reason: 'r', updatedAt: 'u', remainingCount: 1, historicalCount: 1, remoteCount: 3, retiredCount: 1 });
+    expect(getOutcomes(status).two).toMatchObject({ remainingCount: null, historicalCount: 0 });
   });
 });

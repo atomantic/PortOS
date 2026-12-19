@@ -183,6 +183,21 @@ async function getScheduleFailureParkStatus() {
   return { tasks };
 }
 
+const isCustomPrompt = (taskType, prompt) => typeof prompt === 'string' && prompt !== DEFAULT_TASK_PROMPTS[taskType];
+
+/** One task's prompt bodies, kept out of the list payload. Null when the task type is unknown. */
+export async function getTaskPromptDetail(taskType) {
+  const interval = (await loadSchedule()).tasks[taskType];
+  if (!interval) return null;
+  const stages = interval.taskMetadata?.pipeline?.stages;
+  return {
+    taskType,
+    prompt: interval.prompt ?? null,
+    stagePrompts: stages?.length > 0 ? stages.map(stage => DEFAULT_TASK_PROMPTS[stage.promptKey] || null) : null,
+    hasCustomPrompt: isCustomPrompt(taskType, interval.prompt),
+  };
+}
+
 export async function getScheduleStatus({ failureParksOnly = false } = {}) {
   if (failureParksOnly) return getScheduleFailureParkStatus();
 
@@ -255,8 +270,12 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
 
     const auditMeta = getAuditScheduleMetadata(taskType);
     const suggestedAfter = normalizeSuggestedAfter(interval.suggestedAfter ?? AUDIT_SUGGESTED_AFTER[taskType], taskType);
+    // The prompt bodies are the bulk of this payload and no list row renders
+    // them; the drawer loads them from getTaskPromptDetail() on demand.
+    const { prompt: storedPrompt, ...intervalFields } = interval;
     const taskStatus = {
-      ...interval,
+      ...intervalFields,
+      hasCustomPrompt: isCustomPrompt(taskType, storedPrompt),
       ...auditMeta,
       displayName: scheduleTaskDisplayName(taskType, interval, auditMeta),
       labels: interval.labels || [],
@@ -307,9 +326,7 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
 
     // Include default stage prompts for pipeline tasks so UI can display them
     if (interval.taskMetadata?.pipeline?.stages?.length > 0) {
-      taskStatus.stagePrompts = interval.taskMetadata.pipeline.stages.map(stage =>
-        DEFAULT_TASK_PROMPTS[stage.promptKey] || null
-      );
+      taskStatus.hasPipelinePrompts = true;
     }
 
     // Surface agent-managed flags so the UI can lock the corresponding toggles

@@ -18,6 +18,7 @@ import {
   getOnDemandRequests,
   clearOnDemandRequest,
   getScheduleStatus,
+  getTaskPromptDetail,
   applyOnDemandRunResets,
   queuePerpetualRefill,
   acknowledgeSwarmCleanupRefill,
@@ -1441,6 +1442,16 @@ describe('taskSchedule', () => {
       expect(status.tasks.security).not.toHaveProperty('adjustedIntervalMs')
     })
 
+    it('omits prompt bodies from the list and serves them from getTaskPromptDetail', async () => {
+      mockSchedule({ tasks: { security: { type: 'cron', cronExpression: '* * * * *', enabled: true, prompt: 'custom body' } } })
+      const status = await getScheduleStatus()
+      expect(status.tasks.security).not.toHaveProperty('prompt')
+      expect(status.tasks.security).not.toHaveProperty('stagePrompts')
+      expect(status.tasks.security.hasCustomPrompt).toBe(true)
+      expect(await getTaskPromptDetail('security')).toMatchObject({ taskType: 'security', prompt: 'custom body', stagePrompts: null, hasCustomPrompt: true })
+      expect(await getTaskPromptDetail('no-such-task')).toBeNull()
+    })
+
     it('shows a legacy global execution with no per-app history and accepts its first app run', async () => {
       mockSchedule({ executions: { 'task:security': { lastRun: null, count: 3 } } })
       const status = await getScheduleStatus()
@@ -1458,7 +1469,7 @@ describe('taskSchedule', () => {
       expect((await getScheduleStatus()).tasks['branch-reconcile'].reconcileOutcomes).toEqual({ 'app-1': outcome });
     });
 
-    it('refreshes missing inventory in the schedule response and persists current rows', async () => {
+    it('refreshes missing inventory in the schedule response without persisting it', async () => {
       const row = { branch: 'fix/example', path: '/example/gone', head: 'a'.repeat(40), reason: 'checkout-retained' };
       mockSchedule({ executions: { 'task:branch-reconcile': { perApp: { 'app-1': { branchReconcileOutcome: { status: 'incomplete', remaining: [row] } } } } } });
       getAppById.mockResolvedValue({ id: 'app-1', repoPath: '/example' });
@@ -1466,7 +1477,7 @@ describe('taskSchedule', () => {
       reconcileInventoryRows.mockResolvedValueOnce([]);
       const status = await annotateMissingCheckouts(await getScheduleStatus());
       expect(status.tasks['branch-reconcile'].reconcileOutcomes['app-1'].remaining).toEqual([]);
-      expect((await getBranchReconcileOutcome('app-1')).remaining).toEqual([]);
+      expect((await getBranchReconcileOutcome('app-1')).remaining).toEqual([row]);
     });
 
     beforeEach(() => {

@@ -8,6 +8,7 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const api = vi.hoisted(() => ({
   getCodeReviewDefaults: vi.fn(),
   getCosSchedule: vi.fn(),
+  getCosTaskPrompt: vi.fn().mockResolvedValue({ prompt: null, stagePrompts: null, hasCustomPrompt: false }),
   triggerCosOnDemandTask: vi.fn(),
   unparkCosScheduledTask: vi.fn(),
   updateCosTaskInterval: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('../../ui/Toast', () => ({ default: toast }));
 vi.mock('../../../services/apiReview.js', () => ({ getCodeReviewDefaults: api.getCodeReviewDefaults }));
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosSchedule: api.getCosSchedule,
+  getCosTaskPrompt: api.getCosTaskPrompt,
   triggerCosOnDemandTask: api.triggerCosOnDemandTask,
   unparkCosScheduledTask: api.unparkCosScheduledTask,
   updateCosTaskInterval: api.updateCosTaskInterval,

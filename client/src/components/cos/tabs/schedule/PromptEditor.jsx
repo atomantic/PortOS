@@ -18,11 +18,12 @@ const STAGE_ICONS = [
 // fallback (see TabPills' `iconRow` gate).
 const FALLBACK_STAGE_ICON = Shapes;
 
-export default function PromptEditor({ config, promptValue, setPromptValue, editingPrompt, setEditingPrompt, handleSavePrompt, updating, activeApps }) {
+export default function PromptEditor({ config, stagePrompts, promptLoaded = true, promptError = null, promptValue, setPromptValue, editingPrompt, setEditingPrompt, handleSavePrompt, updating, activeApps }) {
   const tabPrefix = useId();
   const stages = pipelineStages(config);
-  const stagePrompts = config.stagePrompts;
-  const hasPipeline = stages?.length > 0 && stagePrompts?.length > 0;
+  // Prompt bodies load on demand, so a pipeline is recognised from the list
+  // row's flag until its stage prompts arrive.
+  const hasPipeline = stages?.length > 0 && (stagePrompts?.length > 0 || config.hasPipelinePrompts === true);
   const [activeTab, setActiveTab] = useState(0);
 
   useEffect(() => {
@@ -67,11 +68,15 @@ export default function PromptEditor({ config, promptValue, setPromptValue, edit
       <div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-sm text-gray-400">Task Prompt</span>
-          {!editingPrompt && (
+          {!editingPrompt && promptLoaded && (
             <button onClick={() => setEditingPrompt(true)} className="text-xs text-port-accent hover:text-port-accent/80">Edit</button>
           )}
         </div>
-        {editingPrompt ? (
+        {!promptLoaded ? (
+          <div className="bg-port-bg border border-port-border rounded px-3 py-2 text-xs text-gray-400" role={promptError ? 'alert' : 'status'}>
+            {promptError ? `Prompt unavailable: ${promptError}` : 'Loading prompt…'}
+          </div>
+        ) : editingPrompt ? (
           <div className="space-y-2">
             <textarea
               aria-label="Task prompt"
@@ -84,7 +89,7 @@ export default function PromptEditor({ config, promptValue, setPromptValue, edit
             />
             <div className="flex gap-2">
               <button onClick={handleSavePrompt} disabled={updating} className="port-btn port-btn-primary">Save Prompt</button>
-              <button onClick={() => { setPromptValue(config.prompt || ''); setEditingPrompt(false); }} disabled={updating} className="px-3 py-1.5 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors">Cancel</button>
+              <button onClick={() => setEditingPrompt(false)} disabled={updating} className="px-3 py-1.5 text-sm bg-port-border hover:bg-port-border/80 text-white rounded transition-colors">Cancel</button>
             </div>
             {activeApps.length > 0 && (
               <p className="text-xs text-gray-500">
@@ -132,7 +137,7 @@ export default function PromptEditor({ config, promptValue, setPromptValue, edit
         />
         <div role="tabpanel" id={tabPanelId(tabPrefix, activeTab)} aria-labelledby={tabButtonId(tabPrefix, activeTab)}
           className="bg-port-bg px-3 py-2 text-xs text-gray-400 font-mono max-h-64 overflow-y-auto">
-          <pre className="whitespace-pre-wrap break-words">{stagePrompts[activeTab] || 'No prompt configured'}</pre>
+          <pre className="whitespace-pre-wrap break-words">{!stagePrompts ? (promptError ? `Prompt unavailable: ${promptError}` : 'Loading prompt…') : stagePrompts[activeTab] || 'No prompt configured'}</pre>
         </div>
       </div>
       <p className="text-xs text-gray-500 mt-2">Stage prompts use the default templates. Edit the main task prompt to override all stages with a single prompt.</p>
