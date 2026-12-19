@@ -211,7 +211,7 @@ export default function CollectionPickerShell({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed bg-port-card border border-port-border rounded-lg shadow-xl z-[100] p-1.5 flex flex-col max-h-dvh-cap"
+      className="fixed bg-port-card port-opaque-surface border border-port-border rounded-lg shadow-xl z-[100] p-1.5 flex flex-col max-h-dvh-cap"
       style={{
         left: style?.left ?? `${VIEWPORT_PADDING}px`,
         top: style?.top ?? `${VIEWPORT_PADDING}px`,

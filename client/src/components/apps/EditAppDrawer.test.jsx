@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
 import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from '../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../lib/router/index.js';
 
 // Mock the API surface EditAppDrawer touches on mount, plus the work-tracker
 // resolver and the update path used on save.
@@ -109,6 +109,36 @@ afterEach(() => {
 });
 
 describe('EditAppDrawer tabbed layout', () => {
+  it('guards route exits while dirty but allows switching drawer tabs', async () => {
+    const onClose = vi.fn();
+    render(
+      <MemoryRouter initialEntries={['/apps/app-1?appTab=general']}>
+        <Link to="/elsewhere">Leave editor</Link>
+        <Routes>
+          <Route path="/apps/:id" element={<EditAppDrawer app={APP} onClose={onClose} onSave={() => {}} />} />
+          <Route path="/elsewhere" element={<div>Elsewhere</div>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await screen.findByRole('tab', { name: 'General' });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Changed' } });
+    await openTab('Commands');
+    expect(screen.queryByText('Discard your unsaved app settings and leave?')).not.toBeInTheDocument();
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByText('Leave editor'));
+    expect(screen.getByText('Discard your unsaved app settings and leave?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(onClose).not.toHaveBeenCalled();
+    await openTab('General');
+    expect(screen.getByLabelText('Name')).toHaveValue('Changed');
+    fireEvent.click(screen.getByText('Leave editor'));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it('stores the owner’s app commands without keeping the PM2 controls visible', async () => {
     renderDrawer({ app: { ...APP, apiPort: 9000, startCommands: ['npm run dev'] } });
     await openTab('Commands');

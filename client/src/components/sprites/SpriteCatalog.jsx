@@ -56,7 +56,7 @@ function CatalogCard({ record, thumbPath, onOpen, onRenamed, onDeleted }) {
             type="button"
             onClick={saveRename}
             disabled={busy}
-            className="flex items-center gap-1 px-2 py-1 text-xs bg-port-accent hover:bg-blue-600 text-white rounded disabled:opacity-50"
+            className="port-studio-btn port-studio-btn-primary flex items-center gap-1"
           >
             <Check className="w-3.5 h-3.5" /> {busy ? 'Saving…' : 'Save'}
           </button>

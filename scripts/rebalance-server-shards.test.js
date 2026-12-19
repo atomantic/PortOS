@@ -78,13 +78,38 @@ describe('rebalanceServerShards', () => {
     ));
     expect(result.unpinnedShardMs).toEqual(expectedRemainder);
 
-    // Every heavy suite is assigned, and the predicted totals stay tightly balanced.
+    // Every heavy suite is assigned to a separate shard, attaining the
+    // lower bound imposed by the longest indivisible parallel file.
     for (const heavy of ['heavyA', 'heavyB', 'heavyC', 'heavyD']) {
       expect(result.manifest.owners[`server/lib/${heavy}.test.js`]).toBeGreaterThanOrEqual(1);
     }
-    const spread = Math.max(...result.predictedShardMs) - Math.min(...result.predictedShardMs);
-    expect(spread).toBeLessThanOrEqual(15000);
+    expect([...result.predictedShardMs].sort((a, b) => a - b)).toEqual([12000, 18000, 24000, 30000]);
     expect(formatShardPrediction(result)).toContain('Ratio (max/min):');
+  });
+
+  it('accounts for capture time separately from parallel work when assigning heavy suites', () => {
+    const timings = [
+      { file: 'server/captureA.test.js', ms: 16000 },
+      { file: 'server/captureB.test.js', ms: 6000 },
+      { file: 'server/captureC.test.js', ms: 4000 },
+      ...Array.from({ length: 8 }, (_, i) => ({ file: `server/parallel${i}.test.js`, ms: 8000 })),
+    ];
+    const exclusiveFiles = timings.slice(0, 3).map(({ file }) => file);
+    const result = rebalanceServerShards({
+      timings, allFiles: timings.map(({ file }) => file), shardCount: 2,
+      exclusiveFiles, workerCount: 4, thresholdMs: 0, coLocatedGroups: [],
+    });
+    const owners = result.manifest.owners;
+    // Flat LPT would assign capture A, B and three parallel files to shard 1.
+    // Capture-aware assignment leaves B and C on shard 2 and only two parallel
+    // files on shard 1, avoiding a longer serial floor on that shard.
+    expect(owners['server/captureA.test.js']).toBe(1);
+    expect(owners['server/captureB.test.js']).toBe(2);
+    expect(owners['server/captureC.test.js']).toBe(2);
+    expect(result.shardLoads[0]).toEqual({ captureMs: 16000, parallelMs: 16000, maxParallelMs: 8000 });
+    expect(result.predictedShardMs).toEqual([24000, 22000]);
+    expect(formatShardPrediction(result)).toContain('parallel 16.0s work across 4 workers');
+    expect(formatShardPrediction(result)).toContain('capture 16.0s');
   });
 
   it('is deterministic for a given timing input regardless of input order', () => {

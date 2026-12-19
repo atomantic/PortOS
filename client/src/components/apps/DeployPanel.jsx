@@ -68,7 +68,7 @@ export default function DeployPanel({
               buttons[buttons.length - 1]?.focus();
             }
           }}
-          className="fixed z-50 max-w-[calc(100vw-1rem)] overflow-auto rounded-lg border border-port-border bg-port-card shadow-xl"
+          className="fixed z-50 max-w-[calc(100vw-1rem)] overflow-auto rounded-lg border border-port-border bg-port-card port-opaque-surface shadow-xl"
         >
           {popover === 'options' ? (
             <div className="p-2">

@@ -40,14 +40,14 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
   const savedPrompt = board?.style?.prompt || '';
   const savedNegative = board?.style?.negativePrompt || '';
 
-  const styleIdentity = `${board?.style?.composedAt || ''}\0${savedPrompt}\0${savedNegative}`;
-  const [seenStyle, setSeenStyle] = useState(styleIdentity);
+  const [seenStyle, setSeenStyle] = useState({ boardId: board?.id, prompt: savedPrompt, negative: savedNegative });
   const [prompt, setPrompt] = useState(savedPrompt);
   const [negative, setNegative] = useState(savedNegative);
-  if (seenStyle !== styleIdentity) {
-    setSeenStyle(styleIdentity);
-    setPrompt(savedPrompt);
-    setNegative(savedNegative);
+  const boardChanged = seenStyle.boardId !== board?.id;
+  if (boardChanged || seenStyle.prompt !== savedPrompt || seenStyle.negative !== savedNegative) {
+    setSeenStyle({ boardId: board?.id, prompt: savedPrompt, negative: savedNegative });
+    if (boardChanged || prompt.trim() === seenStyle.prompt.trim()) setPrompt(savedPrompt);
+    if (boardChanged || negative.trim() === seenStyle.negative.trim()) setNegative(savedNegative);
   }
 
   const [composing, setComposing] = useState(false);
@@ -162,6 +162,8 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
       toast.error('Could not compose a board style from the item analyses');
       return null;
     }
+    setPrompt(updated.style.prompt);
+    setNegative(updated.style.negativePrompt || '');
     onBoardChange(updated);
     toast.success('Style prompt updated from saved pin analyses');
     return updated;

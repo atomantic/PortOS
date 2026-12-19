@@ -32,14 +32,14 @@ export default function DownloadModal({ download, file, error, sharing, progress
       <div className="flex flex-wrap items-center gap-3">
         {!tooLarge && (
           <button type="button" disabled={!file || sharing} onClick={onSave}
-            className="min-h-[44px] rounded bg-port-accent text-port-bg px-4 disabled:opacity-50">
+            className="port-btn port-btn-primary min-h-[44px]">
             {sharing ? 'Saving…' : 'Save'}
           </button>
         )}
         <button type="button" onClick={onClose} className="min-h-[44px] px-3">Close</button>
         <a href={assetDownloadUrl(download.url)} download={download.filename} data-native-download onClick={onClose}
           target="_blank" rel="noopener noreferrer"
-          className={tooLarge ? 'min-h-[44px] inline-flex items-center rounded bg-port-accent text-port-bg px-4' : 'min-h-[44px] inline-flex items-center text-sm text-port-accent'}>
+          className={tooLarge ? 'port-btn port-btn-primary min-h-[44px] inline-flex items-center' : 'min-h-[44px] inline-flex items-center text-sm text-port-accent'}>
           Browser download
         </a>
       </div>

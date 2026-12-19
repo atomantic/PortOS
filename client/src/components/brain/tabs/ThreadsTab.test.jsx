@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import Brain from '../../../pages/Brain';
 
 vi.mock('../../../services/socket', async () => {
@@ -18,7 +18,7 @@ const threadApi = vi.hoisted(() => ({ updateThread: vi.fn() }));
 vi.mock('../../../services/apiBrainThreads.js', () => ({ updateThread: threadApi.updateThread , listThreads: vi.fn(), getThread: vi.fn(), createThread: vi.fn(), deleteThread: vi.fn(), addThreadRef: vi.fn(), removeThreadRef: vi.fn() }));
 vi.mock('../../ui/Toast');
 
-import { listThreads, getThread, updateThread, createThread, addThreadRef } from '../../../services/apiBrainThreads.js';
+import { listThreads, getThread, updateThread, createThread, addThreadRef, deleteThread } from '../../../services/apiBrainThreads.js';
 import ThreadsTab from './ThreadsTab';
 import socket from '../../../services/socket';
 
@@ -320,5 +320,102 @@ describe('ThreadsTab', () => {
 
     expect(await screen.findByText('Pinned loop')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Threads', selected: true })).toBeInTheDocument();
+  });
+});
+
+describe('ThreadsTab unsaved draft guard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listThreads.mockResolvedValue({ threads: ROWS, total: ROWS.length });
+    getThread.mockImplementation(async (id) => ({ ...ROWS.find((r) => r.id === id), notes: 'body', resolvedRefs: RESOLVED }));
+  });
+
+  const renderGuarded = async () => {
+    render(
+      <MemoryRouter initialEntries={['/brain/threads?thread=op']}>
+        <Routes>
+          <Route path="/brain/threads" element={<><ThreadsTab /><Location /></>} />
+          <Route path="/brain/notes" element={<p>Notes page</p>} />
+        </Routes>
+        <Link to="/brain/notes">Other tab</Link>
+      </MemoryRouter>,
+    );
+    return screen.findByLabelText('Title');
+  };
+
+  it('closes a clean drawer without asking', async () => {
+    await renderGuarded();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close thread' })); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('location').textContent).toBe('');
+  });
+
+  it('asks before the x button discards an edited draft, and keeps editing on cancel', async () => {
+    const title = await renderGuarded();
+    fireEvent.change(title, { target: { value: 'Edited loop' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close thread' })); });
+
+    const confirm = screen.getByRole('group', { name: 'Discard unsaved changes to Plain loop' });
+    expect(confirm).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toBe('?thread=op');
+    expect(screen.getByLabelText('Title')).toHaveValue('Edited loop');
+
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByRole('group', { name: /Discard unsaved/ })).toBeNull();
+    expect(screen.getByLabelText('Title')).toHaveValue('Edited loop');
+    expect(updateThread).not.toHaveBeenCalled();
+  });
+
+  it('closes the drawer once the discard is confirmed', async () => {
+    const title = await renderGuarded();
+    fireEvent.change(title, { target: { value: 'Edited loop' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close thread' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('location').textContent).toBe('');
+  });
+
+  it('parks navigation to another Brain tab until the draft is discarded', async () => {
+    const title = await renderGuarded();
+    fireEvent.change(title, { target: { value: 'Edited loop' } });
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Other tab', hidden: true })); });
+
+    expect(screen.queryByText('Notes page')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Discard unsaved changes to Plain loop' })).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(await screen.findByText('Notes page')).toBeInTheDocument();
+  });
+
+  it('arms beforeunload only while the draft is unsaved and releases it after a save', async () => {
+    updateThread.mockImplementation(async (_id, patch) => ({ ...ROWS[2], ...patch }));
+    const title = await renderGuarded();
+    const unloadEvent = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(unloadEvent()).toBe(false);
+
+    fireEvent.change(title, { target: { value: 'Edited loop' } });
+    expect(unloadEvent()).toBe(true);
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(updateThread).toHaveBeenCalled();
+    await waitFor(() => expect(unloadEvent()).toBe(false));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close thread' })); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('does not park its own close when an edited thread is deleted', async () => {
+    deleteThread.mockResolvedValue({});
+    const title = await renderGuarded();
+    fireEvent.change(title, { target: { value: 'Edited loop' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete thread' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
+
+    expect(deleteThread).toHaveBeenCalledWith('op', { silent: true });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('group', { name: /Discard unsaved/ })).toBeNull();
   });
 });

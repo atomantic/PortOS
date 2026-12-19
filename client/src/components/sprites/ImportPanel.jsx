@@ -59,7 +59,7 @@ export default function ImportPanel({ onImported }) {
     <>
       <button
         onClick={() => setOpen(true)}
-        className="flex items-center gap-2 px-3 py-1.5 bg-port-accent hover:bg-blue-600 text-white rounded text-sm"
+        className="port-btn port-btn-primary flex items-center gap-2"
       >
         <Download className="w-4 h-4" /> Import
       </button>
@@ -99,7 +99,7 @@ export default function ImportPanel({ onImported }) {
           <button
             onClick={runImport}
             disabled={importing || !sourceRoot}
-            className="flex items-center gap-2 px-3 py-1.5 bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white rounded text-sm"
+            className="port-btn port-btn-primary flex items-center gap-2"
           >
             {importing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
             {importing ? 'Importing…' : 'Run Import'}

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { MemoryRouter, useLocation, useNavigate } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, useLocation, useNavigate } from '../../../lib/router/index.js';
 
 // ── Mock toast ────────────────────────────────────────────────────────────────
 const mockToast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
@@ -824,6 +824,138 @@ describe('NotesTab preview rendering', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'the other note' })); });
     expect(api.getNote).toHaveBeenLastCalledWith('a', 'second.md', { silent: true });
     expect(screen.getByRole('heading', { name: 'second' })).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toContain('note=second.md');
+  });
+});
+
+describe('NotesTab unsaved edit guard', () => {
+  const note = (name, content = name) => ({
+    path: `${name}.md`, name, folder: '', size: 12, tags: [],
+    modifiedAt: '2026-09-11T00:00:00Z', content, body: content, backlinks: []
+  });
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    api.getNotesVaults.mockResolvedValue([{ id: 'a', name: 'Vault A' }, { id: 'b', name: 'Vault B' }]);
+    api.scanNotesVault.mockResolvedValue({ notes: [note('first'), note('second')], total: 2 });
+    api.getNotesVaultFolders.mockResolvedValue({ folders: [] });
+    api.getNotesVaultTags.mockResolvedValue({ tags: [] });
+    api.getNote.mockImplementation((_vault, path) => Promise.resolve(note(path.replace('.md', ''))));
+  });
+
+  const renderGuarded = async () => {
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/brain/notes']}>
+          <NotesTab />
+          <Location />
+          <PathName />
+          <Link to="/brain/threads">Other tab</Link>
+        </MemoryRouter>,
+      );
+    });
+    await act(async () => { fireEvent.click(screen.getByText('first')); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Edit' })); });
+    return screen.getByRole('textbox', { name: 'Note content' });
+  };
+  const confirmRow = () => screen.queryByRole('group', { name: 'Discard unsaved edits to first' });
+  const unloadPrevented = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  function PathName() {
+    return <output data-testid="pathname">{useLocation().pathname}</output>;
+  }
+
+  it('does not ask while the note is unchanged', async () => {
+    await renderGuarded();
+    await act(async () => { fireEvent.click(screen.getByText('second')); });
+    expect(confirmRow()).toBeNull();
+    expect(screen.getByTestId('location').textContent).toContain('note=second.md');
+    expect(unloadPrevented()).toBe(false);
+  });
+
+  it('asks before another note replaces an edited buffer and keeps the edit on cancel', async () => {
+    const editor = await renderGuarded();
+    fireEvent.change(editor, { target: { value: 'edited' } });
+    await act(async () => { fireEvent.click(screen.getByText('second')); });
+
+    expect(confirmRow()).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toContain('note=first.md');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(confirmRow()).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Note content' })).toHaveValue('edited');
+  });
+
+  it('opens the other note once the discard is confirmed', async () => {
+    const editor = await renderGuarded();
+    fireEvent.change(editor, { target: { value: 'edited' } });
+    await act(async () => { fireEvent.click(screen.getByText('second')); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+
+    expect(confirmRow()).toBeNull();
+    expect(screen.getByTestId('location').textContent).toContain('note=second.md');
+    expect(await screen.findByRole('heading', { name: 'second' })).toBeInTheDocument();
+    expect(api.updateNote).not.toHaveBeenCalled();
+  });
+
+  it('asks before switching vaults', async () => {
+    const editor = await renderGuarded();
+    fireEvent.change(editor, { target: { value: 'edited' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Vault' }), { target: { value: 'b' } });
+
+    expect(confirmRow()).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toContain('vault=a');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(screen.getByTestId('location').textContent).toContain('vault=b');
+  });
+
+  it('asks before Cancel discards the edit, then restores the saved text', async () => {
+    const editor = await renderGuarded();
+    fireEvent.change(editor, { target: { value: 'edited' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+
+    expect(confirmRow()).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Note content' })).toHaveValue('edited');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(screen.queryByRole('textbox', { name: 'Note content' })).toBeNull();
+    expect(confirmRow()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('textbox', { name: 'Note content' })).toHaveValue('first');
+  });
+
+  it('cancels a clean edit without asking', async () => {
+    await renderGuarded();
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    expect(confirmRow()).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Note content' })).toBeNull();
+  });
+
+  it('parks a route exit and arms beforeunload until the edit is discarded', async () => {
+    const editor = await renderGuarded();
+    fireEvent.change(editor, { target: { value: 'edited' } });
+    expect(unloadPrevented()).toBe(true);
+
+    await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Other tab' })); });
+    expect(screen.getByTestId('pathname').textContent).toBe('/brain/notes');
+    expect(screen.getByRole('group', { name: 'Discard unsaved edits to first' })).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Discard' })); });
+    expect(screen.getByTestId('pathname').textContent).toBe('/brain/threads');
+  });
+
+  it('releases both guards once the note is saved', async () => {
+    api.updateNote.mockResolvedValue(note('first', 'edited'));
+    const editor = await renderGuarded();
+    fireEvent.change(editor, { target: { value: 'edited' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Save/ })); });
+
+    expect(api.updateNote).toHaveBeenCalled();
+    expect(unloadPrevented()).toBe(false);
+    await act(async () => { fireEvent.click(screen.getByText('second')); });
+    expect(confirmRow()).toBeNull();
     expect(screen.getByTestId('location').textContent).toContain('note=second.md');
   });
 });

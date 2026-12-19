@@ -68,7 +68,7 @@ export default function FilmLookPreview({
   const filtered = built?.active && !showOriginal;
   const splitActive = split && filtered;
   const btnCls = (on) => `inline-flex min-h-[44px] items-center gap-1 rounded px-2 py-0.5 text-[10px] pointer-fine:sm:min-h-0 ${
-    on ? 'bg-port-accent text-port-bg font-medium' : 'port-media-overlay hover:bg-port-border/80'
+    on ? 'bg-port-accent text-port-on-accent font-medium' : 'port-media-overlay hover:bg-port-border/80'
   }`;
 
   const frameEl = (

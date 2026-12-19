@@ -142,13 +142,16 @@ describe.skipIf(!chrome)('mood board in Chromium', () => {
 
   it('starts the board prompt collapsed and preserves edits across collapse and expand', async () => {
     const { page } = await openBoard(fixture, { width: 1440, height: 1000 }, 1400, [], { description: 'Original direction' });
-    const summary = page.locator('summary').filter({ hasText: /^Board prompt$/ });
+    const summary = page.locator('summary').filter({ hasText: /^Board prompt(?:\s*Unsaved)?$/ });
+    const unsaved = summary.getByText('Unsaved', { exact: true });
     const field = page.getByLabel('Board prompt', { exact: true });
     await expect.poll(() => field.isVisible()).toBe(false);
+    expect(await unsaved.isVisible()).toBe(false);
     await summary.click();
     await field.fill('Unsaved direction');
     await summary.click();
     await expect.poll(() => field.isVisible()).toBe(false);
+    await expect.poll(() => unsaved.isVisible()).toBe(true);
     await summary.focus();
     await page.keyboard.press('Enter');
     expect(await field.inputValue()).toBe('Unsaved direction');

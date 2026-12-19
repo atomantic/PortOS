@@ -99,7 +99,7 @@ export default function MainAnchorStage({
               type="button"
               onClick={() => generate('main')}
               disabled={!mode || !!pendingJobs.main}
-              className="flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded bg-port-accent px-3 py-1.5 text-sm text-white hover:bg-blue-600 disabled:opacity-50"
+              className="port-btn port-btn-primary flex min-h-9 flex-1 items-center justify-center gap-1.5"
             >
               {pendingJobs.main ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
               {pendingJobs.main ? 'Rendering…' : mainCandidates.length ? 'Regenerate' : 'Generate candidate'}

@@ -263,11 +263,32 @@ describe('system color scheme following', () => {
 
     fireEvent.click(follow);
     await waitFor(() => expect(follow).toBeChecked());
-    fireEvent.click(screen.getByRole('button', { name: /Toggle day\/night mode/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to night theme: Classic Midnight' }));
     await waitFor(() => expect(follow).not.toBeChecked());
     expect(document.documentElement.dataset.portTheme).toBe('classic-midnight');
     expect(localStorage.getItem('portos-theme-mode')).toBe('manual');
     await waitFor(() => expect(settings).toEqual({ theme: 'classic-midnight', themeMode: 'manual' }));
+  });
+
+  it('previews themes transiently without persisting storage or server settings', async () => {
+    mockColorScheme(true);
+    mockSettings({ theme: 'classic-midnight', themeMode: 'manual' });
+    const { result } = renderHook(() => useTheme());
+    await waitFor(() => expect(result.current.themeId).toBe('classic-midnight'));
+
+    const putsBefore = globalThis.fetch.mock.calls.filter(([, options]) => options?.method === 'PUT').length;
+    localStorage.setItem('portos-theme', 'classic-midnight');
+
+    act(() => result.current.previewTheme('classic-noon'));
+    await waitFor(() => expect(document.documentElement.dataset.portTheme).toBe('classic-noon'));
+    expect(result.current.themeId).toBe('classic-midnight');
+    expect(localStorage.getItem('portos-theme')).toBe('classic-midnight');
+    expect(globalThis.fetch.mock.calls.filter(([, options]) => options?.method === 'PUT').length).toBe(putsBefore);
+
+    act(() => result.current.clearPreview());
+    await waitFor(() => expect(document.documentElement.dataset.portTheme).toBe('classic-midnight'));
+    expect(localStorage.getItem('portos-theme')).toBe('classic-midnight');
+    expect(globalThis.fetch.mock.calls.filter(([, options]) => options?.method === 'PUT').length).toBe(putsBefore);
   });
 });
 

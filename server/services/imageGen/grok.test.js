@@ -149,18 +149,35 @@ describe('grok provider — generateImage', () => {
     await closeChild();
   });
 
-  it('explains a restricted tool failure from the structured event stream', async () => {
+  it('stops a restricted image render at the first native save denial and explains the failure', async () => {
     const failed = vi.fn();
     imageGenEvents.on('failed', failed);
     await grok.generateImage({ prompt: 'a fox' });
     const { child } = spawnCalls[0];
     const event = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated image: permission denied /private/out.png' } }] };
-    child.stdout.emit('data', Buffer.from(`${JSON.stringify(event)}\n{"type":"end"}\n`));
+    const denial = JSON.stringify(event);
+    child.stdout.emit('data', Buffer.from(denial.slice(0, 40)));
+    expect(child.kill).not.toHaveBeenCalled();
+    child.stdout.emit('data', Buffer.from(`${denial.slice(40)}\n`));
+    expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+    child.stdout.emit('data', Buffer.from(`${denial}\n`));
+    expect(child.kill.mock.calls.filter(([signal]) => signal === 'SIGTERM')).toHaveLength(1);
+    expect(failed).not.toHaveBeenCalled();
     await closeChild(0, 1);
     imageGenEvents.off('failed', failed);
     const error = failed.mock.calls[0][0].error;
     expect(error).toContain('could not save the image');
-    expect(error).not.toContain('/private');
+    expect(error).not.toMatch(/\/private\/|canceled/i);
+  });
+
+  it.each(['operator', 'legacy'])('does not stop an unrestricted %s run on streaming text', async (mode) => {
+    if (mode === 'legacy') catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.legacy);
+    await grok.generateImage({ prompt: 'a fox', grokOperatorRender: mode === 'operator' });
+    const { child } = spawnCalls[0];
+    const event = { type: 'tool_call_update', status: 'failed', content: [{ content: { text: 'Failed to save generated image: permission denied' } }] };
+    child.stdout.emit('data', Buffer.from(`${JSON.stringify(event)}\n`));
+    expect(child.kill).not.toHaveBeenCalled();
+    await closeChild();
   });
 
   it('spawns scoped grok with the prompt staged inside the sandbox', async () => {

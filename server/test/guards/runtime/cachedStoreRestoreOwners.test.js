@@ -4,7 +4,7 @@ import { DEFAULT_EXCLUDES } from '../../../services/backup/excludes.js';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
-const RESTORE_FILE = 'services/backup/restore.js';
+const RESTORE_FILE = 'services/backup/restoreOwners.js';
 // The store implementation itself, not a store.
 const STORE_IMPLEMENTATIONS = new Set(['lib/jsonIo.js']);
 

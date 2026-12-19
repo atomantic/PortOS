@@ -8,7 +8,7 @@
  * any enabled image service and is the board's reference image — the same
  * role a universe's base-style probe plays.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ImageIcon, X } from '../icons';
 import Modal from '../ui/Modal';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
@@ -17,11 +17,13 @@ import MoodBoardPromptEditor from './MoodBoardPromptEditor';
 import MoodBoardTaste from './MoodBoardTaste';
 import useMoodBoardStyleActions from './useMoodBoardStyleActions';
 
-export default function MoodBoardStylePanel({ board, onBoardChange }) {
+export default function MoodBoardStylePanel({ board, onBoardChange, onStyleDirtyChange }) {
   const [previewOpen, setPreviewOpen] = useState(false);
 
   const { poster, analysis, editor } = useMoodBoardStyleActions({ board, onBoardChange });
   const { jobId, handleComplete, posterSrc } = poster;
+
+  useEffect(() => { onStyleDirtyChange?.(editor.styleDirty); }, [editor.styleDirty, onStyleDirtyChange]);
 
   return (
     <section aria-label="Board style" className="min-w-0 bg-port-card border border-port-border rounded-md p-3 space-y-3">
