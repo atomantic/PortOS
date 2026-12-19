@@ -1,5 +1,6 @@
 /**
- * Record events make the short-lived shared nav read snapshots stale at once.
+ * Clears shared nav read snapshots when record or connect events make them stale.
+ *
  * Kept apart from apiNavNames.js because that module is also imported by
  * non-browser graphs that have no socket or React packages installed.
  */
