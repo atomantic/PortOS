@@ -145,7 +145,7 @@ export default function AppQualityRunner({ app, children }) {
     <details className="text-xs"><summary className="cursor-pointer text-port-accent">Selected checks ({taskTypes.length})</summary><p className="mt-1">{selectedCategories.map(category => category.label).join(', ') || emptySelectionMessage}</p></details>
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" onClick={start} disabled={busy || Boolean(runDisabledReason)}
-        className="px-3 py-2 pointer-coarse:min-h-11 rounded bg-port-accent text-port-bg text-sm font-medium disabled:opacity-50">{taskTypes.length === 1 ? 'Run now' : `Run ${taskTypes.length} checks now`}</button>
+        className="port-btn port-btn-primary pointer-coarse:min-h-11">{taskTypes.length === 1 ? 'Run now' : `Run ${taskTypes.length} checks now`}</button>
       <button type="button" className={RUNNER_ACTION} onClick={() => setParams(previous => {
         const next = new URLSearchParams(previous);
         if (showArchived) next.delete('qualityHistory'); else next.set('qualityHistory', 'archived');

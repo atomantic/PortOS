@@ -335,7 +335,7 @@ function WalkSourceFrames({ recordId, runId, onSaved = () => {} }) {
             title={data.editable
               ? 'Rebuild this loop from the clip already on disk — no new render'
               : 'This run is locked — see below'}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white rounded text-xs"
+            className="port-studio-btn port-studio-btn-primary flex items-center gap-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${redriving ? 'animate-spin' : ''}`} />
             {redriving ? 'Re-deriving…' : 'Re-derive from clip'}

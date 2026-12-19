@@ -1233,7 +1233,7 @@ html[data-port-theme] :is(.bg-port-border, [class~="bg-port-border/50"]):is([cla
   color: rgb(var(--port-control-text)) !important;
 }
 
-html[data-port-theme] .bg-port-accent {
+html[data-port-theme] :is(.bg-port-accent, .port-btn-primary, .port-studio-btn-primary) {
   box-shadow: var(--port-shadow-interactive);
 }
 

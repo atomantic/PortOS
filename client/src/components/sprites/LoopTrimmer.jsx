@@ -393,7 +393,7 @@ export default function LoopTrimmer({
           title={!source?.trimmable
             ? 'This source is read-only — pick a packaged walk run to save a new trim'
             : enabled.size < 2 ? 'Keep at least 2 frames' : undefined}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-port-accent hover:bg-blue-600 disabled:opacity-50 text-white rounded text-sm"
+          className="port-btn port-btn-primary flex items-center gap-1.5"
         >
           <Save className="w-4 h-4" /> {saving ? 'Saving…' : `Save trim (${enabled.size}/${frameCount})`}
         </button>
