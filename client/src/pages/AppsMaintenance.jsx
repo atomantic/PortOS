@@ -14,6 +14,7 @@ import { IssueRows } from '../components/apps/tabs/IssuesTab';
 import PullRequestsTab from '../components/apps/tabs/PullRequestsTab';
 import useAppsForgeLists, { FORGE_LIST_KINDS } from '../components/apps/maintenance/useAppsForgeLists';
 import { useSidebarAppsState } from '../hooks/useSidebarApps';
+import { useForgeRetry } from '../components/apps/maintenance/useForgeRetry.js';
 import { formatCount } from '../lib/formatters';
 
 // Each group uses the app tab’s actions, with the aggregate owning fetches and search.
@@ -55,7 +56,7 @@ function groupApps(apps, entries, field, query) {
     if (entry.status === 'error' && !entry.data) { failed.push({ app, message: entry.error }); continue; }
     const data = entry.data;
     if (data.transient) {
-      failed.push({ app, message: [data.headline || `Couldn't reach the forge (${data.reason})`, data.remedy].filter(Boolean).join(' — ') });
+      failed.push({ app, data, message: [data.headline || `Couldn't reach the forge (${data.reason})`, data.remedy].filter(Boolean).join(' — ') });
       continue;
     }
     if (NO_FORGE_REASONS[data.reason]) { noForge.push({ app, reason: NO_FORGE_REASONS[data.reason] }); continue; }
@@ -67,11 +68,32 @@ function groupApps(apps, entries, field, query) {
   return { groups, failed, noForge, pending, total };
 }
 
+function ForgeFailureRow({ app, data, message, retryApp }) {
+  const retry = useForgeRetry(data);
+  return (
+    <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-port-warning/30 bg-port-warning/10 text-sm">
+      <AlertTriangle size={14} className="text-port-warning shrink-0" />
+      <span className="flex-1 min-w-0 break-words">
+        <span className="text-white">{app.name}</span>
+        <span className="text-gray-400"> · {retry.message || message}</span>
+      </span>
+      <button
+        type="button"
+        onClick={() => retryApp(app.id)}
+        disabled={retry.waiting}
+        className="px-2.5 py-1 min-h-7 pointer-coarse:min-h-9 rounded-md border border-port-border text-xs text-gray-300 hover:text-white hover:bg-port-border/60 disabled:opacity-50"
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
+
 export default function AppsMaintenance() {
   const { pathname } = useLocation();
   const activeTab = tabForPath(pathname);
   const { apps, loaded: appsLoaded, error: appsError, refetch: refetchApps } = useSidebarAppsState();
-  const { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged } = useAppsForgeLists(apps, { firstKind: activeTab.kind });
+  const { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged } = useAppsForgeLists(apps, { activeKind: activeTab.kind });
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -82,8 +104,8 @@ export default function AppsMaintenance() {
   const view = grouped[activeTab.kind];
   const loadedCount = apps.length - view.pending;
   const loading = !appsLoaded || view.pending > 0;
-  const tabs = TABS.map(tab => ({ ...tab, count: grouped[tab.kind].total }));
-  const anyLoading = Object.values(lists).some(entries => Object.values(entries).some(entry => entry.status === 'loading'));
+  const tabs = TABS.map(tab => ({ ...tab, count: Object.keys(lists[tab.kind]).length ? grouped[tab.kind].total : undefined }));
+  const anyLoading = Object.values(lists[activeTab.kind]).some(entry => entry.status === 'loading');
 
   return (
     <PageLayout
@@ -136,21 +158,8 @@ export default function AppsMaintenance() {
 
         {appsError && !appsLoaded && <ListLoadError what="apps" error={appsError} onRetry={refetchApps} />}
 
-        {view.failed.map(({ app, message }) => (
-          <div key={app.id} className="flex items-center gap-2 px-3 py-2 rounded-lg border border-port-warning/30 bg-port-warning/10 text-sm">
-            <AlertTriangle size={14} className="text-port-warning shrink-0" />
-            <span className="flex-1 min-w-0 break-words">
-              <span className="text-white">{app.name}</span>
-              <span className="text-gray-400"> · {message}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => retryApp(app.id)}
-              className="px-2.5 py-1 min-h-7 pointer-coarse:min-h-9 rounded-md border border-port-border text-xs text-gray-300 hover:text-white hover:bg-port-border/60"
-            >
-              Retry
-            </button>
-          </div>
+        {view.failed.map(({ app, data, message }) => (
+          <ForgeFailureRow key={app.id} app={app} data={data} message={message} retryApp={retryApp} />
         ))}
 
         {view.groups.map(({ app, items, data, refreshing }) => (

@@ -11,6 +11,7 @@ import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import IssueFilterToolbar, { IssueFilterEmptyState, IssueLabelFilters, useIssueFilters } from './IssueFilterToolbar';
 import IssueRunSettingsBar, { useIssueRunSettings } from './IssueRunSettingsBar';
 import IssueRow from './IssueRow';
+import { useForgeRetry } from '../maintenance/useForgeRetry.js';
 import useIssueRuns, { runKey } from './useIssueRuns';
 
 const FORGE_LABEL = { github: 'GitHub', gitlab: 'GitLab' };
@@ -100,6 +101,8 @@ export default function IssuesTab({ appId, appName }) {
 
   useEffect(() => { load(); }, [load]);
 
+  const retry = useForgeRetry(data);
+
   if (loading && !data) return <BrailleSpinner text="Loading issues" />;
 
   const forgeLabel = FORGE_LABEL[data?.forge] || 'Issues';
@@ -114,7 +117,7 @@ export default function IssuesTab({ appId, appName }) {
 
   return (
     <div className="space-y-4">
-      <IssueFilterToolbar filters={filters} forgeLabel={forgeLabel} fullName={data?.fullName} load={load} loading={loading} />
+      <IssueFilterToolbar filters={filters} forgeLabel={forgeLabel} fullName={data?.fullName} load={load} loading={loading} refreshDisabled={retry.waiting} />
 
       {error && (
         <Banner tone="error" size="md" icon={AlertTriangle}>
@@ -124,8 +127,10 @@ export default function IssuesTab({ appId, appName }) {
 
       {!error && unavailable && (
         <Banner tone="warning" size="md" icon={AlertTriangle}>
-          {data.headline || `Couldn't reach ${forgeLabel}`} ({data.reason})
-          {data.remedy ? ` — ${data.remedy}.` : ''}
+          {retry.message || <>
+            {data.headline || `Couldn't reach ${forgeLabel}`} ({data.reason})
+            {data.remedy ? ` — ${data.remedy}.` : ''}
+          </>}
         </Banner>
       )}
 

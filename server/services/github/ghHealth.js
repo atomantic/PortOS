@@ -1,5 +1,6 @@
 /** Probe GitHub CLI reachability and resolve authenticated GitHub credentials. */
 
+import { createSingleFlight } from '../../lib/singleFlight.js';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { execGh, GITHUB_HOST, ghCredentialCacheKey, ghRateLimitExceeded } from './ghCli.js';
@@ -144,6 +145,7 @@ export function ghRemedy(status, { hostname = null } = {}) {
 // working github.com credential and a broken enterprise one (or the reverse), so
 // one process-wide verdict would report the wrong forge's health — the same
 // host-keying prWatcher's self-login cache already needs.
+const healthProbes = createSingleFlight();
 const ghHealthCache = new Map();
 
 function probeGh(timeoutMs, hostname, env = null) {
@@ -185,11 +187,13 @@ export async function checkGhHealth({ force = false, timeoutMs = GH_PROBE_TIMEOU
   // A null env means the probe inherits process.env, so key off the same view.
   const probeEnv = env || process.env;
   const host = (hostname || probeEnv.GH_HOST || GITHUB_HOST).toLowerCase();
-  const key = ghCredentialCacheKey(host, probeEnv);
+  const key = JSON.stringify([ghCredentialCacheKey(host, probeEnv), probeEnv.GH_CONFIG_DIR,
+    probeEnv.HOME, probeEnv.XDG_CONFIG_HOME, probeEnv.PATH]);
   const cached = ghHealthCache.get(key);
   if (!force && cached && (now - cached.at) < GH_HEALTH_TTL_MS) return cached.health;
 
-  const { status, detail } = classifyGhProbe(await probeGh(timeoutMs, hostname, env));
+  const { status, detail } = classifyGhProbe(await healthProbes.run(JSON.stringify([key, hostname, timeoutMs]),
+    () => probeGh(timeoutMs, hostname, env)));
   const health = {
     status,
     ok: status === 'ok',

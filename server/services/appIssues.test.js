@@ -133,6 +133,18 @@ describe('listAppIssues — GitHub', () => {
     expect(execGh).not.toHaveBeenCalled();
   });
 
+  it('returns the quota retry time instead of the generic fetch failure', async () => {
+    execGh.mockRejectedValue(Object.assign(new Error('private CLI details'), {
+      code: 'GITHUB_QUOTA_WAIT', retryAt: Date.parse('2026-12-19T19:00:00Z'),
+    }));
+    const result = await listAppIssues(APP);
+    expect(result).toMatchObject({
+      reason: 'gh-rate-limited', transient: true, issues: [], retryAt: '2026-12-19T19:00:00.000Z',
+      headline: 'GitHub rate limit reached', remedy: null,
+    });
+    expect(JSON.stringify(result)).not.toContain('private CLI details');
+  });
+
   it('a failed / unparseable gh list is transient', async () => {
     execGh.mockRejectedValue(new Error('bad file descriptor'));
     const failed = await listAppIssues(APP);

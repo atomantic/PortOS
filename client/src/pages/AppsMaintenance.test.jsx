@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
@@ -73,7 +73,32 @@ describe('AppsMaintenance', () => {
     expect(await screen.findByText(/GitHub CLI is not signed in — run gh auth login/)).toBeInTheDocument();
     expect(screen.getByText(/Server unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/Not listed: Gamma \(no repo\)/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('tab', { name: /Pull Requests/ })).toHaveTextContent('1'));
+    expect(api.getAppPullRequests).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('tab', { name: /Pull Requests/ }));
+    expect(await screen.findByRole('region', { name: 'Beta' })).toHaveTextContent('Add widget');
+    expect(api.getAppPullRequests).toHaveBeenCalledTimes(APPS.length);
+  });
+
+  it('counts down a GitHub quota pause without calling either API again', async () => {
+    vi.useFakeTimers();
+    try {
+      const retryAt = new Date(Date.now() + 3000).toISOString();
+      api.getAppIssues.mockImplementation(async () => ({
+        forge: 'github', transient: true, reason: 'gh-rate-limited', retryAt,
+      }));
+      await act(async () => { renderAt('/apps/issues'); });
+      expect(screen.getAllByText(/GitHub rate limit reached · Retry in 3s/)).toHaveLength(APPS.length);
+      expect(screen.getAllByRole('button', { name: /^Retry$/ })[0]).toBeDisabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getAllByText(/Retry in 2s/)).toHaveLength(APPS.length);
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(screen.getAllByText(/You can retry now/)).toHaveLength(APPS.length);
+      expect(screen.getAllByRole('button', { name: /^Retry$/ })[0]).toBeEnabled();
+      expect(api.getAppIssues).toHaveBeenCalledTimes(APPS.length);
+      expect(api.getAppPullRequests).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('retries one failed app without reloading the rest', async () => {
@@ -153,13 +178,13 @@ describe('AppsMaintenance', () => {
     renderAt('/apps/pull-requests');
     const beta = await screen.findByRole('region', { name: 'Beta' });
     await waitFor(() => expect(api.getAppPullRequests).toHaveBeenCalledTimes(APPS.length));
-    await waitFor(() => expect(api.getAppIssues).toHaveBeenCalledTimes(APPS.length));
+    expect(api.getAppIssues).not.toHaveBeenCalled();
     await userEvent.click(within(beta).getByRole('button', { name: /^Merge$/ }));
     await userEvent.click(within(beta).getByRole('button', { name: 'Merge #7' }));
 
     expect(await within(beta).findByText('Updated pull request')).toBeInTheDocument();
     expect(api.getAppPullRequests.mock.calls.slice(APPS.length).map(([id]) => id)).toEqual(['app-beta']);
-    expect(api.getAppIssues).toHaveBeenCalledTimes(APPS.length);
+    expect(api.getAppIssues).not.toHaveBeenCalled();
   });
 
   it('waits for the app list instead of claiming there are no apps', () => {
