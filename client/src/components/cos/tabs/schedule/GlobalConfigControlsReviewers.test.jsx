@@ -7,6 +7,9 @@ const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 // Same hook stubs as GlobalConfigControls.test.jsx, but ReviewerPicker is REAL
 // here — these tests prove the picker + controls emit only what changed (#6208).
+vi.mock('../../../../hooks/useTaskPrompt', () => ({
+  default: () => ({ detail: { prompt: 'do the thing', stagePrompts: null, hasCustomPrompt: true }, error: null, setPrompt: () => {} }),
+}));
 vi.mock('../../../../hooks/useCodeReviewDefaults', () => ({
   useCodeReviewDefaults: () => ({
     reviewers: ['codex', 'antigravity'],

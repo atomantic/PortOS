@@ -6,6 +6,9 @@ const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 // The two hooks are the component's only API callers — stub them so the test
 // exercises the config controls, not the network.
+vi.mock('../../../../hooks/useTaskPrompt', () => ({
+  default: () => ({ detail: { prompt: 'do the thing', stagePrompts: null, hasCustomPrompt: true }, error: null, setPrompt: () => {} }),
+}));
 vi.mock('../../../../hooks/useCodeReviewDefaults', () => ({
   useCodeReviewDefaults: () => ({
     reviewers: ['copilot'],

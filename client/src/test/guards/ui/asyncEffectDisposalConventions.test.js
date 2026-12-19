@@ -59,6 +59,8 @@ afterAll(() => {
  * rows are meant to stay rare.
  */
 const ALLOWED = {
+  'src/components/cos/tabs/schedule/BranchReconcileOutcome.jsx':
+    'each inventory answer is stored under its appId with the updatedAt it was requested for and only read while that stamp matches the stored outcome, so a superseded answer is inert; a disposal flag would drop sibling in-flight loads when `details` re-runs the effect',
   'src/components/codeAnimation/CodeAnimationGallery.jsx':
     'deps are [items] of one fixed gallery query; each poster answer is applied by its own job id, so none can land under another record',
   'src/components/imageGen/useImageGenPageRuntime.js':

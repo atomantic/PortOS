@@ -4,10 +4,12 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 const retire = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
 const retireSuperseded = vi.hoisted(() => vi.fn());
+const loadOutcomes = vi.hoisted(() => vi.fn());
 vi.mock('../../../../services/apiAgents.js', () => ({
   retireBranchReconcileCheckout: retire,
   retireSupersededBranchReconcileCheckout: retireSuperseded,
   refreshBranchReconcileInventory: refresh,
+  getBranchReconcileOutcomes: loadOutcomes,
 }));
 
 import BranchReconcileOutcome from './BranchReconcileOutcome';
@@ -196,4 +198,18 @@ it('ignores a late refresh from an older schedule generation without discarding 
   await act(async () => finishOld({ appId: 'app-1', outcome: { status: 'drained', remaining: [] } }));
   expect(screen.getByText(/app-2 · No remaining work in last scan/)).toBeInTheDocument();
   expect(screen.getByText(/app-1 · Incomplete · 2 remaining/)).toBeInTheDocument();
+});
+
+describe('BranchReconcileOutcome on-demand inventory', () => {
+  it('shows counts from the compact list row and loads the full inventory when opened', async () => {
+    const summary = { status: 'incomplete', updatedAt: 'u1', observedAt: '2026-10-01T00:00:00Z', remainingCount: 1, historicalCount: 0, remoteCount: 0, retiredCount: 0 };
+    loadOutcomes.mockResolvedValue({ outcomes: { 'app-1': { ...summary, remaining: [{ branch: 'fix/loaded', reason: 'actionable' }] } } });
+    render(<BranchReconcileOutcome outcomes={{ 'app-1': summary }} apps={[{ id: 'app-1', name: 'Example App' }]} />);
+    expect(loadOutcomes).not.toHaveBeenCalled();
+    const details = screen.getByText(/Example App · Incomplete · 1 remaining/).closest('details');
+    // jsdom dispatches `toggle` on a later task; settle it and the load inside act.
+    await act(async () => { details.open = true; await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(await screen.findByText(/fix\/loaded: actionable/)).toBeTruthy();
+    expect(loadOutcomes).toHaveBeenCalledWith('app-1', { silent: true });
+  });
 });

@@ -40,8 +40,8 @@ describe('PromptEditor — pipeline stages past the icon table', () => {
       <PromptEditor
         config={{
           taskMetadata: { pipeline: { stages } },
-          stagePrompts: stages.map((stage) => `Prompt for ${stage.name}`),
         }}
+        stagePrompts={stages.map((stage) => `Prompt for ${stage.name}`)}
         promptValue=""
         setPromptValue={() => {}}
         editingPrompt={false}

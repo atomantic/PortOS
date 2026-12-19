@@ -24,6 +24,7 @@ vi.mock('../services/branchReconcileRefresh.js', () => ({ refreshBranchReconcile
 
 vi.mock('../services/taskSchedule.js', () => ({
   getScheduleStatus: vi.fn(),
+  getTaskPromptDetail: vi.fn(),
   getUpcomingTasks: vi.fn(),
   getTaskInterval: vi.fn(),
   shouldRunTask: vi.fn(),
@@ -184,6 +185,27 @@ describe('CoS Schedule Routes', () => {
       const recovered = await request(app).get('/api/cos/schedule');
       expect(recovered.status).toBe(200);
       expect(recovered.body).toEqual({ tasks: {}, onDemandRequests: [] });
+    });
+  });
+
+  describe('on-demand schedule detail', () => {
+    it('serves a task prompt and 404s an unknown task type', async () => {
+      app.use(errorMiddleware);
+      const detail = { taskType: 'security', prompt: 'p', stagePrompts: null, hasCustomPrompt: true };
+      taskSchedule.getTaskPromptDetail.mockResolvedValueOnce(detail).mockResolvedValueOnce(null);
+      const found = await request(app).get('/api/cos/schedule/task/security/prompt');
+      expect(found.status).toBe(200);
+      expect(found.body).toEqual(detail);
+      expect(taskSchedule.getTaskPromptDetail).toHaveBeenCalledWith('security');
+      expect((await request(app).get('/api/cos/schedule/task/nope/prompt')).status).toBe(404);
+    });
+
+    it('rejects unknown branch-reconcile query keys and serves inventories without writing', async () => {
+      app.use(errorMiddleware);
+      expect((await request(app).get('/api/cos/schedule/branch-reconcile?bogus=1')).status).toBe(400);
+      const response = await request(app).get('/api/cos/schedule/branch-reconcile');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ outcomes: {} });
     });
   });
 

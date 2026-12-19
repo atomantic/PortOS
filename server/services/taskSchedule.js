@@ -76,7 +76,7 @@ export {
   getDueTasks,
   getNextTaskType
 } from './taskScheduleEvaluator.js';
-export { getScheduleStatus, getUpcomingTasks } from './taskScheduleStatus.js';
+export { getScheduleStatus, getTaskPromptDetail, getUpcomingTasks } from './taskScheduleStatus.js';
 
 // Settings whose edit is not an "I've addressed the cause" signal, so saving
 // one leaves a failure-parked task parked (see the unpark block below).
