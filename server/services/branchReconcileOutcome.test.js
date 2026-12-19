@@ -6,7 +6,7 @@ import { atomicWrite, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { getAppById } from './apps.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { annotateMissingCheckouts, compactBranchReconcileOutcomes, getBranchReconcileOutcome, getBranchReconcileOutcomes, recordBranchReconcileOutcome } from './branchReconcileOutcome.js';
-import { ensureExecutionRecord, readScheduleSnapshot, updateSchedule } from './taskScheduleStore.js';
+import { updateSchedule } from './taskScheduleStore.js';
 
 vi.mock('../lib/fileUtils.js', async importOriginal => {
   const actual = await importOriginal();
