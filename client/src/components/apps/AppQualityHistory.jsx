@@ -5,6 +5,7 @@ import { RefreshCw, Table2 } from '../icons';
 import { getAppQualityHistory } from '../../services/apiApps';
 import { QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX } from '../../../../server/lib/auditDomains.js';
 import InfoTooltip from '../ui/InfoTooltip';
+import useChartColors from '../../hooks/useChartColors.js';
 import QualityPeerWarning from './QualityPeerWarning';
 
 export default function AppQualityHistory({ appId, categories = [] }) {
@@ -13,6 +14,7 @@ export default function AppQualityHistory({ appId, categories = [] }) {
   const [state, setState] = useState({ appId, loading: true, data: undefined, error: false });
   const [refresh, setRefresh] = useState(0);
   const [showValues, setShowValues] = useState(false);
+  const chartColors = useChartColors();
   const allCategories = [...categories, ...(state.data?.additionalCategories || []).filter(c => !categories.some(known => known.id === c.id))];
   const category = allCategories.some(c => c.id === params.get('qualityCategory')) ? params.get('qualityCategory') : 'overall';
   useEffect(() => {
@@ -89,13 +91,13 @@ export default function AppQualityHistory({ appId, categories = [] }) {
         <div className="h-36 sm:h-40 lg:h-48 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart title="Daily quality score" desc={`Daily quality scores from 0 to 100. Target range ${QUALITY_HEALTHY_THRESHOLD}–${QUALITY_TARGET_MAX}. Values and evidence are in the history table below.`} data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-              <XAxis dataKey="date" tick={{ fill: '#9ca3af', fontSize: 10 }} tickFormatter={date => date.slice(5)} minTickGap={32} />
-              <YAxis domain={[0, 100]} ticks={[0, 50, QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX]} tick={{ fill: '#9ca3af', fontSize: 10 }} width={28} />
-              <ReferenceLine y={QUALITY_HEALTHY_THRESHOLD} stroke="#22c55e" strokeDasharray="4 4" strokeOpacity={0.5} />
-              <ReferenceLine y={QUALITY_TARGET_MAX} stroke="#22c55e" strokeDasharray="4 4" strokeOpacity={0.3} />
-              <Tooltip contentStyle={{ backgroundColor: '#111827', borderColor: '#374151' }} formatter={(value, _name, item) => [`${value}/100 · ${item.payload.evidence}`, 'Quality']} />
-              <Line type="stepAfter" dataKey="value" name="Quality" stroke="#60a5fa" strokeWidth={2} connectNulls={false} dot={measured.length === 1} />
+              <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
+              <XAxis dataKey="date" tick={{ fill: chartColors.axis, fontSize: 10 }} tickFormatter={date => date.slice(5)} minTickGap={32} />
+              <YAxis domain={[0, 100]} ticks={[0, 50, QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX]} tick={{ fill: chartColors.axis, fontSize: 10 }} width={28} />
+              <ReferenceLine y={QUALITY_HEALTHY_THRESHOLD} stroke={chartColors.success} strokeDasharray="4 4" strokeOpacity={0.5} />
+              <ReferenceLine y={QUALITY_TARGET_MAX} stroke={chartColors.success} strokeDasharray="4 4" strokeOpacity={0.3} />
+              <Tooltip contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder }} formatter={(value, _name, item) => [`${value}/100 · ${item.payload.evidence}`, 'Quality']} />
+              <Line type="stepAfter" dataKey="value" name="Quality" stroke={chartColors.accent} strokeWidth={2} connectNulls={false} dot={measured.length === 1} />
             </LineChart>
           </ResponsiveContainer>
         </div>
