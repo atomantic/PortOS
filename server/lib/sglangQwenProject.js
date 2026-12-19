@@ -17,7 +17,6 @@ import { join } from 'path';
 import { completeSafetensorsCheckpoint, findComposeFile, isDirectory, resolveHubMainSnapshot, resolveUserHome } from './composeCheckpoint.js';
 import {
   projectDirIsSettled,
-  readRecordedProjectDir,
   recordProjectDir,
   resolveRecordedProjectDir,
 } from './recordedProjectDir.js';

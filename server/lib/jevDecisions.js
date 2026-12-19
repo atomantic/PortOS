@@ -17,7 +17,6 @@
  * screen → jev → chat ladder; this module only says what may be asked.
  */
 
-import { DECISION_PROFILES } from './decisionEngineSettings.js';
 import { JEV_DEFAULT_MIN_MARGIN, JEV_MAX_HYPOTHESIS_CHARS } from './jev.js';
 import { LAYA_MAX_INSTRUCTIONS_CHARS, LAYA_MAX_OPTION_CHARS, LAYA_MAX_OPTIONS } from './layaMlx.js';
 

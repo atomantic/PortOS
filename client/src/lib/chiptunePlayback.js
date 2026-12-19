@@ -14,7 +14,6 @@ import {
 import { getAudioContext as ctx, getNoiseBuffer } from './audioContext.js';
 import { createLookaheadTransport, SYNTH_TIMING } from './lookaheadTransport.js';
 import { makeSafeCall } from './scorePlayback.js';
-import { pitchToMidi } from '../../../server/lib/pitchMath.js';
 
 const { SCHEDULE_AHEAD } = SYNTH_TIMING;
 const safeCall = makeSafeCall('chiptune playback');

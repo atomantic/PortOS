@@ -18,7 +18,6 @@ import { completeSafetensorsCheckpoint, findComposeFile, ifMissing, isDirectory,
 import { isSafeHfRepoRelativePath, repoToDirName } from './hfCache.js';
 import {
   projectDirIsSettled,
-  readRecordedProjectDir,
   recordProjectDir,
   resolveRecordedProjectDir,
 } from './recordedProjectDir.js';
