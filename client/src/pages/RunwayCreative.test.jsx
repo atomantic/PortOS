@@ -357,3 +357,67 @@ describe('Runway Creative still framing and references', () => {
     expect(bodies('/generate')).toEqual([{ kind: 'image', model: plain.id, prompt: 'Wide platform at dawn' }]);
   });
 });
+
+describe('Runway Creative preview for images/audio and catalog defaults', () => {
+  it('labels video default options from the catalog defaults', async () => {
+    const customVideo = {
+      id: 'custom-clip', label: 'Custom Clip',
+      defaults: { duration: 8, ratio: '9:16', resolution: '1080p' },
+      ratios: ['16:9', '9:16'], durations: [5, 8],
+      resolutions: [{ value: '720p', durations: [5, 8] }, { value: '1080p', durations: [8] }],
+    };
+    api.mockImplementation(async (path) => {
+      if (path.endsWith('/status')) return { connected: true };
+      if (path.endsWith('/models')) return { catalog: { status: 'ready' }, models: { image: [], video: [customVideo], audio: [] } };
+      throw new Error(`Unexpected call: ${path}`);
+    });
+    render(<RunwayCreative />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    expect(await screen.findByRole('option', { name: 'Default (9:16)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Default (1080p)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '8 seconds (default)' })).toBeInTheDocument();
+  });
+
+  it('previews image and audio requests with sent prompt, settings, and estimate or no-estimate line', async () => {
+    const imgModel = { id: 'seedream-5-pro', label: 'Seedream 5.0 Pro', ratios: ['16:9', '1:1'] };
+    const audioModel = { id: 'seed-audio-1.5', label: 'Seed Audio 1.5', promptLimit: 8000, videoReference: { min: 4, max: 360, localUpload: true } };
+    api.mockImplementation(async (path, opts) => {
+      if (path.endsWith('/status')) return { connected: true };
+      if (path.endsWith('/models')) return { catalog: { status: 'ready' }, models: { image: [imgModel], video: [], audio: [audioModel] } };
+      if (path.endsWith('/preview')) {
+        const body = JSON.parse(opts.body);
+        if (body.kind === 'image') {
+          return { kind: 'image', credits: 12, model: body.model, prompt: body.prompt, settings: { count: 1, ratio: body.ratio }, referenceImages: [] };
+        }
+        return {
+          kind: 'audio', credits: null, model: body.model, prompt: body.prompt,
+          settings: body.uploadedReference
+            ? { mode: 'soundtrack', uploadedReference: true, note: 'plus the uploaded reference video' }
+            : { mode: 'voice' },
+        };
+      }
+      throw new Error(`Unexpected call: ${path}`);
+    });
+    render(<RunwayCreative />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+
+    // Image preview with credit estimate
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'image' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Aspect ratio' }), { target: { value: '16:9' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Harbor at sunrise' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' }));
+    expect(await screen.findByText('Harbor at sunrise')).toBeInTheDocument();
+    expect(screen.getByText('Aspect ratio: 16:9')).toBeInTheDocument();
+    expect(screen.getByText('Runway estimates 12 workspace credits for this request.')).toBeInTheDocument();
+
+    // Audio preview with uploaded reference video and no-estimate line
+    fireEvent.change(screen.getByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
+    const file = new File(['mp4'], 'scene.mp4', { type: 'video/mp4' });
+    fireEvent.change(screen.getByLabelText('Upload an MP4 to Runway'), { target: { files: [file] } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Soundtrack direction' }), { target: { value: 'Gentle cello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' }));
+    expect(await screen.findByText('Gentle cello')).toBeInTheDocument();
+    expect(screen.getByText(/Soundtrack.*plus the uploaded reference video/)).toBeInTheDocument();
+    expect(screen.getByText(/Runway did not provide an estimate for this request/)).toBeInTheDocument();
+  });
+});
