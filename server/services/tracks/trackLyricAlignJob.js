@@ -39,7 +39,6 @@ const runner = createProjectJobRunner({
 
 export const attachTrackLyricAlignSseClient = runner.attachClient;
 export const cancelTrackLyricAlign = runner.cancel;
-export const getActiveTrackLyricAlignJobId = runner.activeJobId;
 
 async function existingFile(filename) {
   if (!isSafeMusicFilename(filename)) return null;
