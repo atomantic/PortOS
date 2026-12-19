@@ -2,7 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextar
 import { useEffect, useRef, useState } from 'react';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
 import { loadTasks, makeRoom, saveTasks, TASKS_KEY } from '../lib/runwayCreativeTasks.js';
-import RunwayCreativeTaskCard from '../components/runwayCreative/RunwayCreativeTaskCard.jsx';
+import RunwayCreativeTaskCard from './RunwayCreativeTaskCard.jsx';
 import {
   runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
   runwayCreativeModels, runwayCreativeGenerate, runwayCreativePreview,

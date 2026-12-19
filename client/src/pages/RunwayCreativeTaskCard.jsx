@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Link } from '../../lib/router/index.js';
-import { isUnsaved } from '../../lib/runwayCreativeTasks.js';
-import { runwayCreativeTask, runwayCreativeImport } from '../../services/apiRunwayCreative.js';
-import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
+import { Link } from '../lib/router/index.js';
+import { isUnsaved } from '../lib/runwayCreativeTasks.js';
+import { runwayCreativeTask, runwayCreativeImport } from '../services/apiRunwayCreative.js';
+import ConfirmButtonPair from '../components/ui/ConfirmButtonPair.jsx';
 
 const OPTIONS = { silent: true };
 const CLIP_FIELDS = ['ratio', 'duration', 'resolution', 'audio', 'startFrame', 'endFrame'];
