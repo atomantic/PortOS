@@ -23,6 +23,3 @@ export const deleteAuthor = (id, requestOptions = {}) => request(`/authors/${enc
   method: 'DELETE',
   ...requestOptions,
 });
-
-// Caps come from the server leaf so client inputs and the server sanitizer can't drift.
-export { NAME_MAX as AUTHOR_NAME_MAX, WRITING_STYLE_MAX as AUTHOR_WRITING_STYLE_MAX, BIO_MAX as AUTHOR_BIO_MAX, PHYSICAL_DESCRIPTION_MAX as AUTHOR_PHYSICAL_DESCRIPTION_MAX, HEADSHOT_STYLE_MAX as AUTHOR_HEADSHOT_STYLE_MAX, HEADSHOT_IMAGE_URL_MAX as AUTHOR_HEADSHOT_IMAGE_URL_MAX } from '../../../server/lib/authorLimits.js';

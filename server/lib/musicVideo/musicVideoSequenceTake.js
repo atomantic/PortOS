@@ -16,8 +16,7 @@
  * Pure (no I/O), so the board composes and labels exactly what the server sends.
  */
 
-import { getFalVideoModel, FAL_VIDEO_MODELS } from '../falVideoModels.js';
-import { falReferenceImageName } from '../storyboardGuidance.js';
+import { getFalVideoModel, FAL_VIDEO_MODELS, falReferenceImageName } from '../falVideoModels.js';
 import { authoredShotPrompt, visualDirection } from './musicVideoShotPrompt.js';
 import { shotCameraPrompt } from '../cameraMovements.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
