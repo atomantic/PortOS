@@ -24,7 +24,7 @@ import VideoGifExport from '../media/VideoGifExport.jsx';
 import { previewAspectClass, selectProjectPreview } from '../../lib/creativeDirectorPreview.js';
 import { timeAgo } from '../../lib/formatters';
 
-import { canRemoveCommissionRun } from '../../../../server/lib/creativeCommissionSpec.js';
+import { canRemoveCommissionRun } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete.js';
 

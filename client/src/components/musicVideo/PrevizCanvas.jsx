@@ -10,7 +10,7 @@ import { GreyboxModel } from '../catalog/GreyboxViewer.jsx';
 import { PartMesh, SceneLabel } from '../catalog/GreyboxSceneViewer.jsx';
 import { WorldScene } from '../catalog/WorldViewer.jsx';
 import ErrorBoundary from '../ErrorBoundary';
-import { GREYBOX_SKY_COLOR } from '../../../../server/lib/greyboxVocabulary.js';
+import { GREYBOX_SKY_COLOR } from '../../../../server/lib/greybox/greyboxVocabulary.js';
 import { worldSkyAt, worldSunDirection } from '../../../../server/lib/worldMap.js';
 import { aspectRatio, fovFromFocalLength, partColor } from '../../lib/greybox';
 

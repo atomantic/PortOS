@@ -20,7 +20,7 @@
 import { query } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { catalogReferenceRole, getRelationKind } from '../../lib/catalog/catalogTypes.js';
 import { parseStoryDraft, storyDraftInstructions, storyDraftPrompt } from '../../lib/catalog/catalogStoryDraft.js';
 import { CANONICAL_REFS_CTE, STORYBOARD_PANEL_MEMBERS_SQL } from '../catalogDB/shared.js';

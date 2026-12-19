@@ -173,7 +173,7 @@ describe('focused local policy: referencing suites within two import hops', () =
 
   // The two pre-fix heads from #16863 whose failing suite sits two imports from the edit.
   it.each([
-    ['server/lib/dispatchLabels.js', 'server/lib/quotaBurnPresets.js', 'server/lib/quotaBurnPresets.test.js', "import { LABELS } from './dispatchLabels.js';", "import { presets } from './quotaBurnPresets.js';"],
+    ['server/lib/dispatchLabels.js', 'server/lib/quota/quotaBurnPresets.js', 'server/lib/quota/quotaBurnPresets.test.js', "import { LABELS } from './dispatchLabels.js';", "import { presets } from './quotaBurnPresets.js';"],
     ['server/services/promptSections/prAttribution.js', 'server/services/agent/agentPromptBuilder.js', 'server/services/cos/cosTaskClaimWork.composition.test.js', "import { attribution } from '../promptSections/prAttribution.js';", "import { buildAgentPrompt } from '../agent/agentPromptBuilder.js';"],
   ])('selects the suite two hops from %s through %s', async (source, importer, test, importerText, testText) => {
     const files = { [source]: 'export const x = 1;', [importer]: importerText, [test]: testText };

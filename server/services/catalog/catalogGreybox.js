@@ -13,16 +13,16 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
-import { resolveGreybox } from '../../lib/greyboxScene.js';
-import { GREYBOX_SHOT_ROLE_PREFIX } from '../../lib/greyboxVocabulary.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
+import { resolveGreybox } from '../../lib/greybox/greyboxScene.js';
+import { GREYBOX_SHOT_ROLE_PREFIX } from '../../lib/greybox/greyboxVocabulary.js';
 import {
   greyboxContractInstructions,
   greyboxCurrentBlock,
   greyboxPlaceBlock,
   greyboxPrompt,
   parseGreyboxAnswer,
-} from '../../lib/greyboxPrompt.js';
+} from '../../lib/greybox/greyboxPrompt.js';
 import { CATALOG_PAYLOAD_MAX_CHARS } from '../../lib/catalog/catalogTypes.js';
 import * as catalogDB from './catalogDB.js';
 import { uploadIngredientMediaFile } from './catalogMedia.js';

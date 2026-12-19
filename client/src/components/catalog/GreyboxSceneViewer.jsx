@@ -11,8 +11,8 @@ import { aspectRatio, fovFromFocalLength, partColor } from '../../lib/greybox';
 import ErrorBoundary from '../ErrorBoundary';
 import useGreyboxAnchorDrag from './useGreyboxAnchorDrag';
 import GreyboxScoutView from './GreyboxScoutView.jsx';
-import { greyboxCaptureSettings } from '../../../../server/lib/greyboxCapture.js';
-import { GREYBOX_SKY_COLOR } from '../../../../server/lib/greyboxVocabulary.js';
+import { greyboxCaptureSettings } from '../../../../server/lib/greybox/greyboxCapture.js';
+import { GREYBOX_SKY_COLOR } from '../../../../server/lib/greybox/greyboxVocabulary.js';
 
 const FIGURE_COLOR = '#e0884a';
 const PROP_COLOR = '#4aa8a0';

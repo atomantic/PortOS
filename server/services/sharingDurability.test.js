@@ -39,7 +39,7 @@ vi.mock('./sharing/peerOutboundCoverage.js', () => mockNoPeerSync({}, {
 // The queue owns data/media-jobs.json (its unreadable-snapshot latch is pinned in mediaJobQueue/index.lanes.test.js).
 vi.mock('./mediaJobQueue/index.js', () => ({ getJob: () => null, importArchivedJobs: async () => 0 }));
 vi.mock('./sharing/annotationIdentity.js', () => ({ resolveBucketSourceName: async () => 'Test' }));
-vi.mock('../lib/peerHttpClient.js', () => ({ peerFetch: vi.fn(() => { throw new Error('Unexpected network request'); }) }));
+vi.mock('../lib/peer/peerHttpClient.js', () => ({ peerFetch: vi.fn(() => { throw new Error('Unexpected network request'); }) }));
 
 const backup = await import('./backup.js');
 const dataSync = await import('./dataSync.js');

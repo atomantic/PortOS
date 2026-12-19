@@ -76,7 +76,7 @@ function codexLimitEntry(scopeKey, window, now) {
     // How long this window's allowance lasts — stated exactly by the telemetry,
     // so quota-burn ranks it without inferring from the scope word (a plan whose
     // primary window is 7h must not be read as the 5h `session` default). See
-    // `lib/quotaWindows.js`; omitted when the payload doesn't state it, which
+    // `lib/quota/quotaWindows.js`; omitted when the payload doesn't state it, which
     // falls back to that classifier.
     ...(Number.isFinite(window.window_minutes) ? { periodHours: window.window_minutes / 60 } : {})
   };

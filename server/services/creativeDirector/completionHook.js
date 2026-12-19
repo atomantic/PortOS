@@ -29,7 +29,7 @@ import { resolveCreativeDirectorProjectCommand } from './projectCommands.js';
 import { listJobs, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { PATHS, sleep } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { RUN_TERMINAL_STATUSES } from '../../lib/creativeDirectorPresets.js';
+import { RUN_TERMINAL_STATUSES } from '../../lib/creative/creativeDirectorPresets.js';
 import {
   DELIVERABLE_KINDS,
   blockedStageReason,

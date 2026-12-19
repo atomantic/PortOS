@@ -23,8 +23,8 @@ vi.mock('../services/settings.js', () => ({ getSettings: async () => ({}), setti
 vi.mock('../lib/db.js', async () => ({
   ...await vi.importActual('../lib/db.js'), query: vi.fn(async () => { throw new Error('Fixture database unavailable'); }),
 }));
-vi.mock('../lib/peerHttpClient.js', async () => ({
-  ...await vi.importActual('../lib/peerHttpClient.js'), peerFetch: vi.fn(),
+vi.mock('../lib/peer/peerHttpClient.js', async () => ({
+  ...await vi.importActual('../lib/peer/peerHttpClient.js'), peerFetch: vi.fn(),
 }));
 // Spies sit on the seams production executors really call (see peerExecutionAdapters.js
 // launchUpdate/launchRestart/installCatalog); any accidental executor integration fails
@@ -50,7 +50,7 @@ const { default: receiver } = await import('./peerAdministration.js');
 const { default: peerAdminOperatorRoutes } = await import('./peerAdminOperator.js');
 const { errorMiddleware } = await import('../lib/errorHandler.js');
 const { query } = await import('../lib/db.js');
-const { derivePeerAuthToken, peerFetch } = await import('../lib/peerHttpClient.js');
+const { derivePeerAuthToken, peerFetch } = await import('../lib/peer/peerHttpClient.js');
 const consumer = await import('../services/peer/peerAdminConsumer.js');
 const catalogInstaller = await import('../services/peer/peerCatalogInstaller.js');
 const executionRuntime = await import('../services/peer/peerExecutionRuntime.js');

@@ -4,7 +4,7 @@
  */
 
 import { z } from '../schema/index.js';
-import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../greyboxVocabulary.js';
+import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../greybox/greyboxVocabulary.js';
 import { PREVIZ_PAWN_COLOR_IDS } from '../musicVideo/musicVideoPrevizLimits.js';
 import {
   FILM_PREVIZ_INSTANCE_ID_PATTERN, FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS, FILM_SHOT_ID_PATTERN,

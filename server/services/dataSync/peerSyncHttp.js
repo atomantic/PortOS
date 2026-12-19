@@ -6,8 +6,8 @@
 import { access } from 'fs/promises';
 import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';
-import { peerBaseUrl } from '../../lib/peerUrl.js';
-import { peerFetch, readPeerBody, PEER_BODY_IDLE_TIMEOUT, PEER_BODY_DEFAULT_MAX_BYTES } from '../../lib/peerHttpClient.js';
+import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
+import { peerFetch, readPeerBody, PEER_BODY_IDLE_TIMEOUT, PEER_BODY_DEFAULT_MAX_BYTES } from '../../lib/peer/peerHttpClient.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
 import { PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';

@@ -13,7 +13,7 @@
 import { join } from 'path';
 import { applyTemplate } from '../lib/promptTemplate.js';
 import { expandPartials } from '../lib/promptPartials.js';
-import { isCreativeStage, withCreativeLatitude } from '../lib/creativeLatitude.js';
+import { isCreativeStage, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { setAIToolkitInstance, requireToolkit } from '../lib/aiToolkitState.js';
 

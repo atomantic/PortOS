@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema } from '../../lib/creativeCommissionValidation.js';
+import { creativeCommissionCreateSchema, creativeCommissionUpdateSchema } from '../../lib/creative/creativeCommissionValidation.js';
 
 // In-memory collectionStore so CRUD is exercised without touching the filesystem.
 // Keyed by collection `type` so the machine-local commission store and the

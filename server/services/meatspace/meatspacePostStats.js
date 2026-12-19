@@ -10,7 +10,7 @@ import {
   summarizeSkillEvidence,
 } from './postSkillEvidence.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
-import { computePostStreaks, computeUnifiedStreak, recordDayKey, ymdShift } from '../../lib/postStreak.js';
+import { computePostStreaks, computeUnifiedStreak, recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 

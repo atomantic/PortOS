@@ -20,7 +20,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { copyFileGuarded, ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import {
   effectiveRecipe, imageNodePrompt, nodeInputValue, panelNodeState, RECIPE_LIMITS, recipeRunOrder, sanitizeRecipe, STORYBOARD_RENDER_SIZES,
   settledImageFrameCount, upstreamNode,

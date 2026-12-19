@@ -30,7 +30,7 @@ import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } fro
 import { isNonBlankStr } from '../lib/textUtils.js';
 import { musicDescribeInputSchema, musicLyricsInputSchema, musicLyricsReviewInputSchema, MUSIC_DESIGNER_GUIDANCE_MAX } from '../lib/musicDesignerValidation.js';
 import { PROMPT_MAX, LYRICS_MAX } from '../lib/trackLimits.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creative/creativeLatitude.js';
 import { promptAddition } from '../lib/modelInput.js';
 
 // Service callers also compose directly, so route validation alone is not enough.

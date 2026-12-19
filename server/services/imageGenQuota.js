@@ -37,7 +37,7 @@ import { IMAGE_TOOL_NAMES, modeLabel } from './imageGen/modes.js';
 import { imageGenEvents } from './imageGenEvents.js';
 import { atomicWrite, PATHS, readJSONFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { isObservedBlockActive, parseObservedReset } from '../lib/quotaReset.js';
+import { isObservedBlockActive, parseObservedReset } from '../lib/quota/quotaReset.js';
 
 const STATE_FILE = () => join(PATHS.data, 'imagegen-quota.json');
 

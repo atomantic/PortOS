@@ -17,7 +17,7 @@ import { processAuditRecoveryOriginSchema } from '../persistent/persistentMindPr
 
 // Import from the declaring module, not a barrel (server/AGENTS.md, "Import scoping").
 import { normalizeReviewers } from '../reviewerConfig.js';
-import { quotaBurnAgentMetadata } from '../quotaBurnOrigin.js';
+import { quotaBurnAgentMetadata } from '../quota/quotaBurnOrigin.js';
 import { claimOwnershipBinding, reconcileAssignmentForTask } from '../claimContinuation.js';
 import { explicitPrCompletion, prHeldForOperator } from '../prDisposition.js';
 import { repositoryCleanupMergeTarget } from '../recoveryMergeTarget.js';
@@ -124,7 +124,7 @@ function taskProvenance({ task, privacyFactsIncluded = false, resolvedAppName })
     // LI hand-off provenance: lets `recordTaskCompletion` attribute the run's outcome back to the proposal's domain.
     taskLiProposal: metadata.liProposal || null,
     // Quota-burn provenance: the runner dispatches the NEXT job in the burn plan on `agent:completed` and must tell a burn
-    // run from the agent record alone. Spread from the ONE block definition (`lib/quotaBurnOrigin.js`) so no field is
+    // run from the agent record alone. Spread from the ONE block definition (`lib/quota/quotaBurnOrigin.js`) so no field is
     // persisted but unprojected. Values are coerced: rows stored before #16407 and peers on older versions hold every scalar as a string.
     ...quotaBurnAgentMetadata(task.metadata),
     ...(metadata.auditDepth === 'deep' ? { taskAuditDepth: 'deep', ...(metadata.auditWorkflow ? { auditWorkflow: metadata.auditWorkflow } : {}) } : {}),

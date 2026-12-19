@@ -31,7 +31,7 @@ import { getPostProgress, benchmarkCompatibility, POST_BENCHMARK_PROTOCOL } from
 import { getPostStats } from './meatspacePostStats.js';
 import { getTrainingStats, getAllTrainingEntries } from './meatspacePostTraining.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
-import { postProgressQuerySchema } from '../../lib/postValidation.js';
+import { postProgressQuerySchema } from '../../lib/post/postValidation.js';
 
 const mathTask = (score, questions) => ({ module: 'mental-math', type: 'multiplication', score, questions });
 const q = (correct, responseMs = 2000) => ({ prompt: '2 x 3', answered: correct ? 6 : 1, correct, responseMs });

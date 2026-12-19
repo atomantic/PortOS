@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { failValidation, sendErrorResponse } from './errorHandler.js';
-import { quotaBurnConfigUpdateSchema } from './quotaBurnValidation.js';
+import { quotaBurnConfigUpdateSchema } from './quota/quotaBurnValidation.js';
 import { z } from './schema/index.js';
 import { validateRequest } from './validateRequest.js';
 

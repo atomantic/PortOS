@@ -3,7 +3,7 @@
  *
  * lib is the pure/reusable tier — validation schemas, formatters, vocabularies.
  * services is domain orchestration. A lib module that imports upward inverts
- * that contract, and the cost is real, not theoretical: `lib/postValidation.js`
+ * that contract, and the cost is real, not theoretical: `lib/post/postValidation.js`
  * is loaded by every POST route, and it used to reach `services/
  * meatspacePostDrillCache.js` for a four-string array — dragging in the LLM
  * drill generator behind it.
@@ -30,14 +30,14 @@ const LIB_ROOT = join(REPO_ROOT, 'server/lib');
 // Permanently exempt — NOT burn-down rows. Both reach into services through a
 // DYNAMIC import for a documented structural reason, and turning either into a
 // static import is the bug, not the fix:
-//   * peerHttpClient.js  — `services/instances.js` imports THIS module, so a
+//   * peer/peerHttpClient.js  — `services/instances.js` imports THIS module, so a
 //     static import back would close an evaluation-order cycle.
 //   * settingsTestUtil.js — a test-only helper; suites `vi.resetModules()`
 //     between builds, so it must resolve the live module per call.
 // Listed separately from the allowlist so nobody "burns them down" by making
 // them static.
 const DYNAMIC_IMPORT_EXEMPT = new Set([
-  'peerHttpClient.js',
+  'peer/peerHttpClient.js',
   'settingsTestUtil.js',
 ]);
 

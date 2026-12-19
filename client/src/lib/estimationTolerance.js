@@ -3,10 +3,10 @@
  *
  * e.g. "Within 10% counts — 2 significant figures is close enough". A bare "309 - 925" doesn't say how precise to be, and a percentage of an answer not yet worked out isn't actionable mid-drill, so the grading band becomes
  * significant figures (scale-free: rounding to `n` costs at most 0.5 x 10^(1-n) relative error, ~50% at 1, ~5% at 2, ~0.5% at 3; the smallest `n` fitting the band is the precision required).
- * The band comes from `resolveEstimationTolerancePct` (`server/lib/postScoring.js`), the resolver both graders use, so the copy can't claim a band the ✓/✗ didn't apply. Rendered by `components/meatspace/post/EstimationPrecision.jsx`. Pure, DOM-free.
+ * The band comes from `resolveEstimationTolerancePct` (`server/lib/post/postScoring.js`), the resolver both graders use, so the copy can't claim a band the ✓/✗ didn't apply. Rendered by `components/meatspace/post/EstimationPrecision.jsx`. Pure, DOM-free.
  */
 
-import { resolveEstimationTolerancePct } from '../../../server/lib/postScoring.js';
+import { resolveEstimationTolerancePct } from '../../../server/lib/post/postScoring.js';
 import { pluralize } from './textUtils.js';
 
 // 6 covers a 0.00005% band, past anything a person estimates; the cap only stops a tolerance of 0 (exact match) from spinning the loop.

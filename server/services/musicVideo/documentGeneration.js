@@ -15,7 +15,7 @@ import { atomicWrite, rmGuarded } from '../../lib/fileCore.js';
 import { readJSONFileStrict } from '../../lib/jsonIo.js';
 import { PATHS } from '../../lib/paths.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
-import { withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { createRequire } from 'node:module';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getFilmStyleGrammar, renderFilmStyleGrammarPrompt } from '../../lib/film/filmStyleGrammars.js';

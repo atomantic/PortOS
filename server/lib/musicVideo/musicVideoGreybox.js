@@ -7,7 +7,7 @@
  * missing-reference error; `musicVideoGreyboxReferences(greybox)` lists the images it sends.
  */
 
-import { GREYBOX_SHOT_ROLE_PREFIX, greyboxFigurePromptLines, greyboxInfrastructurePromptLines } from '../greyboxVocabulary.js';
+import { GREYBOX_SHOT_ROLE_PREFIX, greyboxFigurePromptLines, greyboxInfrastructurePromptLines } from '../greybox/greyboxVocabulary.js';
 
 /** Older records only have the flag; compare live captures when available and otherwise keep the gate. */
 export function castAndSetsPendingGreyboxSetIds(stage, liveCaptures = {}) {

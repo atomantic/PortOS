@@ -25,7 +25,7 @@ import { createHash } from 'crypto';
 import { join } from 'path';
 import { PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { IMPORT_ID_RE } from '../lib/creativeDirectorValidation.js';
+import { IMPORT_ID_RE } from '../lib/creative/creativeDirectorValidation.js';
 
 const STORE_PATH = join(PATHS.data, 'importer-sessions.json');
 const STORE_VERSION = 1;

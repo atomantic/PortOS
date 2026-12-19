@@ -19,9 +19,9 @@ import {
   recentPracticeFromActivity,
 } from './postRecommendations.js';
 import { getPostStats } from './meatspacePostStats.js';
-import { orderByRecencyRotation, shuffleForDay } from '../../lib/postRotation.js';
-import { MASTERY_DEFAULTS } from '../../lib/postMultiplicationLadder.js';
-import { POST_TOPICS, isMemoryItemEnabled } from '../../lib/postTopics.js';
+import { orderByRecencyRotation, shuffleForDay } from '../../lib/post/postRotation.js';
+import { MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
+import { POST_TOPICS, isMemoryItemEnabled } from '../../lib/post/postTopics.js';
 import { getDueMemoryItems, getMemoryItems, isMemoryItemDue } from './meatspacePostMemory.js';
 import { getDueReviews } from './meatspacePostReview.js';
 import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';

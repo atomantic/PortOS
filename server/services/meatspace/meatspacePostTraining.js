@@ -8,7 +8,7 @@
 import { randomUUID } from 'crypto';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from '../userTimezone.js';
-import { recordDayKey, ymdShift } from '../../lib/postStreak.js';
+import { recordDayKey, ymdShift } from '../../lib/post/postStreak.js';
 import { getUnifiedActivityStreak } from '../postActivityStreak.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { saveStoredTrainingRun } from '../postRunStore.js';

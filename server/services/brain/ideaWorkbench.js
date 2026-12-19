@@ -1,6 +1,6 @@
 /** Explicitly queued, text-only Idea Workbench jobs. Execution never exposes host tools. */
 import { ServerError } from '../../lib/errorHandler.js';
-import { isCreativeRunSource, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { isCreativeRunSource, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { estimateTokens, CONTENT_OVER_WINDOW_CODE } from '../../lib/contextBudget.js';
 import { applyModelAccess } from '../../lib/aiToolkit/internal/modelAccess.js';
 import { getLocalParts, todayInTimezone } from '../../lib/timezone.js';

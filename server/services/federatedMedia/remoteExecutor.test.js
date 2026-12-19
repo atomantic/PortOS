@@ -6,13 +6,13 @@ import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from '../../lib/schema/index.js';
 import { createTempDataRoot } from '../../lib/mockPathsDataRoot.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { resolveFederatedMediaProvider } from '../federatedMediaConsumer.js';
 import { getPeers } from '../instances.js';
 import { createRemoteMediaExecutor } from './remoteExecutor.js';
 
-vi.mock('../../lib/peerHttpClient.js', () => ({ peerFetch: vi.fn() }));
+vi.mock('../../lib/peer/peerHttpClient.js', () => ({ peerFetch: vi.fn() }));
 vi.mock('../instances.js', () => ({ getPeers: vi.fn() }));
 vi.mock('../federatedMediaConsumer.js', () => ({ resolveFederatedMediaProvider: vi.fn() }));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));

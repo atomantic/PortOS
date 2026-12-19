@@ -19,9 +19,9 @@ import { canonicalStringify } from '../../lib/objects.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { loadData } from '../instanceIdentity.js';
-import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../../lib/peerHttpClient.js';
-import { isPairedPeer } from '../../lib/peerPairing.js';
-import { PEER_ADMIN_ACTIONS, PEER_ADMIN_SCOPE, peerAdminActionSchema } from '../../lib/peerAdminValidation.js';
+import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../../lib/peer/peerHttpClient.js';
+import { isPairedPeer } from '../../lib/peer/peerPairing.js';
+import { PEER_ADMIN_ACTIONS, PEER_ADMIN_SCOPE, peerAdminActionSchema } from '../../lib/peer/peerAdminValidation.js';
 import { LOCAL_LLM_CATALOG, catalogSizeBytes } from '../../lib/localLlmCatalog.js';
 import { isAppleSilicon } from '../../lib/platform.js';
 

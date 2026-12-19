@@ -8,7 +8,7 @@
 import { isPidConfirmedDead } from '../lib/processLiveness.js';
 import { randomUUID } from 'node:crypto';
 import { loadSchedule, updateSchedule } from './taskScheduleStore.js';
-import { quotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
+import { quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
 
 const owner = randomUUID();
 const ownerPid = process.pid;

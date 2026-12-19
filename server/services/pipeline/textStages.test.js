@@ -98,7 +98,7 @@ const textStages = await import('./textStages.js');
 const textStageProgress = await import('./textStageProgress.js');
 const runnerSvc = await import('../runner.js');
 const { loadMeta } = await import('../digitalTwin/digital-twin-meta.js');
-const { CREATIVE_LATITUDE_CLAUSE, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
+const { CREATIVE_LATITUDE_CLAUSE, withCreativeLatitude } = await import('../../lib/creative/creativeLatitude.js');
 
 // Strip the IP-latitude clause the runner prepends to every creative run
 // (lib/creativeLatitude.js) plus the `RENDERED:<stage>:` prefix the mocked

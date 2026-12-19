@@ -1,8 +1,8 @@
 /** Scores, saves, and runs post-processing for completed POST sessions. */
 
 import { randomUUID } from 'crypto';
-import { LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/postDrillTypes.js';
-import { normalizePostLlmEvaluation } from '../../lib/postLlmContracts.js';
+import { LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from '../../lib/post/postDrillTypes.js';
+import { normalizePostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
 import { COGNITIVE_DRILL_TYPES, scoreCognitiveDrill } from './meatspacePostCognitive.js';
 import { applySessionToMemoryItems, normalizeMemoryQuestionResults } from './meatspacePostMemory.js';
 import { userLocalToday as localToday } from '../userTimezone.js';

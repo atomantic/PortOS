@@ -3,7 +3,7 @@
 // the HTTP routes without exporting an interactive session to a CLI process.
 import { readFile } from 'node:fs/promises';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { creativeDirectorTreatmentSchema, creativeDirectorPlanSchema } from '../server/lib/creativeDirectorValidation.js';
+import { creativeDirectorTreatmentSchema, creativeDirectorPlanSchema } from '../server/lib/creative/creativeDirectorValidation.js';
 
 export async function submitVideoArtifact({ projectId, attemptId, kind, input }) {
   if (!['treatment', 'plan'].includes(kind)) throw new Error('Expected treatment or plan');

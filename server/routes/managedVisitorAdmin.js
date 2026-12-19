@@ -4,7 +4,7 @@ import { visitorCredentialSchema, visitorIdSchema } from '../lib/managedVisitorV
 import { getManagedVisitorBroker } from '../services/managedVisitors.js';
 import { isCrossOrigin } from '../../lib/portosAuthCore.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { PEER_AUTH_HEADER } from '../lib/peerHttpClient.js';
+import { PEER_AUTH_HEADER } from '../lib/peer/peerHttpClient.js';
 import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 
 // Owner provisioning lives in its own module so the route-graph scan, which

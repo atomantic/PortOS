@@ -31,7 +31,7 @@ vi.mock('./cameos.js', () => ({
 
 const { deps, startCameoResearch, startSceneResearch } = await import('./researchSeed.js');
 const { musicVideoEvents } = await import('./events.js');
-const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
+const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../lib/creative/creativeLatitude.js');
 
 const photo = (width, height) => sharp({ create: { width, height, channels: 3, background: '#886644' } }).jpeg().toBuffer();
 const answer = (images) => JSON.stringify({ images });

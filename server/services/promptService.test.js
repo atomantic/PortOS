@@ -26,7 +26,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 }));
 
 const { buildPrompt, previewPrompt } = await import('./promptService.js');
-const { CREATIVE_LATITUDE_HEADING } = await import('../lib/creativeLatitude.js');
+const { CREATIVE_LATITUDE_HEADING } = await import('../lib/creative/creativeLatitude.js');
 
 const defineStage = (name, template) => {
   stages.set(name, { name, variables: [] });

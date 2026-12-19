@@ -16,7 +16,7 @@ vi.mock('./instances.js', async () => ({
 
 const streamPeer = vi.hoisted(() => vi.fn());
 const fetchPeer = vi.hoisted(() => vi.fn());
-vi.mock('../lib/peerHttpClient.js', async (importOriginal) => ({
+vi.mock('../lib/peer/peerHttpClient.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peerStreamRequest: streamPeer,
   peerFetch: fetchPeer,

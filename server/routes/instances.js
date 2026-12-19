@@ -34,7 +34,7 @@ import * as tailcatServe from '../services/tailcatServe.js';
 import { getTailscaleStatus } from '../lib/tailscale.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { tailcatDeviceApprovalSchema, tailcatDeviceEnforcementSchema } from '../lib/tailcatValidation.js';
-import { PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
+import { PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
 import { isPeerBasicBootstrapRequest } from '../lib/apiAccessPolicy.js';
 import { requestHasHostControl } from '../services/authGate.js';
 

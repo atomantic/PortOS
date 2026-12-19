@@ -2,7 +2,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { getPeers } from '../instances.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { isPairedPeer } from '../../lib/peerPairing.js';
+import { isPairedPeer } from '../../lib/peer/peerPairing.js';
 import { peerAllowsOutbound, peerHasCategory } from './peerSyncShared.js';
 
 function peerSyncTokenMatches(peer, token) {

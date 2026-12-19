@@ -34,7 +34,7 @@ vi.mock('../../lib/fileUtils.js', async () => {
   });
 });
 
-vi.mock('../../lib/peerHttpClient.js', () => ({
+vi.mock('../../lib/peer/peerHttpClient.js', () => ({
   peerFetch: (...args) => transport.fetch(...args),
 }));
 

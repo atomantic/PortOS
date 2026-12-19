@@ -4,10 +4,10 @@
  * Resolves effective drill settings and previews using progression histories
  * and aggregate performance derived from scored sessions.
  */
-import { adaptDrillConfig, ADAPTIVE_SPECS, ADAPTIVE_DEFAULTS } from '../../lib/postAdaptive.js';
-import { resolveMultiplicationLevel, MASTERY_DEFAULTS } from '../../lib/postMultiplicationLadder.js';
-import { POWERS_MASTERY_DEFAULTS, resolvePowersLevel } from '../../lib/postPowersLadder.js';
-import { cognitiveLadder, cognitiveLevelConfig, resolveCognitiveProgression } from '../../lib/postProgression.js';
+import { adaptDrillConfig, ADAPTIVE_SPECS, ADAPTIVE_DEFAULTS } from '../../lib/post/postAdaptive.js';
+import { resolveMultiplicationLevel, MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
+import { POWERS_MASTERY_DEFAULTS, resolvePowersLevel } from '../../lib/post/postPowersLadder.js';
+import { cognitiveLadder, cognitiveLevelConfig, resolveCognitiveProgression } from '../../lib/post/postProgression.js';
 import { getPostConfig } from './postConfig.js';
 import { MATH_MODULE } from './postDrillGenerators.js';
 import {

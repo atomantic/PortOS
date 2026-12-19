@@ -1018,7 +1018,7 @@ async function transferWithIdentityFence({ installsIdentity, assertIdentityUncha
   if (!installsIdentity) return transferFiles();
   const [{ withPeerExecutionIdentityRestore }, { resetSelfInstanceIdCache }] = await Promise.all([
     import('../peer/peerExecutionRuntime.js'),
-    import('../../lib/peerHttpClient.js'),
+    import('../../lib/peer/peerHttpClient.js'),
   ]);
   return withPeerExecutionIdentityRestore(async () => {
     await assertIdentityUnchanged();

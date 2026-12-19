@@ -10,7 +10,7 @@ vi.mock('../mediaAssetIndex/index.js', () => ({
 }));
 
 // Mock peerFetch for network isolation.
-vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({
+vi.mock('../../lib/peer/peerHttpClient.js', async (importOriginal) => ({
   ...(await importOriginal()),
   peerFetch: vi.fn(),
   peerSocketOptions: {},
@@ -27,12 +27,12 @@ vi.mock('../instanceIdentity.js', async () => ({
 }));
 
 // Mock peerUrl so base URL generation is deterministic in tests.
-vi.mock('../../lib/peerUrl.js', async () => ({
+vi.mock('../../lib/peer/peerUrl.js', async () => ({
   peerBaseUrl: vi.fn((peer) => `http://${peer.instanceId}.test:5555`),
 }));
 
 import { PATHS } from '../../lib/fileUtils.js';
-import { peerFetch } from '../../lib/peerHttpClient.js';
+import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { getPeers } from '../instances.js';
 import { pullSidecarForImage, backfillMissingSidecars, recordImageSupplier } from './sidecarSync.js';
 import { editImageSidecar } from '../imageGen/sidecarStore.js';

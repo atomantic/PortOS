@@ -11,7 +11,7 @@ import { isAuthoringOneShotProvider, toolFreeOneShotRefusal } from '../../lib/pr
 import { isMoaProvider, isProcessProvider, isTuiProvider } from '../../lib/provider/providerTypes.js';
 import { getBoard, addBoardItem } from './index.js';
 import { prepareBoardRenderParams, renderBoardItem } from './renderItem.js';
-import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';
 import { parseLLMJSON } from '../../lib/llmText.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { pruneFinishedJobs, retainFinishedJob } from './jobRetention.js';

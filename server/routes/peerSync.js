@@ -6,7 +6,7 @@
  *   POST   /api/peer-sync/subscriptions              → subscribe a record to a peer
  *   DELETE /api/peer-sync/subscriptions/:id          → unsubscribe
  *
- * POST bodies flow through Zod schemas in `server/lib/peerSyncValidation.js`. Query
+ * POST bodies flow through Zod schemas in `server/lib/peer/peerSyncValidation.js`. Query
  * params on GET and the `:id` path param on DELETE are guarded inline:
  *   - GET /subscriptions filter values are accepted only when `typeof === 'string'`
  *     (Express returns arrays for repeated keys; the guard prevents those from
@@ -45,7 +45,7 @@ import {
   COS_ARCHIVE_DATE_RE,
   COS_AGENT_ID_RE,
   COS_ARCHIVE_FILES,
-} from '../lib/peerSyncValidation.js';
+} from '../lib/peer/peerSyncValidation.js';
 import {
   listPeerSubscriptions,
   subscribePeer,

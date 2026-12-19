@@ -37,11 +37,11 @@
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite } from '../../server/lib/fileCore.js';
-import { normalizeQuotaBurnJob } from '../../server/lib/quotaBurnConfig.js';
+import { normalizeQuotaBurnJob } from '../../server/lib/quota/quotaBurnConfig.js';
 import {
   applyQuotaBurnStepConversion,
   planQuotaBurnStepConversion,
-} from '../../server/lib/quotaBurnLegacyConversion.js';
+} from '../../server/lib/quota/quotaBurnLegacyConversion.js';
 
 const QUOTA_BURN_PATH = join('data', 'cos', 'quota-burn.json');
 const JOBS_PATH = join('data', 'cos', 'autonomous-jobs.json');

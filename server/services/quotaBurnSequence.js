@@ -1,9 +1,9 @@
 /** Strict sequence barriers; ordinary burn rotations keep their existing semantics. */
-import { QUOTA_BURN_UNAVAILABLE } from '../lib/quotaBurnTaskRef.js';
+import { QUOTA_BURN_UNAVAILABLE } from '../lib/quota/quotaBurnTaskRef.js';
 import { requiresInstallWideTarget } from '../lib/taskTargetScope.js';
-import { burnPlanOwnsAgent, burnPlanOwnsTask, quotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
+import { burnPlanOwnsAgent, burnPlanOwnsTask, quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
 import { MAINTENANCE_DRAIN_TASK } from '../lib/maintenanceSequence.js';
-import { jobIsSpent, quotaBurnJobKey } from '../lib/quotaBurnConfig.js';
+import { jobIsSpent, quotaBurnJobKey } from '../lib/quota/quotaBurnConfig.js';
 import { recordQuotaBurnJobCompletion } from './quotaBurnCompletions.js';
 import { deepAuditProof, isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 

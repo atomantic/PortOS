@@ -1,7 +1,7 @@
 /**
  * Static scanner for the API paths this server requests from OTHER PortOS installs over federation and sync.
  *
- * Every peer request goes through `peerFetch` (`server/lib/peerHttpClient.js`), usually behind a module-local
+ * Every peer request goes through `peerFetch` (`server/lib/peer/peerHttpClient.js`), usually behind a module-local
  * wrapper such as `fetchPeer(peer, path)`. `apiRouteParity.test.js` uses this scan as the peer half of its
  * reverse check (#21509): a mounted route that only another install calls is "called" because a call site here
  * names it, not because a hand-written allowlist says so. Deleting the last call site therefore makes parity
@@ -27,7 +27,7 @@ import { join, posix } from 'node:path';
 import { trackedFiles } from '../../../lib/trackedFiles.js';
 
 /** The transports every peer request goes through, by their export name: `[urlArgIndex, optionsArgIndex]`. */
-const TRANSPORT_MODULE = 'server/lib/peerHttpClient.js';
+const TRANSPORT_MODULE = 'server/lib/peer/peerHttpClient.js';
 const ROOT_TRANSPORTS = new Map([['peerFetch', [0, 1]], ['peerStreamRequest', [0, 1]]]);
 
 const SERVER_SOURCE = /^server\/.+\.js$/;

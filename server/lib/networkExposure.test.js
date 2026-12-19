@@ -9,7 +9,7 @@ vi.mock('./httpsState.js', () => ({
   getHttpsEnabledAtBoot: vi.fn(),
 }));
 
-vi.mock('./peerSelfHost.js', () => ({
+vi.mock('./peer/peerSelfHost.js', () => ({
   getSelfHost: vi.fn(),
 }));
 
@@ -28,7 +28,7 @@ vi.mock('node:fs', () => ({
 
 import { readFileSync, statSync } from 'node:fs';
 import { getHttpsEnabledAtBoot } from './httpsState.js';
-import { getSelfHost } from './peerSelfHost.js';
+import { getSelfHost } from './peer/peerSelfHost.js';
 import { getTailscaleStatus } from './tailscale.js';
 import { hasTailscaleCert } from '../../lib/tailscale-https.js';
 import {

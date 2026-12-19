@@ -1,6 +1,6 @@
 /** Task scheduling constants shared by registry and runtime modules. */
 
-import { QUOTA_BURN_REQUEST_ORIGIN } from '../lib/quotaBurnOrigin.js';
+import { QUOTA_BURN_REQUEST_ORIGIN } from '../lib/quota/quotaBurnOrigin.js';
 import { INTERVAL_TYPES, decodeIntervalType, isCronExpression } from '../lib/cos/scheduleCadence.js';
 
 export {
@@ -24,7 +24,7 @@ export const FAILURE_PARK_THRESHOLD = 5;
  *   REFILL     — the perpetual drain re-issuing ITSELF through the same lane.
  *   QUOTA_BURN — a quota-burn step invoking a task the user already owns
  *                (`quotaBurnInvoke.js`). Automated, so it clears no brakes; it
- *                carries a `burn` provenance block (`lib/quotaBurnOrigin.js`)
+ *                carries a `burn` provenance block (`lib/quota/quotaBurnOrigin.js`)
  *                naming the family and step, and it is subject to the SAME
  *                invocation-eligibility gate a human Run faces.
  *

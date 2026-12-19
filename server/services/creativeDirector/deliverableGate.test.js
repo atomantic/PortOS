@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MAX_CONSECUTIVE_MISSED_DELIVERABLES } from '../../lib/creativeDirectorPresets.js';
+import { MAX_CONSECUTIVE_MISSED_DELIVERABLES } from '../../lib/creative/creativeDirectorPresets.js';
 
 const mockUpdateRun = vi.fn(async () => ({}));
 vi.mock('./local.js', () => ({ updateRun: (...a) => mockUpdateRun(...a) }));

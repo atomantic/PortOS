@@ -105,9 +105,9 @@ export async function readDevelopmentWatchdogSnapshot() {
 
 async function participatingPeerTasks() {
   const { getPeers } = await import('./instances.js');
-  const { peerFetch } = await import('../lib/peerHttpClient.js');
-  const { peerBaseUrl } = await import('../lib/peerUrl.js');
-  const { peerCosTasksSchema } = await import('../lib/peerSyncValidation.js');
+  const { peerFetch } = await import('../lib/peer/peerHttpClient.js');
+  const { peerBaseUrl } = await import('../lib/peer/peerUrl.js');
+  const { peerCosTasksSchema } = await import('../lib/peer/peerSyncValidation.js');
   const { PLATFORM_SCHEMA_VERSIONS } = await import('../lib/schemaVersions/platform.js');
   let peers;
   try { peers = (await getPeers()).filter(p => p.enabled !== false && p.fullSync === true); }

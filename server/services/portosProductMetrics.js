@@ -16,7 +16,7 @@ import { getAllTrainingEntries } from './postTrainingLogStore.js';
 import { listCommissions } from './creativeCommissions/store.js';
 import { getProjectsByIds } from './creativeDirector/local.js';
 import { isInstanceFeatureEnabled } from './instanceFeatures.js';
-import { computeUnifiedStreak, recordDayKey, ymdShift, ymdToUTC } from '../lib/postStreak.js';
+import { computeUnifiedStreak, recordDayKey, ymdShift, ymdToUTC } from '../lib/post/postStreak.js';
 import { todayInTimezone } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 

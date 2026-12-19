@@ -14,8 +14,8 @@
 import { describeMindMediaBackends, mindMediaRule } from '../../lib/persistent/mindMediaPolicy.js';
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
 import { PERSISTENT_MIND_WAKE_SIGNAL_IDS, normalizePersistentMindWakeSignals } from '../../lib/persistent/persistentMindWakeSignals.js';
-import { limitWindowExpired, normalizeResetAt } from '../../lib/quotaReset.js';
-import { isLimitStale } from '../../lib/quotaWindows.js';
+import { limitWindowExpired, normalizeResetAt } from '../../lib/quota/quotaReset.js';
+import { isLimitStale } from '../../lib/quota/quotaWindows.js';
 import { PROVIDER_FAMILIES } from '../../lib/provider/providerFamilies.js';
 
 const listLine = (values) => values.filter(Boolean).join(', ');

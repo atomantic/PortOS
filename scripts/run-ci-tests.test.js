@@ -42,7 +42,7 @@ describe('toRunnerPath', () => {
     expect(toRunnerPath('client', 'client/src/lib/moduleSummaries.test.js')).toBe('./src/lib/moduleSummaries.test.js');
     expect(toRunnerPath('server', 'server/lib/moduleSummaries.test.js')).toBe('./lib/moduleSummaries.test.js');
     expect(toRunnerPath('server', 'scripts/checkNodeVersion.test.js')).toBe('../scripts/checkNodeVersion.test.js');
-    expect(toRunnerPath('client', 'server/lib/postScoring.js')).toBe('../server/lib/postScoring.js');
+    expect(toRunnerPath('client', 'server/lib/post/postScoring.js')).toBe('../server/lib/postScoring.js');
   });
 });
 

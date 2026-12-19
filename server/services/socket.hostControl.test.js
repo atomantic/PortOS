@@ -2,7 +2,7 @@
 import { observeModelResource } from './modelObservation.js';
 import { authEvents, isAuthEnabled, verifyRequestSession } from './auth.js';
 import { verifyPeerToken } from './authGate.js';
-import { PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
+import { PEER_INSTANCE_HEADER } from '../lib/peer/peerHttpClient.js';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 
 // Preserve installed once-only listeners across Vitest's per-test mock-call

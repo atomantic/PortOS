@@ -25,7 +25,7 @@ export function mergeQuotaBurnPatch(base, patch) {
  */
 export const quotaBurnJobIsSpent = (job, ranAt) => Boolean(job?.runOnce && ranAt);
 
-import { QUOTA_BURN_UNLIMITED_DISPATCHES, isUnlimitedDispatchCap } from '../../../server/lib/quotaBurnDispatchCap.js';
+import { QUOTA_BURN_UNLIMITED_DISPATCHES, isUnlimitedDispatchCap } from '../../../server/lib/quota/quotaBurnDispatchCap.js';
 export { isUnlimitedDispatchCap };
 /** The `maxDispatchesPerWindow` "no cap" sentinel (the server default). */
 export const UNLIMITED_DISPATCHES = QUOTA_BURN_UNLIMITED_DISPATCHES;

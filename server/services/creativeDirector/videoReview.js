@@ -1,4 +1,4 @@
-import { assertVideoOwner, applyVideoReviewAction, videoReviewStages } from '../../lib/creativeDirectorVideoReview.js';
+import { assertVideoOwner, applyVideoReviewAction, videoReviewStages } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { getInstanceId } from '../instanceIdentity.js';

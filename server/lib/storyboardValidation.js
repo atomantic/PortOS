@@ -18,8 +18,8 @@ import { RECIPE_LIMITS as R, RECIPE_NODE_TYPES, RECIPE_PORT_LABELS } from './sto
 import { BEAT_EXTRACT_LIMITS } from './storyboardBeatExtract.js';
 import { localImageFilename } from './localImageFilename.js';
 import { isStoryboardTempTrackFilename } from './storyboardRecord.js';
-import { creativeDirectorProjectCreateSchema } from './creativeDirectorValidation.js';
-import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from './greyboxVocabulary.js';
+import { creativeDirectorProjectCreateSchema } from './creative/creativeDirectorValidation.js';
+import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from './greybox/greyboxVocabulary.js';
 
 const text = (max) => z.string().max(max);
 const ref = z.string().trim().min(1).max(L.refId);

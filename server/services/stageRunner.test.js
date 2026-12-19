@@ -32,7 +32,7 @@ const prompts = await import('./promptService.js');
 const runner = await import('./runner.js');
 const probeCache = await import('../lib/openAiModelsProbeCache.js');
 const { buildEffortArgs } = await import('../lib/provider/providerModels.js');
-const { CREATIVE_LATITUDE_HEADING } = await import('../lib/creativeLatitude.js');
+const { CREATIVE_LATITUDE_HEADING } = await import('../lib/creative/creativeLatitude.js');
 const {
   runStagedLLM,
   runInlineLLM,

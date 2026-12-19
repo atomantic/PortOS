@@ -66,7 +66,7 @@ const {
   resolveModelCapabilities, SANDBOX_FILES, __resetFixtureCaches, sandboxFixturePath,
 } = await import('./modelCapabilityTests.js');
 const { loadResults, saveResult, deleteResult } = await import('./modelCapabilityTestStore.js');
-const { RHETORIC_REFERENCE_SET } = await import('../lib/postRhetoric.js');
+const { RHETORIC_REFERENCE_SET } = await import('../lib/post/postRhetoric.js');
 
 const OPENCODE_LLAMA = {
   id: 'opencode-llama-tui', name: 'OpenCode llama TUI', type: 'tui', command: 'opencode', args: [], llamaBacked: true,

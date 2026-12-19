@@ -1,8 +1,8 @@
 /** Reads stored POST sessions and normalizes their evaluations and local day keys. */
 
-import { LLM_DRILL_TYPES } from '../../lib/postDrillTypes.js';
-import { normalizeHistoricalPostLlmEvaluation } from '../../lib/postLlmContracts.js';
-import { recordDayKey, withDerivedDayKeys } from '../../lib/postStreak.js';
+import { LLM_DRILL_TYPES } from '../../lib/post/postDrillTypes.js';
+import { normalizeHistoricalPostLlmEvaluation } from '../../lib/post/postLlmContracts.js';
+import { recordDayKey, withDerivedDayKeys } from '../../lib/post/postStreak.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { getStoredPostSession, listPostSessions } from '../postRunStore.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';

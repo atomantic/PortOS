@@ -7,7 +7,7 @@
 
 import { join } from 'path';
 import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
-import { ymdShift } from '../../lib/postStreak.js';
+import { ymdShift } from '../../lib/post/postStreak.js';
 import { GRAMS_PER_STD_DRINK, GRAM_THRESHOLDS, computeStandardDrinks, drinkThresholds, drinksToGrams } from '../../lib/alcoholUnits.js';
 import { createSubstanceLog } from './meatspaceSubstanceLog.js';
 const MEATSPACE_DIR = PATHS.meatspace;

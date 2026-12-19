@@ -19,7 +19,7 @@
 import { PORTS } from './ports.js';
 import { PATHS } from './fileUtils.js';
 import { getHttpsEnabledAtBoot } from './httpsState.js';
-import { getSelfHost } from './peerSelfHost.js';
+import { getSelfHost } from './peer/peerSelfHost.js';
 import { getTailscaleStatus } from './tailscale.js';
 import { isLoopbackHostname } from '../../lib/portosAuthCore.js';
 import { certPaths } from '../../lib/certPaths.js';

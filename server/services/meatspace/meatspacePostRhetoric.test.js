@@ -6,7 +6,7 @@ vi.mock('./meatspacePostLlm.js', () => ({
 }));
 
 import { callAI, parseJsonFromAI } from './meatspacePostLlm.js';
-import { RHETORIC_RUBRICS } from '../../lib/postRhetoric.js';
+import { RHETORIC_RUBRICS } from '../../lib/post/postRhetoric.js';
 import { evaluateRhetoricAttempt } from './meatspacePostRhetoric.js';
 
 describe('evaluateRhetoricAttempt', () => {

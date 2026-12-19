@@ -7,7 +7,7 @@ import { CREDENTIALS } from '../../lib/credentialRegistry.js';
 import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { rmGuarded } from '../../lib/fileUtils.js';
-import { normalizeResetAt } from '../../lib/quotaReset.js';
+import { normalizeResetAt } from '../../lib/quota/quotaReset.js';
 import { normalizePersistentMindWakeSignals } from '../../lib/persistent/persistentMindWakeSignals.js';
 
 const HOUR = 3600_000;

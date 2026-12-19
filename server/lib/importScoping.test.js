@@ -135,7 +135,7 @@ describe('instance identity stays a leaf (#6836)', () => {
   it('reaches none of the peer-orchestration modules the pre-split id read used to drag in', () => {
     const closure = staticImportClosure(abs('services/instanceIdentity.js')).files;
     expect(closure.has(abs('lib/tailscale.js'))).toBe(false);
-    expect(closure.has(abs('lib/peerHttpClient.js'))).toBe(false);
+    expect(closure.has(abs('lib/peer/peerHttpClient.js'))).toBe(false);
     expect(closure.has(abs('services/peer/peerSocketRelay.js'))).toBe(false);
     expect(closure.has(abs('services/federatedMediaConsumer.js'))).toBe(false);
   });
@@ -616,7 +616,7 @@ it('keeps validateRequest scoped to the error handler and its leaves', () => {
 
 // The shared compiler must remain usable without loading project mutations.
 it('keeps Video compilation independent of project storage and execution', () => {
-  const closure = staticImportClosure(abs('lib/creativeDirectorVideoCompiler.js')).files;
+  const closure = staticImportClosure(abs('lib/creative/creativeDirectorVideoCompiler.js')).files;
   expect(closure.has(abs('lib/grokVideoClip.js'))).toBe(true);
   expect(closure.has(abs('lib/reactorVideoClip.js'))).toBe(true);
   expect(closure.has(abs('services/creativeDirector/projectsLogic.js'))).toBe(false);

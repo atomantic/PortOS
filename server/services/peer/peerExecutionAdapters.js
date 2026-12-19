@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import { canonicalStringify } from '../../lib/objects.js';
-import { peerAdminIntentSchema } from '../../lib/peerAdminValidation.js';
+import { peerAdminIntentSchema } from '../../lib/peer/peerAdminValidation.js';
 import { assertPeerExecutionCapability, consumePeerExecutionCapability } from '../../lib/maintenanceExclusive.js';
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
