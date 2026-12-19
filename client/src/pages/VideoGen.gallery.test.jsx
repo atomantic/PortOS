@@ -61,7 +61,8 @@ describe('VideoGen gallery', () => {
     await renderVideoGenPage();
     await screen.findByRole('button', { name: record.prompt });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
 
     expect(toast.error).toHaveBeenCalledWith('Video could not be deleted');
@@ -69,7 +70,8 @@ describe('VideoGen gallery', () => {
     expect(screen.getByText('Recent renders (1 of 1)')).toBeInTheDocument();
 
     api.deleteVideoHistoryItem.mockResolvedValueOnce({});
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
 
     await waitFor(() => expect(screen.queryByRole('button', { name: record.prompt })).not.toBeInTheDocument());

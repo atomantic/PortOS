@@ -1,10 +1,17 @@
-import { useEffect, useId, useState } from 'react';
+import { useId } from 'react';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import toast from '../ui/Toast';
+import useMindConfigDraft from './mind/useMindConfigDraft.js';
+import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 
 const MIN_RETENTION_TURNS = 0;
 const MAX_RETENTION_TURNS = 20;
 const DEFAULT_RETENTION_TURNS = 3;
+
+const exposureSettings = (capabilities) => ({
+  retentionTurns: clampRetentionTurns(capabilities?.toolExposureRetentionTurns ?? DEFAULT_RETENTION_TURNS),
+  allSchemas: capabilities?.toolExposureAllSchemas === true,
+});
 
 const clampRetentionTurns = (value) => {
   const parsed = Number(value);
@@ -25,38 +32,32 @@ export default function PersistentMindToolExposureControls({
   onSavingChange,
 }) {
   const idPrefix = useId();
-  const [retentionTurns, setRetentionTurns] = useState(() => clampRetentionTurns(capabilities?.toolExposureRetentionTurns ?? DEFAULT_RETENTION_TURNS));
-  const [allSchemas, setAllSchemas] = useState(capabilities?.toolExposureAllSchemas === true);
-  const [saving, setSaving] = useState(false);
+  const form = useMindConfigDraft({ id: 'toolExposure', server: exposureSettings(capabilities), onSavingChange });
+  const { retentionTurns, allSchemas } = form.values;
+  const { saving } = form;
 
-  useEffect(() => {
-    if (saving) return;
-    setRetentionTurns(clampRetentionTurns(capabilities?.toolExposureRetentionTurns ?? DEFAULT_RETENTION_TURNS));
-    setAllSchemas(capabilities?.toolExposureAllSchemas === true);
-  }, [capabilities?.toolExposureRetentionTurns, capabilities?.toolExposureAllSchemas, saving]);
-
-  const save = async (patch, { successMessage }) => {
-    setSaving(true);
-    onSavingChange?.(true);
+  // `field` is the one draft key this save owns, so an unsaved edit to the other field stays dirty.
+  const save = (patch, field, { successMessage }) => form.runSave(async () => {
+    const [key] = Object.keys(field);
+    const previous = form.values[key];
+    form.set(key, field[key]);
     try {
       await updateCosConfig({ persistentMindCapabilities: patch }, { silent: true });
+      form.markFieldsSaved(field);
       onSaved?.({ ...capabilities, ...patch });
       toast.success(successMessage);
     } catch (error) {
-      setRetentionTurns(clampRetentionTurns(capabilities?.toolExposureRetentionTurns ?? DEFAULT_RETENTION_TURNS));
-      setAllSchemas(capabilities?.toolExposureAllSchemas === true);
+      form.set(key, previous);
       toast.error(error.message);
-    } finally {
-      setSaving(false);
-      onSavingChange?.(false);
     }
-  };
+  });
 
   const retentionId = `${idPrefix}-retention`;
   const allSchemasId = `${idPrefix}-all-schemas`;
 
   return (
     <div className="space-y-4 border-t border-port-border pt-4">
+      <MindDraftServerChanged draft={form} />
       <div>
         <p className="text-sm text-port-text">Progressive tool exposure</p>
         <p className="mt-0.5 text-xs text-port-text-muted">Most schemas stay as a one-line index until the mind activates that family. Grants above still decide what it may call.</p>
@@ -74,10 +75,10 @@ export default function PersistentMindToolExposureControls({
           step={1}
           value={retentionTurns}
           disabled={disabled || saving || allSchemas}
-          onChange={(event) => setRetentionTurns(clampRetentionTurns(event.target.value))}
+          onChange={(event) => form.set('retentionTurns', clampRetentionTurns(event.target.value))}
           onBlur={() => {
-            if (retentionTurns === clampRetentionTurns(capabilities?.toolExposureRetentionTurns ?? DEFAULT_RETENTION_TURNS)) return;
-            save({ toolExposureRetentionTurns: retentionTurns }, { successMessage: `Tool retention window set to ${retentionTurns} turn${retentionTurns === 1 ? '' : 's'}` });
+            if (retentionTurns === form.saved.retentionTurns) return;
+            save({ toolExposureRetentionTurns: retentionTurns }, { retentionTurns }, { successMessage: `Tool retention window set to ${retentionTurns} turn${retentionTurns === 1 ? '' : 's'}` });
           }}
           className="w-20 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-port-text disabled:opacity-50"
         />
@@ -94,8 +95,7 @@ export default function PersistentMindToolExposureControls({
           disabled={disabled || saving}
           onChange={(event) => {
             const next = event.target.checked;
-            setAllSchemas(next);
-            save({ toolExposureAllSchemas: next }, { successMessage: `Full-schema exposure ${next ? 'enabled' : 'disabled'}` });
+            save({ toolExposureAllSchemas: next }, { allSchemas: next }, { successMessage: `Full-schema exposure ${next ? 'enabled' : 'disabled'}` });
           }}
           className="mt-1 h-4 w-4 accent-port-accent disabled:opacity-50"
         />

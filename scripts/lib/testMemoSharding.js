@@ -1,7 +1,9 @@
 /** Slice Vitest inventories by hash and pinned heavy suite owners. */
 
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import { isClientBrowserSuite } from './importReach.js';
 import { workspaceOf } from './workspaceTests.js';
@@ -48,60 +50,41 @@ export function vitestShardSlice(files, { repoRoot, scope, index, count, path = 
   return hashed.slice(start, end).map(({ rel }) => rel);
 }
 
-// Balance heavy suites, always-run guards and the serial tail against the
-// four hashed slices using hosted cold and memoized timings (#19771).
-// Shard 1 has extra headroom for the Smoke-boot step.
-export const SERVER_HEAVY_SHARD_OWNERS = {
-  'scripts/runCiTestsClientFixture.test.js': 1,
-  'server/routes/musicVideoBlender.test.js': 1,
-  'server/services/agent/agentTuiSpawning.test.js': 1,
-  'server/services/backup.authority.test.js': 1,
-  'server/services/creativeDirector/videoAssembly.test.js': 1,
-  'server/services/databaseMaintenanceCutover.test.js': 1,
-  'server/services/musicVideo/cast/castAndSetsService.test.js': 1,
-  'server/services/musicVideo/sharingCopy.test.js': 1,
-  'server/services/repoRepairCompletion.test.js': 1,
-  'server/test/guards/repo.guard.test.js': 1,
-  'scripts/ci-test-plan.test.js': 2,
-  'scripts/lib/testMemoRunner.test.js': 2,
-  'scripts/ml/generate_ltx2.mlxCache.test.js': 2,
-  'scripts/pregate.test.js': 2,
-  'scripts/vitestCiPool.test.js': 2,
-  'scripts/vitestSiblingSweep.test.js': 2,
-  'scripts/vitestTempRoot.test.js': 2,
-  'server/lib/workTracker.trackerInstructions.test.js': 2,
-  'server/scripts/run-local-code-review.test.js': 2,
-  'server/services/updateExecutor.deferred.test.js': 2,
-  'server/test/guards/runtime.guard.test.js': 2,
-  // Both provision the CTC numpy venv; one shard owns them so a single job
-  // saves the ctc-venv cache instead of racing another shard for the key.
-  'scripts/ml/align_lyrics_ctc.test.js': 3,
-  'scripts/ml/avatarforcing/avatarforcing.test.js': 3,
-  'scripts/run-ci-tests.launcherIntegration.test.js': 3,
-  'scripts/run-ci-tests.shardIntegration.test.js': 3,
-  'scripts/setup-voice.ps1.test.js': 3,
-  'scripts/workspaceCaches.test.js': 3,
-  'server/lib/databaseMaintenanceWorker.test.js': 3,
-  'server/services/eidoverse/eidoverseWorld.runtime.test.js': 3,
-  'server/services/git.sharedRecovery.test.js': 3,
-  'server/services/musicVideo/audioAnalysis.test.js': 3,
-  'server/services/musicVideo/autonomousService.checkpoints.test.js': 3,
-  'server/services/musicVideo/autonomousService.delivery.test.js': 3,
-  'server/services/musicVideo/autonomousService.orchestrator.test.js': 3,
-  'server/services/musicVideo/autonomousService.pipeline.test.js': 3,
-  'server/services/musicVideo/documentGeneration.test.js': 3,
-  'server/test/guards/modules.guard.test.js': 3,
-  'scripts/db-lifecycle-dispatch.test.js': 4,
-  'scripts/lib/testMemo.disk.test.js': 4,
-  'scripts/run-ci-tests.selection.test.js': 4,
-  'scripts/update-headless-checkout.test.js': 4,
-  'scripts/update-headless-recovery.test.js': 4,
-  'server/routes/cosAgentRoutes.ownershipResponse.test.js': 4,
-  'server/routes/musicVideoDcp.test.js': 4,
-  'server/services/claimBranchCleanup.integration.test.js': 4,
-  'server/services/musicVideo/publishKit.test.js': 4,
-  'server/services/peer/peerUsage.test.js': 4,
-};
+export const SERVER_SHARD_OWNERS_PATH = fileURLToPath(new URL('./serverShardOwners.generated.json', import.meta.url));
+const DEFAULT_REPO_ROOT = nodePath.resolve(nodePath.dirname(SERVER_SHARD_OWNERS_PATH), '../..');
+
+/**
+ * Load pinned server shard owners from the committed generated manifest
+ * (`scripts/lib/serverShardOwners.generated.json`). Entries whose file no
+ * longer exists are dropped with a single log line.
+ */
+export function loadServerHeavyShardOwners({
+  manifestPath = SERVER_SHARD_OWNERS_PATH,
+  repoRoot = DEFAULT_REPO_ROOT,
+  fileExists = (rel) => existsSync(nodePath.join(repoRoot, ...rel.split('/'))),
+  log = console.log,
+} = {}) {
+  if (!existsSync(manifestPath)) return {};
+  const parsed = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const rawOwners = parsed?.owners && typeof parsed.owners === 'object' ? parsed.owners : {};
+  const owners = {};
+  const missing = [];
+  for (const [file, shard] of Object.entries(rawOwners)) {
+    if (!Number.isInteger(shard) || shard < 1 || shard > FULL_SUITE_SHARDS.server) continue;
+    if (!fileExists(file)) {
+      missing.push(file);
+      continue;
+    }
+    owners[file] = shard;
+  }
+  if (missing.length > 0) {
+    log(`ℹ️ Shard owners: dropped ${missing.length} missing file(s) from serverShardOwners.generated.json: ${missing.join(', ')}`);
+  }
+  return owners;
+}
+
+// Generated from recorded CI timings via `node scripts/rebalance-server-shards.js` (#24221).
+export const SERVER_HEAVY_SHARD_OWNERS = Object.freeze(loadServerHeavyShardOwners());
 
 // One heavy browser suite per full-width client shard. Owners balance the
 // remaining alphabetical round-robin using cold main run 49537147811 (#23422).

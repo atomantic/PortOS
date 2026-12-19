@@ -17,7 +17,7 @@ let started = false;
 export function startXSavedWatchScheduler() {
   if (started) return;
   started = true;
-  onXSavedChanged((accountId) => emitToOperators('x:changed', { accountId }));
+  onXSavedChanged((accountId) => emitToOperators('x:saved:changed', { accountId }));
   // Investigations settle from their CoS tasks; each check also reconciles any change this missed.
   cosEvents.on('tasks:changed', (change) => {
     settleXSavedTaskChange(change)?.catch((error) => {

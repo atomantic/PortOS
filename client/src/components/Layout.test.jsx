@@ -4,7 +4,7 @@ import { render, screen, within, act, fireEvent, waitFor } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from '../lib/router/index.js';
 import { reloadOnceForStaleChunk } from '../lib/staleChunkReload';
-import { PINNED_KEY, RECENT_KEY } from '../lib/navWorkingSet.js';
+import { PINNED_KEY, RECENT_KEY, RECORD_TITLES_KEY } from '../lib/navWorkingSet.js';
 import socket from '../services/socket';
 import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
 import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
@@ -569,11 +569,46 @@ describe('Layout — Comms section', () => {
     expect(signal).toHaveAttribute('href', '/messages/signal');
     expect(signal).toHaveClass('text-port-accent');
     expect(signal.querySelector('svg')).toHaveClass('lucide-message-square');
-    expect(pinned.getByRole('link', { name: 'Inbox' })).not.toHaveClass('text-port-accent');
+    expect(pinned.getByRole('link', { name: /^Inbox/ })).not.toHaveClass('text-port-accent');
     expect(screen.getByRole('link', { name: 'Messages' })).not.toHaveClass('text-port-accent');
     expect(screen.getByRole('link', { name: 'Comms' })).toHaveClass('text-port-accent');
     const recent = within(screen.getByTestId('recent-section'));
     expect(recent.getByRole('link', { name: 'Drafts' })).toHaveAttribute('href', '/messages/drafts');
+  });
+});
+
+describe('Layout — record pages in Recent and Pinned', () => {
+  it('keeps record visits as parent-page rows and names them by their stored record title', async () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(['/mood-boards/b-1', '/storyboards/s-1', '/mood-boards/b-2', '/storyboards/s-2', '/mood-boards/b-3']));
+    localStorage.setItem(RECORD_TITLES_KEY, JSON.stringify({ '/mood-boards/b-1': 'Autumn palette', '/storyboards/gone': 'Not in Recent' }));
+
+    await renderLayout('/');
+
+    const recent = within(screen.getByTestId('recent-section'));
+    // Visiting the home page takes the fifth slot; the other four records all render.
+    expect(recent.getAllByRole('link')).toHaveLength(4);
+    const named = recent.getByRole('link', { name: /Autumn palette/ });
+    expect(named).toHaveAttribute('href', '/mood-boards/b-1');
+    expect(named).toHaveTextContent('Mood Boards');
+    // Records that never published a title read as their page and still open the record.
+    expect(recent.getAllByRole('link', { name: /Storyboards/ }).map((link) => link.getAttribute('href'))).toEqual(['/storyboards/s-1', '/storyboards/s-2']);
+    // A title for a path that left Recent and Pinned is pruned.
+    expect(JSON.parse(localStorage.getItem(RECORD_TITLES_KEY))).toEqual({ '/mood-boards/b-1': 'Autumn palette' });
+  });
+
+  it('names a pinned record page and tells same-named rows apart', async () => {
+    localStorage.setItem(PINNED_KEY, JSON.stringify(['/mood-boards/b-1', '/messages/inbox', '/brain/inbox', '/mood-boards']));
+    localStorage.setItem(RECORD_TITLES_KEY, JSON.stringify({ '/mood-boards/b-1': 'Autumn palette' }));
+
+    await renderLayout('/');
+
+    const pinned = within(pinnedSection());
+    expect(pinned.getByRole('link', { name: /Autumn palette/ })).toHaveAttribute('href', '/mood-boards/b-1');
+    const names = pinned.getAllByRole('link').map((link) => link.textContent);
+    expect(new Set(names).size).toBe(names.length);
+    expect(pinned.getByRole('link', { name: /^Inbox\s*Comms/ })).toHaveAttribute('href', '/messages/inbox');
+    // A unique label carries no caption.
+    expect(pinned.getByRole('link', { name: /^Mood Boards$/ })).toHaveAttribute('href', '/mood-boards');
   });
 });
 

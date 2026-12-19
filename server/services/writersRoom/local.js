@@ -24,6 +24,7 @@ import { randomUUID, createHash } from 'crypto';
 import { isUtf8 } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'node:path';
 import { atomicWrite, ensureDir, rmGuarded } from '../../lib/fileUtils.js';
@@ -899,23 +900,6 @@ export function saveDraftSoundtrack(workId, draftId, { tracks, baseRevision }) {
     await saveManifest(workId, manifest);
     return draft.soundtrack;
   });
-}
-
-function cleanShotFinishing(entry) {
-  if (!entry || typeof entry !== 'object') return null;
-  const cleaned = {};
-  // Explicit Clean (`filmLookPreset('none')`) is kept so a shot can opt out of the film's look.
-  if (entry.filmLook != null) {
-    const normalized = normalizeFilmLook(entry.filmLook);
-    if (normalized) cleaned.filmLook = normalized;
-  }
-  if (entry.transitionIn) cleaned.transitionIn = entry.transitionIn;
-  if (entry.transitionOut) cleaned.transitionOut = entry.transitionOut;
-  if (entry.wipeIn) cleaned.wipeIn = entry.wipeIn;
-  if (entry.wipeOut) cleaned.wipeOut = entry.wipeOut;
-  if (entry.cutEffect) cleaned.cutEffect = entry.cutEffect;
-  if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
-  return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
 
 /**

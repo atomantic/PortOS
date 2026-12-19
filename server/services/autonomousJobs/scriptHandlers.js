@@ -13,7 +13,7 @@ import { DAY, PATHS, rmGuarded } from '../../lib/fileUtils.js'
 import { checkAndPrompt as autobiographyCheckAndPrompt } from '../autobiography.js'
 import { runGoalCheckIn } from '../goalCheckIn.js'
 import { getActiveAgentIds } from '../agent/agentState.js'
-import { sweepStaleDoneSentinels, checkoutDirsOf } from '../agent/agentSentinelSweep.js'
+import { buildProtectedSentinelAgentIds, sweepStaleDoneSentinels, checkoutDirsOf } from '../agent/agentSentinelSweep.js'
 import { runSelfDiagnostics } from './selfDiagnostics.js'
 import { runBrainParitySweep } from './brainParitySweep.js'
 import { loadLateBoundService } from '../../lib/lateBoundServices.js'
@@ -85,11 +85,10 @@ async function agentDataCleanup() {
   // preserved on purpose (#3202). Only the sentinel sweep reads this; the
   // worktree reaps below protect only live + paused ids, since an unfinished
   // record left behind by a dead process is precisely what they exist to collect.
-  const unfinishedIds = new Set(activeIds)
+  const protectedSentinelIds = buildProtectedSentinelAgentIds(activeIds, storedStatuses)
   const pausedIds = new Set()
   for (const { id, status } of storedStatuses ?? []) {
     if (status === 'paused') pausedIds.add(id)
-    if (status !== 'completed' && status !== 'failed') unfinishedIds.add(id)
   }
   for (const id of pausedIds) activeIds.add(id)
   // The worktree reaps run tens of seconds after the snapshot above, after the
@@ -115,7 +114,7 @@ async function agentDataCleanup() {
   // delete the resume signal of every paused and interrupted run.
   const sentinelsRemoved = await sweepStaleDoneSentinels(
     await checkoutDirsOf([PATHS.root, ...apps.map(app => app?.repoPath)]),
-    storedStatuses ? unfinishedIds : null
+    protectedSentinelIds
   ).catch((err) => {
     console.warn(`⚠️ Stale sentinel sweep failed: ${err.message}`)
     return 0

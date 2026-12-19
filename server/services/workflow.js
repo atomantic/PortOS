@@ -244,6 +244,8 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date(), c
       stage: stageId,
       label: job.name || job.id,
       enabled: !!job.enabled,
+      maintenance: job.maintenance === true,
+      whenDisabled: job.whenDisabled || null,
       schedule: {
         type: job.interval || (job.cronExpression ? 'cron' : 'custom'),
         intervalMs: job.intervalMs ?? null,

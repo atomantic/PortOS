@@ -1,0 +1,75 @@
+/**
+ * Shared Film Look studio body: sample-shot selector, sticky live preview with
+ * hover override, optional caller controls, and the photochemical preset grid.
+ */
+import { useId, useState } from 'react';
+import FilmLookControls from './FilmLookControls.jsx';
+import FilmLookPreview from './FilmLookPreview.jsx';
+
+export default function FilmLookStudio({
+  samples = [],
+  playheadSrc = null,
+  playheadLabel = null,
+  look,
+  onChange,
+  onCommit = null,
+  presets = null,
+  selectLabel = 'Sample',
+  previewClassName = 'flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[28dvh]',
+  children = null,
+}) {
+  const selectId = useId();
+  const [pickedId, setPickedId] = useState(null);
+  const [hovered, setHovered] = useState(null);
+
+  const pickedSample = pickedId ? samples.find((s) => s.id === pickedId) || null : null;
+  const previewSrc = pickedSample ? pickedSample.src : (playheadSrc || samples[0]?.src || null);
+  const previewAlt = pickedSample
+    ? pickedSample.label
+    : (playheadLabel ? `Playhead · ${playheadLabel}` : 'Playhead frame');
+
+  return (
+    <>
+      {previewSrc && (
+        <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
+          <div className="flex items-center gap-2 text-xs">
+            <label htmlFor={selectId} className="shrink-0 text-port-text-muted">{selectLabel}</label>
+            <select
+              id={selectId}
+              value={pickedSample ? pickedSample.id : ''}
+              onChange={(event) => setPickedId(event.target.value || null)}
+              className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 pointer-fine:sm:min-h-0"
+            >
+              <option value="">Playhead{playheadLabel ? ` · ${playheadLabel}` : ''}</option>
+              {samples.map((sample) => (
+                <option key={sample.id} value={sample.id}>
+                  {sample.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <FilmLookPreview
+            src={previewSrc}
+            alt={previewAlt}
+            look={hovered?.look || look}
+            previewLabel={hovered?.label || null}
+            showControls
+            className={previewClassName}
+          />
+        </div>
+      )}
+
+      {children}
+
+      <FilmLookControls
+        look={look}
+        compact
+        saved={presets}
+        previewSrc={previewSrc}
+        onPreview={(previewLook, label) => setHovered(previewLook ? { look: previewLook, label } : null)}
+        onChange={onChange}
+        onCommit={onCommit || onChange}
+      />
+    </>
+  );
+}

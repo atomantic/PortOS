@@ -616,6 +616,95 @@ export function requeuePersistentMindWake(raw, wake) {
   return { ...state, selfWake: sanitized };
 }
 
+export function turnElapsedMs(startedAt, endedAt) {
+  const start = Date.parse(startedAt);
+  const end = Date.parse(endedAt);
+  return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
+}
+
+/**
+ * Hand a claimed wake back to durable state when its turn is abandoned.
+ *
+ * An interrupted temporary thinking session is an uncertain consumed attempt:
+ * the abort races whatever the provider already started, and no durable record
+ * can say whether that call was billed. Every such wake is retired rather than
+ * requeued, so resuming it stays an explicit user decision; an ordinary message
+ * or self-wake keeps its free automatic retry.
+ */
+export const releaseClaimedWake = (mind, wake) => (
+  persistentMindWakeConsumesAttempt(wake)
+    ? holdPersistentMindWake(mind, wake)
+    : requeuePersistentMindWake(mind, wake)
+);
+
+/**
+ * End the active turn: the one transition every settle, park, interrupt, stop
+ * and restart-recovery path shares. Pure; the caller keeps its own surrounding
+ * work (abort controller, wake cancel, reservation release) and layers its
+ * site-specific fields (pause reason, last error, selfWake, ...) over the
+ * returned mind.
+ *
+ * Returns `null` when `turnId` is given and is not the active turn: a
+ * superseded turn no longer owns the mind and must not release a newer wake or
+ * record a second failure. With no `turnId` and no active turn the status and
+ * backoff transition still applies (`turn` is null, `elapsedMs` null), so a
+ * pause or stop works on an idle mind.
+ *
+ * - `wake`: 'release' hands the claimed wake back (a consumed-attempt wake is
+ *   retired, see releaseClaimedWake); 'requeue' always requeues; 'consume'
+ *   leaves it alone because the turn completed it.
+ * - `retry` counts a failure and opens the backoff gate.
+ * - `recovered` marks an end decided after a restart: runtime is the last
+ *   recorded heartbeat minus start, never the recovery time (downtime is not
+ *   runtime), and is flagged `elapsedUnknown` when no span can be measured.
+ *
+ * `event` carries `status`, `reason`, `at` and `elapsedMs` for the terminal
+ * event; `wakeRetired` reports whether the wake was retired instead of requeued.
+ */
+export function endActiveTurn(raw, {
+  turnId = null, status, reason = null, retry = false, endedAt = new Date().toISOString(),
+  wake = 'release', recovered = false,
+} = {}) {
+  const mind = normalizePersistentMindState(raw);
+  const active = mind.activeTurn;
+  if (turnId && active?.id !== turnId) return null;
+  let next = mind;
+  let wakeRetired = false;
+  if (!active) {
+    // No claimed wake to hand back.
+  } else if (wake === 'release') {
+    wakeRetired = persistentMindWakeConsumesAttempt(active.wake);
+    next = releaseClaimedWake(next, active.wake);
+  } else if (wake === 'requeue') {
+    next = requeuePersistentMindWake(next, active.wake);
+  }
+  const failureCount = retry ? next.failureCount + 1 : next.failureCount;
+  const event = { status, reason, at: endedAt };
+  if (recovered) {
+    // Normalization stamps a missing start time as the epoch: no real record.
+    const measurable = active && Date.parse(active.startedAt) > 0;
+    const elapsedMs = measurable ? turnElapsedMs(active.startedAt, active.heartbeatAt) : null;
+    if (elapsedMs === null) event.elapsedUnknown = true;
+    else event.elapsedMs = elapsedMs;
+  } else {
+    event.elapsedMs = turnElapsedMs(active?.startedAt, endedAt);
+  }
+  return {
+    mind: {
+      ...next,
+      activeTurn: null,
+      status,
+      failureCount,
+      nextEligibleWakeAt: retry
+        ? new Date(Date.now() + persistentMindBackoffMs(failureCount)).toISOString()
+        : null,
+    },
+    event,
+    wakeRetired,
+    turn: active || null,
+  };
+}
+
 export { persistentMindImageWorkGuard } from '../updateImageGuard.js';
 
 export function persistentMindTurnIsStale(raw, now = Date.now(), staleMs = PERSISTENT_MIND_LIMITS.WATCHDOG_STALE_MS) {

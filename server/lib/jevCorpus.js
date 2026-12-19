@@ -103,18 +103,6 @@ export function buildCorpusExample({ context, options, chosen, source } = {}) {
 }
 
 /**
- * Drop examples that ask the same question twice. A goal restated across
- * `PRD.md` and `GOALS.md` can pair one change with two byte-identical clauses;
- * left in, the hash would put them in different splits, the contamination
- * `assertSplitDisjoint` exists to catch. The FIRST label wins; a disagreeing
- * duplicate is dropped, since there is no principled way to pick between two
- * weak labels.
- */
-export function dedupeCorpus(examples) {
-  return [...keyedCorpus(examples).values()];
-}
-
-/**
  * Deduplicated examples by key, so a caller needing both does not hash twice
  * (a context can be 32 KB, so the SHA-256 is not free).
  */
@@ -188,13 +176,3 @@ export const toCorpusJsonl = (examples) => (Array.isArray(examples) ? examples :
   .map((example) => JSON.stringify(example))
   .join('\n');
 
-/**
- * Validate one already-parsed JSONL row, or null. Takes an OBJECT, not a line:
- * the non-throwing JSON wrapper lives in `fileUtils.js`, whose closure reaches
- * `fs` and `child_process`, so decoding stays in `services/jevCorpusBuilder.js`
- * to keep this file a pure leaf (`server/lib/importScoping.test.js`).
- */
-export function validateCorpusRow(parsed) {
-  const result = jevCorpusExampleSchema.safeParse(parsed);
-  return result.success ? result.data : null;
-}

@@ -64,7 +64,7 @@ export default function Drawer({
   onTabChange,          // (id) => void — required for the controlled form
   bodyClassName = '',   // extra classes on the scroll region (e.g. multi-column grid)
   beforeBody = null,    // status or confirmation outside the body scroll region
-  footer = null,        // primary actions below the body scroll region
+  footer = null,        // primary/secondary `.port-btn` actions below the body scroll region
   closeOnEsc = true,
   closeOnBackdrop = true,
   closeLabel = 'Close settings',

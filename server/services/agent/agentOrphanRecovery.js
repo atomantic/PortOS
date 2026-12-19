@@ -22,7 +22,8 @@ import { getActiveAgentsFromRunner } from '../cos/cosRunnerClient.js';
 import { runnerEntryShieldsRunningRecord } from '../../lib/runnerAgentLiveness.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { isInternalTaskId } from '../../lib/taskParser.js';
-import { activeAgents, runnerAgents, dropRunnerAgent, trackRunnerAgent, completingAgents, spawningTasks, pausedAgents } from './agentState.js';
+import { activeAgents, runnerAgents, dropRunnerAgent, trackRunnerAgent, completingAgents, spawningTasks, pausedAgents, getActiveAgentIds } from './agentState.js';
+import { buildProtectedSentinelAgentIds, checkoutDirsOf, sweepStaleDoneSentinels } from './agentSentinelSweep.js';
 import { cleanupAgentWorktree, resolveTaskResumePatch } from './agentWorktreeCleanup.js';
 import { RETRY_HOLD_KEY, isRetryHeld, clearedRetryHoldMetadata, isDeliveryCleanupHeld } from '../../lib/taskRetryHold.js';
 import { LAST_SPAWNED_AT_KEY } from '../../lib/taskRequeue.js';
@@ -33,13 +34,66 @@ import { toEpochMs } from '../../lib/gitCommitProbe.js';
 import { committedDuringRunAsRun } from './agentRunCommitProbe.js';
 import { fileInvestigationTask } from '../investigationTaskProducer.js';
 import { buildInvestigationFingerprint } from '../../lib/investigationTasks.js';
-import { PATHS, tryReadFile } from '../../lib/fileUtils.js';
+import { DAY, PATHS, tryReadFile } from '../../lib/fileUtils.js';
 import { readHostShutdownMarker, clearHostShutdownMarker, HOST_SHUTDOWN_REASON } from '../../lib/hostShutdown.js';
 import { isPidAlive } from './agentProcessProbe.js';
 
 export { MAX_ORPHAN_RETRIES, ORPHAN_GUARDS, ORPHAN_RETRY_COOLDOWN_MS, buildOrphanOutcome, classifyOrphanGuard, decideOrphanRetry } from './agentOrphanPolicy.js';
 
 const ROOT_DIR = PATHS.root;
+
+// At-most-once-a-day cadence for sweeping abandoned `.agent-done-*` and
+// `.agent-audit-findings-*.json` markers independently of the Agent Data Cleanup
+// job toggle (#24215).
+export const DAILY_SENTINEL_SWEEP_INTERVAL_MS = DAY;
+let lastDailySentinelSweepAt = 0;
+
+export function __resetDailySentinelSweepForTests() {
+  lastDailySentinelSweepAt = 0;
+}
+
+/**
+ * Sweep stale PortOS marker files across the primary checkout and managed app
+ * worktrees at most once per day, regardless of whether `job-agent-data-cleanup`
+ * is enabled. Uses the same `protectedAgentIds` rule and refuses to remove
+ * anything when persisted agent statuses cannot be read.
+ */
+export async function maybeSweepStaleSentinels({
+  now = Date.now(),
+  listStoredAgentStatusesFn,
+  getAllAppsFn,
+  repoRoots,
+} = {}) {
+  if (now - lastDailySentinelSweepAt < DAILY_SENTINEL_SWEEP_INTERVAL_MS) {
+    return { ran: false, removed: 0 };
+  }
+
+  const readStatuses = listStoredAgentStatusesFn
+    ?? (() => import('../cos/cosAgentRepository.js').then(m => m.listStoredAgentStatuses()));
+  const storedStatuses = await readStatuses().catch((err) => {
+    console.log(`⚠️ Periodic sentinel sweep skipped — could not read stored agent statuses: ${err.message}`);
+    return null;
+  });
+  const protectedIds = buildProtectedSentinelAgentIds(getActiveAgentIds(), storedStatuses);
+  if (!(protectedIds instanceof Set)) {
+    return { ran: false, removed: 0 };
+  }
+
+  let roots = repoRoots;
+  if (!roots) {
+    const readApps = getAllAppsFn ?? (() => import('../apps.js').then(m => m.getAllApps()));
+    const apps = await readApps().catch((err) => {
+      console.log(`⚠️ Periodic sentinel sweep could not list apps: ${err.message}`);
+      return [];
+    });
+    roots = [PATHS.root, ...(Array.isArray(apps) ? apps : []).map(app => app?.repoPath)];
+  }
+
+  const dirs = await checkoutDirsOf(roots);
+  const removed = await sweepStaleDoneSentinels(dirs, protectedIds);
+  lastDailySentinelSweepAt = now;
+  return { ran: true, removed };
+}
 
 // The sweep's callers overlap: cos.start() awaits it before the first dequeue,
 // the spawner's delayed safety sweep follows its event wiring, and agent list
@@ -549,6 +603,17 @@ async function runCleanupOrphanedAgents() {
   // not counted as such — but this is the sweep that already holds the agent list,
   // and leaving them stranded is what turns a later resume click into a duplicate.
   await retireStrandedPausedAgents(agents);
+
+  // Daily backstop for abandoned `.agent-done-*` and `.agent-audit-findings-*.json`
+  // markers so disabling `job-agent-data-cleanup` does not leave untracked files
+  // piling up in user checkouts (#24215).
+  const sentinelSweep = await maybeSweepStaleSentinels().catch((err) => {
+    console.log(`⚠️ Periodic stale sentinel sweep skipped: ${err.message}`);
+    return { ran: false, removed: 0 };
+  });
+  if (sentinelSweep.removed > 0) {
+    emitLog('info', `🧹 Swept ${sentinelSweep.removed} stale agent marker file(s) during recovery pass`, { removed: sentinelSweep.removed });
+  }
 
   // Trigger evaluation to spawn new agents for retried tasks
   if (cleanedCount > 0) {

@@ -34,6 +34,9 @@ import {
 } from '../services/apiQuotaBurn.js';
 import { getCosSchedule, getCosJobs } from '../services/apiAgents.js';
 import { useQuotaUpdates } from '../hooks/useQuotaUpdates';
+
+// Quota scrapes plus run-log / run-once ledger changes; Usage and Subscriptions keep the default.
+const BURN_RELOAD_EVENTS = ['provider-quota:updated', 'quota-burn:changed'];
 import useMounted from '../hooks/useMounted';
 import { mergeQuotaBurnPatch } from '../lib/quotaBurnPatch';
 import { buildQuotaBurnTaskCatalog, flattenTaskCatalog } from '../lib/quotaBurnTasks';
@@ -269,7 +272,7 @@ function QuotaBurnContent() {
   // response open for a 20s-per-family PTY scrape, so the page renders its plan
   // immediately and fills the numbers in when the scrape lands. The shared hook
   // subscribes to completion events and reconciles after reconnect/tab show (hooks/useQuotaUpdates.js).
-  useQuotaUpdates(load);
+  useQuotaUpdates(load, BURN_RELOAD_EVENTS);
 
   // There is no Save button: an edit lands in local state immediately and is
   // persisted on a trailing edge. Successive edits fold into ONE patch body, so

@@ -675,6 +675,17 @@ describe('Messages chat bridge routes', () => {
     });
   });
 
+  it('reports installing before connecting while the SDK runtime is not yet ready', async () => {
+    const { app, io } = createApp();
+    __setBridgeIo(io);
+    const account = (await request(app).post('/api/messages/accounts').send({ name: 'Installing Telegram', type: 'telegram' })).body;
+    const path = `/api/messages/accounts/${account.id}/bridge/pair`;
+    io.emit.mockClear();
+    await request(app).post(path).send({ step: 'start', phone: '+15551234567' });
+    const statuses = io.emit.mock.calls.filter(([event, payload]) => event === 'messages:bridge:status' && payload.accountId === account.id).map(([, payload]) => payload.status);
+    expect(statuses.slice(0, 2)).toEqual(['installing', 'pairing']);
+  });
+
   it('reconnects a paired account from its stored session after a restart', async () => {
     const { app } = createApp();
     const account = (await request(app).post('/api/messages/accounts').send({ name: 'Restart Telegram', type: 'telegram' })).body;

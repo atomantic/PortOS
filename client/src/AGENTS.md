@@ -4,7 +4,7 @@ Root instructions apply, including owned routing and icon modules.
 
 ## UI conventions
 
-- Style actions as touch-friendly buttons with borders, padding and hover/focus treatment. Use text links for navigation and references.
+- Style actions with the shared `.port-btn` vocabulary (`.port-btn-primary`, `.port-btn-secondary`, `.port-btn-tint`, `.port-btn-danger`) instead of hand-coding `bg-port-accent text-white`; one primary action per view. Use text links for navigation and references.
 - Name missing prerequisites beside the blocked action, link the exact setup or record and offer retry.
 - Display timestamps in browser-local time with `lib/formatters.js`. Use ISO for transport and persistence. Preserve schedule timezones and date-keyed reporting.
 - Apply the [workspace design guide](../../docs/UX_DESIGN_GUIDE.md) incrementally on new or redesigned admin pages. Scope CSS and behavior changes to the requested page.

@@ -119,10 +119,25 @@ function armJobTimer(jobId, delayMs, description, handler = () => executeSchedul
 }
 
 /**
+ * Whether an enabled maintenance job is more than one interval overdue (or has
+ * never run). Used when toggling a maintenance job on so its first run fires
+ * promptly on the scheduler's next tick instead of waiting a full interval
+ * (for example, a daily 05:00 job with `lastRun: null` enabled at 06:00).
+ */
+export function isOverdueMaintenanceJob(job, now = Date.now()) {
+  if (!job?.maintenance || !job.enabled) return false;
+  if (!Number.isFinite(job.intervalMs) || job.intervalMs <= 0) return false;
+  if (!job.lastRun) return true;
+  const lastRunMs = Date.parse(job.lastRun);
+  if (!Number.isFinite(lastRunMs)) return true;
+  return now - lastRunMs > job.intervalMs;
+}
+
+/**
  * Register a single autonomous job as a one-shot scheduled event.
  * After execution, re-registers for the next fire time.
  */
-export async function registerSingleJobSchedule(jobId) {
+export async function registerSingleJobSchedule(jobId, { onEnable = false } = {}) {
   if (!isDaemonRunning()) return;
   const job = await getJob(jobId);
   if (!job || !job.enabled) {
@@ -138,7 +153,9 @@ export async function registerSingleJobSchedule(jobId) {
     cancelEvent(`job:${jobId}`);
     return;
   }
-  const delayMs = Math.max(nextFire - Date.now(), 1000);
+  const delayMs = onEnable && isOverdueMaintenanceJob(job)
+    ? 1000
+    : Math.max(nextFire - Date.now(), 1000);
 
   armJobTimer(jobId, delayMs, `Autonomous job: ${job.name}`);
 }

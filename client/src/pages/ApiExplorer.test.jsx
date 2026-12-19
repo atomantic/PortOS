@@ -114,18 +114,19 @@ describe('ApiExplorer', () => {
     expect(screen.getByText('/api/apps/:id/restart')).toBeTruthy();
   });
 
-  it('renders the native REST reference from the internal OpenAPI spec and switches to the exposed surface', async () => {
+  it('renders the native REST reference from the shared catalog and switches to the exposed surface', async () => {
     renderPage('/api-reference/rest');
-    expect(await screen.findByText('/api/apps')).toBeTruthy();
-    expect(screen.getByText('List apps')).toBeTruthy();
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeTruthy();
+    expect(screen.getByText('Read Mind Tools')).toBeTruthy();
     expect(screen.queryByText('/api/voice/public/synthesize')).toBeNull();
-    expect(api.getInternalOpenApiSpec).toHaveBeenCalled();
+    expect(api.getApiCatalog).toHaveBeenCalledTimes(1);
+    expect(api.getInternalOpenApiSpec).not.toHaveBeenCalled();
     expect(api.getOpenApiSpec).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Internal' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('link', { name: /Open JSON/i })).toHaveAttribute('href', '/api/api-docs/internal/openapi.json');
     fireEvent.click(screen.getByRole('button', { name: 'Exposed' }));
     expect(await screen.findByText('/api/voice/public/synthesize')).toBeTruthy();
-    expect(screen.queryByText('/api/apps')).toBeNull();
+    expect(screen.queryByText('/api/cos/mind/tools')).toBeNull();
     expect(api.getOpenApiSpec).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Exposed' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('link', { name: /Open JSON/i })).toHaveAttribute('href', '/api/api-docs/openapi.json');
@@ -156,24 +157,28 @@ describe('ApiExplorer', () => {
   });
 
   it('keeps the current REST surface when earlier reads succeed or fail late', async () => {
-    let finishInternal;
+    let finishCatalog;
     let failPublic;
-    api.getInternalOpenApiSpec.mockImplementationOnce(() => new Promise(resolve => { finishInternal = resolve; }));
+    api.getApiCatalog.mockImplementationOnce(() => new Promise(resolve => { finishCatalog = resolve; }));
     renderPage('/api-reference/rest');
     fireEvent.click(screen.getByRole('button', { name: 'Exposed' }));
     await screen.findByText('/api/voice/public/synthesize');
-    await act(async () => { finishInternal(internalSpec); });
-    expect(screen.queryByText('/api/apps')).not.toBeInTheDocument();
+    await act(async () => { finishCatalog({
+      stats: { operations: 2, domains: 1, mounts: 1, modeled: 1, generated: 1, sourceFiles: 1 },
+      domains: [{ id: 'cos', label: 'CoS', operations: 2 }],
+      operations: [{ method: 'GET', path: '/api/cos/mind/tools', domain: 'cos', domainLabel: 'CoS', summary: 'List Persistent Mind tools', contractStatus: 'modeled', sideEffect: 'read', access: 'operator' }],
+    }); });
+    expect(screen.queryByText('/api/cos/mind/tools')).not.toBeInTheDocument();
     expect(screen.getByText('/api/voice/public/synthesize')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Internal' }));
-    await screen.findByText('/api/apps');
+    await screen.findByText('/api/cos/mind/tools');
     api.getOpenApiSpec.mockImplementationOnce(() => new Promise((_resolve, reject) => { failPublic = reject; }));
     fireEvent.click(screen.getByRole('button', { name: 'Exposed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Internal' }));
-    await screen.findByText('/api/apps');
+    await screen.findByText('/api/cos/mind/tools');
     await act(async () => { failPublic(new Error('Old public request failed')); });
-    expect(screen.getByText('/api/apps')).toBeInTheDocument();
+    expect(screen.getByText('/api/cos/mind/tools')).toBeInTheDocument();
     expect(screen.queryByText(/OpenAPI spec unavailable/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Open JSON/i })).toHaveAttribute('href', '/api/api-docs/internal/openapi.json');
   });

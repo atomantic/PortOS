@@ -45,7 +45,6 @@ vi.mock('../services/jobGates.js', () => ({
 }));
 
 vi.mock('../services/eventScheduler.js', () => ({
-  parseCronToNextRun: vi.fn(),
   isValidRecurrence: vi.fn(() => true),
 }));
 
@@ -61,7 +60,6 @@ import { addTask, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
 import * as autonomousJobs from '../services/autonomousJobs.js';
 import { hasGate, getRegisteredGates } from '../services/jobGates.js';
-import { parseCronToNextRun } from '../services/eventScheduler.js';
 import { computeNextJobRun } from '../services/autonomousJobs/scheduler.js';
 import { getUserTimezone } from '../services/userTimezone.js';
 import { listJobIncidents, acknowledgeJobIncident } from '../services/autonomousJobs/incidents.js';
@@ -288,11 +286,15 @@ describe('CoS Job Routes', () => {
       expect(response.status).toBe(400);
     });
 
-    it('rejects API-created script jobs', async () => {
-      const response = await request(app).post('/api/cos/jobs').send({ name: 'Script', type: 'script' })
-      expect(response.status).toBe(400)
-      expect(autonomousJobs.createJob).not.toHaveBeenCalled()
-    })
+    it('forwards service validation errors as 400 on create', async () => {
+      const { ServerError } = await import('../lib/http/serverError.js');
+      autonomousJobs.createJob.mockRejectedValueOnce(
+        new ServerError('Script job types cannot be created through the jobs API', { status: 400, code: 'VALIDATION_ERROR' })
+      );
+      const response = await request(app).post('/api/cos/jobs').send({ name: 'Script', type: 'script' });
+      expect(response.status).toBe(400);
+      expect(autonomousJobs.createJob).toHaveBeenCalledWith({ name: 'Script', type: 'script' });
+    });
 
     it.each(['9:00', '25:00'])('rejects invalid scheduledTime %s on create', async (scheduledTime) => {
       const response = await request(app).post('/api/cos/jobs').send({ name: 'Timed', type: 'agent', promptTemplate: 'x', scheduledTime })
@@ -307,35 +309,7 @@ describe('CoS Job Routes', () => {
       expect(autonomousJobs.createJob).toHaveBeenCalledWith(expect.objectContaining({ scheduledTime: null }))
     })
 
-    it('should return 400 if shell job missing command', async () => {
-      const response = await request(app)
-        .post('/api/cos/jobs')
-        .send({ name: 'Shell Job', type: 'shell' });
-
-      expect(response.status).toBe(400);
-    });
-
-    it('should return 400 if agent job missing promptTemplate', async () => {
-      const response = await request(app)
-        .post('/api/cos/jobs')
-        .send({ name: 'Agent Job', type: 'agent' });
-
-      expect(response.status).toBe(400);
-    });
-
-    it('should validate cron expression', async () => {
-      parseCronToNextRun.mockReturnValue(new Date());
-      autonomousJobs.createJob.mockResolvedValue({ id: 'j1' });
-
-      const response = await request(app)
-        .post('/api/cos/jobs')
-        .send({ name: 'Cron Job', promptTemplate: 'test', cronExpression: '0 9 * * 1' });
-
-      expect(response.status).toBe(200);
-    });
-
-    it('accepts and forwards an anchored calendar recurrence', async () => {
-      parseCronToNextRun.mockReturnValue(new Date());
+    it('forwards cron expression and anchored calendar recurrence to createJob', async () => {
       autonomousJobs.createJob.mockResolvedValue({ id: 'j1' });
 
       const cronSchedule = { frequency: 'weekly', interval: 2, weekdays: [1], time: '02:00', anchorDate: '2026-08-31' };
@@ -344,15 +318,7 @@ describe('CoS Job Routes', () => {
         .send({ name: 'Biweekly Job', promptTemplate: 'test', cronExpression: '0 2 * * 1', cronSchedule });
 
       expect(response.status).toBe(200);
-      expect(autonomousJobs.createJob).toHaveBeenCalledWith(expect.objectContaining({ cronSchedule }));
-    });
-
-    it('should return 400 for invalid cron expression format', async () => {
-      const response = await request(app)
-        .post('/api/cos/jobs')
-        .send({ name: 'Bad Cron', promptTemplate: 'test', cronExpression: 'invalid' });
-
-      expect(response.status).toBe(400);
+      expect(autonomousJobs.createJob).toHaveBeenCalledWith(expect.objectContaining({ cronExpression: '0 2 * * 1', cronSchedule }));
     });
 
     it('should accept appId + taskMetadata and forward them to createJob', async () => {

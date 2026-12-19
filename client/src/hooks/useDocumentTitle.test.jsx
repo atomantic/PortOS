@@ -7,6 +7,8 @@ vi.mock('../services/apiAppShell.js', () => ({ getSelfInstance: vi.fn() }));
 vi.mock('../services/shellBootstrap.js', () => ({ readShellBootstrap: (_key, fetcher) => fetcher() }));
 
 import { getSelfInstance } from '../services/apiAppShell.js';
+import useRecordTitle from './useRecordTitle.js';
+import { getRecordTitles } from '../lib/recordTitles.js';
 import useDocumentTitle, { setDocumentTitleInstanceName } from './useDocumentTitle.js';
 
 function TitleFixture() {
@@ -38,5 +40,20 @@ describe('useDocumentTitle', () => {
     await waitFor(() => expect(document.title).toBe(`${getNavPageForPath('/settings/general').breadcrumb} · PortOS: Studio`));
     act(() => setDocumentTitleInstanceName('New name'));
     await waitFor(() => expect(document.title).toBe(`${getNavPageForPath('/settings/general').breadcrumb} · PortOS: New name`));
+  });
+
+  it('puts the record name ahead of the page name once a detail page publishes it', async () => {
+    localStorage.clear();
+    function Detail({ name }) {
+      useRecordTitle(name);
+      return null;
+    }
+    const { rerender } = render(<MemoryRouter initialEntries={['/mood-boards/b-1']}><TitleFixture /><Detail name={undefined} /></MemoryRouter>);
+    await waitFor(() => expect(document.title).toBe(`${getNavPageForPath('/mood-boards/b-1').breadcrumb} · PortOS: Studio`));
+    expect(getRecordTitles()).toEqual({});
+
+    rerender(<MemoryRouter initialEntries={['/mood-boards/b-1']}><TitleFixture /><Detail name="  Autumn palette " /></MemoryRouter>);
+    await waitFor(() => expect(document.title).toBe(`Autumn palette · ${getNavPageForPath('/mood-boards/b-1').breadcrumb} · PortOS: Studio`));
+    expect(getRecordTitles()).toEqual({ '/mood-boards/b-1': 'Autumn palette' });
   });
 });

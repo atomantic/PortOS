@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   RECENT_KEY, PINNED_KEY, RECENT_CAP,
   recordVisit, togglePin, isPinned, resolveRecentNavEntries, migrateLegacyNavPath,
+  longestParentMatch, pruneRecordTitles,
 } from './navWorkingSet.js';
 
 describe('navWorkingSet — constants', () => {
@@ -158,5 +159,36 @@ describe('togglePin / isPinned', () => {
     expect(isPinned('/a', ['/a', '/b'])).toBe(true);
     expect(isPinned('/c', ['/a', '/b'])).toBe(false);
     expect(isPinned('/a', null)).toBe(false);
+  });
+});
+
+describe('longestParentMatch', () => {
+  const entries = [{ path: '/' }, { path: '/mood-boards' }, { path: '/mood-boards/archive' }, { path: '/mood' }];
+
+  it('prefers the exact route, then the longest containing route', () => {
+    expect(longestParentMatch('/mood-boards', entries).path).toBe('/mood-boards');
+    expect(longestParentMatch('/mood-boards/abc', entries).path).toBe('/mood-boards');
+    expect(longestParentMatch('/mood-boards/archive/x', entries).path).toBe('/mood-boards/archive');
+  });
+
+  it('never matches on a shared string prefix, on the root route or on nothing', () => {
+    expect(longestParentMatch('/mood-boardsX', entries)).toBeNull();
+    expect(longestParentMatch('/elsewhere/x', entries)).toBeNull();
+    expect(longestParentMatch('/x', undefined)).toBeNull();
+  });
+
+  it('is the rule resolveRecentNavEntries applies, so sidebar and palette agree', () => {
+    const [resolved] = resolveRecentNavEntries(['/mood-boards/abc'], entries);
+    expect(resolved.path).toBe('/mood-boards/abc');
+    expect(resolved.id).toBeUndefined();
+    expect(longestParentMatch('/mood-boards/abc', entries)).toMatchObject({ path: '/mood-boards' });
+  });
+});
+
+describe('pruneRecordTitles', () => {
+  it('drops titles for paths outside the kept set and returns the same object when none dropped', () => {
+    const titles = { '/a/1': 'One', '/b/2': 'Two' };
+    expect(pruneRecordTitles(titles, ['/a/1'])).toEqual({ '/a/1': 'One' });
+    expect(pruneRecordTitles(titles, ['/a/1', '/b/2'])).toBe(titles);
   });
 });

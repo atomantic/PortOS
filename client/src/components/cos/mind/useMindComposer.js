@@ -210,8 +210,19 @@ export default function useMindComposer({
     document.getElementById('mind-input-text')?.focus();
   };
 
+  const resendMessage = ({ text, images } = {}) => {
+    resetMessageDraft();
+    setSubmitError(null);
+    setMessageText(typeof text === 'string' ? text : '');
+    setMessageImages(Array.isArray(images) ? images : []);
+    closePanel();
+    document.getElementById('mind-input-text')?.focus();
+  };
+
   return {
-    selectPreset, prepareRepair,
+    selectPreset, prepareRepair, resendMessage,
+    // Typed text or attached images that a route change would discard.
+    composerDirty: messageText.trim() !== '' || messageImages.length > 0,
     composerProps: {
       submitMessage, submitError, messageImageError, imageAttachmentsUnavailable, imageCapabilityGuidance,
       messageImages, removeMessageImage, submitting, messageImagesUploading, thinkingPresets, selectedPresetId,

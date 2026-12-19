@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import {
   FileText,
@@ -26,6 +26,9 @@ import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import { FormField } from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 
 import { DOCUMENT_CATEGORIES } from '../constants';
 import { timeAgo } from '../../../lib/formatters';
@@ -33,7 +36,7 @@ import { timeAgo } from '../../../lib/formatters';
 const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
 
 export default function DocumentsTab({ onRefresh }) {
-  const { items: documents, state: documentsState, error: documentsError, retry: loadDocuments, setItems: setDocuments } = useListResource(fetchDocuments);
+  const { items: documents, state: documentsState, error: documentsError, retry: loadDocuments, setItems: setDocuments } = useListResource(fetchDocuments, { retainOnRetry: true });
   const [searchParams, setSearchParams] = useSearchParams();
   const docId = searchParams.get('doc');
   const [selectedDoc, setSelectedDoc] = useState(null);
@@ -48,6 +51,35 @@ export default function DocumentsTab({ onRefresh }) {
   const [mutating, setMutating] = useState(false);
   const [weightDraft, setWeightDraft] = useState(5);
   const dirty = !!selectedDoc && editContent !== selectedDoc.content;
+  // The open document's server copy moved (another device, a sync) while edits are unsaved.
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  const leaveGuard = useUnsavedChangesGuard(dirty);
+  const discardAndLeave = () => {
+    setEditContent(selectedDoc.content);
+    leaveGuard.proceed();
+  };
+  const latest = useRef({});
+  latest.current = { docId, selectedDoc, dirty };
+
+  // A sync or background change re-reads the list. An open editor is never
+  // replaced under the user: a clean one follows the server copy, a dirty one
+  // keeps its draft and flags that the document moved.
+  const handleChanged = () => {
+    loadDocuments();
+    const openId = latest.current.docId;
+    if (!openId) return;
+    getDigitalTwinDocument(openId, { silent: true }).then((doc) => {
+      const { docId: currentId, selectedDoc: current, dirty: isDirty } = latest.current;
+      if (currentId !== openId || !current || doc.content === current.content) return;
+      if (isDirty) {
+        setChangedElsewhere(true);
+      } else {
+        setSelectedDoc(doc);
+        setEditContent(doc.content);
+      }
+    }).catch(() => null);
+  };
+  useSocketEvent('digital-twin:changed', handleChanged, { reconcile: handleChanged });
 
   const selectDoc = (id) => setSearchParams(id ? { doc: id } : {}, { replace: !id });
 
@@ -63,7 +95,7 @@ export default function DocumentsTab({ onRefresh }) {
   };
 
   // Saving or reverting the edits settles the parked navigation: nothing is left to discard.
-  useEffect(() => { if (!dirty) setPendingSelect(null); }, [dirty]);
+  useEffect(() => { if (!dirty) { setPendingSelect(null); setChangedElsewhere(false); } }, [dirty]);
 
   const selectedWeight = selectedDoc?.weight ?? 5;
   useEffect(() => { setWeightDraft(selectedWeight); }, [selectedDoc?.id, selectedWeight]);
@@ -72,6 +104,7 @@ export default function DocumentsTab({ onRefresh }) {
   useEffect(() => {
     setConfirmingDelete(false);
     setPendingSelect(null);
+    setChangedElsewhere(false);
     if (!docId) { setSelectedDoc(null); return undefined; }
     let active = true;
     getDigitalTwinDocument(docId, { silent: true })
@@ -104,6 +137,7 @@ export default function DocumentsTab({ onRefresh }) {
     setSaving(false);
     if (!saved) return;
     toast.success('Document saved');
+    setChangedElsewhere(false);
     applyUpdated(selectedDoc, saved);
     setSelectedDoc((current) => (current?.id === selectedDoc.id ? { ...current, content: saved.content ?? editContent } : current));
     setEditContent(saved.content ?? editContent);
@@ -185,7 +219,7 @@ export default function DocumentsTab({ onRefresh }) {
     onRefresh();
   });
 
-  if (documentsState === 'loading') {
+  if (documentsState === 'loading' && documents.length === 0) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="text-gray-500">Loading documents...</div>
@@ -194,7 +228,14 @@ export default function DocumentsTab({ onRefresh }) {
   }
 
   return (
-    <div className="flex flex-col lg:flex-row h-full gap-4">
+    <div className="flex flex-col h-full gap-4">
+      <UnsavedChangesConfirm
+        guard={leaveGuard}
+        question="You have unsaved changes to this document. Discard edits?"
+        label="Discard unsaved document edits"
+        onDiscard={discardAndLeave}
+      />
+      <div className="flex flex-col lg:flex-row flex-1 min-h-0 gap-4">
       {/* Document List Sidebar */}
       <div className={`${docId ? 'hidden lg:flex' : 'flex'} w-full lg:w-72 shrink-0 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col`}>
         <div className="p-3 border-b border-port-border flex items-center justify-between">
@@ -371,6 +412,12 @@ export default function DocumentsTab({ onRefresh }) {
               />
             )}
 
+            {dirty && changedElsewhere && (
+              <div role="status" className="px-3 py-2 text-sm text-port-warning border-b border-port-border">
+                This document changed on another device. Saving will overwrite that version.
+              </div>
+            )}
+
             {/* Editor Content */}
             <div className="flex-1 overflow-auto">
               <textarea
@@ -472,6 +519,7 @@ export default function DocumentsTab({ onRefresh }) {
           </button>
         </div>
       </Modal>
+      </div>
     </div>
   );
 }

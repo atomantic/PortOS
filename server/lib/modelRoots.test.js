@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { homedir } from 'os';
 import { join } from 'path';
-import { MODEL_ROOT_KINDS, modelRootForBackend, modelRootPath, resolveModelRoots, storeModelRootIds } from './modelRoots.js';
+import { MODEL_ROOT_KINDS, modelRootForBackend, modelRootPath, resolveModelRoots } from './modelRoots.js';
 import { MODEL_INVENTORY_BACKENDS, MODEL_STORE_BACKENDS } from './modelInventory.js';
 import { FASTVIDEO_MLX_CHECKPOINT_DIR } from '../services/videoGen/runtimes.js';
 
@@ -35,7 +35,7 @@ describe('model root registry', () => {
   // see: a declared root with no inventory backend, or a backend with no declared
   // root, fails here.
   it('keeps the registry and the inventory backends in lockstep', () => {
-    const storeRoots = storeModelRootIds().map((id) => resolveModelRoots().find((root) => root.id === id));
+    const storeRoots = resolveModelRoots().filter((root) => root.backend && root.id !== 'hf-hub');
     expect(storeRoots.map((root) => root.backend).sort()).toEqual(Object.keys(MODEL_STORE_BACKENDS).sort());
     for (const root of storeRoots) expect(MODEL_INVENTORY_BACKENDS).toContain(root.backend);
     expect(modelRootForBackend('huggingface').id).toBe('hf-hub');

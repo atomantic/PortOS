@@ -1,12 +1,11 @@
 // @vitest-environment node
 
 // Schedule + audio-session tests for the chiptune preview (#2911). Most of this
-// file exercises the Web-Audio-free exports (buildChiptuneSchedule /
-// parseChiptunePitch). The last block drives the real player over the shared Web Audio
+// file exercises the Web-Audio-free export (buildChiptuneSchedule). The last block drives the real player over the shared Web Audio
 // fake, purely to pin the iOS audio-session claim (#4131).
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
-  buildChiptuneSchedule, parseChiptunePitch, createChiptunePlayer,
+  buildChiptuneSchedule, createChiptunePlayer,
   channelIntensityGain, scoreHasIntensityLayers, CHIPTUNE_INTENSITY_FADE,
 } from './chiptunePlayback.js';
 import { acquireAudioSession } from './audioContext.js';
@@ -31,17 +30,6 @@ const score = () => ({
     },
   },
   order: ['A', 'A'],
-});
-
-describe('parseChiptunePitch', () => {
-  it('parses scientific pitch strings to MIDI', () => {
-    expect(parseChiptunePitch('C4')).toBe(60);
-    expect(parseChiptunePitch('A4')).toBe(69);
-    expect(parseChiptunePitch('F#3')).toBe(54);
-    expect(parseChiptunePitch('Bb2')).toBe(46);
-    expect(parseChiptunePitch('snare')).toBeNull();
-    expect(parseChiptunePitch('')).toBeNull();
-  });
 });
 
 describe('buildChiptuneSchedule', () => {

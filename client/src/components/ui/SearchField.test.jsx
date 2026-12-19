@@ -1,0 +1,27 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import SearchField from './SearchField';
+
+describe('SearchField', () => {
+  it('exposes a labelled search input with the given value', () => {
+    render(<SearchField label="Search decks" value="tar" onChange={() => {}} />);
+    const input = screen.getByRole('searchbox', { name: 'Search decks' });
+    expect(input.value).toBe('tar');
+  });
+
+  it('reports each edit through onChange', () => {
+    const onChange = vi.fn();
+    render(<SearchField label="Search decks" value="" onChange={onChange} />);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search decks' }), { target: { value: 'ace' } });
+    expect(onChange).toHaveBeenCalledWith('ace');
+  });
+
+  it('shows a clear button only while there is a query, and clearing empties it', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<SearchField label="Search decks" value="" onChange={onChange} />);
+    expect(screen.queryByRole('button', { name: 'Clear Search decks' })).toBeNull();
+    rerender(<SearchField label="Search decks" value="ace" onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Search decks' }));
+    expect(onChange).toHaveBeenCalledWith('');
+  });
+});

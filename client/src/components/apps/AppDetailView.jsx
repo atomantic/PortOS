@@ -8,6 +8,7 @@ import {
   ListChecks, Clapperboard, Loader2,
 } from '../icons';
 import DeployControls from './DeployControls';
+import AddToThreadButton from '../threads/AddToThreadButton';
 import toast from '../ui/Toast';
 import AppLifecycleControls, { AppStopConfirm } from './AppLifecycleControls';
 import { useAppLifecycleActions } from './useAppLifecycleActions';
@@ -30,6 +31,7 @@ import DesktopLaunchProgress from './DesktopLaunchProgress';
 import OverviewTab from './tabs/OverviewTab';
 import TabPills, { tabButtonId } from '../ui/TabPills';
 import { lazyWithReload } from '../../lib/lazyWithReload';
+import useRecordTitle from '../../hooks/useRecordTitle.js';
 
 const EditAppDrawer = lazyWithReload(() => import('./EditAppDrawer'));
 
@@ -120,6 +122,7 @@ function AppDetail() {
     events: APP_EVENTS, matchesEvent: matchesAppEvent, resourceKey: appId,
   });
   const notFound = !loading && !loadError && !app;
+  useRecordTitle(app?.name);
 
   // Deep-link into the Edit App drawer (e.g. the Layered Intelligence overview
   // links here with `?edit=1&appTab=intelligence` to open the Intelligence tab).
@@ -376,6 +379,11 @@ function AppDetail() {
                 <Pencil size={14} />
                 <span className="hidden sm:inline text-xs">Edit</span>
               </button>
+              <AddToThreadButton
+                refItem={{ kind: 'app', id: app.id, label: app.name || app.id }}
+                size="sm"
+                ariaLabel={`Add app "${app.name || app.id}" to Brain thread`}
+              />
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1 lg:max-w-[60%]">

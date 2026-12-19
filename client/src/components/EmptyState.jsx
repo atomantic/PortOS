@@ -35,8 +35,7 @@ export default function EmptyState({
   onAction,
   actionDisabled = false,
 }) {
-  const actionClass =
-    'mt-4 px-4 py-2 rounded-lg text-sm font-medium bg-port-accent/10 text-port-accent hover:bg-port-accent/20 transition-colors';
+  const actionClass = 'mt-4 port-btn port-btn-primary';
 
   const Heading = `h${Math.min(6, Math.max(2, headingLevel))}`;
 
@@ -51,7 +50,7 @@ export default function EmptyState({
           onClick={onAction}
           disabled={actionDisabled}
           aria-busy={actionDisabled || undefined}
-          className={`${actionClass} disabled:cursor-not-allowed disabled:opacity-50`}
+          className={actionClass}
         >
           {actionLabel}
         </button>

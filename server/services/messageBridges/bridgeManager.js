@@ -28,6 +28,7 @@ async function slackAppCredentials() {
 const ADAPTERS = {
   telegram: {
     label: 'Telegram',
+    runtime: 'telegram',
     pairingSteps: ['start', 'code', 'password'],
     credentialMissing: { code: 'TELEGRAM_API_CREDENTIAL_MISSING', error: 'Add your Telegram API ID and hash under Settings > Credentials first.' },
     async credentials() {
@@ -66,6 +67,7 @@ const ADAPTERS = {
   },
   whatsapp: {
     label: 'WhatsApp',
+    runtime: 'whatsapp',
     pairingSteps: ['qr', 'finish'],
     unlink: {
       reuseConnection: true,
@@ -124,6 +126,13 @@ const publicStatus = (accountId) => {
   const entry = runtime.get(accountId);
   return entry ? { status: entry.status, ...(entry.error ? { error: entry.error } : {}) } : null;
 };
+
+/** `installing` while the adapter's SDK runtime is still being fetched, else `fallback`. */
+async function sdkStatus(adapter, fallback) {
+  if (!adapter.runtime) return fallback;
+  const { isOptionalNpmRuntimeReady } = await import('../optionalRuntimes/npmRuntime.js');
+  return await isOptionalNpmRuntimeReady(adapter.runtime) ? fallback : 'installing';
+}
 
 function setStatus(accountId, patch) {
   const entry = runtime.get(accountId) ?? { status: 'disconnected', bridge: null, pairing: null, retry: null };
@@ -257,7 +266,15 @@ export function pairBridgeAccount(accountId, body) {
       const creds = await adapter.credentials(body);
       if (!creds) throw new ServerError(adapter.credentialMissing.error, { status: 400, code: adapter.credentialMissing.code });
       await dropBridge(accountId);
-      const bridge = await createBridge(account, adapter, creds);
+      const installing = await sdkStatus(adapter, 'connecting') === 'installing';
+      if (installing) setStatus(accountId, { status: 'installing' });
+      let bridge;
+      try {
+        bridge = await createBridge(account, adapter, creds);
+      } catch (error) {
+        if (installing) setStatus(accountId, { status: 'unpaired' });
+        throw error;
+      }
       const timer = setTimeout(() => {
         void queueLifecycle(accountId, async () => {
           if (runtime.get(accountId)?.pairing?.timer !== timer) return;
@@ -364,7 +381,7 @@ async function connectBridge(accountId, attempt) {
     return publicStatus(accountId);
   }
   let bridge;
-  setStatus(accountId, { status: 'connecting', bridge: null });
+  setStatus(accountId, { status: await sdkStatus(adapter, 'connecting'), bridge: null });
   try {
     bridge = await createBridge(account, adapter, creds);
     setStatus(accountId, { status: 'connecting', bridge });

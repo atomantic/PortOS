@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   clamp, formatContextLength, formatDurationMin, formatDurationMs, formatEventDateTime, timeAgo, formatAgeDays,
-  formatCooldown, formatCountdown, recommendedRamGb, parseTimeoutMs, formatDurationSec, middleTruncate,
+  formatCountdown, recommendedRamGb, parseTimeoutMs, formatDurationSec, middleTruncate,
   formatLoudness, formatWeight, formatPercent, formatUsd, formatBytes, formatCount,
   formatDateNumeric, formatTimeOfDaySeconds, formatClockTime, formatHourOfDay, formatWeekdayDate,
   formatMonthDay, formatMonthYear, formatWeekdayShort, formatWeekdayTime, formatDateFull, formatDateShort, formatDateTime,
@@ -398,30 +398,6 @@ describe('formatAgeDays', () => {
   it('reads a same-day or future-dated publish as today, never a negative count', () => {
     expect(formatAgeDays(new Date().toISOString())).toBe('today');
     expect(formatAgeDays(new Date(Date.now() + 3600 * 1000).toISOString())).toBe('today');
-  });
-});
-
-describe('formatCooldown', () => {
-  it('formats 0 ms as 0:00', () => {
-    expect(formatCooldown(0)).toBe('0:00');
-  });
-
-  it('clamps negative values to 0:00', () => {
-    expect(formatCooldown(-5000)).toBe('0:00');
-    expect(formatCooldown(-1)).toBe('0:00');
-  });
-
-  it('formats 65000 ms (1 min 5 sec) as 1:05', () => {
-    expect(formatCooldown(65000)).toBe('1:05');
-  });
-
-  it('formats exactly 60000 ms as 1:00', () => {
-    expect(formatCooldown(60000)).toBe('1:00');
-  });
-
-  it('formats sub-minute values with leading zero seconds', () => {
-    expect(formatCooldown(9000)).toBe('0:09');
-    expect(formatCooldown(59000)).toBe('0:59');
   });
 });
 

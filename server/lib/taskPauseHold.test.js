@@ -3,7 +3,6 @@ import {
   AGENT_PAUSED_CATEGORY,
   PAUSE_METADATA_KEYS,
   pauseMetadata,
-  clearedPauseMetadata,
   isAgentPausedTask,
   isResumablePausedTask,
 } from './taskPauseHold.js';
@@ -32,17 +31,6 @@ describe('pauseMetadata', () => {
     const armed = pauseMetadata({ agentId: 'agent-1', pausedAt: '2026-08-10T00:00:00.000Z' });
     expect(armed).not.toHaveProperty('resumeWorkspacePath');
     expect(armed).not.toHaveProperty('resumeRunId');
-  });
-});
-
-describe('clearedPauseMetadata', () => {
-  it('releases every key as undefined — updateTask DELETES those, but keeps a null', () => {
-    const cleared = clearedPauseMetadata();
-    expect(Object.keys(cleared).sort()).toEqual([...PAUSE_METADATA_KEYS].sort());
-    for (const key of PAUSE_METADATA_KEYS) {
-      expect(cleared).toHaveProperty(key);
-      expect(cleared[key]).toBeUndefined();
-    }
   });
 });
 

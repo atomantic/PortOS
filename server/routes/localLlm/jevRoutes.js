@@ -9,6 +9,7 @@ import { jevDecideRequestSchema } from '../../lib/jev.js'
 import { jevHeadActionRequestSchema, jevHeadTrainRequestSchema } from '../../lib/jevHead.js'
 import { cancelJevInstall, decide, getJevStatus, installJev, stopJevSidecar } from '../../services/jev.js'
 import { readJevDecisionStats } from '../../services/jevRouter.js'
+import { requestHasHostControl } from '../../lib/requestOrigin.js'
 
 // The head store and the trainer are DEFERRED into their handlers, not
 // imported at module scope: `jevTraining.js` reaches the sidecar lifecycle, the
@@ -24,8 +25,8 @@ const router = Router()
 // The jev scorer mirrors the guard's lifecycle: a pinned, offline model with
 // its own venv and its own installer, never reachable through the general
 // chat-model path.
-router.get('/jev/status', asyncHandler(async (_req, res) => {
-  res.json(await getJevStatus())
+router.get('/jev/status', asyncHandler(async (req, res) => {
+  res.json(await getJevStatus({ reuseProbe: !requestHasHostControl(req) }))
 }))
 
 // Per-decision agreement and abstention counters. Counts only — never a

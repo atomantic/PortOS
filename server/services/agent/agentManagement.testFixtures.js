@@ -89,6 +89,11 @@ vi.mock('./agentWorktreeCleanup.js', () => ({
   cleanupAgentWorktree: vi.fn(),
   resolveTaskResumePatch: vi.fn().mockResolvedValue({})
 }));
+vi.mock('./agentSentinelSweep.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  checkoutDirsOf: vi.fn().mockResolvedValue([]),
+  sweepStaleDoneSentinels: vi.fn().mockResolvedValue(0),
+}));
 // `retireDeadAgent`'s own step-order/private-security/argument-shaping behavior has its
 // own suite (`agentFinalization.retireDeadAgent.test.js`) against the real function — this
 // file only asserts that the sweep WIRES it with the right facts. Mocked here as a plain

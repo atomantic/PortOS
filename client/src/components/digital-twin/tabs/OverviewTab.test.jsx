@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -14,6 +14,11 @@ vi.mock('../../../services/apiProviders.js', () => ({
   getProviders: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+import socket from '../../../services/socket';
 vi.mock('../SoulWizard', () => ({ default: () => null }));
 vi.mock('../PersonalityMap', () => ({ default: ({ traits }) => <div data-testid="map">{traits ? 'traits' : 'no-traits'}</div> }));
 vi.mock('../ConfidenceGauge', () => ({ default: () => null }));
@@ -252,5 +257,41 @@ describe('OverviewTab document category tiles', () => {
     expect(core.tagName).toBe('A');
     expect(core.getAttribute('href')).toBe('/digital-twin/documents');
     expect(screen.getByRole('link', { name: /: 3 documents$/ }).getAttribute('href')).toBe('/digital-twin/documents');
+  });
+});
+
+describe('OverviewTab change events and failed re-runs', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: {} });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinCompleteness.mockResolvedValue(null);
+    getProviders.mockResolvedValue({ providers: [{ id: 'example', enabled: true, defaultModel: 'm' }] });
+  });
+
+  it('re-reads gaps and completeness when digital-twin:changed arrives', async () => {
+    renderTab();
+    await waitFor(() => expect(getDigitalTwinGaps).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('gaps')).toBeNull();
+
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [{ id: 'g1' }, { id: 'g2' }] });
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+    await waitFor(() => expect(screen.getByTestId('gaps')).toHaveTextContent('2'));
+    expect(getDigitalTwinCompleteness).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the earlier contradiction findings and shows the error when a re-run fails', async () => {
+    detectSoulContradictions.mockResolvedValueOnce({ summary: 'Found 1', issues: [{ severity: 'high', docs: ['A', 'B'], description: 'd' }] });
+    renderTab();
+    await screen.findByTestId('picker');
+    fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
+    expect(await screen.findByText('Found 1')).toBeInTheDocument();
+
+    detectSoulContradictions.mockRejectedValueOnce(new Error('provider timed out'));
+    fireEvent.click(screen.getByRole('button', { name: 'Check for Contradictions' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider timed out');
+    expect(screen.getByText('Found 1')).toBeInTheDocument();
   });
 });

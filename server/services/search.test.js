@@ -32,11 +32,19 @@ vi.mock('./musicVideo/projects.js', () => ({
 }))
 
 const local = vi.hoisted(() => Object.fromEntries(
-  ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider'].map((key) => [key, vi.fn()])
+  ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider',
+   'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models'].map((key) => [key, vi.fn()])
 ));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkSummaries: local.works }) }));
 vi.mock('./writersRoom/analysisSnapshots.js', () => ({ loadWorkSearchLogline: local.analysis }));
 vi.mock('./universeBuilder/crud.js', () => ({ listUniverseSummaries: local.universes }));
+vi.mock('./moodBoard/db.js', () => ({ listBoardNames: local.boards }));
+vi.mock('./storyboards/index.js', () => ({ listStoryboards: local.storyboards }));
+vi.mock('./decks.js', () => ({ listDeckNames: local.decks }));
+vi.mock('./sprites/records.js', () => ({ listRecords: local.sprites }));
+vi.mock('./rounds.js', () => ({ listRounds: local.rounds }));
+vi.mock('./mediaCollections/collectionStore.js', () => ({ listCollections: local.collections }));
+vi.mock('./threejsModels/index.js', () => ({ listModels: local.models }));
 vi.mock('./pipeline/series.js', () => ({ listSeriesSummaries: local.series }));
 vi.mock('./identity/store.js', () => ({ DEFAULT_GOALS: { goals: [] }, GOALS_FILE: 'goals.json', loadJSON: local.goals }));
 vi.mock('./tribe.js', () => ({ searchPeople: local.people }));
@@ -127,6 +135,41 @@ describe('search service', () => {
       expect(local.notes).toHaveBeenCalledWith('garden', 5);
       expect(local.callProvider).not.toHaveBeenCalled();
       expect((await fanOutSearch('short story')).sources[0].results[0].url).toBe('/writers-room/works/work-2');
+    });
+
+    it('finds creative library records by name and opens their detail routes', async () => {
+      local.boards.mockResolvedValue([{ id: 'b #1', name: 'Quartz mood' }, { id: 'b2', name: 'Other' }]);
+      local.storyboards.mockResolvedValue([{ id: 'sb1', name: 'Quartz board', logline: 'x' }]);
+      local.decks.mockResolvedValue([{ id: 'd1', name: 'Quartz deck', description: '' }]);
+      local.sprites.mockResolvedValue([{ id: 'quartz-hero', name: 'Quartz hero' }]);
+      local.rounds.mockResolvedValue([{ id: 'r1', title: 'Quartz Round', artist: 'Anon' }]);
+      local.collections.mockResolvedValue([{ id: 'c1', name: 'Quartz set', description: 'misc' }]);
+      local.models.mockResolvedValue([{ id: 'threejs-1', name: 'Quartz crystal' }]);
+
+      const { sources, unavailableSources } = await fanOutSearch('quartz');
+      expect(unavailableSources).toEqual([]);
+      expect(sources.map(({ id, icon, results }) => [id, icon, results.map((r) => r.url)])).toEqual([
+        ['moodBoards', 'Palette', ['/mood-boards/b%20%231']],
+        ['storyboards', 'Clapperboard', ['/storyboards/sb1']],
+        ['decks', 'Spade', ['/decks/d1']],
+        ['sprites', 'Gamepad2', ['/sprites/quartz-hero']],
+        ['rounds', 'ListMusic', ['/rounds/r1']],
+        ['collections', 'FolderOpen', ['/media/collections/c1']],
+        ['threejsModels', 'Box', ['/3d/threejs/threejs-1']],
+      ]);
+    });
+
+    it('reports a failing creative library as unavailable without blanking the others', async () => {
+      local.decks.mockRejectedValue(Object.assign(new Error('boom'), { code: 'EIO' }));
+      local.sprites.mockResolvedValue([{ id: 's1', name: 'Quartz hero' }]);
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const { sources, unavailableSources } = await fanOutSearch('quartz');
+        expect(unavailableSources).toEqual([{ source: 'decks', label: 'Decks', partial: false }]);
+        expect(sources.map((source) => source.id)).toEqual(['sprites']);
+      } finally {
+        error.mockRestore();
+      }
     });
 
     it('keeps the other sources when a new adapter fails and caps matches at five', async () => {
@@ -303,7 +346,7 @@ describe('search service', () => {
       expect(results.find(s => s.id === 'apps')).toMatchObject({
         label: 'Apps',
         icon: 'Package',
-        results: [{ id: 'a1', type: 'app', title: 'MortalLoom', url: '/apps' }]
+        results: [{ id: 'a1', type: 'app', title: 'MortalLoom', url: '/apps/a1' }]
       })
     })
 
@@ -466,7 +509,7 @@ describe('search service', () => {
       expect(results.find(s => s.id === 'apps')).toMatchObject({
         label: 'Apps',
         icon: 'Package',
-        results: [{ id: 'a1', type: 'app', title: 'PortOS', url: '/apps' }]
+        results: [{ id: 'a1', type: 'app', title: 'PortOS', url: '/apps/a1' }]
       })
     })
 

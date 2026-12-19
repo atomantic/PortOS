@@ -72,6 +72,13 @@ function ReminderToast({ t, action }) {
   );
 }
 
+const claimedOccurrences = new Set();
+
+/** Reset module-level claim tracking (tests only). */
+export function __resetClaimedOccurrences() {
+  claimedOccurrences.clear();
+}
+
 /** Delivery requires an explicit scheduled reminder and a durable server claim. */
 export function useEngagementReminderToast() {
   const { data, error } = useActionQueue();
@@ -80,13 +87,18 @@ export function useEngagementReminderToast() {
     if (!error && document.visibilityState !== 'hidden') {
       for (const action of data?.items || []) {
         if (action.id !== 'product:daily-post') continue;
+        const key = `${action.id}:${action.occurrence}`;
+        if (claimedOccurrences.has(key)) continue;
+        claimedOccurrences.add(key);
         claimReviewQueueDelivery(action.id, { silent: true }).then((result) => {
           if (!active || !result.claimed) return;
           toast((t) => <ReminderToast t={t} action={action} />, {
             id: `engagement-reminder-${action.id}:${action.occurrence}:${result.generation}`,
             duration: 12000, icon: null, label: action.title,
           });
-        }).catch(() => {});
+        }).catch(() => {
+          claimedOccurrences.delete(key);
+        });
       }
     }
     return () => { active = false; };

@@ -15,6 +15,7 @@ import {
   MapPin, Network, Package, Plus, Save, Trash2, Upload, Users,
 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import AddToThreadButton from '../threads/AddToThreadButton';
 import toast from '../ui/Toast';
 import {
   exportUniverseMarkdown,
@@ -60,6 +61,7 @@ import {
 } from '../../lib/universeBuilderShared';
 import PageLoader from '../PageLoader';
 import { lazyWithReload } from '../../lib/lazyWithReload';
+import useRecordTitle from '../../hooks/useRecordTitle.js';
 
 const CompositeSheetsEditor = lazyWithReload(() => import('./CompositeSheetsEditor'));
 const UniverseGraphTab = lazyWithReload(() => import('./graph/UniverseGraphTab'));
@@ -191,6 +193,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
     updateCompositeSheets,
     updateDraft,
   } = useUniverseDraft({ selectedId, goToWorld });
+  useRecordTitle(selectedId && draft.id === selectedId ? draft.name : undefined);
   const {
     canRender,
     clearPendingForEntry,
@@ -603,6 +606,11 @@ export default function UniverseBuilder({ pageHeader = null }) {
               ))}
               <ShareToButton kind="universe" ids={[selectedId]} label="Share" />
               <SyncToPeerButton recordKind="universe" recordId={selectedId} label="Sync" />
+              <AddToThreadButton
+                refItem={{ kind: 'universe', id: selectedId, label: draft.name || selectedId }}
+                size="sm"
+                ariaLabel={`Add universe "${draft.name || selectedId}" to Brain thread`}
+              />
               {draft.origin ? <OriginBadge origin={draft.origin} /> : null}
               {pendingDeleteId === selectedId ? (
                 <InlineConfirmRow

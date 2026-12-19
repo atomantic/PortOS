@@ -24,6 +24,7 @@ import { ArrowLeft, BookOpen, Clapperboard, ExternalLink, LayoutGrid, LayoutPane
 import TabPills, { TabPanel } from '../ui/TabPills';
 import ListLoadError from '../ui/ListLoadError';
 import LoadFailedState from '../ui/LoadFailedState';
+import AddToThreadButton from '../threads/AddToThreadButton';
 import toast from '../ui/Toast';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import {
@@ -63,6 +64,7 @@ import StoryboardPlayer from './StoryboardPlayer';
 import PanelDrawer from './PanelDrawer';
 import VideoDraftDrawer from '../creative-director/VideoDraftDrawer';
 import { beatSeconds, findPanel } from './storyboardArt';
+import useRecordTitle from '../../hooks/useRecordTitle.js';
 
 const VIEW_TABS = [
   { id: 'beats', label: 'Beats', icon: Rows3 },
@@ -103,6 +105,8 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
   };
   // undefined = loading (or a failed read, with `loadError`), null = missing.
   const [board, setBoard] = useState(undefined);
+  // An embedded board is a step of its host page, which owns the title.
+  useRecordTitle(embedded ? undefined : board?.name);
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [pending, setPending] = useState(null);
@@ -408,6 +412,11 @@ export default function StoryboardEditor({ boardId: id, panelId, boardPath, embe
         )}
         <div className="flex flex-wrap items-start gap-2">
           {actions}
+          <AddToThreadButton
+            refItem={{ kind: 'storyboard', id: board.id, label: board.title || board.id }}
+            size="sm"
+            ariaLabel={`Add storyboard "${board.title || board.id}" to Brain thread`}
+          />
           <button type="button" onClick={() => setPlotOpen(true)} className={headerButton}>
             <ScrollText size={16} aria-hidden="true" /> Beats from plot
           </button>

@@ -37,6 +37,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import { useValidTab } from '../hooks/useValidTab';
 import useMediaJobProgress from '../hooks/useMediaJobProgress';
 import { describeCreativeDirectorStatus } from '../lib/creativeDirectorStatus.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const PROJECT_EVENTS = ['creative-director:project:changed'];
 const AGENT_EVENTS = ['cos:agent:spawned', 'cos:agent:completed', 'cos:agent:updated'];
@@ -98,6 +99,7 @@ function CreativeDirectorProject({ id, basePath }) {
   );
   const activeAgents = agents || [];
   const [musicBedJobId, setMusicBedJobId] = useState(null);
+  useRecordTitle(project?.name);
   const musicBedToastedRef = useRef(null);
   const watchAsyncWork = useCallback(opts => {
     if (opts?.musicBedJobId) {

@@ -7,7 +7,7 @@
  */
 
 import MediaImage from '../components/MediaImage.jsx';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { LayoutPanelLeft, Plus, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -16,6 +16,9 @@ import EmptyState from '../components/EmptyState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import ListLoadError from '../components/ui/ListLoadError';
+import SearchField from '../components/ui/SearchField';
+import useSearchQuery from '../hooks/useSearchQuery';
+import { filterBySearchQuery } from '../lib/listSearch';
 import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
@@ -66,6 +69,8 @@ function StoryboardCard({ board, mountNonce, confirming, onAskDelete, onCancelDe
 export default function Storyboards() {
   const navigate = useNavigate();
   const { items: boards, state, error, retry, setItems: setBoards } = useListResource(fetchStoryboards);
+  const [query, setQuery] = useSearchQuery();
+  const matchingBoards = useMemo(() => filterBySearchQuery(boards, query, (b) => [b.name]), [boards, query]);
   const [creating, setCreating] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
   const [removingIds, setRemovingIds] = useState(() => new Set());
@@ -112,7 +117,7 @@ export default function Storyboards() {
 
   const newButton = (
     <button type="button" onClick={handleCreate} disabled={creating}
-      className="min-h-[44px] flex items-center gap-1.5 px-3 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50">
+      className="port-btn port-btn-primary">
       <Plus className="w-4 h-4" aria-hidden="true" /> New
     </button>
   );
@@ -134,8 +139,13 @@ export default function Storyboards() {
             onAction={handleCreate}
           />
         ) : (
+          <>
+          <SearchField label="Search storyboards" value={query} onChange={setQuery} placeholder="Search storyboards…" className="mb-4 sm:max-w-xs" />
+          {matchingBoards.length === 0 ? (
+            <EmptyState icon={LayoutPanelLeft} title="No matches" message={`No storyboards match "${query}".`} actionLabel="Clear search" onAction={() => setQuery('')} />
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4">
-            {boards.map((board) => (
+            {matchingBoards.map((board) => (
               <CollapsibleListItem
                 key={board.id}
                 removing={removingIds.has(board.id)}
@@ -153,6 +163,8 @@ export default function Storyboards() {
               </CollapsibleListItem>
             ))}
           </div>
+          )}
+          </>
         )}
       </div>
     </div>

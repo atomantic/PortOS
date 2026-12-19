@@ -70,6 +70,18 @@ describe('convertLegacyQuotaBurnPatch', () => {
     expect(convertedStep(patch).taskRef).toBeUndefined();
   });
 
+  it('refuses a converted job with an invalid cron expression at the service boundary', async () => {
+    const record = {
+      ...buildQuotaBurnCustomJob({
+        id: 'job-burn-grok-bad-cron', familyId: 'grok', stepId: 'bad-cron', label: 'Bad cron pass',
+        appId: 'app-example', prompt: 'Rewrite the onboarding copy.', params: {},
+      }),
+      cronExpression: 'invalid',
+    };
+    await expect(createJob(record)).rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+    expect(await getAllJobs()).toEqual([]);
+  });
+
   it('passes through a family the body did not restate', async () => {
     const patch = { enabled: true, families: { claude: { enabled: false } } };
     expect(await convertLegacyQuotaBurnPatch(patch)).toBe(patch);

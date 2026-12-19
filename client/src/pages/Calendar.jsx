@@ -133,7 +133,7 @@ export default function Calendar() {
             <button
               onClick={retry}
               disabled={retrying}
-              className="mt-3 px-3 py-2 bg-port-accent/10 text-port-accent rounded-lg text-sm hover:bg-port-accent/20 disabled:opacity-50"
+              className="mt-3 port-btn port-btn-primary"
             >
               {retrying ? 'Retrying…' : 'Retry'}
             </button>

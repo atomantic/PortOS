@@ -15,7 +15,8 @@
 
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams, Link } from '../lib/router/index.js';
-import { ListMusic, Plus, Trash2, Download, Search, X, AlertTriangle } from '../components/icons';
+import { ListMusic, Plus, Trash2, Download, X, AlertTriangle } from '../components/icons';
+import SearchField from '../components/ui/SearchField';
 import toast from '../components/ui/Toast';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -185,17 +186,7 @@ export default function SongBook() {
 
       {/* Filters (URL-backed) */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <div className="relative flex-1 min-w-[160px] max-w-xs">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setParam('q', e.target.value)}
-            placeholder="Search title/artist…"
-            aria-label="Search songs"
-            className="w-full bg-port-bg border border-port-border rounded-lg pl-8 pr-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none"
-          />
-        </div>
+        <SearchField label="Search songs" value={q} onChange={(next) => setParam('q', next)} placeholder="Search title/artist…" className="flex-1 min-w-[160px]" />
         <select
           value={stageFilter}
           onChange={(e) => setParam('stage', e.target.value)}

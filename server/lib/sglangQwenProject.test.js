@@ -5,7 +5,6 @@ import { join } from 'path';
 
 import {
   inspectSglangQwenProject,
-  readRecordedSglangProjectDir,
   recordSglangProjectDir,
   resolveSglangProjectDir,
   sglangDefaultProjectDir,
@@ -90,7 +89,6 @@ describe('resolveSglangProjectDir', () => {
     const recorded = '\\\\wsl.localhost\\Example-Distro\\home\\example-user\\sglang-qwen38';
     await recordSglangProjectDir(recorded, envPath());
 
-    expect(readRecordedSglangProjectDir(envPath())).toBe(recorded);
     expect(resolveSglangProjectDir(envAt(), envPath())).toBe(recorded);
     // An exported override still outranks it — that is this run's decision, and
     // a directory detected on some earlier run must not outlive it.
@@ -104,7 +102,7 @@ describe('resolveSglangProjectDir', () => {
 
     const contents = readFileSync(envPath(), 'utf8');
     expect(contents.match(/^SGLANG_QWEN_PROJECT_DIR=/gm)).toHaveLength(1);
-    expect(readRecordedSglangProjectDir(envPath())).toBe('/srv/second');
+    expect(resolveSglangProjectDir(envAt(), envPath())).toBe('/srv/second');
     // The line it was appended after had no trailing newline — splicing onto it
     // would have corrupted both settings.
     expect(contents).toContain('PGPASSWORD=portos\n');

@@ -1396,4 +1396,43 @@ describe('autonomousJobs', () => {
       expect(retireMergedCheckouts).not.toHaveBeenCalled()
     })
   })
+
+  describe('maintenance job metadata and upgrade safety', () => {
+    it('marks the four housekeeping jobs and syncs metadata without changing enabled or lastRun', async () => {
+      const { DEFAULT_JOBS, mergeWithDefaults } = await import('./autonomousJobs/defaults.js')
+      const expectedIds = [
+        'job-agent-data-cleanup',
+        'job-brain-parity-sweep',
+        'job-self-diagnostics',
+        'job-system-health-check',
+      ]
+      for (const id of expectedIds) {
+        const def = DEFAULT_JOBS.find(j => j.id === id)
+        expect(def?.maintenance).toBe(true)
+        expect(typeof def?.whenDisabled).toBe('string')
+        expect(def.whenDisabled.length).toBeGreaterThan(10)
+      }
+
+      const persisted = {
+        version: 1,
+        jobs: [
+          {
+            id: 'job-agent-data-cleanup',
+            name: 'Agent Data Cleanup',
+            enabled: false,
+            lastRun: '2026-01-01T00:00:00.000Z',
+            runCount: 4,
+          },
+        ],
+      }
+      const { data, dirty } = mergeWithDefaults(persisted)
+      expect(dirty).toBe(true)
+      const merged = data.jobs.find(j => j.id === 'job-agent-data-cleanup')
+      expect(merged.maintenance).toBe(true)
+      expect(merged.whenDisabled).toContain('7 days')
+      // User's disabled state and run history remain untouched by upgrade.
+      expect(merged.enabled).toBe(false)
+      expect(merged.lastRun).toBe('2026-01-01T00:00:00.000Z')
+    })
+  })
 })

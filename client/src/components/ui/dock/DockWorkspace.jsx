@@ -243,8 +243,8 @@ export default function DockWorkspace({
     setAnnouncement(`Moved ${name}`);
   }, [onLayoutChange, panelMap]);
 
-  const handleResize = useCallback((splitId, index, deltaFraction) => {
-    onLayoutChange((prev) => resizeDockSplit(prev, splitId, index, deltaFraction));
+  const handleResize = useCallback((splitId, index, deltaFraction, extentPx) => {
+    onLayoutChange((prev) => resizeDockSplit(prev, splitId, index, deltaFraction, 0.08, extentPx));
   }, [onLayoutChange]);
 
   const handleEqualize = useCallback((splitId) => {

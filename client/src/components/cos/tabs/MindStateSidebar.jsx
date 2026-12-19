@@ -46,6 +46,18 @@ export default function MindStateSidebar({
         {state?.lastError && state.lastError !== state.pauseReason && !state?.contextBudgetBlocked && (
           <p data-testid="mind-last-error" className="mt-1 text-xs text-port-warning">Last wake: {state.lastError}</p>
         )}
+        {state?.failureCount > 0 && (
+          <p data-testid="mind-failure-count" className="mt-1 text-xs text-port-warning">
+            {state.failureCount} failed wake{state.failureCount === 1 ? '' : 's'}
+            {state?.nextEligibleWakeAt && (
+              <>
+                {' · '}Next retry{' '}
+                <time dateTime={state.nextEligibleWakeAt} className="font-medium">{formatDateTime(state.nextEligibleWakeAt)}</time>
+                {' · '}{timeUntil(state.nextEligibleWakeAt)}
+              </>
+            )}
+          </p>
+        )}
         {state?.contextBudgetBlocked && (
           <div data-testid="mind-context-budget-actions" className="mt-2 flex flex-wrap gap-2 text-xs">
             <button

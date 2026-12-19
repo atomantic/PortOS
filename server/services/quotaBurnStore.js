@@ -23,6 +23,7 @@
  */
 
 import { join } from 'path';
+import { notifyQuotaBurnChanged } from './provider/quotaBurnEvents.js';
 import { atomicWrite, PATHS, readJSONFile, readJSONFileStrict } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPlainObject } from '../lib/objects.js';
@@ -180,6 +181,7 @@ export async function recordQuotaBurnRun(entry) {
     const runs = Array.isArray(loaded?.runs) ? loaded.runs : [];
     const next = [{ at: new Date().toISOString(), ...entry }, ...runs].slice(0, RUN_LOG_LIMIT);
     await atomicWrite(runLogFile(), { runs: next });
+    notifyQuotaBurnChanged();
     return next;
   });
 }
@@ -198,6 +200,7 @@ export async function settleQuotaBurnRun(requestId, patch) {
     if (at < 0) return runs;
     const next = runs.map((entry, index) => (index === at ? { ...entry, ...patch } : entry));
     await atomicWrite(runLogFile(), { runs: next });
+    notifyQuotaBurnChanged();
     return next;
   });
 }

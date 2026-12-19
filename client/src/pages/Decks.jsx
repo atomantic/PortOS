@@ -8,7 +8,7 @@
  */
 
 import { sortByLabel } from '../lib/sortByLabel.js';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { Globe, Plus, Spade, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -17,6 +17,9 @@ import ProgressBar from '../components/ui/ProgressBar';
 import toast from '../components/ui/Toast';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import ListLoadError from '../components/ui/ListLoadError';
+import SearchField from '../components/ui/SearchField';
+import useSearchQuery from '../hooks/useSearchQuery';
+import { filterBySearchQuery } from '../lib/listSearch';
 import EmptyState from '../components/EmptyState';
 import { timeAgo } from '../lib/formatters';
 import { DECK_KIND, DECK_KINDS, DECK_KIND_LABELS } from '../lib/decks';
@@ -45,6 +48,8 @@ export default function Decks() {
   const fetchUniverses = useCallback(() => listUniverseSummaries({ silent: true }), []);
   const universesResource = useListResource(fetchUniverses);
   const { items: universes } = universesResource;
+  const [query, setQuery] = useSearchQuery();
+  const matchingDecks = useMemo(() => filterBySearchQuery(decks, query, (d) => [d.name]), [decks, query]);
   const [creating, setCreating] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
   const [name, setName] = useState('');
@@ -115,7 +120,7 @@ export default function Decks() {
           <button
             type="submit"
             disabled={creating || !name.trim()}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 px-3 py-2 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50 transition-colors"
+            className="port-btn port-btn-primary"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             New Deck
@@ -133,8 +138,13 @@ export default function Decks() {
             message="Name a deck above, pick playing cards or tarot, and optionally link a universe so its cast lands on the cards."
           />
         ) : (
+          <>
+          <SearchField label="Search decks" value={query} onChange={setQuery} placeholder="Search decks…" className="mb-4 sm:max-w-xs" />
+          {matchingDecks.length === 0 ? (
+            <EmptyState icon={Spade} title="No matches" message={`No decks match "${query}".`} actionLabel="Clear search" onAction={() => setQuery('')} />
+          ) : (
           <ul className="space-y-2">
-            {decks.map((deck) => {
+            {matchingDecks.map((deck) => {
               const c = deck.completion || {};
               const linked = universeName(deck.universeId);
               return (
@@ -181,6 +191,8 @@ export default function Decks() {
               );
             })}
           </ul>
+          )}
+          </>
         )}
       </div>
     </div>

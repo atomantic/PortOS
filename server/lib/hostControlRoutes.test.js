@@ -107,7 +107,7 @@ describe('isHostControlRoute (#16018)', () => {
     expect(readAccessMountFor('/api/media/annotations/example')).toBe('/api/media/annotations');
     expect(isHostControlRoute('GET', '/api/media/annotations/example')).toBe(false);
     expect(readAccessMountFor('/api/apps/example-app/reference-repos')).toBe('/api/apps/:appId/reference-repos');
-    expect(hostControlGetRouteFor('GET', '/api/apps/example-app/reference-repos')).toBe('GET /api/apps/:id/reference-repos');
+    expect(hostControlGetRouteFor('GET', '/api/apps/example-app/reference-repos')).toBeNull();
     expect(isHostControlRoute('HEAD', '/API/Apps/Example-App/Reference-Repos/')).toBe(true);
     expect(isHostControlRoute('GET', '/api/skills/config')).toBe(true);
     expect(isHostControlRoute('GET', '/api/skills')).toBe(false);

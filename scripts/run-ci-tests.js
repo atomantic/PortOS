@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { formatErrorAnnotation, writeStepOutput } from './lib/githubOutput.js';
@@ -121,6 +121,8 @@ function parseLauncherInput(cliArgs, env) {
   // Set by ci.yml's Linux server job only; a nested runner a test spawns must not inherit it.
   const enforceGuardBudget = env.CI_GUARD_BUDGET === 'enforce';
   delete env.CI_GUARD_BUDGET;
+  const timingsFile = env.PORTOS_CI_TIMINGS_FILE || null;
+  delete env.PORTOS_CI_TIMINGS_FILE;
   // Only a budgeted pass supplies a load log, even in a nested launcher.
   delete env.PORTOS_GUARD_LOAD_LOG;
   // Same inheritance rule: a nested launcher a test spawns must not arm its own copy. The signal is created
@@ -175,7 +177,7 @@ function parseLauncherInput(cliArgs, env) {
     : mode === 'files' ? 'selected tests' : 'related and contract tests';
   return { scope, workspace, script, mode, repoFiles, repoSources, checkCtc, checkRemaining, browserJob,
     beforeAudioSetup, preplannedPath, profile, shard, shardName, label, deadline,
-    enforceGuardBudget, emptySelectionMessage };
+    enforceGuardBudget, timingsFile, emptySelectionMessage };
 }
 
 function readPreplannedRun(path, selection, toolVersion) {
@@ -254,7 +256,7 @@ function buildExecutionPasses(runFiles, label, enforceGuardBudget) {
 }
 
 async function executeTestPasses(passes, {
-  scope, workspace, script, mode, shard, deadline,
+  scope, workspace, script, mode, shard, deadline, timingsFile,
 }, { recordDependencies, caseFilter, runFiles }) {
   const extraArgs = recordDependencies ? ['--experimental.recordDependencies'] : [];
   // What each real-Chromium fixture's Vite server served, for the records written below (#17616).
@@ -269,6 +271,7 @@ async function executeTestPasses(passes, {
   let served = new Map();
   let reads;
   const passed = [];
+  const timings = new Map();
   let interrupted = false;
   let status = 0;
   try {
@@ -294,6 +297,14 @@ async function executeTestPasses(passes, {
             results.push({ file: relative(repoRoot, file).split(sep).join('/'), durationMs, checks });
           }
         }
+        if (timingsFile) {
+          for (const { file, durationMs } of fileResults) {
+            if (!Number.isFinite(durationMs) || durationMs < 0) continue;
+            const rel = relative(repoRoot, file).split(sep).join('/');
+            if (!rel || rel.startsWith('..') || isAbsolute(rel)) continue;
+            timings.set(rel, Math.round(durationMs));
+          }
+        }
         passed.push(...passedTestFiles(fileResults, {
           repoRoot, caseFilter, status: result.status, runReport: result.runReport,
         }));
@@ -313,7 +324,7 @@ async function executeTestPasses(passes, {
       rmSync(servedDir, { recursive: true, force: true });
     }
   }
-  return { status, passed, served, reads };
+  return { status, passed, served, reads, timings };
 }
 
 export function shouldPublishTestMemo({ memoDir, readOnlyMemo, status, written = 0, pruned = null, factsStats = null }) {
@@ -364,7 +375,7 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
 async function main() {
   const input = parseLauncherInput(process.argv.slice(2), process.env);
   const { scope, workspace, script, mode, checkCtc, checkRemaining, beforeAudioSetup,
-    preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, emptySelectionMessage } = input;
+    preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, timingsFile, emptySelectionMessage } = input;
   if (emptySelectionMessage !== null) {
     console.log(emptySelectionMessage);
     if (checkRemaining) {
@@ -426,6 +437,13 @@ async function main() {
     runFiles: plan.run,
   });
   process.exitCode = execution.status;
+  if (timingsFile && execution.status === 0 && execution.timings.size > 0) {
+    mkdirSync(dirname(timingsFile), { recursive: true });
+    const files = [...execution.timings.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([file, ms]) => ({ file, ms }));
+    writeFileSync(timingsFile, `${JSON.stringify({ version: 1, scope, shard: shardName || null, files }, null, 2)}\n`);
+  }
   finalizeTestMemo(memo, execution);
 }
 

@@ -20,11 +20,6 @@ export function pauseMetadata({ agentId, pausedAt, workspacePath, runId }) {
   };
 }
 
-/** The metadata patch that RELEASES the hold: `undefined` (not `null`) because `updateTask` DELETES undefined keys while a null is stored as a present value. */
-export function clearedPauseMetadata() {
-  return Object.fromEntries(PAUSE_METADATA_KEYS.map(key => [key, undefined]));
-}
-
 /** Is this task parked by a user pause right now? */
 export function isAgentPausedTask(task) {
   return task?.status === 'blocked' && task?.metadata?.blockedCategory === AGENT_PAUSED_CATEGORY;

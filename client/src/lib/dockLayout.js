@@ -325,15 +325,23 @@ export function toggleDockFold(tree, paneId) {
   return next;
 }
 
+/** Minimum fraction for a split axis so panes stay >= DOCK_MIN_PANE_W / DOCK_MIN_PANE_H. */
+export function dockSplitMinFraction(direction, extentPx = 0, minFraction = 0.08) {
+  const minPx = direction === 'row' ? DOCK_MIN_PANE_W : DOCK_MIN_PANE_H;
+  if (!Number.isFinite(extentPx) || extentPx <= 0) return minFraction;
+  return Math.max(minFraction, minPx / extentPx);
+}
+
 /** Resize the boundary between `children[index]` and `children[index + 1]` in `splitId`. */
-export function resizeDockSplit(tree, splitId, index, deltaFraction, minFraction = 0.08) {
+export function resizeDockSplit(tree, splitId, index, deltaFraction, minFraction = 0.08, extentPx = 0) {
   if (!tree || !Number.isFinite(deltaFraction) || deltaFraction === 0) return tree;
   return mapTree(tree, (node) => {
     if (node.type !== 'split' || node.id !== splitId) return node;
     if (index < 0 || index >= node.children.length - 1) return node;
     const sizes = [...node.sizes];
     const pairTotal = sizes[index] + sizes[index + 1];
-    const floor = Math.min(minFraction, pairTotal / 2);
+    const effectiveMin = dockSplitMinFraction(node.direction, extentPx, minFraction);
+    const floor = Math.min(effectiveMin, pairTotal / 2);
     const nextA = Math.max(floor, Math.min(pairTotal - floor, sizes[index] + deltaFraction));
     const nextB = pairTotal - nextA;
     if (Math.abs(nextA - sizes[index]) < 1e-6) return node;

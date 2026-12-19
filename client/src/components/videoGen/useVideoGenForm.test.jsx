@@ -1403,4 +1403,41 @@ describe('useVideoGenForm — URL ?lora= handoff and upload object URLs', () => 
       revokeSpy.mockRestore();
     }
   });
+
+  it('validates reference images and toasts counts when files are skipped or exceed the model limit', async () => {
+    const toastMod = await import('../ui/Toast');
+    const errorSpy = vi.mocked(toastMod.default.error);
+    errorSpy.mockClear();
+
+    const refModel = {
+      id: 'ref-model',
+      name: 'Ref Model',
+      runtime: 'ltx2',
+      lastFrameAnchored: true,
+      supportedModes: ['text', 'image'],
+      maxReferenceImages: 4, // 1 primary + 3 extra
+    };
+    const { result } = render({ models: [refModel], modelContext: { defaultModel: refModel.id } });
+    act(() => result.current.handleModeChange('image'));
+
+    const files = [
+      new File(['1'], 'a.png', { type: 'image/png' }),
+      new File(['2'], 'b.png', { type: 'image/png' }),
+      new File(['3'], 'c.png', { type: 'image/png' }),
+      new File(['4'], 'd.png', { type: 'image/png' }),
+      new File(['5'], 'e.png', { type: 'image/png' }),
+    ];
+    act(() => result.current.addReferenceImageFiles(files));
+    expect(result.current.referenceImageFiles).toHaveLength(3);
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Added 3 of 5 images. This model takes 3 reference images.',
+    );
+
+    errorSpy.mockClear();
+    const badFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    act(() => result.current.addReferenceImageFiles([badFile]));
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Skipped 1 invalid file: File "notes.txt" is not an image.',
+    );
+  });
 });

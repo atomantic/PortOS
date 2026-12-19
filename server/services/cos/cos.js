@@ -234,14 +234,14 @@ export async function init() {
   });
 
   // Autonomous job lifecycle → re-register/cancel individual job timers
-  cosEvents.on('jobs:toggled', async ({ id }) => {
-    if (isDaemonRunning()) await registerSingleJobSchedule(id).catch(err =>
+  cosEvents.on('jobs:toggled', async ({ id, enabled }) => {
+    if (isDaemonRunning()) await registerSingleJobSchedule(id, { onEnable: enabled === true }).catch(err =>
       console.error(`❌ Failed to register job schedule on toggle for ${id}: ${err?.message ?? String(err)}`)
     );
   });
 
-  cosEvents.on('jobs:updated', async ({ id }) => {
-    if (isDaemonRunning()) await registerSingleJobSchedule(id).catch(err =>
+  cosEvents.on('jobs:updated', async ({ id, updates }) => {
+    if (isDaemonRunning()) await registerSingleJobSchedule(id, { onEnable: updates?.enabled === true }).catch(err =>
       console.error(`❌ Failed to register job schedule on update for ${id}: ${err?.message ?? String(err)}`)
     );
   });

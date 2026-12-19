@@ -94,6 +94,10 @@ export const createCosJobSchema = z.object({
   // and the raw/custom path.
   cronSchedule: recurrenceRuleSchema.nullable().optional(),
   enabled: z.boolean().optional(),
+  // Housekeeping jobs carry `maintenance: true` and a one-sentence consequence
+  // shown when the job is turned off (#24215).
+  maintenance: z.boolean().optional(),
+  whenDisabled: z.preprocess(emptyToNull, z.string().nullable().optional()),
   // Weekday-only firing (Mon–Fri); creation and update both honor it.
   weekdaysOnly: z.boolean().optional(),
   priority: z.string().optional(),

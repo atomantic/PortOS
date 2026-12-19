@@ -2,7 +2,7 @@ import { Suspense, useMemo, useState } from 'react';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
 import { MessageCircle } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
-import { ConversationItem, MindTurnIndicator } from '../tabs/MindPanelParts.jsx';
+import { ConversationItem, MindTurnIndicator, safeMessageImages } from '../tabs/MindPanelParts.jsx';
 import MindTurnActivity from '../tabs/MindTurnActivity.jsx';
 import { activeMindShellSessionId } from '../../../lib/mindTurnProgress.js';
 
@@ -43,6 +43,26 @@ const buildConversationItems = (events, showActivity) => {
   return items;
 };
 
+const findResendPayload = (events, turnId, activity) => {
+  const byTurn = events.find((e) => e.turnId === turnId && e.kind === 'mind.message.accepted');
+  const wake = activity.find((e) => e.kind === 'mind.wake');
+  const wakeMessageIds = Array.isArray(wake?.data?.messageIds) ? new Set(wake.data.messageIds) : null;
+  const byWake = wakeMessageIds
+    ? events.find((e) => e.kind === 'mind.message.accepted' && wakeMessageIds.has(e.data?.messageId))
+    : null;
+  const source = byTurn || byWake || (() => {
+    const firstTurnIdx = events.findIndex((e) => e.turnId === turnId);
+    const limit = firstTurnIdx === -1 ? events.length : firstTurnIdx;
+    for (let i = limit - 1; i >= 0; i -= 1) {
+      if (events[i]?.kind === 'mind.message.accepted') return events[i];
+    }
+    return null;
+  })();
+  if (!source) return null;
+  const text = typeof source.data?.displayText === 'string' ? source.data.displayText : '';
+  return { text, images: safeMessageImages(source) };
+};
+
 export default function MindTrajectoryFeed({
   turnProgress,
   activeTurnId,
@@ -52,6 +72,7 @@ export default function MindTrajectoryFeed({
   loadError,
   selectedEventId,
   selectEvent,
+  onResend,
   children,
 }) {
   const [showActivity, setShowActivity] = useState(false);
@@ -85,6 +106,8 @@ export default function MindTrajectoryFeed({
                 progress={event.turnId === activeTurnId ? turnProgress : null}
                 selectedEventId={selectedEventId}
                 onSelect={selectEvent}
+                resendPayload={onResend ? findResendPayload(events || [], event.turnId, activity) : null}
+                onResend={onResend}
               />
             ) : (
               <ConversationItem key={event.eventId} event={event} selectedEventId={selectedEventId} onSelect={selectEvent} />

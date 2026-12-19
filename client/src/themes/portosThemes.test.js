@@ -1,8 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { DEFAULT_AVATAR_COLOR, DEFAULT_THEME_ID, THEMES, THEME_EFFECTS } from './portosThemes.js';
+import {
+  DEFAULT_AVATAR_COLOR,
+  DEFAULT_THEME_ID,
+  LEGACY_THEME_ALIASES,
+  THEME_EFFECTS,
+  THEME_IDS,
+  THEMES,
+  getTheme,
+  normalizeThemeId,
+} from './portosThemes.js';
 
 // WCAG 2.x relative luminance + contrast ratio, computed straight from the
 // stored "R G B" token strings so the assertion proves the on-disk theme
@@ -426,6 +435,74 @@ describe('button compositor layer isolation and animation stabilization', () => 
   });
 });
 
+describe('button vocabulary (.port-btn*) contrast across all themes', () => {
+  const entries = Object.values(THEMES);
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'), 'utf8');
+
+  it('defines .port-btn with its four variants, .port-studio-btn alias, and 2.75rem coarse-pointer target', () => {
+    expect(css).toMatch(/\.port-btn,\s*\.port-studio-btn\s*\{/);
+    expect(css).toMatch(/\.port-btn-primary,\s*\.port-studio-btn-primary\s*\{[^}]*color:\s*rgb\(var\(--port-on-accent\)\)/);
+    expect(css).toMatch(/\.port-btn-secondary\s*\{[^}]*color:\s*rgb\(var\(--port-text\)\)/);
+    expect(css).toMatch(/\.port-btn-tint\s*\{[^}]*color:\s*rgb\(var\(--port-accent-text\)\)/);
+    expect(css).toMatch(/\.port-btn-danger\s*\{[^}]*color:\s*rgb\(var\(--port-error-text\)\)/);
+    expect(css).toMatch(/@media\s*\(pointer:\s*coarse\)\s*\{\s*\.port-btn,\s*\.port-studio-btn\s*\{[^}]*min-height:\s*2\.75rem/);
+  });
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: defines --port-on-accent and clears WCAG AA (>=4.5:1) on primary, secondary, tint and danger buttons',
+    (_id, theme) => {
+      expect(theme.colors['--port-on-accent']).toBeTruthy();
+
+      const page = parseRgb(theme.colors['--port-bg']);
+      const card = parseRgb(theme.colors['--port-card']);
+      const minCard = minimumCardSurface(theme);
+      const surfaces = [
+        ['page', page],
+        ['card', card],
+        ['minCard', minCard],
+      ];
+
+      const accent = parseRgb(theme.colors['--port-accent']);
+      const onAccent = parseRgb(theme.colors['--port-on-accent']);
+      const accentText = parseRgb(theme.colors['--port-accent-text']);
+      const error = parseRgb(theme.colors['--port-error']);
+      const errorText = parseRgb(theme.colors['--port-error-text']);
+      const text = parseRgb(theme.colors['--port-text']);
+
+      // Primary at rest (solid accent) and hover (88% accent mixed with black so day themes stay AA)
+      expect(contrastRatio(onAccent, accent), 'primary rest').toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+      expect(
+        contrastRatio(onAccent, blendOver(accent, 0.88, [0, 0, 0])),
+        'primary hover',
+      ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+      for (const [label, surface] of surfaces) {
+
+        // Secondary: --port-text on rgb(--port-bg / 0.55) over any surface
+        expect(
+          contrastRatio(text, blendOver(page, 0.55, surface)),
+          `secondary on ${label}`,
+        ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+
+        // Tint: --port-accent-text on rgb(--port-accent / 0.15) and hover (0.24)
+        for (const alpha of [0.15, 0.24]) {
+          expect(
+            contrastRatio(accentText, blendOver(accent, alpha, surface)),
+            `tint (${alpha}) on ${label}`,
+          ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+        }
+
+        // Danger: --port-error-text on rgb(--port-error / 0.16) and hover (0.26)
+        for (const alpha of [0.16, 0.26]) {
+          expect(
+            contrastRatio(errorText, blendOver(error, alpha, surface)),
+            `danger (${alpha}) on ${label}`,
+          ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+        }
+      }
+    },
+  );
+});
+
 describe('default kestrel-neon CSS fallback in index.css', () => {
   const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'), 'utf8');
 
@@ -439,6 +516,89 @@ describe('default kestrel-neon CSS fallback in index.css', () => {
     for (const [prop, value] of Object.entries({ ...kestrel.colors, ...kestrel.tokens })) {
       expect(cssVars[prop], prop).toBe(value);
     }
+  });
+});
+
+describe('theme manifest, token ownership, and lazy sheets', () => {
+  const stylesDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'styles', 'themes');
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'index.css'), 'utf8');
+  const REQUIRED_TOKEN_VARS = [
+    '--port-radius-sm', '--port-radius-md', '--port-radius-lg', '--port-radius-xl', '--port-radius-pill',
+    '--port-font-ui', '--port-font-display', '--port-font-mono',
+    '--port-shadow-card', '--port-shadow-elevated', '--port-shadow-interactive',
+    '--port-backdrop-filter', '--port-body-gradient', '--port-body-texture', '--port-body-size',
+    '--port-body-overlay-opacity', '--port-app-backdrop', '--port-sidebar-bg', '--port-input-bg',
+    '--port-control-bg', '--port-control-bg-hover', '--port-control-border', '--port-active-bg',
+    '--port-hover-bg', '--port-terminal-bg', '--port-terminal-text',
+    '--port-chart-1', '--port-chart-2', '--port-chart-3', '--port-chart-4', '--port-chart-grid',
+    '--port-bg-alpha', '--port-card-alpha', '--port-border-alpha', '--port-border-style',
+    '--port-motion-fast', '--port-motion-medium', '--port-motion-slow',
+  ];
+  const FX_TOKEN_OWNERS = [
+    ['--port-fx-scanline-', ['scanlines']],
+    ['--port-fx-overlay-', ['scanlines', 'vignette']],
+    ['--port-fx-vignette-', ['vignette']],
+    ['--port-fx-sweep-', ['sweep']],
+    ['--port-fx-grid-floor-', ['grid-floor']],
+    ['--port-fx-glitch-', ['glitch']],
+    ['--port-fx-aurora-', ['aurora']],
+    ['--port-fx-grain-', ['grain']],
+  ];
+
+  it('validates manifest metadata, required tokens, and fx token ownership', () => {
+    expect(THEME_IDS).toContain(DEFAULT_THEME_ID);
+    const labels = new Set();
+    for (const id of THEME_IDS) {
+      const theme = THEMES[id];
+      expect(theme.id).toBe(id);
+      expect(labels.has(theme.label), `${id} label is duplicated`).toBe(false);
+      labels.add(theme.label);
+      expect(theme.concept?.length).toBeGreaterThan(20);
+      expect(theme.family).toBeTruthy();
+      expect(theme.density).toBeTruthy();
+      expect(theme.accent?.startsWith('#')).toBe(true);
+      expect(theme.swatches?.length).toBeGreaterThanOrEqual(4);
+
+      const effects = theme.effects ?? [];
+      expect(effects.includes('aurora') && effects.includes('grid-floor'), id).toBe(false);
+      for (const token of Object.keys(theme.tokens ?? {})) {
+        if (!token.startsWith('--port-fx-')) continue;
+        const owner = FX_TOKEN_OWNERS.find(([prefix]) => token.startsWith(prefix));
+        expect(owner, `${id} declares ${token}, which no effect reads`).toBeTruthy();
+        expect(owner[1].some((effect) => effects.includes(effect)), `${id} declares ${token} without listing ${owner[1].join(' or ')}`).toBe(true);
+      }
+      for (const varName of REQUIRED_TOKEN_VARS) {
+        expect(theme.tokens[varName], `${id} is missing token ${varName}`).toBeTruthy();
+      }
+    }
+  });
+
+  it('resolves legacy aliases to registered themes', () => {
+    for (const [legacyId, nextId] of Object.entries(LEGACY_THEME_ALIASES)) {
+      expect(THEMES[nextId]).toBeTruthy();
+      expect(normalizeThemeId(legacyId)).toBe(nextId);
+      expect(getTheme(legacyId).id).toBe(nextId);
+    }
+  });
+
+  it('keeps lazy theme sheets in sync with non-classic, non-default families', () => {
+    const lazySheets = readdirSync(stylesDir);
+    const families = new Set(Object.values(THEMES).map((theme) => theme.family));
+    families.delete('classic');
+    families.delete(THEMES[DEFAULT_THEME_ID].family);
+    const sheetNames = [...families, 'day'];
+    expect(lazySheets.sort()).toEqual(sheetNames.map((name) => `${name}.css`).sort());
+    for (const name of sheetNames) {
+      const sheet = readFileSync(join(stylesDir, `${name}.css`), 'utf8');
+      const scopedSelectors = name === 'day'
+        ? ['data-port-theme-mode="day"']
+        : [
+            `data-port-theme-family="${name}"`,
+            ...Object.values(THEMES).filter((theme) => theme.family === name).map((theme) => `data-port-theme="${theme.id}"`),
+          ];
+      expect(scopedSelectors.some((selector) => sheet.includes(selector)), `${name}.css`).toBe(true);
+    }
+    expect(css).not.toContain('data-port-theme-mode="day"');
   });
 });
 // @vitest-environment node

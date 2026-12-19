@@ -19,12 +19,21 @@ const setAtPath = (object, segments, update) => {
   return { ...(object || {}), [head]: next };
 };
 
+/** True when two value snapshots differ, honoring the same per-key `comparators` as `isDirty`. */
+export const settingsValuesDiffer = (a, b, comparators) => {
+  if (!comparators) return !sameJsonShape(a, b);
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  return [...keys].some((key) => !(comparators[key] || sameJsonShape)(a?.[key], b?.[key]));
+};
+
 const reducer = (state, action) => {
   switch (action.type) {
     case 'set':
       return { ...state, values: setAtPath(state.values, action.path.split('.'), action.value) };
     case 'load':
       return { values: action.values, saved: action.values };
+    case 'replace':
+      return { ...state, values: typeof action.values === 'function' ? action.values(state.values) : action.values };
     case 'markSaved': {
       const saved = action.values ?? state.values;
       const submitted = action.submitted ?? state.values;
@@ -59,6 +68,8 @@ const reducer = (state, action) => {
  *   map (`'cleaners.local'`), and `value` may be an updater of the current
  *   field value.
  * - `load(values)` replaces both cells (the settings fetch landing).
+ * - `replace(values | updater)` writes the whole form without touching the
+ *   saved snapshot (an optimistic update or a rollback).
  * - `markSaved(values?, submitted?)` records the persisted state; pass the
  *   normalized values and the original submitted snapshot for async saves.
  *   Fields edited in the meantime stay visible and dirty; untouched fields
@@ -73,12 +84,10 @@ export default function useSettingsForm(initialValues, { comparators } = {}) {
   const [state, dispatch] = useReducer(reducer, initialValues, (values) => ({ values, saved: values }));
   const set = useCallback((path, value) => dispatch({ type: 'set', path, value }), []);
   const load = useCallback((values) => dispatch({ type: 'load', values }), []);
+  // Whole-form write that leaves `saved` alone: an optimistic update or a rollback.
+  const replace = useCallback((values) => dispatch({ type: 'replace', values }), []);
   const markSaved = useCallback((values, submitted) => dispatch({ type: 'markSaved', values, submitted }), []);
   const markFieldsSaved = useCallback((patch, submitted = patch) => dispatch({ type: 'markFieldsSaved', patch, submitted }), []);
-  const isDirty = useMemo(() => {
-    if (!comparators) return !sameJsonShape(state.values, state.saved);
-    const keys = new Set([...Object.keys(state.values), ...Object.keys(state.saved)]);
-    return [...keys].some((key) => !(comparators[key] || sameJsonShape)(state.values[key], state.saved[key]));
-  }, [state, comparators]);
-  return { values: state.values, saved: state.saved, isDirty, set, load, markSaved, markFieldsSaved };
+  const isDirty = useMemo(() => settingsValuesDiffer(state.values, state.saved, comparators), [state, comparators]);
+  return { values: state.values, saved: state.saved, isDirty, set, load, replace, markSaved, markFieldsSaved };
 }

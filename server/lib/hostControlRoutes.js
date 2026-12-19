@@ -61,7 +61,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/albums': 'open',
   '/api/api-docs': 'open',
   '/api/apps': 'open',
-  '/api/apps/:appId/reference-repos': 'open',
+  '/api/apps/:appId/reference-repos': 'operator',
   '/api/artists': 'open',
   // Private "Ask Yourself" conversations (#23349).
   '/api/ask': 'operator',
@@ -282,8 +282,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/apps/:id/documents',
   'GET /api/apps/:id/documents/*docPath',
   'GET /api/apps/:id/vite-host-check',
-  // Reference repos are host clone paths (repoUrl) and their analysis state (#23950).
-  'GET /api/apps/:id/reference-repos',
   'GET /api/cos/mind/responsibilities/rehearsal',
   // The Persistent Mind's trajectory, curated memories, journal and workspace probes are
   // machine-local. `/mind`, `/mind/runtime` and `/mind/visibility` stay readable to a

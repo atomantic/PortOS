@@ -1,0 +1,210 @@
+/** Greedy server test shard assignment from recorded per-file Vitest durations. */
+
+import { readFileSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
+import { treeEntryPath, walkTreeSync } from '../../server/lib/walkTree.js';
+import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
+import { vitestShardSlice } from './testMemoSharding.js';
+import { toRepoPath } from './workspaceTests.js';
+
+export const DEFAULT_THRESHOLD_MS = 5000;
+
+export const DEFAULT_CO_LOCATED_GROUPS = Object.freeze([
+  Object.freeze({
+    id: 'ctc-numpy-venv',
+    reason: 'Both provision the CTC numpy venv; one shard owns them so a single job saves the ctc-venv cache instead of racing another shard for the key.',
+    files: Object.freeze([
+      'scripts/ml/align_lyrics_ctc.test.js',
+      'scripts/ml/avatarforcing/avatarforcing.test.js',
+    ]),
+  }),
+]);
+
+const asciiSort = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+const normalizeRepoPath = (file) => String(file ?? '').replace(/\\/g, '/').replace(/^\.\//, '').trim();
+
+/**
+ * Normalize raw timing payloads (an array of `{ file, ms }` or `{ files: [...] }`)
+ * into a sorted, deduplicated list of `{ file, ms }`. Duplicate entries keep
+ * the larger duration so slow retries are not underestimated.
+ */
+export function normalizeTimingEntries(input) {
+  const raw = Array.isArray(input) ? input : Array.isArray(input?.files) ? input.files : [];
+  const byFile = new Map();
+  for (const entry of raw) {
+    const file = normalizeRepoPath(entry?.file);
+    const ms = Number(entry?.ms);
+    if (!file || !Number.isFinite(ms) || ms < 0) continue;
+    const rounded = Math.round(ms);
+    const prev = byFile.get(file);
+    if (prev === undefined || rounded > prev) byFile.set(file, rounded);
+  }
+  return [...byFile.entries()]
+    .sort(([a], [b]) => asciiSort(a, b))
+    .map(([file, ms]) => ({ file, ms }));
+}
+
+/** Read and merge every JSON timing artifact under a downloaded artifact directory. */
+export function readTimingFilesFromDir(dir) {
+  const entries = [];
+  for (const item of walkTreeSync(dir)) {
+    if (!item.isFile() || !item.name.endsWith('.json')) continue;
+    entries.push(...normalizeTimingEntries(JSON.parse(readFileSync(treeEntryPath(item), 'utf8'))));
+  }
+  return normalizeTimingEntries(entries);
+}
+
+// Matches Vitest's per-file completion line in CI logs:
+//   ✓ parallel lib/foo.test.js (12 tests) 3456ms
+//   ✓ capture ../scripts/bar.test.js (3 tests | 1 skipped) 12345ms
+//   ✓ lib/baz.test.js (1 test) 42ms
+const VITEST_FILE_LINE_RE = /✓\s+(?:(?:parallel|capture)\s+)?((?:\.\.\/)?[\w./-]+\.test\.[cm]?js)\s+\(\d+\s+tests?[^)]*\)\s+(\d+(?:\.\d+)?)(ms|s)\b/;
+// `gh run view --log` escapes ESC (\x1b) as literal `^[` when piped.
+const CARET_ANSI_RE = /\^\[\[[0-9;]*[A-Za-z]/g;
+
+/**
+ * Extract per-file `{ file, ms }` entries from Vitest stdout logs (for example,
+ * when bootstrapping before a run has uploaded `server-test-timings-*` artifacts).
+ */
+export function parseVitestLogTimings(logText, scope = 'server') {
+  const byFile = new Map();
+  for (const rawLine of String(logText ?? '').split(/\r?\n/)) {
+    const line = stripVTControlCharacters(rawLine.replace(CARET_ANSI_RE, ''));
+    const match = VITEST_FILE_LINE_RE.exec(line);
+    if (!match) continue;
+    const [, workspacePath, value, unit] = match;
+    const ms = Math.round(unit === 's' ? Number(value) * 1000 : Number(value));
+    if (!Number.isFinite(ms) || ms < 0) continue;
+    const file = toRepoPath(scope, workspacePath);
+    const prev = byFile.get(file);
+    if (prev === undefined || ms > prev) byFile.set(file, ms);
+  }
+  return [...byFile.entries()]
+    .sort(([a], [b]) => asciiSort(a, b))
+    .map(([file, ms]) => ({ file, ms }));
+}
+
+/**
+ * Greedily assign heavy server test suites (`ms >= thresholdMs`) and fixed
+ * co-located groups to `shardCount` shards, starting each shard from the
+ * measured total of its hashed remainder.
+ *
+ * Deterministic for a given timing input, file inventory, and constraints.
+ */
+export function rebalanceServerShards({
+  timings,
+  allFiles = [],
+  repoRoot = '/repo',
+  shardCount = FULL_SUITE_SHARDS.server,
+  thresholdMs = DEFAULT_THRESHOLD_MS,
+  coLocatedGroups = DEFAULT_CO_LOCATED_GROUPS,
+  fileExists = null,
+}) {
+  if (!Number.isInteger(shardCount) || shardCount < 1) {
+    throw new Error(`shardCount must be a positive integer, got ${shardCount}`);
+  }
+  if (!Number.isFinite(thresholdMs) || thresholdMs < 0) {
+    throw new Error(`thresholdMs must be a non-negative number, got ${thresholdMs}`);
+  }
+
+  const normalizedTimings = normalizeTimingEntries(timings);
+  const exists = fileExists ?? (allFiles.length > 0 ? (file) => inventorySet.has(file) : () => true);
+  const inventorySet = new Set(allFiles.map(normalizeRepoPath).filter(Boolean));
+
+  const timingMap = new Map();
+  const droppedMissing = [];
+  for (const { file, ms } of normalizedTimings) {
+    if (!exists(file)) {
+      droppedMissing.push(file);
+      continue;
+    }
+    timingMap.set(file, ms);
+    inventorySet.add(file);
+  }
+
+  const activeGroups = [];
+  const groupedFiles = new Set();
+  for (const group of coLocatedGroups) {
+    const files = [...new Set((group.files ?? []).map(normalizeRepoPath).filter((file) => file && exists(file)))]
+      .sort(asciiSort);
+    if (files.length === 0) continue;
+    for (const file of files) {
+      groupedFiles.add(file);
+      inventorySet.add(file);
+    }
+    activeGroups.push({
+      id: String(group.id || files[0]),
+      reason: String(group.reason || ''),
+      files,
+    });
+  }
+
+  const inventory = [...inventorySet].sort(asciiSort);
+  const units = [];
+  for (const group of activeGroups) {
+    const ms = group.files.reduce((sum, file) => sum + (timingMap.get(file) ?? 0), 0);
+    units.push({ files: group.files, ms });
+  }
+  for (const [file, ms] of timingMap.entries()) {
+    if (groupedFiles.has(file)) continue;
+    if (ms >= thresholdMs) units.push({ files: [file], ms });
+  }
+
+  const pinnedSet = new Set(units.flatMap((unit) => unit.files));
+  const unpinnedShardMs = Array.from({ length: shardCount }, (_, idx) => {
+    const slice = vitestShardSlice(inventory, { repoRoot, scope: 'server', index: idx + 1, count: shardCount });
+    return slice.reduce((sum, file) => (pinnedSet.has(file) ? sum : sum + (timingMap.get(file) ?? 0)), 0);
+  });
+
+  const predictedShardMs = [...unpinnedShardMs];
+  units.sort((a, b) => (b.ms - a.ms) || asciiSort(a.files[0], b.files[0]));
+
+  const ownerEntries = [];
+  for (const unit of units) {
+    let target = 0;
+    for (let i = 1; i < shardCount; i++) {
+      if (predictedShardMs[i] < predictedShardMs[target]) target = i;
+    }
+    const shard = target + 1;
+    for (const file of unit.files) ownerEntries.push([file, shard]);
+    predictedShardMs[target] += unit.ms;
+  }
+
+  ownerEntries.sort(([a], [b]) => asciiSort(a, b));
+  const owners = Object.fromEntries(ownerEntries);
+
+  const manifest = {
+    version: 1,
+    shardCount,
+    thresholdMs,
+    constraints: {
+      coLocatedGroups: activeGroups,
+    },
+    owners,
+  };
+
+  return {
+    manifest,
+    predictedShardMs,
+    unpinnedShardMs,
+    pinnedCount: pinnedSet.size,
+    unpinnedCount: inventory.length - pinnedSet.size,
+    droppedMissing: droppedMissing.sort(asciiSort),
+  };
+}
+
+/** Format a concise human-readable summary of predicted per-shard load. */
+export function formatShardPrediction({ predictedShardMs, unpinnedShardMs, pinnedCount, unpinnedCount, droppedMissing }) {
+  const fmt = (ms) => `${(ms / 1000).toFixed(1)}s`;
+  const lines = predictedShardMs.map((total, idx) => {
+    const hashed = unpinnedShardMs[idx];
+    const pinned = total - hashed;
+    return `  Shard ${idx + 1}: ${fmt(total)} total (hashed ${fmt(hashed)} + pinned ${fmt(pinned)})`;
+  });
+  const min = Math.min(...predictedShardMs);
+  const max = Math.max(...predictedShardMs);
+  const ratio = min > 0 ? `${(max / min).toFixed(2)}x` : 'n/a';
+  lines.push(`  Ratio (max/min): ${ratio} (${pinnedCount} pinned, ${unpinnedCount} hashed${droppedMissing.length ? `, ${droppedMissing.length} missing dropped` : ''})`);
+  return lines.join('\n');
+}

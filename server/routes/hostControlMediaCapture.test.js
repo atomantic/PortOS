@@ -26,7 +26,7 @@ const media = vi.hoisted(() => ({
   listDevices: vi.fn(async () => []),
   isVideoStreaming: vi.fn(() => true), isAudioStreaming: vi.fn(() => true),
   startVideoStream: vi.fn(), startAudioStream: vi.fn(), stopAll: vi.fn(),
-  getVideoStream: vi.fn(), getAudioStream: vi.fn(),
+  getVideoStream: vi.fn(), getAudioStream: vi.fn(), addViewer: vi.fn(() => vi.fn()),
 }));
 vi.mock('../services/mediaService.js', () => ({ default: media }));
 const mounts = [['/api/media', (await import('./media.js')).default]];

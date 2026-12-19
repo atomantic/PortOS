@@ -51,7 +51,7 @@ import { PORTS } from '../lib/ports.js';
 import { createChildStopTracker } from '../lib/childStopTracker.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
-import { createVenv, detectVenvBasePythonSync, installLockedRuntime } from '../lib/pythonSetup.js';
+import { createVenv, detectVenvBasePythonSync, installLockedRuntime, isBasePythonSupported } from '../lib/pythonSetup.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
 import { downloadHfRepo } from './hfDownload.js';
 // One path helper, from the leaf that owns the directory. Re-deriving
@@ -173,13 +173,6 @@ export function jevVenvSpawnTarget(overrides = {}) {
   };
 }
 
-async function isBasePythonSupported(pythonPath) {
-  if (!pythonPath) return false;
-  return execFileAsync(pythonPath, ['-c', 'import sys; print("supported" if sys.version_info >= (3, 11) else "unsupported")'],
-    safeChildProcessOptions({ env: buildJevEnv(), timeout: 5_000, maxBuffer: 1000 }))
-    .then(({ stdout }) => stdout.trim() === 'supported').catch(() => false);
-}
-
 function probeScript() {
   const imports = JEV_PYTHON_IMPORTS.map((name) => `import ${name}`).join('; ');
   const expected = Object.fromEntries(JEV_PYTHON_PACKAGES.map((spec) => spec.split('==')));
@@ -230,7 +223,7 @@ export async function getJevStatus({ reuseProbe = false } = {}) {
   const pythonPath = availableJevPython();
   const modelCached = Array.isArray(files);
   const venvReady = Boolean(pythonPath);
-  const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync());
+  const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync(), { env: buildJevEnv(), cache: reuseProbe });
   const runtimeReady = await isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
   const { stages, ready } = jevStageReadiness({ pythonAvailable, venvReady, runtimeReady, modelCached });
   const installationPresent = modelCached || venvReady || existsSync(JEV_VENV_DIR)
@@ -270,12 +263,12 @@ export function installJev({ onEvent } = {}) {
     // No token stage: openjev is ungated and MIT-licensed.
     const cachedFiles = await findCachedRepoFiles(JEV_MODEL.repository, JEV_REQUIRED_FILES, { revision: JEV_MODEL.revision });
     const basePython = detectVenvBasePythonSync();
-    if (!await isBasePythonSupported(basePython)) return failInstall('jev-python-unavailable');
+    if (!await isBasePythonSupported(basePython, { env: buildJevEnv() })) return failInstall('jev-python-unavailable');
 
     activeStage = 'venv';
     await ensureDir(dirname(JEV_VENV_DIR));
     emitInstall(onEvent, 'stage', 'Preparing the dedicated jev runtime…', 'venv');
-    const clear = existsSync(JEV_PYTHON) && !await isBasePythonSupported(JEV_PYTHON);
+    const clear = existsSync(JEV_PYTHON) && !await isBasePythonSupported(JEV_PYTHON, { env: buildJevEnv() });
     const pythonPath = await createVenv(basePython, JEV_VENV_DIR, { clear });
     cachedRuntime = null;
 

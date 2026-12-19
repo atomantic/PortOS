@@ -198,7 +198,8 @@ const nonNegativeFinite = (value) => (
  * Priority:
  *  1. Active turn: live server-clock elapsed time from `progress.elapsedMs`
  *     (never subtracted against the browser clock).
- *  2. Terminal event's server-measured `data.elapsedMs`, when present.
+ *  2. Terminal event's server-measured `data.elapsedMs`, when present; a
+ *     terminal event flagged `data.elapsedUnknown` is unknown (null).
  *  3. Server-clock span from start (`mind.wake` / `mind.model.request`) to
  *     terminal event (`mind.turn.completed` / `mind.failed` / `mind.paused`),
  *     covering historical turns written before `data.elapsedMs` existed.
@@ -210,6 +211,9 @@ export function mindTurnActivityRuntimeMs(activity, { progress = null, settledEv
   const entries = Array.isArray(activity) ? activity : [];
   const terminal = entries.findLast((entry) => TERMINAL_TURN_KINDS.has(entry?.kind))
     || (TERMINAL_TURN_KINDS.has(settledEvent?.kind) ? settledEvent : null);
+  // A turn orphaned by a restart has no trustworthy end: the terminal event
+  // time is the recovery time, so any span from it would include downtime.
+  if (terminal?.data?.elapsedUnknown === true) return null;
   const recorded = nonNegativeFinite(terminal?.data?.elapsedMs);
   if (recorded !== null) return recorded;
 

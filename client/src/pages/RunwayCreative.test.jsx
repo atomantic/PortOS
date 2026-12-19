@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from '../lib/router/index.js';
 import RunwayCreative from './RunwayCreative.jsx';
@@ -24,6 +24,7 @@ const page = () => render(<MemoryRouter><RunwayCreative /></MemoryRouter>);
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
   window.history.replaceState(null, '', '/media/runway');
   api.mockReset();
 });
@@ -48,7 +49,6 @@ describe('Media Gen Runway Creative', () => {
     const generate = screen.getByRole('button', { name: 'Generate with Runway credits' });
     fireEvent.click(generate);
     await screen.findByText('Submitted to Runway.');
-    expect(generate).toBeDisabled();
     fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'A different scene' } });
     unmount();
     page();
@@ -216,6 +216,82 @@ describe('Runway Seed Audio', () => {
   });
 });
 
+describe('Runway Creative task list', () => {
+  let nextId;
+  const mockList = () => {
+    nextId = 0;
+    api.mockImplementation(async (path) => ({
+      status: { connected: true },
+      models: { catalog: { status: 'ready' }, models: { video: [{ id: 'gen-4.5', label: 'Gen-4.5' }] } },
+      generate: { get id() { return `synthetic-task-${++nextId}`; }, kind: 'video' },
+      task: { status: 'ready' }, import: { key: 'video:saved' },
+    })[path.split('/').at(-1)]);
+  };
+  const generateOne = async (text) => {
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    await waitFor(() => expect(api.mock.calls.filter(([path]) => path.endsWith('/generate'))).toHaveLength(nextId + 1));
+  };
+  const open = async () => {
+    mockList();
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    await screen.findByRole('textbox', { name: 'Prompt' });
+  };
+
+  it('keeps a finished unsaved result saveable when the next generation starts', async () => {
+    await open();
+    await generateOne('first');
+    fireEvent.click(await screen.findByRole('button', { name: 'Check status' }));
+    await screen.findByRole('button', { name: 'Save to Media History' });
+    await generateOne('second');
+    await waitFor(() => expect(screen.getAllByText('Submitted to Runway.')).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Media History' }));
+    expect(await screen.findByRole('link', { name: 'Open result' })).toBeInTheDocument();
+    expect(JSON.parse(api.mock.calls.find(([path]) => path.endsWith('/import'))[1].body)).toMatchObject({ id: 'synthetic-task-1', prompt: 'first' });
+  });
+
+  it('persists tasks across reloads, migrates the old session record, and shares them with other tabs', async () => {
+    sessionStorage.setItem('portos-runway-creative-task', JSON.stringify({ id: 'legacy-task', kind: 'video', status: 'running' }));
+    await open();
+    expect(await screen.findByText('Submitted to Runway.')).toBeInTheDocument();
+    expect(sessionStorage.getItem('portos-runway-creative-task')).toBeNull();
+    await generateOne('after upgrade');
+    expect(screen.getAllByRole('button', { name: 'Check status' })).toHaveLength(2);
+    const stored = localStorage.getItem('portos-runway-creative-tasks');
+    expect(JSON.parse(stored).map(({ id }) => id)).toEqual(['synthetic-task-1', 'legacy-task']);
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([...JSON.parse(stored), { id: 'other-tab', kind: 'video', status: 'failed' }]));
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: 'portos-runway-creative-tasks' })); });
+    expect(await screen.findByText('Runway reported a failed generation.')).toBeInTheDocument();
+  });
+
+  it('clears only its own card and asks before discarding an unsaved ready result', async () => {
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([
+      { id: 'ready-task', kind: 'video', status: 'ready' }, { id: 'failed-task', kind: 'video', status: 'failed' },
+    ]));
+    await open();
+    const clears = await screen.findAllByRole('button', { name: 'Clear result' });
+    fireEvent.click(clears[1]);
+    expect(screen.queryByText('Runway reported a failed generation.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear result' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Ready to import.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear result' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, discard' }));
+    expect(screen.queryByText('Ready to import.')).not.toBeInTheDocument();
+  });
+
+  it('caps the list at 20, evicting saved entries first and refusing when all are unsaved', async () => {
+    const unsaved = Array.from({ length: 20 }, (_, i) => ({ id: `ready-${i}`, kind: 'video', status: 'ready' }));
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify(unsaved));
+    await open();
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Prompt' }), { target: { value: 'one more' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('All 20 Runway results are still unsaved');
+    expect(api.mock.calls.some(([path]) => path.endsWith('/generate'))).toBe(false);
+  });
+});
+
 describe('Runway Creative still framing and references', () => {
   const seedream = { id: 'seedream-5-pro', label: 'Seedream 5.0 Pro', ratios: ['1:1', '16:9'], references: { min: 1, max: 2, mimeTypes: ['image/png'] } };
   const plain = { id: 'gen-4-image', label: 'Gen-4 Image' };
@@ -279,5 +355,69 @@ describe('Runway Creative still framing and references', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Generate with Runway credits' }));
     await screen.findByText('Submitted to Runway.');
     expect(bodies('/generate')).toEqual([{ kind: 'image', model: plain.id, prompt: 'Wide platform at dawn' }]);
+  });
+});
+
+describe('Runway Creative preview for images/audio and catalog defaults', () => {
+  it('labels video default options from the catalog defaults', async () => {
+    const customVideo = {
+      id: 'custom-clip', label: 'Custom Clip',
+      defaults: { duration: 8, ratio: '9:16', resolution: '1080p' },
+      ratios: ['16:9', '9:16'], durations: [5, 8],
+      resolutions: [{ value: '720p', durations: [5, 8] }, { value: '1080p', durations: [8] }],
+    };
+    api.mockImplementation(async (path) => {
+      if (path.endsWith('/status')) return { connected: true };
+      if (path.endsWith('/models')) return { catalog: { status: 'ready' }, models: { image: [], video: [customVideo], audio: [] } };
+      throw new Error(`Unexpected call: ${path}`);
+    });
+    render(<RunwayCreative />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+    expect(await screen.findByRole('option', { name: 'Default (9:16)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Default (1080p)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '8 seconds (default)' })).toBeInTheDocument();
+  });
+
+  it('previews image and audio requests with sent prompt, settings, and estimate or no-estimate line', async () => {
+    const imgModel = { id: 'seedream-5-pro', label: 'Seedream 5.0 Pro', ratios: ['16:9', '1:1'] };
+    const audioModel = { id: 'seed-audio-1.5', label: 'Seed Audio 1.5', promptLimit: 8000, videoReference: { min: 4, max: 360, localUpload: true } };
+    api.mockImplementation(async (path, opts) => {
+      if (path.endsWith('/status')) return { connected: true };
+      if (path.endsWith('/models')) return { catalog: { status: 'ready' }, models: { image: [imgModel], video: [], audio: [audioModel] } };
+      if (path.endsWith('/preview')) {
+        const body = JSON.parse(opts.body);
+        if (body.kind === 'image') {
+          return { kind: 'image', credits: 12, model: body.model, prompt: body.prompt, settings: { count: 1, ratio: body.ratio }, referenceImages: [] };
+        }
+        return {
+          kind: 'audio', credits: null, model: body.model, prompt: body.prompt,
+          settings: body.uploadedReference
+            ? { mode: 'soundtrack', uploadedReference: true, note: 'plus the uploaded reference video' }
+            : { mode: 'voice' },
+        };
+      }
+      throw new Error(`Unexpected call: ${path}`);
+    });
+    render(<RunwayCreative />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection and load models' }));
+
+    // Image preview with credit estimate
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Output' }), { target: { value: 'image' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Aspect ratio' }), { target: { value: '16:9' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Prompt' }), { target: { value: 'Harbor at sunrise' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' }));
+    expect(await screen.findByText('Harbor at sunrise')).toBeInTheDocument();
+    expect(screen.getByText('Aspect ratio: 16:9')).toBeInTheDocument();
+    expect(screen.getByText('Runway estimates 12 workspace credits for this request.')).toBeInTheDocument();
+
+    // Audio preview with uploaded reference video and no-estimate line
+    fireEvent.change(screen.getByRole('combobox', { name: 'Output' }), { target: { value: 'audio' } });
+    const file = new File(['mp4'], 'scene.mp4', { type: 'video/mp4' });
+    fireEvent.change(screen.getByLabelText('Upload an MP4 to Runway'), { target: { files: [file] } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Soundtrack direction' }), { target: { value: 'Gentle cello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview exact request' }));
+    expect(await screen.findByText('Gentle cello')).toBeInTheDocument();
+    expect(screen.getByText(/Soundtrack.*plus the uploaded reference video/)).toBeInTheDocument();
+    expect(screen.getByText(/Runway did not provide an estimate for this request/)).toBeInTheDocument();
   });
 });

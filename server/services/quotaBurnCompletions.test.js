@@ -48,6 +48,24 @@ describe('getQuotaBurnCompletions', () => {
   });
 });
 
+describe('quota burn change events', () => {
+  it('announces a recorded and a cleared completion, but not a refused or no-op write', async () => {
+    const { quotaBurnEvents } = await import('./provider/quotaBurnEvents.js');
+    const changed = vi.fn();
+    quotaBurnEvents.on('changed', changed);
+    try {
+      await recordQuotaBurnJobCompletion('grok', 'job-1', { now: NOW });
+      expect(changed).toHaveBeenCalledTimes(1);
+      await clearQuotaBurnJobCompletion('grok', 'job-1');
+      expect(changed).toHaveBeenCalledTimes(2);
+      await clearQuotaBurnJobCompletion('grok', 'job-1');
+      expect(changed).toHaveBeenCalledTimes(2);
+    } finally {
+      quotaBurnEvents.off('changed', changed);
+    }
+  });
+});
+
 describe('recordQuotaBurnJobCompletion', () => {
   it('keys the family into the entry so two plans cannot share a completion', async () => {
     // Job ids are minted from a clock and are only unique WITHIN a family, so a

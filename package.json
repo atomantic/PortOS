@@ -53,17 +53,20 @@
     "test": "npm test --prefix server && npm test --prefix client",
     "test:fast": "npm run test:fast --prefix server && npm test --prefix client",
     "audit:health": "node scripts/repo-health-audit.js",
+    "audit:areas": "node scripts/audit/areas.js",
+    "audit:exports": "node scripts/audit/exports.js",
+    "audit:docs-paths": "node scripts/audit/docsPaths.js",
     "audit:fixes": "node scripts/audit/fixes.js",
     "audit:runs": "node scripts/audit/runs.js",
     "audit:logs": "node scripts/audit/logs.js",
     "audit:pages": "node scripts/audit/pages.js",
     "audit:endpoints": "node scripts/audit/endpoints.js",
+    "audit:ci": "node scripts/audit/ci.js",
     "pregate": "exec node scripts/pregate.js",
     "quality:complexity": "node server/scripts/complexity-report.js",
     "quality:snapshot": "node scripts/publish-quality-snapshot.js",
     "scan:hidden-content": "node scripts/scan-diff-hidden-content.js",
     "eidoverse:assay": "node scripts/eidoverse-resilience-assay.js",
-    "theme:check": "node scripts/check-themes.js",
     "smoke": "node scripts/smoke-boot.js"
   }
 }

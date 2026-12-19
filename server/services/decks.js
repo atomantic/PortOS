@@ -199,6 +199,18 @@ export async function listDecks({ includeDeleted = false } = {}) {
 }
 
 /**
+ * Live decks as `{ id, name, description }`, newest first: the palette search
+ * needs labels only, so no cards or completion are read.
+ */
+export async function listDeckNames() {
+  await ensureSchema();
+  const { rows } = await query(
+    `SELECT id, name, definition->>'description' AS description FROM decks WHERE deleted IS NOT TRUE ORDER BY updated_at DESC, id`,
+  );
+  return rows.map((row) => ({ id: row.id, name: row.name || '', description: trimTo(row.description) }));
+}
+
+/**
  * One page of the deck index, sliced in SQL so only the returned decks' rows
  * (and their cards' completion fields) are read. Same ordering and row shape as
  * `listDecks`; `total` counts every matching deck.

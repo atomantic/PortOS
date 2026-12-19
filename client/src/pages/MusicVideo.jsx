@@ -39,6 +39,7 @@ import useProjectSummarySync from '../components/musicVideo/useProjectSummarySyn
 import { resolveStageParam, compareMusicVideoProjectsNewestFirst } from '../lib/musicVideoStages.js';
 import { applyMusicVideoEdit } from '../../../server/lib/musicVideo/musicVideoEditResult.js';
 import { matchesMusicVideoLibraryFilter } from '../../../server/lib/musicVideo/musicVideoSummary.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const loadProjectWorkspace = () => import('../components/musicVideo/ProjectWorkspace.jsx');
 
@@ -206,6 +207,7 @@ export default function MusicVideo() {
     ? () => setSelectedReload((n) => n + 1)
     : () => { const collection = stageOnlyParam ? summaries : indexSummaries; if (!collection.loading) collection.reload(); };
   const selected = selectedLoaded ? selectedProject : null;
+  useRecordTitle(selected?.name);
   const selectedRoot = selected ? selected.rootProjectId || selected.id : null;
   // Keep the request identity through the brief gap between the cached record
   // and its URL changing on a fork. Only the selected root may display results.

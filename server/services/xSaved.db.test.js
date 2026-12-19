@@ -409,14 +409,80 @@ describe.skipIf(!runDb)('saved X post watch', () => {
         expect(first.get(String(id)).signals).toMatchObject({ v: X_SAVED_SIGNALS_VERSION, hasVideo: true });
       }
       expect(first.get('825').signals).toEqual(earlier);
+      expect(first.get('827').signals).toEqual(unversioned);
 
       await xSaved.checkSavedPosts(other);
       const second = await byId();
-      expect(net.fetchPublicText).toHaveBeenCalledTimes(26);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(27);
       expect(second.get('825').signals).toMatchObject({ v: X_SAVED_SIGNALS_VERSION, hasVideo: true });
-      for (let id = 826; id <= 829; id++) {
+      expect(second.get('827')).toMatchObject({ state: 'baseline', signals: { v: X_SAVED_SIGNALS_VERSION, hasVideo: true } });
+      for (const id of [826, 828, 829]) {
         expect(second.get(String(id)).signals).toEqual(fixtures[id - 800][1]);
       }
+    } finally {
+      await query('DELETE FROM x_accounts WHERE id = $1', [other]);
+    }
+  });
+
+  it('spends unused per-check budget on oldest uninspected baseline posts without triaging or waking Mind', async () => {
+    const other = randomUUID();
+    await query("INSERT INTO x_accounts (id, label, username) VALUES ($1, 'Example baseline', $2)", [other, `${handle}bl`.slice(0, 15)]);
+    try {
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['bookmark'], triage: 'agent' });
+      cosState.loadState.mockResolvedValue({ config: { persistentMindWakeSignals: { signals: { 'x-saved': { enabled: true } } } } });
+      browser.executeXBrowserRead.mockResolvedValue({ posts: [] });
+      await xSaved.checkSavedPosts(other);
+
+      // Seed 3 new posts and 40 uninspected baseline posts with distinct first_seen_at timestamps.
+      for (let i = 0; i < 3; i++) {
+        await query(
+          `INSERT INTO x_saved_posts (account_id, remote_id, sources, state, first_seen_at)
+           VALUES ($1, $2, ARRAY['bookmark'], 'new', NOW() + $3::int * INTERVAL '1 second')`,
+          [other, `new-${i}`, i],
+        );
+      }
+      for (let i = 0; i < 40; i++) {
+        await query(
+          `INSERT INTO x_saved_posts (account_id, remote_id, sources, state, first_seen_at)
+           VALUES ($1, $2, ARRAY['bookmark'], 'baseline', NOW() + $3::int * INTERVAL '1 second')`,
+          [other, `base-${String(i).padStart(2, '0')}`, i],
+        );
+      }
+
+      const inspectedIds = [];
+      net.fetchPublicText.mockImplementation(async (url) => {
+        const id = new URL(url).searchParams.get('id');
+        inspectedIds.push(id);
+        return JSON.stringify({ ...videoPost, id_str: id });
+      });
+
+      await xSaved.checkSavedPosts(other);
+
+      // Total lookups stay within the 25-post cap: all 3 new posts first, then 22 oldest baseline posts.
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(25);
+      expect(inspectedIds.slice(0, 3)).toEqual(['new-0', 'new-1', 'new-2']);
+      expect(inspectedIds.slice(3)).toEqual(Array.from({ length: 22 }, (_, i) => `base-${String(i).padStart(2, '0')}`));
+
+      const byId = new Map((await xSaved.listSavedPosts(other, { limit: 100 })).map(p => [p.remoteId, p]));
+      for (let i = 0; i < 22; i++) {
+        const id = `base-${String(i).padStart(2, '0')}`;
+        expect(byId.get(id)).toMatchObject({ state: 'baseline', triageTaskId: null, signals: { v: X_SAVED_SIGNALS_VERSION, readable: true, hasVideo: true } });
+      }
+      for (let i = 22; i < 40; i++) {
+        const id = `base-${String(i).padStart(2, '0')}`;
+        expect(byId.get(id)).toMatchObject({ state: 'baseline', triageTaskId: null, signals: {} });
+      }
+
+      // Only the 3 new posts enter triage; baseline posts are absent from triage dispatch.
+      expect(cos.addTask).toHaveBeenCalledTimes(1);
+      expect(cos.addTask.mock.calls[0][0].metadata.xSaved.remoteIds).toEqual(['new-0', 'new-1', 'new-2']);
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
+
+      // A follow-up check with only baseline posts left inspects the rest without waking Mind.
+      await xSaved.updateSavedWatch(other, { enabled: true, sources: ['bookmark'], triage: 'mind' });
+      await xSaved.checkSavedPosts(other);
+      expect(net.fetchPublicText).toHaveBeenCalledTimes(43);
+      expect(mind.wakePersistentMind).not.toHaveBeenCalled();
     } finally {
       await query('DELETE FROM x_accounts WHERE id = $1', [other]);
     }

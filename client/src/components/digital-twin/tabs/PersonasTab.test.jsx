@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -8,6 +8,11 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   setActiveDigitalTwinPersona: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
+vi.mock('../../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+import socket from '../../../services/socket';
 
 import PersonasTab from './PersonasTab';
 import {
@@ -60,5 +65,17 @@ describe('PersonasTab failed reads stay distinct from empty ones (#12783)', () =
 
     expect(await screen.findByText(/No personas yet/)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('PersonasTab change events', () => {
+  it('re-reads personas when digital-twin:changed arrives, without a remount', async () => {
+    render(<PersonasTab />);
+    expect(await screen.findByText('Example Persona')).toBeInTheDocument();
+
+    getDigitalTwinPersonas.mockResolvedValue([PERSONA, { id: 'persona-2', name: 'Synced Persona', instructions: 'x' }]);
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+    expect(await screen.findByText('Synced Persona')).toBeInTheDocument();
   });
 });

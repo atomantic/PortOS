@@ -263,4 +263,61 @@ describe('OverflowMenu', () => {
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(closeOnEsc ? 1 : 0);
   });
+
+  it('groups items with labeled sections and separators while preserving arrow navigation', async () => {
+    const user = userEvent.setup();
+    const onI2i = vi.fn();
+    const onCopy = vi.fn();
+    const onDelete = vi.fn();
+    render(
+      <OverflowMenu
+        label="More actions"
+        items={[
+          { id: 'i2i', label: 'Send to i2i', group: 'Create', onSelect: onI2i },
+          { id: 'copy-id', label: 'Copy ID', group: 'Reference', onSelect: onCopy },
+          { id: 'delete', label: 'Delete', group: 'File', tone: 'danger', onSelect: onDelete },
+        ]}
+      />
+    );
+
+    const trigger = screen.getByRole('button', { name: 'More actions' });
+    trigger.focus();
+    await user.keyboard('{ArrowDown}');
+
+    expect(screen.getByRole('group', { name: 'Create' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Reference' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'File' })).toBeInTheDocument();
+    expect(screen.getAllByRole('separator')).toHaveLength(2);
+
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Send to i2i' }));
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Copy ID' }));
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Delete' }));
+  });
+
+  it('renders an href item as a download anchor and a checked item as menuitemcheckbox', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(
+      <OverflowMenu
+        label="More actions"
+        items={[
+          { id: 'download', label: 'Download', href: '/data/images/a.png', download: true },
+          { id: 'bad', label: 'Bad', checked: true, onSelect: onToggle },
+        ]}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'More actions' }));
+    const download = screen.getByRole('menuitem', { name: 'Download' });
+    expect(download.tagName).toBe('A');
+    expect(download).toHaveAttribute('href', '/data/images/a.png');
+    expect(download).toHaveAttribute('download');
+
+    const bad = screen.getByRole('menuitemcheckbox', { name: 'Bad' });
+    expect(bad).toHaveAttribute('aria-checked', 'true');
+    await user.click(bad);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
 });

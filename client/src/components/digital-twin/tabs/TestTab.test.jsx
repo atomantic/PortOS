@@ -329,6 +329,21 @@ describe('TestTab run selection guards (#23986)', () => {
   });
 });
 
+describe('TestTab failed re-run', () => {
+  it('keeps the previous results on screen and shows the error when a later run is rejected', async () => {
+    const user = userEvent.setup();
+    runSoulTests.mockResolvedValueOnce(passed('alpha')).mockRejectedValueOnce(new Error('provider down'));
+    render(<TestTab onRefresh={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+    expect(await screen.findByRole('table', { name: 'Test results by model' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('provider down');
+    expect(screen.getByRole('table', { name: 'Test results by model' })).toBeInTheDocument();
+  });
+});
+
 describe('TestTab generated-test context chip', () => {
   const generate = async (context) => {
     generateSoulTests.mockResolvedValue({ tests: [{ testId: 'g1', testName: 'Gen', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' }], context });

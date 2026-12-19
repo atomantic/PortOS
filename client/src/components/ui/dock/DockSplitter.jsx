@@ -1,6 +1,7 @@
 // Accessible pointer- and keyboard-driven splitter between adjacent docked panes.
 
 import { useEffect, useRef, useState } from 'react';
+import { dockSplitMinFraction } from '../../../lib/dockLayout.js';
 
 const KEY_STEP = 0.03;
 const KEY_STEP_LARGE = 0.08;
@@ -29,7 +30,7 @@ export default function DockSplitter({ splitter, onResize, onEqualize }) {
       const deltaPx = pos - lastPos;
       if (Math.abs(deltaPx) < 0.5) return;
       lastPos = pos;
-      onResizeRef.current(splitId, index, (deltaPx / total) * weightSum);
+      onResizeRef.current(splitId, index, (deltaPx / total) * weightSum, total);
     };
 
     const stop = () => {
@@ -47,15 +48,17 @@ export default function DockSplitter({ splitter, onResize, onEqualize }) {
     cleanupRef.current = stop;
   };
 
+  const minPct = Math.round(Math.min(0.5, dockSplitMinFraction(orientation === 'vertical' ? 'row' : 'col', flexTotal)) * 100);
+
   const onKeyDown = (event) => {
     const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP;
     const isVert = orientation === 'vertical';
     if ((isVert && event.key === 'ArrowLeft') || (!isVert && event.key === 'ArrowUp')) {
       event.preventDefault();
-      onResize(splitId, index, -step);
+      onResize(splitId, index, -step, flexTotal);
     } else if ((isVert && event.key === 'ArrowRight') || (!isVert && event.key === 'ArrowDown')) {
       event.preventDefault();
-      onResize(splitId, index, step);
+      onResize(splitId, index, step, flexTotal);
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onEqualize(splitId);
@@ -68,8 +71,8 @@ export default function DockSplitter({ splitter, onResize, onEqualize }) {
       tabIndex={0}
       aria-orientation={orientation}
       aria-label={orientation === 'vertical' ? 'Resize adjacent columns' : 'Resize stacked panes'}
-      aria-valuemin={10}
-      aria-valuemax={90}
+      aria-valuemin={minPct}
+      aria-valuemax={100 - minPct}
       aria-valuenow={valueNow}
       title="Drag to resize · Double-click or Enter to equalize"
       data-orientation={orientation}

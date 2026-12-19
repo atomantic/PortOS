@@ -42,6 +42,8 @@ describe('EmptyState', () => {
     // a conversion that drops actionLabel leaves a dead-end empty state.
     const link = screen.getByRole('link', { name: 'Create your first board' });
     expect(link.getAttribute('href')).toBe('/mood-boards/new');
+    expect(link.className).toContain('port-btn');
+    expect(link.className).toContain('port-btn-primary');
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -51,6 +53,8 @@ describe('EmptyState', () => {
       <EmptyState title="No sprites yet" message="msg" actionLabel="Create your first sprite" onAction={onAction} />
     );
     const btn = screen.getByRole('button', { name: 'Create your first sprite' });
+    expect(btn.className).toContain('port-btn');
+    expect(btn.className).toContain('port-btn-primary');
     expect(screen.queryByRole('link')).toBeNull();
     fireEvent.click(btn);
     expect(onAction).toHaveBeenCalledTimes(1);

@@ -569,7 +569,7 @@ describe('renderMusicVideo clip coverage (#8964)', () => {
     await renderMusicVideo('legacy-1');
     const { args } = lastProc();
     expect(args.slice(0, 3)).toEqual(['-stream_loop', '-1', '-i']);
-    expect(filterGraph(args)).toContain('trim=start=0:end=20');
+    expect(filterGraph(args)).toContain('trim=end_frame=480');
     await finishFakeRender('legacy-1');
   });
 
@@ -596,7 +596,7 @@ describe('renderMusicVideo clip coverage (#8964)', () => {
     await renderMusicVideo('fit-1');
     const { args } = lastProc();
     expect(args).not.toContain('-stream_loop');
-    expect(filterGraph(args)).toContain('tpad=stop_mode=clone:stop_duration=0.2,trim=start=0:end=2.2');
+    expect(filterGraph(args)).toContain('tpad=stop_mode=clone:stop_duration=0.283,trim=end_frame=53');
     await finishFakeRender('fit-1');
   });
 
@@ -606,7 +606,7 @@ describe('renderMusicVideo clip coverage (#8964)', () => {
     await renderMusicVideo('hold-1');
     const { args } = lastProc();
     expect(args).not.toContain('-stream_loop');
-    expect(filterGraph(args)).toContain('tpad=stop_mode=clone:stop_duration=18,trim=start=0:end=20');
+    expect(filterGraph(args)).toContain('tpad=stop_mode=clone:stop_duration=18.083,trim=end_frame=480');
     await finishFakeRender('hold-1');
   });
 

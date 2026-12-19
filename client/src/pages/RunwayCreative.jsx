@@ -1,11 +1,11 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
-import { Link } from '../lib/router/index.js';
-import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
+import { loadTasks, makeRoom, saveTasks, TASKS_KEY } from '../lib/runwayCreativeTasks.js';
+import RunwayCreativeTaskCard from './RunwayCreativeTaskCard.jsx';
 import {
   runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
-  runwayCreativeModels, runwayCreativeGenerate, runwayCreativePreview, runwayCreativeTask, runwayCreativeImport,
+  runwayCreativeModels, runwayCreativeGenerate, runwayCreativePreview,
 } from '../services/apiRunwayCreative.js';
 
 const PROMPT_LIMIT = 1000;
@@ -13,9 +13,7 @@ const PROMPT_LIMIT = 1000;
 const REFERENCE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:png|jpe?g|webp)$/i;
 const REFERENCE_MAX_BYTES = 16 * 1024 * 1024;
 
-const CLIP_FIELDS = ['ratio', 'duration', 'resolution', 'audio', 'startFrame', 'endFrame'];
 const OPTIONS = { silent: true };
-const TASK_KEY = 'portos-runway-creative-task';
 const button = 'rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
 const field = 'w-full rounded border border-port-border bg-port-bg px-3 py-2';
 
@@ -52,16 +50,34 @@ export default function RunwayCreative() {
   const [endFrame, setEndFrame] = useState(null);
   const [preview, setPreview] = useState(null);
   const [stillError, setStillError] = useState(null);
-  const [task, setTask] = useState(() => safeReadJsonSession(TASK_KEY));
+  const [tasks, setTasks] = useState(loadTasks);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const pending = useRef(false);
   const initial = useRef(null);
 
-  const applyTask = (value) => {
-    setTask(value);
-    safeWriteJsonSession(TASK_KEY, value);
+  const tasksRef = useRef(tasks);
+  const commitTasks = (next) => {
+    tasksRef.current = next;
+    setTasks(next);
+    saveTasks(next);
   };
+  // Replace one card by id (or drop it with null) against the latest list, so concurrent cards never overwrite each other.
+  const changeTask = (id, value) => commitTasks(value
+    ? tasksRef.current.map(item => item.id === id ? value : item)
+    : tasksRef.current.filter(item => item.id !== id));
+
+  // Another tab owns the same list; adopt its writes.
+  useEffect(() => {
+    const adopt = (event) => {
+      if (event.key !== TASKS_KEY && event.key !== null) return;
+      const next = loadTasks();
+      tasksRef.current = next;
+      setTasks(next);
+    };
+    window.addEventListener('storage', adopt);
+    return () => window.removeEventListener('storage', adopt);
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -115,9 +131,12 @@ export default function RunwayCreative() {
   const frameLimits = kind === 'video' ? choice?.frames : null;
   const sentStart = frameLimits ? startFrame : null;
   const sentEnd = frameLimits?.end && sentStart ? endFrame : null;
+  const defaultRatio = choice?.defaults?.ratio;
+  const defaultResolution = choice?.defaults?.resolution;
+  const defaultDuration = choice?.defaults?.duration;
   const clipRatios = kind === 'video' ? sentStart ? frameLimits.ratios : choice?.ratios ?? [] : [];
-  // Frames need a ratio the model lists for image-to-video, so default to 16:9 when offered rather than the text-only default.
-  const sentVideoRatio = clipRatios.includes(videoRatio) ? videoRatio : sentStart ? clipRatios.find(value => value === '16:9') ?? clipRatios[0] ?? '' : '';
+  // Frames need a ratio the model lists for image-to-video, so prefer the catalog default when offered rather than a literal fallback.
+  const sentVideoRatio = clipRatios.includes(videoRatio) ? videoRatio : sentStart ? clipRatios.find(value => value === defaultRatio) ?? clipRatios[0] ?? '' : '';
   const clipResolutions = kind === 'video' ? choice?.resolutions ?? [] : [];
   const sentResolution = clipResolutions.some(item => item.value === resolution) ? resolution : '';
   const clipDurations = (sentResolution ? clipResolutions.find(item => item.value === sentResolution)?.durations : choice?.durations) ?? [];
@@ -130,7 +149,8 @@ export default function RunwayCreative() {
     ...(sentDuration ? { duration: sentDuration } : {}), ...(sentAudio ? { audio: true } : {}),
     ...(sentStart ? { startFrame: sentStart.filename } : {}), ...(sentEnd ? { endFrame: sentEnd.filename } : {}),
   };
-  const requestKey = JSON.stringify(input);
+  const previewInput = videoFile ? { ...input, uploadedReference: true } : input;
+  const requestKey = JSON.stringify(previewInput);
   const addStill = (item) => {
     setStillError(null);
     if (!REFERENCE_NAME.test(item.filename ?? '') || (item.fileSizeBytes ?? 0) > REFERENCE_MAX_BYTES) {
@@ -152,7 +172,7 @@ export default function RunwayCreative() {
     [next[index], next[index + offset]] = [next[index + offset], next[index]];
     setStills(next);
   };
-  const canGenerate = !!connected && !!selected && !!prompt.trim() && task?.status !== 'running' && !tooFewStills
+  const canGenerate = !!connected && !!selected && !!prompt.trim() && !tooFewStills
     && !invalidFile && !isTextOverLimit(prompt, promptLimit) && (!referenceId || /^[A-Za-z0-9_-]{8,120}$/.test(referenceId));
   const connect = () => act(async () => {
     const { authorizationUrl } = await runwayCreativeConnect({ origin: window.location.origin }, OPTIONS);
@@ -168,12 +188,14 @@ export default function RunwayCreative() {
     if (result.catalog?.status === 'ready') setModels(result.models);
   });
   const showPreview = () => act(async () => {
-    setPreview({ key: requestKey, ...await runwayCreativePreview(input, OPTIONS) });
+    setPreview({ key: requestKey, ...await runwayCreativePreview(previewInput, OPTIONS) });
   });
   const generate = (event) => {
     event.preventDefault();
     if (!canGenerate) return;
     void act(async () => {
+      const room = makeRoom(tasksRef.current);
+      if (!room) throw new Error('All 20 Runway results are still unsaved. Save or clear one before generating again.');
       let body = input;
       if (videoFile) {
         body = new FormData();
@@ -181,7 +203,9 @@ export default function RunwayCreative() {
         body.set('video', videoFile);
       }
       const result = await runwayCreativeGenerate(body, OPTIONS);
-      applyTask({ ...input, ...(videoFile ? { uploadedReference: true } : {}), id: result.id, kind: result.kind, status: 'running' });
+      // Re-read after the await so a card changed meanwhile is kept.
+      const current = makeRoom(tasksRef.current) ?? tasksRef.current;
+      commitTasks([{ ...input, ...(videoFile ? { uploadedReference: true } : {}), id: result.id, kind: result.kind, status: 'running' }, ...current.filter(item => item.id !== result.id)]);
     });
   };
 
@@ -268,7 +292,7 @@ export default function RunwayCreative() {
                   {clipRatios.length > 0 && (
                     <label className="space-y-1" htmlFor="runway-creative-video-ratio">Aspect ratio
                       <select id="runway-creative-video-ratio" className={field} value={sentVideoRatio} onChange={event => setVideoRatio(event.target.value)}>
-                        {!sentStart && <option value="">Default (16:9)</option>}
+                        {!sentStart && <option value="">{defaultRatio ? `Default (${defaultRatio})` : 'Model default'}</option>}
                         {clipRatios.map(value => <option key={value} value={value}>{value}</option>)}
                       </select>
                     </label>
@@ -276,7 +300,7 @@ export default function RunwayCreative() {
                   {clipResolutions.length > 0 && (
                     <label className="space-y-1" htmlFor="runway-creative-resolution">Resolution
                       <select id="runway-creative-resolution" className={field} value={sentResolution} onChange={event => setResolution(event.target.value)}>
-                        <option value="">Model default</option>
+                        <option value="">{defaultResolution ? `Default (${defaultResolution})` : 'Model default'}</option>
                         {clipResolutions.map(({ value }) => <option key={value} value={value}>{value}</option>)}
                       </select>
                     </label>
@@ -284,7 +308,7 @@ export default function RunwayCreative() {
                   {clipDurations.length > 0 && (
                     <label className="space-y-1" htmlFor="runway-creative-duration">Duration
                       <select id="runway-creative-duration" className={field} value={sentDuration ?? ''} onChange={event => setDuration(event.target.value)}>
-                        <option value="">5 seconds (default)</option>
+                        <option value="">{defaultDuration ? `${defaultDuration} seconds (default)` : 'Model default'}</option>
                         {clipDurations.map(value => <option key={value} value={value}>{value} seconds</option>)}
                       </select>
                     </label>
@@ -313,66 +337,42 @@ export default function RunwayCreative() {
               <label className="space-y-1" htmlFor="runway-creative-prompt">{kind === 'audio' ? soundtrack ? 'Soundtrack direction' : 'Script or sound description' : 'Prompt'}
                 <LimitedTextarea id="runway-creative-prompt" rows={4} limit={promptLimit} className={field} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
               </label>
-              {kind === 'video' && (
-                <div className="space-y-2">
-                  <button type="button" className={button} disabled={busy || !canGenerate} onClick={showPreview}>Preview exact request</button>
-                  {preview?.key === requestKey && (
-                    <div className="space-y-1 text-sm" aria-live="polite">
-                      <p className="text-port-muted">Sent to {preview.model} exactly as written:</p>
-                      <pre className="whitespace-pre-wrap break-words rounded border border-port-border p-2">{preview.prompt}</pre>
-                      <p>{preview.settings.duration} seconds, {preview.settings.ratio}{preview.settings.resolution ? `, ${preview.settings.resolution}` : ''}{preview.settings.audio ? ', with generated audio' : ''}</p>
-                      {preview.frames.map(({ role, filename }) => <p key={role}>{role === 'start' ? 'Start' : 'End'} frame: {filename}</p>)}
-                      {typeof preview.credits === 'number'
-                        ? <p>Runway estimates {preview.credits} workspace credits for this request.</p>
-                        : <p className="text-port-muted">Credits are billed by your Runway workspace; Runway did not provide an estimate for this request.</p>}
-                    </div>
-                  )}
-                </div>
-              )}
+              <div className="space-y-2">
+                <button type="button" className={button} disabled={busy || !canGenerate} onClick={showPreview}>Preview exact request</button>
+                {preview?.key === requestKey && (
+                  <div className="space-y-1 text-sm" aria-live="polite">
+                    <p className="text-port-muted">Sent to {preview.model} exactly as written:</p>
+                    <pre className="whitespace-pre-wrap break-words rounded border border-port-border p-2">{preview.prompt}</pre>
+                    {preview.kind === 'image' ? (
+                      <>
+                        <p>{preview.settings?.ratio ? `Aspect ratio: ${preview.settings.ratio}` : 'Aspect ratio: model default'}</p>
+                        {preview.referenceImages?.length > 0 && <p>Reference images: {preview.referenceImages.join(', ')}</p>}
+                      </>
+                    ) : preview.kind === 'audio' ? (
+                      <p>
+                        {preview.settings?.mode === 'soundtrack' ? 'Soundtrack' : 'Voice'}
+                        {preview.settings?.referenceTaskId ? ` (reference task: ${preview.settings.referenceTaskId})` : ''}
+                        {preview.settings?.note ? ` — ${preview.settings.note}` : ''}
+                      </p>
+                    ) : (
+                      <>
+                        <p>{preview.settings.duration} seconds, {preview.settings.ratio}{preview.settings.resolution ? `, ${preview.settings.resolution}` : ''}{preview.settings.audio ? ', with generated audio' : ''}</p>
+                        {(preview.frames ?? []).map(({ role, filename }) => <p key={role}>{role === 'start' ? 'Start' : 'End'} frame: {filename}</p>)}
+                      </>
+                    )}
+                    {typeof preview.credits === 'number'
+                      ? <p>Runway estimates {preview.credits} workspace credits for this request.</p>
+                      : <p className="text-port-muted">Credits are billed by your Runway workspace; Runway did not provide an estimate for this request.</p>}
+                  </div>
+                )}
+              </div>
               <div><button type="submit" className={button} disabled={busy || !canGenerate}>Generate with Runway credits</button></div>
             </form>
           )}
           <GalleryImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addStill} />
-          {task && (
-            <div className="flex flex-wrap items-center gap-2" aria-live="polite">
-              <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.status === 'imported' ? task.kind === 'audio' ? 'Saved to Music Tracks.' : 'Saved to Media History.' : 'Runway reported a failed generation.'}</p>
-              {task.status === 'running' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                const { status, outputs } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
-                applyTask(status === 'failed' ? { id: task.id, kind: task.kind, status } : { ...task, status, ...(outputs ? { outputs } : {}) });
-              })}>Check status</button>}
-              {task.status === 'ready' && task.kind === 'audio' && task.outputs?.map(({ index, label }) => {
-                const saved = task.savedAudio?.[index];
-                return saved ? (
-                  <audio key={index} aria-label={label} controls src={`/data/music/${encodeURIComponent(saved.filename)}`} />
-                ) : (
-                  <button key={index} type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                    const { id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference } = task;
-                    const savedTrack = await runwayCreativeImport({
-                      id, kind: audioKind, prompt: sentPrompt, model: sentModel, referenceTaskId: sentReference, uploadedReference, outputIndex: index,
-                    }, OPTIONS);
-                    applyTask({ ...task, savedAudio: { ...task.savedAudio, [index]: savedTrack } });
-                  })}>Save {label} to Music Tracks</button>
-                );
-              })}
-              {task.status === 'ready' && task.kind === 'audio' && Object.keys(task.savedAudio ?? {}).length > 0 &&
-                <Link className="underline" to="/music/daw">Open Music DAW</Link>}
-              {task.status === 'ready' && task.kind !== 'audio' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
-                const { id, kind: taskKind, prompt: sentPrompt, model: sentModel, ratio: sentTaskRatio, referenceImages } = task;
-                // A video take keeps the settings and frame filenames it was generated with, and the stills stay in the gallery.
-                const clip = Object.fromEntries(CLIP_FIELDS.filter(name => task[name] !== undefined).map(name => [name, task[name]]));
-                const { key, width, height } = await runwayCreativeImport({
-                  id, kind: taskKind, prompt: sentPrompt,
-                  ...(taskKind === 'image' ? { model: sentModel, ...(sentTaskRatio ? { ratio: sentTaskRatio } : {}), ...(referenceImages ? { referenceImages } : {}) } : {}),
-                  ...(taskKind === 'video' ? { model: sentModel, ...clip } : {}),
-                }, OPTIONS);
-                applyTask({ id, kind: taskKind, key, status: 'imported', ...(width && height ? { width, height } : {}) });
-              })}>Save to Media History</button>}
-              {task.status === 'imported' && task.width && <p>Saved at {task.width} × {task.height} pixels.</p>}
-              {task.status === 'imported' && <Link className="underline" to={`/media/history?preview=${encodeURIComponent(task.key)}`}>Open result</Link>}
-              {task.status === 'running' && <a className="underline" href="https://app.runwayml.com/" target="_blank" rel="noreferrer">Open Runway</a>}
-              {task.status !== 'running' && <button type="button" className={button} disabled={busy} onClick={() => applyTask(null)}>Clear result</button>}
-            </div>
-          )}
+          {tasks.map(item => (
+            <RunwayCreativeTaskCard key={item.id} task={item} busy={busy} act={act} onChange={(value) => changeTask(item.id, value)} />
+          ))}
         </>
       )}
     </section>

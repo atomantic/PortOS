@@ -21,16 +21,28 @@ function activityText(event) {
   return ACTIVITY_LABELS[event.kind] || eventText(event) || eventLabel(event.kind);
 }
 
-export default function MindTurnActivity({ activity, settledEvent = null, progress, selectedEventId, onSelect }) {
+export default function MindTurnActivity({
+  activity,
+  settledEvent = null,
+  progress,
+  selectedEventId,
+  onSelect,
+  resendPayload = null,
+  onResend = null,
+}) {
   const panelId = useId();
   const [expanded, setExpanded] = useState(null);
   const active = progress?.busy === true;
   const open = expanded ?? active;
   const first = activity[0];
   const latest = activity.at(-1);
+  const terminalEvent = settledEvent || [...activity].reverse().find((entry) => entry.kind === 'mind.failed' || entry.kind === 'mind.paused') || null;
+  const requiresResubmission = terminalEvent?.data?.requiresResubmission === true;
   const noteCount = activity.filter(({ kind }) => kind === 'mind.thought' || kind === 'mind.working-note').length;
   const runtimeMs = mindTurnActivityRuntimeMs(activity, { progress, settledEvent });
   const runtimeLabel = formatMindTurnRuntime(runtimeMs, { active });
+  // A turn orphaned by a restart has no measurable runtime: show a dash, not a span that includes downtime.
+  const runtimeUnknown = !active && runtimeLabel === null && terminalEvent?.data?.elapsedUnknown === true;
   const summary = active
     ? progress.phase === 'stalled' ? 'Stalled, checking…' : progress.stage || 'Preparing context'
     : latest.kind === 'mind.turn.completed' && latest.data?.summaryText
@@ -54,9 +66,27 @@ export default function MindTurnActivity({ activity, settledEvent = null, progre
               <span>{runtimeLabel}</span>
             </span>
           )}
+          {runtimeUnknown && (
+            <span data-testid="mind-turn-runtime-unknown" title="Runtime unknown: the turn was interrupted by a restart" className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-port-text">
+              <Clock size={12} aria-hidden="true" className="shrink-0" />
+              <span>{'\u2014'}</span>
+            </span>
+          )}
           <time dateTime={first.at}>{formatDateTime(first.at)}</time>
         </span>
       </button>
+      {requiresResubmission && onResend && (
+        <div data-testid="mind-resend-notice" className="flex flex-wrap items-center justify-between gap-2 border-t border-port-warning/40 bg-port-warning/10 px-3 py-2 text-xs text-port-warning">
+          <span>Not sent. The Mind will not retry this on its own.</span>
+          <button
+            type="button"
+            onClick={() => onResend(resendPayload || { text: '', images: [] })}
+            className="inline-flex min-h-[32px] items-center rounded border border-port-warning/60 px-2.5 py-1 font-medium text-port-warning hover:bg-port-warning/20"
+          >
+            Resend
+          </button>
+        </div>
+      )}
       <div id={panelId} hidden={!open} className="border-t border-port-border px-3 py-2">
         {active && progress.detail && <p className="mb-1">{progress.detail}</p>}
         <ol className="space-y-0.5">

@@ -4,7 +4,6 @@ import {
   VIDEO_BACKEND_DISCLOSURES,
   VIDEO_DISCLOSURE_REVIEWED_AT,
   applyVideoDisclosures,
-  videoBackendDisclosure,
 } from './videoDisclosure.js';
 
 const CANONICAL_FIELDS = ['repo', 'revision', 'runtime', 'memoryGb', 'supportedModes', 'requiredWeights', 'repoFiles'];
@@ -135,20 +134,19 @@ describe('applyVideoDisclosures', () => {
 describe('VIDEO_BACKEND_DISCLOSURES', () => {
   it('covers the local and grok backends with an execution discriminator', () => {
     expect(VIDEO_BACKEND_DISCLOSURES.map((b) => b.id)).toEqual(['local', 'grok']);
-    expect(videoBackendDisclosure('local').execution).toBe('local');
-    expect(videoBackendDisclosure('grok').execution).toBe('hosted');
-    expect(videoBackendDisclosure('nope')).toBe(null);
+    expect(VIDEO_BACKEND_DISCLOSURES.find((b) => b.id === 'local').execution).toBe('local');
+    expect(VIDEO_BACKEND_DISCLOSURES.find((b) => b.id === 'grok').execution).toBe('hosted');
   });
 
   it('says the local path adds no PortOS filter AND that licenses still apply', () => {
-    const facts = videoBackendDisclosure('local').facts.join(' ');
+    const facts = VIDEO_BACKEND_DISCLOSURES.find((b) => b.id === 'local').facts.join(' ');
     expect(facts).toMatch(/no model-level prompt filter/i);
     expect(facts).toMatch(/does not send your prompt/i);
     expect(facts).toMatch(/license/i);
   });
 
   it('says the hosted path leaves the machine and that provider rules apply', () => {
-    const grok = videoBackendDisclosure('grok');
+    const grok = VIDEO_BACKEND_DISCLOSURES.find((b) => b.id === 'grok');
     expect(grok.provider).toBe('xAI');
     const facts = grok.facts.join(' ');
     expect(facts).toMatch(/sent to xAI/i);

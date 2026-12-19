@@ -25,6 +25,7 @@ import {
 import { imageTo3dStatusMeta } from '../components/media/imageTo3dStatus';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 // Per-record detail view for an image-to-3D model (`/3d/:id`). The record
 // id is the URL, so a finished mesh is a shareable, reload-safe deep link. Mounts
@@ -42,6 +43,7 @@ function Media3DDetailContent({ id }) {
   const mountedRef = useMounted();
   const { data: record, updateData: setRecord, refetch, loading, error } = useModelLifecycle(id, getImageTo3dModel);
   const notFound = !loading && !error && !record;
+  useRecordTitle(record?.name);
   useEffect(() => {
     if (error) toast.error(error.message || 'Could not refresh the model');
   }, [error]);

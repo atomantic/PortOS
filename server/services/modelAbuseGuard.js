@@ -47,7 +47,7 @@ import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { publicReviewProviderBlock, PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../lib/provider/providerVendors.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
-import { detectVenvBasePythonSync, createVenv, installLockedRuntime } from '../lib/pythonSetup.js';
+import { detectVenvBasePythonSync, createVenv, installLockedRuntime, isBasePythonSupported } from '../lib/pythonSetup.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
 // Declared in lib/ so `classifyWorktreeDirt` can subtract this scratch without
 // importing this module's provider/runtime graph — see agentScratchPaths.js.
@@ -320,14 +320,6 @@ function probeScript() {
   return `${imports}; import importlib.metadata as metadata; expected = ${JSON.stringify(expected)}; ready = all(metadata.version(name).split('+')[0] == version for name, version in expected.items()); print('{"ready":true}' if ready else '{"ready":false}')`;
 }
 
-/** Whether this interpreter can host the pinned classifier packages. Shared with the shadow candidate's installer. */
-export async function isBasePythonSupported(pythonPath) {
-  if (!pythonPath) return false;
-  return execFileAsync(pythonPath, ['-c', 'import sys; print("supported" if sys.version_info >= (3, 11) else "unsupported")'],
-    safeChildProcessOptions({ env: buildModelAbuseGuardEnv(), timeout: 5_000, maxBuffer: 1000 }))
-    .then(({ stdout }) => stdout.trim() === 'supported').catch(() => false);
-}
-
 // Verify classification across several overlapping windows, not just imports
 // or a short sentence: both unbatched tensors and broken tokenizer overflow
 // have passed weaker probes while making real PR scans fail.
@@ -413,7 +405,7 @@ async function readGuardStatus({ reuseProbe = false, recover = false } = {}) {
   ]);
   const modelCached = Array.isArray(files);
   const venvReady = Boolean(pythonPath);
-  const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync());
+  const pythonAvailable = await isBasePythonSupported(detectVenvBasePythonSync(), { env: buildModelAbuseGuardEnv(), cache: reuseProbe });
   const runtimeReady = await isRuntimeReady(pythonPath, { reuseFailure: reuseProbe });
   const { stages, ready: prerequisitesReady } = modelAbuseGuardStageReadiness({
     huggingfaceTokenPresent,
@@ -469,11 +461,11 @@ export function installModelAbuseGuard({ onEvent } = {}) {
     if (!cachedFiles && !(await getHfToken())) return failInstall('security-guard-huggingface-token-required');
     activeStage = 'python';
     const basePython = detectVenvBasePythonSync();
-    if (!await isBasePythonSupported(basePython)) return failInstall('security-guard-python-unavailable');
+    if (!await isBasePythonSupported(basePython, { env: buildModelAbuseGuardEnv() })) return failInstall('security-guard-python-unavailable');
     activeStage = 'venv';
     await ensureDir(dirname(GUARD_VENV_DIR));
     emitInstall(onEvent, 'stage', 'Preparing the dedicated Prompt Guard runtime…', 'venv');
-    const clear = existsSync(GUARD_PYTHON) && !await isBasePythonSupported(GUARD_PYTHON);
+    const clear = existsSync(GUARD_PYTHON) && !await isBasePythonSupported(GUARD_PYTHON, { env: buildModelAbuseGuardEnv() });
     const pythonPath = await createVenv(basePython, GUARD_VENV_DIR, { clear });
     cachedRuntime = null;
 

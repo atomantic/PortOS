@@ -22,8 +22,11 @@ const STATUS_TEXT = {
   unpaired: 'Not paired',
 };
 
+const SDK_LABELS = { telegram: 'Telegram', whatsapp: 'WhatsApp' };
+
 const STATUS_DOT = {
   connected: 'bg-port-success',
+  installing: 'bg-port-warning',
   connecting: 'bg-port-warning',
   pairing: 'bg-port-warning',
   error: 'bg-port-error',
@@ -121,7 +124,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span className="flex items-center gap-2 text-gray-300">
           <span className={`w-2 h-2 rounded-full ${STATUS_DOT[status] ?? 'bg-gray-500'}`} />
-          {STATUS_TEXT[status] ?? status}
+          {status === 'installing' ? `Preparing ${SDK_LABELS[account.type] ?? 'bridge'} SDK…` : STATUS_TEXT[status] ?? status}
         </span>
         {paired && identity?.name && (
           <span className="text-gray-500 break-all">{identity.name}{identity.handle ? ` · ${identity.handle}` : ''}</span>
@@ -189,7 +192,7 @@ export default function BridgePairingPanel({ account, onAccountChange }) {
 
       {paired && (
         <div className="flex flex-wrap gap-2">
-          {account.enabled !== false && status !== 'connected' && status !== 'connecting' && (
+          {account.enabled !== false && status !== 'connected' && status !== 'connecting' && status !== 'installing' && (
             <button type="button" onClick={reconnect} disabled={busy} className={`${buttonClass} bg-port-accent/20 text-port-accent hover:bg-port-accent/30`}>
               Reconnect
             </button>

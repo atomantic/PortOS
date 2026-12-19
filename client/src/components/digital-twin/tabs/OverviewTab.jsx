@@ -1,5 +1,6 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { Link, useNavigate } from '../../../lib/router/index.js';
 import {
   Heart,
@@ -58,6 +59,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const [loadingCompleteness, setLoadingCompleteness] = useState(false);
   const [showValidation, setShowValidation] = useState(false);
   const [contradictions, setContradictions] = useState(null);
+  // A failed check reports here and leaves the last findings on screen.
+  const [contradictionsError, setContradictionsError] = useState(null);
   const [checkingContradictions, setCheckingContradictions] = useState(false);
   const providerList = useProviderList();
   const providers = useMemo(() => providerList.items.filter(p => p.enabled), [providerList.items]);
@@ -82,6 +85,14 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     loadTraitsAndConfidence();
   }, []);
 
+  // A sync or background analysis changes completeness, traits and gaps; re-read
+  // without flashing the loading state, keeping what is on screen if the read fails.
+  const refreshInsights = useCallback(() => {
+    loadCompleteness({ background: true });
+    loadTraitsAndConfidence();
+  }, []);
+  useSocketEvent('digital-twin:changed', refreshInsights, { reconcile: refreshInsights });
+
   const loadTraitsAndConfidence = async () => {
     setInsightsError(null);
     const [traitsRes, confidenceRes, gapsRes] = await Promise.allSettled([
@@ -96,16 +107,16 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     if (failed) setInsightsError(failed.reason instanceof Error ? failed.reason : new Error('Request failed'));
   };
 
-  const loadCompleteness = async () => {
-    setLoadingCompleteness(true);
+  const loadCompleteness = async ({ background = false } = {}) => {
+    if (!background) setLoadingCompleteness(true);
     setCompletenessError(null);
     try {
       setCompleteness(await getDigitalTwinCompleteness({ silent: true }));
     } catch (err) {
-      setCompleteness(null);
+      if (!background) setCompleteness(null);
       setCompletenessError(err);
     }
-    setLoadingCompleteness(false);
+    if (!background) setLoadingCompleteness(false);
   };
 
   const checkContradictions = async () => {
@@ -114,14 +125,16 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
       return;
     }
     setCheckingContradictions(true);
-    // silent: the failure is surfaced inline below (contradictions.error), so
+    setContradictionsError(null);
+    // silent: the failure is surfaced inline below (contradictionsError), so
     // letting request() toast as well would double-report the same error.
     const result = await detectSoulContradictions(
       selectedProvider.providerId,
       selectedProvider.model,
       { silent: true }
     ).catch(e => ({ error: e.message }));
-    setContradictions(result);
+    if (result?.error) setContradictionsError(result.error);
+    else setContradictions(result);
     setCheckingContradictions(false);
   };
 
@@ -514,17 +527,19 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
           </button>
         </div>
 
+        {contradictionsError && (
+          <div role="alert" className="mt-4 text-port-error text-sm">
+            {contradictionsError}{contradictions ? ' — showing the previous findings.' : ''}
+          </div>
+        )}
+
         {contradictions && (
           <div className="mt-4 pt-4 border-t border-port-border">
-            {!contradictions.error && (
-              <div className="mb-3 space-y-1">
-                <TwinContextChip context={contradictions.context} />
-                {contradictions.message && <div className="text-sm text-port-warning">{contradictions.message}</div>}
-              </div>
-            )}
-            {contradictions.error ? (
-              <div role="alert" className="text-port-error text-sm">{contradictions.error}</div>
-            ) : contradictions.issues?.length === 0 ? (
+            <div className="mb-3 space-y-1">
+              <TwinContextChip context={contradictions.context} />
+              {contradictions.message && <div className="text-sm text-port-warning">{contradictions.message}</div>}
+            </div>
+            {contradictions.issues?.length === 0 ? (
               <div className="flex items-center gap-2 text-port-success">
                 <CheckCircle size={18} />
                 No contradictions detected

@@ -42,17 +42,32 @@ const SUNO_RENDER_PROBE = 'portos-suno-render';
 const skipped = (control) => console.log(`⏭️ ${LABEL}: ${control} not found — continuing without it`);
 
 /**
- * The brief's optional Advanced-form controls (model version, exclude styles,
- * vocal gender). Each is a no-op when unset and is skipped with a warning when
- * the page has no such control; none of them blocks the song.
+ * The brief's Advanced-form controls (model version, exclude styles, vocal
+ * gender, Max Mode). Unset choices are left alone. Best-effort options
+ * (exclude styles, vocal gender) skip with a log when absent; explicit model
+ * and Max Mode choices must be verified before Create so wrong settings never
+ * spend credits.
  */
-// Suno's option rows ("Vocal Gender", "Max Mode", "Duration") are a label span
-// beside a few plain buttons. The page also renders a hidden copy of each row,
-// so only a visible row counts. The chosen button reports `data-selected` or
-// `aria-pressed` (older builds: the `standard` button variant). Clicking the
-// chosen button again may toggle it off, so only click when it is not selected.
+// Suno's option rows ("Vocal Gender", "Max Mode", "Duration") have a label span
+// beside radio inputs or plain buttons. The page also renders a hidden copy of
+// each row, so only a visible row counts. Legacy buttons report `data-selected`
+// or `aria-pressed` (older builds: the `standard` button variant), and clicking
+// a selected button may toggle it off, so leave matching selections alone.
 const optionRow = (page, label) => page.locator(`div:has(> div > span:text-is("${label}"))`).filter({ visible: true }).last();
 const isSelected = async (button) => (await readChosenState(button)) ?? readLegacyChosenState(button, 'option');
+const versionTrigger = (page) => page.locator('button[aria-haspopup="dialog"],button[aria-haspopup="menu"]')
+  .filter({ visible: true })
+  .filter({ hasText: /^\s*v\d/i });
+const parseVersionToken = (text) => /^\s*(v\d[^\s]*)/i.exec(String(text || ''))?.[1] || '';
+const normalizeModelChoice = (model) => (typeof model === 'string' ? model.trim() : '');
+const normalizeMaxModeChoice = (maxMode) => (maxMode == null ? null : maxMode ? 'on' : 'off');
+
+async function readSunoModel(page) {
+  const trigger = versionTrigger(page);
+  if (!await trigger.count()) return null;
+  return parseVersionToken(await trigger.first().innerText({ timeout: T })) || null;
+}
+
 async function chooseInRow(page, label, name) {
   const row = optionRow(page, label);
   if (!await row.count()) return skipped(`the ${label} row`);
@@ -63,30 +78,115 @@ async function chooseInRow(page, label, name) {
   await button.first().click({ timeout: T });
 }
 
+async function findRowRadio(row, choice, name) {
+  const byValue = row.locator(`input[type="radio"][value="${choice}" i]`);
+  if (await byValue.count()) return byValue.first();
+  const byLabel = row.locator('label').filter({ hasText: name }).locator('input[type="radio"]');
+  if (await byLabel.count()) return byLabel.first();
+  return null;
+}
+
+async function clickRadioChoice(row, radio, choice, name) {
+  const wrappingLabel = row.locator(`label:has(input[type="radio"][value="${choice}" i])`);
+  if (await wrappingLabel.count()) {
+    await wrappingLabel.first().click({ timeout: T });
+    return;
+  }
+  const id = typeof radio.getAttribute === 'function' ? await radio.getAttribute('id') : null;
+  if (id) {
+    const forLabel = row.locator(`label[for="${id.replace(/["\\]/g, '\\$&')}"]`);
+    if (await forLabel.count()) {
+      await forLabel.first().click({ timeout: T });
+      return;
+    }
+  }
+  const textLabel = row.locator('label').filter({ hasText: name });
+  if (await textLabel.count()) {
+    await textLabel.first().click({ timeout: T });
+    return;
+  }
+  await radio.click({ timeout: T });
+}
+
+async function readSunoMaxMode(page) {
+  const row = optionRow(page, 'Max Mode');
+  if (!await row.count()) return null;
+  const onRadio = await findRowRadio(row, 'on', /^on$/i);
+  const offRadio = await findRowRadio(row, 'off', /^off$/i);
+  if (onRadio || offRadio) {
+    const onChecked = onRadio ? await onRadio.isChecked() : false;
+    const offChecked = offRadio ? await offRadio.isChecked() : false;
+    if (onChecked && !offChecked) return 'on';
+    if (offChecked && !onChecked) return 'off';
+    return null;
+  }
+  const onButton = row.locator('button').filter({ hasText: /^on$/i });
+  const offButton = row.locator('button').filter({ hasText: /^off$/i });
+  const hasOn = await onButton.count();
+  const hasOff = await offButton.count();
+  if (!hasOn && !hasOff) return null;
+  const onSelected = hasOn ? await isSelected(onButton.first()) : false;
+  const offSelected = hasOff ? await isSelected(offButton.first()) : false;
+  if (onSelected && !offSelected) return 'on';
+  if (offSelected && !onSelected) return 'off';
+  return null;
+}
+
+async function chooseMaxMode(page, wanted) {
+  const row = optionRow(page, 'Max Mode');
+  if (!await row.count()) return;
+  const name = wanted === 'on' ? /^on$/i : /^off$/i;
+  const radio = await findRowRadio(row, wanted, name);
+  if (radio) {
+    if (await radio.isChecked()) return;
+    await clickRadioChoice(row, radio, wanted, name);
+    return;
+  }
+  const button = row.locator('button').filter({ hasText: name });
+  if (!await button.count()) return;
+  if (await isSelected(button.first())) return;
+  await button.first().click({ timeout: T });
+}
+
+async function chooseSunoModel(page, wanted) {
+  const trigger = versionTrigger(page);
+  if (!await trigger.count()) return;
+  const current = parseVersionToken(await trigger.first().innerText({ timeout: T }));
+  if (current.toLowerCase() === wanted.toLowerCase()) return;
+  const popup = (await trigger.first().getAttribute('aria-haspopup') || '').trim().toLowerCase();
+  await trigger.first().click({ timeout: T });
+  // Version items start with the exact version token followed by a tier/blurb
+  // ("v6 Pro Powerful. Versatile. …", "v6-wild Pro Best for experimental ideas.",
+  // "v6.1 Pro …"): match only the leading token so similar versions never collide.
+  const name = new RegExp(`^\\s*${escapeRegExp(wanted)}(?:\\s|$)`, 'i');
+  let item;
+  if (popup === 'dialog') {
+    const dialog = page.getByRole('dialog').filter({ visible: true }).last();
+    await dialog.waitFor({ state: 'visible', timeout: SUNO_MENU_WAIT_MS }).catch(() => {});
+    item = dialog.getByRole('menuitemradio', { name })
+      .or(dialog.getByRole('menuitem', { name }))
+      .or(dialog.getByRole('option', { name }))
+      .or(dialog.getByRole('radio', { name }))
+      .or(dialog.getByRole('button', { name }));
+  } else {
+    item = page.getByRole('menuitemradio', { name }).or(page.getByRole('menuitem', { name }));
+  }
+  await item.first().waitFor({ state: 'visible', timeout: SUNO_MENU_WAIT_MS }).catch(() => {});
+  if (!await item.count()) {
+    await page.keyboard.press('Escape');
+    return;
+  }
+  await item.first().click({ timeout: T });
+}
+
 async function setSunoOptions(page, fields) {
-  if (fields.model) {
-    await step(LABEL, 'choose the model version', async () => {
-      // The version picker is the menu button labelled with the current version ("v6").
-      const version = page.locator('button[aria-haspopup="menu"]').filter({ hasText: /^\s*v\d/i });
-      if (!await version.count()) return skipped('the model version menu');
-      const current = (await version.first().innerText({ timeout: T })).trim();
-      if (current.toLowerCase() === fields.model.toLowerCase()) return;
-      await version.first().click({ timeout: T });
-      // Menu entries are radio items whose accessible name starts with the version
-      // and goes on with a tier and blurb ("v6 Pro Powerful. Versatile. …",
-      // "v6-wild Pro Best for experimental ideas."): match the leading token only.
-      const name = new RegExp(`^${escapeRegExp(fields.model)}(\\s|$)`, 'i');
-      const item = page.getByRole('menuitemradio', { name }).or(page.getByRole('menuitem', { name }));
-      await item.first().waitFor({ state: 'visible', timeout: SUNO_MENU_WAIT_MS }).catch(() => {});
-      if (!await item.count()) {
-        await page.keyboard.press('Escape');
-        return skipped(`model ${fields.model} in the version menu (keeping ${current})`);
-      }
-      await item.first().click({ timeout: T });
-    });
+  const wantedModel = normalizeModelChoice(fields.model);
+  const wantedMaxMode = normalizeMaxModeChoice(fields.maxMode);
+  if (wantedModel) {
+    await step(LABEL, 'choose the model version', () => chooseSunoModel(page, wantedModel));
   }
   // Exclude styles, vocal gender and Max Mode sit in the collapsible "More Options" section.
-  if (fields.excludeStyles != null || fields.vocalGender || fields.maxMode != null) {
+  if (fields.excludeStyles != null || fields.vocalGender || wantedMaxMode !== null) {
     await step(LABEL, 'open More Options', async () => {
       // A collapsed section stays in the DOM, clipped (so Playwright still calls its
       // fields visible) and covered by the form's scroller: trust the toggle's own state.
@@ -97,7 +197,10 @@ async function setSunoOptions(page, fields) {
       }
       if (await page.locator('input[placeholder="Exclude styles"]:visible').count()) return;
       const more = page.getByText(/^more options$/i);
-      if (!await more.count()) return skipped('the More Options section');
+      if (!await more.count()) {
+        if (wantedMaxMode === null) skipped('the More Options section');
+        return;
+      }
       await more.first().click({ timeout: T });
     });
   }
@@ -112,9 +215,39 @@ async function setSunoOptions(page, fields) {
   if (fields.vocalGender) {
     await step(LABEL, 'choose the vocal gender', () => chooseInRow(page, 'Vocal Gender', fields.vocalGender === 'female' ? /^female$/i : /^male$/i));
   }
-  if (fields.maxMode != null) {
-    await step(LABEL, `turn Max Mode ${fields.maxMode ? 'on' : 'off'}`, () => chooseInRow(page, 'Max Mode', fields.maxMode ? /^on$/i : /^off$/i));
+  if (wantedMaxMode !== null) {
+    await step(LABEL, `turn Max Mode ${wantedMaxMode}`, () => chooseMaxMode(page, wantedMaxMode));
   }
+}
+
+async function verifySunoOptions(page, fields) {
+  const wantedModel = normalizeModelChoice(fields.model);
+  const wantedMaxMode = normalizeMaxModeChoice(fields.maxMode);
+  if (!wantedModel && wantedMaxMode === null) return;
+  await step(LABEL, 'verify requested Suno options', async () => {
+    const mismatches = [];
+    if (wantedModel) {
+      const observed = await readSunoModel(page);
+      if (!observed || observed.toLowerCase() !== wantedModel.toLowerCase()) {
+        mismatches.push({ option: 'model', requested: wantedModel, observed });
+      }
+    }
+    if (wantedMaxMode !== null) {
+      const observed = await readSunoMaxMode(page);
+      if (observed !== wantedMaxMode) {
+        mismatches.push({ option: 'maxMode', requested: wantedMaxMode, observed });
+      }
+    }
+    if (!mismatches.length) return;
+    const detail = mismatches.map(({ option, requested, observed }) => {
+      const label = option === 'model' ? `model "${requested}"` : `Max Mode "${requested}"`;
+      return `${label} (${observed ? `form shows "${observed}"` : 'control not found or unreadable'})`;
+    }).join('; ');
+    throw new ServerError(
+      `Suno: could not verify requested ${detail} before Create. Create was not pressed and no credits were spent; check the Suno Create form in the PortOS Browser or leave the option unset.`,
+      { status: 502, code: 'SUNO_OPTION_UNVERIFIED', context: { platform: LABEL, stage: 'verify-options', mismatches } },
+    );
+  });
 }
 
 /**
@@ -128,6 +261,7 @@ async function submitSunoSong(page, fields, deps = {}) {
   await openSunoCreate(page);
   await fillSunoCustomForm(page, fields);
   await setSunoOptions(page, fields);
+  await verifySunoOptions(page, fields);
   return pressSunoCreate(page, fields.title, deps);
 }
 

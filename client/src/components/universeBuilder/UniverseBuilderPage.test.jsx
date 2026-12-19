@@ -51,8 +51,8 @@ vi.mock('../icons', () => {
   const Icon = () => null;
   return {
     ArrowLeft: Icon, BookOpen: Icon, FolderTree: Icon, ImagePlus: Icon, Layers: Icon,
-    Loader2: Icon, MapPin: Icon, Network: Icon, Package: Icon, Plus: Icon, Save: Icon,
-    Trash2: Icon, Upload: Icon, Users: Icon, AlertTriangle: Icon,
+    ListTodo: Icon, Loader2: Icon, MapPin: Icon, Network: Icon, Package: Icon, Plus: Icon, Save: Icon,
+    Trash2: Icon, Upload: Icon, Users: Icon, AlertTriangle: Icon, X: Icon,
   };
 });
 

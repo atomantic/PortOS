@@ -7,6 +7,7 @@ import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { useLocation, useSearchParams } from '../../lib/router/index.js';
 import toast from '../ui/Toast';
 import { IC_LORA_MODES, icLoraFrameIssue, LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegistry.js';
+import { validateImageFile } from '../../lib/fileUpload.js';
 import { extractLastFrame } from '../../services/apiImageVideo.js';
 import { videoLoraFamily, isVideoLoraFamily, loraFamilyOf, VIDEO_LORA_FAMILIES, isLtx2FamilyRuntime } from '../../lib/runnerFamilies';
 import {
@@ -603,19 +604,36 @@ export function useVideoGenForm({
   const addReferenceImageFiles = (picked) => {
     const incomingFiles = Array.from(picked || []).filter(Boolean);
     if (!incomingFiles.length || maxExtraReferenceImages <= 0) return;
-    setReferenceImageFiles((prev) => {
-      const next = prev.slice();
-      let cursor = 0;
-      // Fill any open empty slots first, then append up to the backend limit.
-      for (let i = 0; i < next.length && cursor < incomingFiles.length; i += 1) {
-        if (!next[i]) next[i] = incomingFiles[cursor++];
-      }
-      while (cursor < incomingFiles.length && next.length < maxExtraReferenceImages) {
-        next.push(incomingFiles[cursor++]);
-      }
-      return next;
-    });
-    snapLtx25ReferenceCanvas();
+    const validFiles = [];
+    const skippedReasons = [];
+    for (const file of incomingFiles) {
+      const reason = validateImageFile(file);
+      if (reason) skippedReasons.push(reason);
+      else validFiles.push(file);
+    }
+    const next = referenceImageFiles.slice();
+    let cursor = 0;
+    // Fill any open empty slots first, then append up to the backend limit.
+    for (let i = 0; i < next.length && cursor < validFiles.length; i += 1) {
+      if (!next[i]) next[i] = validFiles[cursor++];
+    }
+    while (cursor < validFiles.length && next.length < maxExtraReferenceImages) {
+      next.push(validFiles[cursor++]);
+    }
+    const addedCount = cursor;
+    if (addedCount > 0) {
+      setReferenceImageFiles(next);
+      snapLtx25ReferenceCanvas();
+    }
+    const droppedCount = validFiles.length - addedCount;
+    const parts = [];
+    if (droppedCount > 0) {
+      parts.push(`Added ${addedCount} of ${incomingFiles.length} images. This model takes ${maxExtraReferenceImages} reference image${maxExtraReferenceImages === 1 ? '' : 's'}.`);
+    }
+    if (skippedReasons.length > 0) {
+      parts.push(`Skipped ${skippedReasons.length} invalid file${skippedReasons.length === 1 ? '' : 's'}: ${skippedReasons[0]}.`);
+    }
+    if (parts.length > 0) toast.error(parts.join(' '));
   };
   const removeReferenceImage = (i) => setReferenceImageFiles((prev) => prev.filter((_, idx) => idx !== i));
   const maxReferenceVideos = Number(currentModel?.maxReferenceVideos) || 0;

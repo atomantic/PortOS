@@ -40,7 +40,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 vi.mock('../lib/pythonSetup.js', () => ({
-  detectVenvBasePythonSync: () => '/example/python3', createVenv: mock.createVenv, installLockedRuntime: mock.installLockedRuntime,
+  detectVenvBasePythonSync: () => '/example/python3',
+  createVenv: mock.createVenv,
+  installLockedRuntime: mock.installLockedRuntime,
+  isBasePythonSupported: vi.fn(async () => mock.pythonSupported),
 }));
 vi.mock('../lib/downloadPreflight.js', () => ({
   assessDownloadPreflight: mock.assess,
@@ -53,7 +56,6 @@ vi.mock('../lib/downloadPreflight.js', () => ({
 }));
 vi.mock('./modelAbuseGuard.js', () => ({
   buildModelAbuseGuardEnv: () => ({ HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' }),
-  isBasePythonSupported: vi.fn(async () => mock.pythonSupported),
 }));
 vi.mock('./modelAbuseGuardCandidateWorker.js', () => ({
   requestGuardCandidateWorker: mock.request,

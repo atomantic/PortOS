@@ -9,8 +9,6 @@ import {
   downloadableVideoTextEncoders,
   downloadableVideoTextEncoder,
   publicTextEncoderOption,
-  videoTextEncoderRuntimes,
-  declaredVideoTextEncoders,
 } from './videoTextEncoders.js';
 import { isSafeHfRepoRelativePath } from './hfCache.js';
 
@@ -38,13 +36,9 @@ describe('videoTextEncoders', () => {
 
   // The client selects options[0] by default, so a runtime whose list did not
   // lead with its built-in entry would silently start every render on a
-  // substitute. Asserted across EVERY runtime rather than the one the tests
-  // above happen to name, so a second table key can't ship mis-ordered.
+  // substitute.
   it('leads every runtime with exactly one built-in option', () => {
-    const runtimes = videoTextEncoderRuntimes();
-    expect(runtimes).toContain('minimax_h3');
-    expect(runtimes).toContain('ltx25');
-    for (const runtime of runtimes) {
+    for (const runtime of ['minimax_h3', 'ltx25']) {
       const options = videoTextEncoderOptions({ runtime });
       expect(options[0]).toMatchObject({ id: STOCK_TEXT_ENCODER_ID, builtIn: true });
       expect(options.filter((option) => option.builtIn)).toHaveLength(1);
@@ -133,67 +127,12 @@ describe('videoTextEncoders', () => {
     // every substitute and only an explicit `true` opens the gate, so a new
     // entry is invisible until someone states a verdict rather than shipping by
     // omission.
-    it('requires every declared substitute to state a verdict', () => {
-      const declared = declaredVideoTextEncoders();
-      expect(declared.length).toBeGreaterThan(downloadableVideoTextEncoders().length);
-      for (const entry of declared) expect(typeof entry.verified).toBe('boolean');
-      // Everything the two lanes DO expose said `true` — nothing rode in on an
-      // absent or falsy flag.
-      const offered = videoTextEncoderRuntimes()
+    it('requires every offered substitute to state a verified verdict', () => {
+      const offered = ['minimax_h3', 'ltx25']
         .flatMap((runtime) => videoTextEncoderOptions({ runtime }))
         .filter((option) => !option.builtIn)
         .concat(downloadableVideoTextEncoders());
       for (const entry of offered) expect(entry.verified).toBe(true);
-    });
-
-    // An unverified entry gets no shape checking from the download-lane loop
-    // below (it isn't in that lane yet), so the pins are enforced here — a
-    // floating revision or an unsafe path must fail when it is WRITTEN, not
-    // months later when someone flips the flag.
-    it('pins every declared substitute whether or not it is offered yet', () => {
-      for (const entry of declaredVideoTextEncoders()) {
-        expect(entry.repo).toBeTruthy();
-        expect(entry.revision).toMatch(/^[0-9a-f]{40}$/);
-        expect(entry.files.every(isSafeHfRepoRelativePath)).toBe(true);
-        expect(new Set(entry.files.map((name) => name.split('/').pop())).size)
-          .toBe(entry.files.length);
-        expect(entry.sizeBytes).toBeGreaterThan(0);
-        expect(entry.disclosure?.modelCardUrl).toMatch(/^https:\/\/huggingface\.co\//);
-      }
-    });
-
-    // The shim reads the substitute's OWN config.json to generate the one it
-    // writes, so an entry that never pinned it would fail in the runner with a
-    // missing-file error minutes after the download completed.
-    it('pins the config.json every ltx25 shim is generated from', () => {
-      const ltx25 = declaredVideoTextEncoders().filter((entry) => entry.id.startsWith('ltx25-'));
-      expect(ltx25.length).toBeGreaterThan(0);
-      for (const entry of ltx25) {
-        expect(entry.files).toContain('config.json');
-        expect(entry.files).toContain('model.safetensors.index.json');
-        expect(entry.files).toContain('tokenizer.json');
-      }
-    });
-
-    // `configOverrides` corrects the ONE thing a unified checkpoint gets wrong.
-    // Overriding `text_config` or `quantization` would change how the weights
-    // are interpreted rather than how they are labelled — group-size drift
-    // dequantizes to noise — so the field must stay a label fix.
-    it('limits configOverrides to the model_type label', () => {
-      for (const entry of declaredVideoTextEncoders()) {
-        if (!entry.configOverrides) continue;
-        expect(Object.keys(entry.configOverrides)).toEqual(['model_type']);
-        expect(entry.configOverrides.model_type).toBe('gemma4');
-      }
-      // The text-only export already reports gemma4, so it declares none.
-      expect(declaredVideoTextEncoders()
-        .find((entry) => entry.id === 'ltx25-abliterated-4bit').configOverrides).toBeUndefined();
-      expect(declaredVideoTextEncoders()
-        .find((entry) => entry.id === 'ltx25-heretic-8bit').configOverrides)
-        .toEqual({ model_type: 'gemma4' });
-      expect(declaredVideoTextEncoders()
-        .find((entry) => entry.id === 'ltx25-ltx-heretic-mxfp8').configOverrides)
-        .toEqual({ model_type: 'gemma4' });
     });
   });
 

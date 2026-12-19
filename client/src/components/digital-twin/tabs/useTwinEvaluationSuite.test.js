@@ -244,3 +244,23 @@ describe('useTwinEvaluationSuite', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('useTwinEvaluationSuite failed re-run', () => {
+  it('keeps the previous results and sets runError when every provider run fails', async () => {
+    const runTests = vi.fn()
+      .mockResolvedValueOnce({ runId: 'r1', score: 1, aligned: 1, total: 1, timestamp: 1, model: 'm1' })
+      .mockRejectedValueOnce(new Error('provider down'));
+    const cfg = baseCfg({ runTests, selectedProviders: [{ providerId: 'p1', model: 'm1' }] });
+    const { result } = renderHook(() => useTwinEvaluationSuite(cfg));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => { await result.current.run(); });
+    expect(result.current.results).toHaveLength(1);
+    expect(result.current.runError).toBeNull();
+
+    await act(async () => { await result.current.run(); });
+    expect(result.current.results).toHaveLength(1);
+    expect(result.current.results[0].runId).toBe('r1');
+    expect(result.current.runError).toBe('provider down');
+  });
+});

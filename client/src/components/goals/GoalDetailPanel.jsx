@@ -3,6 +3,7 @@ import { X, AlertTriangle, Calendar, Activity, Tag, Check, Trash2 } from '../ico
 import Pill from '../ui/Pill';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import AddToThreadButton from '../threads/AddToThreadButton';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import {
   CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL
@@ -107,6 +108,11 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, onClose, onR
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           {!s.editing && hasDerivedReading && <ProvenanceChip {...READING_PROVENANCE} align="end" />}
+          <AddToThreadButton
+            refItem={{ kind: 'goal', id: goal.id, label: goal.title || goal.id }}
+            size="sm"
+            ariaLabel={`Add goal "${goal.title || goal.id}" to Brain thread`}
+          />
           <button onClick={onClose} aria-label="Close panel" className="flex items-center justify-center min-h-[44px] min-w-[44px] rounded-lg text-gray-500 hover:text-white shrink-0">
             <X className="w-4 h-4" />
           </button>

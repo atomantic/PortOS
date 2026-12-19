@@ -6,6 +6,8 @@ import { PATHS } from '../../lib/paths.js';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
+import { runwayCreativePreviewResponseSchema } from '../../lib/runwayCreativeValidation.js';
+import { CREATIVE_ESTIMATE_TOOLS } from './client.js';
 import runwayCreative from '../../routes/runwayCreative.js';
 import { getRunwayCreativeTask, importRunwayCreativeTask, inspectRunwayCreative, submitRunwayCreative } from './media.js';
 
@@ -95,8 +97,8 @@ describe('Runway Creative Media Gen', () => {
     expect(response.body.models).toEqual({
       image: [{ id: imageModel.id, label: imageModel.name }],
       video: [
-        { id: videoModel.id, label: videoModel.name, ratios: ['16:9'], durations: [2, 3, 4, 5, 6, 7, 8, 9, 10] },
-        { id: compatible.id, label: compatible.name, ratios: ['16:9'], durations: [5, 10] },
+        { id: videoModel.id, label: videoModel.name, defaults: { duration: 5, ratio: '16:9' }, ratios: ['16:9'], durations: [2, 3, 4, 5, 6, 7, 8, 9, 10] },
+        { id: compatible.id, label: compatible.name, defaults: { duration: 5, ratio: '16:9' }, ratios: ['16:9'], durations: [5, 10] },
       ],
       audio: [],
     });
@@ -539,13 +541,13 @@ describe('Runway Creative video with gallery frames, duration and settings', () 
     const { body } = await post('models');
     const mimeTypes = ['image/png', 'image/jpeg', 'image/webp'];
     expect(body.models.video).toEqual([
-      { id: twoFrame.id, label: twoFrame.name, ratios: ['16:9'], durations: [5], audio: true,
+      { id: twoFrame.id, label: twoFrame.name, defaults: { duration: 5, ratio: '16:9' }, ratios: ['16:9'], durations: [5], audio: true,
         resolutions: [{ value: '720p', durations: [5, 6] }, { value: '1080p', durations: [5] }],
         frames: { end: true, ratios: ['16:9', '9:16'], mimeTypes } },
-      { id: startOnly.id, label: startOnly.name, ratios: ['16:9'], durations: [5],
+      { id: startOnly.id, label: startOnly.name, defaults: { duration: 5, ratio: '16:9' }, ratios: ['16:9'], durations: [5],
         resolutions: [{ value: '720p', durations: [5, 6] }, { value: '1080p', durations: [5] }],
         frames: { end: false, ratios: ['16:9', '9:16'], mimeTypes } },
-      { id: textOnly.id, label: textOnly.name, ratios: ['16:9'], durations: [5],
+      { id: textOnly.id, label: textOnly.name, defaults: { duration: 5, ratio: '16:9' }, ratios: ['16:9'], durations: [5],
         resolutions: [{ value: '720p', durations: [5, 6] }, { value: '1080p', durations: [5] }] },
     ]);
     expect(paidCalls()).toEqual([]);
@@ -655,5 +657,118 @@ describe('Runway Creative video with gallery frames, duration and settings', () 
     });
     expect(mocks.call.mock.calls.every(([name]) => name === 'get_task')).toBe(true);
     expect(mocks.uploadImages).not.toHaveBeenCalled();
+  });
+});
+
+describe('Runway Creative preview across image, video, and audio', () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/video-gen/runway-creative', runwayCreative);
+  app.use(errorMiddleware);
+  const post = (path, body) => request(app).post(`/api/video-gen/runway-creative/${path}`).send(body);
+  const paidCalls = () => mocks.call.mock.calls.filter(([name]) => ['generate_image', 'generate_video', 'generate_speech'].includes(name));
+  const stillRow = { id: 'seedream-5-pro', name: 'Seedream 5.0 Pro', modality: 'image', tool: 'generate_image', operations: ['generate'], inputs: ['text', 'image'], availability: 'available' };
+  const audioRow = { id: 'seed-audio-1.5', name: 'Seed Audio 1.5', modality: 'audio', tool: 'generate_speech', operations: ['generate'], inputs: ['text', 'video'], availability: 'available' };
+  const clipRow = { id: 'veo-3', name: 'Veo 3', modality: 'video', tool: 'generate_video', operations: ['generate'], inputs: ['text'], availability: 'available' };
+
+  const allTools = () => [
+    tool('list_models', ['modality', 'query']),
+    tool('get_model', ['model']),
+    tool('get_task', ['id']),
+    tool('init_upload', ['filename', 'fileSize', 'mimeType', 'rationale']),
+    { name: 'complete_upload', inputSchema: { type: 'object', required: ['uploadId', 'filename', 'mimeType', 'rationale', 'parts'], properties: {
+      uploadId: { type: 'string' }, filename: { type: 'string' }, mimeType: { type: 'string' }, rationale: { type: 'string' },
+      parts: { type: 'array', items: { type: 'object', required: ['partNumber', 'etag'], properties: { partNumber: { type: 'integer' }, etag: { type: 'string' } } } },
+    } } },
+    { name: 'generate_image', inputSchema: { type: 'object', required: ['promptText', 'model', 'count', 'rationale'], properties: {
+      promptText: { type: 'string' }, model: { type: 'string' }, count: { type: 'integer' }, rationale: { type: 'string' },
+      ratio: { type: 'string', enum: ['16:9', '1:1'] },
+      referenceImages: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'object', required: ['uri'], properties: { uri: { type: 'string' } } } },
+    } } },
+    { name: 'generate_video', inputSchema: { type: 'object', required: ['promptText', 'model', 'duration', 'ratio', 'rationale'], properties: {
+      promptText: { type: 'string' }, model: { type: 'string' }, duration: { type: 'integer' }, ratio: { type: 'string' }, rationale: { type: 'string' },
+    } } },
+    { name: 'generate_speech', inputSchema: { type: 'object', required: ['text', 'model', 'rationale'], properties: {
+      text: { type: 'string' }, model: { type: 'string' }, rationale: { type: 'string' },
+      seedAudio: { type: 'object', additionalProperties: false, properties: {
+        referenceVideo: { type: 'object', additionalProperties: false, properties: {
+          taskId: { type: 'string' }, url: { type: 'string' }, durationSeconds: { type: 'number', minimum: 4, maximum: 360 },
+        } },
+      } },
+    } } },
+    { name: CREATIVE_ESTIMATE_TOOLS[0], inputSchema: { type: 'object', required: ['model', 'rationale'], properties: {
+      model: { type: 'string' }, rationale: { type: 'string' }, promptText: { type: 'string' }, text: { type: 'string' },
+      count: { type: 'integer' }, ratio: { type: 'string' }, duration: { type: 'integer' },
+      seedAudio: { type: 'object', additionalProperties: false, properties: {
+        referenceVideo: { type: 'object', additionalProperties: false, properties: {
+          taskId: { type: 'string' }, url: { type: 'string' }, durationSeconds: { type: 'number', minimum: 4, maximum: 360 },
+        } },
+      } },
+    } } },
+  ];
+
+  const detailOf = (model) => {
+    if (model === stillRow.id) return { ...stillRow, settings: { count: { values: [1] }, ratio: { values: ['16:9', '1:1'] }, referenceImages: { min: 1, max: 4 } } };
+    if (model === audioRow.id) return { ...audioRow, settings: { text: { maxLength: 8000 }, seedAudio: true } };
+    return { ...clipRow, settings: { duration: { values: [5, 10] }, ratio: { values: ['16:9'] } } };
+  };
+
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+
+  beforeEach(async () => {
+    mocks.listTools.mockResolvedValue(allTools());
+    mocks.call.mockImplementation(async (name, args) => {
+      if (name === 'list_models') return { structuredContent: { ...fresh, models: [stillRow, audioRow, clipRow] } };
+      if (name === 'get_model') return { structuredContent: { ...fresh, model: detailOf(args.model) } };
+      if (name === 'get_task') return { structuredContent: { taskId: args.id, kind: 'video', status: 'SUCCEEDED', url: 'https://media.runwayml.com/ref.mp4', meta: { duration: 10 } } };
+      if (name === CREATIVE_ESTIMATE_TOOLS[0]) return { structuredContent: { credits: 15 } };
+      if (name === 'generate_speech') return { structuredContent: { kind: 'task_pending', taskId: 'task-audio-0001' } };
+      return { structuredContent: { taskId: 'task-media-0001' } };
+    });
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'ref.png'), PNG);
+  });
+
+  it('previews image and audio requests (including uploaded-video note) matching the response contract', async () => {
+    const imgRes = await post('preview', { kind: 'image', model: stillRow.id, prompt: 'A sunlit pier', ratio: '16:9', referenceImages: ['ref.png'] });
+    expect(imgRes.status).toBe(200);
+    expect(runwayCreativePreviewResponseSchema.safeParse(imgRes.body).success).toBe(true);
+    expect(imgRes.body).toEqual({
+      kind: 'image', credits: 15, model: stillRow.id, prompt: 'A sunlit pier',
+      settings: { count: 1, ratio: '16:9' }, referenceImages: ['ref.png'],
+    });
+
+    const voiceRes = await post('preview', { kind: 'audio', model: audioRow.id, prompt: 'Welcome aboard.' });
+    expect(voiceRes.status).toBe(200);
+    expect(runwayCreativePreviewResponseSchema.safeParse(voiceRes.body).success).toBe(true);
+    expect(voiceRes.body).toEqual({
+      kind: 'audio', credits: 15, model: audioRow.id, prompt: 'Welcome aboard.',
+      settings: { mode: 'voice' },
+    });
+
+    const uploadRes = await post('preview', { kind: 'audio', model: audioRow.id, prompt: 'Warm strings', uploadedReference: true });
+    expect(uploadRes.status).toBe(200);
+    expect(runwayCreativePreviewResponseSchema.safeParse(uploadRes.body).success).toBe(true);
+    expect(uploadRes.body).toEqual({
+      kind: 'audio', credits: 15, model: audioRow.id, prompt: 'Warm strings',
+      settings: { mode: 'soundtrack', uploadedReference: true, note: 'plus the uploaded reference video' },
+    });
+
+    expect(mocks.uploadImages).not.toHaveBeenCalled();
+    expect(paidCalls()).toEqual([]);
+  });
+
+  it.each([
+    ['image', { kind: 'image', model: stillRow.id, prompt: 'A red boat', ratio: '16:9' }, 'generate_image'],
+    ['video', { kind: 'video', model: clipRow.id, prompt: 'Waves at dusk', duration: 10 }, 'generate_video'],
+    ['audio', { kind: 'audio', model: audioRow.id, prompt: 'Soft rain', referenceTaskId: 'task-video-0001' }, 'generate_speech'],
+  ])('verifies the exact same arguments in Preview as Generate sends for %s', async (_kind, body, generateTool) => {
+    expect((await post('preview', body)).status).toBe(200);
+    const previewArgs = mocks.call.mock.calls.find(([name]) => name === CREATIVE_ESTIMATE_TOOLS[0])?.[1];
+    mocks.call.mockClear();
+
+    expect((await post('generate', body)).status).toBe(202);
+    const generateArgs = mocks.call.mock.calls.find(([name]) => name === generateTool)?.[1];
+    expect(previewArgs).toEqual(generateArgs);
   });
 });

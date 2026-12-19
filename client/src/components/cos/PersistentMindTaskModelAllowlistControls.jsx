@@ -5,6 +5,8 @@ import { filterHardwareCompatibleProviderModels } from '../../lib/providers/prov
 import { filterSelectableModels, providerModelList, selectableModelsForProvider } from '../../lib/providers/providerModels.js';
 import toast from '../ui/Toast';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
+import useMindConfigDraft from './mind/useMindConfigDraft.js';
+import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 
 const normalizeEntries = (value) => (Array.isArray(value) ? value : [])
   .filter((entry) => typeof entry?.providerId === 'string' && typeof entry?.model === 'string')
@@ -25,14 +27,11 @@ export default function PersistentMindTaskModelAllowlistControls({
 }) {
   const idPrefix = useId();
   const [providers, setProviders] = useState([]);
-  const [entries, setEntries] = useState(() => normalizeEntries(capabilities?.taskModelAllowlist));
-  const [saving, setSaving] = useState(false);
+  const form = useMindConfigDraft({ id: 'taskModelAllowlist', server: { entries: normalizeEntries(capabilities?.taskModelAllowlist) }, onSavingChange });
+  const { entries } = form.values;
+  const { saving } = form;
   const [error, setError] = useState(null);
   const policyInvalid = capabilities?.taskModelAllowlistInvalid === true;
-
-  useEffect(() => {
-    setEntries(normalizeEntries(capabilities?.taskModelAllowlist));
-  }, [capabilities?.schemaVersion, capabilities?.taskModelAllowlist]);
 
   useEffect(() => {
     getProviders({ silent: true })
@@ -43,34 +42,32 @@ export default function PersistentMindTaskModelAllowlistControls({
   }, []);
 
   const providerById = useMemo(() => new Map(providers.map((provider) => [provider.id, provider])), [providers]);
-  const save = async (nextEntries) => {
-    const previous = entries;
+  const save = (nextEntries) => {
     const deduped = [...new Map(nextEntries.map((entry) => [`${entry.providerId}\0${entry.model}`, entry])).values()];
-    setEntries(deduped);
-    setSaving(true);
-    setError(null);
-    onSavingChange?.(true);
-    try {
-      const next = {
-        schemaVersion: 3,
-        createTasks: capabilities?.createTasks === true,
-        manageToolRecipes: capabilities?.manageToolRecipes === true,
-        readPortos: capabilities?.readPortos === true,
-        writePortos: capabilities?.writePortos === true,
-        taskModelAllowlist: deduped,
-        ...(Array.isArray(capabilities?.allowedAppIds) ? { allowedAppIds: capabilities.allowedAppIds } : {}),
-      };
-      await updateCosConfig({ persistentMindCapabilities: next }, { silent: true });
-      onSaved?.({ ...capabilities, ...next });
-      toast.success(deduped.length ? 'Persistent mind task models restricted' : 'Persistent mind task model restriction cleared');
-    } catch (requestError) {
-      setEntries(previous);
-      setError(requestError?.message || 'Could not save the task model policy');
-      toast.error(requestError?.message || 'Could not save the task model policy');
-    } finally {
-      setSaving(false);
-      onSavingChange?.(false);
-    }
+    return form.runSave(async () => {
+      const previous = form.values;
+      form.replace({ entries: deduped });
+      setError(null);
+      try {
+        const next = {
+          schemaVersion: 3,
+          createTasks: capabilities?.createTasks === true,
+          manageToolRecipes: capabilities?.manageToolRecipes === true,
+          readPortos: capabilities?.readPortos === true,
+          writePortos: capabilities?.writePortos === true,
+          taskModelAllowlist: deduped,
+          ...(Array.isArray(capabilities?.allowedAppIds) ? { allowedAppIds: capabilities.allowedAppIds } : {}),
+        };
+        await updateCosConfig({ persistentMindCapabilities: next }, { silent: true });
+        form.markSaved({ entries: deduped });
+        onSaved?.({ ...capabilities, ...next });
+        toast.success(deduped.length ? 'Persistent mind task models restricted' : 'Persistent mind task model restriction cleared');
+      } catch (requestError) {
+        form.replace(previous);
+        setError(requestError?.message || 'Could not save the task model policy');
+        toast.error(requestError?.message || 'Could not save the task model policy');
+      }
+    });
   };
 
   const addEntry = () => {
@@ -111,6 +108,7 @@ export default function PersistentMindTaskModelAllowlistControls({
           Add model
         </button>
       </div>
+      <div className="mt-3 empty:hidden"><MindDraftServerChanged draft={form} /></div>
       {error && <p role="alert" className="mt-3 rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-xs text-port-warning">{error}</p>}
       {policyInvalid && <p className="mt-3 rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-xs text-port-warning">The saved policy is invalid, so task model selection is currently blocked. Add a valid model pair to repair it.</p>}
       {!policyInvalid && entries.length > 0 && (

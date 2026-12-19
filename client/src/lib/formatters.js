@@ -704,18 +704,6 @@ export function middleTruncate(value, max = 48) {
 }
 
 /**
- * Format a cooldown countdown in milliseconds as "M:SS" (e.g., "1:05", "0:09").
- * @param {number} ms - Remaining milliseconds (negative values clamp to 0:00)
- * @returns {string} Minutes:seconds countdown string
- */
-export function formatCooldown(ms) {
-  const totalSeconds = Math.max(0, Math.ceil(ms / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-}
-
-/**
  * Parse a human size string ("4.7 GB", "512 MB") to GB.
  * @param {string|null|undefined} sizeStr - Human-readable size string
  * @returns {number|null} Size in GB, or null when unparseable

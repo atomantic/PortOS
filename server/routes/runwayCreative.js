@@ -64,7 +64,7 @@ router.post('/generate', optionalUpload('video', { limits: { fileSize: RUNWAY_VI
   }
 }));
 
-// Shows the exact prompt and settings a video generation would send; makes no paid call and starts nothing.
+// Shows the exact prompt and settings a generation would send; makes no paid call and starts nothing.
 router.post('/preview', asyncHandler(async (req, res) => {
   const input = validateRequest(runwayCreativePreviewSchema, req.body);
   const { previewRunwayCreative } = await import('../services/runwayCreative/media.js');

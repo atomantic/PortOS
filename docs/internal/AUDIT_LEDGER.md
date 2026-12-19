@@ -14,7 +14,8 @@ Structural proposals that were measured and declined, so the same ones are not m
 |---|---|---|---|
 | Delete the CI impact planner and always run the full plan | 2026-12-02: scoped PR runs 9 jobs, 2.7 min wall; full PR runs 29 jobs, 4.3 min | The planner buys job count, not wall time, and job count matters under the 20-concurrent-job cap | The cap goes away, or scoped and full wall times converge |
 | Stop starting browser shards that the test memo fully covers | 2026-12-11: 86 of 193 browser shard jobs ran no tests, about 35 s each, about 5% of all job-seconds; 83 of the 86 first install audio tools because a memo verdict depends on the ffmpeg version | Skipping them needs memo verdicts and the ffmpeg version inside the impact job; the saving is small | No-op shards pass 15% of job-seconds, or median runner queue wait passes 30 s |
-| Reduce job count to cut queueing | 2026-12-11, 80 runs: queue wait p50 3 s, p90 130-165 s during bursts of about 50 runs an hour; run wall p50 4.1 min, p90 6.7 min | Queueing only shows at p90 during swarm bursts | Median queue wait passes 30 s |
+| Reduce job count to cut queueing | 2026-12-18, 121 runs: queue wait p50 7 s, p90 165-169 s for client and browser shards; PR wall p50 225 s, p90 558 s; push wall p50 343 s, p90 597 s | Median wait is still far under the threshold; the wall-time growth is shard imbalance (#24221), not queueing | Median queue wait passes 30 s |
+| One shared test fixture for `cosState` mocks | 2026-12-18: at least 10 different mock shapes across the suites | No single shape fits; a shared fake would be a second implementation to maintain | The service gets a stable read interface |
 | Drop full runs on push to `main` | 2026-12-04 | They seed the trusted memo that PR runs restore | The memo is seeded another way |
 | Trim the checkout (about 11 s per job) | 2026-12-11: tracked tree is 172 MB, almost all source | Nothing large to exclude | A large binary directory is added |
 | Speed up the guard suites | 2026-12-04: all three guard runners take 16 s together | Not a cost | - |
@@ -31,7 +32,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Remove over 250 files from the bootstrap static closure by deferring six service imports (#23378) | 2026-12-15: bootstrap 537 → 451, services phase 381 → 250, server entry 1064 → 1050 | The six static closures overlap (278 distinct files), and other entry paths still load shared dependencies. The six edges were deferred. | Measurements identify more startup imports that can move without changing readiness or shutdown |
 | Tune server CPU or memory | 2026-12-04: 3.6% busy over a 60 s profile during normal agent activity; heap about 310 MB, no leak | Nothing to fix | A profile shows otherwise |
 | Add or drop Postgres indexes | 2026-12-11: 132 tables; no table is a hot spot at live rates; the never-used non-unique indexes total about 20 MB; the vector indexes are unused because a sequential scan is cheaper at a few thousand rows | Index use differs per install and every drop needs a migration | A table passes about 100,000 rows or a query shows up slow |
-| HTTP/2 or SSE connection limits | 2026-12-04 | Streams are open only while a job runs; no stall measured | A measured stall |
+| Serve the client over HTTP/2 (formerly HTTP/2 or SSE connection limits) | 2026-12-19: about 150 script requests per cold page on HTTP/1.1 before #24225; 14–17 (28–30 with VoiceWidget) after inlining small common chunks | Chunk coalescing (#24225) removes most of the requests without a transport change | A cold page load measured from another tailnet device takes over 2 s in script fetch after chunk coalescing |
 | Response compression | 2026-12-03 | The server already brotli-compresses | - |
 | Scan for unused API routes by text | 2026-12-02: about 110 hits, all false (clients build paths from base variables) | The allowlist-based sweep (#19522) is the right tool | - |
 | Remove the `memory.js` file backend | 2026-12-02 | A faithful fake needs most of its exports; `MEMORY_BACKEND=file` is the documented test backend | - |
@@ -49,6 +50,11 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Fix PM2 status read timeouts | 2026-12-11: 31 in six weeks, each during one-minute load averages of 100–900 on 18 cores due to other workloads | Not a PortOS defect | Re-open when one occurs at normal load |
 | Log provider content-safety refusals below stderr | 2026-12-11: about 32 in six weeks; no classifier distinguishes refusal from failure | No reliable classification signal | Re-open when a provider reports refusals with a code |
 | Move the Qwen3 and Piper speech processes onto `bufferedSpawn` (`server/services/voice/qwen3TtsRuntime.js`, `server/services/voice/tts-piper.js`) | 2026-12-16: both spawn their process directly; Piper loads its helper on demand deliberately | The change would remove few lines and would not touch the lazy load | A second fix lands in either process wrapper |
+| Restructure read and write access gating into one table | 2026-12-18: writes are default-deny, reads are declared per mount (`READ_ACCESS_BY_MOUNT`) with an exhaustive guard test; 0 gating slips since #23660 | Already one declaration per mount; the fix-commit count on `hostControlRoutes.js` is new routes being declared, not defects | A read ships ungated |
+| Move socket contracts next to their emitters | 2026-12-18: contracts are already split per domain under `server/lib/socketContracts/`; the snapshot file was deleted in #23767 | The remaining churn is one line per new event | - |
+| Derive feature-area ownership from paths instead of `featureAreas.js` | 2026-12-18: no consistent path rule maps files to areas (shared `lib`, `services` and `components` directories hold several areas each) | A derived rule would need as many exceptions as the table has rows; coverage gaps are handled in #24210 | Families move into per-area directories (#24214 and successors) |
+| Split `server/lib/filmLook.js` | 2026-12-18: one cohesive table-and-math module, no fix churn in 10 days | Size alone is not a cost | It starts collecting unrelated helpers |
+| Merge Film previz and Music Video previz | 2026-12-18: the shared parts are already shared modules; the rest differs by data model | Nothing duplicated left to merge | - |
 
 ## Process
 
@@ -60,6 +66,8 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Stop the churn in `scripts/setup-image-video.sh` and `taskPromptDefaults/integrity.snapshot.json` | 2026-12-04 | Hash-pinned dependency refreshes and per-prompt versioning, both deliberate | - |
 | Prune path pins in `server/lib/importScoping.test.js` | 2026-12-04 | Edits follow file moves; the value of each pin could not be judged quickly | Someone audits the pins one by one |
 | Agent runs blocked | 2026-12-11: 17 of 58 runs in three days; 8 traced to a prompt sentence fixed by `6819621b00`, remainder deliberate handoffs | No additional process defect measured | Re-open when an unexplained blocker recurs |
+| Shrink the instruction files | 2026-12-18: root `AGENTS.md` is 12,652 of 16,384 bytes; nested files are under their 6 KiB budget | Within budget | A file passes 90% of its budget |
+| Remove unused dependencies or scripts | 2026-12-18: none found in the three manifests; no unreferenced file under `scripts/` | Nothing to remove | - |
 
 ## Client
 
@@ -68,7 +76,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Replace hand-rolled loaders (`setLoading(true)` in about 150 files) | 2026-12-04 | The files read had stale-response guards a regex cannot see; a count is not evidence here | A fix class traces to them |
 | Unify the `role="switch"` buttons in Music Video and Storyboards with `ui/ToggleChip` | 2026-12-11 | A different affordance | - |
 | Share `SourcePill` between its two users | 2026-12-04 | They close over different tooltip tables | - |
-| Unify `q` and `search` query parameters | 2026-12-11: 13 route files against 5 | A wrinkle; other query names are consistent | A shared list component needs one name |
+| Unify `q` and `search` query parameters | 2026-12-11: 13 route files against 5; client name settled 2026-12-19 | Client list pages use `q` through `ui/SearchField` (#24203); the five server routes that still take `search` are unchanged | Rename those five server routes when next touched |
 | Prune `client/dist/assets` | 2026-12-11 | Deliberate retention by `scripts/publish-client-build.js` | - |
 | Merge the CoS status colour tables | 2026-12-11 | Each describes a different entity (agent, task, run, session) | - |
 | Rewrite `useCosPageData.js` / `useCosSocketSync.js` | 2026-12-11 | Settled since the #18643 rework; no read-order fix since 2026-12-03 | New read-order fixes appear |
@@ -77,6 +85,10 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Unify client copies of peer outbound and category gate | 2026-12-11 | Compared with server functions; no drift because `syncEnabled` derives from category map | - |
 | Stop Instances handlers re-reading after `updatePeer` (22 sites) | 2026-12-11 | Re-read refreshes sync status, costs little and guards stale responses | - |
 | Restructure provider and model hooks (`useProviderModels`, `useTaskModelPins`, `useReviewerModelOptions`) | 2026-12-11 | Fixes follow new provider capabilities, not structural faults | - |
+| Undo after delete, app-wide | 2026-12-18 | Deletes federate as tombstones; an undo needs a design for un-tombstoning across machines | A federation design for restore exists |
+| A generic bulk-select primitive | 2026-12-18: the existing multi-select lists differ in selection scope (page, query, collection) and actions | A shared primitive would be mostly options | Three lists share one selection scope |
+| A density toggle in settings | 2026-12-18: themes already carry a density property | A second control for the same value | - |
+| Adopt the Dock layout on more pages | 2026-12-18: no hand-rolled splitters outside the Dock | Nothing duplicated to replace | A page adds its own splitter |
 
 ## Music Video
 
