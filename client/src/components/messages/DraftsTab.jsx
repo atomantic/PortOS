@@ -15,6 +15,8 @@ import {
   updateMessageDraft,
 } from '../../services/apiMessages.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { formatDateTime } from '../../lib/formatters';
 import { copyToClipboard } from '../../lib/clipboard.js';
@@ -38,6 +40,17 @@ function parseRecipientList(value) {
 
 function formatRecipientList(recipients) {
   return Array.isArray(recipients) ? recipients.join(', ') : recipients ?? '';
+}
+
+const EMPTY_EDIT_FORM = { to: '', cc: '', subject: '', body: '' };
+
+function draftToEditForm(draft) {
+  return {
+    to: formatRecipientList(draft.to),
+    cc: formatRecipientList(draft.cc),
+    subject: draft.subject || '',
+    body: draft.body || '',
+  };
 }
 
 function DeliveryReconciliation({ draft, onReconciled }) {
@@ -109,7 +122,12 @@ export default function DraftsTab({ accounts }) {
   const draftsRequestRef = useRef(0);
   const [copiedId, setCopiedId] = useState(null);
   const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({ to: '', cc: '', subject: '', body: '' });
+  const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
+  // Snapshot taken when Edit opens: a background refresh of the draft must not
+  // make an untouched form read dirty or hide a real edit.
+  const [editBaseline, setEditBaseline] = useState(EMPTY_EDIT_FORM);
+  // A discard confirm parked by Edit-on-another-draft or Cancel: { nextDraft: draft | null }.
+  const [pendingDiscard, setPendingDiscard] = useState(null);
   const savingEditRef = useRef(false);
   const [editAction, setEditAction] = useState(null);
   const savingEdit = editAction !== null;
@@ -175,21 +193,46 @@ export default function DraftsTab({ accounts }) {
     toast.success('Draft approved');
   };
 
+  const openEdit = (draft) => {
+    const form = draftToEditForm(draft);
+    setPendingDiscard(null);
+    setEditingId(draft.id);
+    setEditForm(form);
+    setEditBaseline(form);
+  };
+
+  const closeEdit = () => {
+    setPendingDiscard(null);
+    setEditingId(null);
+  };
+
   const startEdit = (draft) => {
     if (savingEditRef.current) return;
-    setEditingId(draft.id);
-    setEditForm({
-      to: formatRecipientList(draft.to),
-      cc: formatRecipientList(draft.cc),
-      subject: draft.subject || '',
-      body: draft.body || '',
-    });
+    if (isEditDirty && draft.id !== editingId) {
+      setPendingDiscard({ nextDraft: draft });
+      return;
+    }
+    openEdit(draft);
+  };
+
+  const cancelEdit = () => {
+    if (isEditDirty) setPendingDiscard({ nextDraft: null });
+    else closeEdit();
+  };
+
+  const confirmDiscard = () => {
+    const next = pendingDiscard?.nextDraft;
+    if (next) openEdit(next);
+    else closeEdit();
   };
 
   const isBridgeDraft = draft => Boolean(draft?.destination || draft?.sendVia === 'bridge' ||
     isBridgeAccountType(accounts.find(account => account.id === draft?.accountId)?.type));
   const destinationUnavailable = draft => isBridgeDraft(draft) && !draft.destination?.chatId;
   const editingDraft = drafts.find(draft => draft.id === editingId);
+  const isEditDirty = Boolean(editingDraft) &&
+    Object.keys(editBaseline).some(key => editForm[key] !== editBaseline[key]);
+  const guard = useUnsavedChangesGuard(isEditDirty && !savingEdit);
   const editingAccount = accounts.find(account => account.id === editingDraft?.accountId);
   const isTeamsDraft = editingAccount?.type === 'teams';
   const editingBridgeDraft = isBridgeDraft(editingDraft);
@@ -303,6 +346,13 @@ export default function DraftsTab({ accounts }) {
 
   return (
     <div className="space-y-4">
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!savingEdit}
+        question="Discard your unsaved draft edits?"
+        label="Discard unsaved draft edits"
+        onDiscard={() => { closeEdit(); guard.proceed(); }}
+      />
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-white">Drafts</h2>
         <button
@@ -530,13 +580,24 @@ export default function DraftsTab({ accounts }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditingId(null)}
+                    onClick={cancelEdit}
                     disabled={savingEdit}
                     className="min-h-[44px] px-3 rounded bg-port-border text-gray-300 text-sm disabled:opacity-50"
                   >
                     Cancel
                   </button>
                 </div>
+                {pendingDiscard && (
+                  <InlineConfirmRow
+                    tone="warning"
+                    question="Discard your unsaved draft edits?"
+                    confirmText="Discard"
+                    cancelText="Keep editing"
+                    onConfirm={confirmDiscard}
+                    onCancel={() => setPendingDiscard(null)}
+                    aria-label="Discard unsaved draft edits"
+                  />
+                )}
               </form>
             ) : (
               <>
