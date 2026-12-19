@@ -73,7 +73,7 @@ export default function LinkQuickAddForm({ onCreated }) {
         <button
           type="submit"
           disabled={sending || !inputUrl.trim() || isTextOverLimit(inputNote, NOTE_LIMIT)}
-          className="port-btn port-btn-primary flex gap-2 min-h-[48px] py-3"
+          className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-4 py-3"
           aria-label={sending ? 'Saving...' : 'Save link'}
           title={sending ? 'Saving...' : 'Save link'}
         >
