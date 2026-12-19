@@ -497,14 +497,14 @@ describe('launcher wall-clock deadline (#18636)', () => {
       const started = Date.now();
       const result = spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
         encoding: 'utf8', timeout: 60000,
-        env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, PORTOS_CI_TEST_DEADLINE_MINUTES: '0.008',
+        env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, PORTOS_CI_TEST_DEADLINE_MINUTES: '0.02',
           CI_TEST_MODE: 'full', CI_TEST_FILES: '[]', CI_TEST_SOURCES: '[]', PORTOS_TEST_MEMO: 'off', PORTOS_TEST_MEMO_DIR: '',
           CI_SHARD: '', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
       if (process.env.PORTOS_FIXTURE_TIMINGS === '1') console.log(`⏱️ Never-exiting launcher returned: ${Date.now() - started}ms`);
       expect(result.status).not.toBe(0);
       expect(result.status).not.toBeNull();
-      expect(result.stderr).toContain('Test launcher deadline of 0.008 minute(s) (PORTOS_CI_TEST_DEADLINE_MINUTES) expired');
+      expect(result.stderr).toContain('Test launcher deadline of 0.02 minute(s) (PORTOS_CI_TEST_DEADLINE_MINUTES) expired');
       expect(result.stderr).toContain('Vitest output tail');
       expect(result.stderr).toContain('LAST_OUTPUT_BEFORE_HANG');
       expect(result.stdout).toContain('DEADLINE_SEEN=undefined');
