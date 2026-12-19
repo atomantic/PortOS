@@ -29,10 +29,11 @@ import { existsSync, readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { pathWithin } from '../../../scripts/lib/pathWithin.js';
+import { readBundledCss } from './readBundledCss.js';
 
 const CLIENT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = readFileSync(join(CLIENT_ROOT, 'index.html'), 'utf8');
-const css = readFileSync(join(CLIENT_ROOT, 'src', 'index.css'), 'utf8');
+const css = readBundledCss(join(CLIENT_ROOT, 'src', 'index.css'));
 
 // `<noscript>` content is inert while JS is enabled, so a blocking stylesheet
 // in there can't stall the app's boot. With JS off the SPA can't render at all,

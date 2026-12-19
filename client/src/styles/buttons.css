@@ -1,0 +1,113 @@
+/* Shared button vocabulary — one consistent recipe across pages, drawers, empty states
+   and compact studio chrome. Lives in @layer components so Tailwind utilities
+   (w-full, max-lg:hidden, px-*, min-h-*) override cleanly.
+   Every variant reads theme tokens so all 12 themes clear WCAG AA contrast:
+   - .port-btn-primary:   --port-accent fill + --port-on-accent ink (one primary per view)
+   - .port-btn-secondary: bordered neutral fill + --port-text ink
+   - .port-btn-tint:      pale accent tint + --port-accent-text ink (secondary emphasis only)
+   - .port-btn-danger:    pale error tint + --port-error-text ink (destructive actions)
+   .port-studio-btn / .port-studio-btn-primary alias the shared base and primary variant
+   at compact 28px desktop density so existing studio chrome keeps its exact look. */
+@layer components {
+  .port-btn,
+  .port-studio-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding: 0 0.75rem;
+    border-radius: var(--port-radius-lg, 0.5rem);
+    border: 1px solid var(--port-control-border, rgb(var(--port-border)));
+    background-color: rgb(var(--port-bg) / 0.55);
+    color: rgb(var(--port-text));
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25;
+    white-space: nowrap;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+
+  .port-studio-btn {
+    min-height: 1.75rem;
+    padding: 0 0.55rem;
+    border-radius: min(var(--port-radius-sm, 0.25rem), 6px);
+    font-size: 0.75rem;
+    line-height: 1.1;
+  }
+
+  .port-btn:hover:not(:disabled):not([aria-disabled="true"]),
+  .port-studio-btn:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: rgb(var(--port-accent));
+    background-color: var(--port-hover-bg);
+  }
+
+  .port-btn:focus-visible,
+  .port-studio-btn:focus-visible {
+    outline: 2px solid rgb(var(--port-focus-ring));
+    outline-offset: 2px;
+  }
+
+  .port-btn:disabled,
+  .port-btn[aria-disabled="true"],
+  .port-studio-btn:disabled,
+  .port-studio-btn[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .port-btn-primary,
+  .port-studio-btn-primary {
+    border-color: rgb(var(--port-accent));
+    background-color: rgb(var(--port-accent));
+    color: rgb(var(--port-on-accent));
+  }
+
+  .port-btn-primary:hover:not(:disabled):not([aria-disabled="true"]),
+  .port-studio-btn-primary:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: color-mix(in srgb, rgb(var(--port-accent)) 88%, rgb(0 0 0));
+    border-color: rgb(var(--port-accent));
+  }
+
+  .port-btn-secondary {
+    border-color: var(--port-control-border, rgb(var(--port-border)));
+    background-color: rgb(var(--port-bg) / 0.55);
+    color: rgb(var(--port-text));
+  }
+
+  .port-btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: rgb(var(--port-accent));
+    background-color: var(--port-hover-bg);
+  }
+
+  .port-btn-tint {
+    border-color: rgb(var(--port-accent) / 0.35);
+    background-color: rgb(var(--port-accent) / 0.15);
+    color: rgb(var(--port-accent-text));
+  }
+
+  .port-btn-tint:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: rgb(var(--port-accent) / 0.5);
+    background-color: rgb(var(--port-accent) / 0.24);
+  }
+
+  .port-btn-danger {
+    border-color: rgb(var(--port-error) / 0.35);
+    background-color: rgb(var(--port-error) / 0.16);
+    color: rgb(var(--port-error-text));
+  }
+
+  .port-btn-danger:hover:not(:disabled):not([aria-disabled="true"]) {
+    border-color: rgb(var(--port-error) / 0.55);
+    background-color: rgb(var(--port-error) / 0.26);
+  }
+
+  @media (pointer: coarse) {
+    .port-btn,
+    .port-studio-btn {
+      min-height: 2.75rem;
+      padding: 0 0.75rem;
+      font-size: 0.875rem;
+    }
+  }
+}

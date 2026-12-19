@@ -1,0 +1,692 @@
+html[data-port-theme] .bg-port-bg {
+  background-color: rgb(var(--port-bg) / var(--port-bg-alpha)) !important;
+}
+
+html[data-port-theme] .bg-port-card {
+  background-color: rgb(var(--port-card) / var(--port-card-alpha)) !important;
+}
+
+/* Any surface with no dimmed backdrop behind it — a floating menu/popover
+   (e.g. the schedule "Run on App" picker) or a slide-over modal panel (the
+   shared `Drawer`) whose mobile width sits directly over the page it was
+   opened from — must stay fully opaque even on translucent ("glass") card
+   themes, or the arbitrary content behind it bleeds through and becomes
+   unreadable/illegible (WebKit especially). Use the themed card color with no
+   alpha. */
+.port-opaque-surface,
+html[data-port-theme] .port-opaque-surface {
+  background-color: rgb(var(--port-card)) !important;
+}
+
+/*
+ * Tailwind opacity modifiers (e.g. bg-port-bg/50, hover:bg-port-card/30) skip
+ * the per-theme alpha tokens unless we restate them here — Tailwind v4 emits
+ * color-mix(...) on the raw color and ignores --port-X-alpha. Each rule below
+ * scales --port-X-alpha by the requested opacity so semi-transparent surfaces
+ * stay consistent with each theme's intent (notably translucent themes like
+ * Lumen Glass) across base + state variants (hover/active/focus where used).
+ */
+html[data-port-theme] [class~="bg-port-bg/20"],
+html[data-port-theme] [class~="hover:bg-port-bg/20"]:hover { background-color: rgb(var(--port-bg) / calc(var(--port-bg-alpha) * 0.2)) !important; }
+html[data-port-theme] [class~="bg-port-bg/30"],
+html[data-port-theme] [class~="hover:bg-port-bg/30"]:hover { background-color: rgb(var(--port-bg) / calc(var(--port-bg-alpha) * 0.3)) !important; }
+html[data-port-theme] [class~="bg-port-bg/40"],
+html[data-port-theme] [class~="hover:bg-port-bg/40"]:hover { background-color: rgb(var(--port-bg) / calc(var(--port-bg-alpha) * 0.4)) !important; }
+html[data-port-theme] [class~="bg-port-bg/50"],
+html[data-port-theme] [class~="hover:bg-port-bg/50"]:hover { background-color: rgb(var(--port-bg) / calc(var(--port-bg-alpha) * 0.5)) !important; }
+html[data-port-theme] [class~="bg-port-bg/60"],
+html[data-port-theme] [class~="hover:bg-port-bg/60"]:hover { background-color: rgb(var(--port-bg) / calc(var(--port-bg-alpha) * 0.6)) !important; }
+html[data-port-theme] [class~="bg-port-bg/70"],
+html[data-port-theme] [class~="hover:bg-port-bg/70"]:hover { background-color: rgb(var(--port-bg) / calc(var(--port-bg-alpha) * 0.7)) !important; }
+html[data-port-theme] [class~="bg-port-bg/80"],
+html[data-port-theme] [class~="hover:bg-port-bg/80"]:hover { background-color: rgb(var(--port-bg) / calc(var(--port-bg-alpha) * 0.8)) !important; }
+html[data-port-theme] [class~="bg-port-bg/90"],
+html[data-port-theme] [class~="hover:bg-port-bg/90"]:hover { background-color: rgb(var(--port-bg) / calc(var(--port-bg-alpha) * 0.9)) !important; }
+
+/*
+ * Card fills carry a per-theme floor (`--port-card-min-alpha`), so a card
+ * written at any opacity still reads as a surface raised off the page instead
+ * of dissolving into it. `max()` means a theme that WANTS translucency (Lumen
+ * Glass) simply sets a lower floor — the modifier's intent is preserved, its
+ * ability to vanish is not.
+ *
+ * State variants are split into their own rules and left unfloored: a hover
+ * that lands on the same color as the resting fill is not feedback.
+ */
+html[data-port-theme] [class~="bg-port-card/30"] { background-color: rgb(var(--port-card) / max(var(--port-card-min-alpha), calc(var(--port-card-alpha) * 0.3))) !important; }
+html[data-port-theme] [class~="bg-port-card/40"] { background-color: rgb(var(--port-card) / max(var(--port-card-min-alpha), calc(var(--port-card-alpha) * 0.4))) !important; }
+html[data-port-theme] [class~="bg-port-card/50"] { background-color: rgb(var(--port-card) / max(var(--port-card-min-alpha), calc(var(--port-card-alpha) * 0.5))) !important; }
+html[data-port-theme] [class~="bg-port-card/60"] { background-color: rgb(var(--port-card) / max(var(--port-card-min-alpha), calc(var(--port-card-alpha) * 0.6))) !important; }
+html[data-port-theme] [class~="bg-port-card/70"] { background-color: rgb(var(--port-card) / max(var(--port-card-min-alpha), calc(var(--port-card-alpha) * 0.7))) !important; }
+html[data-port-theme] [class~="bg-port-card/80"] { background-color: rgb(var(--port-card) / max(var(--port-card-min-alpha), calc(var(--port-card-alpha) * 0.8))) !important; }
+html[data-port-theme] [class~="bg-port-card/90"] { background-color: rgb(var(--port-card) / max(var(--port-card-min-alpha), calc(var(--port-card-alpha) * 0.9))) !important; }
+html[data-port-theme] [class~="bg-port-card/95"] { background-color: rgb(var(--port-card) / max(var(--port-card-min-alpha), calc(var(--port-card-alpha) * 0.95))) !important; }
+
+html[data-port-theme] [class~="hover:bg-port-card/30"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.3)) !important; }
+html[data-port-theme] [class~="hover:bg-port-card/40"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.4)) !important; }
+html[data-port-theme] [class~="hover:bg-port-card/50"]:hover,
+html[data-port-theme] [class~="active:bg-port-card/50"]:active { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.5)) !important; }
+html[data-port-theme] [class~="hover:bg-port-card/60"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.6)) !important; }
+html[data-port-theme] [class~="hover:bg-port-card/70"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.7)) !important; }
+html[data-port-theme] [class~="hover:bg-port-card/80"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.8)) !important; }
+html[data-port-theme] [class~="hover:bg-port-card/90"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.9)) !important; }
+html[data-port-theme] [class~="hover:bg-port-card/95"]:hover { background-color: rgb(var(--port-card) / calc(var(--port-card-alpha) * 0.95)) !important; }
+
+html[data-port-theme] .border-port-border,
+html[data-port-theme] .divide-port-border > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgb(var(--port-border) / var(--port-border-alpha)) !important;
+  border-style: var(--port-border-style);
+}
+
+html[data-port-theme] [class~="border-port-border/20"] { border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.2)) !important; border-style: var(--port-border-style); }
+html[data-port-theme] [class~="border-port-border/30"] { border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.3)) !important; border-style: var(--port-border-style); }
+html[data-port-theme] [class~="border-port-border/40"] { border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.4)) !important; border-style: var(--port-border-style); }
+html[data-port-theme] [class~="border-port-border/50"],
+html[data-port-theme] [class~="divide-port-border/50"] > :not([hidden]) ~ :not([hidden]) { border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.5)) !important; border-style: var(--port-border-style); }
+html[data-port-theme] [class~="border-port-border/60"] { border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.6)) !important; border-style: var(--port-border-style); }
+html[data-port-theme] [class~="border-port-border/80"] { border-color: rgb(var(--port-border) / calc(var(--port-border-alpha) * 0.8)) !important; border-style: var(--port-border-style); }
+
+html[data-port-theme] .rounded {
+  border-radius: var(--port-radius-md) !important;
+}
+
+html[data-port-theme] .rounded-lg {
+  border-radius: var(--port-radius-lg) !important;
+}
+
+html[data-port-theme] .rounded-xl,
+html[data-port-theme] .rounded-2xl {
+  border-radius: var(--port-radius-xl) !important;
+}
+
+/* === Shared foreground color contract ===
+   Components still contain a large amount of legacy Tailwind color utility
+   text. These selectors make those utilities aliases of the theme contract at
+   runtime, so the eight themes share the same readable roles:
+
+   - primary text: normal labels and controls
+   - muted text: supporting copy and metadata
+   - subtle text: tertiary labels, unavailable states, and tiny annotations
+   - semantic text: accent, secondary accent, success, warning, and error
+
+   Filled controls use the matching `--port-on-*` token below instead. Keeping
+   fill ink and surface ink separate is what prevents a color that is readable
+   as a status label from becoming unreadable inside a bright badge. Opacity
+   variants are intentionally promoted to the role's full readable value: a
+   small text label cannot rely on a decorative alpha to remain legible.
+ */
+html[data-port-theme] :is(
+  [class*="text-white"], [class*="text-zinc-50"], [class*="text-zinc-100"],
+  [class*="text-neutral-50"], [class*="text-neutral-100"],
+  [class*="text-gray-50"], [class*="text-gray-100"],
+  [class*="text-slate-50"], [class*="text-slate-100"]
+) {
+  color: rgb(var(--port-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class*="text-zinc-200"], [class*="text-zinc-300"],
+  [class*="text-neutral-200"], [class*="text-neutral-300"],
+  [class*="text-gray-200"], [class*="text-gray-300"],
+  [class*="text-slate-200"], [class*="text-slate-300"]
+) {
+  color: rgb(var(--port-text) / 0.85) !important;
+}
+
+html[data-port-theme] :is(
+  [class*="text-zinc-400"], [class*="text-zinc-500"],
+  [class*="text-neutral-400"], [class*="text-neutral-500"],
+  [class*="text-gray-400"], [class*="text-gray-500"],
+  [class*="text-slate-400"], [class*="text-slate-500"]
+) {
+  color: rgb(var(--port-text-muted)) !important;
+}
+
+html[data-port-theme] :is(
+  [class*="text-zinc-600"], [class*="text-zinc-700"],
+  [class*="text-neutral-600"], [class*="text-neutral-700"],
+  [class*="text-gray-600"], [class*="text-gray-700"],
+  [class*="text-slate-600"], [class*="text-slate-700"]
+) {
+  color: rgb(var(--port-text-subtle)) !important;
+}
+
+html[data-port-theme] :is(
+  [class*="text-zinc-800"], [class*="text-zinc-900"],
+  [class*="text-neutral-800"], [class*="text-neutral-900"],
+  [class*="text-gray-800"], [class*="text-gray-900"],
+  [class*="text-slate-800"], [class*="text-slate-900"]
+) {
+  color: rgb(var(--port-text)) !important;
+}
+
+/* Hue families are semantic aliases. This keeps legacy utility names useful
+   while making their actual foreground color follow the active theme. */
+html[data-port-theme] :is(
+  [class*="text-cyan-"], [class*="text-sky-"], [class*="text-blue-"],
+  [class*="text-indigo-"], .text-port-accent
+) {
+  color: rgb(var(--port-accent-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class*="text-violet-"], [class*="text-purple-"],
+  [class*="text-fuchsia-"], [class*="text-pink-"], .text-port-accent-2
+) {
+  color: rgb(var(--port-accent-2-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class*="text-red-"], [class*="text-rose-"], .text-port-error
+) {
+  color: rgb(var(--port-error-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class*="text-orange-"], [class*="text-amber-"], [class*="text-yellow-"],
+  .text-port-warning
+) {
+  color: rgb(var(--port-warning-text)) !important;
+}
+
+html[data-port-theme] :is(
+  [class*="text-lime-"], [class*="text-green-"], [class*="text-emerald-"],
+  [class*="text-teal-"], .text-port-success
+) {
+  color: rgb(var(--port-success-text)) !important;
+}
+
+html[data-port-theme] .text-port-text { color: rgb(var(--port-text)) !important; }
+html[data-port-theme] .text-port-text-muted { color: rgb(var(--port-text-muted)) !important; }
+html[data-port-theme] .text-port-text-subtle { color: rgb(var(--port-text-subtle)) !important; }
+/* Opacity-bearing semantic text utilities still need the semantic foreground
+   role, not the raw fill color. The hue-family aliases above already cover
+   legacy Tailwind variants; these selectors close the same gap for PortOS
+   utility names such as `text-port-warning/90`. */
+html[data-port-theme] :is([class^="text-port-text-muted/"], [class*=" text-port-text-muted/"]) {
+  color: rgb(var(--port-text-muted)) !important;
+}
+html[data-port-theme] :is([class^="text-port-text-subtle/"], [class*=" text-port-text-subtle/"]) {
+  color: rgb(var(--port-text-subtle)) !important;
+}
+html[data-port-theme] :is([class^="text-port-accent/"], [class*=" text-port-accent/"]) {
+  color: rgb(var(--port-accent-text)) !important;
+}
+html[data-port-theme] :is([class^="text-port-accent-2/"], [class*=" text-port-accent-2/"]) {
+  color: rgb(var(--port-accent-2-text)) !important;
+}
+html[data-port-theme] :is([class^="text-port-success/"], [class*=" text-port-success/"]) {
+  color: rgb(var(--port-success-text)) !important;
+}
+html[data-port-theme] :is([class^="text-port-warning/"], [class*=" text-port-warning/"]) {
+  color: rgb(var(--port-warning-text)) !important;
+}
+html[data-port-theme] :is([class^="text-port-error/"], [class*=" text-port-error/"]) {
+  color: rgb(var(--port-error-text)) !important;
+}
+
+/* Filled semantic controls use their own ink token. */
+html[data-port-theme] :is(
+  .bg-port-accent,
+  [class~="bg-port-accent/40"], [class~="bg-port-accent/50"], [class~="bg-port-accent/60"],
+  [class~="bg-port-accent/70"], [class~="bg-port-accent/75"], [class~="bg-port-accent/80"],
+  [class~="bg-port-accent/90"], [class~="bg-port-accent/95"], [class~="bg-port-accent/100"]
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-accent)) !important;
+  color: rgb(var(--port-on-accent)) !important;
+}
+html[data-port-theme] :is(
+  .bg-port-accent-2,
+  [class~="bg-port-accent-2/40"], [class~="bg-port-accent-2/50"], [class~="bg-port-accent-2/60"],
+  [class~="bg-port-accent-2/70"], [class~="bg-port-accent-2/75"], [class~="bg-port-accent-2/80"],
+  [class~="bg-port-accent-2/90"], [class~="bg-port-accent-2/95"], [class~="bg-port-accent-2/100"]
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-accent-2)) !important;
+  color: rgb(var(--port-on-accent-2)) !important;
+}
+html[data-port-theme] :is(
+  .bg-port-success,
+  [class~="bg-port-success/40"], [class~="bg-port-success/50"], [class~="bg-port-success/60"],
+  [class~="bg-port-success/70"], [class~="bg-port-success/75"], [class~="bg-port-success/80"],
+  [class~="bg-port-success/90"], [class~="bg-port-success/95"], [class~="bg-port-success/100"]
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-success)) !important;
+  color: rgb(var(--port-on-success)) !important;
+}
+html[data-port-theme] :is(
+  .bg-port-warning,
+  [class~="bg-port-warning/40"], [class~="bg-port-warning/50"], [class~="bg-port-warning/60"],
+  [class~="bg-port-warning/70"], [class~="bg-port-warning/75"], [class~="bg-port-warning/80"],
+  [class~="bg-port-warning/90"], [class~="bg-port-warning/95"], [class~="bg-port-warning/100"]
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-warning)) !important;
+  color: rgb(var(--port-on-warning)) !important;
+}
+html[data-port-theme] :is(
+  .bg-port-error,
+  [class~="bg-port-error/40"], [class~="bg-port-error/50"], [class~="bg-port-error/60"],
+  [class~="bg-port-error/70"], [class~="bg-port-error/75"], [class~="bg-port-error/80"],
+  [class~="bg-port-error/90"], [class~="bg-port-error/95"], [class~="bg-port-error/100"]
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-error)) !important;
+  color: rgb(var(--port-on-error)) !important;
+}
+
+/* A semantic tint stops being a tonal surface at 40% opacity. Existing
+   controls still use surface-text classes on those high-opacity states, so
+   promote the fill and its semantic text together. The state-aware selectors
+   include Tailwind's variant prefix; matching the class without its pseudo
+   state would make a hover fill active before the pointer arrives. */
+html[data-port-theme] :is(
+  [class~="bg-port-accent/40"], [class~="bg-port-accent/50"], [class~="bg-port-accent/60"],
+  [class~="bg-port-accent/70"], [class~="bg-port-accent/75"], [class~="bg-port-accent/80"],
+  [class~="bg-port-accent/90"], [class~="bg-port-accent/95"], [class~="bg-port-accent/100"],
+  [class*="hover:bg-port-accent/4"]:hover, [class*="hover:bg-port-accent/5"]:hover,
+  [class*="hover:bg-port-accent/6"]:hover, [class*="hover:bg-port-accent/7"]:hover,
+  [class*="hover:bg-port-accent/8"]:hover, [class*="hover:bg-port-accent/9"]:hover,
+  [class*="hover:bg-port-accent/100"]:hover,
+  [class*="active:bg-port-accent/4"]:active, [class*="active:bg-port-accent/5"]:active,
+  [class*="active:bg-port-accent/6"]:active, [class*="active:bg-port-accent/7"]:active,
+  [class*="active:bg-port-accent/8"]:active, [class*="active:bg-port-accent/9"]:active,
+  [class*="active:bg-port-accent/100"]:active
+):is(
+  [class~="text-port-accent"], [class^="text-port-accent/"], [class*=" text-port-accent/"],
+  [class*="text-cyan-"], [class*="text-sky-"], [class*="text-blue-"], [class*="text-indigo-"]
+) {
+  background-color: rgb(var(--port-accent)) !important;
+  color: rgb(var(--port-on-accent)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="bg-port-accent-2/40"], [class~="bg-port-accent-2/50"], [class~="bg-port-accent-2/60"],
+  [class~="bg-port-accent-2/70"], [class~="bg-port-accent-2/75"], [class~="bg-port-accent-2/80"],
+  [class~="bg-port-accent-2/90"], [class~="bg-port-accent-2/95"], [class~="bg-port-accent-2/100"],
+  [class*="hover:bg-port-accent-2/4"]:hover, [class*="hover:bg-port-accent-2/5"]:hover,
+  [class*="hover:bg-port-accent-2/6"]:hover, [class*="hover:bg-port-accent-2/7"]:hover,
+  [class*="hover:bg-port-accent-2/8"]:hover, [class*="hover:bg-port-accent-2/9"]:hover,
+  [class*="hover:bg-port-accent-2/100"]:hover,
+  [class*="active:bg-port-accent-2/4"]:active, [class*="active:bg-port-accent-2/5"]:active,
+  [class*="active:bg-port-accent-2/6"]:active, [class*="active:bg-port-accent-2/7"]:active,
+  [class*="active:bg-port-accent-2/8"]:active, [class*="active:bg-port-accent-2/9"]:active,
+  [class*="active:bg-port-accent-2/100"]:active
+):is(
+  [class~="text-port-accent-2"], [class^="text-port-accent-2/"], [class*=" text-port-accent-2/"],
+  [class*="text-violet-"], [class*="text-purple-"], [class*="text-fuchsia-"], [class*="text-pink-"]
+) {
+  background-color: rgb(var(--port-accent-2)) !important;
+  color: rgb(var(--port-on-accent-2)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="bg-port-success/40"], [class~="bg-port-success/50"], [class~="bg-port-success/60"],
+  [class~="bg-port-success/70"], [class~="bg-port-success/75"], [class~="bg-port-success/80"],
+  [class~="bg-port-success/90"], [class~="bg-port-success/95"], [class~="bg-port-success/100"],
+  [class*="hover:bg-port-success/4"]:hover, [class*="hover:bg-port-success/5"]:hover,
+  [class*="hover:bg-port-success/6"]:hover, [class*="hover:bg-port-success/7"]:hover,
+  [class*="hover:bg-port-success/8"]:hover, [class*="hover:bg-port-success/9"]:hover,
+  [class*="hover:bg-port-success/100"]:hover,
+  [class*="active:bg-port-success/4"]:active, [class*="active:bg-port-success/5"]:active,
+  [class*="active:bg-port-success/6"]:active, [class*="active:bg-port-success/7"]:active,
+  [class*="active:bg-port-success/8"]:active, [class*="active:bg-port-success/9"]:active,
+  [class*="active:bg-port-success/100"]:active
+):is(
+  [class~="text-port-success"], [class^="text-port-success/"], [class*=" text-port-success/"],
+  [class*="text-lime-"], [class*="text-green-"], [class*="text-emerald-"], [class*="text-teal-"]
+) {
+  background-color: rgb(var(--port-success)) !important;
+  color: rgb(var(--port-on-success)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="bg-port-warning/40"], [class~="bg-port-warning/50"], [class~="bg-port-warning/60"],
+  [class~="bg-port-warning/70"], [class~="bg-port-warning/75"], [class~="bg-port-warning/80"],
+  [class~="bg-port-warning/90"], [class~="bg-port-warning/95"], [class~="bg-port-warning/100"],
+  [class*="hover:bg-port-warning/4"]:hover, [class*="hover:bg-port-warning/5"]:hover,
+  [class*="hover:bg-port-warning/6"]:hover, [class*="hover:bg-port-warning/7"]:hover,
+  [class*="hover:bg-port-warning/8"]:hover, [class*="hover:bg-port-warning/9"]:hover,
+  [class*="hover:bg-port-warning/100"]:hover,
+  [class*="active:bg-port-warning/4"]:active, [class*="active:bg-port-warning/5"]:active,
+  [class*="active:bg-port-warning/6"]:active, [class*="active:bg-port-warning/7"]:active,
+  [class*="active:bg-port-warning/8"]:active, [class*="active:bg-port-warning/9"]:active,
+  [class*="active:bg-port-warning/100"]:active
+):is(
+  [class~="text-port-warning"], [class^="text-port-warning/"], [class*=" text-port-warning/"],
+  [class*="text-orange-"], [class*="text-amber-"], [class*="text-yellow-"]
+) {
+  background-color: rgb(var(--port-warning)) !important;
+  color: rgb(var(--port-on-warning)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="bg-port-error/40"], [class~="bg-port-error/50"], [class~="bg-port-error/60"],
+  [class~="bg-port-error/70"], [class~="bg-port-error/75"], [class~="bg-port-error/80"],
+  [class~="bg-port-error/90"], [class~="bg-port-error/95"], [class~="bg-port-error/100"],
+  [class*="hover:bg-port-error/4"]:hover, [class*="hover:bg-port-error/5"]:hover,
+  [class*="hover:bg-port-error/6"]:hover, [class*="hover:bg-port-error/7"]:hover,
+  [class*="hover:bg-port-error/8"]:hover, [class*="hover:bg-port-error/9"]:hover,
+  [class*="hover:bg-port-error/100"]:hover,
+  [class*="active:bg-port-error/4"]:active, [class*="active:bg-port-error/5"]:active,
+  [class*="active:bg-port-error/6"]:active, [class*="active:bg-port-error/7"]:active,
+  [class*="active:bg-port-error/8"]:active, [class*="active:bg-port-error/9"]:active,
+  [class*="active:bg-port-error/100"]:active
+):is(
+  [class~="text-port-error"], [class^="text-port-error/"], [class*=" text-port-error/"],
+  [class*="text-red-"], [class*="text-rose-"]
+) {
+  background-color: rgb(var(--port-error)) !important;
+  color: rgb(var(--port-on-error)) !important;
+}
+
+/* Solid legacy semantic fills are aliases too. This covers provider/status
+   buttons whose class names still come from a data-driven palette (for example
+   `bg-purple-500 text-white`) while leaving low-opacity decorative tints alone.
+   The paired ink token is applied to both historical white and black text. */
+html[data-port-theme] :is(
+  .bg-blue-500, .bg-blue-600, .bg-blue-700,
+  .bg-cyan-400, .bg-cyan-500, .bg-sky-500, .bg-sky-600,
+  .bg-indigo-500, .bg-indigo-600
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-accent)) !important;
+  color: rgb(var(--port-on-accent)) !important;
+}
+
+html[data-port-theme] :is(
+  .bg-purple-500, .bg-purple-600, .bg-violet-500, .bg-violet-600,
+  .bg-fuchsia-500, .bg-pink-500
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-accent-2)) !important;
+  color: rgb(var(--port-on-accent-2)) !important;
+}
+
+html[data-port-theme] :is(
+  .bg-green-400, .bg-green-500, .bg-green-600,
+  .bg-emerald-400, .bg-emerald-500, .bg-emerald-600,
+  .bg-lime-400, .bg-lime-500, .bg-teal-500, .bg-teal-600
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-success)) !important;
+  color: rgb(var(--port-on-success)) !important;
+}
+
+html[data-port-theme] :is(
+  .bg-yellow-400, .bg-yellow-500, .bg-yellow-600,
+  .bg-amber-400, .bg-amber-500, .bg-amber-600,
+  .bg-orange-400, .bg-orange-500, .bg-orange-600
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-warning)) !important;
+  color: rgb(var(--port-on-warning)) !important;
+}
+
+html[data-port-theme] :is(
+  .bg-red-400, .bg-red-500, .bg-red-600, .bg-red-700,
+  .bg-rose-400, .bg-rose-500, .bg-rose-600
+):is([class~="text-white"], [class~="text-black"]) {
+  background-color: rgb(var(--port-error)) !important;
+  color: rgb(var(--port-on-error)) !important;
+}
+
+html[data-port-theme] :is(
+  [class~="hover:bg-blue-400"], [class~="hover:bg-blue-500"], [class~="hover:bg-blue-600"],
+  [class~="hover:bg-cyan-400"], [class~="hover:bg-cyan-500"], [class~="hover:bg-sky-500"],
+  [class~="hover:bg-sky-600"], [class~="hover:bg-indigo-500"], [class~="hover:bg-indigo-600"]
+):hover { background-color: rgb(var(--port-accent)) !important; }
+
+html[data-port-theme] :is(
+  [class~="hover:bg-purple-400"], [class~="hover:bg-purple-500"], [class~="hover:bg-purple-600"],
+  [class~="hover:bg-violet-400"], [class~="hover:bg-violet-500"], [class~="hover:bg-violet-600"],
+  [class~="hover:bg-fuchsia-500"], [class~="hover:bg-pink-500"]
+):hover { background-color: rgb(var(--port-accent-2)) !important; }
+
+html[data-port-theme] :is(
+  [class~="hover:bg-green-400"], [class~="hover:bg-green-500"], [class~="hover:bg-green-600"],
+  [class~="hover:bg-emerald-400"], [class~="hover:bg-emerald-500"], [class~="hover:bg-emerald-600"],
+  [class~="hover:bg-lime-400"], [class~="hover:bg-lime-500"], [class~="hover:bg-teal-500"], [class~="hover:bg-teal-600"]
+):hover { background-color: rgb(var(--port-success)) !important; }
+
+html[data-port-theme] :is(
+  [class~="hover:bg-yellow-400"], [class~="hover:bg-yellow-500"], [class~="hover:bg-yellow-600"],
+  [class~="hover:bg-amber-400"], [class~="hover:bg-amber-500"], [class~="hover:bg-amber-600"],
+  [class~="hover:bg-orange-400"], [class~="hover:bg-orange-500"], [class~="hover:bg-orange-600"]
+):hover { background-color: rgb(var(--port-warning)) !important; }
+
+html[data-port-theme] :is(
+  [class~="hover:bg-red-400"], [class~="hover:bg-red-500"], [class~="hover:bg-red-600"], [class~="hover:bg-red-700"],
+  [class~="hover:bg-rose-400"], [class~="hover:bg-rose-500"], [class~="hover:bg-rose-600"]
+):hover { background-color: rgb(var(--port-error)) !important; }
+
+/* Shared neutral surface contract. Legacy dark gray utilities are common in
+   settings, diagnostics, and imported provider panels; treating them as
+   theme aliases keeps their text/background pairing readable in both modes.
+   White/black utilities are intentionally excluded because they are also used
+   for fixed media, scrims, and canvas chrome with their own contracts below. */
+html[data-port-theme] :is(.bg-gray-800, .bg-zinc-800, .bg-neutral-800, .bg-slate-800) {
+  background-color: rgb(var(--port-card) / var(--port-card-alpha)) !important;
+}
+
+html[data-port-theme] :is(.bg-gray-900, .bg-zinc-900, .bg-neutral-900, .bg-slate-900) {
+  background-color: rgb(var(--port-bg) / var(--port-bg-alpha)) !important;
+}
+
+html[data-port-theme] :is(.bg-gray-700, .bg-zinc-700, .bg-neutral-700, .bg-slate-700, .bg-gray-600, .bg-zinc-600, .bg-neutral-600, .bg-slate-600) {
+  background-color: var(--port-control-bg) !important;
+}
+
+html[data-port-theme] :is(.bg-gray-500, .bg-zinc-500, .bg-neutral-500, .bg-slate-500) {
+  background-color: var(--port-control-bg-hover) !important;
+}
+
+/* Every rounded/bordered CONTENT CARD gets the theme's card elevation, at any
+   fill opacity. Listing only `/50` meant a card written `bg-port-card/40` — the
+   other common spelling — silently lost both its shadow and its glass blur, so
+   two adjacent cards on one page could sit at different elevations for no
+   reason a reader could see. */
+html[data-port-theme] :is(
+  .bg-port-card,
+  [class~="bg-port-card/30"],
+  [class~="bg-port-card/40"],
+  [class~="bg-port-card/50"],
+  [class~="bg-port-card/60"],
+  [class~="bg-port-card/70"],
+  [class~="bg-port-card/80"],
+  [class~="bg-port-card/90"],
+  [class~="bg-port-card/95"]
+):is(.border, .rounded, .rounded-lg, .rounded-xl, .rounded-2xl) {
+  backdrop-filter: var(--port-backdrop-filter);
+  box-shadow: var(--port-shadow-card);
+}
+
+/* Card top wash, tokenized (#6248) — was 8 near-identical per-theme selector
+   blocks differing only in a border alpha and a background-image. The image
+   half is safe to share unconditionally (default `none`/`auto` is a true
+   no-op). The border half is NOT shared here — see the theme-scoped rule
+   below: an unconditional `border-color` here would out-specificity a
+   component's own semantic border class (`border-port-accent` for a
+   "selected" card, `border-port-error`, …) on every theme, not just the ones
+   that used to override it. */
+html[data-port-theme] :is(.bg-port-card, [class~="bg-port-card/50"]):is(.border, .rounded, .rounded-lg, .rounded-xl, .rounded-2xl) {
+  background-image: var(--port-card-surface-image);
+  background-size: var(--port-card-surface-size);
+}
+
+/* Card border tint, tokenized (#6248) — scoped to the exact themes that
+   overrode it before (specificity matters here: this selector shape is what
+   let the theme tint win over `.border-port-border` while still losing to a
+   component's own semantic border class at equal specificity elsewhere). A
+   theme not listed here never applied this override and still doesn't. */
+html:is([data-port-theme="lumen-glass"], [data-port-theme="lumen-glass-day"], [data-port-theme="black-ice-terminal"], [data-port-theme="black-ice-terminal-day"], [data-port-theme-family="blueprint"], [data-port-theme-family="kestrel"], [data-port-theme-family="wizardry"])
+  :is(.bg-port-card, [class~="bg-port-card/50"]):is(.border, .rounded, .rounded-lg, .rounded-xl, .rounded-2xl) {
+  border-color: rgb(var(--port-card-border-color) / var(--port-card-border-alpha)) !important;
+}
+
+html[data-port-theme] :is(.shadow-lg, .shadow-xl, .shadow-2xl) {
+  box-shadow: var(--port-shadow-elevated) !important;
+}
+
+html[data-port-theme] #root > .bg-port-bg {
+  background: var(--port-app-backdrop) !important;
+}
+
+/* Scoped to the app shell's OWN nav landmarks (`.port-app-sidebar` /
+   `.port-app-topbar` in Layout.jsx), not the bare `aside`/`header` tag — a
+   bare-tag selector here also matched every unrelated `<aside class="...
+   bg-port-card ...">` in the app, including the shared slide-over `Drawer`
+   panel (`components/Drawer.jsx`), silently swapping its opaque card fill for
+   the sidebar's translucent gradient + blur (tuned to sit against the
+   persistent app background, not to obscure a modal's arbitrary scrolled
+   content underneath). `Drawer.jsx`'s panel now carries `.port-opaque-surface`
+   (above) instead, the same fix as the analogous floating-menu case. */
+html[data-port-theme] .port-app-sidebar.bg-port-card,
+html[data-port-theme] .port-app-topbar.bg-port-card {
+  background: var(--port-sidebar-bg) !important;
+  backdrop-filter: var(--port-backdrop-filter);
+}
+
+/* Same shell-only scoping for radius + hover wash: a bare `header button`
+   rule replaced the solid fill of primary/accent buttons in every page
+   `<header>` landmark with a faint wash (unreadable on-accent ink) and
+   flattened `rounded-full` controls. */
+html[data-port-theme] .port-app-sidebar nav :is(a, button),
+html[data-port-theme] .port-app-topbar :is(a, button) {
+  border-radius: var(--port-radius-lg) !important;
+}
+
+html[data-port-theme] .port-app-sidebar nav :is(a, button):hover,
+html[data-port-theme] .port-app-topbar :is(a, button):hover {
+  background: var(--port-hover-bg) !important;
+}
+
+html[data-port-theme] [class~="bg-port-accent/10"],
+html[data-port-theme] [class~="bg-port-accent/20"],
+html[data-port-theme] aside nav [aria-current="page"] {
+  background: var(--port-active-bg) !important;
+}
+
+/* Active-nav accent rule + glow, tokenized (#6248) — was 4 near-identical
+   per-theme `aside nav [aria-current="page"]` blocks (a border-left color and,
+   for Kestrel Neon only, a text-shadow). Doesn't touch `background` — that
+   stays on the `!important` rule above. */
+html[data-port-theme] aside nav [aria-current="page"] {
+  border-left: var(--port-nav-active-rule);
+  text-shadow: var(--port-nav-active-glow);
+}
+
+/* Tonal semantic surfaces keep their alpha/background treatment, but legacy
+   literal white/black ink must follow the semantic foreground role. This is
+   the safe pairing for /5 through /30 chips; higher-opacity fills use the
+   matching `--port-on-*` token above. */
+html[data-port-theme] :is(
+  [class~="bg-port-accent/5"], [class~="bg-port-accent/8"], [class~="bg-port-accent/10"],
+  [class~="bg-port-accent/15"], [class~="bg-port-accent/20"], [class~="bg-port-accent/25"], [class~="bg-port-accent/30"]
+):is(
+  [class~="text-white"], [class~="text-black"],
+  [class^="text-white/"], [class*=" text-white/"],
+  [class^="text-black/"], [class*=" text-black/"]
+) {
+  color: rgb(var(--port-accent-text)) !important;
+}
+html[data-port-theme] :is(
+  [class~="bg-port-accent-2/5"], [class~="bg-port-accent-2/10"], [class~="bg-port-accent-2/15"],
+  [class~="bg-port-accent-2/20"], [class~="bg-port-accent-2/25"], [class~="bg-port-accent-2/30"]
+):is(
+  [class~="text-white"], [class~="text-black"],
+  [class^="text-white/"], [class*=" text-white/"],
+  [class^="text-black/"], [class*=" text-black/"]
+) {
+  color: rgb(var(--port-accent-2-text)) !important;
+}
+html[data-port-theme] :is(
+  [class~="bg-port-success/5"], [class~="bg-port-success/10"], [class~="bg-port-success/15"],
+  [class~="bg-port-success/20"], [class~="bg-port-success/25"], [class~="bg-port-success/30"]
+):is(
+  [class~="text-white"], [class~="text-black"],
+  [class^="text-white/"], [class*=" text-white/"],
+  [class^="text-black/"], [class*=" text-black/"]
+) {
+  color: rgb(var(--port-success-text)) !important;
+}
+html[data-port-theme] :is(
+  [class~="bg-port-warning/5"], [class~="bg-port-warning/10"], [class~="bg-port-warning/15"],
+  [class~="bg-port-warning/20"], [class~="bg-port-warning/25"], [class~="bg-port-warning/30"]
+):is(
+  [class~="text-white"], [class~="text-black"],
+  [class^="text-white/"], [class*=" text-white/"],
+  [class^="text-black/"], [class*=" text-black/"]
+) {
+  color: rgb(var(--port-warning-text)) !important;
+}
+html[data-port-theme] :is(
+  [class~="bg-port-error/5"], [class~="bg-port-error/10"], [class~="bg-port-error/15"],
+  [class~="bg-port-error/20"], [class~="bg-port-error/25"], [class~="bg-port-error/30"]
+):is(
+  [class~="text-white"], [class~="text-black"],
+  [class^="text-white/"], [class*=" text-white/"],
+  [class^="text-black/"], [class*=" text-black/"]
+) {
+  color: rgb(var(--port-error-text)) !important;
+}
+
+html[data-port-theme] .bg-port-border {
+  background: var(--port-control-bg) !important;
+}
+
+html[data-port-theme] [class~="bg-port-border/20"] { background: color-mix(in srgb, var(--port-control-bg) 20%, transparent) !important; }
+html[data-port-theme] [class~="bg-port-border/30"] { background: color-mix(in srgb, var(--port-control-bg) 30%, transparent) !important; }
+html[data-port-theme] [class~="bg-port-border/40"] { background: color-mix(in srgb, var(--port-control-bg) 40%, transparent) !important; }
+html[data-port-theme] [class~="bg-port-border/45"] { background: color-mix(in srgb, var(--port-control-bg) 45%, transparent) !important; }
+html[data-port-theme] [class~="bg-port-border/50"] { background: color-mix(in srgb, var(--port-control-bg) 50%, transparent) !important; }
+html[data-port-theme] [class~="bg-port-border/60"] { background: color-mix(in srgb, var(--port-control-bg) 60%, transparent) !important; }
+html[data-port-theme] [class~="bg-port-border/70"] { background: color-mix(in srgb, var(--port-control-bg) 70%, transparent) !important; }
+html[data-port-theme] [class~="bg-port-border/80"] { background: color-mix(in srgb, var(--port-control-bg) 80%, transparent) !important; }
+
+html[data-port-theme] [class~="hover:bg-port-border"]:hover {
+  background: var(--port-control-bg-hover) !important;
+}
+
+html[data-port-theme] [class~="hover:bg-port-border/20"]:hover { background: color-mix(in srgb, var(--port-control-bg-hover) 20%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/30"]:hover { background: color-mix(in srgb, var(--port-control-bg-hover) 30%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/40"]:hover,
+html[data-port-theme] [class~="focus:bg-port-border/40"]:focus { background: color-mix(in srgb, var(--port-control-bg-hover) 40%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/50"]:hover,
+html[data-port-theme] [class~="focus:bg-port-border/50"]:focus { background: color-mix(in srgb, var(--port-control-bg-hover) 50%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/60"]:hover,
+html[data-port-theme] [class~="focus:bg-port-border/60"]:focus { background: color-mix(in srgb, var(--port-control-bg-hover) 60%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/70"]:hover,
+html[data-port-theme] [class~="focus:bg-port-border/70"]:focus { background: color-mix(in srgb, var(--port-control-bg-hover) 70%, transparent) !important; }
+html[data-port-theme] [class~="hover:bg-port-border/80"]:hover { background: color-mix(in srgb, var(--port-control-bg-hover) 80%, transparent) !important; }
+
+html[data-port-theme] :is(.bg-port-border, [class~="bg-port-border/50"]):is([class~="text-gray-400"], [class~="text-gray-500"]) {
+  color: rgb(var(--port-control-text)) !important;
+}
+
+html[data-port-theme] .bg-port-accent {
+  box-shadow: var(--port-shadow-interactive);
+}
+
+html[data-port-theme] :is(.bg-port-error, .bg-port-warning, .bg-port-success, .bg-port-accent):not([class~="rounded"]):not([class*="rounded-"]) {
+  border-radius: var(--port-radius-lg);
+}
+
+html[data-port-theme] .port-chart-grid {
+  stroke: rgb(var(--port-chart-grid) / 0.34);
+}
+
+/* Toggle off-state track. The global bg-gray-600 → --port-control-bg remap
+   above turns ToggleSwitch's inactive track into the same cream as the page,
+   making the toggle (and its white knob) nearly invisible on light themes
+   like Phosphor Paper. This class keeps the dark-theme gray-600 look while
+   swapping to a contrasting muted tone in day mode. */
+.port-toggle-track-off {
+  background-color: rgb(75 85 99);
+}
+
+/* Ambient is black in every theme, including behind the countdown and status text. */
+.ambient-status-colors {
+  --port-success: 74 222 128;
+  --port-warning: 251 191 36;
+  --port-error: 248 113 113;
+  --port-success-text: var(--port-success);
+  --port-warning-text: var(--port-warning);
+  --port-error-text: var(--port-error);
+  --color-port-success: rgb(var(--port-success));
+  --color-port-warning: rgb(var(--port-warning));
+  --color-port-error: rgb(var(--port-error));
+}
