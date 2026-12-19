@@ -1,6 +1,6 @@
 /**
  * Dependency-free video-generation request field names and static limits shared
- * between Zod validation (`lib/videoGenValidation.js`) and `services/videoGen/`.
+ * between Zod validation (`lib/video/videoGenValidation.js`) and `services/videoGen/`.
  */
 
 export const MAX_VIDEO_BATCH_SIZE = 20;
@@ -19,7 +19,7 @@ export const ERASE_METHODS = Object.freeze(['fal-void', 'fal-bria']);
 export const DEFAULT_ERASE_METHOD = 'fal-void';
 
 // Request fields that only local video runtimes understand. Their Zod schemas
-// stay in `lib/videoGenValidation.js`, while this domain-level list lets
+// stay in `lib/video/videoGenValidation.js`, while this domain-level list lets
 // submission logic decide whether a request can be routed to a Grok pin without
 // duplicating names.
 export const VIDEO_GEN_LOCAL_ONLY_FIELDS = Object.freeze({

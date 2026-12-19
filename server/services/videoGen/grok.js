@@ -40,7 +40,7 @@ import { noImageReason, deriveAspectRatio, configuredAspectRatio } from '../imag
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { grokVideoBillableUnits, grokVideoResolution, resolveGrokDuration } from '../../lib/grokVideoClip.js';
 import { cancelAllGrokChains, cancelGrokChain, runGrokDurationChain } from './grokChain.js';
-import { isLowResVideo } from '../../lib/videoResolution.js';
+import { isLowResVideo } from '../../lib/video/videoResolution.js';
 import { probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { finishedImageAdmission } from '../../lib/backupPublicationWait.js';

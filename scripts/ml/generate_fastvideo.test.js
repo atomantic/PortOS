@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../server/lib/testHelper.js';
-import { createVideoDiagnosticTail } from '../../server/lib/videoFailure.js';
+import { createVideoDiagnosticTail } from '../../server/lib/video/videoFailure.js';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), 'generate_fastvideo.py');
 const pyBin = resolveTestPython();

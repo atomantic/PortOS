@@ -82,7 +82,7 @@ export async function queueMindMediaDraft({ kind, backend = 'local', prompt, acc
     queued = (await executeImageGenerate(data, {}, options)).body;
   } else {
     const [{ submitVideoGenJob }, { generateBodySchema }] = await Promise.all([
-      import('../videoGen/submitJob.js'), import('../../lib/videoGenValidation.js'),
+      import('../videoGen/submitJob.js'), import('../../lib/video/videoGenValidation.js'),
     ]);
     const data = generateBodySchema.parse({ backend, mode: 'text', prompt, width: 768, height: 512,
       ...requestDefaults[backend]?.video });

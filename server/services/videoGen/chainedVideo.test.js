@@ -17,7 +17,7 @@ const fixtures = vi.hoisted(() => ({
 }));
 // This fixture exercises delivery layout only; production H3 admission stays
 // unavailable until a real paired hardware inspection establishes fidelity.
-vi.mock('../../lib/videoContinuity.js', async (importOriginal) => {
+vi.mock('../../lib/video/videoContinuity.js', async (importOriginal) => {
   const actual = await importOriginal();
   const synthetic = (model) => fixtures.syntheticHistory && model?.runtime === 'minimax_h3';
   return {

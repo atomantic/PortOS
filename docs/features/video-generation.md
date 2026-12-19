@@ -58,7 +58,7 @@ MiniMax H3 MLX reuses the loaded pipeline, adapters and in-memory prompt embeddi
 
 The Quality profile uses the ordinary sampler. A faster profile is offered only for validated model pins and modes. Sampler precedence is the model's locked schedule, an applicable speed profile, explicit steps and guidance, then model defaults. An unsupported, locked or mismatched request falls back to the model sampler with a reason. A chained clip applies the profile only if every chunk's mode supports it. The UI applies the same mode gate.
 
-`server/lib/videoSpeedProfiles.js` owns the model pin, mode compatibility and schedule. `server/lib/videoGenValidation.js` owns the request field `speedProfileId`. The runner's `SPEEDPROFILE:` result reports actual steps, guidance, TeaCache and adapter use, including degraded levers. Use those recorded results to assess speed. ETA samples are scoped by model and profile, so an unmeasured profile may have no estimate. Validate any new profile at its shipped repo/revision and pipeline modes before advertising it.
+`server/lib/video/videoSpeedProfiles.js` owns the model pin, mode compatibility and schedule. `server/lib/video/videoGenValidation.js` owns the request field `speedProfileId`. The runner's `SPEEDPROFILE:` result reports actual steps, guidance, TeaCache and adapter use, including degraded levers. Use those recorded results to assess speed. ETA samples are scoped by model and profile, so an unmeasured profile may have no estimate. Validate any new profile at its shipped repo/revision and pipeline modes before advertising it.
 
 ## Video text encoders
 

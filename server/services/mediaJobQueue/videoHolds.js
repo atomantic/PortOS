@@ -2,7 +2,7 @@
 import { randomUUID } from 'crypto';
 import { z } from '../../lib/schema/index.js';
 import { CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
-import { normalizeVideoFailure } from '../../lib/videoFailure.js';
+import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 

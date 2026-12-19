@@ -1,6 +1,6 @@
 /** Shared Music Video clip upscaler choices and credential-dependent defaults. */
 
-import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION } from '../videoGenRequestFields.js';
+import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION } from '../video/videoGenRequestFields.js';
 
 export const MUSIC_VIDEO_UPSCALERS = Object.freeze({
   'fal-seedvr2': 'fal.ai SeedVR2',

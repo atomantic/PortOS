@@ -1,7 +1,7 @@
 /** Wires one child’s terminal events and replays an early exit through the same guarded finalization path. */
 
 import { spawn } from '../../lib/childProcess.js';
-import { normalizeVideoFailure } from '../../lib/videoFailure.js';
+import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 import { recordVideoExecutionDiagnostics } from './executionRecorder.js';
 import { videoGenEvents } from './events.js';
 import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';

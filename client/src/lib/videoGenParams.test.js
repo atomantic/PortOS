@@ -15,7 +15,7 @@ import {
 import {
   MIN_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES, resolveContextFrames, resolveContinuityStrategy,
   publicContinuationCapability, continuationContract,
-} from '../../../server/lib/videoContinuity.js';
+} from '../../../server/lib/video/videoContinuity.js';
 
 describe('videoModelMemoryGb', () => {
   it('prefers an explicit positive memoryGb field', () => {
@@ -61,7 +61,7 @@ describe('isModelAllowedForMode', () => {
   });
   it('allows general runtimes for the modes their entry resolves', () => {
     // The server resolves supportedModes onto EVERY entry at load
-    // (server/lib/videoModeProfiles.js) — these are the mlx_video / ltx2 rows.
+    // (server/lib/video/videoModeProfiles.js) — these are the mlx_video / ltx2 rows.
     const mlx = { runtime: 'mlx_video', supportedModes: ['text', 'image', 'fflf', 'extend'] };
     const ltx2 = { runtime: 'ltx2', supportedModes: ['text', 'image', 'fflf', 'extend'] };
     expect(isModelAllowedForMode(mlx, 'text')).toBe(true);
@@ -204,7 +204,7 @@ describe('IC-LoRA remix modes (#3100)', () => {
   });
 });
 
-// The window size, default and absent→default rule are server/lib/videoContinuity.js's own; what the client
+// The window size, default and absent→default rule are server/lib/video/videoContinuity.js's own; what the client
 // owns is the option list and the legacy-catalog fallback in `supportsContextWindow`, checked here against the
 // server's projection so an unmirrored server change fails this suite instead of the picker quietly disagreeing
 // with what renders.
@@ -251,7 +251,7 @@ describe('continuation context window', () => {
 });
 
 // Speed profiles (#4875) — the client-side half of the sentinel + option list.
-// The sentinel and the mode gate are the server's own (server/lib/videoRequestDefaults.js).
+// The sentinel and the mode gate are the server's own (server/lib/video/videoRequestDefaults.js).
 describe('speed profiles', () => {
   const FAST = { id: 'fast', name: 'Fast', steps: 8, guidance: 1.0, modes: ['text', 'image'] };
   const model = { runtime: 'ltx25', speedProfiles: [FAST] };

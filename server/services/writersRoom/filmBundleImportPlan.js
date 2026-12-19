@@ -12,7 +12,7 @@ import { DRAFT_ID_RE, WORK_ID_RE } from './_shared.js';
 import { isFilmBundleAssetName, readFilmBundleArchive } from './filmBundleArchive.js';
 import { filmBibleMedia, filmBundleMediaAreas, filmTakeReferences } from './filmBundleReferences.js';
 import { sanitizeCollection } from '../mediaCollections/collectionStore.js';
-import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
+import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 
 const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().min(1).max(100),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), createdFromVersionId: z.string().regex(DRAFT_ID_RE).nullable().optional(),

@@ -1,7 +1,7 @@
 // Zod request schemas for the continuous video episode routes.
 
 import { z } from './schema/index.js';
-import { MIN_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES } from './videoContinuity.js';
+import { MIN_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES } from './video/videoContinuity.js';
 import { CONTINUOUS_VIDEO_BACKENDS } from './continuousVideoBackends.js';
 
 const lineSchema = z.object({

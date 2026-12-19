@@ -7,7 +7,7 @@
  * that over the whole accumulated clip, so picture and sound drift each round.
  * Conditioning is untouched; this changes DELIVERY — the source span comes
  * from the source file, the new span from the render, joined at the seam
- * (layout math: `planExtendSplice` in lib/videoContinuity.js).
+ * (layout math: `planExtendSplice` in lib/video/videoContinuity.js).
  *
  * Best-effort by design: any failure (no ffmpeg, an unprobeable clip, a layout
  * that doesn't match, an encode that doesn't verify) leaves the model's own
@@ -24,7 +24,7 @@ import {
   hasAudioStream, bt709TagFilter, buildExtendSpliceArgs, buildExtendNewSpanArgs, buildExtendCopyArgs,
   buildExtendConcatList, installEncodedVideo,
 } from '../../lib/ffmpeg.js';
-import { continuationContract, planExtendSplice } from '../../lib/videoContinuity.js';
+import { continuationContract, planExtendSplice } from '../../lib/video/videoContinuity.js';
 import { extendMasterPath } from './extendMaster.js';
 
 /** Linear crossfade at the source/generated audio seam (~one 25 Hz audio token). */

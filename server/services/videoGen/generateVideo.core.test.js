@@ -8,7 +8,7 @@ import { basename, join } from 'path';
 import { tmpdir, totalmem } from 'os';
 import { randomUUID } from 'crypto';
 // Pure table, no mocking involved — a static import survives vi.resetModules().
-import { INSPIRE_DEFAULT_IMAGE_STRENGTH } from '../../lib/videoReferenceModes.js';
+import { INSPIRE_DEFAULT_IMAGE_STRENGTH } from '../../lib/video/videoReferenceModes.js';
 
 // vi.mock factories are hoisted above imports; the shared fixtures module is
 // loaded the same way so its state objects outlive vi.resetModules().

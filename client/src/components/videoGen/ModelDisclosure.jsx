@@ -10,7 +10,7 @@
 //     derived from the model's display name, its repo slug, or a sibling model.
 //   - Backend wording is rendered verbatim from the server payload
 //     (`status.backendDisclosures`), so the policy-scope language lives in one
-//     place (server/lib/videoDisclosure.js) and can't drift here.
+//     place (server/lib/video/videoDisclosure.js) and can't drift here.
 //
 // It is deliberately NOT part of `ModelSelect` — that component selects models
 // and must stay a plain picker. License terms are informational links only;

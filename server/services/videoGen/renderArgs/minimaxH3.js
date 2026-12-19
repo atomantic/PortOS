@@ -162,7 +162,7 @@ export const buildMiniMaxH3Args = async ({ historyContext, speedProfile, model, 
     args.push('--speed-profile', speedProfile.id, '--speed-adapter', speedProfile.adapterPath);
   }
   for (const l of loras ?? []) args.push('--lora', l.path, '--lora-scale', String(l.strength));
-  // Substituted prompt conditioner (lib/videoTextEncoders.js). Absent for the
+  // Substituted prompt conditioner (lib/video/videoTextEncoders.js). Absent for the
   // stock choice, so the argv of an unswapped render is byte-identical to what
   // it was before this feature existed. `textEncoder.paths` were already
   // resolved against the HF cache by generateVideo — the helper never downloads.

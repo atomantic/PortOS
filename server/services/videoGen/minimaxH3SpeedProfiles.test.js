@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { resolveTestPython } from '../../lib/testHelper.js';
 import { MINIMAX_H3_LIGHTX2V_PROFILE as profile } from '../../lib/minimaxH3SpeedProfiles.js';
-import { resolveVideoSampler } from '../../lib/videoSpeedProfiles.js';
+import { resolveVideoSampler } from '../../lib/video/videoSpeedProfiles.js';
 import { prepareMiniMaxH3SpeedProfile } from './ensureWeights.js';
 import { prepareVideoGenParams, validateVideoRetryParams } from './prepareParams.js';
 import { buildArgs } from './renderArgs.js';

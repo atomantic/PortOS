@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import AdvancedParamsPanel from './AdvancedParamsPanel';
 
 // Every model reaching the client carries a server-resolved `supportedModes`
-// (server/lib/videoModeProfiles.js, #3737) — fixtures carry it as payloads do.
+// (server/lib/video/videoModeProfiles.js, #3737) — fixtures carry it as payloads do.
 const MLX_MODES = ['text', 'image', 'fflf', 'extend'];
 
 const baseProps = {

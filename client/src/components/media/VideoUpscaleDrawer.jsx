@@ -15,7 +15,7 @@
  * existing reactive local-state update (no refetch).
  */
 import { useState, useEffect, useCallback } from 'react';
-import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION, DEFAULT_REALESRGAN_MODEL } from '../../../../server/lib/videoGenRequestFields.js';
+import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION, DEFAULT_REALESRGAN_MODEL } from '../../../../server/lib/video/videoGenRequestFields.js';
 import { Loader2 } from '../icons';
 import Drawer from '../Drawer';
 import toast from '../ui/Toast';

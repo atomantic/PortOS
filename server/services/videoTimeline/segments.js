@@ -33,12 +33,12 @@ import { join, resolve as resolvePath, sep } from 'path';
 import { PATHS, isTopLevelEntryName } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { clamp } from '../../lib/vectorMath.js';
-import { fitFades } from '../../lib/videoTimelineFades.js';
-import { isValidVideoHistoryId } from '../../lib/videoHistoryReadValidation.js';
-import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/videoTimelineConstraints.js';
-export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/videoTimelineConstraints.js';
+import { fitFades } from '../../lib/video/videoTimelineFades.js';
+import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
+import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/video/videoTimelineConstraints.js';
+export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/video/videoTimelineConstraints.js';
 
-export { fitFades } from '../../lib/videoTimelineFades.js';
+export { fitFades } from '../../lib/video/videoTimelineFades.js';
 
 export const TIMELINE_SCHEMA_VERSION = 2;
 

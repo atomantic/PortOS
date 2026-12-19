@@ -3,7 +3,7 @@
 // oracle: every generated field must parse each probe exactly as before.
 import { describe, expect, it } from 'vitest';
 import { z } from './schema/index.js';
-import { generateBodySchema } from './videoGenValidation.js';
+import { generateBodySchema } from './video/videoGenValidation.js';
 import { musicVideoVideoSettingsSchema } from './musicVideo/musicVideoValidation.js';
 import { musicVideoSceneClipRenderSchema } from './musicVideo/routeValidation/scenes.js';
 import { HIGGSFIELD_VIDEO_MODEL_IDS } from './higgsfieldVideoModels.js';

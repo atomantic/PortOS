@@ -271,7 +271,7 @@ describe('local video failure holds', () => {
   });
 
   it('uses structured signal evidence and ignores advisory text when no cause was found', async () => {
-    const { createVideoDiagnosticTail } = await import('../../lib/videoFailure.js');
+    const { createVideoDiagnosticTail } = await import('../../lib/video/videoFailure.js');
     const ids = await submitMany(6);
     const causes = ['OutOfMemory', 'InnocentVictim', null, 'Timeout', 'Timeout'];
     for (const [i, cause] of causes.entries()) {

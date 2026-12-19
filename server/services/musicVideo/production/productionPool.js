@@ -35,7 +35,7 @@ import { falSceneTake, isPerformanceScene, performanceBlockedReason, runwayScene
 import { isContinuingScene } from '../../../lib/musicVideo/musicVideoSourceTake.js';
 import { getRunwayVideoModel } from '../../../lib/runwayVideoModels.js';
 import { supportsCloudModelOverride } from '../../../lib/imageGenCapabilities.js';
-import { resolveVideoSupportedModes } from '../../../lib/videoModeProfiles.js';
+import { resolveVideoSupportedModes } from '../../../lib/video/videoModeProfiles.js';
 import { isHardwareCompatible } from '../../../lib/systemCapabilities.js';
 import { poolHasRoute, routeKey } from './production.js';
 import { supportsSourceAudioWindow } from '../../federatedMedia/sourceAudio.js';

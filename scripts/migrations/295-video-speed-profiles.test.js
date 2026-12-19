@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import migration from './295-video-speed-profiles.js';
-import { VIDEO_SPEED_PROFILES } from '../../server/lib/videoSpeedProfiles.js';
+import { VIDEO_SPEED_PROFILES } from '../../server/lib/video/videoSpeedProfiles.js';
 
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));

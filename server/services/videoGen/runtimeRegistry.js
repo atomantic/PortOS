@@ -23,7 +23,7 @@ const LTX2_EXPECTED_REVISION = '1192051fd380e0501adb5f3c0e9a216e679cb123';
 export const LTX25_VENV_PYTHON = join(homedir(), '.portos', 'ltx-2.5-mlx', '.venv', 'bin', 'python3');
 export const LTX25_REPO_DIR = join(homedir(), '.portos', 'ltx-2.5-mlx');
 export const LTX25_EXPECTED_REVISION = '6a25c29131bb5a99720f1d3a668b5bd435188a00';
-// Shim roots for a substituted prompt conditioner (lib/videoTextEncoders.js).
+// Shim roots for a substituted prompt conditioner (lib/video/videoTextEncoders.js).
 // Unlike the H3 sibling below — which composes a whole checkpoint root and
 // replaces only `text_encoder/` — an ltx25 shim is a standalone Gemma 4
 // checkpoint directory the runner points the pack's PromptEncoder at, so
@@ -59,7 +59,7 @@ export const MINIMAX_H3_LORA_PROBE_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'm
 export const MINIMAX_H3_REPO_DIR = join(homedir(), '.portos', 'minimax-h3-mlx');
 export const MINIMAX_H3_EXPECTED_REVISION = 'fcd9e9b79a1d6018d91ac477c0968de1fa067e49';
 // Composed checkpoint roots for a substituted prompt conditioner
-// (lib/videoTextEncoders.js). Each is a tree of symlinks into the upstream
+// (lib/video/videoTextEncoders.js). Each is a tree of symlinks into the upstream
 // FL2VA snapshot with only `text_encoder/` replaced, so the pinned runtime's
 // own `from_pretrained` loads it unmodified. Deliberately OUTSIDE
 // MINIMAX_H3_REPO_DIR: anything written inside the checkout would show up as

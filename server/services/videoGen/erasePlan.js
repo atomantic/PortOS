@@ -6,7 +6,7 @@
  * fal.ai queue worker.
  */
 
-export { ERASE_METHODS, DEFAULT_ERASE_METHOD } from '../../lib/videoGenRequestFields.js';
+export { ERASE_METHODS, DEFAULT_ERASE_METHOD } from '../../lib/video/videoGenRequestFields.js';
 
 export const VIDEO_ERASE_JOB_KIND = 'video-erase';
 

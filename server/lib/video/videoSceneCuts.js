@@ -9,7 +9,7 @@
  * Used to hand a code model a reference clip's cut rhythm (codeAnimation/referenceVideo.js) and to
  * place a multi-shot Music Video take on its shots (#16128).
  */
-import { FFMPEG_SCAN_TIMEOUT_MS, findFfmpeg, runFfmpegProcess } from './ffmpeg.js';
+import { FFMPEG_SCAN_TIMEOUT_MS, findFfmpeg, runFfmpegProcess } from '../ffmpeg.js';
 
 /** ffmpeg scene score above which a frame change counts as a cut. */
 export const SCENE_CUT_THRESHOLD = 0.3;

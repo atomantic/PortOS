@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import migration from './238-video-finish-profiles.js';
-import { VIDEO_FINISH_PROFILES } from '../../server/lib/videoFinishProfiles.js';
+import { VIDEO_FINISH_PROFILES } from '../../server/lib/video/videoFinishProfiles.js';
 
 const writeJson = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n');
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));

@@ -5,7 +5,7 @@
 
 import { supportsLtxDiffusionDecoder } from '../../../server/lib/ltxVideoDecoder.js';
 import { IC_LORA_MODES } from '../../../server/lib/icLoraRegistry.js';
-import { MAX_REFERENCE_IMAGE_UPLOADS } from '../../../server/lib/videoGenRequestFields.js';
+import { MAX_REFERENCE_IMAGE_UPLOADS } from '../../../server/lib/video/videoGenRequestFields.js';
 import { isDefaultA2vLoraStages } from './videoLoraStages.js';
 import { composeStyledPrompt, stylePromptAdditions } from './composeStyledPrompt';
 import { universeStylePreset, withUniverseLabel } from './universeStylePreset.js';

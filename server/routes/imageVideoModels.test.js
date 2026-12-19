@@ -48,7 +48,7 @@ const H3_TEXT_ENCODERS = [
     description: 'Alternative prompt conditioner', sizeBytes: 51_000_000_000,
   },
 ];
-vi.mock('../lib/videoTextEncoders.js', () => ({
+vi.mock('../lib/video/videoTextEncoders.js', () => ({
   videoTextEncoderOptions: (model) => model?.runtime === 'minimax_h3' ? H3_TEXT_ENCODERS : [],
   publicTextEncoderOption: (entry) => ({
     id: entry.id,

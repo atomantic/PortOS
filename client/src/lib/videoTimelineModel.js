@@ -1,13 +1,13 @@
 /**
  * Pure model helpers for the layered video timeline (schemaVersion 2).
  *
- * Mirrors server/lib/videoTimelineConstraints.js so the browser preview and
+ * Mirrors server/lib/video/videoTimelineConstraints.js so the browser preview and
  * the ffmpeg export make the SAME cut, geometry, and mix decisions — the whole
  * point of the lane model is that what the editor shows is what renders. When
  * a rule changes on one side (fade curve, overlay placement, asset kinds),
  * change it on the other in the same commit. Fade fitting is shared through
- * server/lib/videoTimelineFades.js rather than mirrored, and so are the
- * source-span rules (server/lib/videoTimelineSourceSpans.js): the export clamps
+ * server/lib/video/videoTimelineFades.js rather than mirrored, and so are the
+ * source-span rules (server/lib/video/videoTimelineSourceSpans.js): the export clamps
  * a clip trim to the history clip's real length and a bed to its file's real
  * length, so the preview plays `resolvePlaybackLanes()` — authored lanes run
  * through those same rules — never the authored values directly.
@@ -17,14 +17,14 @@
  */
 
 import { clamp } from './formatters';
-import { fitFades } from '../../../server/lib/videoTimelineFades.js';
+import { fitFades } from '../../../server/lib/video/videoTimelineFades.js';
 
 import {
   historySourceDuration,
   resolveClipSpan,
   resolveStillFades,
   resolveAudioSpan,
-} from '../../../server/lib/videoTimelineSourceSpans.js';
+} from '../../../server/lib/video/videoTimelineSourceSpans.js';
 
 
 export { historySourceDuration };
@@ -231,7 +231,7 @@ export const withKeys = (entries, prefix) => (entries || []).map((e, idx) => ({ 
 /**
  * Shrink a fade pair that no longer fits its own duration, scaling both
  * proportionally so the author's balance survives. Uses the shared
- * `fitFades` (`server/lib/videoTimelineFades.js`) — ffmpeg's `fade`
+ * `fitFades` (`server/lib/video/videoTimelineFades.js`) — ffmpeg's `fade`
  * renders the whole segment black when its start time goes negative, and the
  * persist-time validator rejects an over-long pair outright, so the editor
  * shrinks rather than letting the PATCH 400 mid-edit.

@@ -165,7 +165,7 @@ export const generateSchema = z.object({
     sceneId: z.string().min(1).max(200),
     catalogBasis: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     // Selective section revision (#9011): see the matching comment on the
-    // video route's musicVideo schema (server/lib/videoGenValidation.js).
+    // video route's musicVideo schema (server/lib/video/videoGenValidation.js).
     revisionId: z.string().min(1).max(200).optional(),
     // #11173: 'end' files the render as the scene's style-break end frame
     // (an `endImage` take) instead of its start frame.

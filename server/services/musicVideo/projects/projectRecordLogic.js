@@ -1,5 +1,5 @@
 /** Music Video project creation, patching, storage and peer merge shared by both stores. */
-import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION } from '../../../lib/videoGenRequestFields.js';
+import { DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION } from '../../../lib/video/videoGenRequestFields.js';
 import { festivalPacketSchema } from '../../../lib/musicVideo/musicVideoFestivalPacket.js';
 import { normalizeFestivalVariants } from '../../../lib/musicVideo/musicVideoFestivalVariants.js';
 import { normalizeMakingOfStory } from '../../../lib/musicVideo/musicVideoMakingOfStory.js';

@@ -13,7 +13,7 @@ import {
 } from '../../lib/fileUtils.js';
 import { isMiniMaxH3Runtime } from '../../lib/runners.js';
 import { FEDERATED_MEDIA_WIRE_VERSION, isMultiInputRole } from '../../lib/federatedMediaWire.js';
-import { resolveVideoSupportedModes } from '../../lib/videoModeProfiles.js';
+import { resolveVideoSupportedModes } from '../../lib/video/videoModeProfiles.js';
 import { findFederatedMediaAsset, sweepFederatedMediaAssets } from './assetStore.js';
 import { gpuReservationState } from '../gpuReservation.js';
 import {

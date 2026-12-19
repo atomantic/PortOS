@@ -13,7 +13,7 @@
  * owns staged uploads and the render adapter uses resolved paths.
  *
  * Dependency-free apart from the error leaf and the registry's pure per-runtime
- * mode table (`lib/videoModeProfiles.js`), which keeps it importable from
+ * mode table (`lib/video/videoModeProfiles.js`), which keeps it importable from
  * `prepareParams.js` without dragging in `local.js` — the module suites mock
  * `local.js` wholesale, and a mocked rule table is no rule table at all.
  *
@@ -33,10 +33,10 @@
  * them, and the copies had already drifted into different rules.
  */
 
-import { continuityRequestViolation } from '../../lib/videoContinuity.js';
+import { continuityRequestViolation } from '../../lib/video/videoContinuity.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { VIDEO_RUNTIME_MODES, resolveVideoSupportedModes } from '../../lib/videoModeProfiles.js';
-import { i2vReferenceModeViolation } from '../../lib/videoReferenceModes.js';
+import { VIDEO_RUNTIME_MODES, resolveVideoSupportedModes } from '../../lib/video/videoModeProfiles.js';
+import { i2vReferenceModeViolation } from '../../lib/video/videoReferenceModes.js';
 
 // H3's fl2va path conditions on up to two keyframes anchored at the first and
 // last latent frame — so text, image (first only) and FFLF (first + last) all
@@ -272,7 +272,7 @@ export const videoModeContractError = ({
  * lacks it, else null.
  *
  * An entry that declares no `supportedModes` resolves them from its runtime
- * (lib/videoModeProfiles.js) rather than being waved through as unconstrained,
+ * (lib/video/videoModeProfiles.js) rather than being waved through as unconstrained,
  * so both boundaries and the client's picker read one answer — which is why this
  * is one function rather than a rule re-typed per runtime.
  */
@@ -295,7 +295,7 @@ export const videoChainUnsupportedError = (model) => {
  * per-runtime mode/source pairing (which is why it returns null for a runtime
  * with no row), while this axis is orthogonal and applies to EVERY runtime —
  * `anchor` is the universal default, and any other value has to be earned. The
- * rule itself is stated once, purely, in `lib/videoReferenceModes.js` so the
+ * rule itself is stated once, purely, in `lib/video/videoReferenceModes.js` so the
  * client can preview the same verdict; this only wraps the verdict in the
  * ServerError the route and the render boundary throw.
  *

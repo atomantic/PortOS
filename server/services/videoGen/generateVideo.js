@@ -1,7 +1,7 @@
 import { listVideoModels, resolveVideoModel, defaultVideoModelId } from './modelCatalog.js';
 import { prepareVideoConditioningMedia } from './conditioningMedia.js';
 import { planVideoBatch, validateVideoBatch } from './batch.js';
-import { normalizeVideoFailure } from '../../lib/videoFailure.js';
+import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 /**
  * Video Gen — local render runner (mlx_video on macOS, diffusers on Windows).
  *
@@ -27,7 +27,7 @@ import { federatedSourceAudioSchema } from '../../lib/federatedMediaWire.js';
 import { wan22FrameCountError } from './wan22Controls.js';
 import {
   isDefaultI2vReferenceMode, normalizeI2vReferenceMode, resolveI2vReferenceStrength,
-} from '../../lib/videoReferenceModes.js';
+} from '../../lib/video/videoReferenceModes.js';
 import { videoGenEvents } from './events.js';
 import { broadcastSse, dispatchCanceledJob, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { getTextEncoderSpec, isHfRepoId } from '../../lib/mediaModels.js';
@@ -41,7 +41,7 @@ import { weaveLoraTriggers } from '../../lib/loraTriggers.js';
 import { isLtx2FamilyRuntime } from '../../lib/runners.js';
 import {
   resolveVideoTextEncoder,
-} from '../../lib/videoTextEncoders.js';
+} from '../../lib/video/videoTextEncoders.js';
 import {
   isIcLoraMode, icLoraSpecForMode, icLoraSupportsRuntime, icLoraFrameIssue, resolveIcLoraWeight,
 } from '../../lib/icLoraWeights.js';
@@ -52,7 +52,7 @@ import {
 } from './runtimes.js';
 import { getSettings } from '../settings.js';
 import { loadHistory, saveHistory, mutateVideoHistory, getHistoryItem } from './history.js';
-import { sanitizeContinuation } from '../../lib/videoContinuationProvenance.js';
+import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenance.js';
 import { snapVideoCanvas } from '../../lib/mediaModels/videoCanvas.js';
 import { VIDEO_MODE_GATED_RUNTIMES, videoContinuityContractError } from './modeContract.js';
 import { videoJobState, beginPreparation } from './jobState.js';
@@ -69,10 +69,10 @@ import { resolvePinnedSnapshotPath } from './pinnedSnapshot.js';
 import {
   resolveVideoSpeedProfile, speedProfileDeclineReason, resolveVideoSampler,
   inferEffectiveVideoMode,
-} from '../../lib/videoSpeedProfiles.js';
-import { isDefaultVideoStreamingMode } from '../../lib/videoStreamingMode.js';
+} from '../../lib/video/videoSpeedProfiles.js';
+import { isDefaultVideoStreamingMode } from '../../lib/video/videoStreamingMode.js';
 import { isMiniMaxH3SpeedProfileRequest } from '../../lib/minimaxH3SpeedProfiles.js';
-import { extendLatentFrames, supportsContextWindow, resolveContinuityRequest } from '../../lib/videoContinuity.js';
+import { extendLatentFrames, supportsContextWindow, resolveContinuityRequest } from '../../lib/video/videoContinuity.js';
 import { carriedPromptAdditions, promptAddition, sentPromptRecord } from '../../lib/modelInput.js';
 // Re-export the extracted runtime + history surface so existing deep imports
 // (`from '../videoGen/local.js'`) keep resolving every symbol they used to.

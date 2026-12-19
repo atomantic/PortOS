@@ -1,15 +1,15 @@
 // Zod schemas for media job queue queries, prompt tools, cancellation, and retry overrides.
 
 import { z } from './schema/index.js';
-import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
-import { a2vLoraStageStrengthsSchema } from './videoLoraStageValidation.js';
+import { historyRecordIdSchema } from './video/videoHistoryReadValidation.js';
+import { a2vLoraStageStrengthsSchema } from './video/videoLoraStageValidation.js';
 import { universeVisualProfileSchema } from './universeVisualProfileValidation.js';
 import { CODEX_EFFORT_LEVELS } from './provider/providerModels.js';
-import { I2V_REFERENCE_MODES } from './videoReferenceModes.js';
-import { VIDEO_TILING_MODES } from './videoTiling.js';
-import { VIDEO_STREAMING_MODES, isDefaultVideoStreamingMode } from './videoStreamingMode.js';
+import { I2V_REFERENCE_MODES } from './video/videoReferenceModes.js';
+import { VIDEO_TILING_MODES } from './video/videoTiling.js';
+import { VIDEO_STREAMING_MODES, isDefaultVideoStreamingMode } from './video/videoStreamingMode.js';
 import { imageEdgeSchema } from './sharedSchemas.js';
-import { MAX_CONTEXT_FRAMES } from './videoContinuity.js';
+import { MAX_CONTEXT_FRAMES } from './video/videoContinuity.js';
 
 const optionalTrimmed = z.string().max(256).optional().transform((s) => {
   const v = (s ?? '').trim();

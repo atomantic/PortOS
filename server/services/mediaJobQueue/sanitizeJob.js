@@ -1,6 +1,6 @@
 import { retryPromptParts } from './retryPrompt.js';
 import { videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
-import { sanitizeContinuation } from '../../lib/videoContinuationProvenance.js';
+import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenance.js';
 import { effectiveJobPrompt } from '../../lib/federatedMediaWire.js';
 import { videoHoldSchema } from './videoHolds.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';

@@ -14,7 +14,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { repoForModel, getTextEncoderSpec, isHfRepoId } from '../../lib/mediaModels.js';
 import { IC_LORA_WEIGHT_KEYS, icLoraSpecByKey, icLoraRepos } from '../../lib/icLoraWeights.js';
-import { downloadableVideoTextEncoders, downloadableVideoTextEncoder } from '../../lib/videoTextEncoders.js';
+import { downloadableVideoTextEncoders, downloadableVideoTextEncoder } from '../../lib/video/videoTextEncoders.js';
 import { isPinnedMiniMaxH3SpeedProfile } from '../../lib/minimaxH3SpeedProfiles.js';
 import {
   inspectModelCache, verifyModelCache, repairModelCache,
@@ -214,7 +214,7 @@ export const icLoraSpecFromParam = (key) => {
   return spec;
 };
 
-// Registry id → substitutable prompt-conditioner entry (lib/videoTextEncoders.js).
+// Registry id → substitutable prompt-conditioner entry (lib/video/videoTextEncoders.js).
 export const textEncoderFromParam = (id) => {
   const entry = downloadableVideoTextEncoder(id);
   if (!entry) {

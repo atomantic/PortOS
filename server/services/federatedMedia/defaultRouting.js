@@ -1,4 +1,4 @@
-import { isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
+import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 /**
  * Server-owned default provider routing for UNATTENDED media jobs.
  *

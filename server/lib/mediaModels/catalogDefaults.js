@@ -2,9 +2,9 @@
 
 import { MOSS_IMAGE_MODEL_ID, MINIMAX_H3_IMAGE_MODEL_ID } from '../imageRuntimeRemedies.js';
 import { flux2RepoRevision, diffusersRepoRevision } from '../runners.js';
-import { applyVideoDisclosures } from '../videoDisclosure.js';
-import { applyVideoFinishProfiles } from '../videoFinishProfiles.js';
-import { applyVideoSpeedProfiles } from '../videoSpeedProfiles.js';
+import { applyVideoDisclosures } from '../video/videoDisclosure.js';
+import { applyVideoFinishProfiles } from '../video/videoFinishProfiles.js';
+import { applyVideoSpeedProfiles } from '../video/videoSpeedProfiles.js';
 import { applyMiniMaxH3MemoryProfiles } from '../minimaxH3Memory.js';
 import { LTX25_MLX_Q8_ID, LTX25_MLX_Q8_WEIGHTS } from '../ltx25MlxWeights.js';
 
@@ -429,12 +429,12 @@ export const DEFAULT_REGISTRY = {
   _doc: 'PortOS media model registry. Edit to add models, tune defaults, or switch the text encoder. Restart the server to apply changes.',
   video: {
     // `applyVideoDisclosures` attaches the shipped provenance/licensing block
-    // (lib/videoDisclosure.js) to each entry, so the seed written on a fresh
+    // (lib/video/videoDisclosure.js) to each entry, so the seed written on a fresh
     // install and the in-memory defaults carry the same disclosure without repeating it inline here.
     // `applyVideoFinishProfiles` attaches the shipped draft → delivery
-    // `finishModelId` edges (lib/videoFinishProfiles.js) the same way, so the
+    // `finishModelId` edges (lib/video/videoFinishProfiles.js) the same way, so the
     // Finish relationship is declared in one place instead of inline here.
-    // `applyVideoSpeedProfiles` (lib/videoSpeedProfiles.js) is the third such
+    // `applyVideoSpeedProfiles` (lib/video/videoSpeedProfiles.js) is the third such
     // decorator: it attaches the shipped `speedProfiles` a model offers, pin-
     // guarded on repo AND revision so a re-pointed entry keeps no schedule
     // claim we can't back.

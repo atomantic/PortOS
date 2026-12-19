@@ -9,7 +9,7 @@ import { videoCanvasSchema } from '../mediaModels/videoCanvas.js';
 import {
   RUNWAY_VIDEO_REFERENCE_MAX_BYTES, runwayCreativeGenerateSchema, runwayCreativePreviewResponseSchema, runwayCreativePreviewSchema, runwayCreativeUploadGenerateSchema,
 } from '../runwayCreativeValidation.js';
-import { promptPreviewBodySchema } from '../videoGenValidation.js';
+import { promptPreviewBodySchema } from '../video/videoGenValidation.js';
 import { cancelOperation, jsonBody, queryParameters, summarized, validationFailure } from './shared.js';
 
 const imageGenerateBody = { schema: zodToOpenApiSchema(imageGenerateSchema, { io: 'input' }) };

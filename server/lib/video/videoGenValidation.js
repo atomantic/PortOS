@@ -2,19 +2,19 @@
  * Zod schemas for video generation routes (`routes/videoGen.js`) and shot-card clip submission (`services/musicVideo/sceneCardRender.js`).
  */
 
-import { LTX_VIDEO_DECODERS } from './ltxVideoDecoder.js';
-import { z } from './schema/index.js';
+import { LTX_VIDEO_DECODERS } from '../ltxVideoDecoder.js';
+import { z } from '../schema/index.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
-import { VIDEO_GEN_MODES } from './generationModes.js';
+import { VIDEO_GEN_MODES } from '../generationModes.js';
 import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLoraStageValidation.js';
-import { grokVideoLengthSchema, modelDownloadQuerySchema } from './sharedSchemas.js';
-import { HANDHELD_SEED_MAX } from './handheldCamera.js';
-import { JSON_BODY_LIMIT_BYTES } from './uploadLimits.js';
-import { VERTICAL_RATIO_IDS } from './verticalReframe.js';
+import { grokVideoLengthSchema, modelDownloadQuerySchema } from '../sharedSchemas.js';
+import { HANDHELD_SEED_MAX } from '../handheldCamera.js';
+import { JSON_BODY_LIMIT_BYTES } from '../uploadLimits.js';
+import { VERTICAL_RATIO_IDS } from '../verticalReframe.js';
 import {
   REACTOR_MAX_CLIP_ID_LENGTH, REACTOR_MIN_CLIP_SECONDS, REACTOR_MAX_CLIP_SECONDS,
   REACTOR_ASPECTS,
-} from './reactorVideoClip.js';
+} from '../reactorVideoClip.js';
 import { MIN_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES } from './videoContinuity.js';
 import { I2V_REFERENCE_MODES } from './videoReferenceModes.js';
 import {
@@ -26,16 +26,16 @@ import {
   FAL_SEEDVR2_TARGET_RESOLUTIONS, REALESRGAN_MODEL_IDS,
   ERASE_METHODS, DEFAULT_ERASE_METHOD,
 } from './videoGenRequestFields.js';
-import { IC_LORA_MODE_VALUES, listIcLoraRemixModes } from './icLoraWeights.js';
+import { IC_LORA_MODE_VALUES, listIcLoraRemixModes } from '../icLoraWeights.js';
 import { VIDEO_STREAMING_MODES } from './videoStreamingMode.js';
-import { FEDERATED_MEDIA_MAX_VIDEO_FRAMES } from './federatedMediaWire.js';
-import { continuityShotSchema } from './continuityValidation.js';
-import { promptAdditionsSchema } from './modelInput.js';
+import { FEDERATED_MEDIA_MAX_VIDEO_FRAMES } from '../federatedMediaWire.js';
+import { continuityShotSchema } from '../continuityValidation.js';
+import { promptAdditionsSchema } from '../modelInput.js';
 import { VIDEO_TILING_MODES } from './videoTiling.js';
-import { RUNWAY_SPECIAL_VIDEO_MODES, RUNWAY_ACT_TWO_RATIOS, RUNWAY_ALEPH_ASPECTS } from './runwaySpecialVideoModels.js';
-import { HIGGSFIELD_VIDEO_MODEL_IDS, HIGGSFIELD_VIDEO_RESOLUTIONS } from './higgsfieldVideoModels.js';
-import { GOOGLE_VIDEO_MODEL_IDS, GOOGLE_VIDEO_RESOLUTIONS } from './googleVideoModels.js';
-import { hostedClipFieldSchemas } from './hostedVideoClipFields.js';
+import { RUNWAY_SPECIAL_VIDEO_MODES, RUNWAY_ACT_TWO_RATIOS, RUNWAY_ALEPH_ASPECTS } from '../runwaySpecialVideoModels.js';
+import { HIGGSFIELD_VIDEO_MODEL_IDS, HIGGSFIELD_VIDEO_RESOLUTIONS } from '../higgsfieldVideoModels.js';
+import { GOOGLE_VIDEO_MODEL_IDS, GOOGLE_VIDEO_RESOLUTIONS } from '../googleVideoModels.js';
+import { hostedClipFieldSchemas } from '../hostedVideoClipFields.js';
 
 // Multipart bodies arrive as strings; coerce numerics in the schema. The
 // service layer also coerces, but validating at the route boundary catches
@@ -112,12 +112,12 @@ export const LOCAL_ONLY_VIDEO_PARAMS = Object.freeze({
     try { return JSON.parse(v); } catch { return v; }
   }, a2vLoraStageStrengthsSchema.optional().transform((v) => isDefaultA2vLoraStages(v) ? undefined : v)),
   [VIDEO_GEN_LOCAL_ONLY_FIELDS.TILING]: z.enum(VIDEO_TILING_MODES).optional(),
-  // Which prompt conditioner reads the prompt (lib/videoTextEncoders.js).
+  // Which prompt conditioner reads the prompt (lib/video/videoTextEncoders.js).
   // Validated loosely here and resolved against the MODEL's own option list in
   // the service — the set is per-runtime, so a route-level enum would either
   // have to enumerate every runtime's options or reject a legitimate one.
   [VIDEO_GEN_LOCAL_ONLY_FIELDS.TEXT_ENCODER_ID]: z.string().min(1).max(64).optional(),
-  // Named sampler schedule to render with (lib/videoSpeedProfiles.js). Loosely
+  // Named sampler schedule to render with (lib/video/videoSpeedProfiles.js). Loosely
   // validated here for the same reason as textEncoderId — the option list is
   // per-MODEL. Legacy LTX profiles retain their disclosed fallback. H3's typed
   // adapter/schedule contract refuses incompatible requests before admission.
@@ -286,7 +286,7 @@ export const generateBodySchema = z.object({
   // opts back into last-frame chaining, and absence takes the default. Only
   // meaningful on a runtime with an extend pipeline — elsewhere it's ignored,
   // not rejected for legacy requests. Explicit window admission is enforced
-  // separately and never silently falls back. See lib/videoContinuity.js.
+  // separately and never silently falls back. See lib/video/videoContinuity.js.
   contextFrames: optionalInt(MIN_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES, 'contextFrames'),
   // History id of a prior render to extend natively (ltx2 runtime only —
   // routes through ExtendPipeline.extend_from_video which conditions on

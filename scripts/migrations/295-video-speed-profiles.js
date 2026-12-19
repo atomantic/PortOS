@@ -26,7 +26,7 @@
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
-import { applyVideoSpeedProfiles } from '../../server/lib/videoSpeedProfiles.js';
+import { applyVideoSpeedProfiles } from '../../server/lib/video/videoSpeedProfiles.js';
 import { LEGACY_VIDEO_BUCKET_KEYS, VIDEO_BUCKETS } from '../../server/lib/mediaModelBuckets.js';
 
 const REL_PATH = 'data/media-models.json';

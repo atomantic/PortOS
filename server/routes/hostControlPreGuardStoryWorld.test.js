@@ -43,7 +43,7 @@ vi.mock('../services/videoGen/continuousVideo.js', () => ({
   attachEpisodeSseClient: vi.fn(() => false),
   CONTINUOUS_VIDEO_BACKENDS: ['local', 'reactor', 'fal'],
 }));
-vi.mock('../lib/videoPromptLinter.js', () => ({ lintClips: vi.fn(() => ({ pass: true })) }));
+vi.mock('../lib/video/videoPromptLinter.js', () => ({ lintClips: vi.fn(() => ({ pass: true })) }));
 vi.mock('../services/fableLoom/index.js', () => ({ startFalVideoAutomation: effects.falVideo }));
 vi.mock('../services/writersRoom/liveDirector.js', () => ({ sendToCreativeDirector: effects.cdSend }));
 vi.mock('../services/writersRoom/local.js', () => ({}));

@@ -1,5 +1,5 @@
 import { ServerError } from '../../lib/errorHandler.js';
-import { assertA2vLoraStageRequest, isDefaultA2vLoraStages } from '../../lib/videoLoraStageValidation.js';
+import { assertA2vLoraStageRequest, isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 
 
 export async function validateA2vLoraStages(options) {

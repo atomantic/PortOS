@@ -55,12 +55,12 @@
  *       absent key means "not established" — the UI renders it as Unknown
  *       rather than guessing. Canonical fields (repo/revision/runtime/memoryGb/
  *       supportedModes/requiredWeights/repoFiles) are NOT duplicated inside it. Shipped
- *       values live in lib/videoDisclosure.js and are backfilled at load.
+ *       values live in lib/video/videoDisclosure.js and are backfilled at load.
  *       `finishModelId` (optional, issue #3696) names the delivery model a
- *       fast draft entry finishes into — declared in lib/videoFinishProfiles.js,
+ *       fast draft entry finishes into — declared in lib/video/videoFinishProfiles.js,
  *       backfilled at load, and validated (invalid edges are dropped, loudly).
  *       `supportedModes` (issue #3737) is resolved for EVERY entry by
- *       getVideoModels() from lib/videoModeProfiles.js's per-runtime table when
+ *       getVideoModels() from lib/video/videoModeProfiles.js's per-runtime table when
  *       the entry doesn't declare its own, so no consumer has to treat "absent"
  *       as "supports everything". A declared list always wins.
  *   - video.defaultMlx / video.defaultCuda: id of the default model
@@ -88,7 +88,7 @@ import {
   resolveVideoBucketKey,
 } from './mediaModelBuckets.js';
 import { ServerError } from './errorHandler.js';
-import { applyVideoSupportedModes } from './videoModeProfiles.js';
+import { applyVideoSupportedModes } from './video/videoModeProfiles.js';
 import {
   captureSystemCapabilities,
   hardwareRequirementsForMediaModel,
@@ -98,7 +98,7 @@ import {
 import { isNonBlankStr } from './textUtils.js';
 import { DEFAULT_REGISTRY } from './mediaModels/catalogDefaults.js';
 import { normalizeRegistry } from './mediaModels/upgrades.js';
-import { isInstalledOnlyVideoModel } from './videoModelOffer.js';
+import { isInstalledOnlyVideoModel } from './video/videoModelOffer.js';
 
 export { isFlux2, isZImage, isErnie, isHiDream, isQwen } from './runners.js';
 export {
@@ -586,7 +586,7 @@ export const getDefaultVideoModelId = (capabilities = captureSystemCapabilities(
   const selected = candidates.find((id) => compatible.some((model) => model.id === id));
   if (selected) return selected;
   // Fall back to a model PortOS still offers for download before an
-  // installed-only one (lib/videoModelOffer.js).
+  // installed-only one (lib/video/videoModelOffer.js).
   const fallback = (compatible.find((model) => !isInstalledOnlyVideoModel(model)) || compatible[0])?.id;
   if (fallback) {
     console.log(`⚠️ Default video model "${preferred || configuredId}" is unavailable or unknown for ${bucket}; falling back to "${fallback}"`);

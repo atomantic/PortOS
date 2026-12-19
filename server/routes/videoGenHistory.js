@@ -16,7 +16,7 @@ import { saveUploadedGalleryVideo, saveUploadedGalleryVideoFile } from '../servi
 import { deleteMediaAnywhere, cancelPendingDelete } from '../services/mediaRemoteDelete.js';
 import { assertMediaDeletable } from '../services/mediaUsage.js';
 import { hostedProviderParamSchema, mediaDeleteQuerySchema } from '../lib/mediaGenerationValidation.js';
-import { historyIdSchema, posterSchema, updatePromptSchema, uploadVideoSchema, visibilitySchema } from '../lib/videoGenValidation.js';
+import { historyIdSchema, posterSchema, updatePromptSchema, uploadVideoSchema, visibilitySchema } from '../lib/video/videoGenValidation.js';
 
 import videoGenGif from './videoGenGif.js';
 

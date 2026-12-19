@@ -17,7 +17,7 @@ import { TEMPLATE_EFFECT_CONTROLS } from './musicVideoTemplateEffects.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT, MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT } from '../referenceLimits.js';
 import { z } from '../schema/index.js';
 import { MUSIC_VIDEO_UPSCALERS } from './musicVideoUpscale.js';
-import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../videoGenRequestFields.js';
+import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../video/videoGenRequestFields.js';
 import { musicVideoImageTreatmentsSchema } from './musicVideoImageTreatmentValidation.js';
 
 export const musicVideoTemplateEffectsSchema = z.object(Object.fromEntries(TEMPLATE_EFFECT_CONTROLS.map(({ id }) => [id, z.number().min(0).max(1).nullable().optional()]))).strict();

@@ -5,10 +5,10 @@
 // touch React state; the page and any future consumer import them directly.
 
 import { isAudioToVideoRuntime, isLtx2FamilyRuntime } from './runnerFamilies';
-import { DEFAULT_CONTEXT_FRAMES, resolveContextFrames } from '../../../server/lib/videoContinuity.js';
+import { DEFAULT_CONTEXT_FRAMES, resolveContextFrames } from '../../../server/lib/video/videoContinuity.js';
 import {
   STOCK_TEXT_ENCODER_ID, SPEED_PROFILE_DEFAULT_ID, isDefaultSpeedProfile, speedProfileAcceptsMode, videoSpeedProfiles,
-} from '../../../server/lib/videoRequestDefaults.js';
+} from '../../../server/lib/video/videoRequestDefaults.js';
 import {
   IC_LORA_MODE_VALUES, isIcLoraMode, icResolutionIssue, listIcLoraRemixModes,
 } from '../../../server/lib/icLoraRegistry.js';
@@ -34,7 +34,7 @@ export const CHUNK_OPTIONS = Array.from({ length: MAX_CHUNKS }, (_, i) => i + 1)
 
 // Continuation context window — how many of the prior chunk's frames each
 // subsequent chunk conditions on. The default and the absent/invalid → default
-// rule (`resolveContextFrames`) are `server/lib/videoContinuity.js`'s own, which
+// rule (`resolveContextFrames`) are `server/lib/video/videoContinuity.js`'s own, which
 // stays the authority: it defaults, clamps, and picks the strategy. The option
 // list is the client's presentation choice, kept inside the route's accepted range
 // by `videoGenParams.test.js`.
@@ -131,7 +131,7 @@ export const supportsVideoAudioPromptControls = (model) => model?.supportsAudioP
 // `server/services/videoGen/modelCatalog.js#decorateVideoModel`, so the picker renders whatever this
 // build's runner can actually key-map and a stale client can't offer one it
 // can't. The "no override" sentinel is the server's own
-// (`server/lib/videoRequestDefaults.js`): the submit builder drops the field
+// (`server/lib/video/videoRequestDefaults.js`): the submit builder drops the field
 // when it holds this value, and the server treats an absent field and this id
 // identically.
 export { STOCK_TEXT_ENCODER_ID };
@@ -155,11 +155,11 @@ export const textEncoderIdFromRecord = (value) => (
 
 // Speed profiles (#4875) follow the SAME shape as the conditioner picker above,
 // and for the same reason: the option list is decorated onto each model entry
-// by the server (`applyVideoSpeedProfiles` in server/lib/videoSpeedProfiles.js),
+// by the server (`applyVideoSpeedProfiles` in server/lib/video/videoSpeedProfiles.js),
 // so the picker offers exactly what this install's registry declares and a
 // stale client can't submit a schedule that no longer exists. The "no
 // override" sentinel (`SPEED_PROFILE_DEFAULT_ID`) and the mode gate are the
-// server's own (`server/lib/videoRequestDefaults.js`): the submit builder drops
+// server's own (`server/lib/video/videoRequestDefaults.js`): the submit builder drops
 // the field when it holds this value, and the server treats absence and this id
 // identically.
 export const DEFAULT_SPEED_PROFILE_ID = SPEED_PROFILE_DEFAULT_ID;
@@ -196,7 +196,7 @@ export const speedProfilesForMode = (model, mode) => {
 // own dispatch: chunk 0 keeps the request's mode, and chunks 1+ re-enter as
 // `extend` on a window-continuity chain or `image` on a frame hop. The
 // window/frame rule mirrors resolveContinuityStrategy in
-// server/lib/videoContinuity.js — the same predicate supportsContextWindow
+// server/lib/video/videoContinuity.js — the same predicate supportsContextWindow
 // already mirrors for the Continuity control above.
 // `hasSourceImage` mirrors the server's own inference for an ABSENT mode
 // (`rest.mode || (rest.sourceImagePath ? 'image' : 'text')`). The panel always
@@ -206,7 +206,7 @@ export const speedProfilesForMode = (model, mode) => {
 export const videoChainChunkModes = ({ model, mode, chaining, contextFrames, hasSourceImage = false }) => {
   const first = mode || (hasSourceImage ? 'image' : 'text');
   if (!chaining) return [first];
-  // resolveContextFrames (server/lib/videoContinuity.js, the server's own rule) reads absent / '' /
+  // resolveContextFrames (server/lib/video/videoContinuity.js, the server's own rule) reads absent / '' /
   // non-finite as DEFAULT_CONTEXT_FRAMES, NOT as zero — so a request that omits
   // the field chains with a window. Reading it as a frame hop here would show
   // the Fast picker and grey out Steps/CFG for a chain the server then declines
@@ -337,7 +337,7 @@ export const icLoraSpecForMode = (mode) => IC_LORA_MODES.find((m) => m.mode === 
 // every "can this model do i2v?" gate on the page. a2v is limited to declared
 // audio-conditioning runtimes; IC-LoRA remains an LTX pipeline capability.
 // Every other mode is answered by `supportedModes`,
-// which the server resolves for EVERY entry (server/lib/videoModeProfiles.js,
+// which the server resolves for EVERY entry (server/lib/video/videoModeProfiles.js,
 // #3737), so an absent list means the payload didn't come from the registry.
 export const isModelAllowedForMode = (model, mode) => {
   if (!model) return false;

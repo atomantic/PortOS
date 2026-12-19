@@ -20,7 +20,7 @@ import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../googleVideoM
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../higgsfieldVideoModels.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isLastFrameAnchoredRuntime } from '../runners.js';
-import { VIDEO_RUNTIME_MODES } from '../videoModeProfiles.js';
+import { VIDEO_RUNTIME_MODES } from '../video/videoModeProfiles.js';
 
 // A local clip ends on the end frame through a first+last-frame render, so the
 // runtime must both run that mode and anchor its last frame (MiniMax H3 ref2va

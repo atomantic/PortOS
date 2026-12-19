@@ -18,7 +18,7 @@ import {
   FEDERATED_MEDIA_WIRE_VERSION,
   KNOWN_MEDIA_KINDS,
 } from '../../lib/federatedMediaWire.js';
-import { resolveVideoSupportedModes } from '../../lib/videoModeProfiles.js';
+import { resolveVideoSupportedModes } from '../../lib/video/videoModeProfiles.js';
 import { gpuReservationState } from '../gpuReservation.js';
 import { getSettings } from '../settings.js';
 import { isVideoModelHeld } from '../mediaJobQueue/index.js';

@@ -31,7 +31,7 @@ const useVideoGenForm = (props) => {
 // `lastFrameAnchored` is server-decorated onto every model by listVideoModels()
 // (from LAST_FRAME_ANCHORED_RUNTIMES) — fixtures carry it as the payload does.
 // `supportedModes` likewise: the registry resolves it for EVERY entry at load
-// (server/lib/videoModeProfiles.js, #3737), so a model that reaches the client
+// (server/lib/video/videoModeProfiles.js, #3737), so a model that reaches the client
 // without one is not a shape the picker has to handle.
 const RUNTIME_MODES = ['text', 'image', 'fflf', 'extend'];
 const LTX2 = { id: 'ltx2-model', name: 'LTX-2.3', runtime: 'ltx2', lastFrameAnchored: true, supportedModes: [...RUNTIME_MODES, 'a2v'] };

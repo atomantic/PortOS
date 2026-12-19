@@ -14,7 +14,7 @@ import {
   hasAudioStream, buildTrimConcatArgs, bt709TagFilter, runFfmpegProcess,
 } from '../../lib/ffmpeg.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
-import { sanitizeContinuation } from '../../lib/videoContinuationProvenance.js';
+import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenance.js';
 import { loadHistory, mutateVideoHistory } from './history.js';
 import { videoGenEvents } from './events.js';
 

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { decodeAudioToPcm } from '../../lib/audioBeatDsp.js';
 import { PATHS } from '../../lib/paths.js';
-import { MAX_VIDEO_SCENE_CUTS } from '../../lib/videoSceneCuts.js';
+import { MAX_VIDEO_SCENE_CUTS } from '../../lib/video/videoSceneCuts.js';
 import { inspectMusicVideoReference, referenceTimeline } from './referenceBreakdown.js';
 
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
