@@ -24,8 +24,8 @@
  */
 
 import { collectGithubPrIssueNumbers, collectGitlabMrIssueNumbers, githubClaimPrArgs, githubPrRowsFromPages, readGithubLinkedWork } from '../lib/issueClaimEvidence.js';
+import { ghListQuotaFailure } from './github/ghListQuotaFailure.js';
 import { execGh, ensureForgeReachable } from './github/github.js';
-import { ghRemedy } from './github/ghHealth.js';
 import { isExpectedGhSkipError, logExpectedGhSkip } from '../lib/ghHandledWait.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
@@ -183,25 +183,21 @@ async function fetchGithubIssues(repoSpec, apiHost, { repoPath = null, forgeAcco
     ...(customEnv ? { env: customEnv } : {}),
   });
   if (!forge.ok) {
+    if (forge.status === 'rate-limited') return { issues: [], ...ghListQuotaFailure(forge) };
     return { issues: [], reason: `gh-${forge.status}`, transient: true, remedy: forge.remedy || null };
   }
-  let quotaWait = false;
-  // execGh REJECTS on failure; normalize to null so the parse below is the only
-  // guard.
-  const raw = await execGh([
+  const read = await execGh([
     'issue', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(GH_LIST_LIMIT),
     '--json', 'number,title,body,labels,assignees,author,milestone,url,updatedAt,comments',
-  ], undefined, { cwd, env }).catch((err) => {
+  ], undefined, { cwd, env }).then(raw => ({ raw })).catch((err) => {
     if (isExpectedGhSkipError(err)) logExpectedGhSkip('app-issues', `gh issue list for ${repoSpec}`, err);
     else console.error(`❌ app-issues: gh issue list failed for ${repoSpec}: ${err.message}`);
-    quotaWait = err.code === 'GITHUB_QUOTA_WAIT';
-    return null;
+    if (err.code === 'GITHUB_QUOTA_WAIT') return { quota: ghListQuotaFailure(err) };
+    return { raw: null };
   });
-  if (quotaWait) {
-    // The quota window opened between the reachability probe and the list call.
-    return { issues: [], reason: 'gh-rate-limited', transient: true, remedy: ghRemedy('rate-limited', { hostname: apiHost }) };
-  }
+  if (read.quota) return { issues: [], ...read.quota };
+  const raw = read.raw;
   const rows = safeJSONParse(raw, null);
   if (!Array.isArray(rows)) {
     return {
@@ -307,6 +303,7 @@ export async function listAppIssues(app) {
     // github.js#ghRemedy). The client renders them; it never re-derives them.
     headline: result.headline || null,
     remedy: result.remedy || null,
+    ...(result.retryAt ? { retryAt: result.retryAt } : {}),
   };
 }
 

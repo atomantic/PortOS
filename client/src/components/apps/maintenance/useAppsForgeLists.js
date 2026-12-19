@@ -19,17 +19,16 @@ const emptyState = () => Object.fromEntries(KIND_IDS.map(kind => [kind, {}]));
  * Per-kind, per-app forge list state: `lists[kind][appId]` is
  * `{ status: 'loading' | 'ok' | 'error', data, error }`. Each app lands as soon
  * as its own request answers, so one slow or unreachable forge never holds the
- * rest of the page. `firstKind` is fetched first. A refresh keeps the last good
+ * rest of the page. Only the selected kind is fetched. A refresh keeps the last good
  * data on screen until the new answer replaces it.
  */
-export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
+export default function useAppsForgeLists(apps, { activeKind = 'issues' } = {}) {
   const [lists, setLists] = useState(emptyState);
   // Generation guard: a refresh (or a changed app list) supersedes every
   // request still in flight, so a slow older answer can't overwrite a newer one.
   const generationRef = useRef(0);
+  const startedKinds = useRef(new Set());
   const entryRequests = useRef({ issues: new Map(), pullRequests: new Map() });
-  const firstKindRef = useRef(firstKind);
-  firstKindRef.current = firstKind;
   // The app list is re-derived on every socket push; only its ids decide
   // whether the page has to load again.
   const appsRef = useRef(apps);
@@ -62,20 +61,25 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
     return Promise.all(Array.from({ length: Math.min(MAX_IN_FLIGHT, jobs.length) }, worker));
   }, []);
 
-  const jobsFor = useCallback((appIds) => {
-    const order = [firstKindRef.current, ...KIND_IDS.filter(kind => kind !== firstKindRef.current)];
-    return order.flatMap(kind => appIds.map(appId => ({ kind, appId })));
+  const resetGeneration = useCallback(() => {
+    generationRef.current += 1;
+    startedKinds.current.clear();
+    for (const requests of Object.values(entryRequests.current)) requests.clear();
   }, []);
 
-  const refresh = useCallback(() => {
-    generationRef.current += 1;
-    for (const requests of Object.values(entryRequests.current)) requests.clear();
-    return run(jobsFor(appsRef.current.map(app => app.id)));
-  }, [run, jobsFor]);
+  const loadKind = useCallback(kind => {
+    if (startedKinds.current.has(kind)) return;
+    startedKinds.current.add(kind);
+    // Opening another tab does not supersede a section still loading.
+    return run(appsRef.current.map(({ id: appId }) => ({ kind, appId })));
+  }, [run]);
 
-  // One app's retry joins the current generation rather than starting a new one,
-  // so it never cancels the rest of a page load still in flight.
-  const retryApp = useCallback((appId) => run(jobsFor([appId])), [run, jobsFor]);
+  const refresh = useCallback(() => {
+    resetGeneration();
+    return loadKind(activeKind);
+  }, [resetGeneration, activeKind, loadKind]);
+
+  const retryApp = useCallback((appId) => run([{ kind: activeKind, appId }]), [run, activeKind]);
 
   const refreshPullRequests = useCallback(appId => run([{ kind: 'pullRequests', appId }]), [run]);
 
@@ -97,10 +101,11 @@ export default function useAppsForgeLists(apps, { firstKind = 'issues' } = {}) {
     return refreshPullRequests(appId);
   }, [refreshPullRequests]);
 
+  useEffect(() => { resetGeneration(); }, [appKey, resetGeneration]);
+
   useEffect(() => {
-    if (!appKey) return;
-    refresh();
-  }, [appKey, refresh]);
+    if (appKey) loadKind(activeKind);
+  }, [appKey, activeKind, loadKind]);
 
   return { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged };
 }
