@@ -9,7 +9,7 @@ import { createMaintenanceAdmission } from '../server/lib/maintenanceAdmission.j
 import * as gitProcess from '../server/lib/execGit.js';
 import { destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import {
-  WINDOWS, abortError, makeSandbox, pm2Calls, productionApps, resolveFixtureConcurrency,
+  WINDOWS, WINDOWS_FIXTURE_SLOT_WAIT_MS, abortError, makeSandbox, pm2Calls, productionApps, resolveFixtureConcurrency,
   runFixtureSetup, registerUpdateFixtures, updateOutcome, waitForFile, withWindowsFixtureSlot,
 } from './lib/updateHeadlessFixtures.js';
 
@@ -135,6 +135,8 @@ describe('updater fixture setup concurrency and diagnostics', () => {
   });
 });
 
+const SETUP_DEADLINE_MS = WINDOWS ? 120_000 : 25_000;
+
 it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and removes the failed sandbox', async () => {
   let scratch;
   const { execGit } = gitProcess;
@@ -144,11 +146,17 @@ it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and remov
     // A quiet diff of different files produces a real, silent exit 1 on both platforms.
     return execGit(['diff', '--no-index', '--quiet', '--', 'initial.txt', 'package.json'], cwd, options);
   });
-  const signal = AbortSignal.timeout(WINDOWS ? 120_000 : 25_000);
-  const setup = () => makeSandbox({ signal });
+  // The setup budget starts once a Windows slot is held: the wait for the other
+  // suite's fixtures to release one is bounded separately (#24410).
+  let stage = 'not started';
+  const setup = () => makeSandbox({
+    onStage: (name) => { stage = name; },
+    signal: AbortSignal.timeout(SETUP_DEADLINE_MS),
+  });
   try {
-    const fixture = WINDOWS ? withWindowsFixtureSlot(setup, signal) : setup();
-    await expect(fixture).rejects.toThrow(
+    const fixture = WINDOWS ? withWindowsFixtureSlot(setup, AbortSignal.timeout(WINDOWS_FIXTURE_SLOT_WAIT_MS)) : setup();
+    const error = await fixture.then(() => null, (failure) => failure);
+    expect(error?.message, `fixture setup stopped at: ${stage}`).toContain(
       'Updater fixture setup (stage fixture, git add .): exitCode=1; signal=none; stdout=<empty>; stderr=<empty>',
     );
     expect(scratch).toBeDefined();
@@ -157,7 +165,7 @@ it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and remov
     git.mockRestore();
     await destroyGitSandbox(scratch);
   }
-}, WINDOWS ? 135_000 : 30_000);
+}, SETUP_DEADLINE_MS + (WINDOWS ? WINDOWS_FIXTURE_SLOT_WAIT_MS : 0) + 15_000);
 
 const interruptCases = WINDOWS ? [['SIGINT', 130], ['SIGHUP', 129]] : [['SIGTERM', 143]];
 const browserCases = ['stopped', 'missing'];

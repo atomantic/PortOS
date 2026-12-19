@@ -38,6 +38,9 @@ const DEFAULT_WORKER_BUDGET = 4;
 const SHARED_SETUP_HOOK_TIMEOUT_MS = 180000;
 const SHARED_SETUP_DEADLINE_MS = 165000;
 const SHARED_SETUP_DRAIN_MS = 10000;
+// A Windows slot holder is one fixture of the other suite's shared setup, whose
+// hook timeout bounds it, so a waiter outside that setup needs the same budget.
+export const WINDOWS_FIXTURE_SLOT_WAIT_MS = SHARED_SETUP_HOOK_TIMEOUT_MS;
 
 function parsePositiveInt(value) {
   if (typeof value === 'number') return Number.isInteger(value) && value >= 1 ? value : null;
