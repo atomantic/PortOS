@@ -1,6 +1,25 @@
 /** Bind Music Video approvals and checks to the exact creative inputs they covered. */
 import { musicVideoAspect } from '../../../lib/musicVideo/musicVideoAspect.js';
+import { CLIP_TIMING_FPS, clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { canonicalSnapshotChecksum as hash } from '../../../lib/snapshotChecksum.js';
+
+const inProofWindow = (scene, window) => !window || (scene.startSec < window.endSec && scene.endSec > window.startSec);
+
+/** Effective clip timing for a footage shot; neutral/default values are omitted so unedited proofs keep their basis. */
+function proofClipTiming(scene, layered) {
+  if (sceneVisualLayer(scene, { layered }) !== 'footage') return null;
+  const speedFps = Math.round((clipSpeedRate(scene) - 1) * CLIP_TIMING_FPS);
+  const offsetFrames = Math.round(clipOffsetSec(scene) * CLIP_TIMING_FPS);
+  const reverse = clipReversed(scene);
+  const holdLastFrame = scene?.holdLastFrame === true;
+  if (!speedFps && !offsetFrames && !reverse && !holdLastFrame) return null;
+  return {
+    ...(speedFps ? { speedFps } : {}),
+    ...(offsetFrames ? { offsetFrames } : {}),
+    ...(reverse ? { reverse: true } : {}),
+    ...(holdLastFrame ? { holdLastFrame: true } : {}),
+  };
+}
 
 export const artifact = (project, id) => (project.devArtifacts || []).find(a => a.id === id && !a.deleted);
 const artifactBasis = a => a ? { id: a.id, version: a.version, file: a.file } : null;
@@ -94,15 +113,21 @@ export function productionReviewBasis(project) {
   const storyboardShots = draft.storyboardSource === 'document' ? null : hash({ ...storyboardInputs,
     storyboard: Array.isArray(draft.storyboard) ? draft.storyboard.map(shot => shot?.sceneId ?? null) : draft.storyboard,
     scenes: (project.scenes || []).map(({ sceneId, lyricText }) => ({ sceneId, lyricText })) });
+  const layered = isLayeredComposition(project);
   const window = project.productionReview?.proof;
   const proof = hash({ storyboard, composition: project.composition,
     ...(project.templateEffects ? { templateEffects: project.templateEffects } : {}),
     ...(project.lyricOverlayEnabled === false ? { lyricOverlayEnabled: false } : {}),
     window: window && { startSec: window.startSec, endSec: window.endSec },
-    scenes: (project.scenes || []).filter(s => !window || s.startSec < window.endSec && s.endSec > window.startSec)
-      .map(({ sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer, preMusic, photoSequence, templateEffects }) =>
-        ({ sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer, ...(templateEffects ? { templateEffects } : {}), ...(preMusic ? { preMusic } : {}),
-          ...(photoSequence && photoSequence.enabled !== false ? { photoSequence } : {}) })),
+    scenes: (project.scenes || []).filter(s => inProofWindow(s, window))
+      .map(s => {
+        const { sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer, preMusic, photoSequence, templateEffects } = s;
+        const timing = proofClipTiming(s, layered);
+        return { sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer,
+          ...(templateEffects ? { templateEffects } : {}), ...(preMusic ? { preMusic } : {}),
+          ...(photoSequence && photoSequence.enabled !== false ? { photoSequence } : {}),
+          ...(timing || {}) };
+      }),
     ...(project.voiceOverLines?.length ? { voiceOverLines: project.voiceOverLines } : {}),
     soundBed: project.soundBed, videoSettings: project.videoSettings });
   return { art, storyboard, storyboardShots, proof };
@@ -130,12 +155,20 @@ export function productionApprovalInputs(project) {
   const storyboard = { ...art, song: reviewInputHash([source(project).trackId, source(project).uploadedAudioFilename, source(project).duration, source(project).beats, source(project).sections]),
     lyrics: reviewInputHash([source(project).lyrics, source(project).markers, source(project).phrases]), 'lyric timing': reviewInputHash([draft.lyricsMode, draft.timingStatus, draft.timingNotes]),
     'storyboard shots': reviewInputHash([draft.storyboard, draft.storyboardSource, project.productionReview?.documentStoryboard]), treatment: reviewInputHash(project.treatment), ...scenes };
+  const layered = isLayeredComposition(project);
   const window = project.productionReview?.proof;
+  const proofClipTimings = {};
+  for (const [i, s] of (project.scenes || []).entries()) {
+    if (!inProofWindow(s, window)) continue;
+    const timing = proofClipTiming(s, layered);
+    if (timing) proofClipTimings[`scene ${i + 1} clip timing`] = reviewInputHash(timing);
+  }
   const proof = { ...storyboard, composition: reviewInputHash(project.composition), 'proof window': reviewInputHash(window && [window.startSec, window.endSec]),
     ...(project.lyricOverlayEnabled === false ? { 'automatic lyric overlays': reviewInputHash(false) } : {}),
     takes: reviewInputHash((project.scenes || []).map(({ sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer, photoSequence }) =>
       ({ sceneId, referenceImageId, videoHistoryId, performanceEdit, direction, visualLayer,
         ...(photoSequence && photoSequence.enabled !== false ? { photoSequence } : {}) }))),
+    ...proofClipTimings,
     ...(project.voiceOverLines?.length ? { 'voice-over': reviewInputHash(project.voiceOverLines) } : {}),
     'sound bed': reviewInputHash(project.soundBed), 'video settings': reviewInputHash(project.videoSettings) };
   return { art, storyboard, proof };
