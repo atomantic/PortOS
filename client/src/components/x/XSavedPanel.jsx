@@ -333,14 +333,26 @@ export default function XSavedPanel({ account }) {
   const source = SOURCE_CHIPS.some((chip) => chip.id === sourceParam) ? sourceParam : '';
   const [searchInput, setSearchInput] = useState(urlQ);
   const [scheduleQMirror, cancelQMirror] = useCancelableDebounce();
+  // The last q this panel wrote: any other URL q (Back/Forward, a pasted link) is external and replaces the field.
+  const mirroredQ = useRef(urlQ);
+  useEffect(() => {
+    if (urlQ === mirroredQ.current) return;
+    mirroredQ.current = urlQ;
+    cancelQMirror();
+    setSearchInput(urlQ);
+  }, [urlQ, cancelQMirror]);
   const setFilter = (next) => updateParams({ state: next === 'pending' ? null : next });
   const setSearch = (next) => {
     setSearchInput(next);
-    scheduleQMirror(() => updateParams({ q: next.trim() }, { replace: true }), next ? SEARCH_DEBOUNCE_MS : 0);
+    scheduleQMirror(() => {
+      mirroredQ.current = next.trim();
+      updateParams({ q: next.trim() }, { replace: true });
+    }, next ? SEARCH_DEBOUNCE_MS : 0);
   };
   const toggleParam = (key, current, value) => updateParams({ [key]: current === value ? null : value });
   const clearContentFilters = () => {
     cancelQMirror();
+    mirroredQ.current = '';
     setSearchInput('');
     updateParams({ q: null, media: null, source: null });
   };
@@ -454,6 +466,7 @@ export default function XSavedPanel({ account }) {
       }
       // A new post must be visible: drop any search or filter that could hide it.
       cancelQMirror();
+      mirroredQ.current = '';
       setSearchInput('');
       updateParams({ state: null, q: null, media: null, source: null });
     });
