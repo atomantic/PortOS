@@ -144,6 +144,15 @@ describe('MoodBoards index', () => {
     await waitFor(() => expect(deleteMoodBoard).toHaveBeenCalledWith('board-1'));
     expect(screen.queryByText('Board To Delete')).toBeNull();
   });
+
+  it('gives cover-less board links an accessible name', async () => {
+    listMoodBoards.mockResolvedValue([summary({ id: 'empty-1', name: 'Quiet Studies' })]);
+    await renderPage();
+    expect(await screen.findByRole('link', { name: 'Open Quiet Studies' })).toHaveAttribute(
+      'href',
+      '/mood-boards/empty-1',
+    );
+  });
 });
 
 describe('MoodBoards failed list read', () => {

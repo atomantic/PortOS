@@ -1,7 +1,6 @@
 import { useId, useMemo, useState } from 'react';
 import { Aperture, Film } from '../../icons';
-import FilmLookControls from '../../media/FilmLookControls.jsx';
-import FilmLookPreview from '../../media/FilmLookPreview.jsx';
+import FilmLookStudio from '../../media/FilmLookStudio.jsx';
 import ShotFilmLook from '../shot/ShotFilmLook.jsx';
 import TemplateEffectsControls from '../TemplateEffectsControls.jsx';
 import { usePreviewFilmLook } from '../PreviewFilmLook.jsx';
@@ -28,10 +27,7 @@ export default function EditorFilmLookPanel({
 }) {
   const saved = useFilmLookPresets();
   const [lookOn, toggleLook] = usePreviewFilmLook();
-  const sampleId = useId();
   const overscanId = useId();
-  const [pickedId, setPickedId] = useState(null);
-  const [hovered, setHovered] = useState(null);
   const [overscanDraft, setOverscanDraft] = useState(null);
 
   const scenes = project.scenes || [];
@@ -39,15 +35,15 @@ export default function EditorFilmLookPanel({
   const anyLookOn = hasMusicVideoFilmLook(project);
   const overscan = Number.isFinite(project.overscan) && project.overscan > 0 ? project.overscan : 0;
 
-  const sampleShots = useMemo(
+  const samples = useMemo(
     () => scenes
       .map((scene, index) => ({
-        scene,
-        number: index + 1,
+        id: scene.sceneId,
+        label: `${shotName ? shotName(scene) : `Shot ${index + 1}`}${scene.sectionLabel ? ` · ${scene.sectionLabel}` : ''}`,
         src: posters?.get(scene.sceneId) ?? scenePosterSrc(scene, scenes),
       }))
       .filter(({ src }) => Boolean(src)),
-    [scenes, posters],
+    [scenes, posters, shotName],
   );
 
   const playheadShotPoster = playheadScene
@@ -56,12 +52,6 @@ export default function EditorFilmLookPanel({
   const playheadLabel = playheadScene
     ? (shotName ? shotName(playheadScene) : `Shot ${scenes.indexOf(playheadScene) + 1}`)
     : null;
-  const pickedSample = pickedId ? sampleShots.find(({ scene }) => scene.sceneId === pickedId) || null : null;
-  const livePlayheadSrc = playheadFrameSrc || playheadShotPoster || sampleShots[0]?.src || null;
-  const previewSrc = pickedSample ? pickedSample.src : livePlayheadSrc;
-  const previewAlt = pickedSample
-    ? (shotName ? shotName(pickedSample.scene) : `Shot ${pickedSample.number}`)
-    : (playheadLabel ? `Playhead · ${playheadLabel}` : 'Playhead frame');
 
   const commitOverscan = (raw) => {
     setOverscanDraft(null);
@@ -93,68 +83,41 @@ export default function EditorFilmLookPanel({
         </button>
       </div>
 
-      {previewSrc && (
-        <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
-          <div className="flex items-center gap-2 text-xs">
-            <label htmlFor={sampleId} className="shrink-0 text-port-text-muted">Preview</label>
-            <select
-              id={sampleId}
-              value={pickedSample ? pickedSample.scene.sceneId : ''}
-              onChange={(event) => setPickedId(event.target.value || null)}
-              className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 pointer-fine:sm:min-h-0"
-            >
-              <option value="">Playhead{playheadLabel ? ` · ${playheadLabel}` : ''}</option>
-              {sampleShots.map(({ scene, number }) => (
-                <option key={scene.sceneId} value={scene.sceneId}>
-                  {shotName ? shotName(scene) : `Shot ${number}`}{scene.sectionLabel ? ` · ${scene.sectionLabel}` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
-          <FilmLookPreview
-            src={previewSrc}
-            alt={previewAlt}
-            look={hovered?.look || project.filmLook}
-            previewLabel={hovered?.label || null}
-            showControls
-            className="flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[26dvh]"
-          />
-        </div>
-      )}
-
       <fieldset disabled={locked} className="min-w-0 space-y-3">
-        {playheadScene && onEditShot && (
-          <div className="rounded border border-port-border bg-port-bg/40 p-2">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <p className="min-w-0 truncate text-[11px] font-medium text-port-text">
-                Shot override · {playheadLabel}
-              </p>
-              {playheadScene.filmLook != null && (
-                <span className="shrink-0 rounded bg-port-accent/15 px-1.5 py-px text-[10px] text-port-accent">
-                  Custom
-                </span>
-              )}
-            </div>
-            <ShotFilmLook
-              project={project}
-              scene={playheadScene}
-              scopeLabel="Video"
-              sampleSrc={playheadFrameSrc || playheadShotPoster}
-              fieldId={(field) => `mv-editor-shot-${playheadScene.sceneId}-${field}`}
-              onChange={(patch) => onEditShot(playheadScene.sceneId, patch)}
-            />
-          </div>
-        )}
-
-        <FilmLookControls
+        <FilmLookStudio
+          samples={samples}
+          playheadSrc={playheadFrameSrc || playheadShotPoster}
+          playheadLabel={playheadLabel}
           look={project.filmLook}
-          compact
-          saved={saved}
-          previewSrc={previewSrc}
-          onPreview={(previewLook, label) => setHovered(previewLook ? { look: previewLook, label } : null)}
+          presets={saved}
+          selectLabel="Preview"
+          previewClassName="flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[26dvh]"
           onChange={(look) => onEditLocal({ filmLook: look })}
           onCommit={(look) => onSave({ filmLook: isFilmLookNeutral(look) ? null : look })}
-        />
+        >
+          {playheadScene && onEditShot && (
+            <div className="rounded border border-port-border bg-port-bg/40 p-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <p className="min-w-0 truncate text-[11px] font-medium text-port-text">
+                  Shot override · {playheadLabel}
+                </p>
+                {playheadScene.filmLook != null && (
+                  <span className="shrink-0 rounded bg-port-accent/15 px-1.5 py-px text-[10px] text-port-accent">
+                    Custom
+                  </span>
+                )}
+              </div>
+              <ShotFilmLook
+                project={project}
+                scene={playheadScene}
+                scopeLabel="Video"
+                sampleSrc={playheadFrameSrc || playheadShotPoster}
+                fieldId={(field) => `mv-editor-shot-${playheadScene.sceneId}-${field}`}
+                onChange={(patch) => onEditShot(playheadScene.sceneId, patch)}
+              />
+            </div>
+          )}
+        </FilmLookStudio>
 
         <details className="rounded border border-port-border bg-port-bg/40 p-2 text-xs">
           <summary className="cursor-pointer font-medium text-port-text">Overscan &amp; finishing</summary>
