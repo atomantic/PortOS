@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createRequestAdmissionQueue } from './requestAdmissionQueue.js';
+import { createRequestAdmissionQueue } from './queue.js';
 
 afterEach(() => vi.useRealTimers());
 

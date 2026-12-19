@@ -1,5 +1,5 @@
 /** GitHub primary-budget observations and temporary concurrency penalties for managed reads. */
-import { createRequestAdmissionQueue } from '../../lib/requestAdmissionQueue.js';
+import { createRequestAdmissionQueue } from '../../lib/requestAdmission/queue.js';
 
 const MAX_READS = 4;
 const BUDGET_BUCKETS = new Set(['core', 'graphql', 'search', 'code_search']);
