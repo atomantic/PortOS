@@ -138,6 +138,11 @@ export const removeBloodTest = (id, options = {}) => request(`/meatspace/blood/$
   ...options
 });
 export const getBodyHistory = (options = {}) => request('/meatspace/body', options);
+export const addBodyEntry = (data, options = {}) => request('/meatspace/body', {
+  method: 'POST',
+  body: JSON.stringify(data),
+  ...options
+});
 export const removeBodyEntry = (id, options = {}) => request(`/meatspace/body/${encodeURIComponent(id)}`, {
   method: 'DELETE',
   ...options
@@ -152,6 +157,11 @@ export const removeBloodPressure = (date, options = {}) => request(`/meatspace/b
   ...options
 });
 export const getWorkouts = (options = {}) => request('/meatspace/workouts', options);
+export const addWorkout = (data, options = {}) => request('/meatspace/workouts', {
+  method: 'POST',
+  body: JSON.stringify(data),
+  ...options
+});
 export const removeWorkout = (id, options = {}) => request(`/meatspace/workouts/${encodeURIComponent(id)}`, {
   method: 'DELETE',
   ...options

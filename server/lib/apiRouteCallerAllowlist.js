@@ -144,9 +144,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     // otherwise arrive through the Apple Health and MortalLoom imports. #22716 repaired the blood route as
     // that API contract (flat numeric analytes).
     'POST /api/meatspace/blood',
-    'POST /api/meatspace/body',
     'POST /api/meatspace/epigenetic',
-    'POST /api/meatspace/workouts',
     // Dedicated Apple Health day erasure operation.
     'DELETE /api/apple-health/days/:date',
     // docs/internal/CODE_ANIMATION_PACKAGES.md: stage owner-supplied audio into a package revision.
