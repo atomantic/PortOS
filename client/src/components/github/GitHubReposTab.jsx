@@ -12,7 +12,7 @@ import {
   archiveGitHubRepo,
   unarchiveGitHubRepo,
 } from '../../services/apiGithub.js';
-import { timeAgo } from '../../lib/formatters';
+import { formatCount, formatTimeOfDay, timeAgo } from '../../lib/formatters';
 import PageSkeleton from '../ui/PageSkeleton';
 import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
@@ -238,8 +238,26 @@ export default function GitHubReposTab() {
     return <PageSkeleton label="Loading GitHub repos" titleWidthClass="w-44" showAction={false} cards={3} />;
   }
 
+  const requestQueue = authStatus?.requestQueue;
   return (
     <div className="min-w-0">
+      {requestQueue && (
+        <details className="mb-4 rounded-lg border border-port-border px-3 py-2 text-sm text-gray-400">
+          <summary className="cursor-pointer text-gray-300">
+            GitHub request queue · {formatCount(requestQueue.active)} running · {formatCount(requestQueue.queued)} queued
+          </summary>
+          <p className="mt-2 text-xs">Snapshot from this instance. Direct terminal calls aren’t queued here.</p>
+          {requestQueue.waitingForReset > 0 && <p className="mt-1 text-xs text-port-warning">Some background reads are held until quota resets.</p>}
+          {requestQueue.budgets?.length > 0 ? (
+            <ul className="mt-2 space-y-1 text-xs">
+              {requestQueue.budgets.map(({ resource, remaining, limit, resetAt }) => (
+                <li key={resource}>{resource} · {formatCount(remaining)} of {formatCount(limit)} available · resets {formatTimeOfDay(resetAt)}</li>
+              ))}
+            </ul>
+          ) : <p className="mt-1 text-xs">No GitHub allowance observed yet.</p>}
+          {requestQueue.budgets?.length > 0 && <p className="mt-1 text-xs">Shows the tightest observed allowance for each API area.</p>}
+        </details>
+      )}
       {!authStatus?.authenticated && (
         <section className="mb-6 rounded-lg border border-port-warning/30 bg-port-warning/10 p-4" aria-label="GitHub account">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

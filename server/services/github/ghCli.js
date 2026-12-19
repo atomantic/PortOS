@@ -4,7 +4,7 @@ import { spawn } from '../../lib/childProcess.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { createHash } from 'node:crypto';
 import { safeJSONParse } from '../../lib/fileUtils.js';
-import { createConcurrencyGate } from '../../lib/concurrencyGate.js';
+import { createGhReadBudget } from './ghReadBudget.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { isForgeNoAccessMessage, parseForgeMissingScopes } from '../../lib/forgeAccessErrors.js';
@@ -45,6 +45,7 @@ function recordGhCallOutcome(key, ok, maxMs = GH_BACKOFF_MAX_MS, now = Date.now(
 export function __resetGhCallBackoff() {
   ghCallBackoff.clear();
   ghQuotaScopes.clear();
+  ghReadBudget.clear();
   ghCallCounts.clear();
   ghAccountedSince = 0;
 }
@@ -61,7 +62,6 @@ let ghAccountedSince = 0;
 function ghCallerLabel() {
   const frames = String(new Error().stack || '').split('\n').slice(1);
   for (const frame of frames) {
-    if (/[\\/]lib[\\/](?:singleFlight|concurrencyGate)\.js:/.test(frame)) continue;
     if (/[\\/]services[\\/]github[\\/](?:github|ghCli|ghHealth|githubRepos|githubPullRequests)\.js:/.test(frame)) continue;
     const named = frame.match(/at (?:async )?([^\s(]+) \(/);
     const file = frame.match(/\/(server\/[^:)]+):\d+:\d+/);
@@ -72,7 +72,7 @@ function ghCallerLabel() {
   return 'unknown';
 }
 
-function noteGhCall(args) {
+function noteGhCall(args, label) {
   const kind = args?.[0];
   if (!['api', 'pr', 'issue', 'repo', 'auth'].includes(kind) || (kind === 'auth' && args[1] !== 'status')) return;
   if (isGhRateLimitProbe(args)) return;
@@ -91,7 +91,6 @@ function noteGhCall(args) {
       console.log(`📊 gh calls ${totals.api} api, ${totals.pr} pr, ${totals.issue} issue, ${totals.repo} repo, ${totals.auth} auth status; top ${top}`);
     }
   }
-  const label = ghCallerLabel();
   const row = ghCallCounts.get(label) || { api: 0, pr: 0, issue: 0, repo: 0, auth: 0 };
   row[kind] += 1;
   ghCallCounts.set(label, row);
@@ -111,7 +110,7 @@ const GH_QUOTA_FALLBACK_MS = 60_000;
 const GH_QUOTA_MAX_MS = 65 * 60 * 1000;
 const ghQuotaScopes = new Map();
 const ghSharedReads = createSingleFlight();
-const ghReadGate = createConcurrencyGate(4);
+const ghReadBudget = createGhReadBudget({ quotaFor: ghQuotaFor, quotaError: ghQuotaError });
 
 function ghFlag(args, name) {
   const index = args.indexOf(name);
@@ -172,6 +171,22 @@ function isGhRateLimitProbe(args) {
 
 const isGhListRead = ([kind, action]) => ['issue', 'pr'].includes(kind) && action === 'list';
 
+/** Shares the health probe's quota observation; this never spawns another gh call. */
+export function observeGhQuota(key, resources) {
+  for (const [name, row] of Object.entries(resources || {})) {
+    if (row) ghReadBudget.observe(key, name, { remaining: row.remaining, limit: row.limit, resetAt: row.reset * 1000 });
+  }
+}
+
+export const ghReadQueueStatus = () => ghReadBudget.snapshot();
+
+function observeGhHeaders(key, headers) {
+  const value = name => headers.match(new RegExp(`^x-ratelimit-${name}:[ \t]*([^\r\n]+)`, 'im'))?.[1]?.trim();
+  ghReadBudget.observe(key, value('resource'), {
+    remaining: Number(value('remaining')), limit: Number(value('limit')), resetAt: Number(value('reset')) * 1000,
+  });
+}
+
 const isLocalGhCommand = args => args[0] === 'auth' && args[1] === 'token';
 
 export function ghRateLimitExceeded(stderr) {
@@ -212,6 +227,7 @@ function readRateLimitReset(context, env, now) {
     child.on('close', (code) => {
       if (code !== 0) return done(null);
       const resources = safeJSONParse(stdout, null)?.resources || {};
+      observeGhQuota(context.key, resources);
       done(Object.entries(resources).flatMap(([bucket, row]) =>
         row?.remaining === 0 && Number.isFinite(row.reset) && row.reset * 1000 > now
           ? [[bucket, Math.min(row.reset * 1000, now + GH_QUOTA_MAX_MS)]] : []));
@@ -224,6 +240,7 @@ function armGhRateLimit(stderr, env, context) {
   const retryAfter = ghRetryAfterMs(stderr, now);
   const secondary = /secondary rate limit|HTTP 429/i.test(String(stderr || ''))
     || (retryAfter !== null && !/x-ratelimit-remaining:[ \t]*0(?:\r?\n|$)/i.test(stderr));
+  if (secondary) ghReadBudget.penalize(context.key);
   const bucket = secondary ? '*' : context.resource || '*';
   const fallback = now + GH_QUOTA_FALLBACK_MS;
   const known = secondary ? retryAfter : Math.max(ghInlineResetMs(stderr, now) || 0, retryAfter || 0);
@@ -273,7 +290,7 @@ function armGhRateLimit(stderr, env, context) {
  * exclusively read-only argv (e.g. the perpetual-work detector); never use it
  * for a mutation or a read used to verify an intervening write.
  */
-export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal, coalesceRead = false } = {}) {
+export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal, coalesceRead = false, interactive = false } = {}) {
   if (signal?.aborted) return Promise.reject(new DOMException('gh command cancelled', 'AbortError'));
   const now = Date.now();
   const baseEnv = env || process.env;
@@ -285,22 +302,20 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
   if (backoffKey !== null && ghBackoffActive(backoffKey)) {
     return Promise.reject(Object.assign(new Error(`gh command backing off for ${backoffKey} after repeated failures`), { code: 'GH_BACKOFF_ACTIVE' }));
   }
-  const run = () => spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context });
+  const caller = ghCallerLabel();
+  const run = () => spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller });
   if ((!coalesceRead && !isGhListRead(args)) || input != null || signal || backoffKey !== null) return run();
   // Identical lists share only a pending process, never a completed claim or UI snapshot.
   return ghSharedReads.run(JSON.stringify([
     context.key, baseEnv.GH_CONFIG_DIR, baseEnv.HOME, baseEnv.XDG_CONFIG_HOME, baseEnv.GH_REPO, baseEnv.PATH,
     cwd, args, timeoutMs, result,
-  ]), () => ghReadGate.run(() => {
-    // Another request can hit the limit while this read waits for a slot.
-    const retryAt = ghQuotaFor(context, Date.now());
-    if (retryAt > Date.now()) throw ghQuotaError(retryAt);
-    return run();
-  }));
+  ]), () => ghReadBudget.run({
+    ...context, interactive, budgetResource: isGhListRead(args) ? 'graphql' : context.resource,
+  }, run));
 }
 
-function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context }) {
-  noteGhCall(args);
+function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller }) {
+  noteGhCall(args, caller);
   return new Promise((resolve, reject) => {
     const operation = 'gh command';
     const child = spawn('gh', args, {
@@ -339,6 +354,8 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
     child.on('close', (code, exitSignal) => {
       if (timedOut || settled) return;
       clearTimeout(timer);
+      const headers = /^HTTP\//.test(stdout) && (args.includes('--include') || args.includes('-i'))
+        ? stdout.split(/\r?\n\r?\n/, 1)[0] : '';
       if (exitSignal === 'SIGTERM' || (code !== 0 && isHostShuttingDown())) {
         // PM2 may deliver SIGTERM to the child before the host latch is set.
         // Other signals count as failures unless the host confirms shutdown.
@@ -358,10 +375,9 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
         // A missing OAuth scope is permanent until the token is refreshed, the
         // same as no-access: retrying cannot clear it, so it stays out of backoff.
         const missingScopes = parseForgeMissingScopes(detail);
-        const headers = /^HTTP\//.test(stdout) && (args.includes('--include') || args.includes('-i'))
-          ? stdout.split(/\r?\n\r?\n/, 1)[0] : '';
         const rateLimited = ghRateLimitExceeded(detail) || (/^HTTP\/\S+ 403\b/.test(headers) && ghRetryAfterMs(headers, Date.now())) || /x-ratelimit-remaining:[ \t]*0(?:\r?\n|$)/i.test(headers);
         const retryAt = rateLimited ? armGhRateLimit(`${detail}\n${headers}`, baseEnv, context) : null;
+        if (headers) observeGhHeaders(context.key, headers);
         // A rate-limit pause is the global quota window, not another
         // exponential step on this key.
         settle(noAccess || missingScopes.length > 0 || rateLimited ? null : false);
@@ -382,6 +398,8 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
           });
         } else reject(error);
       } else {
+        if (headers) observeGhHeaders(context.key, headers);
+        ghReadBudget.succeeded(context.key);
         settle(true);
         resolve(result ? { stdout: stdout.trim(), stderr: stderr.trim(), code: 0 } : stdout.trim());
       }

@@ -185,7 +185,7 @@ async function fetchGithubPullRequests(repoSpec, apiHost, { repoPath = null, for
   const read = await execGh([
     'pr', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(GH_LIST_LIMIT), '--json', GH_PR_FIELDS,
-  ], undefined, { cwd, env }).then(raw => ({ raw })).catch(err => {
+  ], undefined, { cwd, env, interactive: true }).then(raw => ({ raw })).catch(err => {
     if (err.code === 'GITHUB_QUOTA_WAIT') return { quota: ghListQuotaFailure(err) };
     console.error(`❌ app-pull-requests: gh pr list failed for ${repoSpec}: ${err.message}`);
     return { raw: null };

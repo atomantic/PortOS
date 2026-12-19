@@ -189,7 +189,7 @@ async function fetchGithubIssues(repoSpec, apiHost, { repoPath = null, forgeAcco
     'issue', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(GH_LIST_LIMIT),
     '--json', 'number,title,body,labels,assignees,author,milestone,url,updatedAt,comments',
-  ], undefined, { cwd, env }).then(raw => ({ raw })).catch((err) => {
+  ], undefined, { cwd, env, interactive: true }).then(raw => ({ raw })).catch((err) => {
     if (err.code === 'GITHUB_QUOTA_WAIT') return { quota: ghListQuotaFailure(err) };
     console.error(`❌ app-issues: gh issue list failed for ${repoSpec}: ${err.message}`);
     return { raw: null };
