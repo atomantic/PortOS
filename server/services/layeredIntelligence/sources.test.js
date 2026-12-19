@@ -12,6 +12,10 @@ import {
   fetchHttpSource,
   runShellCommand,
   getTrustShellSources,
+  formatPlannedWork,
+  renderCosMetricsSource,
+  renderChurnSignals,
+  COS_METRICS_MAX_CHARS,
 } from './sources.js';
 import {
   LI_TASK_TYPE,
@@ -336,5 +340,96 @@ describe('getTrustShellSources (install-level opt-in — #2515)', () => {
     expect(await getTrustShellSources(async () => ({ layeredIntelligence: {} }))).toBe(false);
     expect(await getTrustShellSources(async () => ({}))).toBe(false);
     expect(await getTrustShellSources(async () => ({ layeredIntelligence: { trustShellSources: 'yes' } }))).toBe(false);
+  });
+});
+
+describe('renderCosMetricsSource truncation (#24369)', () => {
+  it('emits valid JSON within COS_METRICS_MAX_CHARS, preserves delivery keys, and reports exact omittedTaskTypes', () => {
+    const metricsByType = {};
+    for (let i = 0; i < 40; i++) {
+      metricsByType[`task-type-${i}`] = {
+        lifetimeSuccessRate: 80,
+        lifetimeCompleted: 10,
+        detail: 'x'.repeat(180),
+      };
+    }
+    const delivery = {
+      delivery: { currentDeliveryRate: 0.75, approved: 4 },
+      deliveryByScope: { portos: { approved: 4, delivered: 3 } },
+    };
+    const rendered = renderCosMetricsSource({ metricsByType, delivery });
+    expect(rendered.length).toBeLessThanOrEqual(COS_METRICS_MAX_CHARS);
+    const parsed = JSON.parse(rendered);
+    expect(parsed.delivery).toEqual(delivery.delivery);
+    expect(parsed.deliveryByScope).toEqual(delivery.deliveryByScope);
+    const includedTaskTypes = Object.keys(parsed).filter(
+      k => k !== 'delivery' && k !== 'deliveryByScope' && k !== '_truncated'
+    ).length;
+    expect(parsed._truncated).toEqual({
+      omittedTaskTypes: 40 - includedTaskTypes,
+      totalTaskTypes: 40,
+    });
+    expect(parsed._truncated.omittedTaskTypes).toBeGreaterThan(0);
+  });
+
+  it('omits _truncated when all task types fit within COS_METRICS_MAX_CHARS', () => {
+    const rendered = renderCosMetricsSource({
+      metricsByType: { 'idle-review': { lifetimeCompleted: 2 } },
+    });
+    const parsed = JSON.parse(rendered);
+    expect(parsed._truncated).toBeUndefined();
+    expect(parsed['idle-review']).toEqual({ lifetimeCompleted: 2 });
+  });
+});
+
+describe('formatPlannedWork and renderChurnSignals truncation (#24369)', () => {
+  it('formatPlannedWork never cuts mid-line, stays <= maxChars, and ends with an explicit truncation notice', () => {
+    const items = Array.from({ length: 15 }, (_, i) => ({
+      number: i + 1,
+      title: `Backlog item ${i + 1} with some descriptive text`,
+      priority: 'P2',
+      labels: ['bug'],
+    }));
+    const maxChars = 300;
+    const result = formatPlannedWork(items, { maxChars });
+    expect(result.length).toBeLessThanOrEqual(maxChars);
+    const lines = result.split('\n');
+    const footer = lines[lines.length - 1];
+    expect(footer).toMatch(/^\[Truncated: \d+ additional item\(s\) omitted to fit 300-char budget\]$/);
+    const itemLines = lines.slice(1, -1);
+    for (const line of itemLines) {
+      expect(line).toMatch(/^- #\d+ Backlog item \d+ with some descriptive text \(priority: P2; labels: bug\)$/);
+    }
+    const omittedMatch = footer.match(/Truncated: (\d+)/);
+    expect(Number(omittedMatch[1])).toBe(items.length - itemLines.length);
+  });
+
+  it('renderChurnSignals never cuts mid-line, stays <= maxChars, and ends with an explicit truncation notice', () => {
+    const metricsByType = {};
+    for (let i = 0; i < 12; i++) {
+      metricsByType[`agent-task-${i}`] = {
+        churn: {
+          signal: 'short-lived-burst',
+          windowCompleted: 5,
+          windowMs: 3600000,
+          shortLivedSampleSize: 5,
+          shortLivedCount: 4,
+          medianDurationMs: 1200,
+          medianGapMs: 30000,
+        },
+      };
+    }
+    const maxChars = 650;
+    const result = renderChurnSignals(metricsByType, { maxItems: 12, maxChars });
+    expect(result.length).toBeLessThanOrEqual(maxChars);
+    const lines = result.split('\n');
+    const footer = lines[lines.length - 1];
+    expect(footer).toMatch(/^\[Truncated: \d+ additional churn signal\(s\) omitted to fit 650-char budget\]$/);
+    const itemLines = lines.slice(2, -1);
+    for (const line of itemLines) {
+      expect(line).toMatch(/^- agent-task-\d+: signal=short-lived-burst; .* medianGapMs=30000$/);
+    }
+    const omittedMatch = footer.match(/Truncated: (\d+)/);
+    expect(Number(omittedMatch[1])).toBe(12 - itemLines.length);
   });
 });
