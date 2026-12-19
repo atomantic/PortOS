@@ -76,6 +76,11 @@ describe('AppsMaintenance', () => {
     expect(api.getAppPullRequests).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('tab', { name: /Pull Requests/ }));
     expect(await screen.findByRole('region', { name: 'Beta' })).toHaveTextContent('Add widget');
+    await userEvent.click(screen.getByRole('tab', { name: /Issues/ }));
+    expect(await screen.findByRole('region', { name: 'Alpha' })).toHaveTextContent('Newer bug');
+    await userEvent.click(screen.getByRole('tab', { name: /Pull Requests/ }));
+    expect(await screen.findByRole('region', { name: 'Beta' })).toHaveTextContent('Add widget');
+    expect(api.getAppIssues).toHaveBeenCalledTimes(APPS.length);
     expect(api.getAppPullRequests).toHaveBeenCalledTimes(APPS.length);
   });
 

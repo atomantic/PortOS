@@ -1,4 +1,3 @@
-import { useForgeRetry } from '../maintenance/useForgeRetry.js';
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import {
@@ -32,6 +31,7 @@ import { timeAgo } from '../../../lib/formatters';
 import RunActionButton from './RunActionButton';
 import { checkSummary, mergeSummary, reviewSummary } from './pullRequestStatus';
 import { DEFAULT_MERGE_METHOD, MergeAction, PullRequestReviewButton, ACTION_STATUS_LABEL, actionStatusForTask } from './PullRequestActionControls';
+import { useForgeRetry } from '../maintenance/useForgeRetry.js';
 
 const FORGE_LABEL = { github: 'GitHub', gitlab: 'GitLab' };
 

@@ -27,6 +27,7 @@ export default function useAppsForgeLists(apps, { activeKind = 'issues' } = {}) 
   // Generation guard: a refresh (or a changed app list) supersedes every
   // request still in flight, so a slow older answer can't overwrite a newer one.
   const generationRef = useRef(0);
+  const startedKinds = useRef(new Set());
   const entryRequests = useRef({ issues: new Map(), pullRequests: new Map() });
   // The app list is re-derived on every socket push; only its ids decide
   // whether the page has to load again.
@@ -60,12 +61,23 @@ export default function useAppsForgeLists(apps, { activeKind = 'issues' } = {}) 
     return Promise.all(Array.from({ length: Math.min(MAX_IN_FLIGHT, jobs.length) }, worker));
   }, []);
 
-  const refresh = useCallback(() => {
+  const resetGeneration = useCallback(() => {
     generationRef.current += 1;
+    startedKinds.current.clear();
     for (const requests of Object.values(entryRequests.current)) requests.clear();
-    // The unopened section needs neither a count nor a forge read.
-    return run(appsRef.current.map(({ id: appId }) => ({ kind: activeKind, appId })));
-  }, [run, activeKind]);
+  }, []);
+
+  const loadKind = useCallback(kind => {
+    if (startedKinds.current.has(kind)) return;
+    startedKinds.current.add(kind);
+    // Opening another tab does not supersede a section still loading.
+    return run(appsRef.current.map(({ id: appId }) => ({ kind, appId })));
+  }, [run]);
+
+  const refresh = useCallback(() => {
+    resetGeneration();
+    return loadKind(activeKind);
+  }, [resetGeneration, activeKind, loadKind]);
 
   const retryApp = useCallback((appId) => run([{ kind: activeKind, appId }]), [run, activeKind]);
 
@@ -89,10 +101,11 @@ export default function useAppsForgeLists(apps, { activeKind = 'issues' } = {}) 
     return refreshPullRequests(appId);
   }, [refreshPullRequests]);
 
+  useEffect(() => { resetGeneration(); }, [appKey, resetGeneration]);
+
   useEffect(() => {
-    if (!appKey) return;
-    refresh();
-  }, [appKey, refresh]);
+    if (appKey) loadKind(activeKind);
+  }, [appKey, activeKind, loadKind]);
 
   return { lists, refresh, retryApp, refreshPullRequests, onPullRequestMerged };
 }
