@@ -65,7 +65,9 @@ describe('renderCosMetricsSource (#3085)', () => {
       metricsByType,
       delivery: computeDeliveryMetrics([{ scope: 'loop-meta', outcome: 'merged', executionOutcome: null, filedAt: '2026-07-01T00:00:00.000Z' }])
     });
-    expect(rendered.length).toBe(COS_METRICS_MAX_CHARS); // genuinely truncated
+    expect(rendered.length).toBeLessThanOrEqual(COS_METRICS_MAX_CHARS);
+    const parsed = JSON.parse(rendered);
+    expect(parsed._truncated.omittedTaskTypes).toBeGreaterThan(0); // genuinely truncated
     expect(rendered).toContain('"currentDeliveryRate":0');
     expect(rendered.indexOf('"delivery"')).toBeLessThan(rendered.indexOf('self-improve:scope-0'));
   });
