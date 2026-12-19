@@ -4,7 +4,7 @@ import { execFileSync } from './childProcess.js';
 import { writeFileSync, mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { createZip, crc32 } from './zipWriter.js';
+import { createZip, createZipAsync, crc32 } from './zipWriter.js';
 import { parseZip } from './zipStream.js';
 
 // Read a zip Buffer back through the production parser — proves the writer's
@@ -126,6 +126,23 @@ describe('createZip', () => {
     const a = createZip([{ name: 'a.txt', data: text }], { compress: true });
     const b = createZip([{ name: 'a.txt', data: text }], { compress: true });
     expect(Buffer.compare(a, b)).toBe(0);
+  });
+
+  it('createZipAsync matches createZip byte-for-byte and stores incompressible media', async () => {
+    const text = 'PortOS async export '.repeat(300);
+    const pngStub = Buffer.from('0'.repeat(1024));
+    const entries = [
+      { name: 'notes.md', data: text },
+      { name: 'cover.png', data: pngStub },
+    ];
+    const syncBuf = createZip(entries, { compress: true });
+    const asyncBuf = await createZipAsync(entries, { compress: true });
+    expect(Buffer.compare(asyncBuf, syncBuf)).toBe(0);
+    // `cover.png` skips deflate (method 0 stored) even when compress: true.
+    const parsed = await collectEntries(asyncBuf);
+    expect(parsed.map(e => e.path)).toEqual(['notes.md', 'cover.png']);
+    expect(parsed[0].data.toString()).toBe(text);
+    expect(Buffer.compare(parsed[1].data, pngStub)).toBe(0);
   });
 
   it('produces a compressed archive the system unzip tool can extract', () => {

@@ -25,7 +25,7 @@
  * via `__testing` so the export shape is unit-tested without touching disk.
  */
 
-import { createZip } from '../../lib/zipWriter.js';
+import { createZipAsync } from '../../lib/zipWriter.js';
 import { slugifyForFilename } from '../../lib/civitai.js';
 import { readImageFromMedia, detectImageKind } from '../../lib/pdfImageEmbed.js';
 import { resolveExportSettings, TRIM_SIZES, DEFAULT_TRIM_SIZE } from '../../lib/proseExportSettings.js';
@@ -305,7 +305,7 @@ export async function buildEpub(seriesId) {
     ...volumes.map((vol, idx) => ({ name: `OEBPS/vol${idx + 1}.xhtml`, data: buildChapterXhtml(vol, { multiVolume }) })),
   ];
   if (coverImage) entries.push({ name: `OEBPS/${coverImage.name}`, data: coverImage.bytes });
-  const bytes = createZip(entries, { compress: true });
+  const bytes = await createZipAsync(entries, { compress: true });
 
   return {
     bytes,

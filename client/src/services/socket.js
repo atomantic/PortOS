@@ -103,4 +103,9 @@ export function onSocketReconnect(handler) {
   return () => { reconnectHandlers.delete(listener); };
 }
 
+// Attach via a well-known Symbol so shared hooks (`useSocketEvent`,
+// `useSocketSubscription`) can use reconnect-only reconciliation without
+// requiring every test stub of `services/socket` to declare named exports.
+socket[Symbol.for('portos.socket.onReconnect')] = onSocketReconnect;
+
 export default socket;

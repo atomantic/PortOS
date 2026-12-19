@@ -24,9 +24,10 @@ html[data-port-theme="lumen-glass-day"] :is(
 }
 
 html[data-port-theme="lumen-glass-day"] body::before {
-  background-attachment: fixed;
+  inset: -10vh -10vw;
+  background-attachment: scroll;
   animation: portos-glass-drift-a 32s ease-in-out infinite alternate;
-  will-change: background-position;
+  will-change: transform;
 }
 
 html[data-port-theme="lumen-glass-day"] body::after {
@@ -35,8 +36,14 @@ html[data-port-theme="lumen-glass-day"] body::after {
   inset: -10vh -10vw;
   z-index: -1;
   pointer-events: none;
-  background: radial-gradient(40vw 40vw at 30vw 70vh, rgb(var(--port-accent) / 0.16) 0%, transparent 60%);
-  filter: blur(80px);
+  /* Pre-feathered gradient stops match the former blur(80px) bloom without a
+     full-viewport Gaussian filter pass on every frame. */
+  background: radial-gradient(
+    48vw 48vw at 30vw 70vh,
+    rgb(var(--port-accent) / 0.14) 0%,
+    rgb(var(--port-accent) / 0.05) 38%,
+    transparent 72%
+  );
   opacity: 0.7;
   animation: portos-glass-drift-b 44s ease-in-out -8s infinite alternate;
   will-change: transform;
@@ -45,13 +52,14 @@ html[data-port-theme="lumen-glass-day"] body::after {
 /* Moving the viewport-sized glow invalidates glass backdrops while WebGL is
    initializing. Keep its current appearance, but pause that decorative layer
    while a graphics surface owns the page; ordinary theme motion stays enabled. */
+html[data-port-theme="lumen-glass-day"] body:has([data-port-graphics-surface="webgl"])::before,
 html[data-port-theme="lumen-glass-day"] body:has([data-port-graphics-surface="webgl"])::after {
   animation-play-state: paused;
 }
 
 @keyframes portos-glass-drift-a {
-  0%   { background-position: 0 0, 0 0, 0 0, 0 0, 0 0; }
-  100% { background-position: 0 0, 0 0, 0 0, 10vw -5vh, -8vw 6vh; }
+  0%   { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(5vw, -3vh, 0); }
 }
 
 @keyframes portos-glass-drift-b {

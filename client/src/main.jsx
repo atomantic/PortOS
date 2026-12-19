@@ -8,6 +8,7 @@ import { Toaster } from './components/ui/Toast';
 import ErrorBoundary from './components/ErrorBoundary';
 import RouteErrorFallback from './components/RouteErrorFallback';
 import { ThemeProvider } from './components/ThemeContext';
+import { preloadSavedTheme } from './components/useTheme';
 import { isStaleChunkError, reloadOnceForStaleChunk } from './lib/staleChunkReload';
 import { reportClientError } from './lib/clientErrorReporter';
 import { registerServiceWorker } from './lib/registerServiceWorker';
@@ -118,6 +119,7 @@ const router = createBrowserRouter([
 const { pathname } = window.location;
 const isHostedAudienceRoute = isPublicGuestRoute(pathname);
 const isChromeless = /^\/(login|ambient|eidoverse\/solo)\/?$/i.test(pathname);
+if (!isHostedAudienceRoute) preloadSavedTheme();
 if (!isHostedAudienceRoute && !isChromeless) startShellBootstrap(() => getShellBootstrap({ silent: true }));
 const app = isHostedAudienceRoute
   ? <RouterProvider router={router} />

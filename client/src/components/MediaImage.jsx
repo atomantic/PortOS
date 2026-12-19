@@ -27,10 +27,39 @@
  * a missing file from a network drop. An asset-arrived event retries the sources.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Cloud } from './icons';
-import { useSocketEvent } from '../hooks/useSocketEvent';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import { imageThumbnailSrc } from '../lib/imageThumbnailSrc';
+
+// One shared socket listener for errored MediaImages waiting on peer sync,
+// keyed by filename so a 60–200 card grid never attaches N global listeners.
+const assetWaiters = new Map();
+let stopSharedAssetListener = null;
+
+function subscribeAssetArrival(filename, callback) {
+  let set = assetWaiters.get(filename);
+  if (!set) {
+    set = new Set();
+    assetWaiters.set(filename, set);
+  }
+  set.add(callback);
+  if (!stopSharedAssetListener) {
+    stopSharedAssetListener = subscribeSocketEvent('peerSync:asset-arrived', (payload) => {
+      const callbacks = payload?.filename ? assetWaiters.get(payload.filename) : null;
+      if (!callbacks) return;
+      for (const fn of [...callbacks]) fn();
+    });
+  }
+  return () => {
+    set.delete(callback);
+    if (set.size === 0) assetWaiters.delete(filename);
+    if (assetWaiters.size === 0 && stopSharedAssetListener) {
+      stopSharedAssetListener();
+      stopSharedAssetListener = null;
+    }
+  };
+}
 
 // Peer sync reports the decoded on-disk name, so decode an encoded URL segment.
 function basenameOf(src) {
@@ -73,8 +102,6 @@ export default function MediaImage({
   // peer; an external or inline URL that fails keeps the browser's broken image.
   const tracksPeerAsset = typeof assetSrc === 'string' && /^(?:https?:\/\/[^/]+)?\/data\//i.test(assetSrc);
   const filename = tracksPeerAsset ? basenameOf(assetSrc) : null;
-  const filenameRef = useRef(filename);
-  filenameRef.current = filename;
 
   // Reset the error flag when `src` changes — a new record may reference a
   // different filename that we DO have locally.
@@ -85,19 +112,23 @@ export default function MediaImage({
     setNonce(0);
   }, [src, assetSrc, fallbackVideoSrc]);
 
-  // Listen for the receiver's asset-arrived event. Match on filename only
-  // (kind is implicit from the directory in the src URL) so the listener
-  // doesn't need to know which `/data/{images,image-refs,videos}/` slot the
-  // src belongs to.
-  const retryImage = () => {
-    setErrored(false);
-    setShowVideo(false);
-    setFallbackIndex(-1);
-    setNonce(n => n + 1);
-  };
-  useSocketEvent('peerSync:asset-arrived', payload => {
-    if (payload?.filename === filenameRef.current) retryImage();
-  }, { enabled: !!filename, reconcile: errored ? retryImage : undefined });
+  // Only subscribe once an image has actually errored (404 before peer pull
+  // lands), sharing one module-level socket listener across all mounted images.
+  useEffect(() => {
+    if (!errored || !filename) return undefined;
+    const retry = () => {
+      setErrored(false);
+      setShowVideo(false);
+      setFallbackIndex(-1);
+      setNonce(n => n + 1);
+    };
+    const stopArrival = subscribeAssetArrival(filename, retry);
+    const stopReconcile = subscribeSocketReconcile(retry);
+    return () => {
+      stopArrival();
+      stopReconcile();
+    };
+  }, [errored, filename]);
 
   if (errored) {
     return (
@@ -143,6 +174,7 @@ export default function MediaImage({
   const cacheBustedSrc = cacheBust(displaySrc, nonce);
   return (
     <img
+      decoding="async"
       {...passthrough}
       src={cacheBustedSrc}
       alt={alt}

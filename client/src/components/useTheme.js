@@ -140,6 +140,17 @@ const loadStoredThemeId = () => {
   return normalized;
 };
 
+/**
+ * Start loading the saved non-default theme palette and scoped CSS in parallel
+ * with shell bootstrap before React renders, eliminating the serial cold-boot wait.
+ */
+export function preloadSavedTheme() {
+  const meta = getThemeMeta(loadStoredThemeId());
+  if (!readyTheme(meta)) {
+    void loadTheme(meta).catch(() => {});
+  }
+}
+
 export default function useTheme() {
   const [initialThemeId] = useState(loadStoredThemeId);
   const [themeId, setThemeId] = useState(() => {
@@ -180,7 +191,7 @@ export default function useTheme() {
         setThemeId(applyTheme({ meta: getThemeMeta(DEFAULT_THEME_ID) }));
       });
 
-    Promise.all([boot, readShellBootstrap('settings', () => getSettings({ silent: true }))])
+    Promise.all([boot, readShellBootstrap('settings', () => getSettings({ silent: true }), 'theme')])
       .then(([, settings]) => {
         if (cancelled || userPickedRef.current) return;
         const serverTheme = settings?.theme ? normalizeThemeId(settings.theme) : null;

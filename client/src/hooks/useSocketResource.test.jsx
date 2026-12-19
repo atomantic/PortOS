@@ -113,4 +113,56 @@ describe('useSocketResource', () => {
     await act(async () => { stalled.resolve('stale'); });
     expect(result.current).toMatchObject({ data: 'reconciled', error: null });
   });
+
+  it('skips duplicate cold-boot read on initial connect when healthy, retries when initial read failed, and reconciles on reconnect', async () => {
+    const ON_RECONNECT = Symbol.for('portos.socket.onReconnect');
+    const reconnectHandlers = new Set();
+    let seenConnect = false;
+    socket[ON_RECONNECT] = (fn) => {
+      reconnectHandlers.add(fn);
+      return () => reconnectHandlers.delete(fn);
+    };
+    const emitConnect = () => {
+      const isReconnect = seenConnect;
+      seenConnect = true;
+      socket.emit('connect');
+      if (isReconnect) {
+        for (const fn of [...reconnectHandlers]) fn();
+      }
+    };
+    try {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+      const load = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('after-reconnect');
+      const { result, unmount } = renderHook(() => useSocketResource(load, { events }));
+      await act(async () => {});
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(result.current.data).toBe('first');
+
+      // Initial cold-boot connect does NOT duplicate the healthy entry read.
+      await act(async () => { emitConnect(); });
+      expect(load).toHaveBeenCalledTimes(1);
+
+      // Subsequent reconnect reconciles.
+      await act(async () => { emitConnect(); });
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(result.current.data).toBe('after-reconnect');
+      unmount();
+
+      // If the entry read failed during an outage, initial connect recovers it.
+      seenConnect = false;
+      const recoveringLoad = vi.fn()
+        .mockRejectedValueOnce(new Error('boot-outage'))
+        .mockResolvedValueOnce('recovered');
+      const second = renderHook(() => useSocketResource(recoveringLoad, { events }));
+      await act(async () => {});
+      expect(recoveringLoad).toHaveBeenCalledTimes(1);
+      expect(second.result.current.error?.message).toBe('boot-outage');
+      await act(async () => { emitConnect(); });
+      expect(recoveringLoad).toHaveBeenCalledTimes(2);
+      expect(second.result.current).toMatchObject({ data: 'recovered', error: null });
+      second.unmount();
+    } finally {
+      delete socket[ON_RECONNECT];
+    }
+  });
 });
