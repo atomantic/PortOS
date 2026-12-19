@@ -37,16 +37,6 @@ export const SGLANG_PROJECT_LEAF = 'sglang-qwen38';
 export const sglangDefaultProjectDir = (env = process.env) => join(resolveUserHome(env), SGLANG_PROJECT_LEAF);
 
 /**
- * This stack's view of the shared `.env` record (`lib/recordedProjectDir.js`), keyed on `SGLANG_QWEN_PROJECT_DIR`.
- *
- * @param {string} [envPath]
- * @returns {string}
- */
-export function readRecordedSglangProjectDir(envPath = PORTOS_ENV_PATH) {
-  return readRecordedProjectDir(SGLANG_PROJECT_DIR_ENV, envPath);
-}
-
-/**
  * Remember where this project was found, so nothing has to detect it twice.
  *
  * @param {string} dir

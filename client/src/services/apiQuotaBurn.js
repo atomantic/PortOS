@@ -1,8 +1,8 @@
 /**
- * API client for Quota Burn: plan and live status, job-type catalog, save, manual runs
+ * API client for Quota Burn: plan and live status, apps/providers catalog, save, manual runs
  * (`getQuotaBurn`, `saveQuotaBurn`, `runQuotaBurn`) and `rearmQuotaBurn`.
  *
- * Quota Burn plan + live status, the job-type catalog its config form renders, and manual runs, plus `rearmQuotaBurn` to put spent `run once` steps back into the rotation.
+ * Quota Burn plan + live status, the apps and providers catalog its step editor renders, and manual runs, plus `rearmQuotaBurn` to put spent `run once` steps back into the rotation.
  */
 
 import { request } from './apiCore.js';
@@ -16,7 +16,7 @@ import { request } from './apiCore.js';
 export const getQuotaBurn = (refresh = false, options) =>
   request(`/quota-burn${refresh ? '?refresh=1' : ''}`, options);
 
-// Job-type catalog + the app / universe / render-backend options its params pick from.
+// Apps and providers catalog for the step editor.
 export const getQuotaBurnCatalog = (options) => request('/quota-burn/catalog', options);
 
 // Partial merge: top-level and per-family keys merge, a family's `jobs` replaces.

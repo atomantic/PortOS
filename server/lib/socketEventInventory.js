@@ -282,10 +282,6 @@ const scanForOfLoops = (code, blanked, bindings, env, emitEvent, expandedTemplat
   }
 };
 
-export async function scanSocketEventFile(filePath, repoRoot = DEFAULT_REPO_ROOT) {
-  return scanSocketEventSource(await readFile(filePath, 'utf8'), filePath, repoRoot);
-}
-
 const scanSocketEventSource = (source, filePath, repoRoot, prelexed = null) => {
   const path = toPosix(relative(repoRoot, filePath));
   const side = path.startsWith('server/') ? 'server' : 'client';

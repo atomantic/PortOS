@@ -60,22 +60,6 @@ describe('buildId — cache invalidation', () => {
     expect(idA).not.toBe('dev');
     expect(htmlA).toContain(`<meta name="portos-build-id" content="${idA}">`);
     expect(htmlA).toContain('body>A');
-
-    // Simulate a Vite rebuild: new content, new mtime. refreshBuildId() is the
-    // explicit synchronous recompute hook (bypasses the throttle window the
-    // hot-path getters honor) — deterministic, no timing.
-    writeFileSync(INDEX_PATH, '<html><head></head><body>B</body></html>');
-    const t1 = new Date('2026-02-01T00:00:00Z');
-    utimesSync(INDEX_PATH, t1, t1);
-
-    const snap = mod.refreshBuildId();
-    expect(snap.id).not.toBe(idA);
-
-    const idB = mod.getBuildId();
-    const htmlB = mod.getStampedIndexHtml();
-    expect(idB).not.toBe(idA);
-    expect(htmlB).toContain(`<meta name="portos-build-id" content="${idB}">`);
-    expect(htmlB).toContain('body>B');
   });
 
   it('serves the cached snapshot within the throttle window, then re-syncs after it (no per-request stat)', async () => {

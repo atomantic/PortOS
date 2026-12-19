@@ -534,12 +534,6 @@ export function jevLayaWording(id) {
   return decision ? { question: decision.question, choices: decision.options.map((option) => option.choice) } : null;
 }
 
-/** The enum value a returned hypothesis stands for, or null if it is not ours. */
-export function jevValueForHypothesis(id, hypothesis) {
-  const decision = getJevDecision(id);
-  return decision?.options.find((option) => option.hypothesis === hypothesis)?.value ?? null;
-}
-
 /**
  * The margin a decision — or a specific winning option — has to clear.
  *
@@ -562,38 +556,6 @@ export function jevMinMarginFor(id, { optionValue = null, policyMinMargin = null
 
 // Laya trims what it is sent, so padded wording would not match the reply's labels.
 const isWording = (value, maxChars) => typeof value === 'string' && value !== '' && value === value.trim() && value.length <= maxChars;
-
-/**
- * Whether a descriptor can actually be scored.
- *
- * Exported so the contract test can assert it for every shipped decision: an
- * over-long hypothesis, an over-long choice or a single-option decision is
- * rejected by an engine at request time, which would turn a typo in this file
- * into a silent permanent fallback nobody notices because the chat model keeps
- * answering. Both wordings are required: a registered decision is scorable on
- * either engine.
- */
-export function isValidJevDecision(decision) {
-  if (!decision || !Array.isArray(decision.options) || decision.options.length < 2) return false;
-  if (decision.options.length > LAYA_MAX_OPTIONS) return false;
-  if (!DECISION_PROFILES.includes(decision.profile)) return false;
-  if (!isWording(decision.question, LAYA_MAX_INSTRUCTIONS_CHARS)) return false;
-  if (decision.screenPremise !== undefined && typeof decision.screenPremise !== 'boolean') return false;
-  const values = new Set();
-  const hypotheses = new Set();
-  const choices = new Set();
-  for (const option of decision.options) {
-    if (typeof option?.value !== 'string' || !option.value) return false;
-    if (!isWording(option?.hypothesis, JEV_MAX_HYPOTHESIS_CHARS)) return false;
-    if (!isWording(option?.choice, LAYA_MAX_OPTION_CHARS) || option.choice.split(/\s+/).length > JEV_MAX_CHOICE_WORDS) return false;
-    if (option.minMargin !== undefined && !(Number.isFinite(option.minMargin) && option.minMargin >= 0 && option.minMargin <= 1)) return false;
-    values.add(option.value);
-    hypotheses.add(option.hypothesis);
-    choices.add(option.choice);
-  }
-  if ([values, hypotheses, choices].some((seen) => seen.size !== decision.options.length)) return false;
-  return Number.isFinite(decision.minMargin) && decision.minMargin >= 0 && decision.minMargin <= 1;
-}
 
 /**
  * Template decisions: a fixed, reviewed hypothesis WORDING whose only variable

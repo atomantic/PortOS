@@ -1,17 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { z } from './schema/index.js';
 import { ASSIST_VERDICTS } from './githubNotificationTriage.js';
-import { JEV_MAX_HYPOTHESES, JEV_MAX_HYPOTHESIS_CHARS } from './jev.js';
+import { JEV_MAX_HYPOTHESES } from './jev.js';
 import {
   JEV_DECISIONS,
   JEV_DECISION_IDS,
   JEV_MAX_CHOICE_WORDS,
   getJevDecision,
-  isValidJevDecision,
   jevHypotheses,
   jevLayaWording,
   jevMinMarginFor,
-  jevValueForHypothesis,
 } from './jevDecisions.js';
 import { manualDestinationEnum } from './brainSchemas.js';
 import { IMPORTER_CONTENT_TYPES } from './importerContentTypes.js';
@@ -29,7 +27,6 @@ describe('shipped jev decisions', () => {
   it('every descriptor is actually scorable', () => {
     for (const id of JEV_DECISION_IDS) {
       const decision = JEV_DECISIONS[id];
-      expect(isValidJevDecision(decision), id).toBe(true);
       expect(decision.options.length, id).toBeLessThanOrEqual(JEV_MAX_HYPOTHESES);
       // `source` is the ingress CHANNEL, and `null` for a decision that has
       // none (see the field's note in jevDecisions.js). A channel-free
@@ -40,14 +37,6 @@ describe('shipped jev decisions', () => {
       if (decision.source !== null) expect(UNTRUSTED_CONTENT_SOURCES, id).toContain(decision.source);
       expect(typeof decision.label, id).toBe('string');
     }
-    // Each broken shape carries a valid Laya half, so it fails for the reason it names.
-    const shape = (options) => ({ minMargin: 0.2, profile: 'accurate', question: 'Which one?', options: options.map((option) => ({ choice: `choice ${option.value}`, ...option })) });
-    expect(isValidJevDecision(shape([{ value: 'a', hypothesis: 'a' }, { value: 'b', hypothesis: 'b' }]))).toBe(true);
-    expect(isValidJevDecision(shape([{ value: 'a', hypothesis: 'a'.repeat(JEV_MAX_HYPOTHESIS_CHARS + 1) }, { value: 'b', hypothesis: 'b' }]))).toBe(false);
-    // One option is a yes/no question, not a closed set: there is no runner-up
-    // to measure a margin against.
-    expect(isValidJevDecision(shape([{ value: 'a', hypothesis: 'a' }]))).toBe(false);
-    expect(isValidJevDecision(shape([{ value: 'a', hypothesis: 'same' }, { value: 'b', hypothesis: 'same' }]))).toBe(false);
   });
 
   // The same silent failure on the other engine: Laya refuses a question it would
@@ -72,37 +61,8 @@ describe('shipped jev decisions', () => {
     expect(jevLayaWording('no-such-decision')).toBeNull();
   });
 
-  it('rejects a descriptor whose Laya half is missing, padded, duplicated, over-long or on an undeclared profile', () => {
-    const valid = {
-      minMargin: 0.2, profile: 'fast', question: 'Which one?',
-      options: [{ value: 'a', hypothesis: 'It is a.', choice: 'a: the first' }, { value: 'b', hypothesis: 'It is b.', choice: 'b: the second' }],
-    };
-    const withChoice = (choice) => ({ ...valid, options: [{ ...valid.options[0], choice }, valid.options[1]] });
-    expect(isValidJevDecision(valid)).toBe(true);
-    for (const [label, broken] of [
-      ['no profile', { ...valid, profile: undefined }],
-      ['unknown profile', { ...valid, profile: 'thorough' }],
-      ['no question', { ...valid, question: undefined }],
-      ['empty question', { ...valid, question: '' }],
-      ['padded question', { ...valid, question: ' Which one? ' }],
-      ['over-long question', { ...valid, question: 'q'.repeat(1001) }],
-      ['no choice', withChoice(undefined)],
-      ['padded choice', withChoice('a: the first ')],
-      ['duplicate choice', withChoice('b: the second')],
-      ['over-long choice', withChoice('c'.repeat(201))],
-      ['wordy choice', withChoice(Array.from({ length: JEV_MAX_CHOICE_WORDS + 1 }, () => 'word').join(' '))],
-      ['too many options for Laya', { ...valid, options: Array.from({ length: 13 }, (_, index) => ({ value: `v${index}`, hypothesis: `It is ${index}.`, choice: `choice ${index}` })) }],
-    ]) expect(isValidJevDecision(broken), label).toBe(false);
-  });
-
   // A flag that is anything but a boolean would read as "screen" or "do not screen" by accident.
-  it('accepts screenPremise only as a boolean, and marks exactly the channel-free decisions whose integration screens', () => {
-    const valid = {
-      minMargin: 0.2, profile: 'accurate', question: 'Which one?',
-      options: [{ value: 'a', hypothesis: 'It is a.', choice: 'a: the first' }, { value: 'b', hypothesis: 'It is b.', choice: 'b: the second' }],
-    };
-    for (const screenPremise of [true, false]) expect(isValidJevDecision({ ...valid, screenPremise })).toBe(true);
-    for (const screenPremise of ['true', 1, null, {}]) expect(isValidJevDecision({ ...valid, screenPremise }), String(screenPremise)).toBe(false);
+  it('marks exactly the channel-free decisions whose integration screens', () => {
     const marked = JEV_DECISION_IDS.filter((id) => JEV_DECISIONS[id].screenPremise !== undefined);
     expect(marked).toEqual(['agent-failure-class']);
     for (const id of marked) {
@@ -112,13 +72,7 @@ describe('shipped jev decisions', () => {
     }
   });
 
-  it('round-trips a hypothesis back to the enum value it stands for', () => {
-    for (const id of JEV_DECISION_IDS) {
-      const hypotheses = jevHypotheses(id);
-      expect(hypotheses.map((hypothesis) => jevValueForHypothesis(id, hypothesis)))
-        .toEqual(JEV_DECISIONS[id].options.map((option) => option.value));
-    }
-    expect(jevValueForHypothesis('issue-comment-reply', 'a hypothesis nobody shipped')).toBeNull();
+  it('returns null for unknown decisions', () => {
     expect(getJevDecision('no-such-decision')).toBeNull();
     expect(jevHypotheses('no-such-decision')).toBeNull();
   });

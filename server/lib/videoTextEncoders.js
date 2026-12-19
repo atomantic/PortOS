@@ -275,9 +275,6 @@ const isOfferedTextEncoder = (entry) => !!entry.builtIn || entry.verified === tr
 export const videoTextEncoderOptions = (model) =>
   (TEXT_ENCODERS_BY_RUNTIME[model?.runtime] || []).filter(isOfferedTextEncoder);
 
-/** Every runtime this build declares conditioners for — what parity/shape tests enumerate. */
-export const videoTextEncoderRuntimes = () => Object.keys(TEXT_ENCODERS_BY_RUNTIME);
-
 /** Resolve one option by id, or `null` when the model can't render with it. */
 export const videoTextEncoderOption = (model, id) =>
   videoTextEncoderOptions(model).find((entry) => entry.id === id) || null;
@@ -328,14 +325,6 @@ export const downloadableVideoTextEncoders = () => [...new Map(
     .filter((entry) => !entry.builtIn && isOfferedTextEncoder(entry))
     .map((entry) => [entry.id, entry]),
 ).values()];
-
-/**
- * Every substitute this build DECLARES, verified or not, so the shape invariants (pinned 40-hex revision, safe
- * repo-relative files, exact `sizeBytes`, model card) are enforced when an entry is written, not only when
- * `verified` flips. Render and download paths must NOT use this; they apply the gate.
- */
-export const declaredVideoTextEncoders = () => Object.values(TEXT_ENCODERS_BY_RUNTIME)
-  .flat().filter((entry) => !entry.builtIn);
 
 /** Resolve a downloadable conditioner by id for the download/repair routes. */
 export const downloadableVideoTextEncoder = (id) =>

@@ -67,9 +67,6 @@ export function modelRootPath(id) {
   return root.path();
 }
 
-/** The roots whose weights the file-system store scanner inventories (everything but the hub cache). */
-export const storeModelRootIds = () => ROOT_DEFINITIONS.filter((root) => root.backend && root.id !== 'hf-hub').map((root) => root.id);
-
 /** The declared root for an inventory backend id, or null. */
 export const modelRootForBackend = (backend) => {
   const root = ROOT_DEFINITIONS.find((entry) => entry.backend === backend);

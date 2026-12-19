@@ -21,7 +21,6 @@ import {
   reviewerEffortLevels,
   normalizeReviewerEffort,
   normalizeReviewerEfforts,
-  resolveReviewerEfforts,
   reviewerEffortsFromDefaults,
   reviewerEffortArgs,
   reviewerModelArg,
@@ -236,12 +235,6 @@ describe('per-reviewer reasoning effort (reviewerEfforts)', () => {
     // Non-object input is undefined so an omitted field isn't persisted as `{}`.
     expect(normalizeReviewerEfforts(undefined)).toBeUndefined();
     expect(normalizeReviewerEfforts(['codex'])).toBeUndefined();
-  });
-
-  it('resolves task-over-default, with an explicitly empty task map overriding', () => {
-    expect(resolveReviewerEfforts({ codex: 'high' }, { codex: 'low' })).toEqual({ codex: 'high' });
-    expect(resolveReviewerEfforts({}, { codex: 'low' })).toEqual({});
-    expect(resolveReviewerEfforts(undefined, { codex: 'low' })).toEqual({ codex: 'low' });
   });
 
   it('folds the settings scalars into the map, re-checking each against its ladder', () => {

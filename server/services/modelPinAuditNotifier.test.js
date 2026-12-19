@@ -13,7 +13,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { stripCommentsAndNormalize } from '../lib/mirrorParity.js';
+
+const stripCommentsAndNormalize = (src) => src
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/\/\/[^\n]*/g, '')
+  .replace(/\s+/g, ' ')
+  .trim();
 
 vi.mock('./modelPinAudit.js', () => ({ auditModelPins: vi.fn() }));
 vi.mock('./notifications.js', () => ({

@@ -36,11 +36,6 @@ export function channelIntensityGain(enterAt, intensity) {
   return Math.min(1, Math.max(0, (level - threshold) / CHIPTUNE_INTENSITY_FADE));
 }
 
-// MIDI number for a scientific-pitch STRING ("C4" = 60), or null — the shared
-// server/lib/pitchMath.js parser. Differs from scorePlayback.pitchToMidi, which
-// takes a parsed { letter, accidental, octave }.
-export const parseChiptunePitch = pitchToMidi;
-
 /**
  * Flatten a chiptune score into absolute-time events + the exact loop length.
  * Same drop/clamp semantics as the server: notes starting past their pattern

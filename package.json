@@ -63,7 +63,6 @@
     "quality:snapshot": "node scripts/publish-quality-snapshot.js",
     "scan:hidden-content": "node scripts/scan-diff-hidden-content.js",
     "eidoverse:assay": "node scripts/eidoverse-resilience-assay.js",
-    "theme:check": "node scripts/check-themes.js",
     "smoke": "node scripts/smoke-boot.js"
   }
 }

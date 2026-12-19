@@ -3,7 +3,6 @@ import {
   findSaidBookisms,
   findUnattributedDialogueRuns,
   attributeDialogueByOwner,
-  inventoryDialogueTags,
   splitScenes,
   findDialogueTagVariety,
   SAID_BOOKISMS,
@@ -269,45 +268,6 @@ describe('attributeDialogueByOwner', () => {
     expect(() => attributeDialogueByOwner(text, [null, { key: 'x' }, 'nope'])).not.toThrow();
     const { unattributed } = attributeDialogueByOwner(text, [null, { key: 'x' }]);
     expect(unattributed).toBe(1);
-  });
-});
-
-describe('inventoryDialogueTags', () => {
-  it('collapses inflections onto a base lemma (said/says → say)', () => {
-    const tags = inventoryDialogueTags('"A," she said.\n"B," he says.');
-    expect(tags.map((t) => t.verb)).toEqual(['say', 'say']);
-  });
-
-  it('inventories an ornate tag as its base alongside plain tags', () => {
-    const tags = inventoryDialogueTags('"A," she said.\n"B," he opined.');
-    expect(tags.map((t) => t.verb)).toEqual(['say', 'opine']);
-  });
-
-  it('excludes non-speech action "tags" (those are the said-bookisms scan\'s job)', () => {
-    const tags = inventoryDialogueTags('"Of course," she smiled.');
-    expect(tags).toHaveLength(0);
-  });
-
-  it('does not count a narrated verb with no adjacent quote', () => {
-    expect(inventoryDialogueTags('The engine said nothing as it idled.')).toHaveLength(0);
-  });
-
-  it('counts a split-quote tag once, not twice (both passes match it)', () => {
-    // The after-quote pass sees ',” she said' and the before-quote pass sees
-    // 'she said, “' — same verb token, so it must dedupe to one tag.
-    const tags = inventoryDialogueTags('"Yes," she said, "but only once."');
-    expect(tags).toHaveLength(1);
-    expect(tags[0].verb).toBe('say');
-  });
-
-  it('does not count an action beat after a complete (period-terminated) line', () => {
-    // "She added a log to the fire." is narration, not a tag — the quote ended on a period.
-    expect(inventoryDialogueTags('"Done." She added a log to the fire.')).toHaveLength(0);
-  });
-
-  it('honors allowWords to mute a tag verb', () => {
-    const tags = inventoryDialogueTags('"A," she said.\n"B," he asked.', { allowWords: ['say'] });
-    expect(tags.map((t) => t.verb)).toEqual(['ask']);
   });
 });
 

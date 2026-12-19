@@ -89,38 +89,6 @@ export function findAboveThreshold(queryVector, vectors, threshold = 0.7) {
 }
 
 /**
- * Cluster vectors by similarity using simple single-linkage clustering
- * Returns array of clusters, each cluster is array of { id, vector }
- */
-export function clusterBySimilarity(items, threshold = 0.9) {
-  if (!items || items.length === 0) return [];
-
-  const clusters = [];
-  const assigned = new Set();
-
-  for (const item of items) {
-    if (assigned.has(item.id)) continue;
-
-    const cluster = [item];
-    assigned.add(item.id);
-
-    for (const other of items) {
-      if (assigned.has(other.id)) continue;
-
-      const similarity = cosineSimilarity(item.embedding, other.embedding);
-      if (similarity >= threshold) {
-        cluster.push(other);
-        assigned.add(other.id);
-      }
-    }
-
-    clusters.push(cluster);
-  }
-
-  return clusters;
-}
-
-/**
  * Clamp `value` into `[min, max]`. Propagates NaN (returns NaN) so callers' finite checks still see it.
  */
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));

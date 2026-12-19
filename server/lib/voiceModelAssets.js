@@ -52,8 +52,6 @@ export const piperConfigProblem = (text) => {
   return `phoneme_id_map uses keys that are not single code points (${examples}${invalid.length > 8 ? ', …' : ''}); this voice needs a newer Piper runtime`;
 };
 
-export const isValidPiperConfig = (text) => piperConfigProblem(text) === null;
-
 const fileSize = (path) => {
   try {
     const st = statSync(path);

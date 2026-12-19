@@ -7,7 +7,6 @@ import {
   VLLM_PROJECT_DIR_ENV,
   VLLM_WEIGHTS_DIR_ENV,
   inspectVllmQwenProject,
-  readRecordedVllmProjectDir,
   recordVllmProjectDir,
   resolveVllmProjectDir,
   vllmDefaultProjectDir,
@@ -59,7 +58,6 @@ describe('resolveVllmProjectDir', () => {
     const recorded = '\\\\wsl.localhost\\Ubuntu\\home\\alice\\qwen-serving';
     await recordVllmProjectDir(recorded, envPath());
 
-    expect(readRecordedVllmProjectDir(envPath())).toBe(recorded);
     expect(resolveVllmProjectDir(home, envPath())).toBe(recorded);
     // An exported override still outranks it — that is this run's decision,
     // and a directory detected on some earlier run must not outlive it.
@@ -73,7 +71,7 @@ describe('resolveVllmProjectDir', () => {
 
     const contents = readFileSync(envPath(), 'utf8');
     expect(contents.match(/^VLLM_QWEN_PROJECT_DIR=/gm)).toHaveLength(1);
-    expect(readRecordedVllmProjectDir(envPath())).toBe('/srv/second');
+    expect(resolveVllmProjectDir({ HOME: '/home/example', USERPROFILE: '/home/example' }, envPath())).toBe('/srv/second');
     // The line it was appended after had no trailing newline — splicing onto it
     // would have corrupted both settings.
     expect(contents).toContain('PGPASSWORD=portos\n');
