@@ -1,3 +1,5 @@
+// Persists the Runway Creative task list in local storage, folding in the old single session record and capping its size.
+
 import { safeReadJsonSession, safeReadJsonStorage, safeRemoveSession, safeWriteJsonStorage } from './safeStorage.js';
 
 export const TASKS_KEY = 'portos-runway-creative-tasks';
