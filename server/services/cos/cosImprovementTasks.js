@@ -161,6 +161,17 @@ export async function queueDueInstallWideImprovementTasks({
     }
   }
 
+  const qualityBatch = 'quality-audit-batch';
+  if (dueTasks.some(({ taskType, reason }) => taskType === qualityBatch && reason === TASK_READINESS_REASON.CRON_DUE)) {
+    const config = await taskSchedule.claimProgrammaticCron(qualityBatch, now);
+    if (config) {
+      const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
+      const outcome = await runScheduledHandler({ taskType: qualityBatch, params: config.taskMetadata,
+        job: { providerId: config.providerId, model: config.model, effort: config.effort, executionOptions: config.executionOptions } });
+      emitLog(outcome.dispatched ? 'info' : 'debug', `${qualityBatch}: ${outcome.summary || outcome.reason}`);
+    }
+  }
+
   let queued = 0;
   const dueInstallWideTasks = dueTasks
     .filter(({ taskType }) => taskSchedule.INSTALL_WIDE_TASK_TYPES.has(taskType));

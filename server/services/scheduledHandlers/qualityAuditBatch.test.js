@@ -1,0 +1,55 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const apps = vi.hoisted(() => [{ id: 'app-1', repoPath: '/repo' }, { id: 'app-2', repoPath: '/other' }]);
+const mocks = vi.hoisted(() => ({ listMaintenanceRuns: vi.fn(), startMaintenanceRun: vi.fn(), enrichAppsWithQuality: vi.fn() }));
+vi.mock('../apps.js', () => ({ getActiveApps: async () => apps }));
+vi.mock('../maintenanceRun.js', () => mocks);
+vi.mock('../appQuality.js', () => ({ enrichAppsWithQuality: mocks.enrichAppsWithQuality }));
+vi.mock('../appQualitySchedule.js', () => ({ inapplicableAuditReasons: vi.fn() }));
+
+import { run } from './qualityAuditBatch.js';
+
+const job = { providerId: 'codex', model: 'gpt-5', effort: 'high' };
+const categories = [
+  { id: 'security', score: 65, coverage: 'broad' },
+  { id: 'privacy', score: 90, coverage: 'broad' },
+  { id: 'api-contract', score: null },
+  { id: 'accessibility', score: 60, applicable: false },
+];
+
+describe('scheduled quality batch', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.listMaintenanceRuns.mockResolvedValue([]);
+    mocks.startMaintenanceRun.mockResolvedValue({});
+    mocks.enrichAppsWithQuality.mockImplementation(async targets => targets.map(app => ({ ...app, quality: { score: 78, categories } })));
+  });
+
+  it.each([
+    ['all', ['security', 'privacy', 'api-contract']],
+    ['missing', ['api-contract']],
+    ['below-composite', ['security']],
+    ['accessibility', ['accessibility']],
+  ])('evaluates %s at dispatch and passes the saved delivery options', async (selection, taskTypes) => {
+    expect(await run({ job, params: { qualityAuditBatch: { appId: 'app-1', selection, mode: 'fix', auditDepth: 'quick', prCompletion: 'draft' } } })).toMatchObject({ dispatched: true });
+    expect(mocks.startMaintenanceRun).toHaveBeenCalledExactlyOnceWith({
+      appId: 'app-1', taskTypes, ...job, mode: 'fix', auditDepth: 'quick', prCompletion: 'draft',
+      claimBetweenAudits: false, explicitCheck: selection === 'accessibility', exclusive: true,
+    });
+  });
+
+  it('skips active batches and selects the remaining repositories', async () => {
+    mocks.listMaintenanceRuns.mockResolvedValue([{ appId: 'app-1', status: 'running' }]);
+    expect(await run({ job, params: { qualityAuditBatch: { appId: 'all' } } })).toMatchObject({ dispatched: true });
+    expect(mocks.startMaintenanceRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      appId: 'app-2', auditDepth: 'deep', mode: 'file-issues', exclusive: true,
+    }));
+  });
+
+  it('does not dispatch when evidence or provider selection is unavailable', async () => {
+    mocks.enrichAppsWithQuality.mockResolvedValue([{ ...apps[0], quality: { unavailable: true, categories } }]);
+    expect(await run({ job, params: { qualityAuditBatch: { appId: 'app-1' } } })).toMatchObject({ dispatched: false, reason: expect.stringContaining('unavailable') });
+    expect(await run({ job: {}, params: { qualityAuditBatch: { appId: 'app-1' } } })).toMatchObject({ dispatched: false });
+    expect(mocks.startMaintenanceRun).not.toHaveBeenCalled();
+  });
+});

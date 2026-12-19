@@ -23,6 +23,7 @@ export function requiresManagedAppTarget(taskType) {
  */
 export const PROGRAMMATIC_SCHEDULED_TASK_TYPES = Object.freeze([
   'development-watchdog',
+  'quality-audit-batch',
   'music-video-autopilot',
   'code-animation-benchmark',
   'universe-bible-describe',

@@ -82,6 +82,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it('exposes quality batch defaults and preserves other settings when changing depth', async () => {
+  const onUpdate = renderControls({
+    taskType: 'quality-audit-batch', config: { programmatic: true }, openSections: false,
+    taskMetadata: { qualityAuditBatch: { appId: 'all', mode: 'fix', prCompletion: 'draft' } },
+  });
+  expect(screen.getByLabelText('Repository')).toHaveValue('all');
+  expect(screen.getByLabelText('Checks')).toHaveValue('all');
+  expect(screen.getByLabelText('Audit depth')).toHaveValue('deep');
+  expect(screen.getByLabelText('Mode')).toHaveValue('fix');
+  expect(screen.getByLabelText('Pull requests')).toHaveValue('draft');
+  await act(async () => fireEvent.change(screen.getByLabelText('Audit depth'), { target: { value: 'quick' } }));
+  expect(onUpdate).toHaveBeenCalledWith('quality-audit-batch', { taskMetadata: { qualityAuditBatch: {
+    appId: 'all', selection: 'all', mode: 'fix', auditDepth: 'quick', prCompletion: 'draft',
+  } } });
+});
+
 it('keeps secondary settings collapsed and shows active filter overrides', () => {
   renderControls({
     taskType: 'claim-issue',
