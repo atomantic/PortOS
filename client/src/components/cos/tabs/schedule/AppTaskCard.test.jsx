@@ -44,10 +44,14 @@ function renderCard(overrides = {}, props = {}, taskType = 'code-review') {
   return { onTrigger, onConfigure };
 }
 
-// Card with the inline provider/model/effort pins wired up.
+// Card with the inline provider/model/effort pins wired up. The selects are
+// deferred behind a summary button, so open them unless `{ open: false }`.
 function renderCardWithPins(overrides = {}, props = {}) {
-  const onUpdate = props.onUpdate || vi.fn().mockResolvedValue(true);
-  return { onUpdate, ...renderCard(overrides, { providers, ...props, onUpdate }) };
+  const { open = true, ...cardProps } = props;
+  const onUpdate = cardProps.onUpdate || vi.fn().mockResolvedValue(true);
+  const rendered = renderCard(overrides, { providers, ...cardProps, onUpdate });
+  if (open) fireEvent.click(screen.getByRole('button', { name: /^Change model:/ }));
+  return { onUpdate, ...rendered };
 }
 
 describe('AppTaskCard', () => {
@@ -293,6 +297,24 @@ describe('AppTaskCard', () => {
   });
 
   describe('quick model pins', () => {
+    it('defers the selects behind a summary of the effective pins until activated', () => {
+      renderCardWithPins({ providerId: 'claude-code', model: 'opus', effort: 'high' }, { open: false });
+      expect(screen.queryByLabelText('Provider')).toBeNull();
+      expect(screen.queryAllByRole('option')).toHaveLength(0);
+      const summary = screen.getByRole('button', { name: 'Change model: Claude Code · opus · high' });
+      fireEvent.click(summary);
+      expect(screen.getByLabelText('Provider')).toHaveFocus();
+      expect(screen.getByLabelText('Model').value).toBe('opus');
+    });
+
+    it('collapses back to the summary on Escape and returns focus to it', () => {
+      renderCardWithPins({ providerId: 'claude-code' }, { open: false });
+      fireEvent.click(screen.getByRole('button', { name: /^Change model:/ }));
+      fireEvent.keyDown(screen.getByLabelText('Provider'), { key: 'Escape' });
+      expect(screen.queryByLabelText('Provider')).toBeNull();
+      expect(screen.getByRole('button', { name: /^Change model:/ })).toHaveFocus();
+    });
+
     it('persists a provider pick and clears the model + effort pins with it', async () => {
       const { onUpdate } = renderCardWithPins({ providerId: 'gemini', model: 'gemini-3-pro' });
       fireEvent.change(within(screen.getByRole('group', { name: 'code-review' })).getByLabelText('Provider'), { target: { value: 'claude-code' } });
@@ -389,7 +411,7 @@ describe('AppTaskCard', () => {
     it('shows pipeline stage count as text and leaves configuring to the card body', () => {
       const { onConfigure } = renderCardWithPins({
         taskMetadata: { pipeline: { stages: [{ name: 'plan' }, { name: 'build' }] } },
-      });
+      }, { open: false });
       expect(screen.queryByLabelText('Provider')).toBeNull();
       expect(screen.getByText('Provider/model is set per stage (2)')).toBeTruthy();
       expect(screen.queryByRole('button', { name: /per stage/ })).toBeNull();

@@ -149,7 +149,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
           Provider/model is set per stage ({stageCount})
         </div>
       ) : (
-        <TaskModelQuickControls pins={pins} providers={providers} loading={!providersLoaded} />
+        <TaskModelQuickControls pins={pins} providers={providers} loading={!providersLoaded} deferred />
       ))}
 
       {/* Footer actions */}
