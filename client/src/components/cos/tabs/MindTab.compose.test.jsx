@@ -2,7 +2,7 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { MemoryRouter, RouterProvider, createMemoryRouter } from '../../../lib/router/index.js';
 import { findEnabledByRole } from '../../../test/enabledBarrier.js';
 
 const api = vi.hoisted(() => ({
@@ -586,4 +586,64 @@ describe('MindTab', () => {
     expect(api.wakePersistentMind).not.toHaveBeenCalled();
   });
 
+  describe('unsaved-changes guard', () => {
+    const renderRouted = async () => {
+      const router = createMemoryRouter([
+        { path: '/cos/mind', element: <MindTab /> },
+        { path: '/elsewhere', element: <div>elsewhere</div> },
+      ], { initialEntries: ['/cos/mind'] });
+      render(<RouterProvider router={router} />);
+      await screen.findByText('Review the next bounded slice.');
+      return router;
+    };
+
+    it('lets a clean tab leave without asking', async () => {
+      const router = await renderRouted();
+      await act(async () => { await router.navigate('/elsewhere'); });
+      expect(router.state.location.pathname).toBe('/elsewhere');
+    });
+
+    it('parks navigation behind the shared confirm while a message is typed, and arms beforeunload only then', async () => {
+      const router = await renderRouted();
+      const armed = () => {
+        const probe = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(probe);
+        return probe.defaultPrevented;
+      };
+      expect(armed()).toBe(false);
+      fireEvent.change(await screen.findByLabelText('Message'), { target: { value: 'half-written' } });
+      expect(armed()).toBe(true);
+      await act(async () => { await router.navigate('/elsewhere'); });
+      expect(router.state.location.pathname).toBe('/cos/mind');
+      expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
+      await act(async () => { await router.navigate('/elsewhere'); });
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/elsewhere'));
+    });
+
+    it('treats whitespace-only text as clean', async () => {
+      const router = await renderRouted();
+      fireEvent.change(await screen.findByLabelText('Message'), { target: { value: '   ' } });
+      await act(async () => { await router.navigate('/elsewhere'); });
+      expect(router.state.location.pathname).toBe('/elsewhere');
+    });
+
+    it('parks navigation while a maintainer draft is dirty', async () => {
+      api.getPersistentMindMaintainer.mockResolvedValue({
+        role: { schemaVersion: 1, enabled: false, appIds: [], intervalMinutes: 60 },
+        apps: [], availableApps: [], prerequisites: [], instructions: '',
+      });
+      const router = createMemoryRouter([
+        { path: '/cos/mind', element: <MindTab /> },
+        { path: '/elsewhere', element: <div>elsewhere</div> },
+      ], { initialEntries: ['/cos/mind?panel=context'] });
+      render(<RouterProvider router={router} />);
+      fireEvent.click(await screen.findByLabelText('Enable maintainer role on this instance'));
+      await act(async () => { await router.navigate('/elsewhere'); });
+      expect(router.state.location.pathname).toBe('/cos/mind');
+      expect(screen.getByRole('button', { name: 'Keep editing' })).toBeInTheDocument();
+    });
+  });
 });

@@ -19,6 +19,9 @@ import MindAnnotationDrawer from '../mind/MindAnnotationDrawer.jsx';
 import MindComposer from '../mind/MindComposer.jsx';
 import MindTrajectoryFeed from '../mind/MindTrajectoryFeed.jsx';
 import useMindComposer from '../mind/useMindComposer.js';
+import { MindDraftReportContext, useMindDraftTracker } from '../mind/useMindConfigDraft.js';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useMindRuntime from '../mind/useMindRuntime.js';
 import useMindTrajectory from '../mind/useMindTrajectory.js';
 
@@ -40,9 +43,8 @@ export default function MindTab() {
   const socket = useSocket();
   const [lifecyclePending, setLifecyclePending] = useState(null);
   const [lifecycleError, setLifecycleError] = useState(null);
-  const [profileSaving, setProfileSaving] = useState(false);
-  const [capabilitiesSaving, setCapabilitiesSaving] = useState(false);
-  const [presetsSaving, setPresetsSaving] = useState(false);
+  // One tracker for every config editor in the drawers: each reports `{ dirty, saving }` under its own id.
+  const drafts = useMindDraftTracker();
   const [visitedPanels, setVisitedPanels] = useState(() => new Set(activePanel ? [activePanel] : []));
   // Read-only catalog: it classifies a route as machine-local or
   // account-backed before the user commits. Never a provider probe.
@@ -97,7 +99,8 @@ export default function MindTab() {
   const isPaused = state?.status === 'paused';
   const profileReady = mind?.profile?.ready === true;
   const grantedCapabilityCount = countCapabilityGrants(mind?.capabilities);
-  const setupSaving = profileSaving || capabilitiesSaving || presetsSaving;
+  const setupSaving = drafts.anySaving;
+  const setupDirty = drafts.anyDirty;
 
   // Panel-scoped selections (the open preset editor, the inspected session) are
   // dropped whenever the panel they render in goes away; the composer's armed
@@ -154,12 +157,25 @@ export default function MindTab() {
     return next;
   });
 
-  const { selectPreset, prepareRepair, resendMessage, composerProps } = useMindComposer({
+  const { selectPreset, prepareRepair, resendMessage, composerProps, composerDirty } = useMindComposer({
     mind, thinkingPresets, selectedPresetId, setMindParam, closePanel,
     stickToBottomRef, appendLocalInput, loadHistory,
   });
 
+  // Leaving /cos/mind with an unsaved editor or a half-written message would discard it silently.
+  const routeGuard = useUnsavedChangesGuard(setupDirty || composerDirty);
+  // Rendered inside the modal workspace drawer while it is open, where the page behind it is inert.
+  const unsavedConfirm = (
+    <UnsavedChangesConfirm
+      guard={routeGuard}
+      question="Discard your unsaved Mind settings or message?"
+      label="Discard unsaved Mind edits"
+      onDiscard={routeGuard.proceed}
+    />
+  );
+
   return (
+    <MindDraftReportContext.Provider value={drafts.report}>
     <section aria-labelledby="mind-heading" className="mx-auto flex h-full min-h-0 w-full max-w-[100rem] flex-col pb-4 cos-wide:pb-0">
       <div className="grid min-h-0 flex-1 items-stretch gap-3 cos-wide:grid-cols-[minmax(0,1fr)_19rem] cos-wide:grid-rows-[auto_minmax(0,1fr)]">
         <MindHeader
@@ -172,6 +188,7 @@ export default function MindTab() {
           lifecyclePending={lifecyclePending}
           loading={loading}
           setupSaving={setupSaving}
+          setupDirty={setupDirty}
           runLifecycle={runLifecycle}
           openPanel={openPanel}
           runtimeLoading={runtimeLoading}
@@ -254,20 +271,19 @@ export default function MindTab() {
         mind={mind}
         handleMindspaceCleaned={handleMindspaceCleaned}
         updateCapabilities={updateCapabilities}
-        setCapabilitiesSaving={setCapabilitiesSaving}
         thinkingPresets={thinkingPresets}
         editingPresetId={editingPresetId}
         setMindParam={setMindParam}
-        setPresetsSaving={setPresetsSaving}
         cancelThinkingRequest={cancelThinkingRequest}
         saveThinkingPresets={saveThinkingPresets}
         turnExecutions={turnExecutions}
         providers={providers}
         selectedTurnId={selectedTurnId}
-        setProfileSaving={setProfileSaving}
         saveProfile={saveProfile}
         state={state}
         setupSaving={setupSaving}
+        setupDirty={setupDirty}
+        unsavedConfirm={unsavedConfirm}
         profileReady={profileReady}
         lifecyclePending={lifecyclePending}
         loading={loading}
@@ -282,6 +298,8 @@ export default function MindTab() {
         loadHistory={loadHistory}
         setLifecycleError={setLifecycleError}
       />
+      {!activePanel && unsavedConfirm}
     </section>
+    </MindDraftReportContext.Provider>
   );
 }

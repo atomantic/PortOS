@@ -1,28 +1,31 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { formatCount, plural } from '../../lib/formatters.js';
+import useMindConfigDraft from './mind/useMindConfigDraft.js';
+import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 import { getCosConfig, getPersistentMindMaintainer, previewPersistentMindMaintenance, updateCosConfig } from '../../services/apiAgents.js';
 
 export default function PersistentMindMaintainerControls({ onOpenTools, onAccessSaved }) {
   const id = useId();
   const [data, setData] = useState(null);
-  const [draft, setDraft] = useState(null);
-  const [pendingGrants, setPendingGrants] = useState([]);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [saved, setSaved] = useState(false);
   const [rehearsing, setRehearsing] = useState(false);
   const [rehearsal, setRehearsal] = useState(null);
   const [previewError, setPreviewError] = useState(null);
   const [refreshWarning, setRefreshWarning] = useState(null);
-  const dirtyRef = useRef(false);
   const loadVersion = useRef(0);
-  const load = useCallback(({ adoptDraft }) => {
+  // The role is the editable part; `pendingGrants` are app permissions that land with it on save.
+  const server = useMemo(() => ({ role: data?.role ?? null, pendingGrants: [] }), [data?.role]);
+  const form = useMindConfigDraft({ id: 'maintainer', server });
+  const draft = form.values.role;
+  const pendingGrants = form.values.pendingGrants;
+  const { saving } = form;
+  const load = useCallback(() => {
     const version = ++loadVersion.current;
     return getPersistentMindMaintainer({ silent: true }).then(next => {
       if (version !== loadVersion.current) return;
       setData(next);
-      if (adoptDraft) setDraft(next.role);
       setRefreshWarning(null);
     }).catch(err => {
       if (version === loadVersion.current) throw err;
@@ -30,21 +33,20 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
   }, []);
   useEffect(() => {
     let active = true;
-    load({ adoptDraft: true }).catch(err => { if (active) setError(err?.message || 'Could not load maintainer settings'); });
-    // Reload on external config changes, but never over unsaved edits.
+    load().catch(err => { if (active) setError(err?.message || 'Could not load maintainer settings'); });
+    // A newer server value is adopted by the draft only while it is clean; otherwise it is surfaced.
     const stop = subscribeSocketEvent('cos:config:changed', () => {
-      if (dirtyRef.current) return;
-      load({ adoptDraft: true }).catch(err => { if (active) setRefreshWarning(err?.message || 'Could not refresh maintainer settings'); });
+      load().catch(err => { if (active) setRefreshWarning(err?.message || 'Could not refresh maintainer settings'); });
     });
     return () => { active = false; stop(); };
   }, [load]);
-  const change = patch => { setDraft(current => ({ ...current, ...patch })); setSaved(false); setRehearsal(null); setPreviewError(null); };
+  const change = patch => { form.set('role', current => ({ ...current, ...patch })); setSaved(false); setRehearsal(null); setPreviewError(null); };
+  const setPendingGrants = update => form.set('pendingGrants', update);
   const available = (data?.availableApps || []).filter(app => app.available);
   const selected = available.filter(app => draft?.appIds.includes(app.id));
   const allCovered = selected.length === available.length && draft?.appIds.length === available.length
     && selected.every(app => app.granted || pendingGrants.includes(app.id));
-  const dirty = pendingGrants.length > 0 || (draft && JSON.stringify(draft) !== JSON.stringify(data?.role));
-  dirtyRef.current = Boolean(dirty) || saving;
+  const dirty = form.isDirty;
   const selectAll = () => {
     change({ appIds: available.map(app => app.id) });
     setPendingGrants(available.filter(app => !app.granted).map(app => app.id));
@@ -56,40 +58,39 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
   const save = async event => {
     event.preventDefault();
     if (saving || !dirty) return;
-    setSaving(true); setError(null); setSaved(false); setRefreshWarning(null);
-    try {
-      const patch = { persistentMindMaintainer: draft };
-      if (pendingGrants.length) {
-        // The shared allowlist can include task-only apps outside this roster.
-        // An omitted list already grants every app, including future additions.
-        const { persistentMindCapabilities } = await getCosConfig({ silent: true });
-        const current = persistentMindCapabilities?.allowedAppIds;
-        if (!persistentMindCapabilities || (current !== undefined && !Array.isArray(current))) {
-          throw new Error('Could not read existing app permissions. Try saving again.');
+    setError(null); setSaved(false); setRefreshWarning(null);
+    await form.runSave(async () => {
+      try {
+        const patch = { persistentMindMaintainer: draft };
+        if (pendingGrants.length) {
+          // The shared allowlist can include task-only apps outside this roster.
+          // An omitted list already grants every app, including future additions.
+          const { persistentMindCapabilities } = await getCosConfig({ silent: true });
+          const current = persistentMindCapabilities?.allowedAppIds;
+          if (!persistentMindCapabilities || (current !== undefined && !Array.isArray(current))) {
+            throw new Error('Could not read existing app permissions. Try saving again.');
+          }
+          if (Array.isArray(current)) {
+            patch.persistentMindCapabilities = { allowedAppIds: [...new Set([...current, ...pendingGrants])] };
+          }
         }
-        if (Array.isArray(current)) {
-          patch.persistentMindCapabilities = { allowedAppIds: [...new Set([...current, ...pendingGrants])] };
-        }
+        const config = await updateCosConfig(patch, { silent: true });
+        const role = config.persistentMindMaintainer;
+        const granted = new Set(pendingGrants);
+        setData(current => ({
+          ...current,
+          role,
+          availableApps: (current?.availableApps || []).map(app => granted.has(app.id) ? { ...app, granted: true } : app),
+        }));
+        form.markSaved({ role, pendingGrants: [] });
+        setSaved(true);
+        onAccessSaved?.(config.persistentMindCapabilities);
+        // The save has landed; a failed re-read is only a stale-view warning.
+        await load().catch(err => setRefreshWarning(err?.message || 'Could not refresh maintainer settings'));
+      } catch (err) {
+        setError(err?.message || 'Could not save maintainer settings');
       }
-      const config = await updateCosConfig(patch, { silent: true });
-      const role = config.persistentMindMaintainer;
-      setDraft(role);
-      const granted = new Set(pendingGrants);
-      setData(current => ({
-        ...current,
-        role,
-        availableApps: (current?.availableApps || []).map(app => granted.has(app.id) ? { ...app, granted: true } : app),
-      }));
-      setPendingGrants([]);
-      setSaved(true);
-      onAccessSaved?.(config.persistentMindCapabilities);
-      // The save has landed; a failed re-read is only a stale-view warning.
-      await load({ adoptDraft: false }).catch(err => setRefreshWarning(err?.message || 'Could not refresh maintainer settings'));
-    } catch (err) {
-      setError(err?.message || 'Could not save maintainer settings');
-    } finally {
-      setSaving(false);
-    }
+    });
   };
   const preview = async () => {
     setRehearsing(true);
@@ -108,6 +109,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
       <p className="mt-1 text-xs text-port-text-muted">Save your repository selection and rehearse with the role off. Enable the role when you want scheduled checks.</p>
       {error && <p role="alert" className="mt-2 text-xs text-port-error">{error}</p>}
       {!draft ? <p className="mt-2 text-xs text-port-text-muted">{error ? 'Settings unavailable.' : 'Loading maintainer settings…'}</p> : <form onSubmit={save} className="mt-3 space-y-3">
+        <MindDraftServerChanged draft={form} />
         <fieldset disabled={saving || rehearsing} className="space-y-3 disabled:opacity-60">
           <div className="flex items-center gap-2">
             <input id={`${id}-enabled`} type="checkbox" checked={draft.enabled} onChange={event => change({ enabled: event.target.checked })} />
@@ -123,7 +125,7 @@ export default function PersistentMindMaintainerControls({ onOpenTools, onAccess
                   className="min-h-11 rounded border border-port-accent/50 px-3 py-2 text-xs font-medium text-port-accent hover:bg-port-accent/10 focus-visible:ring-2 disabled:opacity-50">
                   Select and allow all
                 </button>
-                {dirty && <button type="button" onClick={() => { change(data.role); setPendingGrants([]); }}
+                {dirty && <button type="button" onClick={() => { form.discard(); setSaved(false); setRehearsal(null); setPreviewError(null); }}
                   className="min-h-11 rounded border border-port-border px-3 py-2 text-xs text-port-text hover:bg-port-bg focus-visible:ring-2">Reset changes</button>}
               </div>
               <p className="text-xs text-port-text-muted">Select and allow all replaces the selection with currently available repositories and adds missing permissions on save. Checkboxes alone change only the maintenance scope.</p>

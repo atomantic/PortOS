@@ -221,6 +221,8 @@ export default function useMindComposer({
 
   return {
     selectPreset, prepareRepair, resendMessage,
+    // Typed text or attached images that a route change would discard.
+    composerDirty: messageText.trim() !== '' || messageImages.length > 0,
     composerProps: {
       submitMessage, submitError, messageImageError, imageAttachmentsUnavailable, imageCapabilityGuidance,
       messageImages, removeMessageImage, submitting, messageImagesUploading, thinkingPresets, selectedPresetId,

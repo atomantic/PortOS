@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import useProviderModels from '../../hooks/useProviderModels';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import useLocalModels from '../../hooks/useLocalModels';
@@ -9,6 +9,8 @@ import toast from '../ui/Toast';
 import { mindProviderSelectionPolicy } from '../../lib/mindThinkingPresets.js';
 import { supportsToolFreeOneShot, supportsStrictToolFreeOneShot } from '../../lib/providers/providerSelection.js';
 import LocalPersistentMindSetupCard from '../settings/LocalPersistentMindSetupCard.jsx';
+import useMindConfigDraft from './mind/useMindConfigDraft.js';
+import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 
 const DEFAULT_PROFILE = {
   schemaVersion: 1,
@@ -64,11 +66,13 @@ export default function PersistentMindProfileControls({
     recommendations,
     loading: localModelsLoading,
   } = useLocalModels();
-  const [draft, setDraft] = useState(() => normalizeProfile(profile));
-  const [saving, setSaving] = useState(false);
+  const form = useMindConfigDraft({ id: 'profile', server: normalizeProfile(profile), onSavingChange });
+  const { values: draft, saving } = form;
+  // Two saves can start in one tick (a model change that clears an incompatible
+  // effort), so the newest draft is mirrored synchronously, ahead of the render.
   const draftRef = useRef(draft);
+  draftRef.current = draft;
   const publishedProfileRef = useRef(draft);
-  const pendingSavesRef = useRef(0);
   const selectedProvider = providers.find((provider) => provider.id === draft.providerId) || null;
   // Persistent mind requires an explicit model pin. Keep the capability panel
   // on the stored value instead of previewing the provider default, which could
@@ -83,35 +87,15 @@ export default function PersistentMindProfileControls({
   const blockedProvider = selectedProvider && !selectionPolicy.provider(selectedProvider);
   const readOnlyProvider = supportsToolFreeOneShot(selectedProvider) && !supportsStrictToolFreeOneShot(selectedProvider);
 
-  // The provider hook memoizes its setters in production, but simple host-page
-  // test mocks may return fresh functions every render. This effect describes
-  // persisted profile changes only; depending on setter identity would turn
-  // its setDraft call into an unconditional render loop in those hosts.
-  // Dependency list is intentionally partial.
+  // Keeps the provider hook's selection on the draft, whether the change was an
+  // edit, a rollback or an adopted server value. The setters are deliberately not
+  // dependencies: simple host-page test mocks return fresh functions every render.
   useEffect(() => {
-    // A socket/manual history refresh can return the pre-PUT profile while an
-    // optimistic save is still in flight. Keep the draft authoritative until
-    // the request settles; onSaved publishes the successful snapshot, while
-    // the catch path restores the last known saved value.
-    if (pendingSavesRef.current > 0) return;
-    const next = normalizeProfile(profile);
-    draftRef.current = next;
-    publishedProfileRef.current = next;
-    setDraft(next);
-    setSelectedProviderId(next.providerId);
-    setSelectedModel(next.model);
-  }, [
-    profile?.schemaVersion,
-    profile?.enabled,
-    profile?.allowSandboxedProviderTools,
-    profile?.providerId,
-    profile?.model,
-    profile?.effort,
-    profile?.thinkingInterface,
-    profile?.wakeIntervalMinutes,
-  ]);
+    setSelectedProviderId(draft.providerId);
+    setSelectedModel(draft.model);
+  }, [draft.providerId, draft.model]);
 
-  const save = async (patch) => {
+  const save = (patch) => form.runSave(async () => {
     const current = draftRef.current;
     const providerChanged = patch.providerId !== undefined && patch.providerId !== current.providerId;
     const next = {
@@ -122,45 +106,33 @@ export default function PersistentMindProfileControls({
     };
     const previous = current;
     draftRef.current = next;
-    setDraft(next);
-    pendingSavesRef.current += 1;
-    if (pendingSavesRef.current === 1) {
-      setSaving(true);
-      onSavingChange?.(true);
-    }
+    form.replace(next);
     try {
       await updateCosConfig({ persistentMindProfile: next }, { silent: true });
       toast.success('Persistent mind profile updated');
-      // A model change can synchronously clear an incompatible effort, creating
-      // two saves from one selection. Only publish the newest saved snapshot so
-      // the first response cannot reset the second optimistic update.
+      // Only the newest saved snapshot is published, so an earlier response
+      // cannot reset a later optimistic update.
       if (draftRef.current === next) {
         publishedProfileRef.current = next;
+        form.markSaved(next);
         onSaved?.(next);
       }
     } catch (error) {
       if (draftRef.current === next) {
         draftRef.current = previous;
-        setDraft(previous);
-        setSelectedProviderId(previous.providerId);
-        setSelectedModel(previous.model);
+        form.replace(previous);
         if (publishedProfileRef.current !== previous) {
           publishedProfileRef.current = previous;
           onSaved?.(previous);
         }
       }
       toast.error(error.message);
-    } finally {
-      pendingSavesRef.current -= 1;
-      if (pendingSavesRef.current === 0) {
-        setSaving(false);
-        onSavingChange?.(false);
-      }
     }
-  };
+  });
 
   return (
     <div className="space-y-3">
+      <MindDraftServerChanged draft={form} />
       {!disabled && !draft.providerId && !draft.model && <LocalPersistentMindSetupCard
         compact
         onApplied={(result) => {
@@ -169,9 +141,7 @@ export default function PersistentMindProfileControls({
           const next = normalizeProfile(result.profile);
           draftRef.current = next;
           publishedProfileRef.current = next;
-          setDraft(next);
-          setSelectedProviderId(next.providerId);
-          setSelectedModel(next.model);
+          form.load(next);
           onSaved?.(next);
         }}
       />}

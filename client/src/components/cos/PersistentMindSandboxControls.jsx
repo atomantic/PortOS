@@ -2,41 +2,30 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { getProviders } from '../../services/apiProviders.js';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
+import useMindConfigDraft from './mind/useMindConfigDraft.js';
+import MindDraftServerChanged from './mind/MindDraftServerChanged.jsx';
 
 const serializeRoute = (route) => route && { providerId: route.providerId, model: route.model };
 
-const serializeSettings = (capabilities) => JSON.stringify({
-  enabled: capabilities?.delegateSandbox === true,
-  workers: (capabilities?.sandboxDelegation?.workers ?? []).map(serializeRoute),
-  evaluator: serializeRoute(capabilities?.sandboxDelegation?.evaluator ?? null),
-});
+// Worker keys only identify rows in the editor, so they never count as a change.
+const sameRoutes = (a, b) => JSON.stringify(a.map(({ route }) => route)) === JSON.stringify(b.map(({ route }) => route));
+const COMPARATORS = { workers: sameRoutes };
 
-function savedDraft(snapshot) {
-  const { enabled, evaluator, workers } = JSON.parse(snapshot);
-  return {
-    snapshot,
-    dirty: false,
-    enabled,
-    evaluator,
-    workers: workers.map((route, index) => ({ key: `saved-${index}`, route })),
-  };
-}
+const serverSettings = (capabilities) => ({
+  enabled: capabilities?.delegateSandbox === true,
+  evaluator: serializeRoute(capabilities?.sandboxDelegation?.evaluator ?? null),
+  workers: (capabilities?.sandboxDelegation?.workers ?? []).map((route, index) => ({ key: `saved-${index}`, route: serializeRoute(route) })),
+});
 
 export default function PersistentMindSandboxControls({ capabilities, disabled, onSaved, onSavingChange }) {
   const id = useId();
   const nextWorkerId = useRef(0);
   const saveLock = useRef(false);
   const [providers, setProviders] = useState([]);
-  const snapshot = serializeSettings(capabilities);
-  const [draft, setDraft] = useState(() => savedDraft(snapshot));
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  const { dirty, enabled, evaluator, workers } = draft;
-
-  if (draft.snapshot !== snapshot) {
-    const currentSettings = { delegateSandbox: enabled, sandboxDelegation: { evaluator, workers: workers.map(({ route }) => route) } };
-    setDraft(dirty || serializeSettings(currentSettings) === snapshot ? { ...draft, snapshot } : savedDraft(snapshot));
-  }
+  const form = useMindConfigDraft({ id: 'sandbox', server: serverSettings(capabilities), comparators: COMPARATORS, onSavingChange });
+  const { enabled, evaluator, workers } = form.values;
+  const { saving } = form;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,7 +38,7 @@ export default function PersistentMindSandboxControls({ capabilities, disabled, 
     return () => controller.abort();
   }, []);
 
-  const edit = (change) => setDraft((current) => ({ ...current, ...change(current), dirty: true }));
+  const edit = (change) => form.replace((current) => ({ ...current, ...change(current) }));
   const renderRoute = (route, key, label, change) => {
     const provider = providers.find((entry) => entry.id === route?.providerId);
     const models = provider?.models || [];
@@ -68,27 +57,26 @@ export default function PersistentMindSandboxControls({ capabilities, disabled, 
   const saveDisabled = disabled || saving || (enabled && incomplete)
     || workers.some(({ route }) => !route.providerId || !route.model)
     || (evaluator && (!evaluator.providerId || !evaluator.model));
-  const save = async () => {
-    if (saveLock.current || saveDisabled) return;
+  const save = () => {
+    if (saveLock.current || saveDisabled) return Promise.resolve();
     saveLock.current = true;
-    setSaving(true);
     setError(null);
-    try {
-      onSavingChange?.(true);
-      const patch = { delegateSandbox: enabled, sandboxDelegation: { evaluator, workers: workers.map(({ route }) => route) } };
-      const result = await updateCosConfig({ persistentMindCapabilities: patch }, { silent: true });
-      const saved = result.persistentMindCapabilities || { ...capabilities, ...patch };
-      setDraft((current) => ({ ...current, dirty: false }));
-      onSaved?.(saved);
-    } catch (failure) {
-      setError(failure.message || 'Could not save delegation access');
-    } finally {
-      saveLock.current = false;
-      setSaving(false);
-      onSavingChange?.(false);
-    }
+    return form.runSave(async () => {
+      try {
+        const patch = { delegateSandbox: enabled, sandboxDelegation: { evaluator, workers: workers.map(({ route }) => route) } };
+        const result = await updateCosConfig({ persistentMindCapabilities: patch }, { silent: true });
+        const saved = result.persistentMindCapabilities || { ...capabilities, ...patch };
+        form.markSaved(form.values);
+        onSaved?.(saved);
+      } catch (failure) {
+        setError(failure.message || 'Could not save delegation access');
+      } finally {
+        saveLock.current = false;
+      }
+    });
   };
   return <section className="rounded border border-port-border p-4 space-y-3" aria-labelledby={`${id}-heading`}>
+    <MindDraftServerChanged draft={form} />
     <h3 id={`${id}-heading`} className="font-semibold text-port-text">Tool-free model delegation</h3>
     <p className="text-sm text-port-text-muted">Let the mind send a context packet to an approved API model and have a different model check the result. Neither model gets tools or runs the output. Leave credentials and private records out of the packet.</p>
     <label htmlFor={`${id}-enabled`} className="flex gap-2 text-sm text-port-text">
@@ -115,8 +103,8 @@ export default function PersistentMindSandboxControls({ capabilities, disabled, 
     }}>Add worker</button>
     {enabled && incomplete && <p className="text-xs text-port-warning">Select at least one worker and a different trusted evaluator before enabling.</p>}
     <button type="button" disabled={saveDisabled} className="min-h-10 rounded bg-port-accent px-3 text-sm text-white disabled:opacity-50" onClick={save}>{saving ? 'Saving…' : 'Save delegation access'}</button>
-    {dirty && <button type="button" disabled={disabled || saving} className="min-h-10 rounded border border-port-border px-3 text-sm text-port-text" onClick={() => {
-      setDraft(savedDraft(snapshot));
+    {form.isDirty && <button type="button" disabled={disabled || saving} className="min-h-10 rounded border border-port-border px-3 text-sm text-port-text" onClick={() => {
+      form.discard();
       setError(null);
     }}>Cancel delegation changes</button>}
     {error && <p role="alert" className="text-sm text-port-error">{error}</p>}

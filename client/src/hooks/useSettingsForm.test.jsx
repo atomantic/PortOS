@@ -61,4 +61,14 @@ describe('useSettingsForm', () => {
     expect(result.current.values.url).toBe('v');
     expect(result.current.isDirty).toBe(true);
   });
+
+  it('replace writes the whole form (value or updater) without moving the saved snapshot', () => {
+    const { result } = renderHook(() => useSettingsForm({ a: 1, b: 2 }));
+    act(() => { result.current.replace({ a: 5, b: 2 }); });
+    expect(result.current.values).toEqual({ a: 5, b: 2 });
+    expect(result.current.saved).toEqual({ a: 1, b: 2 });
+    expect(result.current.isDirty).toBe(true);
+    act(() => { result.current.replace((current) => ({ ...current, a: 1 })); });
+    expect(result.current.isDirty).toBe(false);
+  });
 });
