@@ -14,7 +14,10 @@ import { pathWithin } from '../../../lib/pathWithin.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 
 const SDK_TYPES = new Set(['telegram', 'whatsapp']);
-const SDK_FILES = ['package.json', 'package-lock.json', 'sdk.mjs', '.npmrc'];
+// The SDK stub is source data here. It becomes executable only in the
+// staged project with its own lock and node_modules, not in this checkout.
+const SDK_ENTRY = 'sdk.mjs';
+const SDK_FILES = ['package.json', 'package-lock.json', SDK_ENTRY, '.npmrc'];
 const flight = createSingleFlight();
 const require = createRequire(import.meta.url);
 const RUNTIME_SOURCE = fileURLToPath(new URL('../../runtimes/', import.meta.url));
@@ -84,13 +87,13 @@ export async function loadBridgeSdk(type) {
   if (!SDK_TYPES.has(type)) throw new Error('Unknown message bridge SDK.');
   return flight.run(type, async () => {
     try {
-      const files = await Promise.all(SDK_FILES.map(name => readFile(pathWithin(RUNTIME_SOURCE, type, name))));
+      const files = await Promise.all(SDK_FILES.map(name => readFile(pathWithin(RUNTIME_SOURCE, type, name === SDK_ENTRY ? `${name}.template` : name))));
       validateBridgeSdkLock(JSON.parse(files[1]));
       const digest = createHash('sha256').update(JSON.stringify(files.map(file => file.toString('utf8')))).digest('hex');
       const parent = join(PATHS.tools, 'message-bridges');
       const dest = join(parent, `${type}-${digest}`);
       if (!await ready(dest, digest)) await provision(type, parent, dest, digest, files);
-      return require(join(dest, 'sdk.mjs'));
+      return require(join(dest, SDK_ENTRY));
     } catch {
       throw unavailable(type);
     }
