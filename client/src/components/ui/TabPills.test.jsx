@@ -194,15 +194,17 @@ describe('TabPills — mobileCompact icon row', () => {
     }
   });
 
-  it('keeps one tablist and hides each label below `sm` without renaming the tab', () => {
+  it('keeps one tablist, shows the active label, and hides inactive labels below `sm` without renaming tabs', () => {
     render(<TabPills mobileCompact tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
 
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.getAllByRole('tab')).toHaveLength(3);
     const castBtn = screen.getByRole('tab', { name: /Cast/ });
     expect(castBtn).toHaveAccessibleName('Cast 3');
-    expect(within(castBtn).getByText('Cast')).toHaveClass('max-sm:sr-only');
+    expect(within(castBtn).getByText('Cast')).not.toHaveClass('max-sm:sr-only');
     expect(castBtn.querySelector('svg')).toBeTruthy();
+    const placesBtn = screen.getByRole('tab', { name: /Places/ });
+    expect(within(placesBtn).getByText('Places')).toHaveClass('max-sm:sr-only');
   });
 
   it.each([['underline', false], ['pills', true]])('scrolls either chevron in the %s variant with reduced motion=%s and live changes', async (variant, reduced) => {

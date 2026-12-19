@@ -212,8 +212,8 @@ export default function TabPills({
   // scoped with `max-sm:` rather than undone with `sm:not-sr-only` because that
   // utility also resets `white-space` and `overflow`, which would unpick the
   // `whitespace-nowrap` and `truncate` the desktop row depends on.
-  const renderLabel = (label, truncate = false) => label && (
-    <span className={[iconRow && 'max-sm:sr-only', truncate && 'truncate'].filter(Boolean).join(' ')}>{label}</span>
+  const renderLabel = (label, truncate = false, active = false) => label && (
+    <span className={[iconRow && !active && 'max-sm:sr-only', truncate && 'truncate'].filter(Boolean).join(' ')}>{label}</span>
   );
 
   // Mobile `<select>` collapse for bars that cannot render an icon row, shared
@@ -345,7 +345,7 @@ export default function TabPills({
                   {running
                     ? <Loader2 size={sz.icon} className="animate-spin shrink-0" />
                     : (Icon && <Icon size={sz.icon} aria-hidden="true" className="shrink-0" />)}
-                  {renderLabel(t.label, stretch)}
+                  {renderLabel(t.label, stretch, active)}
                   {t.count != null && t.count > 0 && (
                     <span className={`text-[10px] ${active ? 'text-port-accent/70' : 'text-gray-500'}`}>
                       {t.count}
@@ -400,7 +400,7 @@ export default function TabPills({
                 {running
                   ? <Loader2 size={sz.icon} className="animate-spin shrink-0" />
                   : (Icon && <Icon size={sz.icon} aria-hidden="true" className="shrink-0" />)}
-                {renderLabel(t.label, stretch)}
+                {renderLabel(t.label, stretch, active)}
                 {t.count != null && t.count > 0 && (
                   <span className={`text-[10px] ${active ? 'text-port-accent/70' : 'text-gray-500'}`}>
                     {t.count}

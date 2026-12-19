@@ -178,11 +178,11 @@ export default function SyncToPeerButton({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={compact ? label : undefined}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs border border-port-border hover:border-port-accent/40 text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors ${compact ? 'min-h-[44px] min-w-[44px] justify-center p-1.5' : ''}`}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs border border-port-border hover:border-port-accent/40 text-gray-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors ${compact ? 'min-h-[44px] min-w-[44px] justify-center p-1.5 sm:px-2.5' : ''}`}
         title={nothingToSync ? 'Nothing to sync' : 'Sync to a peer instance'}
       >
         <Cloud size={12} aria-hidden="true" />
-        {!compact && <span>{label}</span>}
+        <span className={compact ? 'hidden sm:inline' : undefined}>{label}</span>
       </button>
 
       {open && createPortal(

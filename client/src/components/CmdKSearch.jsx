@@ -651,7 +651,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
                   setQuery(e.target.value);
                   setActionError('');
                 }}
-                placeholder="Go to page, run an action, or search Brain / Memory / Apps…"
+                placeholder={typeof window !== 'undefined' && window.innerWidth < 640 ? 'Search or jump to…' : 'Go to page, run an action, or search Brain / Memory / Apps…'}
                 className="flex-1 min-w-0 bg-transparent text-white placeholder-gray-500 outline-hidden text-sm"
                 role="combobox"
                 aria-expanded={focusable.length > 0}
