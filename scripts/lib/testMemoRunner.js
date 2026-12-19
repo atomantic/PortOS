@@ -342,11 +342,16 @@ export function countServerRelatedTests({ sources, files }, repoRoot, limit = In
  * @param {Array<{label: string, env: object, caseFilter: string[]}>} [options.acceptVerdictsFrom]
  *   settings whose green entry may also skip a file here (`createTestMemoAnalyzer`)
  * @param {string} [options.provisionableTool] tool that setup can change, for counting misses that may still become hits
+ * @param {string[]|null} [options.inspectOnly] preflight subset to inspect after determining the complete shard ownership
  * @returns {{ selected: string[], run: string[], skipped: Array<{test: string, via: 'recorded'|'floor', from?: string}>,
  *   unsettled: number, unmemoizable: Set<string>, analyze: (test: string, recorded: string[]) => object, verdicts: Map }}
  */
-export function planTestMemo({ scope, mode, repoFiles, repoSources, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null }) {
-  const { candidates, owned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, env, platform, shardSlice, listTests });
+export function planTestMemo({ scope, mode, repoFiles, repoSources, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null, inspectOnly = null }) {
+  const { candidates, owned: shardOwned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, env, platform, shardSlice, listTests });
+  // Preflight callers may inspect a subset, but only after ownership is
+  // computed from the full inventory. Their reach and memo rules are the same
+  // as those of the subsequent unrestricted test run.
+  const owned = inspectOnly === null ? shardOwned : shardOwned.filter(test => inspectOnly.includes(test));
   // Full and files modes already know what to run without analyzing never-memoized tests.
   const alwaysRun = new Set(getAlwaysRunTests());
   const unmemoizable = new Set(mode === 'files' || (mode === 'full' && memoDir)
@@ -369,7 +374,7 @@ export function planTestMemo({ scope, mode, repoFiles, repoSources, memoDir, rep
     }
   }
 
-  let selected = candidates;
+  let selected = inspectOnly === null ? candidates : candidates.filter(test => inspectOnly.includes(test));
   if (mode === 'related') {
     const ownedTests = new Set(owned);
     const explicit = repoFiles.filter((test) => ownedTests.has(test));
