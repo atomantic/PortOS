@@ -151,7 +151,7 @@ async function pruneStaleRuntimes(type, parent, keep) {
   }
 }
 
-export async function loadOptionalNpmRuntime (type) {
+export async function loadOptionalNpmRuntime(type) {
   if (!Object.hasOwn(RUNTIMES, type)) throw new Error('Unknown optional npm runtime.');
   return flight.run(type, async () => {
     try {
