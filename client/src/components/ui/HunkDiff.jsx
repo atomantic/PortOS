@@ -23,10 +23,10 @@ function ChangeBlock({ oldLines, newLines }) {
   const { tooLarge, oldRuns, newRuns } = useMemo(() => diffWords(oldText, newText), [oldText, newText]);
   return (
     <div className="flex gap-4 px-3 py-2 bg-port-card/50 border-y border-port-border/60">
-      <div className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed text-port-error">
+      <div className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed text-port-text">
         {tooLarge ? <span className="text-port-error">{oldText}</span> : renderRuns(oldRuns, false)}
       </div>
-      <div className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed text-port-success">
+      <div className="min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed text-port-text">
         {tooLarge ? <span className="text-port-success">{newText}</span> : renderRuns(newRuns, true)}
       </div>
     </div>
@@ -41,11 +41,11 @@ function SameBlock({ lines, isFirst, isLast }) {
   const tail = isLast ? 0 : CONTEXT_LINES;
   const hidden = lines.length - head - tail;
   if (expanded || hidden <= 1) {
-    return <div className="px-3 py-1.5 whitespace-pre-wrap break-words leading-relaxed text-gray-500">{lines.join('\n')}</div>;
+    return <div className="px-3 py-1.5 whitespace-pre-wrap break-words leading-relaxed text-port-text">{lines.join('\n')}</div>;
   }
   return (
-    <div className="text-gray-500">
-      {head ? <div className="px-3 pt-1.5 whitespace-pre-wrap break-words leading-relaxed">{lines.slice(0, head).join('\n')}</div> : null}
+    <div>
+      {head ? <div className="px-3 pt-1.5 whitespace-pre-wrap break-words leading-relaxed text-port-text">{lines.slice(0, head).join('\n')}</div> : null}
       <button
         type="button"
         onClick={() => setExpanded(true)}
@@ -54,7 +54,7 @@ function SameBlock({ lines, isFirst, isLast }) {
       >
         ⋯ {hidden} unchanged line{hidden === 1 ? '' : 's'} ⋯
       </button>
-      {tail ? <div className="px-3 pb-1.5 whitespace-pre-wrap break-words leading-relaxed">{lines.slice(lines.length - tail).join('\n')}</div> : null}
+      {tail ? <div className="px-3 pb-1.5 whitespace-pre-wrap break-words leading-relaxed text-port-text">{lines.slice(lines.length - tail).join('\n')}</div> : null}
     </div>
   );
 }

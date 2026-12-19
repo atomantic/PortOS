@@ -19,9 +19,9 @@ describe('InlineDiff', () => {
     expect(screen.queryByText('No changes.')).not.toBeInTheDocument();
     expect(screen.getByText('Before')).toBeInTheDocument();
     expect(screen.getByText('After')).toBeInTheDocument();
-    // Two stacked diff rows — the red (removed) and green (added) divs.
-    expect(container.querySelectorAll('.text-port-error.leading-relaxed')).toHaveLength(1);
-    expect(container.querySelectorAll('.text-port-success.leading-relaxed')).toHaveLength(1);
+    // Two stacked diff rows in theme ink; only the <del>/<ins> marks carry error/success color.
+    expect(container.querySelectorAll('.text-port-text.leading-relaxed')).toHaveLength(2);
+    expect(container.querySelectorAll('.text-port-error.leading-relaxed, .text-port-success.leading-relaxed')).toHaveLength(0);
   });
 
   it('highlights only the changed words inside each row, not the unchanged ones', () => {
