@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Filter, Search, Users, X } from '../icons';
+import { Filter, Users, X } from '../icons';
 import EmptyState from '../EmptyState';
+import SearchField from '../ui/SearchField';
 import ContactCard from './ContactCard';
 import ContactForm from './ContactForm';
 import MemoryLinksPanel from './MemoryLinksPanel';
@@ -25,6 +26,7 @@ export default function CirclePanel({
   onLogTouch,
   cardRefs,
   formProps,
+  switchConfirm,
 }) {
   const [ringsOpen, setRingsOpen] = useState(false);
 
@@ -58,16 +60,7 @@ export default function CirclePanel({
 
       <section className="min-w-0">
         <div className="mb-3 flex flex-col gap-2 sm:flex-row">
-          <div className="relative min-w-0 flex-1">
-            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-            <input
-              aria-label="Search relationships"
-              value={query}
-              onChange={(event) => onQueryChange(event.target.value)}
-              className="w-full rounded border border-port-border bg-port-card py-2 pl-9 pr-3 text-sm text-white outline-none focus:border-port-accent"
-              placeholder="Search relationships"
-            />
-          </div>
+          <SearchField label="Search relationships" value={query} onChange={onQueryChange} placeholder="Search relationships" className="min-w-0 flex-1" />
           <div className="relative sm:w-44">
             <Filter size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
             <select
@@ -125,6 +118,7 @@ export default function CirclePanel({
       </section>
 
       <aside className="min-w-0">
+        {switchConfirm}
         <ContactForm {...formProps} />
         {draftId && <MemoryLinksPanel personId={draftId} />}
         {draftId && <TouchpointsPanel personId={draftId} />}
