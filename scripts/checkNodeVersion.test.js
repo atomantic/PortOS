@@ -36,7 +36,6 @@ describe('parseVersion', () => {
 
 describe('the security baseline is separate from compatibility', () => {
   it.each([
-    ['22.23.3', '22.23.4', false], ['22.23.4', '22.23.4', true],
     ['24.22.0', '24.22.1', false], ['24.22.1', '24.22.1', true],
     ['26.12.0', '26.12.1', false], ['26.13.0', '26.12.1', true],
   ])('checks %s against its own line', (version, minimum, compliant) => {
@@ -71,7 +70,7 @@ describe('compareVersions', () => {
 
 describe('satisfiesVersionRequirement', () => {
   it('supports the engine-range syntax used by the manifests', () => {
-    expect(satisfiesVersionRequirement('22.22.2', SUPPORTED_NODE_RANGE)).toBe(true);
+    expect(satisfiesVersionRequirement('22.22.2', SUPPORTED_NODE_RANGE)).toBe(false);
     expect(satisfiesVersionRequirement('24.15.0', SUPPORTED_NODE_RANGE)).toBe(true);
     expect(satisfiesVersionRequirement('26.0.0', SUPPORTED_NODE_RANGE)).toBe(true);
     expect(satisfiesVersionRequirement('23.0.0', SUPPORTED_NODE_RANGE)).toBe(false);
@@ -82,7 +81,8 @@ describe('satisfiesVersionRequirement', () => {
 describe('satisfiesMinNode', () => {
   it.each([
     ['22.0.0', false],
-    ['22.22.1', false],
+    ['22.22.2', false],
+    ['22.23.4', false],
     ['23.0.0', false],
     ['24.0.0', false],
     ['24.14.0', false],
@@ -91,7 +91,6 @@ describe('satisfiesMinNode', () => {
     ['20.19.0', false],
     [MIN_NODE, true],
     [MIN_NODE_24, true],
-    ['22.23.0', true],
     ['24.20.0', true],
     ['v26.0.0', true],
   ])('returns %s -> %s', (version, expected) => {
