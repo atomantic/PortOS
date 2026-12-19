@@ -1,7 +1,9 @@
 import { messageSender } from './messageSender';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Mail, Search, RefreshCw, ChevronRight, Sparkles, Archive, Trash2, Reply, Eye, Flag, Pin, Loader2, Settings, FilterX, AlertTriangle } from '../icons';
-import { useNavigate, useSearchParams } from '../../lib/router/index.js';
+import { Mail, RefreshCw, ChevronRight, Sparkles, Archive, Trash2, Reply, Eye, Flag, Pin, Loader2, Settings, FilterX, AlertTriangle } from '../icons';
+import { useNavigate } from '../../lib/router/index.js';
+import useUrlParams from '../../hooks/useUrlParams';
+import SearchField from '../ui/SearchField';
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';
 import {
@@ -206,9 +208,12 @@ export default function InboxTab({ accounts }) {
   // Everything below iterates the list; the `null` load-failed sentinel is only
   // meaningful to the empty state, which reads `accounts` directly.
   const accountList = useMemo(() => accounts || [], [accounts]);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [selectedAccount, setSelectedAccount] = useState('');
+  // Search and account filters live in the URL (?q=, ?filterAccount=) so they survive reload and Back.
+  // `account` is taken by the open message's detail link.
+  const [searchParams, updateParams] = useUrlParams();
+  const search = searchParams.get('q') || '';
+  const selectedAccount = searchParams.get('filterAccount') || '';
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
   const [loadedMessage, setLoadedMessage] = useState(null);
   const [detailError, setDetailError] = useState(null);
   const [detailAttempt, setDetailAttempt] = useState(0);
@@ -220,32 +225,19 @@ export default function InboxTab({ accounts }) {
   const [actionInProgress, setActionInProgress] = useState(null);
   const debounceRef = useRef(null);
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
   const rawTriage = searchParams.get('triage');
   const messageId = searchParams.get('message');
   const messageAccountId = searchParams.get('account');
   const VALID_TRIAGE_KEYS = TRIAGE_TABS.map(t => t.key);
   const activeTab = VALID_TRIAGE_KEYS.includes(rawTriage) ? rawTriage : 'all';
-  const setActiveTab = (key) => {
-    const p = new URLSearchParams(searchParams);
-    if (key === 'all') p.delete('triage');
-    else p.set('triage', key);
-    setSearchParams(p, { replace: true });
-  };
+  const setActiveTab = (key) => updateParams({ triage: key === 'all' ? null : key }, { replace: true });
 
-  const openMessage = (message) => {
-    const p = new URLSearchParams(searchParams);
-    p.set('message', message.id);
-    p.set('account', message.accountId);
-    setSearchParams(p);
-  };
+  const openMessage = (message) => updateParams({ message: message.id, account: message.accountId });
 
-  const closeMessage = useCallback(() => {
-    const p = new URLSearchParams(searchParams);
-    p.delete('message');
-    p.delete('account');
-    setSearchParams(p, { replace: true });
-  }, [searchParams, setSearchParams]);
+  const closeMessage = useCallback(
+    () => updateParams({ message: null, account: null }, { replace: true }),
+    [updateParams],
+  );
 
   useEffect(() => {
     clearTimeout(debounceRef.current);
@@ -453,9 +445,7 @@ export default function InboxTab({ accounts }) {
   // "nothing here" a filtering result rather than an empty mailbox.
   const hasFilters = Boolean(debouncedSearch || selectedAccount || activeTab !== 'all');
   const clearFilters = () => {
-    setSearch('');
-    setSelectedAccount('');
-    setActiveTab('all');
+    updateParams({ q: null, filterAccount: null, triage: null }, { replace: true });
   };
 
   const selectedMessage = loadedMessage
@@ -500,21 +490,17 @@ export default function InboxTab({ accounts }) {
     <div className="space-y-4 min-w-0">
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
         <div className="flex items-center gap-2 min-w-0 w-full sm:flex-1">
-          <div className="relative min-w-0 flex-1">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search messages..."
-              aria-label="Search messages"
-              className="w-full pl-9 pr-3 py-2 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
-            />
-          </div>
+          <SearchField
+            label="Search messages"
+            value={search}
+            onChange={(next) => updateParams({ q: next }, { replace: true })}
+            placeholder="Search messages..."
+            className="min-w-0 flex-1"
+          />
           <select
             aria-label="Account"
             value={selectedAccount}
-            onChange={(e) => setSelectedAccount(e.target.value)}
+            onChange={(e) => updateParams({ filterAccount: e.target.value }, { replace: true })}
             className="max-w-[40%] sm:max-w-[12rem] min-w-0 px-2 sm:px-3 py-2 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded-lg text-sm text-white focus:outline-none focus:border-port-accent"
           >
             <option value="">All accounts</option>

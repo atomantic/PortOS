@@ -14,7 +14,7 @@ import {
 import BrailleSpinner from '../../BrailleSpinner';
 import DeathClockCountdown from '../../DeathClockCountdown';
 import ProvenanceChip from '../../ui/ProvenanceChip';
-import { useSocketResource } from '../../../hooks/useSocketResource';
+import { useMeatspaceResource } from '../useMeatspaceResource';
 import { clickableProps, onActivateKeyDown } from '../../../lib/a11yKeyboard.js';
 import { formatWeight, formatPercent, formatDateShort, formatCount } from '../../../lib/formatters';
 import LoadFailureNotice from '../LoadFailureNotice';
@@ -168,26 +168,17 @@ function riskColor(level) {
   return 'text-port-error';
 }
 
-const OVERVIEW_EVENTS = ['meatspace:changed', 'meatspace:death-clock:changed'];
 const fetchHealthBody = () => getLatestHealthMetrics(['body_mass', 'body_fat_percentage', 'lean_body_mass']);
-function useOverviewResource(resource, fetchResource) {
-  return useSocketResource(fetchResource, {
-    events: OVERVIEW_EVENTS,
-    matchesEvent: (payload, event) => event === 'meatspace:death-clock:changed'
-      ? resource === 'overview' || resource === 'calendar'
-      : payload?.resources?.includes(resource),
-  });
-}
 
 export default function OverviewTab() {
-  const { data, loading, refetch: refetchOverview } = useOverviewResource('overview', getMeatspaceOverview);
-  const { data: alcohol } = useOverviewResource('alcohol', getAlcoholSummary);
-  const { data: body } = useOverviewResource('body', getBodyHistory);
-  const { data: healthBody } = useOverviewResource('healthBody', fetchHealthBody);
-  const { data: blood } = useOverviewResource('blood', getBloodTests);
-  const { data: epigenetic } = useOverviewResource('epigenetic', getEpigeneticTests);
-  const { data: eyes } = useOverviewResource('eyes', getEyeExams);
-  const { data: calendar } = useOverviewResource('calendar', getLifeCalendar);
+  const { data, loading, refetch: refetchOverview } = useMeatspaceResource('overview', getMeatspaceOverview);
+  const { data: alcohol } = useMeatspaceResource('alcohol', getAlcoholSummary);
+  const { data: body } = useMeatspaceResource('body', getBodyHistory);
+  const { data: healthBody } = useMeatspaceResource('healthBody', fetchHealthBody);
+  const { data: blood } = useMeatspaceResource('blood', getBloodTests);
+  const { data: epigenetic } = useMeatspaceResource('epigenetic', getEpigeneticTests);
+  const { data: eyes } = useMeatspaceResource('eyes', getEyeExams);
+  const { data: calendar } = useMeatspaceResource('calendar', getLifeCalendar);
   const navigate = useNavigate();
 
   if (loading) {

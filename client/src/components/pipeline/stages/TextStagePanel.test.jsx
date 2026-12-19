@@ -18,6 +18,10 @@ vi.mock('../../../services/apiPipeline.js', () => ({
 }));
 
 vi.mock('../../ui/Toast');
+// The route guard needs a data router; its behavior is covered in TextStagePanel.unsavedGuard.test.jsx.
+vi.mock('../../../hooks/useUnsavedChangesGuard', () => ({
+  default: () => ({ blocked: false, proceed: () => {}, reset: () => {} }),
+}));
 
 import TextStagePanel from './TextStagePanel';
 import toast from '../../ui/Toast';

@@ -518,3 +518,24 @@ describe('MemoryPractice answer verdict accessibility', () => {
     expect(document.activeElement).toBe(next);
   });
 });
+
+describe('MemoryPractice deep-link load errors', () => {
+  const props = { itemId: 'example-memory', mode: null, onSelectMode: () => {}, onExitMode: () => {}, onBack: () => {} };
+
+  it('renders Item not found only for a genuine 404', async () => {
+    getMemoryItem.mockRejectedValue(Object.assign(new Error('missing'), { status: 404 }));
+    render(<MemoryPractice {...props} />);
+    expect(await screen.findByText('Item not found')).toBeTruthy();
+  });
+
+  it('renders a retryable error for a 5xx and recovers on Retry', async () => {
+    getMemoryItem.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }));
+    getMemoryItem.mockResolvedValueOnce({ id: 'example-memory', title: 'Recovered item', content: { lines: [{ text: 'a' }] } });
+    render(<MemoryPractice {...props} />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByText('Item not found')).toBeNull();
+    fireEvent.click(screen.getByText('Retry'));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(getMemoryItem).toHaveBeenCalledTimes(2);
+  });
+});

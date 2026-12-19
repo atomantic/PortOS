@@ -172,7 +172,7 @@ export const createActionStateReads = () => {
   };
 };
 
-export async function listWithActionState(app, { list = listAppPullRequests, reads = createActionStateReads() } = {}) {
+export async function listWithActionState(app, { list = app => listAppPullRequests(app, { interactive: true }), reads = createActionStateReads() } = {}) {
   const result = await list(app);
   const pullRequests = Array.isArray(result?.pullRequests) ? result.pullRequests : [];
   if (!pullRequests.length || result.transient) return { result, tasks: null };
@@ -386,7 +386,7 @@ router.post('/:id/pull-requests/:number/merge', loadApp, asyncHandler(async (req
   const { method = DEFAULT_MERGE_METHOD, deleteBranch = false, expectedHeadSha } =
     validateRequest(pullRequestMergeSchema, req.body || {});
 
-  const result = await listAppPullRequests(app);
+  const result = await listAppPullRequests(app, { interactive: true });
   throwForgeReadError(result);
 
   const pullRequest = findOpenPullRequest(result, number);
@@ -485,7 +485,7 @@ router.post('/:id/pull-requests/:number/do-review', loadApp, asyncHandler(async 
   // view`, a `gh api user`, and one collaborator-permission call per distinct PR
   // author. Delivery eligibility looks up only this one PR after the cheap
   // policy and same-repo checks. The two reads here are independent.
-  const [result, tasks] = await Promise.all([listAppPullRequests(app), readActiveTasks()]);
+  const [result, tasks] = await Promise.all([listAppPullRequests(app, { interactive: true }), readActiveTasks()]);
   throwForgeReadError(result);
 
   // Before any row lookup: on a non-GitHub forge every row is a guaranteed 409,

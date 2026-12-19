@@ -16,10 +16,16 @@ import noteLinkify from '../../notes/noteLinkify.js';
 import CreateWikiPage from '../CreateWikiPage.jsx';
 import useWikiTagFilter from '../useWikiTagFilter.js';
 import ListLoadError from '../../ui/ListLoadError';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard.js';
 
 const WIKI_FOLDERS = WIKI_CATEGORIES.map(c => ({ key: c.folder, label: c.label, icon: c.icon, color: c.textClass }));
 const RAW_FOLDER = { key: 'raw', label: 'Raw Sources', icon: FolderOpen, color: 'text-gray-400' };
 const CREATE_FOLDERS = [...WIKI_FOLDERS, { key: 'wiki', label: 'Wiki root' }, RAW_FOLDER];
+// Params whose change unloads the edited note: the note itself, or the vault
+// (Wiki.jsx swaps vaults via ?vault=, which remounts this tab).
+const GUARDED_PARAMS = ['note', 'vault'];
 const inFolder = (note, folder) => note.folder === folder || note.path.startsWith(`${folder}/`);
 
 export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefresh, onNoteCreated }) {
@@ -59,6 +65,20 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
     notePath: selectedNote?.path || null,
     content: noteContent
   });
+
+  const isDirty = editing && Boolean(selectedNote) && noteContent !== selectedNote.content;
+  const routeGuard = useUnsavedChangesGuard(isDirty && !saving, { searchParam: GUARDED_PARAMS });
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const discardEdits = () => {
+    if (selectedNote) setNoteContent(selectedNote.content);
+    setEditing(false);
+  };
+  const cancelEdit = () => {
+    if (isDirty) setConfirmCancel(true);
+    else discardEdits();
+  };
+  // The dirty buffer is gone (saved, switched note) so a parked Cancel confirm is stale.
+  if (confirmCancel && !isDirty) setConfirmCancel(false);
 
   const handleSelectNote = notePath => {
     const inFocusedFolder = focusedFolder && notePath.startsWith(`${focusedFolder.key}/`);
@@ -335,12 +355,32 @@ export default function BrowseTab({ vaultId, notes, rawNotes, allNotes, onRefres
 
       {/* Right panel: note viewer. Hidden on mobile until a note is opened. */}
       <div className={`flex-col min-w-0 min-h-0 overflow-hidden ${noteParam ? 'flex' : 'hidden md:flex'}`}>
+        <UnsavedChangesConfirm
+          guard={routeGuard}
+          when={!saving}
+          question="Discard your unsaved edits to this page?"
+          label="Discard unsaved page edits"
+          onDiscard={() => { discardEdits(); routeGuard.proceed(); }}
+        />
+        {confirmCancel && (
+          <InlineConfirmRow
+            className="shrink-0"
+            variant="separator"
+            tone="warning"
+            question="Discard your unsaved edits to this page?"
+            confirmText="Discard"
+            cancelText="Keep editing"
+            onConfirm={() => { discardEdits(); setConfirmCancel(false); }}
+            onCancel={() => setConfirmCancel(false)}
+            aria-label="Discard unsaved page edits"
+          />
+        )}
         <NoteDetailPane
           selectedNote={selectedNote} loading={loadingNote} error={noteUnavailable}
           onRetry={retryNote} onBack={() => closeNote({ replace: true })}
           backLabel="Back to list" cancelLabel="Cancel"
           editing={editing} onSetEditing={setEditing} noteContent={noteContent}
-          onSetContent={setNoteContent} saving={saving} onSave={handleSaveNote}
+          onSetContent={setNoteContent} onCancelEdit={cancelEdit} saving={saving} onSave={handleSaveNote}
           confirmingDelete={selectedNote ? confirmDelete === selectedNote.path : false}
           onRequestDelete={setConfirmDelete} onDelete={handleDeleteNote}
           onCancelDelete={() => setConfirmDelete(null)}

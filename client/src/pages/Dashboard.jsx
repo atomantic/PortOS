@@ -30,6 +30,9 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import toast from '../components/ui/Toast';
 import { pickActiveLayoutId, recordManualLayoutPick } from '../lib/timeWindow.js';
 import { createLayoutSwitcher } from '../lib/layoutSwitch.js';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
+import InlineConfirmRow from '../components/ui/InlineConfirmRow';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import useContainerWidth from '../hooks/useContainerWidth.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
@@ -86,6 +89,10 @@ export default function Dashboard() {
   const [editingGrid, setEditingGrid] = useState(false);
   const [draftGrid, setDraftGrid] = useState(null);
   const [savingGrid, setSavingGrid] = useState(false);
+  // Grid as it stood when Arrange began, so a drag that lands back where it
+  // started doesn't count as unsaved work.
+  const [gridBaseline, setGridBaseline] = useState(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   // Which affordance the grid is actually offering. Reported by DashboardGrid
   // rather than derived from a Tailwind `sm:` breakpoint, because the grid
   // measures its own CONTAINER — page padding makes that narrower than the
@@ -300,6 +307,8 @@ export default function Dashboard() {
   useEffect(() => {
     setEditingGrid(false);
     setDraftGrid(null);
+    setGridBaseline(null);
+    setConfirmingCancel(false);
   }, [activeLayoutId]);
 
   // Stable identity so DashboardGrid's memoized cells actually bail out — a
@@ -317,12 +326,23 @@ export default function Dashboard() {
 
   const startGridEdit = () => {
     setDraftGrid(renderGrid);
+    setGridBaseline(renderGrid);
     setEditingGrid(true);
   };
 
-  const cancelGridEdit = () => {
+  const exitGridEdit = () => {
     setEditingGrid(false);
     setDraftGrid(null);
+    setGridBaseline(null);
+    setConfirmingCancel(false);
+  };
+
+  const gridDirty = editingGrid && Boolean(draftGrid) && JSON.stringify(draftGrid) !== JSON.stringify(gridBaseline);
+  const gridGuard = useUnsavedChangesGuard(gridDirty && !savingGrid);
+
+  const cancelGridEdit = () => {
+    if (gridDirty) { setConfirmingCancel(true); return; }
+    exitGridEdit();
   };
 
   const saveGridEdit = async () => {
@@ -341,8 +361,7 @@ export default function Dashboard() {
       .then((result) => { setLayouts(result.layouts); return true; }, () => false);
     setSavingGrid(false);
     if (!ok) return;
-    setEditingGrid(false);
-    setDraftGrid(null);
+    exitGridEdit();
     toast.success('Layout saved');
   };
 
@@ -487,6 +506,26 @@ export default function Dashboard() {
         />
       )}>
       <FirstRunCard />
+
+      <UnsavedChangesConfirm
+        guard={gridGuard}
+        when={!savingGrid}
+        question="Discard your unsaved widget arrangement?"
+        label="Discard unsaved widget arrangement"
+        onDiscard={() => { exitGridEdit(); gridGuard.proceed(); }}
+      />
+      {confirmingCancel && gridDirty && !gridGuard.blocked && (
+        <InlineConfirmRow
+          variant="separator"
+          tone="warning"
+          question="Discard your unsaved widget arrangement?"
+          confirmText="Discard"
+          cancelText="Keep editing"
+          onConfirm={exitGridEdit}
+          onCancel={() => setConfirmingCancel(false)}
+          aria-label="Discard unsaved widget arrangement"
+        />
+      )}
 
       {dataError && !appsError && (
         <div role="status" className="flex items-center justify-between gap-3 p-4 bg-port-error/20 border border-port-error rounded-lg text-port-error">

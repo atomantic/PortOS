@@ -167,7 +167,7 @@ function answeredResult(rows, normalize, limit) {
   };
 }
 
-async function fetchGithubPullRequests(repoSpec, apiHost, { repoPath = null, forgeAccount = null } = {}) {
+async function fetchGithubPullRequests(repoSpec, apiHost, { repoPath = null, forgeAccount = null, interactive = false } = {}) {
   const { cwd, env, customEnv } = await resolveForgeExecOptions(repoPath, { forgeAccount });
 
   const forge = await ensureForgeReachable('app-pull-requests', {
@@ -187,7 +187,7 @@ async function fetchGithubPullRequests(repoSpec, apiHost, { repoPath = null, for
   const read = await execGh([
     'pr', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(GH_LIST_LIMIT), '--json', GH_PR_FIELDS,
-  ], undefined, { cwd, env }).then(raw => ({ raw })).catch(err => {
+  ], undefined, { cwd, env, interactive }).then(raw => ({ raw })).catch(err => {
     if (isExpectedGhSkipError(err)) logExpectedGhSkip('app-pull-requests', `gh pr list for ${repoSpec}`, err);
     else console.error(`❌ app-pull-requests: gh pr list failed for ${repoSpec}: ${err.message}`);
     if (err.code === 'GITHUB_QUOTA_WAIT') return { quota: ghListQuotaFailure(err) };
@@ -240,14 +240,14 @@ async function fetchGitlabPullRequests(repoPath) {
  * @param {object} app - managed app record (needs `repoPath`)
  * @returns {Promise<{forge:string|null, tracker:string|null, fullName:string|null, pullRequests:object[], reason:string, transient:boolean, headline:string|null, remedy:string|null}>}
  */
-export async function listAppPullRequests(app) {
+export async function listAppPullRequests(app, { interactive = false } = {}) {
   if (!app?.repoPath) return { ...baseResult, reason: 'no-repo-path' };
 
   const { tracker, target } = await resolveAppForgeTarget(app);
   if (!target) return { ...baseResult, tracker, reason: 'unsupported-forge' };
 
   const result = target.forge === 'github'
-    ? await fetchGithubPullRequests(target.repoSpec, target.apiHost, { repoPath: app.repoPath, forgeAccount: app.forgeAccount })
+    ? await fetchGithubPullRequests(target.repoSpec, target.apiHost, { repoPath: app.repoPath, forgeAccount: app.forgeAccount, interactive })
     : await fetchGitlabPullRequests(app.repoPath);
 
   return {
@@ -264,13 +264,13 @@ export async function listAppPullRequests(app) {
   };
 }
 
-// The cross-app batch read shares one short cache; the per-app route and every
+// The cross-app batch read (a page the user opened, so interactive) shares one short cache; the per-app route and every
 // route that re-reads before acting on a request keep calling the uncached
 // `listAppPullRequests`. A transient answer is never stored.
 const batchCache = createForgeListCache({ shouldCache: result => !result?.transient });
 
 export const listAppPullRequestsCached = (app, { refresh = false } = {}) =>
-  batchCache.get(app.id, () => listAppPullRequests(app), { refresh });
+  batchCache.get(app.id, () => listAppPullRequests(app, { interactive: true }), { refresh });
 
 /** Drop one app's cached list after a mutation changes its open requests. */
 export const invalidateAppPullRequestsCache = (appId) => batchCache.invalidate(appId);

@@ -46,6 +46,7 @@ const toDrinkPayload = ({ name, oz, abv, volumeUnit }) => ({ name, oz: roundedOz
 
 const alcoholLog = {
   getSummary: getAlcoholSummary,
+  resources: ['alcohol'],
   entry: {
     read: getDailyAlcohol,
     add: logAlcoholDrink,

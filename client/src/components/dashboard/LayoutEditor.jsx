@@ -8,6 +8,7 @@ import { WIDGETS, WIDGETS_BY_ID } from './widgetRegistry.jsx';
 import { isValidTimeString, MORNING_DEFAULT_WINDOW } from '../../lib/timeWindow.js';
 import toast from '../ui/Toast';
 import Modal from '../ui/Modal';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 
 // Keyboard-first editor. No drag-and-drop dep — reorder uses up/down buttons
 // (keyboard + touch friendly). Delete and "save as new" use inline state
@@ -29,7 +30,7 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
   const [name, setName] = useState(editing?.name ?? '');
   const [activateWindow, setActivateWindow] = useState(editing?.activateWindow ?? null);
   const [dirty, setDirty] = useState(false);
-  const [mode, setMode] = useState('idle'); // 'idle' | 'duplicate' | 'delete' | 'switch'
+  const [mode, setMode] = useState('idle'); // 'idle' | 'duplicate' | 'delete' | 'switch' | 'close'
   const [dupName, setDupName] = useState('');
   const [pendingSwitchId, setPendingSwitchId] = useState(null);
   const closeRef = useRef(null);
@@ -101,7 +102,16 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
     setMode('idle');
   };
 
-  const close = useCallback(() => { onClose(); }, [onClose]);
+  // Route navigation and tab close are guarded while the draft has unsaved
+  // edits; a parked navigation surfaces the same footer discard confirm.
+  const guard = useUnsavedChangesGuard(dirty && !pending);
+
+  // ×, backdrop and Escape all land here: a dirty draft asks before it is
+  // thrown away instead of closing straight through.
+  const close = useCallback(() => {
+    if (dirty) { setMode('close'); return; }
+    onClose();
+  }, [dirty, onClose]);
 
   // Inline modes (duplicate-name input, delete confirm, switch confirm) need
   // Esc to cancel just the inline state, not close the whole editor. The
@@ -226,8 +236,18 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
     setDirty(false);
     setMode('idle');
     if (remaining.length > 0) setEditingId(remaining[0].id);
-    else close();
+    else onClose();
   });
+
+  const confirmClose = () => {
+    if (guard.blocked) guard.proceed();
+    else onClose();
+  };
+
+  const cancelClose = () => {
+    guard.reset?.();
+    setMode('idle');
+  };
 
   const available = WIDGETS.filter((w) => !widgets.includes(w.id));
 
@@ -419,7 +439,14 @@ export default function LayoutEditor({ layouts, activeLayoutId, limits, onClose,
               <button onClick={cancelSwitch} className="min-h-[44px] px-3 py-1.5 text-sm text-gray-300 hover:text-white rounded-lg border border-port-border">Cancel</button>
             </div>
           )}
-          {mode === 'idle' && (
+          {(mode === 'close' || guard.blocked) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="w-full min-w-0 break-words sm:w-auto sm:flex-1 text-sm text-port-warning">Discard unsaved changes to &ldquo;{editing?.name}&rdquo;?</span>
+              <button onClick={confirmClose} className="min-h-[44px] px-3 py-1.5 text-sm rounded-lg bg-port-warning text-black hover:bg-port-warning/80">Discard</button>
+              <button onClick={cancelClose} className="min-h-[44px] px-3 py-1.5 text-sm text-gray-300 hover:text-white rounded-lg border border-port-border">Keep editing</button>
+            </div>
+          )}
+          {mode === 'idle' && !guard.blocked && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <button

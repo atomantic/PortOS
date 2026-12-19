@@ -100,6 +100,9 @@ describe('Wiki vault editor isolation', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Note content' }), { target: { value: 'Example A draft' } });
 
     switchToB();
+    // A dirty draft parks the vault switch behind a confirm (#24352).
+    expect(screen.getByTestId('location')).toHaveTextContent('vault=vault-a');
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
     await screen.findByText(noteB.content);
     expect(screen.queryByRole('textbox', { name: 'Note content' })).not.toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('/wiki/browse?vault=vault-b&note=wiki%2Findex.md');

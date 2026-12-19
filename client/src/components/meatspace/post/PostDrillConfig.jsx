@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { ArrowLeft, Save, Brain, Bell, Target, Layers, TrendingUp, TrendingDown, Minus } from '../../icons';
 import {
   updatePostConfig,
@@ -13,6 +13,9 @@ import toast from '../../ui/Toast';
 import { FormField } from '../../ui/FormField';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import ToggleSwitch from '../../ToggleSwitch';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import { filterSelectableModels } from '../../../lib/providers/providerModels';
 import { enabledApiProviderFilter } from '../../../lib/providers/providerTypes';
 import { GOAL_DEFS, POST_TOPICS, MODULE_LABELS, DRILL_LABELS, DRILL_DESCRIPTIONS, composedSessionDrillTypes } from './constants';
@@ -807,17 +810,19 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
     if (enabled) setLlmEnabled(true);
   }
 
+  // Baseline = the payload the form would save as first rendered (re-based after each successful save), so dirty means "Save would change something".
+  const savedSnapshotRef = useRef(null);
+  if (savedSnapshotRef.current === null) savedSnapshotRef.current = JSON.stringify(buildConfigPayload());
+  const isDirty = JSON.stringify(buildConfigPayload()) !== savedSnapshotRef.current;
+  const guard = useUnsavedChangesGuard(isDirty && !saving);
+  const [confirmingBack, setConfirmingBack] = useState(false);
+  const handleBack = () => (isDirty ? setConfirmingBack(true) : onBack());
+
   const selectedProvider = providers.find(p => p.id === llmProviderId);
   const availableModels = filterSelectableModels(selectedProvider?.models);
 
-  async function handleSave() {
-    const pairError = Object.entries(cognitiveDrillTypes).flatMap(([type, cfg]) => validateCognitivePair(type, cfg))[0];
-    if (pairError) {
-      toast.error(pairError.message);
-      return;
-    }
-    setSaving(true);
-    const updated = await updatePostConfig({
+  function buildConfigPayload() {
+    return {
       mentalMath: { drillTypes },
       adaptive: { enabled: adaptiveEnabled },
       reminder: { enabled: reminderEnabled, time: reminderTime },
@@ -834,12 +839,24 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
         model: llmModel || null,
         drillTypes: llmDrillTypes
       }
-    }).catch(() => {
+    };
+  }
+
+  async function handleSave() {
+    const pairError = Object.entries(cognitiveDrillTypes).flatMap(([type, cfg]) => validateCognitivePair(type, cfg))[0];
+    if (pairError) {
+      toast.error(pairError.message);
+      return;
+    }
+    setSaving(true);
+    const payload = buildConfigPayload();
+    const updated = await updatePostConfig(payload).catch(() => {
       setSaving(false);
       return null;
     });
     if (!updated) return;
     toast.success('POST config saved');
+    savedSnapshotRef.current = JSON.stringify(payload);
     setSaving(false);
     onSaved(updated);
   }
@@ -849,20 +866,43 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <button aria-label="Back" onClick={onBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
+          <button aria-label="Back" onClick={handleBack} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-port-card transition-colors">
             <ArrowLeft size={20} />
           </button>
           <h2 className="text-xl font-bold text-white">Drill Configuration</h2>
         </div>
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="port-btn port-btn-primary flex gap-1.5"
-        >
-          <Save size={14} />
-          {saving ? 'Saving...' : 'Save'}
-        </button>
+        <div className="flex items-center gap-3">
+          {isDirty && <span className="text-xs text-port-warning">Unsaved changes</span>}
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="port-btn port-btn-primary flex gap-1.5"
+          >
+            <Save size={14} />
+            {saving ? 'Saving...' : 'Save'}
+          </button>
+        </div>
       </div>
+
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!saving}
+        question="Discard your unsaved drill configuration changes?"
+        label="Discard unsaved drill configuration changes"
+        onDiscard={guard.proceed}
+      />
+      {confirmingBack && isDirty && (
+        <InlineConfirmRow
+          variant="separator"
+          tone="warning"
+          question="Discard your unsaved drill configuration changes?"
+          confirmText="Discard"
+          cancelText="Keep editing"
+          onConfirm={onBack}
+          onCancel={() => setConfirmingBack(false)}
+          aria-label="Discard unsaved drill configuration changes"
+        />
+      )}
 
       {/* Presets — batch-set flags across domains; a subsequent Save persists them */}
       <div className="flex flex-wrap items-center gap-2 p-3 bg-port-card border border-port-border rounded-lg">

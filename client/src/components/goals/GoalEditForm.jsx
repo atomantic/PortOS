@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 import {
   X, Target,
   Brain, HeartPulse, PenLine, Globe, Clapperboard, Users,
@@ -22,8 +23,9 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 
 export default function GoalEditForm({
   form, setForm, tagInput, setTagInput, addTag, removeTag,
-  toggleFeatureArea, parentOptions, saveEdit, saving, onCancel
+  toggleFeatureArea, parentOptions, saveEdit, saving, onCancel, isDirty = false
 }) {
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const preferredDaysId = useId();
   const selectedAreas = form.featureAreas || [];
   const { features, error } = useInstanceFeatures();
@@ -249,10 +251,20 @@ export default function GoalEditForm({
         <button onClick={saveEdit} disabled={saving} className="port-btn port-btn-primary">
           {saving ? 'Saving…' : 'Save'}
         </button>
-        <button onClick={onCancel} className="px-3 py-1.5 text-sm rounded bg-port-border text-gray-300">
+        <button onClick={() => (isDirty ? setConfirmingCancel(true) : onCancel())} className="px-3 py-1.5 text-sm rounded bg-port-border text-gray-300">
           Cancel
         </button>
       </div>
+      {confirmingCancel && isDirty && (
+        <InlineConfirmRow
+          question="Discard your unsaved goal edits?"
+          confirmText="Discard"
+          cancelText="Keep editing"
+          onConfirm={onCancel}
+          onCancel={() => setConfirmingCancel(false)}
+          autoFocus
+        />
+      )}
     </div>
   );
 }

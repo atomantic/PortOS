@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
-import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPersistence';
@@ -16,9 +15,10 @@ import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
 import FilmWorkspace from '../components/film/FilmBoard';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
-import { KIND_LABELS } from '../components/writers-room/labels.js';
+import { STATUS_LABELS } from '../components/writers-room/labels.js';
+import FilmProjectLibrary from '../components/film/FilmLibrary.jsx';
+import '../components/film/film.css';
 import useDockLayout from '../hooks/useDockLayout.js';
-import useWritingLibrary from '../hooks/useWritingLibrary';
 import useMounted from '../hooks/useMounted';
 import useAsyncAction from '../hooks/useAsyncAction';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -69,9 +69,9 @@ function FilmLibrary() {
     const work = await createWritersRoomWork({ title: title.trim(), kind: 'screenplay' }, { silent: true });
     if (mounted.current) navigate(`/film/${encodeURIComponent(work.id)}/script`);
   });
-  const library = useWritingLibrary();
   return (
     <PageLayout
+      className="film"
       header={
         <PageHeader
           compact
@@ -83,7 +83,7 @@ function FilmLibrary() {
       }
       bodyClassName="overflow-auto p-3 sm:p-4"
     >
-      <div className="mx-auto max-w-4xl space-y-3">
+      <div className="mx-auto max-w-7xl space-y-3">
         <form
           className="flex flex-wrap items-end gap-2 rounded-lg border border-port-border bg-port-card p-3"
           onSubmit={(event) => {
@@ -120,33 +120,7 @@ function FilmLibrary() {
           {importError && <p role="alert" className="basis-full text-xs text-port-error">{importError}</p>}
         </div>
 
-        <div className="rounded-lg border border-port-border bg-port-card">
-          <div className="border-b border-port-border px-3 py-2">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-port-text-muted">Open a saved draft</h2>
-          </div>
-          <ul className="divide-y divide-port-border/70">
-            {library.items.map((work) => (
-              <li key={work.id}>
-                <Link
-                  to={`/film/${encodeURIComponent(work.id)}`}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm hover:bg-port-border/30 hover:text-port-accent"
-                >
-                  <span className="min-w-0 break-words font-medium">{work.title}</span>
-                  <span className="text-xs text-port-text-muted">
-                    {KIND_LABELS[work.kind]} · {plural(work.wordCount, 'word')} · {formatDateTime(work.updatedAt)}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <InfiniteScrollFooter
-          hasMore={library.hasMore}
-          loading={library.loading}
-          error={library.error}
-          onLoadMore={library.error?.code === 'CURSOR_EXPIRED' ? library.reload : library.loadMore}
-          endLabel={library.items.length ? 'All drafts loaded' : 'No drafts yet. Start a screenplay above.'}
-        />
+        <FilmProjectLibrary />
       </div>
     </PageLayout>
   );
@@ -189,11 +163,15 @@ function FilmWork({ workId, shotId, script }) {
 function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) {
   const navigate = useNavigate();
   const [castLoaded, setCastLoaded] = useState(false);
+  const [rename, setRename] = useState(false);
   const playingShotRef = useRef(null);
   const [scriptEditReset, setScriptEditReset] = useState(0);
   const workId = data.id;
   const base = `/film/${encodeURIComponent(workId)}`;
-  const draft = useWorkDraftPersistence({ work: data, onChange, guardScopePath: base });
+  const draft = useWorkDraftPersistence({ work: data, guardScopePath: base, onChange: (updated, meta) => {
+    if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
+    else onChange(updated);
+  } });
   const soundtrack = useFilmSoundtrack({ work: data, onChange, onConflict: onReload });
   const finishing = useFilmFinishing({ work: data, onChange, onConflict: onReload });
   const previz = useFilmPreviz({ work: data, onChange, onConflict: onReload });
@@ -201,7 +179,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
   const developmentCount = development.artifacts.length;
   const busy = draft.saving || draft.switchingDraft;
   // A refresh cannot move the text either side of an open shot editor.
-  editing.current = script || draft.dirty || busy;
+  editing.current = script || draft.dirty || busy || rename;
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
 
@@ -263,6 +241,36 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
                     ? 'Unsaved changes · Save before creating a version or preparing media.'
                     : 'Saved in Writers Room'}
               </span>
+              <details className="relative">
+                <summary className="port-studio-btn cursor-pointer">Project</summary>
+                <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] space-y-2 rounded border border-port-border bg-port-card p-3 shadow-lg">
+                  {rename ? <form className="flex flex-wrap items-center gap-1" onSubmit={async event => {
+                    event.preventDefault();
+                    if (!draft.title.trim()) return;
+                    await draft.commitTitle();
+                    setRename(false);
+                  }}>
+                    <input aria-label="Film title" className="w-full rounded border border-port-border bg-port-bg px-2 text-xs" maxLength={300} value={draft.title} onChange={event => draft.setTitle(event.target.value)} />
+                    <button type="submit" className="port-studio-btn" disabled={!draft.title.trim()}>Rename</button>
+                    <button type="button" className="port-studio-btn" onClick={() => { draft.setTitle(data.title); setRename(false); }}>Cancel</button>
+                  </form> : <button type="button" aria-label={`Rename ${data.title}`} className="port-studio-btn" disabled={busy} onClick={() => setRename(true)}>Rename film</button>}
+                  <label className="flex flex-col gap-1 text-xs">Project status
+                    <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" disabled={busy} value={draft.status || 'drafting'} onChange={event => draft.commitStatus(event.target.value)}>
+                      {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </label>
+                  {revision && <label className="flex flex-col gap-1 text-xs">Active version
+                    <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={async event => {
+                      if (await draft.switchToDraft(event.target.value)) {
+                        setScriptEditReset(value => value + 1);
+                        onView(undefined, script);
+                      }
+                    }}>
+                      {data.drafts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                    </select>
+                  </label>}
+                </div>
+              </details>
               {script ? (
                 <button
                   type="button"
@@ -379,6 +387,7 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
         onDiscard={draft.discardAndExit}
       />
       <FilmWorkspace
+        key={data.activeDraftVersionId}
         workId={workId}
         scriptEditReset={scriptEditReset}
         soundtrack={soundtrack}

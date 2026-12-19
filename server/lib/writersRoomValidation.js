@@ -465,8 +465,11 @@ export const writersRoomObjectUpdateSchema = z.object({
 // Pipeline route needs one, add it next to that caller —
 // `writersRoomPlaceCreateObject` is the un-refined ZodObject to `.extend()`.
 
-// Query-less callers retain the legacy array; limit/offset opt into a snapshot.
+// Query-less callers retain the legacy array. Filters and pagination opt into a snapshot.
 export const writersRoomWorksQuerySchema = z.object({
+  kind: writersRoomWorkKindSchema.optional(),
+  q: z.string().trim().max(300).optional(),
+  sort: z.enum(['recent', 'title']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   cursor: z.string().regex(/^[0-9a-f-]{36}\.[0-9]+$/).max(80).optional(),

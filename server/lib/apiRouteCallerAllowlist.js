@@ -207,6 +207,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/music/supercollider/renders/:jobId/audio',
   ]),
   'legacy-client-compat': Object.freeze([
+    // A client build from before POST /api/media/usages/lookup fetches the whole index here on mount.
+    'GET /api/media/usages',
     // A pre-update Calendar client gets a migration error, never a Claude or REST fallback.
     'POST /api/calendar/sync/:accountId/discover',
     'POST /api/calendar/sync/:accountId/google',

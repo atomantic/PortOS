@@ -101,7 +101,7 @@ async function fetchPage(account, env, { all, page, ifModifiedSince }) {
   const args = ['api', '--hostname', account.host, '--include', '--method', 'GET',
     `notifications?${all ? 'all=true&' : ''}per_page=${PER_PAGE}&page=${page}`];
   if (ifModifiedSince) args.push('-H', `If-Modified-Since: ${ifModifiedSince}`);
-  const output = await execGh(args, GH_TIMEOUT_MS, { env }).catch((error) => {
+  const output = await execGh(args, GH_TIMEOUT_MS, { env, coalesceRead: true }).catch((error) => {
     if (ifModifiedSince && isNotModified(error)) return null;
     throw error;
   });

@@ -1,0 +1,134 @@
+import { useMemo, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
+import { ArrowRight, ArrowUpRight, BookOpen, ChevronRight, Clapperboard, Clock3, Film, PencilLine, Search, X } from '../icons';
+import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import { KIND_LABELS, STATUS_LABELS } from '../writers-room/labels.js';
+import useWritingLibrary from '../../hooks/useWritingLibrary';
+import useCancelableDebounce from '../../hooks/useCancelableDebounce';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { getWritersRoomWork } from '../../services/apiWritersRoom';
+import { filmScript } from '../../lib/filmScript.js';
+import { formatDateShort, formatDurationSec, plural, formatCount } from '../../lib/formatters';
+import { safeReadJsonStorage } from '../../lib/safeStorage.js';
+
+const events = [];
+const filmPath = work => `/film/${encodeURIComponent(work.id)}`;
+
+// Only the featured project needs a body. The rest of the library stays on
+// paged summaries, even when a screenplay has hundreds of shots.
+function FeaturedFilm({ work, resume }) {
+  const { data, error, refetch } = useSocketResource(
+    ({ signal }) => getWritersRoomWork(work.id, { signal, silent: true }), { events, resourceKey: work.id },
+  );
+  const plan = useMemo(() => typeof data?.activeDraftBody === 'string' ? filmScript(data.activeDraftBody) : null, [data]);
+  const [cover, setCover] = useState('');
+  const [failed, setFailed] = useState([]);
+  const ready = plan?.scenes.length && !plan.issues.length;
+  const shots = ready ? plan.scenes : [];
+  const linked = shots.filter(item => item.takes.length);
+  const resumeShot = resume?.draft && resume.draft === data?.activeDraftVersionId && shots.find(item => item.sceneId === resume.shot);
+  const posters = linked.flatMap(item => {
+    const still = item.takes.find(take => !take.video && !failed.includes(take.src));
+    return still ? [{ ...still, id: item.sceneId }] : [];
+  });
+  const poster = posters.find(item => item.id === cover) || posters.find(item => item.id === resumeShot?.sceneId) || posters[0];
+  const path = filmPath(work);
+  const suffix = resumeShot ? '/' + encodeURIComponent(resumeShot.sceneId) : '';
+  const script = path + '/script' + suffix;
+  const version = data?.drafts?.find(item => item.id === data.activeDraftVersionId);
+  return <section className="film-feature" aria-label="Featured film">
+    {poster && <img className="film-cover" key={poster.src} alt="" src={poster.src} onError={() => setFailed(prev => [...prev, poster.src])} />}
+    <div className="film-feature-copy">
+      <div className="film-eyebrow flex flex-wrap items-center gap-2"><Clapperboard size={16} />{resumeShot ? 'Continue working' : 'Recently updated'}
+        {version && <span className="film-edition">{version.label}</span>}
+      </div>
+      <h2>{work.title}</h2>
+      {ready ? <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm tabular-nums">
+        <span className="inline-flex items-center gap-1.5"><Clock3 size={15} />{formatDurationSec(plan.duration)}</span>
+        <span>{plural(plan.sections.length, 'scene')}</span>
+        <span>{plural(shots.length, 'shot')}</span>
+      </div> : <p className="text-sm">{plan?.issues.length ? 'Check the timing notes in the script' : plural(work.wordCount, 'word')}</p>}
+      {ready && <div className="film-coverage">
+        <div className="flex h-1 gap-px overflow-hidden rounded" aria-hidden="true">
+          {shots.map(item => <span key={item.sceneId} style={{ flex: item.endSec - item.startSec }} className={item.takes.length ? 'has-picture' : ''} />)}
+        </div>
+        <span>{plural(linked.length, 'shot')} with takes</span>
+      </div>}
+      {error && <button type="button" className="film-btn" onClick={() => refetch()}>Retry preview</button>}
+      <div className="mt-2 flex flex-wrap gap-2">
+        {ready ? <>
+          <Link className="film-btn primary" to={suffix ? path + '/shot' + suffix : path}>{resumeShot ? `Resume shot ${resumeShot.sceneId}` : 'Open editor'} <ArrowRight size={16} /></Link>
+          <Link className="film-btn glass" to={script}><PencilLine size={15} /> Edit script</Link>
+        </> : <Link className="film-btn primary" to={script}><PencilLine size={16} /> Open screenplay</Link>}
+      </div>
+    </div>
+    {poster && <div className="film-contact flex min-w-0 flex-col items-end gap-2">
+      <Link className="film-frame-link" to={path + '/shot/' + encodeURIComponent(poster.id)}>Shot {poster.id} <ArrowUpRight size={14} /></Link>
+      {posters.length > 1 && <div className="flex max-w-full gap-2 overflow-auto p-1" role="group" aria-label="Preview stills">
+        {posters.slice(0, 6).map(item => <button key={item.id} type="button" aria-pressed={poster.id === item.id}
+          aria-label={`Preview shot ${item.id}`} onClick={() => setCover(item.id)}>
+          <img alt="" src={item.src} loading="lazy" onError={() => setFailed(prev => [...prev, item.src])} />
+        </button>)}
+      </div>}
+    </div>}
+  </section>;
+}
+
+function ProjectRow({ work }) {
+  const path = filmPath(work);
+  const Icon = work.kind === 'screenplay' ? Film : BookOpen;
+  return <li className="film-project">
+    <Link className="film-project-name" to={path}>
+      <span className="film-project-icon"><Icon size={20} /></span>
+      <span className="min-w-0"><strong className="block break-words font-semibold">{work.title}</strong>
+        <span className="text-xs text-port-text-muted">{KIND_LABELS[work.kind]} · {plural(work.wordCount, 'word')}</span>
+      </span>
+    </Link>
+    <span className="film-status" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>
+    <span className="film-versions">{plural(work.draftCount, 'version')}</span>
+    <span className="film-date">{formatDateShort(work.updatedAt)}</span>
+    <Link className="film-btn" aria-label={`Edit script for ${work.title}`} to={path + '/script'}><PencilLine size={15} /> Script</Link>
+    <Link className="film-row-open" to={path} aria-label={`Open editor for ${work.title}`}><ChevronRight size={17} /></Link>
+  </li>;
+}
+
+export default function FilmLibrary() {
+  const [term, setTerm] = useState('');
+  const [q, setQuery] = useState('');
+  const [sort, setSort] = useState('recent');
+  const [kind, setKind] = useState('screenplay');
+  const [schedule, cancel] = useCancelableDebounce();
+  const [last] = useState(() => safeReadJsonStorage('film.lastShot'));
+  const library = useWritingLibrary({ kind: kind || undefined, q: q || undefined, sort });
+  const empty = library.loaded && !library.items.length && !library.error;
+  const initial = !term && !q && kind === 'screenplay' && sort === 'recent';
+  const feature = initial && (library.items.find(item => item.id === last?.work) || library.items[0]);
+  return <div className="film-library mx-auto max-w-7xl">
+    {feature && <FeaturedFilm key={feature.id} work={feature} resume={last?.work === feature.id ? last : null} />}
+    <div className="flex flex-wrap items-center gap-2">
+      <h2 className="mr-auto flex items-center gap-2 text-lg font-semibold">Projects {library.total != null && <span className="film-count">{formatCount(library.total)}</span>}</h2>
+      <div className="film-search"><Search size={16} /><input id="film-query" type="text" maxLength={300} aria-label="Search projects" placeholder="Search titles"
+        value={term} onChange={event => { const value = event.target.value; setTerm(value); schedule(() => setQuery(value.trim()), 220); }} />
+        {term && <button type="button" className="grid place-items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Clear search" onClick={() => { cancel(); setTerm(''); setQuery(''); }}><X size={15} /></button>}
+      </div>
+      <select className="film-field" aria-label="Project type" value={kind} onChange={e => setKind(e.target.value)}>
+        <option value="screenplay">Screenplays</option><option value="">All writing</option>
+        {Object.entries(KIND_LABELS).filter(([key]) => key !== 'screenplay').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      <select className="film-field" aria-label="Sort projects" value={sort} onChange={e => setSort(e.target.value)}>
+        <option value="recent">Last updated</option><option value="title">Title A–Z</option>
+      </select>
+    </div>
+    {library.items.length > 0 && <ul className="film-panel overflow-hidden" aria-label="Film projects">
+      <li className="film-project film-columns film-eyebrow" aria-hidden="true"><span>Title</span><span>Status</span><span>Drafts</span><span>Updated</span></li>
+      {library.items.map(work => <ProjectRow key={work.id} work={work} />)}
+    </ul>}
+    {empty && <div className="film-panel py-10 text-center">
+      <Clapperboard className="mx-auto mb-3 text-port-text-muted" size={32} />
+      <h3 className="font-medium">{initial ? 'Start a screenplay or adapt existing writing' : 'No matching projects'}</h3>
+      <button type="button" className="film-btn mt-4" onClick={() => { cancel(); setTerm(''); setQuery(''); setKind(''); }}>Browse all writing</button>
+    </div>}
+    {(library.hasMore || library.loading || library.error) && <InfiniteScrollFooter hasMore={library.hasMore} loading={library.loading} error={library.error}
+      onLoadMore={library.error?.code === 'CURSOR_EXPIRED' ? library.reload : library.loadMore} />}
+  </div>;
+}

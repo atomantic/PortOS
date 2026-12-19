@@ -25,6 +25,7 @@ import useSubstanceLog from '../useSubstanceLog';
 
 const nicotineLog = {
   getSummary: getNicotineSummary,
+  resources: ['nicotine'],
   entry: {
     read: getDailyNicotine,
     add: logNicotine,
