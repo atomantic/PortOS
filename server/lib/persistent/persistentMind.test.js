@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PERSISTENT_MIND_LIMITS,
   createDefaultPersistentMindState,
+  endActiveTurn,
   holdPersistentMindWake,
   persistentMindMessageFingerprint,
   persistentMindWakeConsumesAttempt,
@@ -331,5 +332,62 @@ describe('persistent mind state', () => {
     });
     expect(ordinary.queuedMessages.map((item) => item.id)).toEqual(['plain-1']);
     expect(ordinary.recentMessageIds).toEqual([]);
+  });
+});
+
+describe('endActiveTurn', () => {
+  const message = { id: 'm1', text: 'hello', createdAt: iso(1) };
+  const activeMind = (wake = { kind: 'message', message }, extra = {}) => ({
+    ...createDefaultPersistentMindState(), enabled: true, started: true, status: 'thinking',
+    activeTurn: {
+      id: 't1', wake, startedAt: iso(10_000), heartbeatAt: iso(40_000),
+      providerId: null, model: null, effort: null, ...extra,
+    },
+  });
+
+  it('ends the matching turn and reports live elapsed time', () => {
+    const ended = endActiveTurn(activeMind(), { turnId: 't1', status: 'interrupted', reason: 'why', endedAt: iso(70_000) });
+    expect(ended.mind).toMatchObject({ activeTurn: null, status: 'interrupted', failureCount: 0, nextEligibleWakeAt: null });
+    expect(ended.mind.queuedMessages.map((entry) => entry.id)).toEqual(['m1']);
+    expect(ended.event).toEqual({ status: 'interrupted', reason: 'why', at: iso(70_000), elapsedMs: 60_000 });
+  });
+
+  it('refuses a superseded turn without touching state', () => {
+    expect(endActiveTurn(activeMind(), { turnId: 'other', status: 'paused', endedAt: iso(70_000) })).toBeNull();
+    expect(endActiveTurn(createDefaultPersistentMindState(), { turnId: 't1', status: 'paused' })).toBeNull();
+  });
+
+  it('retry counts a failure and opens the backoff gate', () => {
+    const ended = endActiveTurn(activeMind(), { status: 'interrupted', retry: true, endedAt: iso(70_000) });
+    expect(ended.mind.failureCount).toBe(1);
+    expect(ended.mind.nextEligibleWakeAt).not.toBeNull();
+  });
+
+  it('releases an ordinary wake and retires a consumed-attempt wake', () => {
+    const consumed = { kind: 'message', message: { ...message, thinkingPresetId: 'deep' } };
+    const retired = endActiveTurn(activeMind(consumed), { status: 'interrupted', endedAt: iso(70_000) });
+    expect(retired.wakeRetired).toBe(true);
+    expect(retired.mind.queuedMessages).toEqual([]);
+    expect(retired.mind.recentMessageIds).toContain('m1');
+    expect(endActiveTurn(activeMind(), { status: 'interrupted' }).wakeRetired).toBe(false);
+  });
+
+  it('leaves the wake alone for a completed turn', () => {
+    const ended = endActiveTurn(activeMind(), { status: 'idle', wake: 'consume', endedAt: iso(70_000) });
+    expect(ended.mind.queuedMessages).toEqual([]);
+  });
+
+  it('measures a recovered turn to its last heartbeat, never to the recovery time', () => {
+    const ended = endActiveTurn(activeMind(), { status: 'interrupted', recovered: true, endedAt: iso(9_999_999) });
+    expect(ended.event.elapsedMs).toBe(30_000);
+    expect(ended.event.at).toBe(iso(9_999_999));
+  });
+
+  it('flags a recovered turn with no measurable span as unknown', () => {
+    const ended = endActiveTurn(activeMind(undefined, { startedAt: 'bad', heartbeatAt: 'bad' }), {
+      status: 'interrupted', recovered: true, endedAt: iso(9_999_999),
+    });
+    expect(ended.event).not.toHaveProperty('elapsedMs');
+    expect(ended.event.elapsedUnknown).toBe(true);
   });
 });

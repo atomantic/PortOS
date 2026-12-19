@@ -644,6 +644,31 @@ describe('persistent mind supervisor', () => {
       .not.toContain('mind.message.accepted');
   });
 
+  it('records an orphaned turn runtime as last heartbeat minus start, not downtime', async () => {
+    const message = { id: 'message-1', text: 'hello', createdAt: new Date(1).toISOString() };
+    const turn = (heartbeatAt) => ({
+      ...createDefaultPersistentMindState(), enabled: true, started: true, status: 'thinking',
+      activeTurn: {
+        id: 'turn-orphan', wake: { kind: 'message', message },
+        startedAt: new Date(1_000).toISOString(), heartbeatAt,
+        providerId: null, model: null, effort: null,
+      },
+    });
+    mock.root.persistentMind = turn(new Date(46_000).toISOString());
+    await supervisor.initializePersistentMindSupervisor();
+    const [event] = mock.appendMindEvent.mock.calls.map(([e]) => e).filter((e) => e.eventId === 'mind-restart-recovered:turn-orphan');
+    expect(event.data.elapsedMs).toBe(45_000);
+    expect(event.data).not.toHaveProperty('elapsedUnknown');
+
+    mock.appendMindEvent.mockClear();
+    mock.root.persistentMind = turn('not-a-time');
+    mock.root.persistentMind.activeTurn.startedAt = 'not-a-time';
+    await supervisor.initializePersistentMindSupervisor();
+    const unknown = mock.appendMindEvent.mock.calls.map(([e]) => e).find((e) => e.eventId === 'mind-restart-recovered:turn-orphan');
+    expect(unknown.data).toMatchObject({ elapsedUnknown: true });
+    expect(unknown.data).not.toHaveProperty('elapsedMs');
+  });
+
   it('keeps the last wake failure separate from a later pause reason', async () => {
     await supervisor.startPersistentMind();
     mock.root.persistentMind.lastError = 'Provider process was killed (SIGKILL)';

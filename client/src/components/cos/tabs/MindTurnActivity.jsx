@@ -41,6 +41,8 @@ export default function MindTurnActivity({
   const noteCount = activity.filter(({ kind }) => kind === 'mind.thought' || kind === 'mind.working-note').length;
   const runtimeMs = mindTurnActivityRuntimeMs(activity, { progress, settledEvent });
   const runtimeLabel = formatMindTurnRuntime(runtimeMs, { active });
+  // A turn orphaned by a restart has no measurable runtime: show a dash, not a span that includes downtime.
+  const runtimeUnknown = !active && runtimeLabel === null && terminalEvent?.data?.elapsedUnknown === true;
   const summary = active
     ? progress.phase === 'stalled' ? 'Stalled, checking…' : progress.stage || 'Preparing context'
     : latest.kind === 'mind.turn.completed' && latest.data?.summaryText
@@ -62,6 +64,12 @@ export default function MindTurnActivity({
             >
               <Clock size={12} aria-hidden="true" className="shrink-0" />
               <span>{runtimeLabel}</span>
+            </span>
+          )}
+          {runtimeUnknown && (
+            <span data-testid="mind-turn-runtime-unknown" title="Runtime unknown: the turn was interrupted by a restart" className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-port-text">
+              <Clock size={12} aria-hidden="true" className="shrink-0" />
+              <span>{'\u2014'}</span>
             </span>
           )}
           <time dateTime={first.at}>{formatDateTime(first.at)}</time>
