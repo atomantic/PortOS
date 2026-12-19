@@ -12,7 +12,7 @@
  * Design constraints (#11149):
  *
  * - **Consistent snapshot.** Signal runs in WAL mode, so committed messages can
- *   live only in the WAL until the next checkpoint. The bundled SQLCipher
+ *   live only in the WAL until the next checkpoint. The on-demand SQLCipher
  *   driver queries the live database in one read-only transaction and keeps
  *   decrypted data in memory. Key unwrap stays in server/lib/signalCrypto.js.
  *   The macOS keychain read shells to the system `security` CLI.

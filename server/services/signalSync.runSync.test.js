@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -19,7 +19,12 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   return { ...actual, tryReadFile: mocks.readFile, dataPath: (...parts) => join(mocks.root, ...parts),
     PATHS: { ...actual.PATHS, messages: join(lazyTempDataRoot('signal-messages-'), 'messages') } };
 });
-vi.mock('../lib/childProcess.js', () => ({ execFile: mocks.execFile }));
+vi.mock('../lib/childProcess.js', async importOriginal => ({ ...await importOriginal(), execFile: mocks.execFile }));
+vi.mock('../lib/paths.js', async importOriginal => {
+  const actual = await importOriginal();
+  const { lazyTempDataRoot } = await import('../lib/mockPathsDataRoot.js');
+  return { ...actual, PATHS: { ...actual.PATHS, get tools() { return join(lazyTempDataRoot('signal-driver-runtime-'), 'tools'); } } };
+});
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, mkdtemp: async (...args) => {
@@ -105,6 +110,12 @@ function encrypt(plain) {
   }
   return out;
 }
+
+beforeAll(async () => {
+  // Stage the test dependency before watching for plaintext snapshot writes.
+  const { loadOptionalNpmRuntime } = await import('./optionalRuntimes/npmRuntime.js');
+  await loadOptionalNpmRuntime('signal-snapshot');
+}, 130_000);
 
 beforeEach(() => {
   getSettings.mockResolvedValue({ signal: { enabled: true } });

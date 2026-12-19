@@ -1,20 +1,28 @@
 /**
  * Consistent Signal capture (#11149). Builds a real SQLCipher WAL database with
- * the bundled driver — no live Signal profile. One message is checkpointed into
+ * the on-demand driver — no live Signal profile. One message is checkpointed into
  * the main file; a second is committed while the writer stays open, so it exists
  * only in the WAL. Copying the main file alone must not be treated as caught up.
  */
-import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { withConsistentSnapshot, SQLCIPHER_DRIVER_PACKAGE } from './signalSnapshot.js';
 
-const require = createRequire(import.meta.url);
-const Database = require(SQLCIPHER_DRIVER_PACKAGE);
+const runtimeRoot = await vi.hoisted(async () => (await import('../lib/mockPathsDataRoot.js')).createTempDataRoot('portos-signal-driver-'));
+vi.mock('../lib/paths.js', async importOriginal => {
+  const { makePathsProxy } = await import('../lib/mockPathsDataRoot.js');
+  return makePathsProxy(await importOriginal(), { dataRoot: runtimeRoot });
+});
+let Database;
+beforeAll(async () => {
+  const { loadOptionalNpmRuntime } = await import('./optionalRuntimes/npmRuntime.js');
+  ({ Database } = await loadOptionalNpmRuntime('signal-snapshot'));
+}, 130_000);
+afterAll(() => rmSync(runtimeRoot, { recursive: true, force: true }));
 
 const temps = [];
 
@@ -156,7 +164,9 @@ describe('withConsistentSnapshot', () => {
 
   it('reports setup failure when the driver package cannot load', async () => {
     const dir = scratch();
-    const result = await withConsistentSnapshot(join(dir, 'missing.sqlite'), 'ab'.repeat(32), messageIds, {
+    const src = join(dir, 'present.sqlite');
+    writeFileSync(src, 'driver-loading fixture');
+    const result = await withConsistentSnapshot(src, 'ab'.repeat(32), messageIds, {
       loadDriver() {
         throw new Error('no prebuild for this platform');
       },
@@ -164,12 +174,14 @@ describe('withConsistentSnapshot', () => {
     expect(result.ok).toBe(false);
     expect(result.reason).toBe('setup');
     expect(result.remediation).toContain(SQLCIPHER_DRIVER_PACKAGE);
-    expect(readdirSync(dir)).toEqual([]);
+    expect(readdirSync(dir)).toEqual(['present.sqlite']);
   });
 
   it('redacts the home directory from missing database errors', async () => {
     const sourcePath = join(homedir(), 'Library', 'Application Support', 'Signal', 'missing.sqlite');
-    const result = await withConsistentSnapshot(sourcePath, 'ab'.repeat(32), messageIds);
+    const loadDriver = vi.fn();
+    const result = await withConsistentSnapshot(sourcePath, 'ab'.repeat(32), messageIds, { loadDriver });
+    expect(loadDriver).not.toHaveBeenCalled();
     expect(result.error).toContain('~/Library/Application Support/Signal/missing.sqlite');
     expect(result.error).not.toContain(homedir());
   });

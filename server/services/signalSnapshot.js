@@ -11,19 +11,18 @@
  * materializes a plaintext database or issues writes against the source. SQLite
  * can update reader marks in the WAL index; the main file and WAL stay intact.
  */
-import { createRequire } from 'node:module';
 import { stat } from 'node:fs/promises';
 
 import { isRawHexKey } from '../lib/signalCrypto.js';
 import { scrubHomePath } from '../lib/homePath.js';
 
-const require = createRequire(import.meta.url);
+import { loadOptionalNpmRuntime } from './optionalRuntimes/npmRuntime.js';
 
 export const SQLCIPHER_DRIVER_PACKAGE = 'better-sqlite3-multiple-ciphers';
 
 const BUSY_TIMEOUT_MS = 5000;
 
-const SETUP_REMEDIATION = 'Signal sync needs the bundled SQLCipher driver (better-sqlite3-multiple-ciphers) and its shipped prebuild for this platform (macOS, Linux glibc or musl, and Windows; x64 and arm64). Reinstall server dependencies. Signal sync requires a consistent read of the live database.';
+const SETUP_REMEDIATION = 'Signal sync installs its optional SQLCipher driver (better-sqlite3-multiple-ciphers) on first use. Check npm, access to registry.npmjs.org and availability of the shipped prebuild for this platform; then retry sync.';
 const AUTH_REMEDIATION = 'Signal database decryption failed — the key or SQLCipher format may have changed in this Signal version (not yet supported).';
 const SNAPSHOT_REMEDIATION = 'Could not take one consistent read-only snapshot of the Signal database. Nothing was ingested and the sync cursor was left unchanged; retry when Signal is not checkpointing.';
 
@@ -45,8 +44,8 @@ function snapshotFailure(error) {
   return { ok: false, reason: 'snapshot', error, remediation: SNAPSHOT_REMEDIATION };
 }
 
-function loadDefaultDriver() {
-  return require(SQLCIPHER_DRIVER_PACKAGE);
+async function loadDefaultDriver() {
+  return (await loadOptionalNpmRuntime('signal-snapshot')).Database;
 }
 
 function resolveConstructor(loaded) {
@@ -90,15 +89,6 @@ export async function withConsistentSnapshot(sourcePath, key, readFn, options = 
     return authFailure('Signal SQLCipher key is not a 64-hex-char raw key');
   }
 
-  let Database;
-  try {
-    const loaded = (options.loadDriver || loadDefaultDriver)();
-    Database = resolveConstructor(loaded);
-    if (!Database) throw new Error('driver did not export a database constructor');
-  } catch (err) {
-    return setupFailure(err);
-  }
-
   let info;
   try {
     info = await stat(sourcePath);
@@ -117,6 +107,15 @@ export async function withConsistentSnapshot(sourcePath, key, readFn, options = 
   }
   if (!info.isFile() || info.size === 0) {
     return snapshotFailure('Signal database snapshot is empty');
+  }
+
+  let Database;
+  try {
+    const loaded = await (options.loadDriver || loadDefaultDriver)();
+    Database = resolveConstructor(loaded);
+    if (!Database) throw new Error('driver did not export a database constructor');
+  } catch (err) {
+    return setupFailure(err);
   }
 
   try {

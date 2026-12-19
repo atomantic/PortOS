@@ -12,6 +12,8 @@ updates:
       - /client
       - /server/runtimes/telegram
       - /server/runtimes/whatsapp
+      - /server/runtimes/signal-snapshot
+      - /server/runtimes/remote-desktop
     schedule:
       interval: weekly
     # Preserve the combined budget of the former two ten-PR entries.

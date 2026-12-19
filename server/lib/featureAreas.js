@@ -43,6 +43,7 @@ export const SHARED_CODE_DIRS = Object.freeze({
   'client/src/components/integrations': 'Shares integration management UI between DataDog and Jira.',
   'client/src/components/micrographics': 'Provides miniature chart primitives to multiple surfaces.',
   'client/src/components/ui': 'Provides reusable UI primitives across the client.',
+  'server/services/optionalRuntimes': 'Provisions locked on-demand runtimes for messaging and remote desktop.',
   'server/services/promptRunner': 'Runs prompts for consumers across feature areas.',
   'server/services/socket': 'Bridges realtime events from multiple feature areas.',
   'server/services/tuiPromptRunner': 'Runs terminal-provider prompts for multiple feature areas.',
