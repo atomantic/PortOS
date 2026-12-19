@@ -3,7 +3,7 @@
 import { voiceOverLinesSchema } from '../../projectVoiceOver.js';
 import { z } from '../../schema/index.js';
 import { recordRenderPinFields } from '../../sharedSchemas.js';
-import { filmLookSchema } from '../../filmLookValidation.js';
+import { filmLookSchema } from '../../film/filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greyboxVocabulary.js';
 import { MUSCRIPTOR_MODELS } from '../../muscriptorModels.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';

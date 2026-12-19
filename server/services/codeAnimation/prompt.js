@@ -26,7 +26,7 @@
 import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
 import { moodBoardSection, moodBoardTasteKit, universeStyleLines } from '../../lib/styleSourcePrompt.js';
 import { promptAddition } from '../../lib/modelInput.js';
-import { renderFilmStyleGrammarPrompt } from '../../lib/filmStyleGrammars.js';
+import { renderFilmStyleGrammarPrompt } from '../../lib/film/filmStyleGrammars.js';
 import {
   CODE_ANIMATION_ASPECT_RATIOS,
   CODE_ANIMATION_RESOLUTIONS,

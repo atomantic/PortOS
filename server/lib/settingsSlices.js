@@ -22,7 +22,7 @@ import { codeReviewSettingsSchema, orchestrationProfilesSettingsSchema } from '.
 import { imessageConfigSchema, signalConfigSchema, spotifyConfigSchema, youtubeConfigSchema } from './mediaValidation.js';
 import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
 import { privacySettingsSchema } from './privacyValidation.js';
-import { filmLookSavedPresetsSchema } from './filmLookValidation.js';
+import { filmLookSavedPresetsSchema } from './film/filmLookValidation.js';
 import { dockerContainmentSettingsSchema } from './dockerContainment/settingsValidation.js';
 import { codeAnimationExecutionArmedSchema } from './codeAnimationContainment.js';
 import { harnessSettingsSchema, credentialBootstrapsSettingsSchema } from './providerValidation.js';

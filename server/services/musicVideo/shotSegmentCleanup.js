@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { readdir, rm, stat } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
-import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
+import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { isProjectRenderActive, projectRenders } from './renderActivityState.js';
 import { shotSegmentDir, pendingShotCleanup } from './shotSegmentPaths.js';
 import { withRenderCleanupReservation } from './renderCleanupActivity.js';

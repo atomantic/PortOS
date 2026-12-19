@@ -2,16 +2,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
-import { startOwnedBrowserFixture } from '../test/browserFixture.js';
+import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
 import sharp from 'sharp';
-import { browserSuiteCanRun, resolveTestChrome } from './browserSuiteGate.js';
+import { browserSuiteCanRun, resolveTestChrome } from '../browserSuiteGate.js';
 import { filmLookFilterMarkup, filmLookPreset, filmLookRuntimeSource } from './filmLook.js';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from './mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../mockPathsDataRoot.js';
 
-vi.mock('./paths.js', async (original) => makePathsProxy(await original(), {
+vi.mock('../paths.js', async (original) => makePathsProxy(await original(), {
   dataRoot: () => lazyTempDataRoot('portos-film-look-browser-'),
 }));
-vi.mock('../services/browserService.js', () => ({ loadConfig: async () => ({ chromePath: chrome }), cdpRequest: vi.fn() }));
+vi.mock('../../services/browserService.js', () => ({ loadConfig: async () => ({ chromePath: chrome }), cdpRequest: vi.fn() }));
 afterAll(() => cleanupTempDataRoots());
 
 const chrome = resolveTestChrome();
@@ -31,8 +31,8 @@ describe.skipIf(!canRun)('film look runtime in Chrome', () => {
   afterAll(async () => { await browserFixture?.close(); });
 
   it('paints cached grain and tape under the worker media CSP and blends the cast with the document pixels', async ({ signal }) => {
-    const { PATHS } = await import('./paths.js');
-    const { openComposition } = await import('../services/htmlComposition/browser.js');
+    const { PATHS } = await import('../paths.js');
+    const { openComposition } = await import('../../services/htmlComposition/browser.js');
     const directory = 'composition';
     await mkdir(join(PATHS.data, directory), { recursive: true });
     const base = '<div style="position:fixed;inset:0;background:#406080"></div>';

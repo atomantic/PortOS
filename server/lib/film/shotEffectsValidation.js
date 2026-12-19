@@ -1,7 +1,7 @@
 // Shared Zod schemas for per-shot film look, cut transitions, wipes, cut handovers and in-shot glitches across Music Video and Film projects.
 
 import { z } from '../schema/index.js';
-import { filmLookSchema } from '../filmLookValidation.js';
+import { filmLookSchema } from './filmLookValidation.js';
 import {
   MUSIC_VIDEO_GLITCH_EDGES, MUSIC_VIDEO_GLITCH_REPEAT_LIMIT, MUSIC_VIDEO_GLITCH_REPEAT_SEC,
   MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS,

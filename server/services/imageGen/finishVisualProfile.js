@@ -1,4 +1,4 @@
-import { isFilmLookNeutral } from '../../lib/filmLook.js';
+import { isFilmLookNeutral } from '../../lib/film/filmLook.js';
 import { normalizeUniverseVisualProfile, visualProfileLook } from '../../lib/universeVisualProfile.js';
 import { imageVisualProfileRevision } from './visualProfile.js';
 

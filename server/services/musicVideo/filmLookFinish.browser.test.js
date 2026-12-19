@@ -26,7 +26,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
 const { PATHS } = await import('../../lib/paths.js');
 const { findFfmpeg, probeVideoGeometry } = await import('../../lib/ffmpeg.js');
 const { applyFilmLookFinish } = await import('./filmLookFinish.js');
-const { filmLookPreset } = await import('../../lib/filmLook.js');
+const { filmLookPreset } = await import('../../lib/film/filmLook.js');
 const ffmpeg = await findFfmpeg();
 const canRun = browserSuiteCanRun('film look finishing pass', { Chrome: chrome, ffmpeg }, { onUnavailable: cleanupTempDataRoots });
 

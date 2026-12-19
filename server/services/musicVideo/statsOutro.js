@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PATHS } from '../../lib/paths.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filmLookRuntimeSource, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
+import { filmLookRuntimeSource, isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { STATS_OUTRO_FONTS, musicVideoOutroStats } from '../../lib/musicVideo/musicVideoStatsOutro.js';
 import { CREDITS_OUTRO_FONTS } from '../../lib/musicVideo/musicVideoCreditsOutro.js';
 import { endingPageSource, endingParts } from '../../lib/musicVideo/musicVideoEnding.js';

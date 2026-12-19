@@ -3,7 +3,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import filmStylesRoutes from './filmStyles.js';
-import { FILM_STYLE_GRAMMARS } from '../lib/filmStyleGrammars.js';
+import { FILM_STYLE_GRAMMARS } from '../lib/film/filmStyleGrammars.js';
 
 const app = express();
 app.use('/api/film-styles', filmStylesRoutes);

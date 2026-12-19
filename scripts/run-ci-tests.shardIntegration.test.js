@@ -388,7 +388,7 @@ it('keeps explicit DB selectors with the DB runner (#13455)', async () => {
 
 it('rejects empty browser coverage except explicitly deferred smoke-only inputs', () => {
   for (const [profile, files, expected] of [
-    ['fidelity', [], 1], ['fidelity', ['server/lib/filmLook.browser.test.js'], 1],
+    ['fidelity', [], 1], ['fidelity', ['server/lib/film/filmLook.browser.test.js'], 1],
     ['full', [], 1], ['smoke', [], 1],
     ['smoke', ['server/routes/musicVideoRichAuthoring.browser.test.js'], 0],
   ]) {

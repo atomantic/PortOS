@@ -94,7 +94,7 @@ describe('browser shard ownership', () => {
   });
 
   it('keeps the four-shard GPU owner shared across profiles', () => {
-    const gpu = 'server/lib/filmLookGpu.browser.test.js';
+    const gpu = 'server/lib/film/filmLookGpu.browser.test.js';
     expect(browserShardSlice([gpu], { index: 2, count: 2 }, 'full')).toEqual([]);
     expect(browserShardSlice([gpu], { index: 2, count: 2 }, 'smoke')).toEqual([gpu]);
     const fullFourShard = Array.from({ length: 4 }, (_, index) => browserShardSlice([gpu], { index: index + 1, count: 4 }, 'full'));

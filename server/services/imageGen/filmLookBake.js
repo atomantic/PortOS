@@ -19,7 +19,7 @@ import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { describeFilmLook, filmLookFilterMarkup, isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
+import { describeFilmLook, filmLookFilterMarkup, isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { persistVariant, prepareVariantBaseMeta } from './variants.js';
 
 export const FILM_LOOK_SCRATCH_DIR = 'film-look-bakes';

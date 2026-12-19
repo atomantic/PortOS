@@ -36,7 +36,7 @@ import { countWords } from '../../lib/textUtils.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
 import { sanitizeVoiceExemplars, renderVoiceExemplars } from '../../lib/styleGuide.js';
-import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
+import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { emitRecordUpdated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import {
   nowIso, badRequest, notFound, wrWorkDir, wrDraftPath,

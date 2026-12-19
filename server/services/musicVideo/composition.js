@@ -22,7 +22,7 @@ import { trimTo } from '../../lib/textUtils.js';
 import { normalizeTitleCard, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
 import { composedDrawsLyrics } from '../../lib/musicVideo/musicVideoLayers.js';
 import { titleCardRuntime } from './titleCardFonts.js';
-import { filmStyleIdSchema } from '../../lib/filmStyleGrammarValidation.js';
+import { filmStyleIdSchema } from '../../lib/film/filmStyleGrammarValidation.js';
 import {
   musicVideoEidoverseSceneSchema,
   MUSIC_VIDEO_COMPOSITION_MODES as COMPOSITION_MODES,

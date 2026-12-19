@@ -12,9 +12,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
-import { startOwnedBrowserFixture } from '../test/browserFixture.js';
-import { _withTestPreviewLoadDiagnostics } from '../test/helpers/testPreviewLoadDiagnostics.js';
-import { browserSuiteCanRun, resolveTestChrome } from './browserSuiteGate.js';
+import { startOwnedBrowserFixture } from '../../test/browserFixture.js';
+import { _withTestPreviewLoadDiagnostics } from '../../test/helpers/testPreviewLoadDiagnostics.js';
+import { browserSuiteCanRun, resolveTestChrome } from '../browserSuiteGate.js';
 import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESETS, filmLookFilterMarkup, filmLookPreset, normalizeFilmLook } from './filmLook.js';
 import { filmLookGpuRuntimeSource } from './filmLookGpu.js';
 

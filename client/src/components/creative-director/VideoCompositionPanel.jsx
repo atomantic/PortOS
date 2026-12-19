@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { filmLookPreset } from '../../../../server/lib/filmLook.js';
+import { filmLookPreset } from '../../../../server/lib/film/filmLook.js';
 import FilmLookPresetOptions from '../media/FilmLookPresetOptions.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../lib/providers/providerSelection.js';

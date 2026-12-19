@@ -1,6 +1,6 @@
 // The one cleaner for a Film shot's finishing entry, shared by the Writers Room save and the client editor so the field list lives once.
 
-import { normalizeFilmLook } from '../filmLook.js';
+import { normalizeFilmLook } from './filmLook.js';
 
 /** Keep only the finishing fields a shot may carry; null when none remain. */
 export function cleanShotFinishing(entry) {

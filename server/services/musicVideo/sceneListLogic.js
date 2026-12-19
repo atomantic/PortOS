@@ -6,7 +6,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { musicVideoSceneCreateSchema, musicVideoSceneUpdateSchema } from '../../lib/musicVideo/musicVideoValidation.js';
 import { isPerformanceScene, planShotSplit, shotSplitLimit } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { absorbSceneTakes, ensureSceneTakes, keepCodeClipWithItsClip, TAKE_SLOT } from './takes.js';
-import { normalizeFilmLook } from '../../lib/filmLook.js';
+import { normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { MUSIC_VIDEO_EDGED_WIPES, sceneWipe, varyWipes } from '../../lib/musicVideo/musicVideoWipes.js';
