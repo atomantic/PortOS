@@ -64,7 +64,10 @@ export function usePregateFixture() {
   const clean = '# Example\n';
   const hidden = `${clean}hidden: \u200B\n`;
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  const write = (path, content) => writeFileSync(join(root, path), content);
+  const write = (path, content) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  };
   const run = (...args) => spawnSync(process.execPath, ['scripts/pregate.js', '--base', base, ...args], {
     cwd: root, encoding: 'utf8',
     env: { ...process.env, PATH: `${join(scratch, 'fake-bin')}${delimiter}${process.env.PATH}` },
