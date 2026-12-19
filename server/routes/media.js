@@ -55,6 +55,7 @@ router.get('/video', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
 
   let frameBuffer = Buffer.alloc(0);
+  const releaseViewer = mediaService.addViewer('video');
 
   const cleanup = () => {
     videoStream.off('data', onData);
@@ -108,6 +109,7 @@ router.get('/video', (req, res) => {
 
   const onClose = () => {
     cleanup();
+    releaseViewer();
     console.log('📹 Video client disconnected');
   };
 
@@ -130,10 +132,12 @@ router.get('/audio', (req, res) => {
   res.setHeader('Expires', '0');
   res.setHeader('Access-Control-Allow-Origin', '*');
 
+  const releaseViewer = mediaService.addViewer('audio');
   audioStream.pipe(res);
 
   res.once('close', () => {
     audioStream.unpipe(res);
+    releaseViewer();
     console.log('🎤 Audio client disconnected');
   });
 });

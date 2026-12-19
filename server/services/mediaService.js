@@ -14,6 +14,11 @@ let devices = { video: [], audio: [] };
 const DEVICE_PROBE_TIMEOUT_MS = 10_000;
 const MAX_DEVICE_OUTPUT_BYTES = 1024 * 1024;
 const captureStops = createChildStopTracker();
+// A capture with no attached viewer (closed tab, dropped network, a start that
+// is never followed by a stream request) must not keep the camera or mic on.
+const VIEWER_IDLE_GRACE_MS = 30_000;
+const viewerCounts = { video: 0, audio: 0 };
+const idleTimers = { video: null, audio: null };
 
 async function listDevices() {
   return new Promise((resolve, reject) => {
@@ -87,6 +92,44 @@ async function listDevices() {
   });
 }
 
+function clearIdleTimer(kind) {
+  if (idleTimers[kind]) clearTimeout(idleTimers[kind]);
+  idleTimers[kind] = null;
+}
+
+function armIdleStop(kind) {
+  clearIdleTimer(kind);
+  if (viewerCounts[kind] > 0) return;
+  const timer = setTimeout(() => {
+    idleTimers[kind] = null;
+    if (viewerCounts[kind] > 0) return;
+    console.log(`⏹️ No ${kind} viewers for ${VIEWER_IDLE_GRACE_MS / 1000}s, stopping capture`);
+    try {
+      if (kind === 'video') stopVideoStream();
+      else stopAudioStream();
+    } catch (err) {
+      console.error(`❌ Idle ${kind} stop failed: ${err.message}`);
+    }
+  }, VIEWER_IDLE_GRACE_MS);
+  timer.unref?.();
+  idleTimers[kind] = timer;
+}
+
+// Register a stream consumer; the returned release is idempotent so a request
+// that closes twice is only counted once.
+function addViewer(kind) {
+  viewerCounts[kind] += 1;
+  clearIdleTimer(kind);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    viewerCounts[kind] -= 1;
+    const active = kind === 'video' ? isVideoStreaming() : isAudioStreaming();
+    if (viewerCounts[kind] === 0 && active) armIdleStop(kind);
+  };
+}
+
 function startVideoStream(deviceId = '0') {
   if (isHostShuttingDown()) throw new ServerError('Media capture is shutting down', { status: 503 });
   if (!/^\d+$/.test(deviceId)) throw new ServerError('Invalid device ID', { status: 400, code: 'VALIDATION_ERROR' });
@@ -108,6 +151,7 @@ function startVideoStream(deviceId = '0') {
   ], safeChildProcessOptions());
   videoProcess = child;
   videoStream = stream;
+  armIdleStop('video');
 
   child.stdout.pipe(stream);
 
@@ -156,6 +200,7 @@ function startAudioStream(deviceId = '0') {
   ], safeChildProcessOptions());
   audioProcess = child;
   audioStream = stream;
+  armIdleStop('audio');
 
   child.stdout.pipe(stream);
 
@@ -193,6 +238,7 @@ function stopCapture(proc, stream, label) {
 }
 
 function stopVideoStream() {
+  clearIdleTimer('video');
   const proc = videoProcess;
   const stream = videoStream;
   videoProcess = null;
@@ -201,6 +247,7 @@ function stopVideoStream() {
 }
 
 function stopAudioStream() {
+  clearIdleTimer('audio');
   const proc = audioProcess;
   const stream = audioStream;
   audioProcess = null;
@@ -239,6 +286,7 @@ export default {
   stopVideoStream,
   stopAudioStream,
   stopAll,
+  addViewer,
   drainCaptureStops: captureStops.drain,
   isVideoStreaming,
   isAudioStreaming,
