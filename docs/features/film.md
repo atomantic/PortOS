@@ -10,7 +10,7 @@ The library opens on screenplays. Search titles across the library, sort by titl
 
 Choose **Write screenplay** for a new project. For an existing film, **Read & edit script** opens the formatted screenplay at the shot currently on screen. Bookmark a shot at `/film/:workId/script/:shotId`.
 
-- Use **Edit** beside a shot for action, dialogue, narration and sound notes. Edit duration and camera direction alongside the passage. Leading take notes stay attached. Setting a duration or direction on a provisional shot adds a shot note.
+- Use **Edit** beside a shot for action, dialogue, narration and sound notes. Edit duration and camera direction alongside the passage. Leading take notes stay attached. Setting a duration or direction on a provisional shot adds a uniquely named shot note so blocking can follow it.
 - Choose **Edit full text** for headings, shot order, camera notes, timing and takes. On a saved draft, **Import .fountain** loads a local screenplay for review. Use **Export .fountain** to keep a text copy with gallery filenames. Media files travel separately.
 - **Done editing** saves changes to the active Writers Room version and returns to the formatted script. This works for both a single shot and the full text. If the save fails or you keep typing during the save, the editor stays open with your latest text.
 - **Save script** or ⌘S / Ctrl+S saves without leaving the editor. **Rehearse** previews changes even before you save. Fix invalid notes before rehearsal. Local audition files remain available while switching between script and rehearsal.

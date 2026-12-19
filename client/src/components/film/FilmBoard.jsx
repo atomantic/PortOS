@@ -1,7 +1,7 @@
-import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
 // Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Effects, Film Look, Script, Cast, and Guide panes.
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { formatDurationSec, plural } from '../../lib/formatters.js';
 import { noPointerFocusSurfaceProps } from '../../lib/a11yKeyboard.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
@@ -235,7 +235,15 @@ function FilmStagePanel({
 function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, takes, onEdit }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
-  useEffect(() => { current.current?.scrollIntoView?.({ block: 'nearest' }); }, [shot.sceneId, filter]);
+  useEffect(() => {
+    const row = current.current;
+    const list = row?.closest('ol');
+    if (!list) return;
+    const bounds = list.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+  }, [shot.sceneId, filter]);
   const withTakes = item => item.takes.length || takes[item.sceneId]?.some(take => take.file);
   const matches = scenes.filter(item => filter === 'picture' ? withTakes(item) : filter === 'missing' ? !withTakes(item) : filter === 'voice' ? item.narration.length || item.dialogue.length : true);
   return (

@@ -36,12 +36,19 @@ export function ScriptLines({ shot, manuscript = false, compact = false }) {
 
 // Freeze both sides while typing. Re-parsing a partial line can temporarily
 // remove or split the shot, but must never move the cursor into its neighbour.
-function excerpt(body, shot) {
+function excerpt(body, shot, scenes) {
+  const usedIds = new Set(scenes.map(item => item.sceneId));
+  let explicitId = shot.sceneId;
+  if (shot.estimated) {
+    const baseId = `shot-${shot.number}`;
+    explicitId = baseId;
+    for (let suffix = 2; usedIds.has(explicitId); suffix += 1) explicitId = `${baseId}-${suffix}`;
+  }
   const before = body.slice(0, shot.sourceStart);
   const after = body.slice(shot.sourceEnd);
   const newline = before.endsWith('\r\n') ? '\r\n' : '\n';
   return {
-    shot, seconds: shot.seconds, direction: shot.direction,
+    shot, explicitId, seconds: shot.seconds, direction: shot.direction,
     before: before && !before.endsWith('\n') ? before + newline : before,
     after: after && !after.startsWith('\n') && !after.startsWith('\r') ? newline + after : after,
     newline,
@@ -49,11 +56,15 @@ function excerpt(body, shot) {
   };
 }
 
+function editedShotId({ shot, explicitId, seconds, direction }) {
+  return seconds === shot.seconds && direction === shot.direction ? shot.sceneId : explicitId;
+}
+
 function replaceExcerpt(editing) {
   const { shot, seconds, direction, before, after, initial, text, newline } = editing;
   const passage = (text ?? initial).replace(/\r?\n/g, newline);
   if (seconds === shot.seconds && direction === shot.direction) return before + passage + after;
-  const marker = `[[SHOT ${shot.sceneId} ${seconds}s${direction ? ' | ' + direction : ''}]]`;
+  const marker = `[[SHOT ${editedShotId(editing)} ${seconds}s${direction ? ' | ' + direction : ''}]]`;
   const notes = shot.estimated ? newline : before.slice(shot.markerStart + shot.markerText.length);
   return before.slice(0, shot.markerStart) + marker + notes + passage + after;
 }
@@ -92,7 +103,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
   const [editing, setEditing] = useState(() => {
     if (!plan.scenes.length || plan.issues.length) return {};
     const requested = plan.scenes.find(item => item.sceneId === editShotId);
-    return requested ? excerpt(body, requested) : null;
+    return requested ? excerpt(body, requested, plan.scenes) : null;
   });
   const current = useRef(null);
   const selected = plan.scenes.find((shot) => shot.sceneId === shotId) || plan.scenes[0];
@@ -106,8 +117,9 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
     const next = { ...editing, ...patch };
     setEditing(next);
     onChange(replaceExcerpt(next));
+    if (editedShotId(next) !== editedShotId(editing)) onSelect(editedShotId(next));
   }
-  const label = shot ? `Shot ${shot.sceneId} text` : 'Full screenplay';
+  const label = shot ? `Shot ${editedShotId(editing)} text` : 'Full screenplay';
   async function finishEditing() {
     if (!dirty || await onSave()) setEditing(null);
   }
@@ -225,7 +237,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
                         className="port-studio-btn"
                         aria-label={`Edit shot ${item.sceneId}`}
                         disabled={disabled}
-                        onClick={() => { onSelect(item.sceneId); setEditing(excerpt(body, item)); }}
+                        onClick={() => { onSelect(item.sceneId); setEditing(excerpt(body, item, plan.scenes)); }}
                       >
                         Edit
                       </button>

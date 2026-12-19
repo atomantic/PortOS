@@ -121,6 +121,23 @@ describe('Film', () => {
     expect(screen.getByLabelText('Full screenplay').value).toBe(original.replace('4s | Long lens.', '8.5s | Handheld').replace('drifts', 'docks'));
   });
 
+  it('turns a provisional shot into a uniquely named stable shot when retiming it from the rail', async () => {
+    const original = 'EXT. SEA\nA boat drifts.\n\nINT. CABIN\n[[SHOT shot-1 5s]]\nA door opens.';
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody: original });
+    open('/film/example/shot/auto-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit shot', exact: true }));
+    fireEvent.change(await screen.findByLabelText('Duration in seconds'), { target: { value: '0' } });
+    expect(screen.getByRole('button', { name: 'Done editing' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Duration in seconds'), { target: { value: '5.125' } });
+    fireEvent.change(screen.getByLabelText('Camera direction'), { target: { value: 'Pan left' } });
+    expect(screen.getByLabelText('Shot shot-1-2 text')).toHaveValue('A boat drifts.');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit full text' }));
+    expect(screen.getByLabelText('Full screenplay')).toHaveValue(original.replace('A boat', '[[SHOT shot-1-2 5.125s | Pan left]]\nA boat'));
+    fireEvent.click(screen.getByRole('button', { name: 'Rehearse', exact: true }));
+    const list = screen.getByRole('list', { name: 'Shot list' });
+    expect(within(list).getByRole('button', { name: /shot-1-2/ })).toHaveAttribute('aria-current', 'true');
+  });
+
   it('filters takes and resumes the last reviewed shot from a saved version', async () => {
     const work = { ...draft, kind: 'screenplay', activeDraftVersionId: 'resume-v1', drafts: [{ id: 'resume-v1', label: 'First' }] };
     listWritersRoomWorks.mockResolvedValueOnce({ items: [work], nextCursor: null, total: 1 });
