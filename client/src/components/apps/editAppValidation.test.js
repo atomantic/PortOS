@@ -74,6 +74,28 @@ describe('buildInitialAppForm', () => {
   });
 });
 
+describe('mergeHandoffMinQueuedRuns form field', () => {
+  it('shows the saved threshold and blank when handoff is disabled', () => {
+    expect(buildInitialAppForm({ ...BASE_APP, mergeHandoffMinQueuedRuns: 5 }).mergeHandoffMinQueuedRuns).toBe('5');
+    expect(buildInitialAppForm(BASE_APP).mergeHandoffMinQueuedRuns).toBe('');
+    expect(buildInitialAppForm({ ...BASE_APP, mergeHandoffMinQueuedRuns: 0 }).mergeHandoffMinQueuedRuns).toBe('');
+    expect(buildInitialAppForm({ ...BASE_APP, mergeHandoffMinQueuedRuns: '5' }).mergeHandoffMinQueuedRuns).toBe('');
+  });
+
+  it('accepts blank and whole numbers from 1 to 10000', () => {
+    for (const value of ['', '   ', '1', ' 250 ', '10000']) {
+      expect(validateEditAppForm({ ...makeForm({ mergeHandoffMinQueuedRuns: value }), liConfig: null })).toBeNull();
+    }
+  });
+
+  it.each(['0', '-3', '1.5', '10001', 'abc', '1e3'])('routes invalid threshold %s to workflow', (value) => {
+    expect(validateEditAppForm({ ...makeForm({ mergeHandoffMinQueuedRuns: value }), liConfig: null })).toEqual({
+      tab: 'workflow',
+      error: 'Pending-merge CI backlog threshold must be a whole number between 1 and 10,000, or blank to disable.',
+    });
+  });
+});
+
 describe('validateEditAppForm', () => {
   it('returns null for a valid form', () => {
     const { initialForm, formData } = makeForm({ uiPort: '3000', apiPort: '3001' });

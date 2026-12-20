@@ -242,6 +242,22 @@ export default function WorkflowTab({
           Audits judge which bugs are realistic from this: a single-user app skips multi-user edit races, a multi-user app keeps them. Leave empty to use the repo's requirements, PRD or spec.
         </p>
       </div>
+      <div>
+        <label htmlFor="edit-app-merge-handoff-min-queued-runs" className="mb-1 block text-sm text-white">Pending-merge CI backlog threshold</label>
+        <input
+          id="edit-app-merge-handoff-min-queued-runs"
+          type="text"
+          inputMode="numeric"
+          value={formData.mergeHandoffMinQueuedRuns}
+          onChange={e => setFormData(prev => ({ ...prev, mergeHandoffMinQueuedRuns: e.target.value }))}
+          placeholder="Disabled (keep in-session)"
+          aria-describedby="edit-app-merge-handoff-min-queued-runs-help"
+          className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden"
+        />
+        <p id="edit-app-merge-handoff-min-queued-runs-help" className="mt-1 text-xs text-gray-500">
+          Agents may hand a reviewed, healthy PR to the server merge coordinator only while GitHub has at least this many queued workflow runs. Whole number from 1 to 10,000. Leave blank to disable handoff.
+        </p>
+      </div>
       {app.id !== PORTOS_APP_ID && (
         <AppAuditPrioritiesEditor
           rows={formData.featurePriorities}
