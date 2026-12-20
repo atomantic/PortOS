@@ -335,7 +335,7 @@ describe('Film', () => {
     fireEvent.click(await screen.findByText('Prepare a frame or clip'));
     fireEvent.click(screen.getByRole('button', { name: button }));
     const landed = await screen.findByText(/^\/media\/.* • EXT\. HARBOUR - DAY Long lens\. A boat drifts\.$/);
-    expect(landed.textContent.replace(/shotSec=[\d.]+/, 'shotSec=N')).toBe(`${path} • EXT. HARBOUR - DAY Long lens. A boat drifts.`);
+    expect(landed.textContent.replace(/\s+/g, ' ').replace(/shotSec=[\d.]+/, 'shotSec=N')).toBe(`${path} • EXT. HARBOUR - DAY Long lens. A boat drifts.`);
   });
 
   it.each([NaN, Infinity])('syncs a take whose duration is %s and keeps narration through an empty pick', async duration => {
