@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -11,6 +11,7 @@ import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
+import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
 import FilmWorkspace from '../components/film/FilmBoard';
@@ -29,8 +30,8 @@ import { formatDateTime, plural } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const editPath = (id) => `/writers-room/works/${encodeURIComponent(id)}`;
+const NO_EVENTS = [];
 const link = 'inline-flex min-h-7 items-center text-xs text-port-accent hover:underline pointer-coarse:min-h-11';
-const events = [];
 
 const FILM_PANEL_META = [
   { id: 'shots', title: 'Shots', icon: List },
@@ -127,10 +128,10 @@ function FilmLibrary() {
 }
 
 function FilmWork({ workId, shotId, script }) {
-  const editing = useRef(false);
+  // Changes made elsewhere reach FilmDraft through useFilmWorkSync, which merges them without moving unsaved text; this read only opens the work.
   const { data, error, refetch, updateData } = useSocketResource(
     ({ signal }) => getWritersRoomWork(workId, { signal, silent: true }),
-    { events, resourceKey: workId, compare: (previous) => !!previous && editing.current },
+    { events: NO_EVENTS, resourceKey: workId, compare: (previous) => !!previous },
   );
   useRecordTitle(data?.title);
   if (!data && !error) {
@@ -157,10 +158,10 @@ function FilmWork({ workId, shotId, script }) {
       </PageLayout>
     );
   }
-  return <FilmDraft work={data} onChange={updateData} onReload={refetch} editing={editing} shotId={shotId} script={script} />;
+  return <FilmDraft work={data} onChange={updateData} shotId={shotId} script={script} />;
 }
 
-function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) {
+function FilmDraft({ work: data, onChange, shotId, script }) {
   const navigate = useNavigate();
   const [castLoaded, setCastLoaded] = useState(false);
   const [rename, setRename] = useState(false);
@@ -172,14 +173,19 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
     if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
     else onChange(updated);
   } });
-  const soundtrack = useFilmSoundtrack({ work: data, onChange, onConflict: onReload });
-  const finishing = useFilmFinishing({ work: data, onChange, onConflict: onReload });
-  const previz = useFilmPreviz({ work: data, onChange, onConflict: onReload });
+  const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
+  const { trackWrite, syncSlot, request } = sync;
+  const soundtrack = useFilmSoundtrack({ work: data, onChange: trackWrite, onConflict: () => syncSlot('soundtrack') });
+  const finishing = useFilmFinishing({ work: data, onChange: trackWrite, onConflict: () => syncSlot('finishing') });
+  const previz = useFilmPreviz({ work: data, onChange: trackWrite, onConflict: () => { syncSlot('previz'); request('body'); } });
   const development = useFilmDevelopment({ workId });
   const developmentCount = development.artifacts.length;
   const busy = draft.saving || draft.switchingDraft;
-  // A refresh cannot move the text either side of an open shot editor.
-  editing.current = script || draft.dirty || busy || rename;
+  // Reads of changes made elsewhere wait for every write in flight.
+  const writing = busy || soundtrack.busy || finishing.busy || previz.busy;
+  sync.busyRef.current = writing;
+  const { flush } = sync;
+  useEffect(() => { if (!writing) flush(); }, [writing, flush]);
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
 
@@ -378,6 +384,13 @@ function FilmDraft({ work: data, onChange, onReload, editing, shotId, script }) 
         <p role="status" className="shrink-0 px-3 py-1 text-xs text-port-warning">
           The source collection’s external owner or machine link was retained as metadata and needs review.
         </p>
+      )}
+      {sync.elsewhere && (
+        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs text-port-warning">
+          <span>Saved text changed elsewhere</span>
+          <button type="button" className="port-studio-btn" disabled={writing} onClick={sync.reload}>Reload (discard mine)</button>
+          <button type="button" className="port-studio-btn" onClick={sync.keepEditing}>Keep editing</button>
+        </div>
       )}
       <UnsavedChangesConfirm
         guard={draft.routeGuard}

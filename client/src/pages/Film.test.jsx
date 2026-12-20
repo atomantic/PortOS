@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
 import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
@@ -7,6 +7,18 @@ import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 import { filmLookPreset } from '../lib/filmLook.js';
+import toast from '../components/ui/Toast';
+
+// A stand-in for the server's push channel: tests emit the events the real socket would deliver.
+const socketListeners = vi.hoisted(() => new Map());
+vi.mock('../services/socket', () => ({
+  default: {
+    on: (event, handler) => socketListeners.set(event, [...(socketListeners.get(event) || []), handler]),
+    off: (event, handler) => socketListeners.set(event, (socketListeners.get(event) || []).filter((item) => item !== handler)),
+    emit: vi.fn(), connected: false,
+  },
+}));
+const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
 
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
@@ -833,5 +845,97 @@ describe('Film Development library', () => {
     } finally {
       devLibrary.current = null;
     }
+  });
+});
+
+describe('Film changes made elsewhere', () => {
+  const finishing = (revision) => ({ revision, filmLook: null, shots: {} });
+  const base = { ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'a'.repeat(64), finishing: finishing('f1') }] };
+  const edited = draft.activeDraftBody.replace('A boat drifts.', 'A boat sinks.');
+  const typeInShot = (text) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit shot pier' }));
+    fireEvent.change(screen.getByLabelText('Shot pier text'), { target: { value: text } });
+  };
+
+  it('tells the director why a Film Look edit was refused on a page with unsaved text and saves the next one against the refreshed revision', async () => {
+    const toastError = vi.spyOn(toast, 'error').mockImplementation(() => 'toast');
+    getWritersRoomWork.mockResolvedValue(base);
+    saveWritersRoomFinishing.mockRejectedValueOnce(Object.assign(new Error('This film finishing changed elsewhere. Reload the draft to get the latest look and effects.'), { status: 409 }));
+    saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { filmLook, shots }) => ({ revision: 'f3', filmLook, shots }));
+    open('/film/example/script/pier');
+    await screen.findByRole('button', { name: 'Edit shot pier' });
+    typeInShot('A boat sinks.');
+    expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
+    getWritersRoomWork.mockResolvedValue({ ...base, drafts: [{ ...base.drafts[0], finishing: finishing('f2') }] });
+
+    fireEvent.click(screen.getByRole('tab', { name: /Film Look/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kodak Vision3 500T' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('This film finishing changed elsewhere'), expect.anything()));
+    await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kodak Vision3 250D' }));
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledTimes(2));
+    expect(saveWritersRoomFinishing.mock.calls[1][2].baseRevision).toBe('f2');
+    expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sinks.');
+    toastError.mockRestore();
+  });
+
+  it('shows a draft saved elsewhere on an idle page without a reload', async () => {
+    getWritersRoomWork.mockResolvedValue(base);
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
+    pushWorkChanged({ draftId: 'one', part: 'body' });
+    expect(await screen.findByText('A boat sinks.')).toBeInTheDocument();
+    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+  });
+
+  it('ignores another work\'s change', async () => {
+    getWritersRoomWork.mockResolvedValue(base);
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    const reads = getWritersRoomWork.mock.calls.length;
+    pushWorkChanged({ workId: 'other', draftId: 'one', part: 'body' });
+    await act(async () => {});
+    expect(getWritersRoomWork).toHaveBeenCalledTimes(reads);
+  });
+
+  it('keeps unsaved text, offers a choice, and discards it only on request', async () => {
+    getWritersRoomWork.mockResolvedValue(base);
+    open('/film/example/script/pier');
+    await screen.findByRole('button', { name: 'Edit shot pier' });
+    typeInShot('A boat sails.');
+    getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
+    pushWorkChanged({ draftId: 'one', part: 'body' });
+    expect(await screen.findByText('Saved text changed elsewhere')).toBeInTheDocument();
+    expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
+
+    pushWorkChanged({ draftId: 'one', part: 'body' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload (discard mine)' }));
+    await waitFor(() => expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument());
+    expect(screen.getByText(/Saved in Writers Room/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit shot pier' }));
+    expect(screen.getByLabelText('Shot pier text').value).toContain('A boat sinks.');
+  });
+
+  it('merges a soundtrack saved elsewhere while the script has unsaved text', async () => {
+    const track = (muted) => ({ role: 'score', filename: 'score.wav', label: 'score.wav', offsetSec: 0, gain: 1, muted });
+    const withTrack = (revision, muted) => ({ ...base, drafts: [{ ...base.drafts[0], soundtrack: { revision, tracks: [track(muted)] } }] });
+    getWritersRoomWork.mockResolvedValue(withTrack('r1', false));
+    open('/film/example/script/pier');
+    await screen.findByRole('button', { name: 'Edit shot pier' });
+    typeInShot('A boat sails.');
+    fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    expect(screen.getByLabelText('Mute Score')).not.toBeChecked();
+    getWritersRoomWork.mockResolvedValue(withTrack('r2', true));
+    pushWorkChanged({ draftId: 'one', part: 'soundtrack' });
+    await waitFor(() => expect(screen.getByLabelText('Mute Score')).toBeChecked());
+    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Shots/ }));
+    expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
   });
 });
