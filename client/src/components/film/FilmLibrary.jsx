@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ArrowRight, ArrowUpRight, BookOpen, ChevronRight, Clapperboard, Clock3, Film, PencilLine, Search, X } from '../icons';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import MediaImage from '../MediaImage.jsx';
 import { KIND_LABELS, STATUS_LABELS } from '../writers-room/labels.js';
 import useWritingLibrary from '../../hooks/useWritingLibrary';
 import useCancelableDebounce from '../../hooks/useCancelableDebounce';
@@ -71,7 +72,7 @@ function FeaturedFilm({ work, resume }) {
       {posters.length > 1 && <div className="flex max-w-full gap-2 overflow-auto p-1" role="group" aria-label="Preview stills">
         {posters.slice(0, 6).map(item => <button key={item.id} type="button" aria-pressed={poster.id === item.id}
           aria-label={`Preview shot ${item.id}`} onClick={() => setCover(item.id)}>
-          <img alt="" src={item.src} loading="lazy" onError={() => setFailed(prev => [...prev, item.src])} />
+          <MediaImage thumbnail alt="" src={item.src} loading="lazy" onError={() => setFailed(prev => [...prev, item.src])} />
         </button>)}
       </div>}
     </div>}
