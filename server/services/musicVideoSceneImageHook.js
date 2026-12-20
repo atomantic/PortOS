@@ -1,4 +1,3 @@
-import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
 /**
  * Music Video scene reference-frame attach hook (issue #1760, Phase 1b).
  *
@@ -24,6 +23,8 @@ import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
  * music-video-specific config. Mounted once at server boot from server/index.js
  * (after the media job queue is running).
  */
+
+import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
 
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
 import { appendSceneTakes } from './musicVideo/projects/projects.js';

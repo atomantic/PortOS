@@ -1,9 +1,10 @@
-import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 /**
  * Hosted preparation policy and provider-specific queue fields. Configuration
  * is read from this submission's live settings; fal/Reactor credentials never
  * enter prepared output or persisted params (their workers resolve them).
  */
+
+import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 import { basename } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';

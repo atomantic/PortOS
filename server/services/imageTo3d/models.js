@@ -1,6 +1,3 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 /**
  * Image-to-3D model orchestration (issue #2952) — gallery-image lineage, target
  * dispatch, guarded local render, persistence, and GLB export.
@@ -17,6 +14,10 @@ import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js
  * sustained GPU load). Adding a second target is a registration in `adapters.js`,
  * not a rewrite here.
  */
+
+import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 
 import { randomUUID } from 'crypto';
 import { join } from 'node:path';

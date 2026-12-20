@@ -1,18 +1,3 @@
-import { parseProviderRef } from '../lib/provider/providerRef.js';
-import { PROVIDER_HARNESSES, harnessById, isCompatible } from '../lib/provider/providerHarnesses.js';
-import { materializeRouteOutcome } from '../lib/provider/providerRouteRecipes.js';
-import { bootstrapInputFor } from '../lib/provider/providerPresets.js';
-import { applyServicePlanFilter, instanceForConnection } from '../lib/provider/providerServiceInstances.js';
-import { effortLevelsForProvider } from '../lib/provider/providerModels.js';
-import { listCredentialBootstraps, presentCredentialBootstraps } from './credentialBootstrapApps.js';
-import { harnessEnablementFrom, harnessSettingsRevision, listHarnessEnablement } from './harnessEnablement.js';
-import { findConnectionByRef, providerGraphEnabled } from './provider/providerGraph.js';
-import { readGraph } from './provider/providerGraphStore.js';
-import { listServices } from './provider/providerServices.js';
-import { peekProviderRuntimeStatuses } from './provider/providerRuntimeInstaller.js';
-import { getSettings } from './settings.js';
-import { createSingleFlight } from '../lib/singleFlight.js';
-
 /**
  * COMPOSITE provider resolution (#7564, epic #7561): turning a
  * `<harness>.<method>@<service-slug>[+<bootstrap-slug>]` id into the executable
@@ -40,6 +25,21 @@ import { createSingleFlight } from '../lib/singleFlight.js';
  * Settings-only and local I/O only: nothing here probes a binary or contacts a
  * provider (AGENTS.md "No cold-bootstrap LLM calls").
  */
+
+import { parseProviderRef } from '../lib/provider/providerRef.js';
+import { PROVIDER_HARNESSES, harnessById, isCompatible } from '../lib/provider/providerHarnesses.js';
+import { materializeRouteOutcome } from '../lib/provider/providerRouteRecipes.js';
+import { bootstrapInputFor } from '../lib/provider/providerPresets.js';
+import { applyServicePlanFilter, instanceForConnection } from '../lib/provider/providerServiceInstances.js';
+import { effortLevelsForProvider } from '../lib/provider/providerModels.js';
+import { listCredentialBootstraps, presentCredentialBootstraps } from './credentialBootstrapApps.js';
+import { harnessEnablementFrom, harnessSettingsRevision, listHarnessEnablement } from './harnessEnablement.js';
+import { findConnectionByRef, providerGraphEnabled } from './provider/providerGraph.js';
+import { readGraph } from './provider/providerGraphStore.js';
+import { listServices } from './provider/providerServices.js';
+import { peekProviderRuntimeStatuses } from './provider/providerRuntimeInstaller.js';
+import { getSettings } from './settings.js';
+import { createSingleFlight } from '../lib/singleFlight.js';
 
 /**
  * Short TTL on the graph read. The hot path is an N-way failure storm — each

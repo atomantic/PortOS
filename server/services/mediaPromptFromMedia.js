@@ -1,6 +1,3 @@
-import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
-import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
-import { isValidVideoHistoryId } from '../lib/video/videoHistoryReadValidation.js';
 /**
  * Reverse-engineer an image-gen and/or video-gen prompt from a still or clip.
  *
@@ -15,6 +12,10 @@ import { isValidVideoHistoryId } from '../lib/video/videoHistoryReadValidation.j
  *   - gallery video  → ffmpeg-sampled frames under PATHS.video-thumbnails
  *   - generic upload → PATHS.uploads (image as-is, video sampled the same way)
  */
+
+import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
+import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
+import { isValidVideoHistoryId } from '../lib/video/videoHistoryReadValidation.js';
 
 import { existsSync } from 'fs';
 import { extname, join } from 'path';

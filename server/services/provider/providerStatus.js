@@ -1,4 +1,3 @@
-import { invalidateModelObservation } from '../modelObservation.js';
 /**
  * Compatibility shim for PortOS services that import from providerStatus.js.
  *
@@ -8,6 +7,8 @@ import { invalidateModelObservation } from '../modelObservation.js';
  * restart, so a manual recovery can look successful while new runs still skip
  * the recovered provider.
  */
+
+import { invalidateModelObservation } from '../modelObservation.js';
 
 import { EventEmitter } from 'events';
 import { requireToolkit, setAIToolkitInstance } from '../../lib/aiToolkitState.js';

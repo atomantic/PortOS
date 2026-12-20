@@ -1,4 +1,3 @@
-import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 /**
  * Tribe Outreach (#2158)
  *
@@ -24,6 +23,8 @@ import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js
  * PER ACCOUNT once its sent mail is ingested as `message.sent` (#2796). See
  * `buildTwoWayGate` for the per-account gate.
  */
+
+import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 
 import { ServerError } from '../lib/errorHandler.js';
 import { cachedDetection, dropCachedDetection } from './tribe/outreachCache.js';

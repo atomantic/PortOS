@@ -4,7 +4,8 @@ import { lstat, readdir } from 'node:fs/promises';
 
 const DAY_MS = 86_400_000;
 
-export async function runAudit(title, defaultDays, collect, markdown) {
+// `extraOptions` adds command-specific parseArgs flags; they reach `collect` on the options object.
+export async function runAudit(title, defaultDays, collect, markdown, extraOptions = {}) {
   let options;
   try {
     const { values } = parseArgs({
@@ -12,6 +13,7 @@ export async function runAudit(title, defaultDays, collect, markdown) {
         days: { type: 'string', default: String(defaultDays) },
         json: { type: 'boolean' },
         help: { type: 'boolean' },
+        ...extraOptions,
       },
     });
     const days = Number(values.days);

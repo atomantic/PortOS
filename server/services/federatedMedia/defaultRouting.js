@@ -1,4 +1,3 @@
-import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 /**
  * Server-owned default provider routing for UNATTENDED media jobs.
  *
@@ -18,6 +17,8 @@ import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation
  * instead of falling back to a local render, which would invisibly burn local GPU on work
  * the user deliberately routed elsewhere.
  */
+
+import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildFederatedMediaRequest } from '../../lib/federatedMediaRequest.js';

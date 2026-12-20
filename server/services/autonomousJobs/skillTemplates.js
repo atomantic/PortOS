@@ -1,5 +1,3 @@
-import { prepareClaimWorkflowAudit } from './claimWorkflowAudit.js';
-import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 /**
  * Autonomous Jobs — skill templates and effective-prompt assembly.
  *
@@ -8,6 +6,9 @@ import { newAuditMetadata } from '../../lib/auditWorkflow.js';
  * set in the job's own configuration form), and turns a due job into a CoS task
  * payload (`generateTaskFromJob`).
  */
+
+import { prepareClaimWorkflowAudit } from './claimWorkflowAudit.js';
+import { newAuditMetadata } from '../../lib/auditWorkflow.js';
 
 import { join } from 'path'
 import { rm } from 'fs/promises'

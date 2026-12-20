@@ -1,3 +1,8 @@
+/**
+ * Compatibility shim for PortOS services that import from runner.js
+ * Re-exports toolkit runner service functions with local overrides
+ */
+
 import { splashHarnessTarget } from '../lib/provider/splashHarnessContext.js';
 import { resolveSplashHarnessContext } from '../lib/splashHarnessLaunch.js';
 import { runOwnership, runChildIdentity } from '../lib/aiToolkit/internal/runOwnership.js';
@@ -5,10 +10,6 @@ import { PRIVATE_RUN_DIR_MODE, PRIVATE_RUN_FILE_MODE, REDACTED_RUN_CONTENT } fro
 import { publishRuntimeFiles, withRuntimeFileTurn } from '../lib/runtimeFilePublication.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-/**
- * Compatibility shim for PortOS services that import from runner.js
- * Re-exports toolkit runner service functions with local overrides
- */
 import { spawn } from '../lib/childProcess.js';
 import { mkdtemp, readFile, rm, stat } from 'fs/promises';
 import { tmpdir } from 'node:os';

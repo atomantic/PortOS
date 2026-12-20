@@ -1,5 +1,3 @@
-import { releaseClaimWorkflowAuditReservation } from '../autonomousJobs/claimWorkflowAudit.js';
-import { maintenance, isMaintenanceHold } from '../../lib/maintenanceAdmission.js';
 /**
  * CoS Job Scheduler Module
  *
@@ -24,6 +22,9 @@ import { maintenance, isMaintenanceHold } from '../../lib/maintenanceAdmission.j
  * stays in cos.js. cos.js's init() wires that event and the job lifecycle
  * (job:spawned/job:spawn-failed → clearSpawningJob + re-register) back to these.
  */
+
+import { releaseClaimWorkflowAuditReservation } from '../autonomousJobs/claimWorkflowAudit.js';
+import { maintenance, isMaintenanceHold } from '../../lib/maintenanceAdmission.js';
 
 import { schedule as scheduleEvent, cancel as cancelEvent, getEvent as getScheduledEvent } from '../eventScheduler.js';
 import { getUserTimezone } from '../userTimezone.js';

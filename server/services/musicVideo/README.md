@@ -6,7 +6,6 @@ services and workflows that span multiple production stages.
 | Directory | Scope |
 | --- | --- |
 | `__fixtures__/` | Shared test assets for render and grading fixtures. |
-| `__snapshots__/` | Vitest snapshots for scene field behavior. |
 | `audioLayerEdits/` | Timeline audio layer split, duplicate, voice isolation and stored-file release. |
 | `autonomous/` | Autonomous production runs, stage dispatch, and run state. |
 | `blender/` | Blender film sources, board synchronization, and render integration. |

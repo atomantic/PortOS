@@ -1,10 +1,11 @@
-import { assertVideoDecoderSupported } from './videoDecoderContract.js';
-import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 /**
  * Submit a validated video-generation request to its federated, hosted, or local
  * dispatch lane. HTTP parsing and validation stay in the route; this service
  * owns every subsequent orchestration and rollback decision.
  */
+
+import { assertVideoDecoderSupported } from './videoDecoderContract.js';
+import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 
 import { unlink } from 'fs/promises';
 import { basename } from 'node:path';

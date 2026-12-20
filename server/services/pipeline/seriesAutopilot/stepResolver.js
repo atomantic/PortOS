@@ -1,9 +1,10 @@
-import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.js';
 /**
  * Series Autopilot — deterministic step resolution (#2842 split of
  * seriesAutopilot.js). Pure: given the series, its issues and the run state,
  * decides the single next step. No I/O, so it is exhaustively unit-testable.
  */
+
+import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.js';
 
 import { parseComicScript } from '../../../lib/comicScriptParser.js';
 import { isStageReady } from '../issues.js';

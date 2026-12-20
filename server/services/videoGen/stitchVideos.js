@@ -1,7 +1,8 @@
+/** Lossless hand stitching and trim-aware chained-video assembly. */
+
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { discardUnpublishedVideo } from './generateVideoHelpers.js';
-/** Lossless hand stitching and trim-aware chained-video assembly. */
 
 import { existsSync } from 'fs';
 import { join, basename } from 'path';

@@ -1,4 +1,3 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Sprite local-render completion hook (#4876).
  *
@@ -17,6 +16,8 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * `failed`/`canceled` are handled too: the attach treats "no clip on disk" as a
  * terminal user-visible error, so every outcome leaves `rendering`.
  */
+
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { join } from 'path';
 import { mediaJobEvents, listJobs } from '../mediaJobQueue/index.js';

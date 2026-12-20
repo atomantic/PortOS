@@ -1,18 +1,3 @@
-import { serviceDefinitionById } from '../../lib/serviceDefinitions.js';
-import { instanceApiKeyFor } from '../../lib/provider/providerServiceInstances.js';
-import {
-  createCredentialSession,
-  createPoolLedger,
-  forgetPoolCredential,
-  isModelScopedPool,
-  peekPoolStatus,
-  resetPoolCooldowns,
-  resolvePoolEntries,
-  usablePoolEntries,
-} from '../../lib/provider/credentialPool.js';
-import { createSingleFlight } from '../../lib/singleFlight.js';
-
-
 /**
  * The live half of credential pools (#17384): the process-wide cooldown ledger
  * and the per-request session every API execution path opens before it sends.
@@ -29,6 +14,21 @@ import { createSingleFlight } from '../../lib/singleFlight.js';
  * every other case `openCredentialSession` answers `null` and the caller sends
  * exactly what it sent before pools existed.
  */
+
+import { serviceDefinitionById } from '../../lib/serviceDefinitions.js';
+import { instanceApiKeyFor } from '../../lib/provider/providerServiceInstances.js';
+import {
+  createCredentialSession,
+  createPoolLedger,
+  forgetPoolCredential,
+  isModelScopedPool,
+  peekPoolStatus,
+  resetPoolCooldowns,
+  resolvePoolEntries,
+  usablePoolEntries,
+} from '../../lib/provider/credentialPool.js';
+import { createSingleFlight } from '../../lib/singleFlight.js';
+
 
 /** Same short TTL as the composite resolver: a failure storm re-reads per request, edits land next tick. */
 const GRAPH_SNAPSHOT_TTL_MS = 1000;

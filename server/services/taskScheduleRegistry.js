@@ -1,10 +1,11 @@
-import { PRIVATE_SECURITY_TASK_TYPE, PRIVATE_SECURITY_DELIVERY } from '../lib/privateSecurityPolicy.js';
 /**
  * Static task-type registry.
  *
  * This module is deliberately independent of apps.js and persisted schedule state
  * so app configuration can consume task definitions without forming a cycle.
  */
+
+import { PRIVATE_SECURITY_TASK_TYPE, PRIVATE_SECURITY_DELIVERY } from '../lib/privateSecurityPolicy.js';
 
 import { ownRecord } from '../lib/objects.js';
 import { BRANCHES_PER_AGENT_MAX, BRANCHES_PER_AGENT_MIN, DEFAULT_REPO_SYNC_VERIFY_MODE, ERROR_LOG_TRIAGE_LIMITS, qualityAuditBatchSchema, RELEASE_OPTION_KEYS } from '../lib/cos/cosTaskMetadata.js';

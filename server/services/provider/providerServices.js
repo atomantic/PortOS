@@ -1,3 +1,19 @@
+/**
+ * Service INSTANCES over the provider connection graph (#7563, epic #7561).
+ *
+ * An `ai_connections` row is one instance of a `SERVICE_DEFINITIONS` row: a
+ * slug it is addressed by, the plan the user declared, how it authenticates,
+ * and the catalog it last listed. This module is the management surface for
+ * that reading of the row — list, create from a definition, refresh the catalog
+ * through the DEFINITION's listing strategy — while the row itself stays the
+ * connection every existing graph operation already handles. Edits and deletes
+ * go through `providerGraph.js` unchanged, addressed by slug.
+ *
+ * Every mutation runs on the graph's serialization queue. **No provider is
+ * contacted except by the explicit refresh** (AGENTS.md "No cold-bootstrap LLM
+ * calls"): listing and creating are local I/O only.
+ */
+
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -29,22 +45,6 @@ import {
   updateConnectionSettings,
 } from './providerGraph.js';
 import { readGraph, saveConnectionSettings, writeGraph } from './providerGraphStore.js';
-
-/**
- * Service INSTANCES over the provider connection graph (#7563, epic #7561).
- *
- * An `ai_connections` row is one instance of a `SERVICE_DEFINITIONS` row: a
- * slug it is addressed by, the plan the user declared, how it authenticates,
- * and the catalog it last listed. This module is the management surface for
- * that reading of the row — list, create from a definition, refresh the catalog
- * through the DEFINITION's listing strategy — while the row itself stays the
- * connection every existing graph operation already handles. Edits and deletes
- * go through `providerGraph.js` unchanged, addressed by slug.
- *
- * Every mutation runs on the graph's serialization queue. **No provider is
- * contacted except by the explicit refresh** (AGENTS.md "No cold-bootstrap LLM
- * calls"): listing and creating are local I/O only.
- */
 
 /** Hosted APIs answer `/models` slower than a loopback daemon; the probe default is tuned for the latter. */
 const CATALOG_PROBE_TIMEOUT_MS = 10_000;

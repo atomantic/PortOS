@@ -1,4 +1,3 @@
-import { isTruthyMeta } from '../lib/metadataFlags.js';
 /**
  * Pre-spawn context-window preparation for Ollama-backed *agent harnesses*
  * (`claude-ollama`, `opencode-ollama`, ...).
@@ -11,6 +10,8 @@ import { isTruthyMeta } from '../lib/metadataFlags.js';
  * `dropUnsupportedOllamaThinking` likewise resolves the model's reasoning
  * capability ahead of the spawn.
  */
+
+import { isTruthyMeta } from '../lib/metadataFlags.js';
 
 import { getProviderById, isOllamaBackedProvider } from './provider/providers.js'
 // Straight from `internal/`: deliberately not re-exported from providers.js, so

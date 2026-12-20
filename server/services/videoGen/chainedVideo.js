@@ -1,5 +1,6 @@
-import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 /** Multi-chunk local-video orchestration. */
+
+import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 
 import { join } from 'path';
 import { randomUUID } from 'crypto';

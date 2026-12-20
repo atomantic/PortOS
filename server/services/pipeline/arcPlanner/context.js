@@ -1,4 +1,3 @@
-import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.js';
 /**
  * arcPlanner/context.js — shared context-building + collection helpers.
  *
@@ -7,6 +6,8 @@ import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.
  * builders, and the verify/resolve finding shapers. Imports nothing from
  * the other arcPlanner modules — they all import from here.
  */
+
+import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.js';
 
 import { MANUSCRIPT_TYPES } from '../series.js';
 import { listIssues, STAGE_INPUT_MAX } from '../issues.js';

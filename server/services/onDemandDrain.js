@@ -1,4 +1,3 @@
-import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 /**
  * On-demand request drain — the Priority 0 loop body of `dequeueNextTask`
  * (`cosDequeue.js#spawnDequeuePriority0OnDemand`).
@@ -18,6 +17,8 @@ import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
  * read FAILED (distinct from "no active apps") so a failure DEFERS the requests
  * instead of clearing them (#3294, #6618).
  */
+
+import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 
 import { emitLog } from './cos/cosEvents.js';
 import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs } from './onDemandHandoff.js';

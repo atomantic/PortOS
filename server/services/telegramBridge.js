@@ -1,4 +1,3 @@
-import { noteReadinessChanged } from './readinessSignal.js';
 /**
  * Telegram MCP Bridge Service
  *
@@ -9,6 +8,8 @@ import { noteReadinessChanged } from './readinessSignal.js';
  * Reads bot token from ~/.claude/channels/telegram/.env
  * Reads chat ID from ~/.claude/channels/telegram/access.json (first allowFrom entry)
  */
+
+import { noteReadinessChanged } from './readinessSignal.js';
 
 import { join } from 'path';
 import { homedir } from 'os';

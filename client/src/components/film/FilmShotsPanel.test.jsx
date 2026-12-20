@@ -56,6 +56,21 @@ describe('FilmShotsPanel subtitles', () => {
   });
 });
 
+describe('FilmShotsPanel Add shot', () => {
+  it('asks to add a shot after the open one, beside Edit shot', () => {
+    const onAdd = vi.fn();
+    renderRail(new Map(), { onAdd });
+    fireEvent.click(screen.getByRole('button', { name: 'Add shot' }));
+    expect(onAdd).toHaveBeenCalledWith('door');
+  });
+
+  it('omits Add shot while the script cannot be edited', () => {
+    renderRail(new Map());
+    expect(screen.getByRole('button', { name: 'Edit shot' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add shot' })).toBeNull();
+  });
+});
+
 it('steps from the rehearsal rail only when its keys are enabled', () => {
   const select = vi.fn();
   renderRail(new Map(), { select, keys: true });

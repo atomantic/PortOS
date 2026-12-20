@@ -1,10 +1,11 @@
-import { noteReadinessChanged } from './readinessSignal.js';
 /**
  * Telegram Bot Service
  *
  * Manages Telegram bot lifecycle, messaging, notification forwarding,
  * and conversational commands for PortOS.
  */
+
+import { noteReadinessChanged } from './readinessSignal.js';
 
 import { createTelegramBot } from '../lib/telegramClient.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';

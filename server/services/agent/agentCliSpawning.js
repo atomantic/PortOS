@@ -1,13 +1,14 @@
-import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
-import { prepareAgentLaunch, spawnPreparedAgent } from '../../lib/windowsAgentProcess.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 /**
  * Agent CLI Spawning
  *
  * Handles building spawn configurations, stream-json parsing, tool input
  * summarization, and Claude settings env injection for agent processes.
  */
+
+import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
+import { prepareAgentLaunch, spawnPreparedAgent } from '../../lib/windowsAgentProcess.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 
 import { existsSync } from 'fs';
 import { spawn } from '../../lib/childProcess.js';

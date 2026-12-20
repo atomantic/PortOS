@@ -1,9 +1,3 @@
-import { isForgeMaintenanceTask, hasCurrentForgeMaintenanceEvidence, LEGACY_FORGE_MAINTENANCE_REASON } from '../../lib/forgeMaintenanceTasks.js';
-import { isProcessProvider } from '../../lib/provider/providerTypes.js';
-import { isCompositeProviderId } from '../../lib/provider/providerRef.js';
-import { peekFallbackChain } from '../../lib/provider/providerFallbackChainCache.js';
-import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
-import { supportsPublicReviewProvider } from '../../lib/provider/providerVendors.js';
 /**
  * Agent Provider Resolution
  *
@@ -18,6 +12,13 @@ import { supportsPublicReviewProvider } from '../../lib/provider/providerVendors
  * the `agent:error` event; an unexpected throw bubbles to the caller's
  * widened try/catch the same way the inline code did.
  */
+
+import { isForgeMaintenanceTask, hasCurrentForgeMaintenanceEvidence, LEGACY_FORGE_MAINTENANCE_REASON } from '../../lib/forgeMaintenanceTasks.js';
+import { isProcessProvider } from '../../lib/provider/providerTypes.js';
+import { isCompositeProviderId } from '../../lib/provider/providerRef.js';
+import { peekFallbackChain } from '../../lib/provider/providerFallbackChainCache.js';
+import { isPrivateSecurityTask, PRIVATE_SECURITY_DELIVERY } from '../../lib/privateSecurityPolicy.js';
+import { supportsPublicReviewProvider } from '../../lib/provider/providerVendors.js';
 
 import { MODEL_TIERS } from '../../lib/aiToolkit/constants.js';
 import { emitLog } from '../cos/cosEvents.js';

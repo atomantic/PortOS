@@ -1,5 +1,3 @@
-import { isPhotographicVisualProfile, normalizeUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
-import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 /**
  * Catalog reference sheets: a sheet for a catalog record without needing a
  * universe, plus environment (place) and product (object) sheet kinds.
@@ -28,6 +26,9 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
  * look it always renders through the catalog path, so the universe canon
  * pointer keeps holding the canonical sheet.
  */
+
+import { isPhotographicVisualProfile, normalizeUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
+import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { universeAestheticLine, universeVisualStyleTokens } from '../../lib/universe/universeVisualStyle.js';

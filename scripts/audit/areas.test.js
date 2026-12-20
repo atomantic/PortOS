@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from 'vitest';
+
+describe('areas audit', () => {
+  it('imports without printing, so tests can use its helpers', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      vi.resetModules();
+      const mod = await import('./areas.js');
+      expect(log).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(typeof mod.collectAreaDrift).toBe('function');
+      expect(typeof mod.formatAreaDrift).toBe('function');
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  it('formats each directory with its unowned count, shared count and sample file names', async () => {
+    const { formatAreaDrift } = await import('./areas.js');
+    const text = formatAreaDrift({
+      directories: [
+        { directory: 'lib', total: 4, shared: 1, unowned: 2, examples: ['lib/a.js', 'lib/b.js'] },
+        { directory: 'scripts', total: 3, shared: 0, unowned: 0, examples: [] },
+      ],
+    });
+    expect(text).toBe('lib: 2 unowned (1 declared shared) — a.js, b.js\nscripts: 0 unowned');
+  });
+
+  it('counts every source file in exactly one bucket', async () => {
+    const { collectAreaDrift } = await import('./areas.js');
+    const { directories } = collectAreaDrift();
+    expect(directories.length).toBeGreaterThan(0);
+    for (const entry of directories) {
+      expect(entry.unowned + entry.shared).toBeLessThanOrEqual(entry.total);
+      expect(entry.examples.length).toBeLessThanOrEqual(entry.unowned);
+    }
+  });
+});

@@ -1,4 +1,3 @@
-import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 /**
  * DB-primary audit measurements with read-through app federation. Reads never dispatch AI work.
  *
@@ -9,6 +8,8 @@ import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
  * registry (reads keep only registered apps). Additive boot DDL; no seed or
  * backfill fabricates scores. The Postgres backup covers it.
  */
+
+import { isLegacyDeepAudit } from '../lib/auditWorkflow.js';
 import { ensureSchema, query } from '../lib/db.js';
 import { doneSentinelPath, parseSentinelPayload } from '../lib/agent/agentSentinel.js';
 import { tryReadFile } from '../lib/jsonIo.js';
