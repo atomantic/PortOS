@@ -68,7 +68,7 @@ const DEFAULT_DUCK = Object.freeze({ threshold: 0.05, ratio: 8, attack: 20, rele
 
 // Shared aformat target so every chain mixes at one sample rate / layout —
 // sidechaincompress + amix both require their inputs to agree.
-const audioPad = samples => samples === undefined ? 'apad' : `apad=whole_len=${samples},atrim=end_sample=${samples}`;
+export const audioPad = samples => samples === undefined ? 'apad' : `apad=whole_len=${samples},atrim=end_sample=${samples}`;
 const AFMT = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo';
 
 /**

@@ -69,6 +69,15 @@ The **Soundtrack** panel saves audio with the active draft version. Upload WAV, 
 - A file that is missing on this machine is reported on its track. Full-sync peers copy the audio library; other peers receive the bindings without the audio.
 - **Try narration** remains a temporary local audition.
 
+### Voice lines
+
+**Voice lines** in the Soundtrack panel speaks the screenplay with local voices. It lists each speaker once, without parentheticals such as `(V.O.)` or `(CONT'D)`. Choose a voice for each speaker from Settings → Voice. The choices save with the draft version, **New version** copies them, and Film bundles carry them.
+
+- **Render voice lines** uses the saved script. Each spoken block starts at its shot, and later lines in the same shot follow after a short pause. Wrylies such as `(quietly)` are not spoken. The lines are mixed into one WAV in the audio library, as long as the film, and bound as the **Dialogue** track. That track plays on the Film clock, and **Prepare cut** and Film bundles include it like any other track.
+- A line that runs past its shot is still rendered and reported, for example "Shot A1: lines run 1.4 s over". Shot durations never change.
+- A speaker without a voice, or with a voice that is not installed, is named with a link to Settings → Voice, and nothing is bound.
+- Rendering is a direct action and calls no language model. Lines whose voice and text did not change are reused from the local voice cache, so only edited lines are spoken again. A new render replaces the Dialogue binding. Earlier stems stay in the audio library, because another version may still use them.
+
 ## 3D previz
 
 Each draft version can store 3D blocking for its shots. Blocking plays through the Music Video greybox previz evaluator on the Film clock. It needs no song, analysis, provider call or generated asset.
