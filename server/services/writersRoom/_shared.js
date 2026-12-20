@@ -8,6 +8,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue, createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
+import { emitRecordUpdated } from '../sharing/recordEvents.js';
 
 // The one set of write queues for Writers Room records, shared by the local
 // mutators (local.js), the sync merges (both store backends) and tombstone
@@ -84,4 +85,27 @@ export function summarizeWork(work, draftCount, wordCount, film) {
     ...(activeFilm ? { film: activeFilm } : {}),
     ...(work.releaseUrl ? { releaseUrl: work.releaseUrl } : {}),
   };
+}
+
+// Conflict-restore entry point (#1645) for a body-less Writers Room record
+// (folder / exercise): re-apply a journaled local snapshot after a sync LWW
+// overwrite. Merges only the RESTORABLE_FIELDS the resolver passes, bumps
+// updatedAt so the restore wins the next LWW + re-pushes (the exercise wire
+// sanitizer prefers a stored updatedAt over its finishedAt/startedAt-derived
+// key), and emits so subscribed peers converge. A missing/tombstoned record
+// throws notFound (→ translateGone → ERR_TARGET_GONE in the resolver). Mirrors
+// moodBoard's restoreBoard.
+export async function restoreBodylessRecord(id, patch, { queue, read, write, kind, fields, label }) {
+  return queue(async () => {
+    const current = await read(id, { includeDeleted: false });
+    if (!current) throw notFound(label);
+    const next = { ...current };
+    for (const key of fields) {
+      if (patch[key] !== undefined) next[key] = patch[key];
+    }
+    next.updatedAt = nowIso();
+    await write(next);
+    emitRecordUpdated(kind, id);
+    return next;
+  });
 }

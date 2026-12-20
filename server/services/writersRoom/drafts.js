@@ -1,0 +1,351 @@
+// Writers Room drafts — draft body persistence, lineage edits, version snapshots and the Film soundtrack/finishing/previz slot saves, all under the per-work write queue.
+
+import { ServerError } from '../../lib/errorHandler.js';
+import { randomUUID } from 'crypto';
+import { isUtf8 } from 'node:buffer';
+import { isDeepStrictEqual } from 'node:util';
+import { readFile } from 'fs/promises';
+import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
+import { isDefaultFrame, normalizeFrame } from '../../lib/film/filmFrame.js';
+import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { filmDraftSummary } from '../../lib/film/filmDraftSummary.js';
+import { atomicWrite } from '../../lib/fileUtils.js';
+import { writersRoomEvents } from '../writersRoomEvents.js';
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { journalConflict, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../../lib/conflictJournal.js';
+import { parseTsMs } from '../../lib/lwwTimestamp.js';
+import { countWords } from '../../lib/textUtils.js';
+import { statMusicTrack } from '../pipeline/musicLibrary.js';
+import { nowIso, badRequest, notFound, wrDraftPath, queueWorkWrite } from './_shared.js';
+import { contentHash, buildSegmentIndex } from './textIndex.js';
+import { getWork, getWorkWithBody, loadManifest, saveManifest, readDraftFile, announceWorkChanged } from './workManifest.js';
+
+export const ERR_DRAFT_CONFLICT = 'DRAFT_CONFLICT';
+
+// A screenplay draft also carries its Film progress summary so the library lists
+// runtime and coverage without reading a body. It refreshes on the next save of
+// each draft; a non-screenplay or shot-less body keeps none.
+export function buildDraftMeta(text, base = {}, kind) {
+  const rest = { ...base };
+  delete rest.film;
+  const film = kind === 'screenplay' ? filmDraftSummary(text) : null;
+  return {
+    ...rest,
+    contentHash: contentHash(text),
+    wordCount: countWords(text),
+    segmentIndex: buildSegmentIndex(text),
+    ...(film ? { film } : {}),
+  };
+}
+
+// The draft body replaces its .md in place and the manifest row records its new
+// hash, word count and segment index, so the pair is one backup-admitted workflow
+// (#9982): a cut never copies the old prose beside a row that describes the new.
+export function saveDraftBody(workId, body, options) {
+  return queueWorkWrite(workId, () => saveDraftBodyNow(workId, body, options));
+}
+
+// A snapshot can have identical text and a different owner. Check both
+// under the same work queue as the write, including when taking a snapshot.
+function checkActiveDraft(manifest, baseDraft) {
+  if (!baseDraft) return;
+  const active = manifest.drafts.find(item => item.id === manifest.activeDraftVersionId);
+  if (active?.id !== baseDraft.id || active.contentHash !== baseDraft.contentHash) {
+    throw new ServerError('This draft changed elsewhere. Keep a copy of your edits and reload the latest version.', {
+      status: 409, code: ERR_DRAFT_CONFLICT,
+    });
+  }
+}
+
+export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft } = {}) {
+  return withBackupAssetPublication(async () => {
+    const manifest = await getWork(workId);
+    checkActiveDraft(manifest, baseDraft);
+    const targetId = draftId ?? manifest.activeDraftVersionId;
+    if (!targetId) throw badRequest('Work has no active draft');
+    const draftIdx = manifest.drafts.findIndex((d) => d.id === targetId);
+    if (draftIdx < 0) throw notFound(draftId ? 'Draft version' : 'Active draft');
+    // Optimistic concurrency guard: evaluated inside queueWorkWrite so a
+    // concurrent manual save or peer merge cannot interleave between the check
+    // and the overwrite. Omitted (`undefined`) skips the check for callers that
+    // intentionally overwrite; any supplied value (including null/empty) fails
+    // closed against the persisted hash.
+    if (expectedContentHash !== undefined) {
+      const currentHash = manifest.drafts[draftIdx].contentHash;
+      if (typeof currentHash !== 'string' || currentHash !== expectedContentHash) {
+        throw new ServerError('Draft was modified concurrently — refusing to overwrite', {
+          status: 409,
+          code: ERR_DRAFT_CONFLICT,
+          context: { draftId: targetId, expectedContentHash, actualContentHash: currentHash ?? null },
+        });
+      }
+    }
+    const text = String(body ?? '');
+    await atomicWrite(wrDraftPath(workId, targetId), text);
+    const meta = buildDraftMeta(text, manifest.drafts[draftIdx], manifest.kind);
+    // Distinguish "caller omitted the field" (preserve the existing snapshot of
+    // referenced ids) from "caller passed an empty array" (the prose no longer
+    // mentions any linked ingredient — clear it). An absent field must NOT wipe
+    // a previously-computed reference list.
+    if (Array.isArray(referencedIngredientIds)) {
+      meta.referencedIngredientIds = referencedIngredientIds;
+    }
+    manifest.drafts[draftIdx] = meta;
+    // A restore must win against the current federated timestamp, even if the
+    // peer's clock is ahead of this install's.
+    manifest.updatedAt = draftId
+      ? new Date(Math.max(Date.now(), (parseTsMs(manifest.updatedAt) ?? -Infinity) + 1)).toISOString()
+      : nowIso();
+    await saveManifest(workId, manifest);
+    announceWorkChanged(workId, targetId, 'body');
+    console.log(`📝 wr: saved draft ${targetId.slice(0, 14)}… (${meta.wordCount} words)`);
+    return { manifest, body: text };
+  });
+}
+
+/**
+ * Rewrite draft `draftId`'s saved body with `edit(body)` while it is still the active
+ * version, reading and writing inside the work queue so a concurrent save cannot land
+ * between the two. Resolves `{ status: 'inactive' | 'unchanged' }`, or
+ * `{ status: 'saved', manifest, body }` when `edit` returned a different body.
+ */
+export function editActiveDraftBody(workId, draftId, edit) {
+  return editLineageDraftBody(workId, draftId, edit, false);
+}
+
+/**
+ * Like `editActiveDraftBody`, but the edit also lands when the active version descends from
+ * `draftId` through `createdFromVersionId` (New version snapshots the draft a render was
+ * requested for). An unrelated active version resolves `{ status: 'inactive' }`.
+ */
+export function editDescendantDraftBody(workId, draftId, edit) {
+  return editLineageDraftBody(workId, draftId, edit, true);
+}
+
+// Whether `ancestorId` is `draftId` or an ancestor of it; the visited set stops a corrupt cycle.
+function descendsFrom(drafts, draftId, ancestorId) {
+  const seen = new Set();
+  for (let id = draftId; id && !seen.has(id); id = drafts.find((d) => d.id === id)?.createdFromVersionId) {
+    if (id === ancestorId) return true;
+    seen.add(id);
+  }
+  return false;
+}
+
+function editLineageDraftBody(workId, draftId, edit, allowDescendant) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const activeId = manifest.activeDraftVersionId;
+    const draft = manifest.drafts.find((d) => d.id === activeId);
+    const lineage = activeId === draftId || (allowDescendant && descendsFrom(manifest.drafts, activeId, draftId));
+    if (!draft || !manifest.drafts.some((d) => d.id === draftId) || !lineage) return { status: 'inactive' };
+    const body = await readDraftFile(workId, activeId);
+    const next = edit(body);
+    if (next === body) return { status: 'unchanged' };
+    const saved = await saveDraftBodyNow(workId, next, { expectedContentHash: draft.contentHash });
+    return { status: 'saved', ...saved };
+  });
+}
+
+/** Tell open Film pages a finished render could not be filed into the saved script (`reason`: 'inactive' | 'shot-gone'). */
+export function announceFilmTakeSkipped(workId, shotId, reason) {
+  writersRoomEvents.emit('work-changed', { workId, draftId: null, part: 'take-skipped', shotId, reason });
+}
+
+/** Publish verified peer bytes without advancing the work's federation timestamp. */
+export function applyPulledDraftBody({ workId, draftId, sha256 }, bytes, source) {
+  return queueWorkWrite(workId, () => withBackupAssetPublication(async () => {
+    const manifest = await loadManifest(workId);
+    const draft = Array.isArray(manifest?.drafts) ? manifest.drafts.find((d) => d?.id === draftId) : null;
+    // A save during the download may already have changed the manifest hash.
+    // Hold the work's write queue through the journal and file write as well.
+    if (!draft || draft.contentHash !== sha256) return false;
+
+    const path = wrDraftPath(workId, draftId);
+    const localBytes = await readFile(path).catch((err) => {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    });
+    if (localBytes?.equals(bytes)) return true;
+    if (!isUtf8(bytes) || (localBytes && !isUtf8(localBytes))) {
+      throw new Error('Invalid UTF-8 in Writers Room draft body');
+    }
+    if (localBytes) {
+      // The accepted manifest describes the incoming file. The incumbent is
+      // independent of it and may contain edits the sender never received.
+      await journalConflict({
+        kind: WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND,
+        id: `${workId}/${draftId}`,
+        local: { body: localBytes.toString('utf8') },
+        remote: { body: bytes.toString('utf8') },
+        source,
+        hashes: { localHash: contentHash(localBytes), remoteHash: sha256 },
+      });
+    }
+    await atomicWrite(path, bytes);
+    announceWorkChanged(workId, draftId, 'body');
+    return true;
+  }));
+}
+
+// The new version's body file and the manifest row that adds it are one
+// backup-admitted workflow (#9982).
+export function snapshotDraft(workId, { label, baseDraft } = {}) {
+  return queueWorkWrite(workId, () => {
+    return withBackupAssetPublication(async () => {
+      const { manifest, body } = await getWorkWithBody(workId);
+      checkActiveDraft(manifest, baseDraft);
+      const newDraftId = `wr-draft-${randomUUID()}`;
+      const fromId = manifest.activeDraftVersionId;
+      const fromDraft = manifest.drafts.find((d) => d.id === fromId);
+      const draftLabel = label || `Draft ${manifest.drafts.length + 1}`;
+      await atomicWrite(wrDraftPath(workId, newDraftId), body);
+      // The new draft copies the source's body verbatim, so carry its referenced
+      // ingredient ids forward — otherwise the freshly-snapshotted version would
+      // render no chips (despite identical prose) until the next save re-scans.
+      manifest.drafts.push(buildDraftMeta(body, {
+        id: newDraftId,
+        label: draftLabel,
+        contentFile: `drafts/${newDraftId}.md`,
+        createdAt: nowIso(),
+        createdFromVersionId: fromId,
+        // A new version starts with the same soundtrack, finishing and previz; rebinding is per version.
+        ...(fromDraft?.soundtrack ? { soundtrack: fromDraft.soundtrack } : {}),
+        ...(fromDraft?.finishing ? { finishing: fromDraft.finishing } : {}),
+        ...(fromDraft?.previz ? { previz: fromDraft.previz } : {}),
+        ...(Array.isArray(fromDraft?.referencedIngredientIds)
+          ? { referencedIngredientIds: fromDraft.referencedIngredientIds }
+          : {}),
+      }, manifest.kind));
+      manifest.activeDraftVersionId = newDraftId;
+      manifest.updatedAt = nowIso();
+      await saveManifest(workId, manifest);
+      announceWorkChanged(workId, newDraftId, 'body');
+      console.log(`📚 wr: snapshot ${draftLabel} for ${manifest.title}`);
+      return manifest;
+    });
+  });
+}
+
+export async function setActiveDraft(workId, draftId) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    if (!manifest.drafts.find((d) => d.id === draftId)) throw notFound('Draft version');
+    manifest.activeDraftVersionId = draftId;
+    manifest.updatedAt = nowIso();
+    await saveManifest(workId, manifest);
+    announceWorkChanged(workId, draftId, 'body');
+    return manifest;
+  });
+}
+
+/**
+ * Replace one draft version's Film soundtrack bindings. The bindings carry their
+ * own revision, so a level change never conflicts with a prose save (or the
+ * reverse) but two soundtrack editors cannot overwrite each other. A file that
+ * is already bound may be kept while missing, so the other tracks stay editable.
+ */
+export function saveDraftSoundtrack(workId, draftId, { tracks, voices, baseRevision }) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft) throw notFound('Draft version');
+    if ((draft.soundtrack?.revision ?? null) !== baseRevision) {
+      throw new ServerError('This soundtrack changed elsewhere. Reload the draft to get the latest tracks.', {
+        status: 409, code: 'SOUNDTRACK_CONFLICT',
+      });
+    }
+    const bound = new Set((draft.soundtrack?.tracks ?? []).map((track) => track.filename));
+    for (const { filename } of tracks) {
+      if (!bound.has(filename) && !(await statMusicTrack(filename))) {
+        throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
+      }
+    }
+    // Absent `voices` keeps the saved speaker voices; an empty map clears them.
+    const kept = voices ?? draft.soundtrack?.voices;
+    draft.soundtrack = { revision: randomUUID(), tracks, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
+    manifest.updatedAt = nowIso();
+    await saveManifest(workId, manifest);
+    announceWorkChanged(workId, draftId, 'soundtrack');
+    return draft.soundtrack;
+  });
+}
+
+/**
+ * Replace one draft version's Film finishing state (project-wide film look plus per-shot
+ * film looks, cut transitions, wipes, cut handovers and in-shot glitches). Carries its own
+ * revision so finishing edits never conflict with prose or soundtrack saves.
+ */
+export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = null, shots = {}, baseRevision }) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft) throw notFound('Draft version');
+    if ((draft.finishing?.revision ?? null) !== baseRevision) {
+      throw new ServerError('This film finishing changed elsewhere. Reload the draft to get the latest look and effects.', {
+        status: 409, code: 'FINISHING_CONFLICT',
+      });
+    }
+    const normalized = filmLook ? normalizeFilmLook(filmLook) : null;
+    const cleanedLook = normalized && !isFilmLookNeutral(normalized) ? normalized : null;
+    const cleanedShots = {};
+    for (const [shotId, entry] of Object.entries(shots || {})) {
+      const cleaned = cleanShotFinishing(entry);
+      if (cleaned) cleanedShots[shotId] = cleaned;
+    }
+    // The default frame is stored as absent, so a draft that never chose one stays byte-identical.
+    draft.finishing = {
+      revision: randomUUID(), filmLook: cleanedLook,
+      ...(frame && !isDefaultFrame(frame) ? { frame: normalizeFrame(frame) } : {}),
+      shots: cleanedShots,
+    };
+    manifest.updatedAt = nowIso();
+    await saveManifest(workId, manifest);
+    announceWorkChanged(workId, draftId, 'finishing');
+    return draft.finishing;
+  });
+}
+
+/**
+ * Replace one draft version's Film previz (3D blocking, sets and cameras keyed by shot ID).
+ * Its own revision keeps blocking edits independent of prose, soundtrack and finishing saves,
+ * but blocking edited against an older saved screenplay, or over another editor's blocking,
+ * is refused whole.
+ */
+export function saveDraftPreviz(workId, draftId, { previz, baseRevision, baseContentHash }) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft) throw notFound('Draft version');
+    if (draft.contentHash !== baseContentHash) {
+      throw new ServerError('The screenplay changed since this blocking was edited. Reload the draft to get the latest shots.', {
+        status: 409, code: 'PREVIZ_DRAFT_CONFLICT',
+      });
+    }
+    if ((draft.previz?.revision ?? null) !== baseRevision) {
+      throw new ServerError('This previz changed elsewhere. Reload the draft to get the latest blocking.', {
+        status: 409, code: 'PREVIZ_CONFLICT',
+      });
+    }
+    const body = await readDraftFile(workId, draftId);
+    if (contentHash(body) !== baseContentHash) {
+      throw new ServerError('The saved screenplay and its revision do not match. Reload before saving blocking.', {
+        status: 409, code: 'PREVIZ_DRAFT_CONFLICT',
+      });
+    }
+    const stableIds = stableFilmShotIds(filmScript(body).scenes);
+    const retained = draft.previz?.shots || {};
+    for (const [id, shot] of Object.entries(previz.shots)) {
+      if (stableIds.has(id) || (Object.hasOwn(retained, id) && isDeepStrictEqual(shot, retained[id]))) continue;
+      throw new ServerError(`Shot ${id} needs a unique, explicit [[SHOT]] ID before blocking can be saved.`, {
+        status: 409, code: 'PREVIZ_SHOT_ID_REQUIRED',
+      });
+    }
+    draft.previz = { revision: randomUUID(), cast: previz.cast, shots: previz.shots };
+    manifest.updatedAt = nowIso();
+    await saveManifest(workId, manifest);
+    announceWorkChanged(workId, draftId, 'previz');
+    return draft.previz;
+  });
+}
