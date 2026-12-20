@@ -31,7 +31,7 @@ const sectionsOf = (list) => (list || [])
 export const SEEKED_RENDERERS = Object.freeze({
   // The final shot videos joined with the song; its frame is the film's own.
   blender: {
-    label: 'Blender film', modelId: 'music-video-blender', fixedFrame: true, filmLookFinish: true,
+    label: 'Blender film', modelId: 'music-video-blender', fixedFrame: true, filmLookFinish: true, soundBed: true,
     prepare: async (project, { windowed = false } = {}) => {
       const mod = await import('./blender/finalRender.js');
       if (windowed) return mod.prepareBlenderExcerpt(project);
@@ -48,7 +48,7 @@ export const SEEKED_RENDERERS = Object.freeze({
     recordFinal: async (input) => (await import('./blender/finalRender.js')).recordBlenderFinal(input),
   },
   eidoverse: {
-    label: 'Eidoverse Video', modelId: 'music-video-eidoverse',
+    label: 'Eidoverse Video', modelId: 'music-video-eidoverse', soundBed: true,
     prepare: async (project) => {
       const plan = await (await import('./eidoverseRender.js')).prepareEidoverseRender(project);
       return { plan, totalSec: plan.durationSec, songSections: sectionsOf(project.scenes).map((s) => ({ sceneId: s.sceneId, startSec: s.startSec, endSec: s.endSec })) };
@@ -58,16 +58,16 @@ export const SEEKED_RENDERERS = Object.freeze({
     }),
   },
   code: {
-    label: 'code', modelId: 'music-video-code', filmLookInPage: true,
+    label: 'code', modelId: 'music-video-code', filmLookInPage: true, soundBed: true,
     prepare: async (project) => {
       const plan = prepareCodeRender(project);
       return { plan, totalSec: plan.durationSec, songSections: plan.song.sections.map((s) => ({ sceneId: s.sceneId || s.id, startSec: s.startSec, endSec: s.endSec })) };
     },
     // The same init scripts (film look, title card, wipes, glitches, colour match) as the final, windowed or not.
-    encode: async ({ prepared, project, projectId, jobId, audioPath, outputPath, signal, onProgress, window, fade, videoArgs }) => {
+    encode: async ({ prepared, project, projectId, jobId, audioPath, soundBed, outputPath, signal, onProgress, window, fade, videoArgs }) => {
       const plan = window ? prepareCodeRender(project, { windowStart: window.startSec, windowEnd: window.endSec }) : prepared.plan;
       await encodeCodeComposition({
-        ...plan, audioPath, audioStartSec: window?.startSec ?? 0, outputPath, directory: `compositions/music-video/${projectId}/${jobId}`,
+        ...plan, audioPath, soundBed, audioStartSec: window?.startSec ?? 0, outputPath, directory: `compositions/music-video/${projectId}/${jobId}`,
         signal, onProgress, fade, videoArgs, initScripts: documentRenderInitScripts(project),
       });
       return { width: plan.width, height: plan.height, fps: plan.fps, durationSec: plan.durationSec, boundaryTimes: plan.sectionTimes };
