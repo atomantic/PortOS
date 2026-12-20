@@ -3,7 +3,8 @@ import express from '../../lib/http/index.js';
 import { errorEvents, errorMiddleware } from '../../lib/errorHandler.js';
 import { closeLoopbackServer, request, startLoopbackServer, waitForAbort } from '../../lib/testHelper.js';
 import { recordingOperatorIo } from '../../test/recordingOperatorIo.js';
-import { deleteAssessment } from '../../services/localModelAssessments.js';
+import { deleteAssessment, getAssessmentReport, runAssessment } from '../../services/localModelAssessments.js';
+import { startSweep } from '../../services/localModelAssessmentSweep.js';
 import { getCapabilityTestReport, getCapabilityTestResult, runCapabilityTest } from '../../services/modelCapabilityTests.js';
 import { deleteResult as deleteCapabilityTestResult } from '../../services/modelCapabilityTestStore.js';
 import evaluationRoutes from './evaluationRoutes.js';
@@ -50,6 +51,48 @@ function makeApp(emit = vi.fn()) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe('GET /api/local-llm/assessments', () => {
+  it('reads the persisted report with the balanced intent by default and never measures', async () => {
+    const report = { recommendation: null, results: [], unassessed: [] };
+    getAssessmentReport.mockResolvedValueOnce(report);
+
+    const { app } = makeApp();
+    const res = await request(app).get('/api/local-llm/assessments');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(report);
+    expect(getAssessmentReport).toHaveBeenCalledExactlyOnceWith({ intent: 'balanced' });
+    expect(runAssessment).not.toHaveBeenCalled();
+    expect(startSweep).not.toHaveBeenCalled();
+  });
+
+  it.each(['balanced', 'smartest', 'fastest', 'lightweight'])('passes the %s intent through to the report', async (intent) => {
+    getAssessmentReport.mockResolvedValueOnce({ results: [] });
+
+    const { app } = makeApp();
+    const res = await request(app).get(`/api/local-llm/assessments?intent=${intent}`);
+
+    expect(res.status).toBe(200);
+    expect(getAssessmentReport).toHaveBeenCalledExactlyOnceWith({ intent });
+    expect(runAssessment).not.toHaveBeenCalled();
+    expect(startSweep).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an unknown intent', '?intent=cheapest'],
+    ['a repeated intent', '?intent=fastest&intent=smartest'],
+  ])('rejects %s with 400 before reading the report', async (_label, query) => {
+    const { app } = makeApp();
+    const res = await request(app).get(`/api/local-llm/assessments${query}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    expect(getAssessmentReport).not.toHaveBeenCalled();
+    expect(runAssessment).not.toHaveBeenCalled();
+    expect(startSweep).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /api/local-llm/assessments/delete', () => {

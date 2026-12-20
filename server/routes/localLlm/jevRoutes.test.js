@@ -3,7 +3,7 @@ import express from '../../lib/http/index.js';
 import { errorEvents, errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { recordingOperatorIo } from '../../test/recordingOperatorIo.js';
-import { cancelJevInstall, installJev, stopJevSidecar } from '../../services/jev.js';
+import { cancelJevInstall, getJevStatus, installJev, stopJevSidecar } from '../../services/jev.js';
 import { describeJevHeads, discardJevHead } from '../../services/jevHeads.js';
 import { isJevTrainingRunning, trainScopeAdherenceHead } from '../../services/jevTraining.js';
 import jevRoutes from './jevRoutes.js';
@@ -41,10 +41,17 @@ vi.mock('../../services/jevTraining.js', () => ({
   cancelJevTraining: vi.fn(),
 }));
 
-function makeApp(emit = vi.fn()) {
+const operator = { enabled: true, authenticated: true, method: 'session' };
+const peer = { ...operator, method: 'peer' };
+
+function makeApp(emit = vi.fn(), auth) {
   const app = express();
   app.use(express.json());
   app.set('io', recordingOperatorIo(emit));
+  app.use((req, _res, next) => {
+    req.portosAuthContext = auth;
+    next();
+  });
   app.use('/api/local-llm', jevRoutes);
   app.use(errorMiddleware);
   return { app, emit };
@@ -52,6 +59,23 @@ function makeApp(emit = vi.fn()) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+// An open status read must not let a non-operator caller make the server spawn a
+// fresh Python probe per request (#24184); only the operator forces a live probe.
+describe('GET /api/local-llm/jev/status', () => {
+  it.each([
+    ['an operator session', operator, false],
+    ['a peer credential', peer, true],
+    ['an unauthenticated caller', undefined, true],
+  ])('reads the scorer status for %s', async (_label, auth, reuseProbe) => {
+    const status = { ready: true, installed: true };
+    getJevStatus.mockResolvedValueOnce(status);
+    const res = await request(makeApp(vi.fn(), auth).app).get('/api/local-llm/jev/status');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(status);
+    expect(getJevStatus).toHaveBeenCalledExactlyOnceWith({ reuseProbe });
+  });
 });
 
 describe('POST /api/local-llm/jev/install', () => {

@@ -223,6 +223,7 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/voice/realtime/status',
       '/api/voice/qwen3/status',
       '/api/voice/studio/status',
+      '/api/local-llm/conversational-gemma/status',
       '/api/settings/media-share-candidates',
       '/api/update/software',
       '/api/update/node-runtime',
