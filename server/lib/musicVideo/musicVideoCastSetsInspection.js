@@ -12,6 +12,15 @@ export function castSetsInspectionInputs(stage, key) {
     submittedPrompt: image.submittedPrompt ?? null };
 }
 
+/**
+ * Inputs an image edit is judged against. An image that never recorded its own `submittedRevision`
+ * pins `null` instead of the stage revision, so accepting another slot's edit cannot change this comparison.
+ */
+export function castSetsImageEditInputs(stage, key) {
+  const inputs = castSetsInspectionInputs(stage, key);
+  return inputs && { ...inputs, imageRevision: stage.images[key].submittedRevision ?? null };
+}
+
 export const sameCastSetsInspectionInputs = (a, b) => !!a && !!b
   && ['key', 'imageId', 'jobId', 'imageRevision', 'planPrompt', 'submittedPrompt'].every((key) => a[key] === b[key]);
 

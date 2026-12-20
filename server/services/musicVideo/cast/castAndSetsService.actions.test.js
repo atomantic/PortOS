@@ -468,8 +468,11 @@ describe('editing a saved Cast & Sets image', () => {
     expect((await request(app).post(editUrl(project.id)).set('x-test-auth-method', 'session').send(input)).status).toBe(202);
     const newer = jobs.at(-1);
     await landEdit(project, newer);
+    // Another slot's accept bumps the stage revision without staling this edit; only its own image changing does.
     await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current,
-      castAndSets: { ...current.castAndSets, revision: current.castAndSets.revision + 1 } } }));
+      castAndSets: { ...current.castAndSets, revision: current.castAndSets.revision + 1,
+        images: { ...current.castAndSets.images, character: { ...current.castAndSets.images.character,
+          submittedRevision: current.castAndSets.revision + 1 } } } } }));
     expect((await request(app).post(editUrl(project.id, 'accept-image-edit')).send({ key: 'character', requestId: newer.params.musicVideo.castAndSets.editRequestId })).status).toBe(409);
     expect((await current(project.id)).castAndSets.images.character.imageId).toBe(input.imageId);
   });
