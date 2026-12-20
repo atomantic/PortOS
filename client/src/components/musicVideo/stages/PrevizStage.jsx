@@ -222,7 +222,7 @@ function PrevizWorld({ project, worldId, entry, places, onPick }) {
   const draft = async () => {
     setBusy(true);
     const { world: map, skipped } = draftMap();
-    const created = await createCatalogIngredient({ type: 'place', name: `${project.title || 'Music video'} world`.slice(0, 120), payload: { description: 'World map for the previz: the video\'s sets placed on one map, joined by paths.' } }).catch(() => null);
+    const created = await createCatalogIngredient({ type: 'place', name: `${project.name || 'Music video'} world`.slice(0, 120), payload: { description: 'World map for the previz: the video\'s sets placed on one map, joined by paths.' } }).catch(() => null);
     const saved = created ? await saveCatalogWorld(created.id, map).catch(() => null) : null;
     setBusy(false);
     if (!saved) return;

@@ -82,11 +82,12 @@ it('builds a cut per shot from the shot list, then saves who is in shot from the
 // Catches the drafted world never reaching the catalog or never being picked for the previz.
 it('drafts a world environment from the route maps and links it to the previz', async () => {
   const { saveCatalogWorld } = await import('../../../services/apiCatalog.js');
-  const routed = { ...project, title: 'Example', routeMaps: [{ id: 'r1', name: 'Ride', heading: 'east', stops: [{ id: 's1', subjectId: 'p-street' }] }] };
+  const routed = { ...project, name: 'Example', routeMaps: [{ id: 'r1', name: 'Ride', heading: 'east', stops: [{ id: 's1', subjectId: 'p-street' }] }] };
   const board = { project: routed, locked: false, editProjectLocal: vi.fn(), saveProjectFields: vi.fn(), seekToScene: vi.fn() };
   render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: /Draft world from route maps/ }));
   await waitFor(() => expect(board.saveProjectFields).toHaveBeenCalled());
+  expect(apiCatalog.createCatalogIngredient).toHaveBeenCalledWith(expect.objectContaining({ type: 'place', name: 'Example world' }));
   expect(saveCatalogWorld.mock.calls[0][1].sets).toEqual([expect.objectContaining({ ingredientId: 'cat-street' })]);
   expect(board.saveProjectFields.mock.calls[0][0].previz).toMatchObject({ worldId: 'cat-world', cuts: [] });
 });
