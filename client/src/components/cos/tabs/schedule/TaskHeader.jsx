@@ -25,7 +25,7 @@ export default function TaskHeader({ taskType, config, orderStep, onTitleClick, 
   return (
     <div className="space-y-1.5 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0">
-        <div className="flex items-center gap-2 min-w-fit max-w-full flex-1">
+        <div className="flex items-center gap-2 min-w-0 max-w-full flex-1 basis-52">
           <span className={`w-2 h-2 rounded-full shrink-0 ${statusDot(group)}`} title={group} aria-hidden="true" />
           {onTitleClick ? (
             // The one keyboard-focusable configure trigger on the card; the rest of
@@ -43,7 +43,7 @@ export default function TaskHeader({ taskType, config, orderStep, onTitleClick, 
             <span className="font-mono text-sm text-white truncate leading-tight" title={config.displayName || taskType}>{config.displayName || taskType}</span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+        <div className="flex items-center gap-1.5 min-w-0 max-w-full flex-wrap justify-end">
           {automationOnly && (
             <span
               className={`${badge('warning')} whitespace-nowrap`}

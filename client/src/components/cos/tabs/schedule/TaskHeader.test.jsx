@@ -39,7 +39,16 @@ describe('TaskHeader advisory run order', () => {
     expect(titleEl).toHaveAttribute('title', 'Branch Reconciler');
     // Check header container flex-wrap class
     const titleContainer = titleEl.closest('.flex-1');
-    expect(titleContainer).toHaveClass('min-w-fit');
+    expect(titleContainer).toHaveClass('min-w-0', 'max-w-full', 'basis-52');
+    expect(titleContainer).not.toHaveClass('min-w-fit');
     expect(titleContainer?.parentElement).toHaveClass('flex-wrap');
+  });
+
+  it('lets the badge row shrink inside the card so long titles cannot push it past the track', () => {
+    renderHeader({ displayName: 'Branch Reconciler' }, undefined, 'branch-reconcile');
+    const titleContainer = screen.getByText('Branch Reconciler').closest('.flex-1');
+    const badgeRow = titleContainer?.nextElementSibling;
+    expect(badgeRow).toHaveClass('min-w-0', 'max-w-full');
+    expect(badgeRow).not.toHaveClass('shrink-0');
   });
 });

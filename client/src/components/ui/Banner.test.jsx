@@ -53,6 +53,13 @@ describe('Banner', () => {
     expect(svg.getAttribute('aria-hidden')).toBeNull();
   });
 
+  it('wraps long unbreakable tokens inside the body so error text cannot overflow the banner', () => {
+    render(<Banner>{'a'.repeat(40)}</Banner>);
+    const body = screen.getByText('a'.repeat(40));
+    expect(body.className.split(/\s+/)).toContain('min-w-0');
+    expect(body.className).toContain('[overflow-wrap:anywhere]');
+  });
+
   it('renders a bold title above the children when supplied', () => {
     render(<Banner title="Heads up">details below</Banner>);
     const titleEl = screen.getByText('Heads up');

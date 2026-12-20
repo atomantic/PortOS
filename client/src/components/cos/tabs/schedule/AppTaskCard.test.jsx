@@ -231,6 +231,11 @@ describe('AppTaskCard', () => {
     expect(onConfigure).toHaveBeenCalledWith('code-review');
   });
 
+  it('lets the card shrink inside its grid track so long task names cannot overflow the column', () => {
+    renderCard({}, {}, 'better-infrastructure-environment');
+    expect(screen.getByRole('group')).toHaveClass('min-w-0');
+  });
+
   it('exposes the title as the keyboard trigger with no block or meter content inside any button', () => {
     const { onConfigure } = renderCard({ description: 'Reviews code', recommendedAudits: { items: ['a', 'b'] } });
     const title = screen.getByRole('button', { name: 'code-review' });
