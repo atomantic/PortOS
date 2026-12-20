@@ -1,0 +1,19 @@
+# Writers Room services
+
+Writers Room owns works and draft versions, including the screenplay, shot
+takes and per-draft slots of the script-driven Film suite. The separate
+[Film render engine](../film/README.md) owns Blender and code-driven rendering.
+
+| Modules | Scope |
+| --- | --- |
+| `local.js`, `store.js` | Work and draft storage, writes and versioning. |
+| `sync.js`, `syncLogic.js`, `syncedReview.js` | Work synchronization and review. |
+| `workCast.js`, `places.js`, `objects.js` | Work-linked characters, locations and objects. |
+| `filmDevelopment.js`, `filmDevelopmentStore.js` | Film development artifact library. |
+| `filmStills.js`, `filmClips.js`, `filmShotJobs.js` | Shot render batches and job controls. |
+| `filmVoiceLines.js` | Dialogue stem rendering. |
+| `filmChapterCut.js`, `filmOtioExport.js` | Editable timeline handoff and export. |
+| `filmBundle*.js`, `filmTakeUsage.js` | Film bundle portability and take references. |
+
+Tests live alongside their modules. See the [Film implementation map](../../../docs/internal/film-implementation.md)
+for the draft and rendering contracts.
