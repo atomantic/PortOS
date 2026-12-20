@@ -22,6 +22,12 @@ vi.mock('../services/heldCheckoutRecovery.js', () => recovery);
 const refreshInventory = vi.hoisted(() => vi.fn());
 vi.mock('../services/branchReconcileRefresh.js', () => ({ refreshBranchReconcileInventory: refreshInventory }));
 
+const annotateSpy = vi.hoisted(() => vi.fn());
+vi.mock('../services/branchReconcileOutcome.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, annotateMissingCheckouts: (...args) => { annotateSpy(...args); return actual.annotateMissingCheckouts(...args); } };
+});
+
 vi.mock('../services/taskSchedule.js', () => ({
   getScheduleStatus: vi.fn(),
   getTaskPromptDetail: vi.fn(),
@@ -185,6 +191,34 @@ describe('CoS Schedule Routes', () => {
       const recovered = await request(app).get('/api/cos/schedule');
       expect(recovered.status).toBe(200);
       expect(recovered.body).toEqual({ tasks: {}, onDemandRequests: [] });
+    });
+  });
+
+  describe('GET /api/cos/schedule host probes', () => {
+    const status = { tasks: {}, onDemandRequests: [] };
+    const mount = (auth, wrap = (handler) => handler) => {
+      const gated = express();
+      gated.use((req, _res, next) => { req.portosAuthContext = auth; next(); });
+      gated.use('/api/cos', scheduleRoutes);
+      return wrap(gated);
+    };
+
+    it('skips checkout annotation for a remote password-free caller', async () => {
+      taskSchedule.getScheduleStatus.mockResolvedValue(status);
+      const response = await request(remoteRequestHandler(mount({ enabled: false }))).get('/api/cos/schedule');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual(status);
+      expect(annotateSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['loopback auth-off', { enabled: false }],
+      ['signed-in session', { enabled: true, authenticated: true, method: 'session', sessionId: 'fixture-session' }],
+    ])('keeps live annotation for %s', async (_label, auth) => {
+      taskSchedule.getScheduleStatus.mockResolvedValue(status);
+      const response = await request(mount(auth)).get('/api/cos/schedule');
+      expect(response.status).toBe(200);
+      expect(annotateSpy).toHaveBeenCalledTimes(1);
     });
   });
 
