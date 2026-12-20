@@ -207,6 +207,17 @@ describe('UNCOVERED_SUITES', () => {
     const normalized = { ...plan, browser: { files: plan.browserFiles } };
     expect(Object.keys(UNCOVERED_SUITES).filter((key) => key !== 'actionlint').every((key) => suiteSelected(normalized, key))).toBe(true);
   });
+
+  /** A bare `npx vitest` can fetch an unpinned release when node_modules is missing; every emitted one must fail closed. */
+  it('pins every emitted npx vitest command to the workspace binary', () => {
+    const remedies = [
+      ...Object.values(UNCOVERED_SUITES),
+      ...uncoveredSuites(planWith({ relatedOverflow: [{ source: 'client/src/lib/x.js', count: 9 }] }), {}).map(({ remedy }) => remedy),
+    ];
+    const npxVitest = remedies.join('\n').match(/npx (?!--no-install vitest)\S* ?vitest/g) ?? [];
+    expect(npxVitest).toEqual([]);
+    expect(remedies.some((remedy) => remedy.includes('npx --no-install vitest related --run --configLoader native'))).toBe(true);
+  });
 });
 
 describe('describeBrowserSelection', () => {

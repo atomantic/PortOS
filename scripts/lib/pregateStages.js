@@ -43,8 +43,8 @@ export const UNCOVERED_SUITES = Object.freeze({
   smoke: 'npm run smoke',
   windows: 'CI is the only proof',
   linuxContainment: 'a Linux host with bubblewrap: PORTOS_REQUIRE_LINUX_CONTAINMENT=1 npm test --prefix server -- --run <LINUX_CONTAINMENT_TESTS>',
-  supercolliderLive: 'a native amd64/arm64 Linux Docker engine: npm run setup:supercollider -- --yes, then PORTOS_SUPERCOLLIDER_LIVE=1 npx vitest run --configLoader native services/superColliderRender.live.test.js from server/',
-  dockerContainmentLive: 'a local Docker engine with Linux containers and npm registry access: PORTOS_DOCKER_CONTAINMENT_LIVE=1 npx vitest run --configLoader native services/dockerContainment.live.test.js from server/',
+  supercolliderLive: 'a native amd64/arm64 Linux Docker engine: npm run setup:supercollider -- --yes, then PORTOS_SUPERCOLLIDER_LIVE=1 npx --no-install vitest run --configLoader native services/superColliderRender.live.test.js from server/',
+  dockerContainmentLive: 'a local Docker engine with Linux containers and npm registry access: PORTOS_DOCKER_CONTAINMENT_LIVE=1 npx --no-install vitest run --configLoader native services/dockerContainment.live.test.js from server/',
   macosNative: 'a Mac: npm test --prefix server -- --run lib/windowsAgentProcess.darwin.test.js',
 });
 
@@ -55,7 +55,7 @@ export const UNCOVERED_SUITES = Object.freeze({
 function relatedCommand(source) {
   const workspace = source.startsWith('client/') ? 'client' : 'server';
   const relative = source.startsWith(`${workspace}/`) ? source.slice(workspace.length + 1) : `../${source}`;
-  return `cd ${workspace} && PORTOS_TEST_MEMO=off npx vitest related --run ${relative}`;
+  return `cd ${workspace} && PORTOS_TEST_MEMO=off npx --no-install vitest related --run --configLoader native ${relative}`;
 }
 
 /** Remedy when a prerequisite probe ran but failed (timeout, teardown): nothing indicates a missing install. */

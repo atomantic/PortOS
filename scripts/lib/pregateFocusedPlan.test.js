@@ -341,9 +341,9 @@ describe('focused local policy: referencing suites within two import hops', () =
       { source: 'client/src/a.js', count: 1, hop: 1 },
     ];
     const remedies = uncoveredSuites({ ...plan(), relatedOverflow: overflow }).map(entry => entry.remedy);
-    expect(remedies[0]).toContain('cd server && PORTOS_TEST_MEMO=off npx vitest related --run services/x.js');
-    expect(remedies[1]).toContain('cd server && PORTOS_TEST_MEMO=off npx vitest related --run ../scripts/lib/tool.js');
-    expect(remedies[2]).toContain('cd client && PORTOS_TEST_MEMO=off npx vitest related --run src/a.js');
+    expect(remedies[0]).toContain('cd server && PORTOS_TEST_MEMO=off npx --no-install vitest related --run --configLoader native services/x.js');
+    expect(remedies[1]).toContain('cd server && PORTOS_TEST_MEMO=off npx --no-install vitest related --run --configLoader native ../scripts/lib/tool.js');
+    expect(remedies[2]).toContain('cd client && PORTOS_TEST_MEMO=off npx --no-install vitest related --run --configLoader native src/a.js');
   });
 
   it('caps the second hop per run across sources and never displaces a first-hop suite', async () => {
