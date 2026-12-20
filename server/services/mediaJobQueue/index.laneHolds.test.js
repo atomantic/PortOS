@@ -96,7 +96,6 @@ describe('hosted provider lane holds', () => {
   });
 
   it.each([
-    ['a provider outage', 'HTTP 503 service unavailable'],
     ['a timeout', 'image generation timed out'],
     ['a content refusal', 'safety filter triggered'],
   ])('never counts %s toward a hold', async (_label, error) => {
@@ -104,6 +103,26 @@ describe('hosted provider lane holds', () => {
     for (const id of ids.slice(0, 3)) await failNext(id, error);
     await tick();
     expect(mediaJobQueue.listVideoHolds()).toEqual([]);
+  });
+
+  // A busy provider is requeued by the transient-retry path, which holds the lane for its own
+  // wait; the repeated-failure streak never sees those attempts.
+  it('never counts a provider outage toward a hold', async () => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10, 10, 10, 10]);
+    const ids = await submitMany(3, 'grok');
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      await failNext(ids[0], 'HTTP 503 service unavailable');
+      expect(mediaJobQueue.getJob(ids[0])).toMatchObject({ status: 'queued', transientAttempts: attempt });
+      expect(mediaJobQueue.getJob(ids[1]).status).toBe('queued');
+    }
+    await failNext(ids[0], 'HTTP 503 service unavailable');
+    await tick();
+    expect(mediaJobQueue.getJob(ids[0])).toMatchObject({ status: 'failed', transientAttempts: 4 });
+    expect(mediaJobQueue.listVideoHolds()).toEqual([]);
+    // The lane's 60s transient cooldown (not a failure hold) delays the next job; it dispatches once that lapses.
+    await vi.advanceTimersByTimeAsync(60_000);
+    await flush();
+    expect(mediaJobQueue.getJob(ids[1]).status).toBe('running');
   });
 
   it('a transient failure between identical failures does not interrupt the streak', async () => {
