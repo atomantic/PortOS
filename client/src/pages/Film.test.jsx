@@ -58,6 +58,8 @@ vi.mock('../services/apiFilmDevelopment.js', () => ({
 vi.mock('../services/apiImageVideo.js', async importOriginal => ({
   ...await importOriginal(),
   uploadGalleryVideo: vi.fn(), uploadGalleryImage: vi.fn(),
+  // Saved takes look up their delivery shortfall (#24706); none of these fixtures was delivered short.
+  getGalleryImages: vi.fn(async () => []), getVideoHistoryByIds: vi.fn(async () => []),
 }));
 
 vi.mock('../services/apiSystem.js', () => ({

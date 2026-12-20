@@ -4,8 +4,8 @@ import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
-import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, retryMediaJob, runMediaJobNow, listMediaHolds, resumeMediaHold } from '../../services/apiMediaJobs.js';
-import { Link } from '../../lib/router/index.js';
+import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, getMediaJob, retryMediaJob, runMediaJobNow, listMediaHolds, resumeMediaHold } from '../../services/apiMediaJobs.js';
+import { Link, useInRouterContext, useSearchParams } from '../../lib/router/index.js';
 import { useGpuQuietHours } from '../../hooks/useGpuQuietHours.js';
 import { formatCount, formatDateTime } from '../../lib/formatters';
 import { mediaJobLane } from '../../lib/imageGenBackends';
@@ -49,7 +49,17 @@ const keepsCompletedRows = (kind) => kind === 'video-upscale' || kind === 'video
 // user can watch in-flight jobs (and cancel them) without leaving the page.
 // Completed jobs are excluded from the recent reel — those render as preview
 // cards on the gen page already, so listing them here is duplicate noise.
-export default function MediaJobsQueue({ kind, recentLimit = 10, className = '', hideWhenEmpty = false, allowClearFailed = kind === 'image' || kind === 'video' }) {
+export default function MediaJobsQueue(props) {
+  return useInRouterContext() ? <RoutedMediaJobsQueue {...props} /> : <MediaJobsQueueBody {...props} jobTarget={null} />;
+}
+
+// `?job=<id>` (the board's "Open job" link) names the row to show.
+function RoutedMediaJobsQueue(props) {
+  const [searchParams] = useSearchParams();
+  return <MediaJobsQueueBody {...props} jobTarget={searchParams.get('job')} />;
+}
+
+function MediaJobsQueueBody({ kind, recentLimit = 10, className = '', hideWhenEmpty = false, allowClearFailed = kind === 'image' || kind === 'video', jobTarget: targetId }) {
   const [showRecent, setShowRecent] = useState(false);
   const [resumingHold, setResumingHold] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -83,6 +93,10 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
       return false;
     },
   });
+  // The linked row is shown expanded and focused. A job older than the recent window is read from the
+  // queue by id and pinned at the top.
+  const [pinned, setPinned] = useState(null);
+  const focusedTarget = useRef(null);
   const { data: gpuQuietHours } = useGpuQuietHours();
   const reservation = gpuQuietHours?.reservation;
   const jobs = data?.jobs ?? [];
@@ -153,6 +167,7 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
       // server's retry endpoint already prunes it from the archive, but the
       // next event read would otherwise leave the stale row + button visible.
       setJobs((prev) => prev.filter((j) => j.id !== id));
+      setPinned((prev) => (prev?.id === id ? null : prev));
       fetchJobs();
     })
     .catch((err) => toast.error(err?.message || 'Retry failed'));
@@ -180,6 +195,7 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
   const handleDelete = (id) => deleteMediaJob(id, { silent: true })
     .then(() => {
       setJobs((prev) => prev.filter((j) => j.id !== id));
+      setPinned((prev) => (prev?.id === id ? null : prev));
     })
     .catch((err) => toast.error(err?.message || 'Delete failed'));
 
@@ -242,6 +258,31 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
 
   const displayedRecent = [...recent];
   for (const entry of exitingJobs) displayedRecent.splice(Math.min(entry.index, displayedRecent.length), 0, entry.job);
+  const targetShown = !!targetId && (live.some((job) => job.id === targetId) || displayedRecent.some((job) => job.id === targetId));
+  const targetMissing = !!targetId && hasSnapshot && !targetShown;
+  const targetInSnapshot = targetMissing ? jobs.find((job) => job.id === targetId) : null;
+  useEffect(() => {
+    if (!targetMissing || targetInSnapshot) return undefined;
+    let cancelled = false;
+    getMediaJob(targetId).then((job) => {
+      if (!cancelled && job?.id === targetId && (!kind || job.kind === kind)) setPinned(job);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [targetMissing, targetInSnapshot, targetId, kind]);
+  const pinnedJob = targetMissing ? (targetInSnapshot || (pinned?.id === targetId ? pinned : null)) : null;
+  const targetRecent = displayedRecent.some((job) => job.id === targetId);
+  useEffect(() => {
+    if (targetRecent) setShowRecent(true);
+  }, [targetRecent, targetId]);
+  const targetRowShown = !!targetId && (pinnedJob || live.some((job) => job.id === targetId) || (showRecent && targetRecent));
+  useEffect(() => {
+    if (!targetRowShown || focusedTarget.current === targetId) return;
+    const row = document.getElementById(`job-${targetId}`);
+    if (!row) return;
+    focusedTarget.current = targetId;
+    row.scrollIntoView?.({ block: 'center' });
+    row.focus({ preventScroll: true });
+  }, [targetRowShown, targetId]);
   // Completed upscales and erases can fill the bounded reel while older failures remain.
   const canClearFailed = allowClearFailed && (keepsCompletedRows(kind)
     ? recent.length > 0
@@ -276,7 +317,7 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
     }
   });
 
-  const empty = live.length === 0 && displayedRecent.length === 0;
+  const empty = live.length === 0 && displayedRecent.length === 0 && !pinnedJob;
   if (hideWhenEmpty && !loadError && empty && holds.length === 0 && !clearingQueued) return null;
 
   return (
@@ -358,6 +399,11 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
         </div>
       ) : (
         <div className="space-y-2">
+          {pinnedJob && (
+            <section aria-label="Linked job" className="space-y-1.5">
+              <JobRow job={pinnedJob} onCancel={handleCancel} onRetry={handleRetry} onDelete={handleDelete} />
+            </section>
+          )}
           {kind === 'video' ? (
             <div className="space-y-3">
               {videoLanes.map((lane) => (

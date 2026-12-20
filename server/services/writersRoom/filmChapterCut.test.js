@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { filmChapterCutPlan } from './filmChapterCut.js';
+import { planTimelineFinish } from '../videoTimeline/finish.js';
 import { moveFilmTakeFirst } from '../../lib/film/filmScript.js';
 import { filmLookPreset } from '../../lib/film/filmLook.js';
 import { timelineFinishingSchema } from '../../lib/video/videoTimelineValidation.js';
@@ -113,4 +114,29 @@ it('cuts clips silent from their first frame by default and follows per-shot cli
   expect(cut.segments[1]).toMatchObject({ inSec: 1.5, outSec: 3.5, volume: 0.5 });
   // 72 frames at 24 fps is 3 s: a 2 s shot fits from 0 but not from 1.5.
   expect(() => filmChapterCutPlan(set({ clipStartSec: 1.5 }), body, { ...snapshot, target: 'film' }, history)).toThrow(/longer than its video take/);
+});
+
+it('carries a shot\'s cut effect, cut glitches and glitches onto its segment, so a moved shot moves its glitch frame', () => {
+  const glitch = { atSec: 1, style: 'shutter' };
+  const fade = { style: 'fade-black', enabled: true, overlapSec: 0.5 };
+  const shots = { room: { cutEffect: fade, transitionOut: 'vhs-glitch', wipeOut: { style: 'wipe-left' } }, street: { glitches: [glitch], transitionIn: 'vhs-glitch' } };
+  const cut = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing: { revision: 'f4', shots } }] }, body, { ...snapshot, target: 'film' }, history);
+  expect(cut.segments[0]).toMatchObject({ cutEffect: { style: 'fade-black', enabled: true, overlapSec: 0.5 }, transitionOut: 'vhs-glitch' });
+  expect(cut.segments[0]).not.toHaveProperty('wipeOut');
+  expect(cut.segments[1]).toMatchObject({ glitches: [glitch], transitionIn: 'vhs-glitch' });
+});
+
+it('paints a prepared shot\'s glitch one second into the shot, and the frame moves when the shot is reordered', () => {
+  const finishing = { revision: 'f5', shots: { street: { glitches: [{ atSec: 1, style: 'shutter' }] } } };
+  const cut = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing }] }, body, { ...snapshot, target: 'film' }, history);
+  const lane = cut.segments.map((segment) => ({ ...segment, duration: segment.type === 'still' ? segment.durationSec : segment.outSec - segment.inSec }));
+  const glitchFrame = (segments) => Number(planTimelineFinish(segments, { fps: 24, width: 64, height: 36 }).filters.join(',').match(/between\(n,(\d+),/)?.[1]);
+  // A 3 s still, then one second into the street shot: frame 96. Reordered, one second into the cut: frame 24.
+  expect(glitchFrame(lane)).toBe(96);
+  expect(glitchFrame([lane[1], lane[0]])).toBe(24);
+});
+
+it('prepares a shot with no effects as a segment with none', () => {
+  const cut = filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, history);
+  for (const segment of cut.segments) for (const key of ['cutEffect', 'transitionIn', 'transitionOut', 'glitches']) expect(segment).not.toHaveProperty(key);
 });

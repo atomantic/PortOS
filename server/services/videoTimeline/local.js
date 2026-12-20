@@ -48,8 +48,10 @@ import {
   resolveAsset,
   fitFades,
   timelineFinishing,
+  segmentEffects,
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
+import { planTimelineFinish } from './finish.js';
 import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan } from '../../lib/video/videoTimelineSourceSpans.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
@@ -231,9 +233,9 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
     // lane from one erases every layered field it cannot express — a still
     // outright, and a clip's fades and volume back to their neutral defaults.
     const wouldDrop = (project.segments || []).filter((s) => s.type !== 'clip'
-      || s.fadeInSec > 0 || s.fadeOutSec > 0 || (s.volume != null && s.volume !== 1) || s.filmLook);
+      || s.fadeInSec > 0 || s.fadeOutSec > 0 || (s.volume != null && s.volume !== 1) || s.filmLook || Object.keys(segmentEffects(s)).length > 0);
     if (wouldDrop.length > 0) {
-      throw new ServerError('Project uses the layered timeline — a clips-only save would drop its stills, fades, volume or shot looks', {
+      throw new ServerError('Project uses the layered timeline — a clips-only save would drop its stills, fades, volume, shot looks or shot effects', {
         status: 409,
         code: 'SCHEMA_TOO_NEW',
         context: { schemaVersion: TIMELINE_SCHEMA_VERSION, droppedSegmentCount: wouldDrop.length },
@@ -386,6 +388,7 @@ export async function resolveTimeline(rawProject) {
       duration: p.duration,
       fadeInSec: p.fades.fadeInSec,
       fadeOutSec: p.fades.fadeOutSec,
+      ...segmentEffects(p.seg),
     }
     : {
       type: 'clip',
@@ -402,6 +405,8 @@ export async function resolveTimeline(rawProject) {
       fadeInSec: p.fades.fadeInSec,
       fadeOutSec: p.fades.fadeOutSec,
       volume: p.seg.volume,
+      sourceSec: historySourceDuration(p.entry),
+      ...segmentEffects(p.seg),
     }));
 
   // Pick the geometry off the first clip that actually HAS dimensions. An
@@ -467,6 +472,10 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
   let inputIdx = 0;
 
   const totalDuration = segments.reduce((sum, seg) => sum + seg.duration, 0);
+  const fitToCanvas = `scale=${canonW}:${canonH}:force_original_aspect_ratio=decrease,pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2,setsar=1`;
+  // The effects each segment sets on its cuts, placed on the joined lane's own frames.
+  const finish = planTimelineFinish(segments, { fps, width: canonW, height: canonH });
+  const finished = finish.dissolves.length > 0 || finish.filters.length > 0;
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
@@ -490,7 +499,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
       ? `trim=start=0:end=${fmt(duration)}`
       : `trim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)}`;
     filters.push(
-      `[${vIdx}:v]scale=${canonW}:${canonH}:force_original_aspect_ratio=decrease,pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${fadeChain('fade', seg, duration)}[v${i}]`
+      `[${vIdx}:v]${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${fadeChain('fade', seg, duration)}[v${i}]`
     );
 
     // The silent stub must share the real-audio branches' sample format and
@@ -522,9 +531,34 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
   // (`bt709TagFilter()`) and passes the string in, keeping this builder pure.
   const tag = typeof colorTagFilter === 'string' && colorTagFilter ? colorTagFilter : null;
   const videoOut = tag ? '[vpre]' : '[outv]';
-  const vConcatOut = overlays.length > 0 ? '[cv]' : videoOut;
+  const vFinishedOut = overlays.length > 0 ? '[cv]' : videoOut;
+  const vConcatOut = finished ? '[cat]' : vFinishedOut;
   const aConcatOut = audioTracks.length > 0 ? '[ca]' : '[outa]';
   filters.push(`${concatStreams.join('')}concat=n=${segments.length}:v=1:a=1${vConcatOut}${aConcatOut}`);
+
+  // Cut effects over the joined picture, before the overlay lane so a logo is never faded or glitched.
+  // A dissolve blends spare footage over the picture: the incoming clip's footage before its in
+  // point fades in over the cut's last frames, then the outgoing clip's footage past its out
+  // point fades out over the next frames, each ramp half-way to full at the cut itself.
+  if (finished) {
+    let picture = '[cat]';
+    finish.dissolves.forEach((dissolve, k) => {
+      for (const [side, half] of [['before', dissolve.before], ['after', dissolve.after]]) {
+        if (!half) continue;
+        const label = `[dis${k}${side}]`;
+        const startFrame = side === 'before' ? dissolve.cutFrame - half.frames : dissolve.cutFrame;
+        const inIdx = inputIdx++;
+        inputs.push('-i', half.path);
+        const ramp = side === 'before' ? 'in' : 'out';
+        filters.push(`[${inIdx}:v]${fitToCanvas},format=rgba,fps=${fps},trim=start=${fmt(half.startFrame / fps)}:end=${fmt((half.startFrame + half.frames) / fps)},`
+          + `setpts=PTS-STARTPTS,colorchannelmixer=aa=0.5,fade=t=${ramp}:st=0:d=${fmt(half.frames / fps)}:alpha=1,setpts=PTS+${fmt(startFrame / fps)}/TB${label}`);
+        const out = `[dm${k}${side}]`;
+        filters.push(`${picture}${label}overlay=eof_action=pass:enable='between(t,${fmt(startFrame / fps)},${fmt((startFrame + half.frames) / fps)})'${out}`);
+        picture = out;
+      }
+    });
+    filters.push(`${picture}${finish.filters.length ? finish.filters.join(',') : 'null'}${vFinishedOut}`);
+  }
 
   // Overlay lane. Each overlay input is looped for the WHOLE timeline rather
   // than just its own window: overlay() blocks waiting on a secondary frame
@@ -592,7 +626,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
     outputPath,
   ];
 
-  return { args, totalDuration, canonW, canonH, fps };
+  return { args, totalDuration, canonW, canonH, fps, notes: finish.notes };
 }
 
 export function cancelRender(jobId) {
@@ -649,7 +683,7 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
 
   const filename = `timeline-${projectId.slice(0, 8)}-${Date.now()}.mp4`;
   const outputPath = join(PATHS.videos, filename);
-  const { args, totalDuration, canonW, canonH, fps } = buildFfmpegArgs(timeline, outputPath, { colorTagFilter: await bt709TagFilter() });
+  const { args, totalDuration, canonW, canonH, fps, notes } = buildFfmpegArgs(timeline, outputPath, { colorTagFilter: await bt709TagFilter() });
   // Loaded only for a Film cut: the pass pulls in the composition browser and the look runtimes.
   const finishing = timelineFinishing(project, timeline.segments);
   const filmLook = finishing ? await import('../musicVideo/filmLookFinish.js') : null;
@@ -668,6 +702,7 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
   };
   jobs.set(jobId, job);
 
+  for (const note of notes) console.log(`📝 Timeline render [${jobId.slice(0, 8)}]: ${note}`);
   console.log(`🎞️ Rendering timeline [${jobId.slice(0, 8)}]: project=${projectId.slice(0, 8)} segments=${timeline.segments.length} overlays=${timeline.overlays.length} beds=${timeline.audioTracks.length} duration=${totalDuration.toFixed(2)}s filmLook=${lookPass ? 'on' : 'off'}`);
 
   // Spawn-state tracking + exactly-once terminal guard + pre-vs-post-spawn
@@ -771,7 +806,7 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
         });
         job.status = 'complete';
         console.log(`✅ Timeline rendered [${jobId.slice(0, 8)}]: ${filename}`);
-        broadcastSse(job, { type: 'complete', result: { id: jobId, filename, thumbnail: thumb, path: `/data/videos/${filename}` } });
+        broadcastSse(job, { type: 'complete', result: { id: jobId, filename, thumbnail: thumb, path: `/data/videos/${filename}`, notes } });
       } catch (err) {
         permit.markUnsettled();
         const reason = `Post-render failed: ${err.message}`;
