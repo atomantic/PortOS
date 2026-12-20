@@ -157,6 +157,15 @@ export function shotCameraRuleText(project, scene) {
 }
 
 /**
+ * The picture style of the shot's camera, which replaces the project style for
+ * that camera's shots. '' when the shot has no camera or the camera sets none.
+ */
+export function shotCameraStyle(project, scene) {
+  const style = sheetCamera(project, scene)?.style;
+  return typeof style === 'string' ? style.trim() : '';
+}
+
+/**
  * A character's always-visible line is the camera taking this shot, so the
  * frame must not ask for it. True for the owner, and for whoever holds that
  * owner's in-world camera. A set-down camera still drops the owner's line;

@@ -141,7 +141,7 @@ const resolveSubmitBlock = (gates) => {
   return gate ? { disabled: true, reason: gate[1] } : { disabled: false };
 };
 
-export function useImageGenForm({ searchParams, setSearchParams, backend, initialPrompt, handoffStylePreset = null }) {
+export function useImageGenForm({ searchParams, setSearchParams, backend, initialPrompt, handoffStylePreset = null, handoffReferenceFiles = null }) {
   const {
     status,
     effectiveMode,
@@ -403,6 +403,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
     searchParams,
     setSearchParams,
     handoffStylePreset,
+    handoffReferenceFiles,
     mountedRef,
     isLocalMode,
     remoteTargetActive,
@@ -418,6 +419,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
     switchMode,
     handleRemix,
     restoreUrlInitImage: inputs.restoreUrlInitImage,
+    restoreReferenceImages: inputs.restoreReferenceImages,
     setters: {
       setPrompt,
       setNegativePrompt,

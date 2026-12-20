@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { authoredShotPrompt, musicVideoFrameModelInput, musicVideoShotModelInput } from './musicVideoShotPrompt.js';
 import { musicVideoLinkedCastReferences } from './musicVideoConditioning.js';
+import { filmLookPreset } from '../film/filmLook.js';
 
 const project = {
   concept: {
@@ -502,5 +503,37 @@ describe('reference map for a shared comparison sheet', () => {
       expect(bible).toContain('Red scarf');
       expect(bible).toContain('Green cap');
     }
+  });
+});
+
+// Uniquely catches a camera's picture style being added to the project's instead of replacing it,
+// or leaking onto shots of another camera.
+describe('camera picture style', () => {
+  const styled = { ...project, cameras: [{ id: 'old', name: 'Flashback', kind: 'in-world', style: 'sepia, soft focus' }, { id: 'now', name: 'Present', kind: 'observer' }] };
+  const onCamera = (cameraId) => ({ ...scene, prompt: 'a lantern swings', shotSheet: { cameraId } });
+  const style = (input) => input.promptAdditions.find((item) => item.id === 'project-style');
+
+  it('replaces the project style in the frame and the clip prompt, labeled Camera style', () => {
+    const frame = musicVideoFrameModelInput(styled, onCamera('old'));
+    expect(style(frame)).toEqual({ id: 'project-style', label: 'Camera style', text: 'sepia, soft focus' });
+    expect(frame.prompt).toContain('sepia, soft focus');
+    expect(frame.prompt).not.toContain('grainy 16mm');
+    const clip = musicVideoShotModelInput(styled, onCamera('old'), { hears: true });
+    expect(style(clip)).toMatchObject({ label: 'Camera style', text: 'sepia, soft focus' });
+    expect(clip.prompt).not.toContain('grainy 16mm');
+  });
+
+  it('leaves shots on other cameras and shots with no camera on the project style', () => {
+    for (const cameraId of ['now', undefined]) {
+      expect(style(musicVideoFrameModelInput(styled, onCamera(cameraId)))).toMatchObject({ label: 'Project style', text: 'grainy 16mm' });
+      expect(style(musicVideoShotModelInput(styled, onCamera(cameraId), { hears: true }))).toMatchObject({ label: 'Project style', text: 'grainy 16mm' });
+    }
+  });
+
+  it('asks the finishing look for a clean frame from the camera style the same way', () => {
+    const grainy = { ...styled, filmLook: filmLookPreset('vhs'), cameras: [{ ...styled.cameras[0], style: 'grainy sepia' }, styled.cameras[1]] };
+    const frame = musicVideoFrameModelInput(grainy, onCamera('old'));
+    expect(style(frame).text).toBe('sepia');
+    expect(ids(frame)).toContain('clean-frame');
   });
 });
