@@ -13,45 +13,11 @@ const scene = (over = {}) => ({ sceneId: 's1', startSec: 64.2, endSec: 69.8, pro
 
 // Adam: the card's Render sends only what the card shows, with the inputs he picks.
 describe('shotCardRenderRequest', () => {
-  it('previews the reference names a Runway Seedance clip sends, and none when an end frame holds them back', () => {
-    const project = { visualSpec: { references: [{ id: 'rider', imageId: 'rider.png', role: 'character', label: 'Rider' }] } };
-    const settings = { backend: 'runway', runwayModelId: 'seedance2_5' };
-    const selected = scene({ clipReferenceIds: ['rider'] });
-    const request = shotCardRenderRequest({ project, scene: selected, settings });
-    expect(request.prompt).toContain('Use @Image1 as the opening view. @Image2 is the reference for Rider.');
-    expect(request.promptAdditions.map((addition) => addition.id)).toContain('clip-references');
-    const keyframed = shotCardRenderRequest({ project, scene: { ...selected, endImageId: 'end.png' }, settings, endFramePlan: { used: true } });
-    expect(keyframed.endFrame.state).toBe('on');
-    expect(keyframed.prompt).not.toContain('@Image');
-    const gen45 = shotCardRenderRequest({ project, scene: selected, settings: { backend: 'runway', runwayModelId: 'gen4.5' } });
-    expect(gen45.prompt).not.toContain('@Image');
-  });
-
   it('sends the typed prompt and the card camera move, nothing else', () => {
     const request = shotCardRenderRequest({ scene: scene({ camera: { move: 'slow-dolly-in' } }), settings: { backend: 'local', modelId: 'wan_example' }, models });
     expect(request.prompt).toMatch(/^She shakes her head\nCamera movement: /);
     expect(request.prompt).not.toMatch(/bible|hold the reference frame/i);
     expect(request.songAudio).toEqual({ state: 'unavailable', note: 'This model hears no audio' });
-  });
-
-  it('lists provider prompt expansion as disabled on an H3 fal take only', () => {
-    const h3 = shotCardRenderRequest({ scene: scene(), settings: { backend: 'fal', falModelId: 'minimax/h3-max/image-to-video' } });
-    expect(h3.promptAdditions).toContainEqual(expect.objectContaining({ id: 'prompt-expansion', text: expect.stringContaining('disabled') }));
-    const hailuo = shotCardRenderRequest({ scene: scene(), settings: { backend: 'fal' } });
-    expect(hailuo.promptAdditions.some((a) => a.id === 'prompt-expansion')).toBe(false);
-  });
-
-  it('shows the same named references the fal clip request will send', () => {
-    const project = { visualSpec: { references: [
-      { id: 'rider', imageId: 'rider.png', role: 'character', label: 'Rider' },
-      { id: 'bike', imageId: 'bike.png', role: 'prop', label: 'Bike' },
-    ] } };
-    const selected = scene({ clipReferenceIds: ['rider', 'bike'] });
-    const request = shotCardRenderRequest({ project, scene: selected, settings: { backend: 'fal', falModelId: 'minimax/h3-max/reference-to-video' } });
-    expect(request.prompt).toContain('Image 1 is the reference for Rider. Image 2 is the reference for Bike.');
-    expect(request.promptAdditions).toContainEqual(expect.objectContaining({ id: 'clip-references' }));
-    const loose = shotCardRenderRequest({ project, scene: selected, settings: { backend: 'fal', falModelId: 'bytedance/seedance-2.5/reference-to-video' } });
-    expect(loose.prompt).toContain('Use @Image1 as the opening view. @Image2 is the reference for Rider. @Image3 is the reference for Bike.');
   });
 
   it('offers song audio for a cutaway on an LTX-2 model, off unless toggled, and drops the end frame with it', () => {
@@ -104,34 +70,16 @@ describe('music-driven shot on a reference model', () => {
     expect(request.promptAdditions.map((item) => item.id)).not.toContain('audio-reference');
   });
 
-  it('previews Gemini start and end frame attachment roles alongside the shot prompt', () => {
-    const project = {
-      castAndSets: {
-        images: { character: { imageId: 'char-1.png' } },
-        plan: { character: { label: 'Lead' } },
-      },
-    };
-    const shot = scene({ endImageId: 'end.png', prompt: 'She rides alongside and smiles' });
-    const on = shotCardRenderRequest({
-      project, scene: shot, settings: { backend: 'gemini' },
-      endFramePlan: { endImageId: 'end.png', used: true, reason: null },
-    });
-    expect(on.endFrame).toEqual({ state: 'on', note: null });
-    expect(on.promptAdditions[0]).toEqual({
-      id: 'gemini-frame-guide',
-      label: 'Start & end frames',
-      text: expect.stringContaining('Image 1 is the start frame of the video. Image 2 is the end frame of the video.'),
-    });
-    expect(on.prompt).toContain('She rides alongside and smiles');
-
-    const off = shotCardRenderRequest({
-      project, scene: shot, settings: { backend: 'gemini' },
-      endFramePlan: { endImageId: 'end.png', used: true, reason: null },
-      inputs: { endFrame: false },
-    });
-    expect(off.endFrame).toEqual({ state: 'off', note: null });
-    expect(off.promptAdditions.map((item) => item.id)).not.toContain('gemini-frame-guide');
-    expect(off.prompt).toBe('She rides alongside and smiles');
+  it('composes no provider text: references, prompt expansion and frame guides come from the server preview', () => {
+    const project = { visualSpec: { references: [{ id: 'rider', imageId: 'rider.png', role: 'character', label: 'Rider' }] } };
+    const selected = scene({ clipReferenceIds: ['rider'], endImageId: 'end.png' });
+    for (const settings of [{ backend: 'fal', falModelId: 'minimax/h3-max/reference-to-video' }, { backend: 'runway', runwayModelId: 'seedance2_5' }, { backend: 'gemini' }]) {
+      const request = shotCardRenderRequest({ project, scene: selected, settings, endFramePlan: { used: true } });
+      expect(request.prompt).toBe('She shakes her head');
+      expect(request.promptAdditions.map((addition) => addition.id)).not.toEqual(expect.arrayContaining(['clip-references']));
+      expect(request.promptAdditions.map((addition) => addition.id)).not.toContain('prompt-expansion');
+      expect(request.promptAdditions.map((addition) => addition.id)).not.toContain('gemini-frame-guide');
+    }
   });
 });
 
@@ -182,12 +130,43 @@ describe('SceneRenderInputs', () => {
       promptAdditions: [{ id: 'agent-instructions', label: 'Grok video tool instructions', text: 'Use the cast reference.' }],
     });
     const request = shotCardRenderRequest({ scene: scene({ prompt: 'A person waves' }), settings: { backend: 'grok' } });
-    const grokPreview = { backend: 'grok', prompt: request.authored, sourceImageFile: 'still.png',
+    const previewBody = { backend: 'grok', prompt: request.authored, sourceImageFile: 'still.png',
       musicVideo: { projectId: 'mv-1', sceneId: 's1', compose: true, promptAsTyped: true } };
-    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} grokPreview={grokPreview} />);
+    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} previewBody={previewBody} />);
     expect(await screen.findByRole('button', { name: '+ Grok video tool instructions' })).toBeTruthy();
-    expect(previewVideoPrompt).toHaveBeenCalledWith(grokPreview, { silent: true });
+    expect(previewVideoPrompt).toHaveBeenCalledWith(previewBody, { silent: true });
     fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
     expect(screen.getByText(/<IMAGE_1> shows how Person looks/)).toBeTruthy();
+  });
+
+  // #24586: a fal shot's additions and clip references come from the server's sent prompt, not the client.
+  it('lists the clip references and the provider addition the server sends for a fal shot', async () => {
+    previewVideoPrompt.mockResolvedValueOnce({
+      backend: 'fal',
+      sentPrompt: 'She shakes her head\nUse @Image1 as the opening view. @Image2 is the reference for Rider.',
+      promptAdditions: [{ id: 'clip-references', label: 'Clip references', text: 'Use @Image1 as the opening view. @Image2 is the reference for Rider.' }],
+      referenceImages: [{ filename: 'rider.png', source: 'Rider', status: 'included' }],
+    });
+    const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'fal', falModelId: 'bytedance/seedance-2.5/reference-to-video' } });
+    expect(request.promptAdditions.map((addition) => addition.id)).not.toContain('clip-references');
+    const previewBody = { backend: 'fal', prompt: request.authored, sourceImageFile: 'still.png',
+      musicVideo: { projectId: 'mv-1', sceneId: 's1', compose: true, promptAsTyped: true } };
+    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} previewBody={previewBody} />);
+    expect(await screen.findByRole('button', { name: '+ Clip references' })).toBeTruthy();
+    expect(screen.getByText('rider.png')).toBeTruthy();
+    expect(screen.getByText('Rider')).toBeTruthy();
+  });
+
+  it('counts the cap against the prompt the server sends, provider additions included', async () => {
+    previewVideoPrompt.mockResolvedValueOnce({ backend: 'fal', sentPrompt: 'x'.repeat(2100), promptAdditions: [] });
+    const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'fal' } });
+    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} previewBody={{ backend: 'fal', prompt: 'p' }} />);
+    expect(await screen.findByText(/2,100 of 2,000 characters/)).toBeTruthy();
+  });
+
+  it('shows the typed prompt alone until the server preview is requested', () => {
+    const request = shotCardRenderRequest({ scene: scene(), settings: { backend: 'runway', runwayModelId: 'seedance2_5' } });
+    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} />);
+    expect(screen.getByText('She shakes her head')).toBeTruthy();
   });
 });

@@ -492,6 +492,20 @@ describe.skipIf(!ffmpeg)('music-video performance shot through the fal lip-sync 
     expect(plain.shotInstruction.audioWindow.durationSec).toBeCloseTo(5.05, 6);
   });
 
+  // #24586: the compose-time preview plans the same edit points but slices and hashes nothing.
+  it('plans a preview take with the real edit points and writes no audio file', async () => {
+    getProject.mockResolvedValue({ ...project(), lyricCues: [{ id: 'c1', text: 'the whole line', startSec: 16, endSec: 24 }] });
+    const args = { musicVideo: { projectId: 'mv-1', sceneId: 'mvs-1', wholeLine: true }, backend: 'fal', sourceImagePath: '/x/frame.png', mode: 'image' };
+    const planned = await preparePerformanceShot({ ...args, preview: true });
+    const real = await preparePerformanceShot(args);
+    expect(planned.shotInstruction.edit).toEqual(real.shotInstruction.edit);
+    expect({ modelId: planned.modelId, resolution: planned.resolution, enableTranscription: planned.enableTranscription })
+      .toEqual({ modelId: real.modelId, resolution: real.resolution, enableTranscription: real.enableTranscription });
+    expect(planned.audioFilePath).toBe('(song window)');
+    expect(existsSync(planned.audioFilePath)).toBe(false);
+    expect((await readdir(PATHS.uploads)).filter((name) => name.startsWith('mv-performance-'))).toHaveLength(1);
+  });
+
   it('asks for transcript guidance by default and skips it when the project turns it off', async () => {
     const args = { musicVideo: { projectId: 'mv-1', sceneId: 'mvs-1' }, backend: 'fal', sourceImagePath: '/x/frame.png', mode: 'image' };
     getProject.mockResolvedValue(project());

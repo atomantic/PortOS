@@ -84,7 +84,7 @@ export const MEDIA_API_CONTRACTS = {
   '/api/video-gen/prompt-preview': {
     post: {
       summary: 'Preview the video render prompt and local canvas',
-      description: 'Build the prompt record without staging uploads or queueing a render. For a direct, single-chunk local text-to-video request, canvas reports the requested and effective dimensions on the selected model’s grid.',
+      description: 'Build the prompt record without staging uploads or queueing a render. A Music Video shot sent as its card sends it (`musicVideo.compose` and `promptAsTyped`) is previewed on every renderer through the submission composer and request builder. For a direct, single-chunk local text-to-video request, canvas reports the requested and effective dimensions on the selected model’s grid.',
       requestBody: jsonBody(promptPreviewBodySchema, { io: 'input' }),
       responses: {
         200: {
@@ -99,6 +99,7 @@ export const MEDIA_API_CONTRACTS = {
               promptAdditions: { type: 'array', items: { type: 'object' } },
               canvas: zodToOpenApiSchema(videoCanvasSchema),
               remote: { type: 'boolean' },
+              referenceImages: { type: 'array', items: { type: 'object' }, description: 'A Music Video shot\'s clip references in send order, named by label' },
               shotPreviewUnavailable: { type: 'boolean' },
             },
           } } },
