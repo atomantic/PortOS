@@ -92,6 +92,10 @@ export default function CreateApp() {
   const [updateCommand, setUpdateCommand] = useState('');
   const [startCommands, setStartCommands] = useState('');
   const [pm2Names, setPm2Names] = useState('');
+  // Detected from ecosystem.config.cjs; carried into createApp so a custom PM2_HOME
+  // and per-process ports are persisted without a later Refresh Config.
+  const [pm2Home, setPm2Home] = useState(null);
+  const [processes, setProcesses] = useState([]);
   const [pm2Status, setPm2Status] = useState(null);
   const [nativeLaunch, setNativeLaunch] = useState(null);
   const [icon, setIcon] = useState('package');
@@ -151,6 +155,8 @@ export default function CreateApp() {
       if (data.buildCommand) setBuildCommand(data.buildCommand);
       if (data.startCommands?.length) setStartCommands(data.startCommands.join('\n'));
       if (data.pm2ProcessNames?.length) setPm2Names(data.pm2ProcessNames.join(', '));
+      if (data.pm2Home) setPm2Home(data.pm2Home);
+      if (data.processes?.length) setProcesses(data.processes);
       if (data.pm2Status) {
         setPm2Status(data.pm2Status);
         // Also set pm2Names from found processes if available
@@ -173,6 +179,8 @@ export default function CreateApp() {
         if (result.buildCommand) setBuildCommand(result.buildCommand);
         if (result.startCommands?.length) setStartCommands(result.startCommands.join('\n'));
         if (result.pm2ProcessNames?.length) setPm2Names(result.pm2ProcessNames.join(', '));
+        setPm2Home(result.pm2Home || null);
+        setProcesses(result.processes || []);
         setNativeLaunch(result.nativeLaunch || null);
         if (result.appIconPath) setAppIconPath(result.appIconPath);
       } else if (err) {
@@ -278,6 +286,8 @@ export default function CreateApp() {
         : pm2Names
           ? pm2Names.split(',').map(s => s.trim()).filter(Boolean)
           : [name.toLowerCase().replace(/[^a-z0-9]/g, '-')],
+      ...(!isNonPm2 && pm2Home ? { pm2Home } : {}),
+      ...(!isNonPm2 && processes.length > 0 ? { processes } : {}),
       nativeLaunch
     };
 
@@ -303,6 +313,9 @@ export default function CreateApp() {
     setBuildCommand('');
     setStartCommands('');
     setPm2Names('');
+    setPm2Home(null);
+    setProcesses([]);
+    setUpdateCommand('');
     setPm2Status(null);
     setNativeLaunch(null);
     setIcon('package');

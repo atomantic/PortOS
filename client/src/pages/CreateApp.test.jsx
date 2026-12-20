@@ -236,3 +236,71 @@ it('reports a rejected save once on the form', async () => {
   expect(await screen.findAllByText('Could not save example app')).toHaveLength(1);
   expect(createApp).toHaveBeenLastCalledWith(expect.any(Object), { silent: true });
 });
+
+describe('CreateApp — detected PM2 metadata is saved with the app', () => {
+  const pm2Result = {
+    type: 'single-node-server',
+    name: 'Example App',
+    pm2Home: '/srv/example-app/.pm2',
+    processes: [{ name: 'example-app-api', apiPort: 5010 }]
+  };
+
+  beforeEach(() => {
+    createApp.mockClear();
+    for (const key of Object.keys(handlers)) delete handlers[key];
+  });
+
+  const saveApp = async (user) => {
+    await user.click(screen.getByRole('button', { name: 'Save App' }));
+    return createApp.mock.calls.at(-1)[0];
+  };
+
+  it('sends the detected pm2Home and processes for a PM2 app', async () => {
+    const user = userEvent.setup();
+    await detectApp(pm2Result);
+
+    const data = await saveApp(user);
+    expect(data.pm2Home).toBe('/srv/example-app/.pm2');
+    expect(data.processes).toEqual(pm2Result.processes);
+  });
+
+  it('omits pm2Home and processes for app types PortOS never runs under PM2', async () => {
+    const user = userEvent.setup();
+    await detectApp({ ...pm2Result, type: 'ios-native' });
+
+    const data = await saveApp(user);
+    expect(data).not.toHaveProperty('pm2Home');
+    expect(data).not.toHaveProperty('processes');
+  });
+
+  it('clears detected metadata and the update command on Reset', async () => {
+    const user = userEvent.setup();
+    await detectApp(pm2Result);
+    await user.type(screen.getByLabelText('Update Command'), 'npm run update');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+
+    // Re-detect without PM2 metadata so the save reflects only what Reset left behind.
+    await act(async () => {
+      handlers['detect:complete']({ success: true, result: { type: 'single-node-server', name: 'Example App' } });
+    });
+    const data = await saveApp(user);
+    expect(data).not.toHaveProperty('pm2Home');
+    expect(data).not.toHaveProperty('processes');
+    expect(data.updateCommand).toBeUndefined();
+  });
+
+  it('clears detected metadata and the update command when the Project Directory changes', async () => {
+    const user = userEvent.setup();
+    await detectApp(pm2Result);
+    await user.type(screen.getByLabelText('Update Command'), 'npm run update');
+    await user.type(screen.getByLabelText('Project Directory'), '/other');
+
+    await act(async () => {
+      handlers['detect:complete']({ success: true, result: { type: 'single-node-server', name: 'Example App' } });
+    });
+    const data = await saveApp(user);
+    expect(data).not.toHaveProperty('pm2Home');
+    expect(data).not.toHaveProperty('processes');
+    expect(data.updateCommand).toBeUndefined();
+  });
+});
