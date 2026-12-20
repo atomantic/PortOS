@@ -8,6 +8,7 @@
  */
 
 import { Suspense, useCallback, useEffect, useRef, useState, useMemo } from 'react';
+import RecordThreadsStrip from '../components/threads/RecordThreadsStrip.jsx';
 import { Link, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import {
   ArrowLeft, Sparkles, Loader2, Lightbulb, BookOpen, FileText, Film as FilmIcon,
@@ -438,6 +439,8 @@ export default function PipelineIssue() {
           <span className="text-gray-600">/</span>
           <span className="text-white truncate">#{issue.number} {issue.title}</span>
         </div>
+
+        <RecordThreadsStrip kind="issue" id={issue.id} label={`#${issue.number} ${issue.title}`} />
 
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h1

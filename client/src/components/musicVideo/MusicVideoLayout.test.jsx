@@ -3,6 +3,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import MusicVideoLayout, { STEP_RAIL_COLLAPSED_KEY, stepState } from './MusicVideoLayout.jsx';
 import { MUSIC_VIDEO_PAGES, MUSIC_VIDEO_STAGES } from '../../lib/musicVideoStages.js';
 
+vi.mock('../threads/RecordThreadsStrip.jsx', () => ({ default: ({ kind, id }) => <div data-testid="thread-strip" data-kind={kind} data-id={id} /> }));
+
 // Both the step list (md+) and the phone icon bar are "Steps"; only one shows at a time.
 const stepNavs = () => screen.getAllByRole('navigation', { name: 'Steps' });
 const rail = () => stepNavs().find((nav) => nav.querySelector('ol'));
@@ -216,5 +218,15 @@ describe('stepState', () => {
     expect(at({ state: 'active' })).toBe('In progress');
     expect(at({ state: 'todo', stale: true })).toBe('Changed since approval');
     expect(at({ state: 'todo' })).toBe('Not started');
+  });
+});
+
+describe('music-video threads', () => {
+  it("shows this project's threads under the music-video kind in the header", () => {
+    render(<MusicVideoLayout project={{ id: 'example-project', name: 'Example Project' }} stage="cast-sets"
+      onStageChange={() => {}} progress={progressFor('cast-sets')} spend={{ spentUsd: 0 }} />);
+    const strip = screen.getByTestId('thread-strip');
+    expect(strip.dataset.kind).toBe('music-video');
+    expect(strip.dataset.id).toBe('example-project');
   });
 });

@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
+import AddToThreadButton from '../components/threads/AddToThreadButton.jsx';
 import { useParams, useNavigate, Link } from '../lib/router/index.js';
 import { NotebookPen, PanelLeftOpen, BookOpen, ChevronUp, ChevronDown } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -177,6 +178,9 @@ export default function WritersRoom() {
               >
                 <PanelLeftOpen size={16} />
               </button>
+            )}
+            {workId && activeWork?.id === workId && !loadingWork && !workError && (
+              <AddToThreadButton kind="work" id={workId} label={activeWork.title} size="sm" />
             )}
             {workId && activeWork?.id === workId && !loadingWork && !workError && (
               editorDirty || draftMutation
