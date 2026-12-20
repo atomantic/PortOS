@@ -176,7 +176,7 @@ async function runRunwayVideo(job, jobId, {
   uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
   runwayVideoPath = null, runwayCharacterVideoPath = null,
 }) {
-  const { entry, finishFailure, publish, fail } = runner.begin(job, createRunwayTaskEntry(apiKey), {
+  const { entry, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createRunwayTaskEntry(apiKey), {
     inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
   const deadline = Date.now() + RUNWAY_RENDER_TIMEOUT_MS;
@@ -206,6 +206,7 @@ async function runRunwayVideo(job, jobId, {
     const { body, endpoint } = build({ ...requestSpec, videoUri, characterVideoUri, imageUri: frame?.dataUri ?? null, endImageUri: endFrame?.dataUri ?? null, referenceImageUris: references.map((ref) => ref.dataUri) });
     if (entry.aborted) return finishFailure('Canceled');
     entry.taskId = await submitRunwayTask({ apiKey, endpoint, body, signal: entry.controller.signal });
+    markSubmitted();
     meta.runwayTaskId = entry.taskId;
 
     const polled = await awaitRunwayTask({

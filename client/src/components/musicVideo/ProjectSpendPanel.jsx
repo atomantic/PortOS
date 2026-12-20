@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Trash2 } from '../icons';
-import { SPEND_ADJUSTMENT_LANES, projectSpend, spendLaneLabel } from '../../lib/musicVideoStages.js';
+import { SPEND_ADJUSTMENT_LANES, failedBilledLabel, projectSpend, spendLaneLabel } from '../../lib/musicVideoStages.js';
 import { addMusicVideoSpendAdjustment, deleteMusicVideoSpendAdjustment } from '../../services/apiMusicVideo.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import { formatCount, formatDateTime, formatUsd } from '../../lib/formatters.js';
@@ -17,6 +17,7 @@ const renders = (n) => `${formatCount(n, { fallback: '0' })} render${n === 1 ? '
  */
 export default function ProjectSpendPanel({ project, onProjectUpdated }) {
   const spend = projectSpend(project);
+  const failedLabel = failedBilledLabel(spend.failedBilled, formatUsd);
   const [lane, setLane] = useState(SPEND_ADJUSTMENT_LANES[0]);
   const [actual, setActual] = useState('');
   const [note, setNote] = useState('');
@@ -43,6 +44,11 @@ export default function ProjectSpendPanel({ project, onProjectUpdated }) {
         <p className="text-xs text-port-text-muted">
           Estimated from each paid render&apos;s list price on this machine, kept or not. Your provider&apos;s balance is the final word: true a lane up below.
         </p>
+        {failedLabel && (
+          <p role="status" className="text-xs text-port-warning">
+            {failedLabel}: the provider charged for {spend.failedBilled.count === 1 ? 'a render' : 'renders'} that failed or {spend.failedBilled.count === 1 ? 'was' : 'were'} canceled after submit. Not in the spend above.
+          </p>
+        )}
         {spend.unpriced > 0 && (
           <p role="status" className="text-xs text-port-warning">{renders(spend.unpriced)} with no listed price {spend.unpriced === 1 ? 'is' : 'are'} not in the total.</p>
         )}
@@ -55,6 +61,7 @@ export default function ProjectSpendPanel({ project, onProjectUpdated }) {
               <span className="min-w-0 font-medium">{row.label}</span>
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-port-text-muted">
                 {row.lane !== 'earlier' && <span>{renders(row.count)}</span>}
+                {row.failedCount > 0 && <span className="text-port-warning">{row.failedCount} failed billed {formatUsd(row.failedUsd)}</span>}
                 {row.unpriced > 0 && <span className="text-port-warning">unpriced renders: {formatCount(row.unpriced)}</span>}
                 {row.adjustmentUsd !== 0 && <span>adjusted {formatUsd(row.adjustmentUsd, { signed: true })}</span>}
                 <span className="text-sm text-port-text">{formatUsd(row.totalUsd)}</span>

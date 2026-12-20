@@ -7,7 +7,7 @@
  * card's quote stands in when the record has none. A lane with no price records the render
  * unpriced, so the project shows how many renders its total cannot include.
  */
-import { renderSpendEntry, summarizeRenderSpend, mediaJobProjectId, METERED_RENDER_LANES } from '../../../lib/musicVideo/musicVideoSpend.js';
+import { renderSpendEntry, summarizeRenderSpend, mediaJobProjectId, isBilledFailure, METERED_RENDER_LANES } from '../../../lib/musicVideo/musicVideoSpend.js';
 import { addRenderSpendAdjustment, deleteRenderSpendAdjustment, findRenderSpendForAsset, listRenderSpend, recordRenderSpend } from './renderSpendStore.js';
 import { musicVideoEvents } from '../events.js';
 
@@ -33,15 +33,22 @@ async function renderRecord(job) {
 export const isMeteredProjectRender = (job) => (job?.kind === 'image' || job?.kind === 'video' || job?.kind === 'video-upscale' || job?.kind === 'video-erase')
   && Boolean(mediaJobProjectId(job)) && METERED_RENDER_LANES.includes(job.params?.mode);
 
-/** Record one completed job's spend and push the project's new summary. Returns the entry, or null. */
+/**
+ * Record one job's spend and push the project's new summary. Returns the entry, or null. A job
+ * that failed or was canceled after a billed-on-submit lane accepted it is recorded with that
+ * `outcome`, priced from the stored estimate: it produced no asset and so no price of its own (#24697).
+ */
 export async function recordCompletedRender(job) {
   if (!isMeteredProjectRender(job)) return null;
-  const record = await renderRecord(job);
+  const failed = job.status === 'failed' || job.status === 'canceled';
+  if (failed && !isBilledFailure(job)) return null;
+  const record = failed ? { assetId: null, estimatedUsd: null, modelId: null } : await renderRecord(job);
   const entry = renderSpendEntry({
     job,
     estimatedUsd: record.estimatedUsd ?? finite(job.params?.musicVideoCostUsd),
     modelId: record.modelId || job.params?.musicVideoCostModelId || null,
     assetId: record.assetId,
+    outcome: failed ? job.status : null,
     at: job.completedAt || new Date().toISOString(),
   });
   await recordRenderSpend(entry);

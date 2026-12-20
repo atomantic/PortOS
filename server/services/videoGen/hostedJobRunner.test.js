@@ -137,6 +137,31 @@ describe('hosted video runner contract', () => {
     expect(runner.cancelAll()).toBe(false);
   });
 
+  it('stamps remoteSubmittedAt on a failure or cancel after the provider accepted the request, and on none before (#24697)', async () => {
+    const before = start('fails-before-submit', ({ finishFailure }) => finishFailure('Provider rejected the inputs'));
+    await before.settled;
+    expect(failed).toHaveBeenLastCalledWith({ generationId: 'fails-before-submit', error: 'Provider rejected the inputs' });
+
+    const after = start('fails-after-submit', ({ markSubmitted, finishFailure }) => {
+      markSubmitted();
+      return finishFailure('Render failed at the provider');
+    });
+    await after.settled;
+    expect(failed).toHaveBeenLastCalledWith({
+      generationId: 'fails-after-submit', error: 'Render failed at the provider', remoteSubmittedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
+
+    const canceled = start('canceled-after-submit', async ({ entry, markSubmitted, finishFailure }) => {
+      markSubmitted();
+      entry.aborted = true;
+      return finishFailure('Canceled');
+    });
+    await canceled.settled;
+    expect(failed).toHaveBeenLastCalledWith({
+      generationId: 'canceled-after-submit', error: 'Canceled', remoteSubmittedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
+  });
+
   it('refuses anonymous cancellation while two requests remain active', async () => {
     const finish = Promise.withResolvers();
     const work = async ({ finishFailure }) => {

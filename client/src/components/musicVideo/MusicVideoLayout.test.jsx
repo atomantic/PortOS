@@ -14,6 +14,12 @@ const progressFor = (current, states = {}) => ({
 });
 
 describe('music-video step navigation', () => {
+  it('names billed failed renders in the spend pill (#24697)', () => {
+    render(<MusicVideoLayout project={{ id: 'example-project', name: 'Example Project', version: 2 }} stage="board" trackLabel="Example Track"
+      onStageChange={() => {}} progress={progressFor('board')} spend={{ spentUsd: 4.2, capUsd: null, failedBilled: { count: 3, usd: 1.05, unpriced: 0 } }} />);
+    expect(screen.getAllByText(/\$4\.20.*3 failed renders billed \(\$1\.05\)/).length).toBeGreaterThan(0);
+  });
+
   it('lists the eight steps with a state word and one fact each, then the pages (Editor, Assets, Cleanup), and opens a step on click', () => {
     const onStageChange = vi.fn();
     render(<MusicVideoLayout project={{ id: 'example-project', name: 'Example Project', version: 2 }} stage="board" trackLabel="Example Track"

@@ -113,6 +113,37 @@ describe('music video render spend', () => {
     expect(laneRow(body, 'higgsfield')).toMatchObject({ usd: 0, count: 1, unpriced: 1 });
   });
 
+  describe('billed renders that failed or were canceled after submit (#24697)', () => {
+    const SUBMITTED = '2026-11-16T00:00:00.000Z';
+    const terminal = async (status, job) => {
+      mediaJobEvents.emit(status, { status, completedAt: SUBMITTED, kind: 'video', ...job });
+      await hook.drain();
+    };
+    const tag = (mode, extra = {}) => ({ mode, musicVideo: { projectId: project.id }, musicVideoCostUsd: 1.05, ...extra });
+
+    it('records a Higgsfield job that failed after submit once, at its stored estimate, apart from completed spend', async () => {
+      await terminal('failed', { id: 'job-hf', remoteSubmittedAt: SUBMITTED, params: tag('higgsfield') });
+      await terminal('failed', { id: 'job-hf', remoteSubmittedAt: SUBMITTED, params: tag('higgsfield') });
+      const body = await spend();
+      expect(body.renderSpend.failedBilled).toEqual({ count: 1, usd: 1.05, unpriced: 0 });
+      expect(body.spend).toMatchObject({ spentUsd: 0, failedBilled: { count: 1, usd: 1.05 } });
+      expect(laneRow(body, 'higgsfield')).toMatchObject({ usd: 0, count: 0, failedCount: 1, failedUsd: 1.05 });
+    });
+
+    it('records nothing for a failure before submit, a requeued attempt or an unflagged lane', async () => {
+      await terminal('failed', { id: 'job-before', params: tag('higgsfield') });
+      await terminal('failed', { id: 'job-fal', remoteSubmittedAt: SUBMITTED, params: tag('fal') });
+      await terminal('canceled', { id: 'job-queued', params: tag('google') });
+      expect((await spend()).renderSpend.failedBilled).toEqual({ count: 0, usd: 0, unpriced: 0 });
+    });
+
+    it('records a canceled Veo job after submit with outcome canceled', async () => {
+      await terminal('canceled', { id: 'job-veo', remoteSubmittedAt: SUBMITTED, params: tag('google') });
+      const entries = await (await import('../services/musicVideo/render/renderSpendStore.js')).listRenderSpend(project.id);
+      expect(entries).toEqual([expect.objectContaining({ id: 'render:job-veo', outcome: 'canceled', usd: 1.05, lane: 'google' })]);
+    });
+  });
+
   it('keeps a take priced before the ledger existed in the total', async () => {
     seedClip('old-clip', 1.2, 'fal:fal-ai/example');
     await projects.appendSceneTakes(project.id, scene.sceneId, [{ kind: 'video', assetId: 'old-clip', source: 'generated', jobId: 'old-job', costUsd: 1.2, spendKind: 'manual' }]);

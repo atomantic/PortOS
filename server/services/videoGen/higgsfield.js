@@ -151,7 +151,7 @@ async function runHiggsfieldVideo(job, jobId, {
   apiKey, spec, sourceImagePath, lastImagePath, referenceImagePaths, audioFilePath, meta,
   uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
 }) {
-  const { entry, finishFailure, publish, fail } = runner.begin(job, createHiggsfieldRequestEntry(apiKey), {
+  const { entry, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createHiggsfieldRequestEntry(apiKey), {
     inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
   const deadline = Date.now() + HIGGSFIELD_RENDER_TIMEOUT_MS;
@@ -174,6 +174,7 @@ async function runHiggsfieldVideo(job, jobId, {
     meta.sentRequest = { endpoint: request.endpointId, body: structuredClone(request.body) };
     Object.assign(job, { sentRequest: meta.sentRequest });
     const submitted = await submitHiggsfieldRequest({ apiKey, endpoint: request.endpointId, body: request.body, signal });
+    markSubmitted();
     entry.requestId = submitted.requestId;
     entry.cancelUrl = submitted.cancelUrl;
     meta.higgsfieldRequestId = submitted.requestId;

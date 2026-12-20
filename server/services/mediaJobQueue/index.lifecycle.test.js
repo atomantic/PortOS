@@ -254,6 +254,15 @@ describe('mediaJobQueue', () => {
     await flush();
   });
 
+  it('carries the provider submit stamp from a failed video render onto the terminal job (#24697)', async () => {
+    stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
+    const submitted = await mediaJobQueue.enqueueJob({ kind: 'video', params: {} });
+    await waitFor(() => mediaJobQueue.getJob(submitted.jobId)?.status === 'running');
+    const terminal = new Promise((resolve) => mediaJobQueue.mediaJobEvents.once('failed', resolve));
+    videoGenEvents.emit('failed', { generationId: submitted.jobId, error: 'Render failed', remoteSubmittedAt: '2026-11-16T00:00:00.000Z' });
+    expect(await terminal).toMatchObject({ id: submitted.jobId, status: 'failed', remoteSubmittedAt: '2026-11-16T00:00:00.000Z' });
+  });
+
   it('cancelQueuedJobs({ match }) cancels only the jobs the predicate selects', async () => {
     let resolveBlocker;
     stubs.generateVideo.mockImplementation(() => new Promise((r) => { resolveBlocker = r; }));

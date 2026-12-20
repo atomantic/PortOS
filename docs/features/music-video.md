@@ -70,6 +70,14 @@ song is submitted. The **Orchestrator** option
 delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
 
+**Project settings > Spend** lists each paid lane's renders, estimated from list
+prices. Higgsfield and Google bill every submit and cannot always cancel it, so a
+render that fails or is canceled after the provider accepted it is still charged.
+Those are totalled apart from completed spend ("$4.20 spent · 3 failed renders
+billed ($1.05)") at the job's stored estimate. A render that failed before
+submit, or a busy-provider attempt that was requeued, is not counted. Past jobs
+are not backfilled.
+
 Use **Reviewer** in the Autonomous drawer to give production review its own
 tool-free API or CLI provider and optional model. Without a
 review pin, production uses the orchestrator's pin when configured, then the

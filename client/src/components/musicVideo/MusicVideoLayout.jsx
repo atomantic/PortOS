@@ -6,7 +6,7 @@ import CancelRenderButton from './CancelRenderButton.jsx';
 import TabPills from '../ui/TabPills.jsx';
 import Pill from '../ui/Pill.jsx';
 import { formatUsd } from '../../lib/formatters.js';
-import { MUSIC_VIDEO_PAGES } from '../../lib/musicVideoStages.js';
+import { MUSIC_VIDEO_PAGES, failedBilledLabel } from '../../lib/musicVideoStages.js';
 
 // One icon per step: the phone's bottom bar collapses to icons, and a repeated
 // glyph would be a repeated destination.
@@ -230,11 +230,12 @@ export default function MusicVideoLayout({
   });
   // The phone bar ends with the pages (Assets), icon only like the steps.
   const tabs = [...stepTabs, ...MUSIC_VIDEO_PAGES.map((entry) => ({ id: entry.id, label: entry.label, icon: STAGE_ICONS[entry.id] }))];
-  const showSpend = spend.spentUsd > 0 || spend.capUsd > 0 || spend.unpriced > 0;
-  const spendTitle = `Paid generation used, against the cap. Autopilot ${formatUsd(spend.autopilot ?? 0)} · shot takes and tests ${formatUsd(spend.manual ?? 0)} · auto-review ${formatUsd(spend.autoReview ?? 0)}${spend.unpriced ? ` · ${spend.unpriced} unpriced` : ''} (estimates)`;
+  const showSpend = spend.spentUsd > 0 || spend.capUsd > 0 || spend.unpriced > 0 || spend.failedBilled?.count > 0;
+  const failedLabel = failedBilledLabel(spend.failedBilled, formatUsd);
+  const spendTitle = `Paid generation used, against the cap. Autopilot ${formatUsd(spend.autopilot ?? 0)} · shot takes and tests ${formatUsd(spend.manual ?? 0)} · auto-review ${formatUsd(spend.autoReview ?? 0)}${spend.unpriced ? ` · ${spend.unpriced} unpriced` : ''} (estimates)${failedLabel ? ` · ${failedLabel}` : ''}`;
   const spendPill = (
     <Pill size="xs" tone={spend.capUsd != null && spend.spentUsd >= spend.capUsd ? 'warning' : 'muted'}>
-      {formatUsd(spend.spentUsd)}{spend.capUsd != null ? ` / ${formatUsd(spend.capUsd)}` : ' · no cap'}{spend.unpriced ? ' +' : ''}
+      {formatUsd(spend.spentUsd)}{spend.capUsd != null ? ` / ${formatUsd(spend.capUsd)}` : ' · no cap'}{spend.unpriced ? ' +' : ''}{failedLabel ? ` · ${failedLabel}` : ''}
     </Pill>
   );
   // The pill opens Project settings › Spend: the lanes behind it and the true-up.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectSpend, renderSpendEntry, summarizeRenderSpend } from './musicVideoSpend.js';
+import { failedBilledLabel, isBilledFailure, projectSpend, renderSpendEntry, summarizeRenderSpend } from './musicVideoSpend.js';
 
 const job = (id, params) => ({ id, kind: 'video', params: { mode: 'fal', musicVideo: { projectId: 'mv-a' }, ...params } });
 const entry = (id, usd, params = {}) => renderSpendEntry({ job: job(id, params), estimatedUsd: usd, at: `2026-11-16T00:00:0${id.length}.000Z` });
@@ -27,5 +27,24 @@ describe('projectSpend with a render ledger', () => {
   it('records no entry for an unmetered lane or an untagged job', () => {
     expect(renderSpendEntry({ job: job('a', { mode: 'grok' }), estimatedUsd: 1, at: 'x' })).toBeNull();
     expect(renderSpendEntry({ job: { id: 'b', kind: 'video', params: { mode: 'fal' } }, estimatedUsd: 1, at: 'x' })).toBeNull();
+  });
+
+  it('totals billed failures apart from completed spend and flags only billed-on-submit lanes', () => {
+    const higgs = (id, status, remoteSubmittedAt) => ({ ...job(id, { mode: 'higgsfield' }), status, remoteSubmittedAt });
+    expect(isBilledFailure(higgs('a', 'failed', '2026-11-16T00:00:00.000Z'))).toBe(true);
+    expect(isBilledFailure(higgs('b', 'failed'))).toBe(false);
+    expect(isBilledFailure({ ...job('c', { mode: 'fal' }), status: 'failed', remoteSubmittedAt: '2026-11-16T00:00:00.000Z' })).toBe(false);
+    const entries = [
+      renderSpendEntry({ job: job('ok', { mode: 'higgsfield' }), estimatedUsd: 4.2, at: 'x' }),
+      renderSpendEntry({ job: job('f1', { mode: 'higgsfield' }), estimatedUsd: 0.5, outcome: 'failed', at: 'x' }),
+      renderSpendEntry({ job: job('f2', { mode: 'google' }), estimatedUsd: 0.55, outcome: 'canceled', at: 'x' }),
+    ];
+    const summary = summarizeRenderSpend(entries, {});
+    expect(summary.failedBilled).toEqual({ count: 2, usd: 1.05, unpriced: 0 });
+    const spend = projectSpend({ renderSpend: summary });
+    expect(spend).toMatchObject({ spentUsd: 4.2, failedBilled: { count: 2, usd: 1.05 } });
+    expect(spend.lanes.find((row) => row.lane === 'higgsfield')).toMatchObject({ failedCount: 1, failedUsd: 0.5 });
+    expect(failedBilledLabel(spend.failedBilled, (v) => `$${v.toFixed(2)}`)).toBe('2 failed renders billed ($1.05)');
+    expect(failedBilledLabel({ count: 0, usd: 0 }, String)).toBeNull();
   });
 });

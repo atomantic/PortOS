@@ -78,7 +78,7 @@ describe('hosted video cancellation before publication', () => {
       } finally {
         geometryReady.resolve({ durationSec: 5 });
       }
-      await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith({ generationId: jobId, error: 'Canceled' }));
+      await vi.waitFor(() => expect(failed).toHaveBeenCalledExactlyOnceWith({ generationId: jobId, error: 'Canceled', remoteSubmittedAt: expect.any(String) }));
       await expect(readFile(staged)).rejects.toMatchObject({ code: 'ENOENT' });
       await expect(readFile(output)).rejects.toMatchObject({ code: 'ENOENT' });
       expect(await loadHistory()).toEqual([]);

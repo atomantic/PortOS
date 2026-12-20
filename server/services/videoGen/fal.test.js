@@ -449,7 +449,7 @@ describe('videoGen/fal — generateVideo', () => {
       await waitForTerminal(current.jobId);
       expect(failed).toHaveBeenCalledTimes(1);
       expect(failed).toHaveBeenLastCalledWith({
-        generationId: current.jobId, error: expect.stringContaining('current finalization failed'),
+        generationId: current.jobId, error: expect.stringContaining('current finalization failed'), remoteSubmittedAt: expect.any(String),
       });
       expect(teardownReady).not.toHaveBeenCalled();
 
@@ -493,7 +493,7 @@ describe('videoGen/fal — generateVideo', () => {
 
     await waitForTerminal(job.jobId);
     expect(failed).toHaveBeenCalledTimes(1);
-    expect(failed).toHaveBeenCalledWith({ generationId: job.jobId, error: expect.stringContaining('faststart remux failed') });
+    expect(failed).toHaveBeenCalledWith({ generationId: job.jobId, error: expect.stringContaining('faststart remux failed'), remoteSubmittedAt: expect.any(String) });
     const frames = client.write.mock.calls.map(([msg]) => JSON.parse(msg.replace(/^data: /, '')));
     expect(frames.at(-1)).toEqual({ type: 'error', error: expect.stringContaining('faststart remux failed') });
   }, 10000);
