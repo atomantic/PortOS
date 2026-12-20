@@ -3,6 +3,31 @@
  * overlays that repaint it on a cut (TransitionGlitch, WipeOverlay).
  */
 
+import { SCENE_MIRROR_TRANSFORM } from './scene/SceneFrameFit.jsx';
+
+/**
+ * Whether the animatic shows `el` flipped left to right: the element itself or a
+ * wrapper around it carries a mirrored shot's flip (sceneMirrorStyle). A canvas
+ * drawImage ignores CSS transforms, so the overlays must apply it themselves.
+ */
+export function isMirroredPicture(el) {
+  let flipped = false;
+  for (let node = el; node; node = node.parentElement) {
+    if (node.style?.transform === SCENE_MIRROR_TRANSFORM) flipped = !flipped;
+  }
+  return flipped;
+}
+
+// Run `draw` with the canvas flipped about the frame's vertical centre when `el` is shown mirrored.
+function drawFlipped(ctx, el, width, draw) {
+  if (!isMirroredPicture(el)) { draw(); return; }
+  ctx.save();
+  ctx.translate(width, 0);
+  ctx.scale(-1, 1);
+  draw();
+  ctx.restore();
+}
+
 /** Draw a picture element the way its CSS object-fit lays it out in the frame. */
 export function drawFitted(ctx, el, width, height) {
   const w = el.videoWidth || el.naturalWidth;
@@ -10,10 +35,10 @@ export function drawFitted(ctx, el, width, height) {
   if (!w || !h) return;
   const fit = getComputedStyle(el).objectFit;
   const scale = fit === 'cover' ? Math.max(width / w, height / h) : fit === 'contain' ? Math.min(width / w, height / h) : null;
-  if (scale == null) { ctx.drawImage(el, 0, 0, width, height); return; }
+  if (scale == null) { drawFlipped(ctx, el, width, () => ctx.drawImage(el, 0, 0, width, height)); return; }
   const dw = w * scale;
   const dh = h * scale;
-  ctx.drawImage(el, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  drawFlipped(ctx, el, width, () => ctx.drawImage(el, (width - dw) / 2, (height - dh) / 2, dw, dh));
 }
 
 // #14277: a stacked photo sequence, composed as the renders compose it — each
@@ -29,6 +54,8 @@ export function drawPhotoStack(ctx, stack, width, height) {
     const dw = img.naturalWidth * fit; const dh = img.naturalHeight * fit;
     ctx.save();
     ctx.globalAlpha = opacity;
+    // The flip is of the whole picture, so a laid-out layer's position mirrors with it.
+    if (isMirroredPicture(img)) { ctx.translate(width, 0); ctx.scale(-1, 1); }
     ctx.translate(width / 2 + x * width, height / 2 + y * height);
     if (rotation) ctx.rotate(rotation * Math.PI / 180);
     ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);

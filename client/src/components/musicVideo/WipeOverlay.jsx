@@ -20,11 +20,14 @@ function sizeCanvas(canvas, width, height) {
   return canvas.getContext('2d');
 }
 
-function drawContained(ctx, img, width, height) {
+function drawContained(ctx, img, width, height, mirror = false) {
   const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
   const dw = img.naturalWidth * scale;
   const dh = img.naturalHeight * scale;
+  // A mirrored shot's still shows flipped in the frame, as the render's hflip does.
+  if (mirror) { ctx.save(); ctx.translate(width, 0); ctx.scale(-1, 1); }
   ctx.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  if (mirror) ctx.restore();
 }
 
 /**
@@ -51,7 +54,7 @@ export default function WipeOverlay({ scenes, figureRef, audioRef = null, clock 
       if (!src || typeof Image === 'undefined') continue;
       const img = new Image();
       img.src = src;
-      map.set(cut.fromSceneId, img);
+      map.set(cut.fromSceneId, { img, mirror: scene?.mirror === true });
     }
     return map;
   }, [scenes, cuts, posters]);
@@ -79,13 +82,13 @@ export default function WipeOverlay({ scenes, figureRef, audioRef = null, clock 
     if (!cut) { hide(); return; }
     let outgoing = held.key === `${cut.cutFrame}:${width}x${height}` ? held.canvas : null;
     if (!outgoing) {
-      const still = stills.get(cut.fromSceneId);
+      const { img: still, mirror } = stills.get(cut.fromSceneId) || {};
       if (!still?.complete || !still.naturalWidth) { hide(); return; }
       held.canvas ||= document.createElement('canvas');
       const ctx = sizeCanvas(held.canvas, width, height);
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, width, height);
-      drawContained(ctx, still, width, height);
+      drawContained(ctx, still, width, height, mirror);
       held.key = `${cut.cutFrame}:${width}x${height}`;
       outgoing = held.canvas;
     }
