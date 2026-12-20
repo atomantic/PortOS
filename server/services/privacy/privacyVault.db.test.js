@@ -51,6 +51,12 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
   const created = [];
   const createdSubjects = [];
   let selfSubjectId = '';
+  const grantIds = [];
+  // The send claim needs an active broker_optout grant (#24489); tracked for cleanup.
+  const grantOptOut = async () => {
+    const grant = await subjects.recordConsent({ subjectId: selfSubjectId, scope: 'broker_optout', method: 'self', note: 'privacyVault.db.test' });
+    grantIds.push(grant.id);
+  };
 
   beforeAll(async () => {
     // Set only while the suite runs, before any service import, so a skipped suite never leaks it.
@@ -62,6 +68,9 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
 
   afterAll(async () => {
     try {
+      for (const id of grantIds) {
+        await query(`DELETE FROM privacy_consents WHERE id = $1`, [id]).catch(() => {});
+      }
       for (const id of created) {
         await query(`DELETE FROM privacy_vault_records WHERE id = $1`, [id]).catch(() => {});
       }
@@ -195,6 +204,7 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
     const drafts = await import('../messageDrafts.js');
     const { emitToOperators } = await import('../socketIo.js');
     const value = 'scan-toggle@example.com';
+    await grantOptOut();
     const record = await vault.createVaultRecord({ type: 'email', label: 'Scan email', value });
     created.push(record.id);
     const createDraft = (vaultRecordIds, generatedBy = 'privacy-optout') => drafts.createDraft({
@@ -238,6 +248,7 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
 
   it('waits for a concurrent scan withdrawal outside the draft queue and refuses stale or deleted sources', async () => {
     const drafts = await import('../messageDrafts.js');
+    await grantOptOut();
     const record = await vault.createVaultRecord({ type: 'email', label: 'Scan email', value: 'claim@example.com', useForScans: true });
     created.push(record.id);
     const prepare = async () => {
@@ -273,6 +284,62 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
     const late = await prepare();
     await expect(drafts.claimDraftForSend(late.id)).rejects.toMatchObject(refusal);
     expect(await drafts.getDraft(late.id)).toEqual(late);
+  });
+
+  it('refuses to claim an opt-out draft without active broker_optout consent, serialized with revocation (#24489)', async () => {
+    const drafts = await import('../messageDrafts.js');
+    const subject = await subjects.createSubject({ displayName: 'Consent Race Example', relationship: 'other', consentMethod: 'verbal' });
+    createdSubjects.push(subject.id);
+    const prepare = async (vaultRecordIds = []) => {
+      const draft = await drafts.createDraft({
+        accountId: 'account-example', generatedBy: 'privacy-optout', to: ['broker@example.com'],
+        privacyMeta: { subjectId: subject.id, vaultRecordIds },
+      });
+      return drafts.approveDraft(draft.id);
+    };
+    const consentRefusal = { status: 403, code: 'SUBJECT_CONSENT_REQUIRED' };
+
+    // Never granted: an empty vaultRecordIds list must not bypass the gate.
+    const ungranted = await prepare();
+    await expect(drafts.claimDraftForSend(ungranted.id)).rejects.toMatchObject(consentRefusal);
+    expect(await drafts.getDraft(ungranted.id)).toEqual(ungranted);
+
+    // Missing or malformed sources fail closed.
+    const noMeta = await drafts.createDraft({ accountId: 'account-example', generatedBy: 'privacy-optout', to: ['broker@example.com'] });
+    await drafts.approveDraft(noMeta.id);
+    await expect(drafts.claimDraftForSend(noMeta.id)).rejects.toMatchObject({ status: 409, code: 'OPT_OUT_REGENERATION_REQUIRED' });
+
+    // Revocation that already committed but whose draft sweep never ran.
+    await subjects.recordConsent({ subjectId: subject.id, scope: 'broker_optout', method: 'verbal' });
+    const revoked = await prepare();
+    await query(`UPDATE privacy_consents SET revoked_at = NOW() WHERE subject_id = $1 AND scope = 'broker_optout'`, [subject.id]);
+    await expect(drafts.claimDraftForSend(revoked.id)).rejects.toMatchObject(consentRefusal);
+    expect(await drafts.getDraft(revoked.id)).toEqual(revoked);
+
+    // A claim arriving while revocation holds the subject queue must wait for it.
+    await subjects.recordConsent({ subjectId: subject.id, scope: 'broker_optout', method: 'verbal' });
+    const racing = await prepare();
+    await expect(drafts.claimDraftForSend(racing.id)).resolves.toMatchObject({ status: 'sending' });
+    drafts.releaseDraftSend(racing.id, (await drafts.getDraft(racing.id)).sendAttemptId);
+    const second = await prepare();
+    let claim;
+    let revocation;
+    await withTransaction(async client => {
+      await client.query(`SELECT 1 FROM privacy_consents WHERE subject_id = $1 AND scope = 'broker_optout' AND revoked_at IS NULL FOR UPDATE`, [subject.id]);
+      revocation = subjects.revokeConsent({ subjectId: subject.id, scope: 'broker_optout' });
+      await vi.waitFor(async () => {
+        const waiting = await query(
+          `SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE 'UPDATE privacy_consents%'`,
+        );
+        expect(waiting.rowCount).toBeGreaterThan(0);
+      }, { timeout: 3000 });
+      claim = drafts.claimDraftForSend(second.id).catch(error => error);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(await drafts.getDraft(second.id)).toEqual(second);
+    });
+    await revocation;
+    await expect(claim).resolves.toMatchObject(consentRefusal);
+    expect(await drafts.getDraft(second.id)).toBeNull();
   });
 
   it('hard-rejects useForScans=true on a stored sensitive type', async () => {

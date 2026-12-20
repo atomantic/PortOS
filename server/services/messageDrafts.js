@@ -201,33 +201,40 @@ const staleOptOut = () => new ServerError(
 // Match vault revocation's lock order: lock all cited rows before joining the
 // draft write queue. The transaction must finish before dispatch can begin.
 export async function claimDraftForSend(id, validateClaim, snapshot) {
-  const meta = optOutMeta(snapshot ?? await getDraft(id));
+  const draft = snapshot ?? await getDraft(id);
+  const meta = optOutMeta(draft);
   const claim = () => claimApprovedDraft(id, validateClaim, meta);
-  if (meta?.vaultRecordIds === undefined) return claim();
+  if (draft?.generatedBy !== 'privacy-optout') return claim();
+  // Fail closed: an opt-out without parseable sources cannot prove consent.
   const parsed = optOutSources.safeParse(meta);
   if (!parsed.success) throw staleOptOut();
   const { subjectId, vaultRecordIds } = parsed.data;
-  if (!vaultRecordIds.length) return claim();
 
-  const { withTransaction } = await import('../lib/db.js');
-  let claimed;
-  try {
-    return await withTransaction(async client => {
-      const { rowCount } = await client.query(
-        `SELECT id FROM privacy_vault_records
-         WHERE subject_id = $1 AND id = ANY($2::uuid[]) AND use_for_scans
-         ORDER BY id FOR SHARE`,
-        [subjectId, vaultRecordIds]
-      );
-      if (rowCount !== vaultRecordIds.length) throw staleOptOut();
-      claimed = await claim();
-      return claimed;
-    });
-  } catch (error) {
-    // A commit failure after the file write leaves no dispatcher to release it.
-    if (claimed) releaseDraftSend(id, claimed.sendAttemptId);
-    throw error;
-  }
+  // Subject queue first so revokeConsent()/deleteSubject() cannot interleave
+  // between the consent check and the claim; then Postgres; then queueWrite.
+  const { withSubjectConsent } = await import('./privacy/privacySubjects.js');
+  return withSubjectConsent(subjectId, { scope: 'broker_optout', action: 'send opt-out email' }, async () => {
+    if (!vaultRecordIds.length) return claim();
+    const { withTransaction } = await import('../lib/db.js');
+    let claimed;
+    try {
+      return await withTransaction(async client => {
+        const { rowCount } = await client.query(
+          `SELECT id FROM privacy_vault_records
+           WHERE subject_id = $1 AND id = ANY($2::uuid[]) AND use_for_scans
+           ORDER BY id FOR SHARE`,
+          [subjectId, vaultRecordIds]
+        );
+        if (rowCount !== vaultRecordIds.length) throw staleOptOut();
+        claimed = await claim();
+        return claimed;
+      });
+    } catch (error) {
+      // A commit failure after the file write leaves no dispatcher to release it.
+      if (claimed) releaseDraftSend(id, claimed.sendAttemptId);
+      throw error;
+    }
+  });
 }
 
 function claimApprovedDraft(id, validateClaim, meta) {
