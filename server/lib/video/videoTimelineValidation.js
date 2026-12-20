@@ -12,6 +12,7 @@ import {
   MAX_VOLUME,
 } from './videoTimelineConstraints.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
+import { filmLookSchema } from '../film/filmLookValidation.js';
 
 // Lane schemas mirror server/services/videoTimeline/segments.js. Zod is the
 // coarse shape/bounds gate at the edge; the service validators re-check the
@@ -95,11 +96,25 @@ const audioSchema = z.object({
   tracks: z.array(audioTrackSchema).max(MAX_AUDIO_TRACKS).optional(),
 });
 
+// A Film cut's finishing (Writers Room → Prepare cut): the film's look plus the
+// shots' own looks, each on its shot's window in cut time. The render hands it
+// to the footage film-look pass (services/musicVideo/filmLookFinish.js), which
+// reads exactly this `{ filmLook, scenes }` shape.
+export const timelineFinishingSchema = z.object({
+  filmLook: filmLookSchema.nullable(),
+  scenes: z.array(z.object({
+    startSec: z.number().min(0),
+    endSec: z.number().gt(0),
+    filmLook: filmLookSchema,
+  }).strict().refine((scene) => scene.endSec > scene.startSec, { message: 'endSec must be > startSec', path: ['endSec'] }))
+    .max(MAX_SEGMENTS),
+}).strict();
+
 export const createBodySchema = z.object({
   name: z.string().min(1).max(200),
 });
 
-const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio'];
+const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finishing'];
 
 export const updateBodySchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -110,6 +125,8 @@ export const updateBodySchema = z.object({
   segments: z.array(segmentSchema).max(MAX_SEGMENTS).optional(),
   overlays: z.array(overlaySchema).max(MAX_OVERLAYS).optional(),
   audio: audioSchema.optional(),
+  // null removes the Film finishing from this timeline; an object restores it (undo).
+  finishing: timelineFinishingSchema.nullable().optional(),
   expectedUpdatedAt: z.string().optional(),
 }).refine((b) => PATCHABLE_KEYS.some((k) => b[k] !== undefined), {
   message: `PATCH body must include at least one of: ${PATCHABLE_KEYS.join(', ')}`,

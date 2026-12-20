@@ -40,12 +40,14 @@ const {
   listFolders, createFolder, deleteFolder,
   listWorks, countWorks, createWork, getWork, getWorkWithBody, updateWork, deleteWork,
   saveDraftBody, snapshotDraft, setActiveDraft, ERR_DRAFT_CONFLICT,
+  saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz,
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
   resolveLiveMode, recordLiveModeUsage, recordLiveModeRenderUsage, DEFAULT_LIVE_MODE,
   renderWorkVoiceGuide,
   segmentEvidenceRefs, renderWorkCharacterEvolutions,
 } = local;
 const { wrDraftPath } = await import('./_shared.js');
+const { writersRoomEvents } = await import('../writersRoomEvents.js');
 const getDraftBody = (workId, draftId) => readFileSync(wrDraftPath(workId, draftId), 'utf-8');
 
 beforeEach(() => {
@@ -423,6 +425,41 @@ describe('draft body and versioning', () => {
     expect(latest.activeDraftVersionId).toBe(d2);
     expect(await getDraftBody(work.id, d1)).toBe('Draft 1 revised.');
     expect(await getDraftBody(work.id, d2)).toBe('Draft 2 prose.');
+  });
+});
+
+describe('work-changed announcements', () => {
+  it('names the part each durable write changed and stays silent for a refused write', async () => {
+    const work = await createWork({ title: 'Announced', kind: 'screenplay' });
+    const draftId = work.activeDraftVersionId;
+    const seen = [];
+    const record = (payload) => seen.push(payload);
+    writersRoomEvents.on('work-changed', record);
+    try {
+      const saved = await saveDraftBody(work.id, 'EXT. PIER - DAY\nA boat.');
+      await saveDraftSoundtrack(work.id, draftId, { tracks: [], baseRevision: null });
+      await saveDraftFinishing(work.id, draftId, { filmLook: null, shots: {}, baseRevision: null });
+      const hash = saved.manifest.drafts[0].contentHash;
+      await saveDraftPreviz(work.id, draftId, { previz: { cast: [], shots: {} }, baseRevision: null, baseContentHash: hash });
+      await updateWork(work.id, { title: 'Renamed' });
+      const version = await snapshotDraft(work.id, { label: 'Second' });
+      const second = version.activeDraftVersionId;
+      await setActiveDraft(work.id, draftId);
+      expect(seen).toEqual([
+        { workId: work.id, draftId, part: 'body' },
+        { workId: work.id, draftId, part: 'soundtrack' },
+        { workId: work.id, draftId, part: 'finishing' },
+        { workId: work.id, draftId, part: 'previz' },
+        { workId: work.id, draftId: null, part: 'meta' },
+        { workId: work.id, draftId: second, part: 'body' },
+        { workId: work.id, draftId, part: 'body' },
+      ]);
+      seen.length = 0;
+      await expect(saveDraftFinishing(work.id, draftId, { filmLook: null, shots: {}, baseRevision: 'stale' })).rejects.toMatchObject({ status: 409 });
+      expect(seen).toEqual([]);
+    } finally {
+      writersRoomEvents.off('work-changed', record);
+    }
   });
 });
 

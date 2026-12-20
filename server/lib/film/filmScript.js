@@ -143,6 +143,23 @@ export function filmScript(body) {
 
 export const isProvisionalFilmShotId = (id) => /^auto-\d+$/i.test(id);
 
+// Film plays the first linked take. Move only the note contents, leaving
+// cues, indentation and line endings in place even with interleaved action.
+export function chooseFilmTake(body, shot, src) {
+  const index = shot.takes.findIndex(item => item.src === src);
+  if (index <= 0) return body;
+  const excerpt = body.slice(shot.markerStart, shot.sourceEnd);
+  const notes = excerpt.split('\n').map(line => line.trim()).filter(line => take.test(line));
+  if (notes.length !== shot.takes.length) return body;
+  notes.unshift(...notes.splice(index, 1));
+  let next = 0;
+  const updated = excerpt.split('\n').map(line => {
+    const note = line.trim();
+    return take.test(note) ? line.replace(note, () => notes[next++]) : line;
+  });
+  return body.slice(0, shot.markerStart) + updated.join('\n') + body.slice(shot.sourceEnd);
+}
+
 /** A blocking identity must name exactly one explicit, non-provisional shot. */
 export function stableFilmShotIds(scenes = []) {
   const ids = new Set();

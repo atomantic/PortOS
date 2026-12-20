@@ -97,6 +97,8 @@ const teardown = (target, error) => {
 };
 
 /** Reject the target and terminate its child unless it already stopped. */
+const MAX_FRAME_CHARS = 64 << 20; // 64 MiB
+
 const stopTarget = (target, error) => {
   if (!target || target.closed) return;
   teardown(target, error);
@@ -221,7 +223,14 @@ const openConnection = async () => {
   }
 
   const target = { child, pending: new Map(), nextId: 1, writeTail: Promise.resolve(), closed: false };
-  const reader = createLineReader((line) => handleFrame(target, line));
+  // A reply can legitimately be several MiB (`thread/list`); a cut-up frame can never parse, so overflow tears the connection down instead of letting each pending request wait out its timer.
+  const reader = createLineReader((line) => handleFrame(target, line), {
+    maxCarry: MAX_FRAME_CHARS,
+    onOverflow: (length) => stopTarget(target, codexError(
+      CODEX_ERROR_CODES.protocol,
+      `Codex app-server sent a reply over ${MAX_FRAME_CHARS / (1 << 20)} MiB (${length} chars without a line break).`,
+    )),
+  });
   child.stdout?.on('data', reader.push);
   // stderr is Codex's own diagnostics. Never forwarded to a client and never
   // parsed — the protocol answer is the only thing PortOS acts on.

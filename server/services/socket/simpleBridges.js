@@ -78,6 +78,8 @@ export const SIMPLE_BRIDGES = [
   { emitter: writersRoomEvents, event: 'scene-image', channel: 'writers-room:scene-image' },
   // A Film work's Development library changed (import, version, note, review, link, delete).
   { emitter: writersRoomEvents, event: 'film-development', channel: 'writers-room:film-development' },
+  // A work's saved draft text, active version, Film slot or metadata changed, from any client.
+  { emitter: writersRoomEvents, event: 'work-changed', channel: 'writers-room:work-changed' },
   // Scene reference frame / i2v clip filed durably by the music-video hooks
   // (#1760), an opt-in auto-review run advancing (#8988), and a server-owned
   // production run advancing (#9066) — all without a client refetch.

@@ -7,6 +7,34 @@ const collect = (opts) => {
   return { lines, reader };
 };
 
+describe('createLineReader onOverflow', () => {
+  it('discards an oversized run to the next separator, fires once, then resumes', () => {
+    const overflow = [];
+    const { lines, reader } = collect({ maxCarry: 10, onOverflow: (n) => overflow.push(n) });
+    reader.push('a'.repeat(12));
+    reader.push('b'.repeat(30)); // still inside the discarded run: no second call
+    reader.push('tail\nnext\npartial');
+    expect(lines).toEqual(['next']);
+    expect(overflow).toHaveLength(1);
+    expect(overflow[0]).toBe(12);
+    reader.flush();
+    expect(lines).toEqual(['next', 'partial']);
+  });
+
+  it('flush drops an unterminated oversized run', () => {
+    const { lines, reader } = collect({ maxCarry: 5, onOverflow: () => {} });
+    reader.push('z'.repeat(9));
+    reader.flush();
+    expect(lines).toEqual([]);
+  });
+
+  it('without onOverflow still emits the oversized carry as a line', () => {
+    const { lines, reader } = collect({ maxCarry: 5 });
+    reader.push('z'.repeat(9));
+    expect(lines).toEqual(['z'.repeat(9)]);
+  });
+});
+
 describe('createLineReader', () => {
   it('emits complete newline-terminated lines and holds the partial tail', () => {
     const { lines, reader } = collect();

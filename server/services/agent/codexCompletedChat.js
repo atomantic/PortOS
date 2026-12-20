@@ -11,7 +11,9 @@ import { sameCheckoutPath } from '../../lib/pathContainment.js';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const TIME_SLOP_MS = 5_000;
-const MAX_THREAD_PAGES = 10;
+const THREAD_PAGE_SIZE = 25;
+// 40 pages x 25 rows keeps the 1,000-thread scan depth of the previous 10 x 100.
+const MAX_THREAD_PAGES = 40;
 
 export async function prepareCodexChatBinding({ enabled, provider, workspacePath, headless }) {
   if (!enabled || !['cli', 'tui'].includes(provider?.type) || !isCodexCommand(provider.command) || !isAbsolute(workspacePath || '')
@@ -36,7 +38,7 @@ export async function archiveMarkedCodexThread({ request, binding, startedAt, co
   let cursor;
   let match = null;
   for (let page = 0; page < MAX_THREAD_PAGES; page++) {
-    const found = await request('thread/list', { cwd: binding.cwd, sourceKinds: [binding.sourceKind], limit: 100, ...(cursor && { cursor }) });
+    const found = await request('thread/list', { cwd: binding.cwd, sourceKinds: [binding.sourceKind], limit: THREAD_PAGE_SIZE, ...(cursor && { cursor }) });
     if (!Array.isArray(found?.data)) return null;
     for (const row of found.data) {
       if (typeof row.preview !== 'string' || row.preview.split(/\s/, 1)[0] !== codexRunMarker(binding.token)) continue;
@@ -139,5 +141,7 @@ export async function archiveCompletedCodexAgent(initial, repoResult) {
         && latest.agent.metadata.codexArchiveBinding.token === agent.metadata.codexArchiveBinding.token;
     },
   });
-  if (threadId) await updateAgent(agentId, { metadata: { codexArchivedAt: new Date().toISOString(), codexArchivedThreadId: threadId } });
+  if (!threadId) return;
+  await updateAgent(agentId, { metadata: { codexArchivedAt: new Date().toISOString(), codexArchivedThreadId: threadId } });
+  console.log(`🗄️ Codex chat archived for ${agentId} (thread ${threadId})`);
 }

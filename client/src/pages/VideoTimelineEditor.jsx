@@ -24,7 +24,7 @@ function TimelineProjectEditor({ projectId }) {
   const navigate = useNavigate();
   const {
     project, loading, error, lanes, selection, selected, metaFor, library,
-    setSelection, updateLanes, patchLane, removeFromLane, nameDraft, setNameDraft, renameProject,
+    setSelection, updateLanes, patchLane, removeFromLane, nameDraft, setNameDraft, renameProject, removeFinishing,
     isSegmentMissing, isOverlayMissing, isBedMissing, save,
   } = useTimelineProjectData(projectId);
   const { saveError, hasConflict, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
@@ -167,6 +167,23 @@ function TimelineProjectEditor({ projectId }) {
                 <span className="text-xs text-gray-500 hidden sm:inline truncate">
                   {segments.length} segments · {overlays.length} overlays · {audio.tracks.length} beds · {formatTimecode(total)}
                 </span>
+                {project.finishing && (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-gray-300"
+                    title="The render grades this cut with the film's look and its shots' own looks, timed to the prepared cut."
+                  >
+                    Film Look from Film
+                    <button
+                      type="button"
+                      onClick={removeFinishing}
+                      aria-label="Remove Film Look from this timeline"
+                      disabled={!!renderJobId || starting}
+                      className="px-1 text-gray-400 hover:text-white disabled:opacity-40"
+                    >
+                      Remove
+                    </button>
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button

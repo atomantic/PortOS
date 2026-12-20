@@ -9,6 +9,18 @@ export const CREATIVE_SOCKET_CONTRACTS = {
       properties: { workId: { type: 'string' }, artifactId: { type: ['string', 'null'] } },
     },
   },
+  'writers-room:work-changed': {
+    direction: 'server-to-client',
+    summary: "A work's saved state changed from any client: part is body (draft text, a new version or the active version), soundtrack, finishing, previz (one draft's Film slot) or meta (title, status, folder, kind, style); refetch or merge that part.",
+    payloadSchema: {
+      type: 'object', required: ['workId', 'draftId', 'part'], additionalProperties: false,
+      properties: {
+        workId: { type: 'string' },
+        draftId: { type: ['string', 'null'] },
+        part: { type: 'string', enum: ['body', 'soundtrack', 'finishing', 'previz', 'meta'] },
+      },
+    },
+  },
   'code-animation:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate bounded Code Animation job/project galleries and matching details after a durable change; kind "poster" means only the gallery thumbnail changed.',

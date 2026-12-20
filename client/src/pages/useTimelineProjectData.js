@@ -478,6 +478,26 @@ export function useTimelineProjectData(projectId) {
       });
   };
 
+  // The Film cut's look (Writers Room → Prepare cut). `null` removes it from this
+  // timeline only; undo writes the removed finishing back. Same tail as every save.
+  const writeFinishing = (finishing) => queueWrite(async () => {
+    const updated = await updateTimelineProject(projectId, {
+      finishing, expectedUpdatedAt: updatedAtRef.current,
+    }, { silent: true }).catch((err) => {
+      toast.error(`Couldn't update the film look: ${err.message}`);
+      return null;
+    });
+    if (!updated) return false;
+    updatedAtRef.current = updated.updatedAt;
+    setProject((p) => ({ ...p, finishing: updated.finishing ?? null, updatedAt: updated.updatedAt }));
+    return true;
+  });
+  const removeFinishing = async () => {
+    const removed = project?.finishing;
+    if (!removed || !await writeFinishing(null)) return;
+    showBoardUndoToast('Film Look removed', () => writeFinishing(removed));
+  };
+
   const flushForRender = () => {
     clearTimeout(saveTimerRef.current);
     saveTimerRef.current = null;
@@ -500,6 +520,7 @@ export function useTimelineProjectData(projectId) {
     nameDraft,
     setNameDraft,
     renameProject,
+    removeFinishing,
     metaFor,
     isSegmentMissing,
     isOverlayMissing,

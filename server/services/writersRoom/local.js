@@ -28,6 +28,7 @@ import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { mkdir, readFile } from 'fs/promises';
 import { dirname } from 'node:path';
 import { atomicWrite, ensureDir, rmGuarded } from '../../lib/fileUtils.js';
+import { writersRoomEvents } from '../writersRoomEvents.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { afterTransactionCommit } from '../../lib/db.js';
 import { journalConflict, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../../lib/conflictJournal.js';
@@ -508,6 +509,12 @@ export function resolveLiveMode(manifest) {
   };
 }
 
+// Tell open pages a work changed after its manifest is durable. `part` says which
+// view of the work moved: body | soundtrack | finishing | previz | meta.
+function announceWorkChanged(workId, draftId, part) {
+  writersRoomEvents.emit('work-changed', { workId, draftId: draftId ?? null, part });
+}
+
 export async function updateWork(id, patch) {
   return queueWorkWrite(id, async () => {
     const manifest = await getWork(id);
@@ -562,6 +569,7 @@ export async function updateWork(id, patch) {
       if (!folders.find((f) => f.id === patch.folderId)) throw notFound('Folder');
     }
     await saveManifest(id, next);
+    announceWorkChanged(id, null, 'meta');
     return next;
   });
 }
@@ -784,6 +792,7 @@ function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expe
       ? new Date(Math.max(Date.now(), (parseTsMs(manifest.updatedAt) ?? -Infinity) + 1)).toISOString()
       : nowIso();
     await saveManifest(workId, manifest);
+    announceWorkChanged(workId, targetId, 'body');
     console.log(`📝 wr: saved draft ${targetId.slice(0, 14)}… (${meta.wordCount} words)`);
     return { manifest, body: text };
   });
@@ -820,6 +829,7 @@ export function applyPulledDraftBody({ workId, draftId, sha256 }, bytes, source)
       });
     }
     await atomicWrite(path, bytes);
+    announceWorkChanged(workId, draftId, 'body');
     return true;
   }));
 }
@@ -856,6 +866,7 @@ export function snapshotDraft(workId, { label, baseDraft } = {}) {
       manifest.activeDraftVersionId = newDraftId;
       manifest.updatedAt = nowIso();
       await saveManifest(workId, manifest);
+      announceWorkChanged(workId, newDraftId, 'body');
       console.log(`📚 wr: snapshot ${draftLabel} for ${manifest.title}`);
       return manifest;
     });
@@ -869,6 +880,7 @@ export async function setActiveDraft(workId, draftId) {
     manifest.activeDraftVersionId = draftId;
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
+    announceWorkChanged(workId, draftId, 'body');
     return manifest;
   });
 }
@@ -898,6 +910,7 @@ export function saveDraftSoundtrack(workId, draftId, { tracks, baseRevision }) {
     draft.soundtrack = { revision: randomUUID(), tracks };
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
+    announceWorkChanged(workId, draftId, 'soundtrack');
     return draft.soundtrack;
   });
 }
@@ -927,6 +940,7 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, shots = {
     draft.finishing = { revision: randomUUID(), filmLook: cleanedLook, shots: cleanedShots };
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
+    announceWorkChanged(workId, draftId, 'finishing');
     return draft.finishing;
   });
 }
@@ -969,6 +983,7 @@ export function saveDraftPreviz(workId, draftId, { previz, baseRevision, baseCon
     draft.previz = { revision: randomUUID(), cast: previz.cast, shots: previz.shots };
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
+    announceWorkChanged(workId, draftId, 'previz');
     return draft.previz;
   });
 }
