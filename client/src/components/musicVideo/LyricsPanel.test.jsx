@@ -208,3 +208,21 @@ describe('LyricsPanel singer', () => {
     expect(onEditLocal).toHaveBeenCalledWith({ lyricCues: [{ ...project.lyricCues[0], voice: 'Singer B' }] });
   });
 });
+
+describe('LyricsPanel lines the sheet check could not confirm', () => {
+  const unconfirmedProject = { ...PROJECT, lyricCues: [{ ...PROJECT.lyricCues[0], unconfirmed: true }] };
+  it('drops the unconfirmed mark when the line time is edited', () => {
+    const { onEditLocal } = renderPanel({ project: unconfirmedProject });
+    fireEvent.change(screen.getByLabelText('Line 1 start (s)'), { target: { value: '1.5' } });
+    const [{ lyricCues }] = onEditLocal.mock.calls.at(-1);
+    expect(lyricCues[0].startSec).toBe(1.5);
+    expect('unconfirmed' in lyricCues[0]).toBe(false);
+  });
+  it('drops the unconfirmed mark when exact word times are saved', () => {
+    const { onSave } = renderPanel({ project: unconfirmedProject });
+    fireEvent.change(screen.getByLabelText('End of word 1 (walking), line 1'), { target: { value: '1.3' } });
+    fireEvent.change(screen.getByLabelText('Start of word 2 (home), line 1'), { target: { value: '1.3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save word times for line 1' }));
+    expect('unconfirmed' in onSave.mock.calls.at(-1)[0].lyricCues[0]).toBe(false);
+  });
+});

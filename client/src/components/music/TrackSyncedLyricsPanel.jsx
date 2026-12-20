@@ -85,7 +85,7 @@ export default function TrackSyncedLyricsPanel({ trackId, audioFilename, hasLyri
     const startSec = Math.round((audioRef.current?.currentTime ?? 0) * 100) / 100;
     const next = cues.map((cue, i) => {
       if (i !== index) return cue;
-      const { words, matched, suspect, silentWords, ...rest } = cue;
+      const { words, matched, suspect, unconfirmed, silentWords, ...rest } = cue;
       return { ...rest, startSec, endSec: typeof cue.endSec === 'number' && cue.endSec > startSec ? cue.endSec : null };
     });
     try {

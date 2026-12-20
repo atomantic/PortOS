@@ -195,6 +195,8 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
       if (Object.hasOwn(patch, 'text') && patch.text !== c.text) delete next.matched;
       if (Object.hasOwn(patch, 'words') && patch.words == null) delete next.words;
       if (Object.hasOwn(patch, 'text') || Object.hasOwn(patch, 'words')) delete next.silentWords;
+      // Retiming a line is listening to it: the check's "could not confirm" mark no longer applies.
+      if (['text', 'words', 'startSec', 'endSec'].some((key) => Object.hasOwn(patch, key))) delete next.unconfirmed;
       return next;
     }),
   });
@@ -228,6 +230,7 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
       if (cue.id !== id) return cue;
       const edited = { ...cue, words };
       delete edited.silentWords;
+      delete edited.unconfirmed;
       return edited;
     });
     onEditLocal({ lyricCues: next });

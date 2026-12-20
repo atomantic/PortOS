@@ -103,7 +103,7 @@ export const normalizeLyricCues = (cues) => normalizeList(cues, 'lc', (cue) => {
   return {
     text,
     ...(voice ? { voice } : {}),
-    ...(words ? { words, ...(cue.suspect === true ? { suspect: true } : {}), ...(silentWords.length ? { silentWords } : {}) } : {}),
+    ...(words ? { words, ...(cue.suspect === true ? { suspect: true } : {}), ...(cue.unconfirmed === true ? { unconfirmed: true } : {}), ...(silentWords.length ? { silentWords } : {}) } : {}),
     ...matched,
   };
 });
@@ -155,6 +155,7 @@ export function invalidateTimedText(project) {
     delete next.words;
     delete next.matched;
     delete next.suspect;
+    delete next.unconfirmed;
     delete next.silentWords;
     return next;
   }) : list);

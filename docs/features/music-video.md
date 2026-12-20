@@ -107,6 +107,13 @@ re-times the other words around them; a song revision carries them with their
 kept line. Re-aligning one line replaces it, after an inline confirm. Each word
 row in the exact-time editor has a Play button that previews the word on the
 Setup preview audio.
+Lines the sheet check could not hear (too few recognized words) are saved with
+`unconfirmed: true`, so they stay on the Time and verify listen list, with Play and
+Re-align, across reloads. The check leaves the timing verification as it was, since
+it learned nothing about those lines. **Sounds right** clears the mark, as does
+editing the line's text, time or words, re-aligning it, or a later check that hears
+it. Marking timing verified with lines still unconfirmed asks an inline confirm that
+names the count; the director can overrule the check.
 MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.
