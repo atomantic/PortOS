@@ -28,7 +28,7 @@ const KIND_ICONS = { 'cast-sets': Users, animatic: Film, treatment: FileText, st
 
 export const musicVideoDevArtifactAdapter = (projectId) => ({
   ownerId: projectId,
-  fileUrl: (artifactId, version = null) => musicVideoDevArtifactFileUrl(projectId, artifactId, version),
+  fileUrl: (artifactId, version = null, options) => musicVideoDevArtifactFileUrl(projectId, artifactId, version, options),
   kindLabels: DEV_ARTIFACT_KIND_LABELS,
   kindIcons: KIND_ICONS,
   accept: '.html,.htm,.md,.mp4,.png,.jpg,.jpeg',

@@ -37,4 +37,5 @@ export const musicVideoDevArtifactReviewSchema = z.object({
 
 export const musicVideoDevArtifactFileQuerySchema = z.object({
   version: z.coerce.number().int().min(1).max(1000).optional(),
+  size: z.enum(['thumb']).optional(),
 }).strict();

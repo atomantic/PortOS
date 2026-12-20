@@ -157,7 +157,7 @@ function CameoEditor({ project, cameo, coverage, onApply, onClose, disabled }) {
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
             {cameo.references.map((ref) => (
               <li key={ref.imageId} className="min-w-0 space-y-1">
-                <img src={imageSrc(ref.imageId)} alt="" className="aspect-square w-full rounded border border-port-border bg-black object-cover" />
+                <MediaImage thumbnail src={imageSrc(ref.imageId)} alt="" loading="lazy" className="aspect-square w-full rounded border border-port-border bg-black object-cover" />
                 <div className="flex flex-wrap gap-1">
                   <button type="button" className={BUTTON} onClick={() => save({ stillImageId: ref.imageId })} disabled={cameo.stillImageId === ref.imageId}>
                     {cameo.stillImageId === ref.imageId ? 'Still' : 'Use as still'}
