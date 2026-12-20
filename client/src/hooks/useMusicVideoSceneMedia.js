@@ -70,7 +70,7 @@ export const isOutsideReference = isOutsideMusicVideoReference;
  */
 const CAST_RELOAD_MIN_MS = 30_000;
 
-export default function useMusicVideoSceneMedia({ project, videoSettings, applyScenePatch, onReconciled } = {}) {
+export default function useMusicVideoSceneMedia({ project, videoSettings, applyScenePatch, onReconciled, beforeRender } = {}) {
   const frameBatch = useSceneBatch();
   const videoBatch = useSceneBatch();
   // The project's render list from the server (#24583): `{ queued, running, failed }` once read, null until then
@@ -283,6 +283,13 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     },
   };
 
+  // A render route reads the stored shot, so it waits for the shot's field saves still in flight.
+  // `beforeRender(sceneId)` returns a promise only while one is, keeping an idle render synchronous.
+  const afterShotSaves = (sceneId, send) => {
+    const saving = beforeRender?.(sceneId);
+    return saving ? saving.then(send) : send();
+  };
+
   const submitSceneFrame = (scene, slot, {
     revisionId, referenceImageId = null, refine = null, includeReferences = true,
     replaceSelection = false, thenClip = null, imageTarget = null, takeNote = true, lane,
@@ -291,7 +298,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     const refining = Boolean(refine?.trim() && referenceImageId);
     const projectId = project.id;
     const renderKey = lane.startScene(scene.sceneId);
-    return renderMusicVideoSceneFrame(projectId, scene.sceneId, {
+    return afterShotSaves(scene.sceneId, () => renderMusicVideoSceneFrame(projectId, scene.sceneId, {
       slot,
       ...(imageTarget?.mode ? { imageTarget } : {}),
       ...(refining ? { refine, referenceImageId, ...(includeReferences ? {} : { includeReferences: false }) } : referenceImageId ? { fromFrame: true, referenceImageId } : {}),
@@ -299,7 +306,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
       ...(revisionId ? { revisionId } : {}),
       ...(replaceSelection ? { select: true } : {}),
       ...(thenClip ? { thenClip } : {}),
-    }, { silent: true })
+    }, { silent: true }))
       .then(async (res) => {
         const stillRunning = res?.status === 'queued' || res?.status === 'running';
         if (stillRunning) {
@@ -393,7 +400,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     const built = buildSceneClipRequest({ scene, project, card, target, tier, revisionId, videoSettings, castMedia });
     if (built.error) { toast.error(built.error); return Promise.resolve({ ok: false }); }
     const renderKey = videoLane.startScene(scene.sceneId, { label: built.label });
-    return renderMusicVideoSceneClip(project.id, scene.sceneId, built.body, { silent: true })
+    return afterShotSaves(scene.sceneId, () => renderMusicVideoSceneClip(project.id, scene.sceneId, built.body, { silent: true }))
       .then((res) => trackVideoJob(res, scene.sceneId, renderKey))
       .catch((err) => handleVideoError(err, scene.sceneId, renderKey, 'Scene video generation failed'));
   };

@@ -11,6 +11,7 @@ export function ScenePromptField({ scene, layer, fromSheet, fieldId, applyPatch,
   const boardDirection = storyboardShotDirection(scene);
   const followsBoard = !!boardDirection && !scene.prompt?.trim();
   const isFootage = layer === 'footage';
+  const savePrompt = (text) => saveIfDirty('prompt', { prompt: boardDirection && text.trim() === boardDirection ? '' : text });
 
   return (
     <div className="space-y-1">
@@ -32,7 +33,8 @@ export function ScenePromptField({ scene, layer, fromSheet, fieldId, applyPatch,
         id={fieldId('prompt')}
         value={followsBoard ? boardDirection : scene.prompt || ''} rows={3}
         onCommit={(text) => { markDirty('prompt'); onEditLocal(scene.sceneId, { prompt: text }); }}
-        onBlur={(e) => saveIfDirty('prompt', { prompt: boardDirection && e.target.value.trim() === boardDirection ? '' : e.target.value })}
+        flushOnUnmount onFlush={savePrompt}
+        onBlur={(e) => savePrompt(e.target.value)}
         placeholder={isFootage ? 'What happens in this shot' : 'What this shot shows'}
         className="block w-full bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm"
       />
