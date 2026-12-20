@@ -30,8 +30,8 @@ function TextCompare({ owner, artifact, left, right }) {
   if (a.text === null || b.text === null) {
     return (
       <div className="grid gap-2 sm:grid-cols-2">
-        {a.text === null ? <MissingPane version={left.version} /> : <pre className="text-xs whitespace-pre-wrap">{a.text}</pre>}
-        {b.text === null ? <MissingPane version={right.version} /> : <pre className="text-xs whitespace-pre-wrap">{b.text}</pre>}
+        {a.text === null ? <MissingPane version={left.version} /> : <pre className="text-xs whitespace-pre-wrap break-words">{a.text}</pre>}
+        {b.text === null ? <MissingPane version={right.version} /> : <pre className="text-xs whitespace-pre-wrap break-words">{b.text}</pre>}
       </div>
     );
   }
