@@ -28,7 +28,7 @@ vi.mock('../services/writersRoom/local.js', async (importOriginal) => ({
   createWork: vi.fn(async ({ title, kind }) => ({ id: 'wr-work-1', title, kind })),
   saveDraftBody: vi.fn(async () => ({})),
 }));
-vi.mock('../services/musicVideo/projects.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createProject: vi.fn(async (input) => ({ id: 'mv-1', ...input })),
 }));
@@ -36,7 +36,7 @@ vi.mock('../services/musicVideo/projects.js', async (importOriginal) => ({
 import * as brainStorage from '../services/brain/brainStorage.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
-import { createProject } from '../services/musicVideo/projects.js';
+import { createProject } from '../services/musicVideo/projects/projects.js';
 import developRoutes from './brain.js';
 
 const app = express();

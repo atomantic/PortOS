@@ -48,7 +48,7 @@ export async function previewMusicVideoShot({ body, backend, sourceImagePath, co
   const { musicVideo } = body;
   if (!sourceImagePath) fail('Music Video scene render needs a resolvable reference frame.', 'MUSIC_VIDEO_SOURCE_REQUIRED');
   const [{ getProject }, { loadMusicVideoGreybox }, { composeShotPrompt }, { preparePerformanceShot }, { applyContinuityText }] = await Promise.all([
-    import('../musicVideo/projects.js'), import('../musicVideo/greyboxReferences.js'), import('../musicVideo/submissionGuards.js'),
+    import('../musicVideo/projects/projects.js'), import('../musicVideo/greyboxReferences.js'), import('../musicVideo/submissionGuards.js'),
     import('../musicVideo/performanceShot.js'), import('../continuityAudit/renderInputs.js'),
   ]);
   const project = await getProject(musicVideo.projectId);

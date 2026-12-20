@@ -13,7 +13,7 @@ import { canonicalThreadRefKind } from '../../lib/threadRefKinds.js';
 import * as brainStorage from './brainStorage.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../writersRoom/local.js';
-import { createProject } from '../musicVideo/projects.js';
+import { createProject } from '../musicVideo/projects/projects.js';
 
 const TARGETS = {
   screenplay: { refKind: 'work', nextAction: 'Write the opening scene' },
