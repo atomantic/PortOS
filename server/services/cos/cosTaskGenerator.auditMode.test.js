@@ -346,7 +346,8 @@ describe('issues-only audit dispatch never acquires code-shipping instructions (
     expect(prompt).toContain('## Completion (No Code Output)');
     const handoff = prompt.slice(prompt.indexOf('## Required audit assessment handoff'));
     expect(handoff).toContain(`category "${taskType}"`);
-    expect(handoff).toContain('summary AND exactly one single-line QUALITY_AUDIT_JSON:');
+    expect(handoff).toContain('top-level `auditQuality` key');
+    expect(handoff).toContain('legacy fallback');
     expect(prompt).not.toContain('write a one-line summary');
     expect(prompt).not.toContain('{modeInstructions}');
     expect(prompt).not.toContain('{trackerInstructions}');

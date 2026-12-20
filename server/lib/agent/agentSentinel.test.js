@@ -157,6 +157,13 @@ describe('agentSentinel', () => {
       expect(parseSentinelPayload(contents)).toEqual({ summary: 'nothing to file', payload: null });
     });
 
+    it('surfaces a top-level auditQuality object and ignores non-object values', () => {
+      const report = { version: 2, category: 'security' };
+      expect(parseSentinelPayload(JSON.stringify({ summary: 's', auditQuality: report }))).toEqual({ summary: 's', payload: null, auditQuality: report });
+      expect(parseSentinelPayload(JSON.stringify({ summary: 's', auditQuality: 'x' }))).toEqual({ summary: 's', payload: null });
+      expect(parseSentinelPayload(JSON.stringify({ summary: 's', auditQuality: [1] }))).toEqual({ summary: 's', payload: null });
+    });
+
     it('degrades malformed JSON that opens with { to text', () => {
       const broken = '{ not valid json';
       expect(parseSentinelPayload(broken)).toEqual({ summary: broken, payload: null });

@@ -311,12 +311,18 @@ function clampAuditSlice(slice) {
  * non-sensitive code (`missing-json-line`, `invalid-json`, `schema:<path>:<code>`, `category-mismatch`)
  * so a dropped report can say why it was dropped.
  */
-export function evaluateAuditQualityReport(summary, category) {
-  if (typeof summary !== 'string') return { reason: 'missing-json-line' };
-  const lines = summary.split(/\r?\n/).filter(line => line.startsWith(REPORT_PREFIX));
-  if (lines.length === 0) return { reason: 'missing-json-line' };
-  if (lines.length > 1) return { reason: 'duplicate-json-line' };
-  const raw = safeJSONParse(lines[0].slice(REPORT_PREFIX.length), null);
+export function evaluateAuditQualityReport(summary, category, auditQuality = null) {
+  let raw;
+  if (auditQuality && typeof auditQuality === 'object') {
+    // The sentinel's top-level object wins over a legacy summary line; structuredClone keeps the caller's copy unmutated.
+    raw = structuredClone(auditQuality);
+  } else {
+    if (typeof summary !== 'string') return { reason: 'missing-json-line' };
+    const lines = summary.split(/\r?\n/).filter(line => line.startsWith(REPORT_PREFIX));
+    if (lines.length === 0) return { reason: 'missing-json-line' };
+    if (lines.length > 1) return { reason: 'duplicate-json-line' };
+    raw = safeJSONParse(lines[0].slice(REPORT_PREFIX.length), null);
+  }
   if (!raw || typeof raw !== 'object') return { reason: 'invalid-json' };
   if (typeof raw.summary === 'string') raw.summary = sanitizeReportSummary(raw.summary);
   if (raw.version === 2 && typeof raw.slice === 'string') raw.slice = clampAuditSlice(raw.slice);
