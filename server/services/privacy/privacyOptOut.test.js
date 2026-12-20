@@ -280,6 +280,12 @@ describe('buildDisclosureSelection', () => {
     const { sources } = buildDisclosureSelection(vals);
     expect(vaultRecordIdsForDisclosure(sources, ['city', 'state', 'full_name', 'listing_url'])).toEqual(['a-cur', 'n1']);
   });
+  it('adds the records a listing URL was built from only when listing_url is disclosed', () => {
+    const { sources } = buildDisclosureSelection(vals);
+    expect(vaultRecordIdsForDisclosure(sources, ['full_name', 'listing_url'], ['a-old', 'n1'])).toEqual(['n1', 'a-old']);
+    expect(vaultRecordIdsForDisclosure(sources, ['full_name'], ['a-old'])).toEqual(['n1']);
+    expect(vaultRecordIdsForDisclosure(sources, ['full_name', 'listing_url'], undefined)).toEqual(['n1']);
+  });
 });
 
 describe('emailLane', () => {
@@ -355,6 +361,22 @@ describe('runOptOutPass', () => {
     const res = await runOptOutPass({ runVerification: false });
     expect(res.submitted[0].lane).toBe('email');
     expect(res.submitted[0].outcome).toBe('optout_in_progress');
+  });
+  it('cites the address behind a listing URL even when the disclosure picks a different one', async () => {
+    const vault = await import('./privacyVault.js');
+    vault.listScanEligibleValues.mockResolvedValue([
+      { id: 'n1', type: 'legal_name', value: 'Jane Q Doe' },
+      { id: 'a-old', type: 'address', value: '1 Elm St, Salem, OR 97301', status: 'previous' },
+      { id: 'a-cur', type: 'address', value: '1 Oak Ave, Portland, OR 97201', status: 'current' },
+    ]);
+    listBrokers.mockResolvedValue([{ id: 'peekyou', name: 'PeekYou', optout: { method: 'email', email: 'privacy@peekyou.example' }, disclosureFields: ['full_name', 'listing_url'], clusterParent: null }]);
+    listBrokerCases.mockResolvedValue([{
+      id: 'c1', brokerId: 'peekyou', state: 'found', evidence: {},
+      identity: { listing_urls: ['https://peekyou.example/Jane-Doe/OR'], source_record_ids: ['n1', 'a-old'] },
+    }]);
+    createDraft.mockClear();
+    await runOptOutPass({ runVerification: false });
+    expect(createDraft.mock.calls.at(-1)[0].privacyMeta.vaultRecordIds).toEqual(['n1', 'a-old']);
   });
   it('reads the auto-approve toggle from settings', async () => {
     const vault = await import('./privacyVault.js');

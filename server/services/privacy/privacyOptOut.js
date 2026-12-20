@@ -121,9 +121,14 @@ export function buildDisclosureSelection(scanValues = []) {
   return { payload, sources };
 }
 
-/** Deduplicated vault record ids behind the disclosed fields. Pure. */
-export function vaultRecordIdsForDisclosure(sources = {}, disclosedFields = []) {
-  return [...new Set(disclosedFields.map((f) => sources[f]).filter(Boolean))];
+/**
+ * Deduplicated vault record ids behind the disclosed fields. A listing URL was
+ * built by an earlier scan, possibly from a different name or address than the
+ * current disclosure picks, so it cites the records that scan recorded. Pure.
+ */
+export function vaultRecordIdsForDisclosure(sources = {}, disclosedFields = [], listingSourceIds = []) {
+  const listing = disclosedFields.includes('listing_url') && Array.isArray(listingSourceIds) ? listingSourceIds : [];
+  return [...new Set([...disclosedFields.map((f) => sources[f]), ...listing].filter(Boolean))];
 }
 
 /**
@@ -607,7 +612,7 @@ export async function runOptOutPass({
       continue;
     }
     const result = lane === 'email'
-      ? await emailLane(broker, kase, { disclosedFields, payload, vaultRecordIds: vaultRecordIdsForDisclosure(sources, disclosedFields), listingUrls, autoApprove, now })
+      ? await emailLane(broker, kase, { disclosedFields, payload, vaultRecordIds: vaultRecordIdsForDisclosure(sources, disclosedFields, kase.identity?.source_record_ids), listingUrls, autoApprove, now })
       : await webFormLane(broker, kase, { disclosedFields, now });
     if (result.outcome === 'account_required') {
       skipped += 1;

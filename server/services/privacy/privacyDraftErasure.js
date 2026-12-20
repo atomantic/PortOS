@@ -72,6 +72,12 @@ export function eraseSubjectDrafts(subjectId, legacyValues = []) {
   return eraseSelectedDrafts(d => metaOf(d).subjectId === subjectId, undefined, legacyValues);
 }
 
+/** Return a subject's opt-out cases whose queued draft no longer exists to `found`. */
+export async function recoverSubjectOptOutDrafts(subjectId) {
+  const { listOptOutDraftCases } = await import('./privacyBrokers.js');
+  return recoverMissingOptOutDrafts(await listOptOutDraftCases(subjectId));
+}
+
 export async function revokeOptOutDrafts(subjectId) {
   const { listOptOutDraftCases } = await import('./privacyBrokers.js');
   const cases = await listOptOutDraftCases(subjectId);
@@ -94,10 +100,14 @@ export function eraseVaultRecordDrafts(vaultRecordId, legacyValues, scope = {}) 
   return eraseDraftsCitingVaultRecord(vaultRecordId, scope, undefined, legacyValues);
 }
 
-export function eraseVaultRecordOptOutDrafts(vaultRecordId, scope) {
+// `legacyValues` also catch drafts whose provenance omits the record, e.g. a
+// listing URL built from an older address than the one the disclosure cites.
+// Case recovery is the caller's job (recoverSubjectOptOutDrafts): inside a
+// transaction it would wait on case rows that transaction holds.
+export function eraseVaultRecordOptOutDrafts(vaultRecordId, legacyValues, scope) {
   return eraseDraftsCitingVaultRecord(vaultRecordId, scope, {
     onlyUnsent: true, generatedBy: ['privacy-optout'],
-  });
+  }, legacyValues);
 }
 
 export function eraseCaseDrafts(caseId, draftId = null) {

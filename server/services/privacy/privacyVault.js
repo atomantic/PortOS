@@ -175,7 +175,8 @@ async function draftScrubNeedles(row) {
 }
 
 export async function updateVaultRecord(id, patch) {
-  return withTransaction(async (client) => {
+  let revokedOptOutSubjectId = null;
+  const updated = await withTransaction(async (client) => {
     // Row lock: label PATCH + value PATCH from different UI affordances can
     // race a read-modify-write; FOR UPDATE serializes writes to one record.
     const sel = await client.query(
@@ -215,20 +216,31 @@ export async function updateVaultRecord(id, patch) {
       params,
     );
     if (patch.value !== undefined || patch.shareWithTwin === false) await scrubVaultRecord(existing);
-    if (patch.value !== undefined && EVIDENCE_SOURCE_TYPES.has(existing.type)) {
+    const revokedScanUse = existing.use_for_scans && !rows[0].use_for_scans;
+    // A value edit or a scan revocation both leave the old value in the sealed
+    // case evidence (matched name/location, listing URLs built from them).
+    if ((patch.value !== undefined || revokedScanUse) && EVIDENCE_SOURCE_TYPES.has(existing.type)) {
       const { clearSubjectIdentityEvidence } = await import('./privacyBrokers.js');
       await clearSubjectIdentityEvidence(existing.subject_id, { client });
     }
     if (patch.value !== undefined) {
       const { eraseVaultRecordDrafts } = await import('./privacyDraftErasure.js');
       await eraseVaultRecordDrafts(id, await draftScrubNeedles(existing), { subjectId: existing.subject_id, client });
-    } else if (existing.use_for_scans && !rows[0].use_for_scans) {
+    } else if (revokedScanUse) {
       const { eraseVaultRecordOptOutDrafts } = await import('./privacyDraftErasure.js');
-      await eraseVaultRecordOptOutDrafts(id, { subjectId: existing.subject_id, client });
+      await eraseVaultRecordOptOutDrafts(id, await draftScrubNeedles(existing), { subjectId: existing.subject_id, client });
+      revokedOptOutSubjectId = existing.subject_id;
     }
     console.log(`🔐 Updated vault record ${id} (type=${existing.type})`);
     return rowToRecord(rows[0]);
   });
+  // After commit: recovery transitions cases on its own connection, which would
+  // block on the case rows this transaction just rewrote.
+  if (revokedOptOutSubjectId) {
+    const { recoverSubjectOptOutDrafts } = await import('./privacyDraftErasure.js');
+    await recoverSubjectOptOutDrafts(revokedOptOutSubjectId);
+  }
+  return updated;
 }
 
 // Vault types whose values a scan copies into broker-case evidence (the
