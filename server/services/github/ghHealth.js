@@ -118,6 +118,18 @@ export function classifyGhProbe({ code = null, stderr = '', spawnError = null } 
 }
 
 /**
+ * Classify an `execGh` rejection: a non-zero exit by its stderr, a spawn
+ * failure by its errno code, anything else by its message. A gh timeout carries
+ * the HTTP code GATEWAY_TIMEOUT rather than a spawn errno, so its message is
+ * what marks the call as unreachable.
+ */
+export function classifyGhError(error) {
+  if (error?.ghExitCode !== undefined) return classifyGhProbe({ code: error.ghExitCode, stderr: error.ghStderr });
+  if (error?.code && error.code !== 'GATEWAY_TIMEOUT') return classifyGhProbe({ spawnError: error });
+  return classifyGhProbe({ code: null, stderr: error?.message });
+}
+
+/**
  * Human-readable remedy for a given probe status. Kept beside the classifier so
  * the message and the state it describes cannot drift apart.
  */
@@ -254,11 +266,7 @@ export async function getGitHubAuthStatus({ env = process.env } = {}) {
     return { authenticated: true, status: 'ok', login: attempt.login, credentialSource, remedy: null };
   }
 
-  const classified = attempt.error?.ghExitCode !== undefined
-    ? classifyGhProbe({ code: attempt.error.ghExitCode, stderr: attempt.error.ghStderr })
-    : attempt.error?.code
-      ? classifyGhProbe({ spawnError: attempt.error })
-      : classifyGhProbe({ code: null, stderr: attempt.error?.message });
+  const classified = classifyGhError(attempt.error);
   const status = classified.status === 'ok' ? 'error' : classified.status;
   return {
     authenticated: false,

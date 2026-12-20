@@ -1,13 +1,17 @@
 import express from '../lib/http/index.js';
+import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
+import { spawn } from '../lib/childProcess.js';
+import { __resetGhCallBackoff, execGh } from '../services/github/ghCli.js';
 import * as github from '../services/github/github.js';
 import * as audit from '../services/github/githubNotificationAudit.js';
 import * as deployment from '../services/github/githubNotificationDeployment.js';
 import * as notifications from '../services/github/githubNotifications.js';
 import router from './github.js';
 
+vi.mock('../lib/childProcess.js', async (importOriginal) => ({ ...await importOriginal(), spawn: vi.fn() }));
 vi.mock('../services/github/github.js', () => ({
   getRepos: vi.fn(),
   syncRepos: vi.fn(),
@@ -321,5 +325,77 @@ describe('GitHub routes', () => {
     const { status, body } = await request(app).post(`${base}/notifications/clear-finished`).send({});
     expect(status).toBe(200);
     expect(body).toEqual(partial);
+  });
+});
+
+// The services are mocked, so each rejection below is produced by the real
+// `execGh` classifier from a faked `gh` child and handed to the route.
+const ghChild = () => Object.assign(new EventEmitter(), {
+  stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: Object.assign(new EventEmitter(), { end: vi.fn() }), kill: vi.fn(),
+});
+const ghFailure = async ({ stderr = '', exit = 1, spawnError, hang = false }) => {
+  const child = ghChild();
+  spawn.mockReturnValueOnce(child);
+  vi.useFakeTimers();
+  const pending = execGh(['api', 'example'], 10).catch((err) => err);
+  if (hang) vi.advanceTimersByTime(10);
+  else if (spawnError) child.emit('error', spawnError);
+  else { child.stderr.emit('data', Buffer.from(stderr)); child.emit('close', exit); }
+  const error = await pending;
+  vi.useRealTimers();
+  return error;
+};
+
+describe('GitHub routes answer gh failures with typed HTTP statuses', () => {
+  const routes = [
+    { method: 'post', path: '/repos/sync', service: github.syncRepos },
+    { method: 'post', path: `${repoPath}/archive`, service: github.setRepoArchived },
+    { method: 'post', path: threadPath, service: notifications.applyNotificationAction, input: { action: 'done' } },
+  ];
+  const failures = [
+    { name: 'rate limit', failure: { stderr: 'HTTP 403: API rate limit exceeded for user ID 1' }, status: 503, code: 'GITHUB_QUOTA_WAIT' },
+    { name: 'upstream error', failure: { stderr: 'HTTP 500: Server Error' }, status: 502, code: 'GITHUB_UPSTREAM_ERROR' },
+    { name: 'not found', failure: { stderr: 'HTTP 404: Not Found' }, status: 404, code: 'GITHUB_NOT_FOUND' },
+    { name: 'forbidden', failure: { stderr: 'HTTP 403: Resource not accessible by integration' }, status: 403, code: 'GITHUB_FORBIDDEN' },
+    { name: 'timeout', failure: { hang: true }, status: 504, code: 'GATEWAY_TIMEOUT' },
+  ];
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    __resetGhCallBackoff();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  for (const { method, path, service, input } of routes) {
+    it.each(failures)(`$method ${path} returns $status for a gh $name`, async ({ failure, status, code }) => {
+      service.mockRejectedValue(await ghFailure(failure));
+      const res = await request(app)[method](`${base}${path}`).send(input);
+      expect(res.status).toBe(status);
+      expect(res.body.code).toBe(code);
+    });
+  }
+
+  it('carries retryAt in the error envelope context for a rate limit', async () => {
+    const error = await ghFailure({ stderr: 'HTTP 403: API rate limit exceeded for user ID 1' });
+    github.syncRepos.mockRejectedValue(error);
+    const { status, body } = await request(app).post(`${base}/repos/sync`);
+    expect(status).toBe(503);
+    expect(body.context).toEqual({ retryAt: error.retryAt });
+    expect(error.retryAt).toBeGreaterThan(Date.now());
+  });
+
+  it('answers 403 with the missing scopes for a token that lacks one', async () => {
+    github.syncRepos.mockRejectedValue(await ghFailure({ stderr: 'error: missing required scopes [workflow]' }));
+    const { status, body } = await request(app).post(`${base}/repos/sync`);
+    expect(status).toBe(403);
+    expect(body).toMatchObject({ code: 'GITHUB_MISSING_SCOPE', context: { scopes: ['workflow'] } });
+  });
+
+  it('answers 503 with a readable message when gh is not installed', async () => {
+    github.syncRepos.mockRejectedValue(await ghFailure({ spawnError: Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }) }));
+    const { status, body } = await request(app).post(`${base}/repos/sync`);
+    expect(status).toBe(503);
+    expect(body.error).toBe('GitHub CLI (gh) is not installed on this host');
   });
 });
