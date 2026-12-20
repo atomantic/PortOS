@@ -34,7 +34,7 @@ function showCreationForm() {
 async function chooseReference(query) {
   fireEvent.click(screen.getByRole('button', { name: 'Choose reference from Media History' }));
   fireEvent.change(screen.getByLabelText('Search gallery'), { target: { value: query } });
-  fireEvent.click(await screen.findByRole('button', { name: historyImage.prompt }));
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(historyImage.prompt) }));
 }
 
 beforeEach(() => {

@@ -87,7 +87,7 @@ describe('URL-backed media filters', () => {
     ['/media/gallery', true, 'gallery'],
   ])('stores filters on %s and restores them through navigation and remount', async (path, galleryRoute, label) => {
     const { unmount } = openTracked(path, { galleryRoute });
-    await screen.findByRole('button', { name: 'Picture 0' });
+    await screen.findByRole('button', { name: galleryRoute ? 'Preview image: Picture 0' : 'Picture 0' });
     fireEvent.change(screen.getByRole('searchbox', { name: `Search media ${label}` }), { target: { value: 'Picture 6' } });
     fireEvent.change(await screen.findByRole('combobox', { name: 'Filter by collection' }), { target: { value: 'col-1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
@@ -535,7 +535,7 @@ describe('remote video delete', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel pending delete' }));
       await waitFor(() => expect(screen.queryByText(/^Delete pending on/)).toBeNull());
       expect(deleteApi.cancelVideoPendingDelete).toHaveBeenCalledWith('v1', { silent: true });
-      expect(screen.getByRole('button', { name: 'Clip one' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Preview video: Clip one' })).toBeInTheDocument();
     } finally {
       localStorage.removeItem('portos:mediaHistoryGalleryView');
     }
@@ -633,7 +633,7 @@ describe('gallery route and view', () => {
   it('opens in a full-bleed tile grid on /media/gallery without History-only tools, and tiles open the preview', async () => {
     rows = rows.slice(0, 2);
     open(GALLERY_ROUTE, { galleryRoute: true });
-    const tile = await screen.findByRole('button', { name: 'Picture 0' });
+    const tile = await screen.findByRole('button', { name: 'Preview image: Picture 0' });
     expect(screen.getByTestId('grid')).toHaveAttribute('data-estimate-extra', '0');
     for (const name of ['Stitch', 'Verify Images', 'Hosting']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByText(/import/i)).toBeNull();
@@ -656,7 +656,7 @@ describe('gallery route and view', () => {
     rows = rows.slice(0, 2);
     localStorage.setItem('portos:mediaHistoryGalleryView', '1');
     open();
-    await screen.findByRole('button', { name: 'Picture 0' });
+    await screen.findByRole('button', { name: 'Preview image: Picture 0' });
     expect(screen.getByRole('button', { name: 'Gallery', pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Grid density' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
@@ -666,7 +666,7 @@ describe('gallery route and view', () => {
     rows = rows.slice(0, 2);
     localStorage.setItem('portos:mediaHistoryGalleryView', '1');
     open('/media/gallery', { galleryRoute: true });
-    await screen.findByRole('button', { name: 'Picture 0' });
+    await screen.findByRole('button', { name: 'Preview image: Picture 0' });
     fireEvent.click(screen.getByRole('button', { name: 'Gallery', pressed: true }));
     expect(await screen.findByRole('button', { name: 'Stitch' })).toBeInTheDocument();
     expect(localStorage.getItem('portos:mediaHistoryGalleryView')).toBe('1');
@@ -678,7 +678,7 @@ describe('gallery route and view', () => {
     deleteImage.mockResolvedValue({ ok: true, status: 'pending', pendingDelete: { peerId: 'rec-peer', queuedAt: '2026-01-03T00:00:00.000Z' }, peerName: 'Example Peer' });
     deleteApi.cancelImagePendingDelete.mockResolvedValue({ ok: true, cancelled: true });
     open('/media/gallery', { galleryRoute: true });
-    fireEvent.click(await screen.findByRole('button', { name: 'Picture A' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview image: Picture A' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete from preview' }));
     expect((await screen.findByText('Delete pending on Example Peer')).closest('[role="status"]')).not.toBeNull();
     expect(deleteImage).toHaveBeenCalledWith('a.png', { silent: true, force: false });
@@ -715,7 +715,7 @@ describe('gallery route and view', () => {
     rows = rows.slice(0, 1);
     uploadGalleryImage.mockResolvedValue({ filename: 'uploaded-char.png', path: '/data/images/uploaded-char.png' });
     const { container } = open(GALLERY_ROUTE, { galleryRoute: true });
-    await screen.findByRole('button', { name: 'Picture 0' });
+    await screen.findByRole('button', { name: 'Preview image: Picture 0' });
     const input = container.querySelector('input[type="file"]');
     const file = new File(['png'], 'hero.png', { type: 'image/png' });
     fireEvent.change(input, { target: { files: [file] } });
