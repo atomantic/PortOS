@@ -12,7 +12,7 @@ vi.mock('./codeRender.js', async (load) => ({
 
 const { SEEKED_RENDERERS, seekedRendererFor } = await import('./seekedRenderers.js');
 const { documentRenderInitScripts } = await import('./documentRender.js');
-const { renderSeekedWindow } = await import('./excerptRender.js');
+const { renderSeekedWindow } = await import('./render/excerptRender.js');
 
 // A neutral look and no title card would make an empty list match trivially, so grade it and title it.
 const graded = {

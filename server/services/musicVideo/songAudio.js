@@ -5,7 +5,7 @@
  */
 import { songAudioChange, keepSongTimingPatch } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { getTrack } from '../tracks/index.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 
 /** Basename of the project's current master audio, or null when it has none (or its track is gone). */
 export async function currentMasterFilename(project) {

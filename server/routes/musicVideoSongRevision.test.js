@@ -11,7 +11,7 @@ vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({}))
 const analyzers = vi.hoisted(() => ({ auto: vi.fn(), manual: vi.fn() }));
 vi.mock('../services/musicVideo/audioAnalysis.js', async (original) => ({ ...(await original()), analyzeAudioFile: analyzers.auto, analyzeAudioFileManual: analyzers.manual }));
 const { default: routes } = await import('./musicVideo/index.js');
-const store = await import('../services/musicVideo/projects.js');
+const store = await import('../services/musicVideo/projects/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const service = await import('../services/musicVideo/songRevision.js');
 const { captureMusicVideoEvidence } = await import('../lib/musicVideo/musicVideoDependencies.js');

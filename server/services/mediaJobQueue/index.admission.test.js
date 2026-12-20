@@ -246,7 +246,7 @@ describe('mediaJobQueue', () => {
   });
 
   it('blocks guide generation and rechecks media policy before delayed provider dispatch', async () => {
-    const { getProject } = await import('../musicVideo/projects.js');
+    const { getProject } = await import('../musicVideo/projects/projects.js');
     const request = { kind: 'image', params: { prompt: 'Synthetic guide', musicVideo: { projectId: 'mv-example', castAndSets: { key: 'guide' } } } };
     getProject.mockResolvedValueOnce({ mediaMode: 'code-only' });
     await expect(mediaJobQueue.enqueueJob(request)).rejects.toMatchObject({ code: 'MUSIC_VIDEO_MEDIA_POLICY' });
@@ -260,7 +260,7 @@ describe('mediaJobQueue', () => {
 
   // Uniquely catches an unapproved catalog check-in refusing the owner's render, or a catalog edit while queued slipping through.
   it('dispatches on an unapproved catalog check-in but refuses one whose catalog changed while queued', async () => {
-    const { getProject } = await import('../musicVideo/projects.js');
+    const { getProject } = await import('../musicVideo/projects/projects.js');
     const project = { castAndSets: { source: 'catalog', catalogCheckin: { approved: true, problems: [], basis: 'original' } } };
     const unapproved = { castAndSets: { source: 'catalog', catalogCheckin: { approved: false, problems: [], basis: 'original' } } };
     const request = { kind: 'image', params: { prompt: 'Synthetic scene', musicVideo: { projectId: 'mv-example', sceneId: 'scene-example' } } };
@@ -282,7 +282,7 @@ describe('mediaJobQueue', () => {
   });
 
   it('admits release cover art for a code-only video: the cover is not footage in it', async () => {
-    const { getProject } = await import('../musicVideo/projects.js');
+    const { getProject } = await import('../musicVideo/projects/projects.js');
     getProject.mockClear();
     const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'Synthetic cover', musicVideo: { projectId: 'mv-example', coverArt: { requestId: 'req-example' } } } });
     expect(mediaJobQueue.getJob(jobId)).toBeTruthy();

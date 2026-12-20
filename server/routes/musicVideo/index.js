@@ -42,11 +42,11 @@ import {
   updateProject,
   deleteProject,
   mutateProjectRecord,
-} from '../../services/musicVideo/projects.js';
+} from '../../services/musicVideo/projects/projects.js';
 import { updateProject as updateProjectEdit, previewProjectPacingRecut, recutProjectToPacing } from '../../services/musicVideo/projects/projectBoardEdits.js';
 import { listProjectCompletion, cloneProject } from '../../services/musicVideo/projects/projectFilmActions.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
-import { resolveRenderVideoFile } from '../../services/musicVideo/finalRenderFile.js';
+import { resolveRenderVideoFile } from '../../services/musicVideo/render/finalRenderFile.js';
 import { labelProjectReferences } from '../../services/musicVideo/referenceLabels.js';
 import { getActiveMidiTranscriptionJobId } from '../../services/audioMidiTranscription.js';
 import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.js';

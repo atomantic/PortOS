@@ -42,7 +42,7 @@ vi.mock('./catalogCheckin.js', async (importOriginal) => {
   };
 });
 
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const { importDevArtifact, saveGeneratedDevArtifact } = await import('./devArtifactService.js');
 const { resolveDevArtifactFile } = await import('./devArtifactStore.js');
 const { default: musicVideoDevArtifactRoutes } = await import('../../routes/musicVideoDevArtifacts.js');

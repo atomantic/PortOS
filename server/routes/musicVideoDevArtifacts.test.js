@@ -46,7 +46,7 @@ vi.mock('../services/htmlComposition/browser.js', async () => {
 });
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 
 const app = express();
 app.use(express.json());

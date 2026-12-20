@@ -20,7 +20,7 @@ vi.mock('../catalog/catalogDB.js', () => catalog);
 const getProject = vi.fn(async () => null);
 const clipQueue = vi.hoisted(() => ({ submit: vi.fn(async () => ({ jobId: 'synthetic-clip-job' })) }));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: clipQueue.submit }));
-vi.mock('./projects.js', () => ({ getProject: (...args) => getProject(...args) }));
+vi.mock('./projects/projects.js', () => ({ getProject: (...args) => getProject(...args) }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' } } })) }));
 vi.mock('../universeBuilder/crud.js', () => ({ getUniverseRenderPin: vi.fn(async () => null), getUniverseVisualProfile: vi.fn(async () => null) }));
 vi.mock('../storyboards/index.js', () => ({ getStoryboard: vi.fn(async () => null) }));

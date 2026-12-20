@@ -22,7 +22,7 @@ vi.mock('../videoGen/realesrganUpscaleJob.js', () => ({ enqueueRealesrganUpscale
 vi.mock('../videoGen/upscaleJob.js', () => ({ enqueueLtxUpscale }));
 const renderSceneClips = vi.fn();
 const upscaleHistoryItem = vi.fn();
-vi.mock('./projects.js', () => ({ mutateProjectRecord, appendSceneTakes: (...a) => appendSceneTakes(...a) }));
+vi.mock('./projects/projects.js', () => ({ mutateProjectRecord, appendSceneTakes: (...a) => appendSceneTakes(...a) }));
 vi.mock('./requireProject.js', () => ({ requireProject: async () => state.project }));
 vi.mock('./sceneCardRender.js', () => ({ renderSceneClips: (...a) => renderSceneClips(...a) }));
 vi.mock('../videoGen/upscaleVideo.js', () => ({ upscaleHistoryItem, planUpscaleHistoryItem }));

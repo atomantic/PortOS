@@ -8,7 +8,7 @@ import { errorMiddleware, ServerError } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
 const { renderMusicVideo } = vi.hoisted(() => ({ renderMusicVideo: vi.fn() }));
-vi.mock('../../services/musicVideo/render.js', () => ({ renderMusicVideo }));
+vi.mock('../../services/musicVideo/render/render.js', () => ({ renderMusicVideo }));
 
 const { default: router } = await import('./render.js');
 const app = express();

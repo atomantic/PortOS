@@ -26,9 +26,9 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { isPreMusicShot } from '../../../lib/musicVideo/musicVideoColdOpen.js';
 import { captureMusicVideoEvidence, musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
-import { resolveRenderVideoFile } from '../finalRenderFile.js';
+import { resolveRenderVideoFile } from '../render/finalRenderFile.js';
 import { requireProject } from '../requireProject.js';
-import { shotSegmentDir } from '../shotSegmentPaths.js';
+import { shotSegmentDir } from '../render/shotSegmentPaths.js';
 
 const SHOT_PREVIEW_VERSION = 1;
 const DEFAULT_FPS = 24;
@@ -128,7 +128,7 @@ async function loadProjectAndScene(projectId, sceneId) {
 }
 
 async function composedShotPreview(project, scene, options) {
-  const { planShotSegments, segmentRendered } = await import('../shotSegments.js');
+  const { planShotSegments, segmentRendered } = await import('../render/shotSegments.js');
   const plan = await planShotSegments(project, { decode: false, ...options }).catch((err) => {
     if (!err?.status || err.status >= 500) throw err;
     return null;
@@ -258,7 +258,7 @@ export async function renderShotFinalPreview(projectId, sceneId, { signal } = {}
   const { project, scene } = await loadProjectAndScene(projectId, sceneId);
   const mode = project.composition?.mode || 'concat';
   if (mode === 'composed') {
-    const { planShotSegments, renderSegment } = await import('../shotSegments.js');
+    const { planShotSegments, renderSegment } = await import('../render/shotSegments.js');
     const plan = await planShotSegments(project);
     const segments = plan.segments.filter((segment) => segment.sceneId === scene.sceneId);
     if (!segments.length) {

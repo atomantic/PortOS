@@ -329,7 +329,7 @@ it('promotes twice with independent sources/options, unsynced song timing and no
   expect(readFileSync(join(sourceDir, 'song.json'), 'utf8')).toBe(songBefore);
   expect(JSON.parse(readFileSync(manifestPath))).toEqual(manifest);
   // After analysis the normal sync replaces the copied inventory and maps the new Board.
-  const { setProjectAnalysis } = await import('../services/musicVideo/projects.js');
+  const { setProjectAnalysis } = await import('../services/musicVideo/projects/projects.js');
   await setProjectAnalysis(first.body.project.id, { durationSec: 6, bpm: 120, beats: [], downbeats: [], sections: [] });
   const synced = await post(`${targetApi}/sync`);
   expect(synced.status).toBe(202);
@@ -348,7 +348,7 @@ it('removes an incomplete promotion when source lineage cannot be saved', async 
   mutateFilmProject.mockRejectedValueOnce(new Error('Synthetic lineage write failure'));
   const response = await post(`${base()}/promote`, { uploadedAudioFilename: 'example.wav' });
   expect(response.status).toBe(500);
-  const { listProjects } = await import('../services/musicVideo/projects.js');
+  const { listProjects } = await import('../services/musicVideo/projects/projects.js');
   expect(await listProjects()).toEqual([]);
   const targets = readdirSync(join(ROOT(), 'music-video'));
   expect(targets.every(target => !existsSync(join(ROOT(), 'music-video', target, 'blender')))).toBe(true);

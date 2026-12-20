@@ -27,7 +27,7 @@ vi.mock('./history.js', () => ({
   getHistory: vi.fn().mockResolvedValue({ entries: [] })
 }))
 
-vi.mock('./musicVideo/projects.js', () => ({
+vi.mock('./musicVideo/projects/projects.js', () => ({
   listProjects: vi.fn().mockResolvedValue([])
 }))
 
@@ -62,7 +62,7 @@ import { searchBM25 } from './memory/memoryBM25.js'
 import { getMemories, ensureBackend, hybridSearchMemories } from './memory/memoryBackend.js'
 import { getAllApps } from './apps.js'
 import { getHistory } from './history.js'
-import { listProjects as listMusicVideoProjects } from './musicVideo/projects.js'
+import { listProjects as listMusicVideoProjects } from './musicVideo/projects/projects.js'
 
 // Per-type record fixtures the mocked brainStorage.getAll serves.
 let brainRecords = {}

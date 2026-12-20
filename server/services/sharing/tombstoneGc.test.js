@@ -46,7 +46,7 @@ vi.mock('../creativeDirector/local.js', () => ({
   pruneTombstonedProjects: vi.fn().mockResolvedValue({ pruned: 0 }),
   listProjectIds: vi.fn().mockResolvedValue([]),
 }));
-vi.mock('../musicVideo/projects.js', () => ({
+vi.mock('../musicVideo/projects/projects.js', () => ({
   pruneTombstonedProjects: vi.fn().mockResolvedValue({ pruned: 0 }),
   listProjectIds: vi.fn().mockResolvedValue([]),
 }));
@@ -127,7 +127,7 @@ import { pruneTombstonedArtists, listArtistIds } from '../artists/index.js';
 import { pruneTombstonedAlbums, listAlbumIds } from '../albums/index.js';
 import { pruneTombstonedTracks, listTrackIds } from '../tracks/index.js';
 import { pruneTombstonedProjects } from '../creativeDirector/local.js';
-import { pruneTombstonedProjects as pruneTombstonedMusicVideoProjects } from '../musicVideo/projects.js';
+import { pruneTombstonedProjects as pruneTombstonedMusicVideoProjects } from '../musicVideo/projects/projects.js';
 import { pruneTombstonedBoards } from '../moodBoard/index.js';
 import { pruneTombstonedLooms, listLooms } from '../fableLoom/records.js';
 import { listLiveIds as listLiveLoomIds, listIds as listLoomIds } from '../fableLoom/store.js';

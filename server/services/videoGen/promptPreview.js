@@ -43,7 +43,7 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     throw new ServerError('Prompt preview covers only a Music Video shot sent as its card sends it (musicVideo.compose and musicVideo.promptAsTyped); preview FableLoom scenes from their own card', { status: 400, code: 'VALIDATION_ERROR' });
   }
   if (body.musicVideo) {
-    const { applyProjectRenderPool } = await import('../musicVideo/renderPool.js');
+    const { applyProjectRenderPool } = await import('../musicVideo/render/renderPool.js');
     body = await applyProjectRenderPool(body);
   }
   const uploads = Object.fromEntries(previewUploads.map((field) => [field, {}]));
@@ -89,7 +89,7 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     if (body.musicVideo) {
       if (!sourceImagePath) throw new ServerError('Music Video scene render needs a resolvable reference frame.', { status: 400, code: 'MUSIC_VIDEO_SOURCE_REQUIRED' });
       const [{ getProject }, { loadMusicVideoGreybox }, { composeShotPrompt }, { musicVideoClipCastReferences }] = await Promise.all([
-        import('../musicVideo/projects.js'), import('../musicVideo/greyboxReferences.js'),
+        import('../musicVideo/projects/projects.js'), import('../musicVideo/greyboxReferences.js'),
         import('../musicVideo/submissionGuards.js'), import('../musicVideo/clipCastReferences.js'),
       ]);
       const project = await getProject(body.musicVideo.projectId);

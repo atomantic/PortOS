@@ -13,7 +13,7 @@ vi.mock('../services/settings.js', async () => {
 });
 
 const { default: router } = await import('./musicVideoMakingOfStory.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { sanitizeRecordForWire } = await import('../lib/syncWire.js');
 const { formatMakingOfPostCopy } = await import('../lib/musicVideo/musicVideoMakingOfStory.js');
 

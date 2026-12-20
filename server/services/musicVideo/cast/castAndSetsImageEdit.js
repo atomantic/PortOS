@@ -5,7 +5,7 @@ import { buildCastSetsImageEditPrompt } from '../../../lib/musicVideo/musicVideo
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { castSetsInspectionInputs, castSetsImageEditInputs, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
-import { mutateProjectRecord } from '../projects.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { findProductionRun, reserveProductionStep, settleProductionStep } from '../production/production.js';
 

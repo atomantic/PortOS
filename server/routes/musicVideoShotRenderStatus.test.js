@@ -28,7 +28,7 @@ const project = {
   uploadedAudioFilename: 'song.wav',
   scenes: [{ sceneId: 'shot-1', order: 0, videoHistoryId: 'take-1' }],
 };
-vi.mock('../services/musicVideo/projects.js', async original => ({
+vi.mock('../services/musicVideo/projects/projects.js', async original => ({
   ...await original(),
   getProject: async id => id === project.id ? project : null,
 }));
@@ -39,7 +39,7 @@ vi.mock('../services/videoGen/history.js', async original => ({
 
 const { default: router } = await import('./musicVideo/mediaPool.js');
 const { PATHS } = await import('../lib/paths.js');
-const { shotSegmentDir } = await import('../services/musicVideo/shotSegments.js');
+const { shotSegmentDir } = await import('../services/musicVideo/render/shotSegments.js');
 const clipPath = join(PATHS.videos, 'clip.mp4');
 const audioPath = join(PATHS.music, 'song.wav');
 const app = express();

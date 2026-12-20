@@ -3,8 +3,8 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { startStemSeparation } from '../stemSeparation/index.js';
-import { createProjectJobRunner } from './projectJobRunner.js';
-import { getProject } from './projects.js';
+import { createProjectJobRunner } from './projects/projectJobRunner.js';
+import { getProject } from './projects/projects.js';
 
 export { _pickDemucsDevice } from '../stemSeparation/demucs.js';
 

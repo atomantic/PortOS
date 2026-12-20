@@ -81,7 +81,7 @@ describe('Image Gen queue lifecycle', () => {
   it('refuses external enqueue when the catalog changes after preparation', async () => {
     const project = { mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }], castAndSets: { source: 'catalog',
       catalogCheckin: { approved: true, problems: [], basis: 'original' } } };
-    const { getProject } = await import('../services/musicVideo/projects.js');
+    const { getProject } = await import('../services/musicVideo/projects/projects.js');
     getProject.mockResolvedValueOnce(project).mockResolvedValueOnce(project);
     catalogDispatch.hydrate.mockResolvedValueOnce(project).mockResolvedValueOnce({ ...project,
       castAndSets: { source: 'catalog', catalogCheckin: { approved: false, problems: [], basis: 'changed' } } });
@@ -94,7 +94,7 @@ describe('Image Gen queue lifecycle', () => {
   });
 
   it('renders an unpinned tagged request on the install default, not the first hosted backend (#23018)', async () => {
-    const { getProject } = await import('../services/musicVideo/projects.js');
+    const { getProject } = await import('../services/musicVideo/projects/projects.js');
     getProject.mockResolvedValue({ mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }] });
     const { getSettings } = await import('../services/settings.js');
     getSettings.mockResolvedValue({ imageGen: {
@@ -106,7 +106,7 @@ describe('Image Gen queue lifecycle', () => {
   });
 
   it('refuses an unpinned tagged request at once on an unconfigured install and queues nothing (#23018)', async () => {
-    const { getProject } = await import('../services/musicVideo/projects.js');
+    const { getProject } = await import('../services/musicVideo/projects/projects.js');
     getProject.mockResolvedValue({ mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }] });
     const { getSettings } = await import('../services/settings.js');
     getSettings.mockResolvedValue({ imageGen: {} });
@@ -118,7 +118,7 @@ describe('Image Gen queue lifecycle', () => {
   });
 
   it('binds the saved Music Video External pin and refuses unsupported LoRAs before dispatch', async () => {
-    const { getProject } = await import('../services/musicVideo/projects.js');
+    const { getProject } = await import('../services/musicVideo/projects/projects.js');
     const project = { imageMode: 'external', mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }] };
     getProject.mockResolvedValueOnce(project);
     const { getSettings } = await import('../services/settings.js');

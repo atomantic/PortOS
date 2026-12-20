@@ -21,7 +21,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { autopilotStandingGrantSchema } from '../../lib/musicVideo/routeValidation/autopilot.js';
 import { getIdeas } from '../brain/brainStorage.js';
-import { listProjects } from '../musicVideo/projects.js';
+import { listProjects } from '../musicVideo/projects/projects.js';
 import { AUTONOMOUS_LIVE_STATUSES, autonomousAttentionLink, describeAutonomousWait, ideaToPrompt, normalizeAutopilotParams, pickBrainIdea } from '../../lib/musicVideo/musicVideoAutonomous.js';
 
 const USED_STATUSES = new Set([...AUTONOMOUS_LIVE_STATUSES, 'completed']);
@@ -94,7 +94,7 @@ async function startFromBrainIdea(params) {
   }
   if (!idea) return { dispatched: false, reason: 'no unused active Brain ideas to turn into a music video' };
   const { ideaTags: _ideaTags, autoApprove, orchestrator, ...runSettings } = settings;
-  const { startAutonomousVideo } = await import('../musicVideo/autonomousService.js');
+  const { startAutonomousVideo } = await import('../musicVideo/autonomous/autonomousService.js');
   const grant = await readApprovalGrant(settings);
   const { project } = await startAutonomousVideo({
     ...runSettings,

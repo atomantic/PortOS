@@ -55,7 +55,7 @@ vi.mock('../albums/index.js', () => ({ listAlbums: vi.fn() }));
 vi.mock('../tracks/index.js', () => ({ listTracks: vi.fn() }));
 vi.mock('../creativeDirector/local.js', () => ({ listProjects: vi.fn() }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: vi.fn() }));
-vi.mock('../musicVideo/projects.js', () => ({ listProjects: vi.fn() }));
+vi.mock('../musicVideo/projects/projects.js', () => ({ listProjects: vi.fn() }));
 vi.mock('../writersRoom/sync.js', () => ({
   listWorksForIntegrity: vi.fn(), listFoldersForIntegrity: vi.fn(), listExercisesForIntegrity: vi.fn(),
   buildWorkBodyManifest: vi.fn().mockResolvedValue([]),
@@ -80,7 +80,7 @@ import { listAlbums } from '../albums/index.js';
 import { listTracks } from '../tracks/index.js';
 import { listProjects as listCreativeDirectorProjects } from '../creativeDirector/local.js';
 import { listBoards } from '../moodBoard/index.js';
-import { listProjects as listMusicVideoProjects } from '../musicVideo/projects.js';
+import { listProjects as listMusicVideoProjects } from '../musicVideo/projects/projects.js';
 import { listWorksForIntegrity, listFoldersForIntegrity, listExercisesForIntegrity, buildWorkBodyManifest } from '../writersRoom/sync.js';
 import { buildWorkBibleManifest } from '../writersRoom/bibleSync.js';
 import { listCommissionFeedbackForIntegrity } from '../creativeCommissions/feedbackStore.js';

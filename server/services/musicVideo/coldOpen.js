@@ -16,7 +16,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { findFfmpeg, hasAudioStream, installEncodedVideo, runFfmpegProcess, safeUnder, probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { coldOpenPlan, coldOpenScenes, normalizePreMusic, preMusicEffect } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { nameShots } from './productionReview.js';
-import { shotSegmentDir } from './shotSegmentPaths.js';
+import { shotSegmentDir } from './render/shotSegmentPaths.js';
 import { atempoChain } from '../videoTimeline/audioBedMix.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
 
@@ -137,7 +137,7 @@ export const cutEntries = (clips, sections) => sections.map((section) => ({
 export async function coldOpenPreviewAudio(project) {
   const plan = coldOpenPlan(project);
   if (!plan.length) return null;
-  const { resolveColdOpenClips } = await import('./render.js');
+  const { resolveColdOpenClips } = await import('./render/render.js');
   const layered = project.composition?.mode === 'composed';
   const resolved = await resolveColdOpenClips(project, { layered, stillForMissingClip: true });
   const entries = plan.map(({ scene, preMusic }) => ({ sceneId: scene.sceneId, durationSec: preMusic.durationSec,
@@ -187,7 +187,7 @@ export async function prependColdOpen({ project, coldOpen, path, ffmpeg, jobId, 
   if (!coldOpen?.clips?.length) return 0;
   if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]+$/.test(jobId)) throw new Error('Invalid cold open job id');
   const [{ buildMusicVideoFfmpegArgs }, { filterGraphViaFile }] = await Promise.all([
-    import('./render.js'), import('../../lib/ffmpegFilterGraph.js')]);
+    import('./render/render.js'), import('../../lib/ffmpegFilterGraph.js')]);
   const geometry = await probeVideoGeometry(path);
   if (!geometry) throw new ServerError('The rendered video could not be measured for its cold open', { status: 500, code: 'PRE_MUSIC_PROBE' });
   const { width, height, fps } = geometry;

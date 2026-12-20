@@ -336,7 +336,7 @@ async function commitCatalogCast(projectId, decisions, deps) {
 async function defaultDeps() {
   const [catalogDB, projects, { getUniverse }, { queueProjectCatalogLinkSync }, { createOwnedPrimitive }] = await Promise.all([
     import('../catalog/catalogDB.js'),
-    import('./projects.js'),
+    import('./projects/projects.js'),
     import('../universeBuilder.js'),
     import('./catalogLinks.js'),
     import('../catalog/catalogPrimitives.js'),

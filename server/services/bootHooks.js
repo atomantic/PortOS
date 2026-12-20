@@ -21,13 +21,13 @@ import {
 } from './bootHookRegistry.js';
 import { parseComicPagesOwner, parseSeasonCoverOwner, parseStoryboardsShotOwner } from './pipeline/owners.js';
 import './featureAgents.js';
-import { registerAutoReviewCompletionListeners } from './musicVideo/autoReviewCompletionListeners.js';
+import { registerAutoReviewCompletionListeners } from './musicVideo/production/autoReviewCompletionListeners.js';
 
 const agentManagement = () => import('./agent/agentManagement.js');
 const managedVisitors = () => import('./managedVisitors.js');
 const branchReconcile = () => import('./branchReconcile.js');
-const musicVideoRender = () => import('./musicVideo/render.js');
-const musicVideoExcerptRender = () => import('./musicVideo/excerptRender.js');
+const musicVideoRender = () => import('./musicVideo/render/render.js');
+const musicVideoExcerptRender = () => import('./musicVideo/render/excerptRender.js');
 const musicVideoSongRevision = () => import('./musicVideo/songRevision.js');
 const autonomousJobIncidents = () => import('./autonomousJobs/incidents.js');
 const tag = key => job => job.params?.[key];
@@ -77,7 +77,7 @@ const mediaRuntimeLoaders = {
   topazStaging: () => import('./videoGen/topazStaging.js'),
   videoModelSelection: () => import('./videoGen/modelSelection.js'),
   creativeDirectorVideoExecution: () => import('./creativeDirector/videoExecution.js'),
-  musicVideoProjects: () => import('./musicVideo/projects.js'),
+  musicVideoProjects: () => import('./musicVideo/projects/projects.js'),
   musicVideoClipCastReferences: () => import('./musicVideo/clipCastReferences.js'),
   continuityAudit: () => import('./continuityAudit/runAudit.js'),
   musicVideoRevisionService: () => import('./musicVideo/revisionService.js'),

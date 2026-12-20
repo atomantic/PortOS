@@ -244,7 +244,7 @@ export function autoArrangeScenes(scenes, audioAnalysis, { minSceneSec = DEFAULT
 // is `'move'` (reposition the whole block, duration unchanged) or `'right'`
 // (drag the out-point — the render can only ever shorten/lengthen a clip
 // from its own frame 0, so there is no `'left'`/in-point equivalent; see
-// `server/services/musicVideo/render.js` `beatSnapClips`, which always trims
+// `server/services/musicVideo/render/render.js` `beatSnapClips`, which always trims
 // from `inSec: 0`).
 export function computeDragSpan({ kind, startSpan, deltaSec, gridPoints, toleranceSec = DEFAULT_TOLERANCE_SEC, minSceneSec = MIN_SCENE_SEC }) {
   let nextStart = startSpan.startSec;

@@ -4,7 +4,7 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../li
 vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('mv-song-revision-unit-') }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
-const store = await import('./projects.js');
+const store = await import('./projects/projects.js');
 const service = await import('./songRevision.js');
 const { presentProjectForRead } = await import('./projects/projectPresentation.js');
 

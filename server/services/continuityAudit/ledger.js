@@ -36,7 +36,7 @@ export async function loadContinuityScope({ kind, id }) {
     return { universeId: null, shots: [] };
   }
   const project = kind === 'music-video'
-    ? await (await import('../musicVideo/projects.js')).getStoredProjectRecord(id)
+    ? await (await import('../musicVideo/projects/projects.js')).getStoredProjectRecord(id)
     : await (await import('../creativeDirector/local.js')).getProject(id);
   if (!project) throw missing('Project');
   return projectContinuityContext(kind, project);

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { invalidateProjectCards } from '../services/musicVideo/projectCardCache.js';
+import { invalidateProjectCards } from '../services/musicVideo/projects/projectCardCache.js';
 import { captureMusicVideoEvidence } from '../lib/musicVideo/musicVideoDependencies.js';
 import { mkdtemp, open, rename, rm, symlink, writeFile } from 'fs/promises';
 import { join } from 'path';
@@ -14,12 +14,12 @@ import { startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
 vi.mock('../services/musicVideo/sharingCopy.js', () => ({ getSharingCopy: vi.fn(), prepareSharingCopy: vi.fn(), sharingCopyDownload: vi.fn() }));
 import { sharingCopyDownload } from '../services/musicVideo/sharingCopy.js';
 
-vi.mock('../services/musicVideo/finalRenderFile.js', () => ({
+vi.mock('../services/musicVideo/render/finalRenderFile.js', () => ({
   resolveRenderVideoFile: vi.fn(),
 }));
-import { resolveRenderVideoFile } from '../services/musicVideo/finalRenderFile.js';
+import { resolveRenderVideoFile } from '../services/musicVideo/render/finalRenderFile.js';
 
-vi.mock('../services/musicVideo/projects.js', () => ({
+vi.mock('../services/musicVideo/projects/projects.js', () => ({
   listProjects: vi.fn(async () => [{ id: 'mv-1', name: 'A' }]),
   listProjectCardHeaders: vi.fn(),
   getProjectSummariesByIds: vi.fn(),
@@ -83,7 +83,7 @@ vi.mock('../services/tracks/index.js', () => ({
 
 // Mock the render service so the route test doesn't pull the real ffmpeg/
 // video-history/spawn graph; the route's job is to dispatch + stream.
-vi.mock('../services/musicVideo/render.js', () => ({
+vi.mock('../services/musicVideo/render/render.js', () => ({
   renderMusicVideo: vi.fn(async () => ({ jobId: 'job-1' })),
   attachRenderSseClient: vi.fn(() => true),
   cancelRender: vi.fn(() => true),
@@ -94,12 +94,12 @@ vi.mock('../services/musicVideo/render.js', () => ({
 // validate + dispatch + stream; the ffmpeg/overlay pipeline is covered in
 // excerptRender.js's own tests, and note/delete persistence in
 // musicVideoExcerpt.test.js against the real file-backed store.
-vi.mock('../services/musicVideo/excerptRender.js', () => ({
+vi.mock('../services/musicVideo/render/excerptRender.js', () => ({
   startExcerptRender: vi.fn(async () => ({ jobId: 'mve-job-1', excerptId: 'mve-job-1' })),
   attachExcerptRenderSseClient: vi.fn(() => true),
   cancelExcerptRender: vi.fn(() => true),
 }));
-vi.mock('../services/musicVideo/excerptService.js', () => ({
+vi.mock('../services/musicVideo/render/excerptService.js', () => ({
   deleteExcerpt: vi.fn(async (id) => ({ id })),
   addReviewNote: vi.fn(async (id, _excerptId, input) => ({ project: { id }, note: { id: 'mvn-1', ...input } })),
   editReviewNote: vi.fn(async (id, _excerptId, noteId, patch) => ({ project: { id }, note: { id: noteId, ...patch } })),
@@ -133,7 +133,7 @@ vi.mock('../services/musicVideo/planner.js', () => ({
   })),
 }));
 
-import * as store from '../services/musicVideo/projects.js';
+import * as store from '../services/musicVideo/projects/projects.js';
 import * as boardEdits from '../services/musicVideo/projects/projectBoardEdits.js';
 import * as filmActions from '../services/musicVideo/projects/projectFilmActions.js';
 // One handle over the three doubled modules: each name lives in exactly one of them, except
@@ -141,9 +141,9 @@ import * as filmActions from '../services/musicVideo/projects/projectFilmActions
 const svc = { ...boardEdits, ...filmActions, ...store };
 import { analyzeAudioFile, analyzeAudioFileManual } from '../services/musicVideo/audioAnalysis.js';
 import { getTrack } from '../services/tracks/index.js';
-import * as renderSvc from '../services/musicVideo/render.js';
-import * as excerptRenderSvc from '../services/musicVideo/excerptRender.js';
-import * as excerptSvc from '../services/musicVideo/excerptService.js';
+import * as renderSvc from '../services/musicVideo/render/render.js';
+import * as excerptRenderSvc from '../services/musicVideo/render/excerptRender.js';
+import * as excerptSvc from '../services/musicVideo/render/excerptService.js';
 import * as midiSvc from '../services/audioMidiTranscription.js';
 import { planProject } from '../services/musicVideo/planner.js';
 import { alignProjectLyrics } from '../services/musicVideo/lyrics/lyricAlign.js';

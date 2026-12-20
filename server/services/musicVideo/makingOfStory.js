@@ -15,7 +15,7 @@ import {
   normalizeMakingOfStory,
   normalizeMakingOfTags,
 } from '../../lib/musicVideo/musicVideoMakingOfStory.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 
 function currentStory(project) {
   return project?.makingOfStory ? normalizeMakingOfStory(project.makingOfStory) : emptyMakingOfStory();

@@ -83,7 +83,7 @@ vi.mock('../services/audioMidiTranscription.js', () => ({
   MUSCRIPTOR_MODELS: ['small', 'medium', 'large'],
 }));
 
-vi.mock('../services/musicVideo/projects.js', () => ({
+vi.mock('../services/musicVideo/projects/projects.js', () => ({
   getProject: vi.fn(async (id) => ({
     id,
     name: 'Example Video',
@@ -94,7 +94,7 @@ vi.mock('../services/musicVideo/projects.js', () => ({
   updateProject: vi.fn(async () => ({})),
 }));
 
-vi.mock('../services/musicVideo/projectAudio.js', () => ({
+vi.mock('../services/musicVideo/projects/projectAudio.js', () => ({
   resolveProjectAudioPath: vi.fn(async () => '/fake/audio.wav'),
   analyzeProjectSong: vi.fn(async () => ({})),
 }));

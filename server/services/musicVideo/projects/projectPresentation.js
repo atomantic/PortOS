@@ -52,7 +52,7 @@ export async function readPresentationInputs(project) {
     const { blenderFilmReadState } = await import('../blender/renderIndex.js');
     film = await blenderFilmReadState(project);
   }
-  const [{ projectSongAudioChange }, { readProjectRenderSpend }] = await Promise.all([import('../songAudio.js'), import('../renderSpend.js')]);
+  const [{ projectSongAudioChange }, { readProjectRenderSpend }] = await Promise.all([import('../songAudio.js'), import('../render/renderSpend.js')]);
   const [songAudioChange, renderSpend] = await Promise.all([projectSongAudioChange(project), readProjectRenderSpend(project)]);
   return { film, songAudioChange, renderSpend, boardUndo: peekBoardUndo(project?.id) };
 }

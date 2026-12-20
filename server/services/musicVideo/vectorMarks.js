@@ -8,7 +8,7 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { runModel } from './codeGeneration.js';
 import { requireProject } from './requireProject.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 
 function assertRoom(project) {
   if ((project.marks?.length || 0) >= MARK_LIMIT) throw new ServerError('A project can have up to 24 marks', { status: 409, code: 'MARK_LIMIT' });

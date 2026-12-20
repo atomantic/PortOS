@@ -58,7 +58,7 @@ vi.mock('../services/musicCode.js', () => ({
   MUSIC_CODE_LANGUAGES: ['strudel', 'tonejs', 'supercollider'], MUSIC_CODE_MAX: 20000,
   writeMusicCode: vi.fn(async () => ({ language: 'strudel', code: 'silence' })),
 }));
-vi.mock('../services/musicVideo/autonomousService.js', () => ({
+vi.mock('../services/musicVideo/autonomous/autonomousService.js', () => ({
   startAutonomousVideo: vi.fn(async () => ({ status: 'running' })),
   resumeAutonomousVideo: vi.fn(async () => ({ status: 'running' })),
   stopAutonomousVideo: vi.fn(async () => ({ status: 'stopped' })),
@@ -81,20 +81,20 @@ vi.mock('../services/trackAlbumMembership.js', () => ({}));
 vi.mock('../services/trackYoutubeImport.js', () => ({}));
 vi.mock('../services/chiptune.js', () => ({}));
 vi.mock('../services/musicVideo/vocalStem.js', () => ({}));
-vi.mock('../services/musicVideo/projects.js', () => ({}));
+vi.mock('../services/musicVideo/projects/projects.js', () => ({}));
 vi.mock('../services/musicVideo/handoff.js', () => ({}));
 vi.mock('../services/videoGen/history.js', () => ({}));
 vi.mock('../services/audioMidiTranscription.js', () => ({}));
 vi.mock('../services/musicVideo/audioAnalysis.js', () => ({}));
-vi.mock('../services/musicVideo/projectAudio.js', () => ({}));
-vi.mock('../services/musicVideo/render.js', () => ({}));
+vi.mock('../services/musicVideo/projects/projectAudio.js', () => ({}));
+vi.mock('../services/musicVideo/render/render.js', () => ({}));
 vi.mock('../services/musicVideo/codeRender.js', () => ({}));
 vi.mock('../services/musicVideo/codeGeneration.js', () => ({
   generateMusicVideoCode: vi.fn(async () => ({ code: 'example' })),
   regenerateMusicVideoCodeSection: vi.fn(async () => ({ code: 'example' })),
 }));
-vi.mock('../services/musicVideo/excerptRender.js', () => ({}));
-vi.mock('../services/musicVideo/excerptService.js', () => ({}));
+vi.mock('../services/musicVideo/render/excerptRender.js', () => ({}));
+vi.mock('../services/musicVideo/render/excerptService.js', () => ({}));
 vi.mock('../services/musicVideo/socialCuts.js', () => ({}));
 vi.mock('../services/musicVideo/publishKit.js', () => ({
   draftPublishKitCopy: vi.fn(async () => ({ project: {} })),
@@ -102,7 +102,7 @@ vi.mock('../services/musicVideo/publishKit.js', () => ({
 vi.mock('../services/musicVideo/publish/index.js', () => ({}));
 vi.mock('../services/musicVideo/publish/platforms.js', () => ({}));
 vi.mock('../services/musicVideo/revisionService.js', () => ({}));
-vi.mock('../services/musicVideo/autoReviewService.js', () => ({
+vi.mock('../services/musicVideo/production/autoReviewService.js', () => ({
   startAutoReview: vi.fn(async () => ({ status: 'running' })),
   resumeAutoReview: vi.fn(async () => ({ status: 'running' })),
 }));
@@ -159,7 +159,7 @@ import { planProject } from '../services/musicVideo/planner.js';
 import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../services/musicVideo/codeGeneration.js';
 import { generateMixedMediaDocument, reviseMixedMediaEvents, regenerateMixedMediaSection } from '../services/musicVideo/documentGeneration.js';
 import { DIRECTOR_STARTED } from '../services/musicVideo/productionReview.js';
-import { startAutoReview, } from '../services/musicVideo/autoReviewService.js';
+import { startAutoReview, } from '../services/musicVideo/production/autoReviewService.js';
 import { startCastAndSets, } from '../services/musicVideo/cast/castAndSetsService.js';
 
 const id = '00000000-0000-4000-8000-000000000001';

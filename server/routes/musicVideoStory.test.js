@@ -21,7 +21,7 @@ vi.mock('../services/sharing/recordEvents.js', () => ({
 }));
 
 const { default: storyRoutes } = await import('./musicVideoStory.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const boards = await import('../services/storyboards/index.js');
 const { __setStoryDepsForTests } = await import('../services/musicVideo/story.js');
 // Drive the routes over HTTP, mounted where musicVideo/index.js mounts them, with the

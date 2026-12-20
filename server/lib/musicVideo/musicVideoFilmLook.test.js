@@ -6,8 +6,8 @@ import {
 import { musicVideoFrameModelInput } from './musicVideoShotPrompt.js';
 import { applyCameraCutDefaults, sceneTransitionSections } from './musicVideoTransitions.js';
 import { musicVideoProjectUpdateSchema } from './routeValidation/project.js';
-import { buildMusicVideoFfmpegArgs } from '../../services/musicVideo/render.js';
-import { applyProjectPatch, buildProjectRecord } from '../../services/musicVideo/projectsLogic.js';
+import { buildMusicVideoFfmpegArgs } from '../../services/musicVideo/render/render.js';
+import { applyProjectPatch, buildProjectRecord } from '../../services/musicVideo/projects/projectsLogic.js';
 
 const vhs = filmLookPreset('vhs');
 const film = filmLookPreset('16mm');

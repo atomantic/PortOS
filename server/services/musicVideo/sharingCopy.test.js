@@ -20,7 +20,7 @@ vi.mock('fs/promises', async original => {
 });
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn(), markResourceUnsettled: vi.fn() } }));
 vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('sharing-copy-test-') }));
-vi.mock('./projects.js', () => ({
+vi.mock('./projects/projects.js', () => ({
   getProject: vi.fn(async () => state.project),
   listProjects: vi.fn(async () => [state.project]),
   mutateProjectRecord: async (_id, transform) => { if (state.saveError) throw state.saveError; const out = transform(state.project); state.project = out.project; return out; },
@@ -81,7 +81,7 @@ beforeEach(async () => {
   state.project = { id: 'mv-example', renderHistoryId: 'final-example' };
   state.jobs = []; state.spawns = []; state.outputSizes = []; state.duringPass = null; state.failPass = null; state.realEncode = false; state.saveError = null; state.missingFfmpeg = false; state.cleanupError = false; state.observerError = null; state.openedFiles = [];
   vi.clearAllMocks();
-  const { getProject } = await import('./projects.js');
+  const { getProject } = await import('./projects/projects.js');
   getProject.mockImplementation(async () => state.project);
   await mkdir(PATHS.videos, { recursive: true });
   await writeFile(join(PATHS.videos, 'final-example.mp4'), 'original final fixture');
@@ -226,7 +226,7 @@ describe('private sharing export workflow', () => {
     await unlink(join(PATHS.videos, 'final-example.mp4'));
     await expect(sharing.sharingCopyDownload('mv-example')).rejects.toMatchObject({ status: 409, code: 'SHARING_COPY_UNAVAILABLE' });
     await writeFile(join(PATHS.videos, 'final-example.mp4'), 'original final fixture');
-    const { getProject } = await import('./projects.js');
+    const { getProject } = await import('./projects/projects.js');
     getProject.mockImplementationOnce(async () => ({ ...state.project }));
     getProject.mockImplementationOnce(async () => ({ ...state.project, renderHistoryId: 'replacement-example' }));
     await expect(sharing.getSharingCopy('mv-example')).rejects.toThrow('final render changed');
@@ -284,7 +284,7 @@ describe('private sharing export workflow', () => {
   it.each(['replacement', 'symlink'])('retains the certified inode across a %s swap during final validation', async swap => {
     await runExport(swap === 'replacement' ? '00000000-0000-4000-8000-000000000071' : '00000000-0000-4000-8000-000000000072');
     const copyPath = join(PATHS.videos, state.project.publishKit.sharingCopy.filename);
-    const { getProject } = await import('./projects.js');
+    const { getProject } = await import('./projects/projects.js');
     let lookups = 0;
     getProject.mockImplementation(async () => {
       if (++lookups === 3) {
@@ -320,7 +320,7 @@ describe('private sharing export workflow', () => {
 
   it('closes the retained descriptor when source validation refuses delivery', async () => {
     await runExport('00000000-0000-4000-8000-000000000073');
-    const { getProject } = await import('./projects.js');
+    const { getProject } = await import('./projects/projects.js');
     let lookups = 0;
     getProject.mockImplementation(async () => ++lookups === 3 ? { ...state.project, renderHistoryId: 'replacement-final' } : state.project);
     await expect(sharing.sharingCopyDownload('mv-example')).rejects.toThrow('final render changed');

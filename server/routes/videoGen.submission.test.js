@@ -16,7 +16,7 @@ import { copyFile, unlink } from 'fs/promises';
 import * as videoGenService from '../services/videoGen/local.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
 import { prepareRemoteMediaJob } from '../services/federatedMedia/remoteSubmission.js';
-import { getProject as getMusicVideoProject } from '../services/musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../services/musicVideo/projects/projects.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
 
 describe('videoGen routes', () => {

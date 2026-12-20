@@ -21,7 +21,7 @@ import { addPanelTake, getStoryboard, mutateStoryboard, selectPanelTake } from '
 
 export async function fitMusicVideoToStoryboard(projectId, { boardUpdatedAt, starts = {} } = {}) {
   const [{ getProject, mutateProjectRecord }, { replaceScenes }] = await Promise.all([
-    import('../musicVideo/projects.js'), import('../musicVideo/projectsLogic.js'),
+    import('../musicVideo/projects/projects.js'), import('../musicVideo/projects/projectsLogic.js'),
   ]);
   const linked = await getProject(projectId);
   if (!linked) throw new ServerError('Music video not found', { status: 404, code: 'NOT_FOUND' });
@@ -53,7 +53,7 @@ export async function fitMusicVideoToStoryboard(projectId, { boardUpdatedAt, sta
 
 /** A fitted shot, its project and its panel on the linked board; 409 when the panel is gone. */
 async function shotAndPanel(projectId, sceneId) {
-  const { getProject } = await import('../musicVideo/projects.js');
+  const { getProject } = await import('../musicVideo/projects/projects.js');
   const project = await getProject(projectId);
   if (!project) throw new ServerError('Music video not found', { status: 404, code: 'NOT_FOUND' });
   const scene = (project.scenes || []).find((s) => s.sceneId === sceneId);
@@ -70,7 +70,7 @@ async function shotAndPanel(projectId, sceneId) {
 /** Update: the shot takes its panel's action as its intent and its art as its frame reference. */
 export async function updateShotFromPanel(projectId, sceneId) {
   const { panel } = await shotAndPanel(projectId, sceneId);
-  const { updateScene } = await import('../musicVideo/projects.js');
+  const { updateScene } = await import('../musicVideo/projects/projects.js');
   const scene = await updateScene(projectId, sceneId, {
     visualIntent: panel.action.trim() || null, panelRev: storyboardPanelRev(panel), panelArt: storyboardPanelArt(panel),
   });
@@ -86,7 +86,7 @@ export async function sendShotStillToPanel(projectId, sceneId) {
   const next = existing ? await selectPanelTake(board.id, panel.id, existing.id)
     : (await addPanelTake(board.id, panel.id, { source: 'gallery', image })).board;
   // The panel's art is now this still, so the shot's reference follows and it does not read as changed.
-  const { updateScene } = await import('../musicVideo/projects.js');
+  const { updateScene } = await import('../musicVideo/projects/projects.js');
   const updated = await updateScene(projectId, sceneId, { panelArt: image });
   console.log(`🎬 Shot ${sceneId} still → storyboard ${board.id} panel ${panel.id}`);
   return { board: next, scene: updated };
@@ -98,7 +98,7 @@ export async function sendShotStillToPanel(projectId, sceneId) {
  * them, and the beats' names, change. Runs only on the user's tap.
  */
 export async function groupStoryboardBySong(projectId) {
-  const { getProject } = await import('../musicVideo/projects.js');
+  const { getProject } = await import('../musicVideo/projects/projects.js');
   const project = await getProject(projectId);
   if (!project) throw new ServerError('Music video not found', { status: 404, code: 'NOT_FOUND' });
   if (!project.storyboardId) throw new ServerError('Link a storyboard first.', { status: 409, code: 'STORYBOARD_NOT_LINKED' });

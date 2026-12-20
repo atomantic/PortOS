@@ -17,7 +17,7 @@ vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({}))
 vi.mock('../services/tracks/index.js', () => ({ getTrack: vi.fn() }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { getTrack } = await import('../services/tracks/index.js');
 
 const app = express();

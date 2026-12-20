@@ -11,7 +11,7 @@ vi.mock('./masterAudioPath.js', () => ({ resolveMasterAudioPath: async () => '/s
 vi.mock('../../lib/ffmpeg.js', async original => ({ ...await original(), probeVideoDuration: vi.fn(async () => 10) }));
 
 const { PATHS } = await import('../../lib/paths.js');
-const { createProject, getProject } = await import('./projects.js');
+const { createProject, getProject } = await import('./projects/projects.js');
 const { attachVocalStem } = await import('./vocalStem.js');
 const { probeVideoDuration } = await import('../../lib/ffmpeg.js');
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');

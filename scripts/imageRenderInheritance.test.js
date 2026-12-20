@@ -18,7 +18,7 @@ vi.mock('../server/services/fableLoom/records.js', () => ({ getLoom: vi.fn(), at
 vi.mock('../server/services/fableLoom/visualConditioning.js', () => ({
   compileFableLoomVisualRequest: vi.fn(), fableLoomImageCapabilities: vi.fn(),
 }));
-vi.mock('../server/services/musicVideo/projects.js', () => ({ getProject: vi.fn(async () => null) }));
+vi.mock('../server/services/musicVideo/projects/projects.js', () => ({ getProject: vi.fn(async () => null) }));
 vi.mock('../server/services/federatedMedia/remoteSubmission.js', () => ({ prepareRemoteMediaJob: vi.fn() }));
 vi.mock('../server/services/character.js', () => ({ setAvatar: vi.fn() }));
 // Spread the real module (rather than replacing it outright) so

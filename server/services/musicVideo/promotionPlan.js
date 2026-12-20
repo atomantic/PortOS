@@ -10,7 +10,7 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { humanActionPlanSchema } from '../../lib/humanActions.js';
-import { getProject } from './projects.js';
+import { getProject } from './projects/projects.js';
 import { suggestSocialCuts } from './socialCuts.js';
 import { buildPromotionPlanPrompt, parsePromotionPlan, postedLinks, promotionPlanKey } from './promotionPlanText.js';
 

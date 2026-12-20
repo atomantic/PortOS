@@ -20,7 +20,7 @@ vi.mock('../lib/audioFingerprint.js', async (original) => ({
   ...await original(), computeRmsEnvelope: vi.fn(async () => new Int8Array(1400).fill(-20)),
 }));
 const { default: routes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const { windowFingerprint } = await import('../lib/audioFingerprint.js');
 const { compareSchemaVersions, PORTOS_SCHEMA_VERSIONS } = await import('../lib/schemaVersions.js');

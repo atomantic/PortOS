@@ -28,7 +28,7 @@ vi.mock('../services/mediaJobQueue/index.js', () => ({ enqueueJob: stub.enqueueJ
 
 const { PATHS } = await import('../lib/paths.js');
 const { default: routes } = await import('./musicVideoScenes.js');
-const { createProject, getStoredProjectRecord, updateProject } = await import('../services/musicVideo/projects.js');
+const { createProject, getStoredProjectRecord, updateProject } = await import('../services/musicVideo/projects/projects.js');
 const { readHistorySnapshot, getHistoryItem, saveHistory } = await import('../services/videoGen/history.js');
 const app = express();
 app.use(express.json());

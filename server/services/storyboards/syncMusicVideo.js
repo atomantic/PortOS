@@ -19,7 +19,7 @@ import { getStoryboard } from './index.js';
 
 async function syncDeps() {
   const [projects, logic] = await Promise.all([
-    import('../musicVideo/projects.js'), import('../musicVideo/projectsLogic.js'),
+    import('../musicVideo/projects/projects.js'), import('../musicVideo/projects/projectsLogic.js'),
   ]);
   return { ...projects, ...logic };
 }

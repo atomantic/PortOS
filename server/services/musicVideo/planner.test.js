@@ -5,7 +5,7 @@ vi.mock('../promptRunner.js', () => ({
   runPromptThroughProvider: vi.fn(),
 }));
 
-vi.mock('./projects.js', () => ({
+vi.mock('./projects/projects.js', () => ({
   getProject: vi.fn(),
   addProjectScenes: vi.fn(),
   mutateProjectRecord: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock('../digitalTwin/digital-twin-meta.js', () => ({
 
 import { resolveProviderAndModel, runPromptThroughProvider } from '../promptRunner.js';
 import { loadMeta } from '../digitalTwin/digital-twin-meta.js';
-import { getProject, addProjectScenes, mutateProjectRecord } from './projects.js';
+import { getProject, addProjectScenes, mutateProjectRecord } from './projects/projects.js';
 import {
   validSections,
   buildScenePlanPrompt,
@@ -743,7 +743,7 @@ describe('directed planner', () => {
 
   async function runDirected(project, options = { seedPrompts: false }) {
     getProject.mockResolvedValue(project);
-    const { addScenes } = await import('./projectsLogic.js');
+    const { addScenes } = await import('./projects/projectsLogic.js');
     addProjectScenes.mockImplementation(async (_id, inputs) => addScenes(project, inputs));
     // Exercise the real validated addScenes transform on a fresh record. A
     // concurrent composition edit must survive the same atomic persistence.

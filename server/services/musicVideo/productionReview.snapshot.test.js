@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { approveProductionStage, productionAlignmentBasis, productionReadiness, recordProductionFeedback } from './productionReview.js';
-import * as logic from './projectsLogic.js';
+import * as logic from './projects/projectsLogic.js';
 import { createProjectFileStore } from '../projectFileStore.js';
 
 const TAKE_PROMPT = 'Composed take prompt. '.repeat(190); // about 4 KB, like a real composed prompt

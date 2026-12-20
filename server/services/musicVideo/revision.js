@@ -34,7 +34,7 @@ import { isNonBlankStr } from '../../lib/textUtils.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { normalizeMusicVideoProductionPolicy, summarizeMusicVideoMediumPlan } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { ensureSceneTakes, reviewSceneTake, TAKE_SLOT } from './takes.js';
-import { projectExcerpts } from './excerpt.js';
+import { projectExcerpts } from './render/excerpt.js';
 
 // A project row carries its recent revisions; the oldest SETTLED ones are
 // dropped past this so a long review loop can't grow one record without bound.

@@ -9,7 +9,7 @@ import { lyricSpans } from '../../lib/musicVideoTimeline.js';
 // from the project's cached `audioAnalysis`, plus draggable scene blocks
 // whose right edge (out-point) and body (reposition) snap to the grid. There
 // is intentionally no left-edge/in-point handle — `beatSnapClips`
-// (server/services/musicVideo/render.js) always trims a clip from its own
+// (server/services/musicVideo/render/render.js) always trims a clip from its own
 // frame 0, so it has no way to honor a distinct in-point; offering that
 // handle would promise behavior the render can't deliver.
 // On drag release, `onCommit(sceneId, { startSec, endSec, beatAligned })`

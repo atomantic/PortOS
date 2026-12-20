@@ -19,11 +19,11 @@ const { PATHS } = await import('../../lib/paths.js');
 const { maintenance } = await import('../../lib/maintenanceAdmission.js');
 const ffmpegService = await import('../../lib/ffmpeg.js');
 const { findFfmpeg, runFfmpegProcess } = ffmpegService;
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const { saveHistory } = await import('../videoGen/history.js');
 const kit = await import('./publishKit.js');
 const frames = await import('./thumbnailFrames.js');
-const excerptRender = await import('./excerptRender.js');
+const excerptRender = await import('./render/excerptRender.js');
 const { captureMusicVideoEvidence } = await import('../../lib/musicVideo/musicVideoDependencies.js');
 const { publishCropRect } = await import('../../lib/musicVideo/musicVideoPublishCrop.js');
 const validation = await import('../../lib/musicVideo/routeValidation/publish.js');
@@ -288,7 +288,7 @@ describe('publishing kit build (#9281)', () => {
 
   it('refuses a new build during render retirement and remains usable after cleanup releases', async () => {
     const { id } = await projects.createProject({ name: 'Example Cleanup' });
-    const { withRenderCleanupReservation } = await import('./renderCleanupActivity.js');
+    const { withRenderCleanupReservation } = await import('./render/renderCleanupActivity.js');
     await withRenderCleanupReservation(id, async () => {
       await expect(kit.startPublishKitBuild(id)).rejects.toMatchObject({ code: 'RENDER_CLEANUP_ACTIVE' });
       expect(kit.isPublishKitBuildActive(id)).toBe(false);

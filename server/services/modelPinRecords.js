@@ -99,7 +99,7 @@ export const RECORD_PIN_FAMILIES = Object.freeze([
     location: 'Music Video → Project toolbar',
     href: (id) => `/music-video/${encodeURIComponent(id)}`,
     clear: async (recordId) => {
-      const { updateProject } = await import('./musicVideo/projects.js');
+      const { updateProject } = await import('./musicVideo/projects/projects.js');
       return updateProject(recordId, { imageModelId: null });
     },
   },

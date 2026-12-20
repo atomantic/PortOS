@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { applyBoardUndoEntry, clearBoardUndo, popBoardUndo, recordBoardUndo } from './boardUndo.js';
-import { splitScene } from './projectsLogic.js';
+import { splitScene } from './projects/projectsLogic.js';
 
 const projectId = 'board-undo-test';
 

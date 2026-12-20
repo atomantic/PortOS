@@ -31,7 +31,7 @@ vi.mock('../services/promptRunner.js', async (original) => ({
 }));
 
 const { default: router } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { clearBoardUndo } = await import('../services/musicVideo/boardUndo.js');
 const { productionReviewBasis, shotLocks } = await import('../services/musicVideo/productionReview.js');
 

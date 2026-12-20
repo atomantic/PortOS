@@ -26,7 +26,7 @@ import { getVideoModels } from '../lib/mediaModels.js';
 import { icLoraSpecForMode } from '../lib/icLoraWeights.js';
 import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
 import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
-import { getProject } from '../services/musicVideo/projects.js';
+import { getProject } from '../services/musicVideo/projects/projects.js';
 import { videoCancelBodySchema, videoExtendBodySchema } from '../lib/mediaGenerationValidation.js';
 import { batchIdParamsSchema, generateBodySchema, handheldBodySchema, historyIdSchema, overnightBodySchema, overnightQuerySchema, promptPreviewBodySchema, stitchBodySchema, trimBodySchema, verticalBodySchema } from '../lib/video/videoGenValidation.js';
 

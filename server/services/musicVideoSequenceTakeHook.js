@@ -13,7 +13,7 @@
  */
 
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
-import { appendTakesAcrossScenes, recordSceneFailure } from './musicVideo/projects.js';
+import { appendTakesAcrossScenes, recordSceneFailure } from './musicVideo/projects/projects.js';
 import { musicVideoEvents } from './musicVideo/events.js';
 import { getHistoryItem } from './videoGen/history.js';
 import { PATHS } from '../lib/fileUtils.js';

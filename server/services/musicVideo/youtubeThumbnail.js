@@ -42,7 +42,7 @@ import { defaultImageRoute, projectCoverArt, songCoverDesign, sourcePath } from 
 import { promptAddition } from '../../lib/modelInput.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { musicVideoEvents } from './events.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { projectPublishKit, releaseKitFiles } from './publishKit.js';
 import { artworkImageDefaults, createArtworkImageRequest, readArtwork } from './artworkImageRequest.js';

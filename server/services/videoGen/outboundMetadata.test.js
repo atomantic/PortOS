@@ -53,7 +53,7 @@ vi.mock('./eraseFfmpeg.js', async (importOriginal) => ({
   ...(await importOriginal()),
   finalizeEraseOutput: mocks.finalizeEraseOutput,
 }));
-vi.mock('../musicVideo/projects.js', () => ({
+vi.mock('../musicVideo/projects/projects.js', () => ({
   getProject: mocks.getProject,
   listProjects: vi.fn(async () => []),
   mutateProjectRecord: vi.fn(),

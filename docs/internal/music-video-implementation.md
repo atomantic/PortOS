@@ -25,10 +25,10 @@ Send `llmStages.review: null` in a resume request to clear the pin and use the
 fallback again.
 
 See the [autonomous and production routes](../../server/routes/musicVideoRuns.js),
-[autonomous driver](../../server/services/musicVideo/autonomousService.js),
-[Suno adapter](../../server/services/musicVideo/autonomousSuno.js),
+[autonomous driver](../../server/services/musicVideo/autonomous/autonomousService.js),
+[Suno adapter](../../server/services/musicVideo/autonomous/autonomousSuno.js),
 [model routing](../../server/services/musicVideo/llmRoute.js) and
-[orchestrator review](../../server/services/musicVideo/orchestratorReview.js).
+[orchestrator review](../../server/services/musicVideo/production/orchestratorReview.js).
 
 ## Setup and production review
 
@@ -55,7 +55,7 @@ media change. Resume the run to continue; the proof approval still applies. See 
 [review gates](../../server/services/musicVideo/productionReview.js) and
 [browser acceptance suite](../../server/routes/musicVideoProductionReview.browser.test.js).
 
-Use the [production pilot](../../server/services/musicVideo/productionPilot.js),
+Use the [production pilot](../../server/services/musicVideo/production/productionPilot.js),
 [temporal analyzer](../../server/services/musicVideo/temporalPerformance.js)
 and [delivery routes](../../server/routes/musicVideoDelivery.js) for the current
 proof and excerpt flows.

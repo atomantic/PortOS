@@ -7,7 +7,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createZip } from '../../lib/zipWriter.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
-import { getProject } from './projects.js';
+import { getProject } from './projects/projects.js';
 import { productionReadiness, productionAlignmentBasis } from './productionReview.js';
 import { extractMakingOfVisuals, reencodeMakingOfRaster, MAKING_OF_VISUAL_LIMITS } from './makingOfVisuals.js';
 

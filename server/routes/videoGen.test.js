@@ -19,7 +19,7 @@ import { DEFAULT_CONTEXT_FRAMES, MAX_CONTEXT_FRAMES } from '../lib/video/videoCo
 import { copyFile } from 'fs/promises';
 import * as videoGenService from '../services/videoGen/local.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
-import { getProject as getMusicVideoProject } from '../services/musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../services/musicVideo/projects/projects.js';
 import { getTrack } from '../services/tracks/index.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
 import { listIcLoraWeights } from '../lib/icLoraWeights.js';

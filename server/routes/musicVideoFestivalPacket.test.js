@@ -15,7 +15,7 @@ vi.mock('../services/settings.js', async () => {
 vi.mock('../services/videoGen/history.js', () => ({ getHistoryItem: vi.fn(async () => ({ filename: 'festival-master.mp4' })) }));
 vi.mock('../lib/ffmpeg.js', async actual => ({ ...await actual(), probeVideoGeometry: vi.fn(async () => ({ width: 1920, height: 1080, durationSec: 123.5 })) }));
 const { default: router } = await import('./musicVideoFestivalPacket.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { PATHS } = await import('../lib/fileUtils.js');
 const { probeVideoGeometry } = await import('../lib/ffmpeg.js');
 const { sanitizeRecordForWire } = await import('../lib/syncWire.js');

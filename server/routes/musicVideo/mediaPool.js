@@ -25,7 +25,7 @@ import {
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { getProject } from '../../services/musicVideo/projects.js';
+import { getProject } from '../../services/musicVideo/projects/projects.js';
 import { markMediaPoolAssets } from '../../services/musicVideo/projects/projectBoardEdits.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
 import { getSharingCopy, prepareSharingCopy, sharingCopyDownload } from '../../services/musicVideo/sharingCopy.js';
@@ -85,28 +85,28 @@ router.get('/:id/sharing-copy/download', asyncHandler(async (req, res) => {
 
 // Per-shot render segments (shotSegments.js), previews, film looks, and cold open sound.
 router.get('/:id/shot-renders', asyncHandler(async (req, res) => {
-  const { getShotRenderStatus } = await import('../../services/musicVideo/shotSegments.js');
+  const { getShotRenderStatus } = await import('../../services/musicVideo/render/shotSegments.js');
   res.json(await getShotRenderStatus(req.params.id, await planOptions(req)));
 }));
 router.post('/:id/shots/:sceneId/render', asyncHandler(async (req, res) => {
-  const { startShotRender } = await import('../../services/musicVideo/shotSegments.js');
+  const { startShotRender } = await import('../../services/musicVideo/render/shotSegments.js');
   res.status(202).json(await startShotRender(req.params.id, req.params.sceneId));
 }));
 router.post('/:id/shots/:sceneId/render/cancel', asyncHandler(async (req, res) => {
-  const { cancelShotRender } = await import('../../services/musicVideo/shotSegments.js');
+  const { cancelShotRender } = await import('../../services/musicVideo/render/shotSegments.js');
   res.json(assertCancelResult(cancelShotRender(req.params.id, req.params.sceneId), { notFoundMessage: 'Active shot render not found' }));
 }));
 router.post('/:id/shot-renders/preview', asyncHandler(async (req, res) => {
   const { light } = validateRequest(musicVideoRenderPreviewSchema, req.body ?? {});
-  const { buildRenderPreview } = await import('../../services/musicVideo/shotSegments.js');
+  const { buildRenderPreview } = await import('../../services/musicVideo/render/shotSegments.js');
   res.json(await buildRenderPreview(req.params.id, { light: light === true }));
 }));
 router.get('/:id/film-looks', asyncHandler(async (req, res) => {
-  const { listFilmLooks } = await import('../../services/musicVideo/shotSegments.js');
+  const { listFilmLooks } = await import('../../services/musicVideo/render/shotSegments.js');
   res.json(await listFilmLooks(req.params.id, await planOptions(req)));
 }));
 router.delete('/:id/film-looks/:lookId', asyncHandler(async (req, res) => {
-  const { deleteFilmLook } = await import('../../services/musicVideo/shotSegments.js');
+  const { deleteFilmLook } = await import('../../services/musicVideo/render/shotSegments.js');
   res.json(await deleteFilmLook(req.params.id, req.params.lookId, { decode: true }));
 }));
 router.post('/:id/voice-over/preview', asyncHandler(async (req, res) => {
@@ -116,7 +116,7 @@ router.post('/:id/voice-over/preview', asyncHandler(async (req, res) => {
   res.once('close', () => controller.abort());
   const project = await requireProject(req.params.id);
   const { resolveMasterAudioPath } = await import('../../services/musicVideo/masterAudioPath.js');
-  const { resolveSoundBedPath } = await import('../../services/musicVideo/renderPlan.js');
+  const { resolveSoundBedPath } = await import('../../services/musicVideo/render/renderPlan.js');
   const { previewVoiceOver } = await import('../../services/pipeline/voiceOverPreview.js');
   const master = await resolveMasterAudioPath(project);
   const soundBed = await resolveSoundBedPath(project);
@@ -140,7 +140,7 @@ router.get('/:id/cold-open/:name', asyncHandler(async (req, res) => {
   res.type('audio/wav').sendFile(path);
 }));
 router.get('/:id/shot-renders/:name', asyncHandler(async (req, res) => {
-  const { shotSegmentFile } = await import('../../services/musicVideo/shotSegments.js');
+  const { shotSegmentFile } = await import('../../services/musicVideo/render/shotSegments.js');
   const path = shotSegmentFile(req.params.id, req.params.name);
   if (!path) throw new ServerError('Shot render not found', { status: 404, code: 'NOT_FOUND' });
   res.type('video/mp4').sendFile(path);

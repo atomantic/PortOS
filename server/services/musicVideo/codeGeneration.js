@@ -16,7 +16,7 @@ import { musicVideoCodeDirectionContext } from '../../lib/musicVideo/musicVideoC
 import { buildMusicVideoCodePrompt, extractCodeSections } from '../codeAnimation/prompt.js';
 import { normalizeComposition } from './composition.js';
 import { approvedCastAndSetsDirection } from './cast/castAndSets.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { musicVideoLlmRouteLabel } from '../../lib/musicVideo/musicVideoAutomation.js';
 import { effortArg, resolveMusicVideoLlm } from './llmRoute.js';

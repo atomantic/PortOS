@@ -9,7 +9,7 @@
  */
 
 import { mediaJobEvents } from './mediaJobQueue/index.js';
-import { isMeteredProjectRender, recordCompletedRender } from './musicVideo/renderSpend.js';
+import { isMeteredProjectRender, recordCompletedRender } from './musicVideo/render/renderSpend.js';
 
 const inFlight = new Set();
 let completedHandler = null;

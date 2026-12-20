@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { plateFrameRole } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { fileAppendedTakes, markPoolAssets, projectTakeAssets } from '../mediaPool.js';
-import { getProject, getStoredProjectRecord, mutateProjectRecord, updateProjectForEdit } from '../projects.js';
+import { getProject, getStoredProjectRecord, mutateProjectRecord, updateProjectForEdit } from './projects.js';
 import {
   appendSceneTakes as appendTakes, selectSceneTake as selectTake, rejectUnusedTakes, swapSceneFrames, reviewSceneTake as reviewTake,
   plateCheckPrompt, plateCheckTake, recordTakePlateEvidence, moveSceneTake as moveTake,
@@ -49,7 +49,7 @@ export async function updateProject(id, patch) {
 
 /** Add a director's shot at its time; shots locked before stay locked. Answers `{ scene, edit }`. */
 export async function addProjectScene(id, sceneInput) {
-  const [{ addScene }, { carryShotLocks }] = await Promise.all([import('../projectsLogic.js'), import('../productionReview.js')]);
+  const [{ addScene }, { carryShotLocks }] = await Promise.all([import('./projectsLogic.js'), import('../productionReview.js')]);
   const { outcome, edit } = await editWrite(id, (current) => {
     const added = addScene(current, sceneInput);
     return { ...added, project: carryShotLocks(current, added.project) };
@@ -60,7 +60,7 @@ export async function addProjectScene(id, sceneInput) {
 
 /** Edit a shot against the fresh record so concurrent changes are not overwritten. Answers `{ scene, edit }`. */
 export async function updateScene(id, sceneId, patch) {
-  const { applySceneUpdate } = await import('../projectsLogic.js');
+  const { applySceneUpdate } = await import('./projectsLogic.js');
   const { outcome, edit } = await editWrite(id, (current) => applySceneUpdate(current, sceneId, patch));
   const { edit: result } = await withEditResult({}, edit);
   return { scene: outcome.updated, edit: result };
@@ -68,21 +68,21 @@ export async function updateScene(id, sceneId, patch) {
 
 /** "Vary wipes" over a run of shots (projectsLogic.varySceneWipes). Answers `{ project, scenes, edit }`. */
 export async function varyProjectWipes(id, options) {
-  const { varySceneWipes } = await import('../projectsLogic.js');
+  const { varySceneWipes } = await import('./projectsLogic.js');
   const { outcome, edit } = await editWrite(id, (current) => varySceneWipes(current, options), { undoLabel: 'vary wipes' });
   return withEditResult(outcome, edit);
 }
 
 /** Remove a shot. Answers `{ project, edit }`. */
 export async function deleteScene(id, sceneId) {
-  const { removeScene } = await import('../projectsLogic.js');
+  const { removeScene } = await import('./projectsLogic.js');
   const { outcome, edit } = await editWrite(id, (current) => ({ project: removeScene(current, sceneId) }), { undoLabel: 'delete shot' });
   return withEditResult(outcome, edit);
 }
 
 /** Put the shots in `orderedIds` order (each slot keeps its timing). Answers `{ project, edit }`. */
 export async function reorderProjectScenes(id, orderedIds) {
-  const { reorderScenes } = await import('../projectsLogic.js');
+  const { reorderScenes } = await import('./projectsLogic.js');
   const { outcome, edit } = await editWrite(id, (current) => ({ project: reorderScenes(current, orderedIds) }), { undoLabel: 'reorder shots' });
   return withEditResult(outcome, edit);
 }
@@ -94,7 +94,7 @@ export async function reorderProjectScenes(id, orderedIds) {
  * still's lock while they show that still. Answers `{ project, scenes, edit }`.
  */
 export async function splitProjectScene(id, sceneId, options = {}) {
-  const [{ splitScene }, { carryShotLocks }, followShots] = await Promise.all([import('../projectsLogic.js'), import('../productionReview.js'), import('../../storyboards/followShots.js')]);
+  const [{ splitScene }, { carryShotLocks }, followShots] = await Promise.all([import('./projectsLogic.js'), import('../productionReview.js'), import('../../storyboards/followShots.js')]);
   // A board with no room for the new panels refuses before the shots change.
   const stored = await getStoredProjectRecord(id);
   if (!stored) throw new ServerError('Music video not found', { status: 404, code: 'NOT_FOUND' });
@@ -156,7 +156,7 @@ async function moveCutOnBoard(id, outcome, shots, edit) {
 
 /** Cut shots on sung words over the chosen lyric lines, or lay them out on an empty board (projectsLogic.cutScenesOnLyricWords, #14820). */
 export async function cutProjectScenesOnLyrics(id, options) {
-  const [{ cutScenesOnLyricWords }, { carryShotLocks }] = await Promise.all([import('../projectsLogic.js'), import('../productionReview.js')]);
+  const [{ cutScenesOnLyricWords }, { carryShotLocks }] = await Promise.all([import('./projectsLogic.js'), import('../productionReview.js')]);
   const { outcome, edit } = await editWrite(id, (current) => {
     const { project, scenes, skipped, from, laidOut } = cutScenesOnLyricWords(current, options);
     return { project: carryShotLocks(current, project, { from }), scenes, skipped, laidOut };
@@ -188,7 +188,7 @@ export async function recutProjectToPacing(id, revision) {
  * of the split. Answers `{ project, scene, edit }`.
  */
 export async function mergeProjectNextScene(id, sceneId, options = {}) {
-  const [{ mergeNextScene }, { assertBoardHoldsShotLengths }] = await Promise.all([import('../projectsLogic.js'), import('../../storyboards/followShots.js')]);
+  const [{ mergeNextScene }, { assertBoardHoldsShotLengths }] = await Promise.all([import('./projectsLogic.js'), import('../../storyboards/followShots.js')]);
   let before = [];
   const { outcome, edit } = await editWrite(id, (current) => {
     before = current.scenes || [];
@@ -205,7 +205,7 @@ export async function mergeProjectNextScene(id, sceneId, options = {}) {
  * Answers `{ project, scene, edit }`.
  */
 export async function mergeProjectPreviousScene(id, sceneId, options = {}) {
-  const [{ mergePreviousScene }, { assertBoardHoldsShotLengths }] = await Promise.all([import('../projectsLogic.js'), import('../../storyboards/followShots.js')]);
+  const [{ mergePreviousScene }, { assertBoardHoldsShotLengths }] = await Promise.all([import('./projectsLogic.js'), import('../../storyboards/followShots.js')]);
   let before = [];
   const { outcome, edit } = await editWrite(id, (current) => {
     before = current.scenes || [];
@@ -224,7 +224,7 @@ const sceneById = (project, sceneId) => (project.scenes || []).find((scene) => s
  * before it ends there, so the two stay joined. Answers `{ project, scene, previous, edit }`.
  */
 export async function moveProjectSceneStart(id, sceneId, { startSec }) {
-  const [{ applySceneUpdate }, { assertBoardHoldsFirstStart, assertBoardHoldsShotLengths }] = await Promise.all([import('../projectsLogic.js'), import('../../storyboards/followShots.js')]);
+  const [{ applySceneUpdate }, { assertBoardHoldsFirstStart, assertBoardHoldsShotLengths }] = await Promise.all([import('./projectsLogic.js'), import('../../storyboards/followShots.js')]);
   const { outcome, edit } = await editWrite(id, (current) => {
     const scenes = current.scenes || [];
     const index = scenes.findIndex((scene) => scene.sceneId === sceneId);
@@ -257,7 +257,7 @@ const MIN_SHOT_SEC = 0.1;
  * shot just ends there, inside the song. Answers `{ project, scene, next, edit }`.
  */
 export async function moveProjectSceneEnd(id, sceneId, { endSec }) {
-  const [{ applySceneUpdate }, { assertBoardHoldsLastEnd, assertBoardHoldsShotLengths }] = await Promise.all([import('../projectsLogic.js'), import('../../storyboards/followShots.js')]);
+  const [{ applySceneUpdate }, { assertBoardHoldsLastEnd, assertBoardHoldsShotLengths }] = await Promise.all([import('./projectsLogic.js'), import('../../storyboards/followShots.js')]);
   const { outcome, edit } = await editWrite(id, (current) => {
     const scenes = current.scenes || [];
     const index = scenes.findIndex((scene) => scene.sceneId === sceneId);

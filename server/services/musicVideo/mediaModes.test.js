@@ -64,7 +64,7 @@ vi.mock('../../lib/backupSnapshotBoundary.js', async (original) => {
     importPhases.run('publication', () => boundary.withBackupAssetPublication(
       () => importPhases.run('admitted-work', work), ...args)) };
 });
-vi.mock('./projects.js', async (original) => {
+vi.mock('./projects/projects.js', async (original) => {
   const store = await original();
   return { ...store,
     createProject: (...args) => importPhases.run('create', () => store.createProject(...args)),
@@ -82,7 +82,7 @@ vi.mock('./devArtifactStore.js', async (original) => {
     writeDevArtifactFile: vi.fn(store.writeDevArtifactFile),
   };
 });
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const filmActions = await import('./projects/projectFilmActions.js');
 const { importDocumentDirectory } = await import('./compositionDocument.js');
 const { PATHS } = await import('../../lib/paths.js');

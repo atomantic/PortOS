@@ -2,7 +2,7 @@
 
 import { plateRequirementBasis } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { isNonBlankStr, trimTo } from '../../../lib/textUtils.js';
-import { currentPilotPass } from '../productionPilot.js';
+import { currentPilotPass } from './productionPilot.js';
 import {
   mutateRun,
   productionError,

@@ -72,7 +72,7 @@ let skipReason = '';
 }
 
 const runDb = requireDbOrSkip('services/musicVideo/projectsDB.db.test', dbReady, skipReason);
-const { applySceneUpdate } = await import('../projectsLogic.js');
+const { applySceneUpdate } = await import('./projectsLogic.js');
 const { appendSceneTakes } = await import('../takes.js');
 
 afterAll(() => rmSync(testState.dataRoot, { recursive: true, force: true }));
@@ -135,7 +135,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
   });
 
   it('reads a newer catalog description and saves a video edit without overwriting a later catalog edit', async () => {
-    const service = await import('../projects.js');
+    const service = await import('./projects.js');
     const catalog = await import('../../catalog/catalogDB.js');
     const id = `cat-obj-test-${randomUUID()}`;
     catalogFixtures.push(id);
@@ -548,7 +548,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
 
   it('refreshes a warm card when a render spend entry is recorded', async () => {
     const [{ default: router }, { recordRenderSpend }] = await Promise.all([
-      import('../../../routes/musicVideo/index.js'), import('../renderSpendStore.js'),
+      import('../../../routes/musicVideo/index.js'), import('../render/renderSpendStore.js'),
     ]);
     const app = express().use('/api/music-video', router);
     const project = await db.createProject({ name: 'Example spend' });

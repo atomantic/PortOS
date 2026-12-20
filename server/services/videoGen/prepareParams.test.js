@@ -26,7 +26,7 @@ vi.mock('../settings.js', () => ({
   })),
 }));
 
-vi.mock('../musicVideo/projects.js', () => ({ getProject: vi.fn() }));
+vi.mock('../musicVideo/projects/projects.js', () => ({ getProject: vi.fn() }));
 vi.mock('../tracks/index.js', () => ({ getTrack: vi.fn() }));
 
 vi.mock('./modelCatalog.js', () => ({
@@ -81,7 +81,7 @@ vi.mock('fs/promises', () => ({
 
 import { unlink } from 'fs/promises';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
-import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
 import { getTrack } from '../tracks/index.js';
 import { getSettings } from '../settings.js';
 import { listVideoModels, defaultVideoModelId } from './modelCatalog.js';

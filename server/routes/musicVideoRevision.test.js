@@ -61,14 +61,14 @@ const CLIPS = [
   { sceneId: 's3', layer: 'still', imagePath: '/i/c.png', move: 'hold', inSec: 0, outSec: 10, duration: 10, sourceSec: 10 },
 ];
 vi.mock('../services/musicVideo/masterAudioPath.js', () => ({ resolveMasterAudioPath: vi.fn(async () => '/example/song.wav') }));
-vi.mock('../services/musicVideo/render.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/render/render.js', async (importOriginal) => ({
   ...(await importOriginal()),
   planMusicVideoRender: vi.fn(async () => ({ ffmpeg: 'ffmpeg', audioPath: '/a/song.wav', composed: true, clips: CLIPS, audioDurationSec: 30 })),
 }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
-const { recoverStuckMusicVideoExcerpts } = await import('../services/musicVideo/excerptRender.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
+const { recoverStuckMusicVideoExcerpts } = await import('../services/musicVideo/render/excerptRender.js');
 const { captureMusicVideoEvidence } = await import('../lib/musicVideo/musicVideoDependencies.js');
 const { assertRevisionOpen, assertPerformanceRepairDispatch } = await import('../services/musicVideo/revisionService.js');
 

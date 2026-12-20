@@ -8,8 +8,8 @@ import { FILTER_GRAPH_ARG_LIMIT, filterFileOptionFor, filterGraphViaFile } from 
 import {
   MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, transitionFrameAt, transitionGlitchFrames,
 } from '../../lib/musicVideo/musicVideoTransitions.js';
-import { buildMusicVideoFfmpegArgs } from './render.js';
-import { applySceneUpdate, varySceneWipes } from './projectsLogic.js';
+import { buildMusicVideoFfmpegArgs } from './render/render.js';
+import { applySceneUpdate, varySceneWipes } from './projects/projectsLogic.js';
 
 const ffmpeg = await findFfmpeg();
 const filterFileOption = ffmpeg ? await filterFileOptionFor(ffmpeg, '-vf') : '-/vf';

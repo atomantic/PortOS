@@ -36,7 +36,7 @@ vi.mock('../../lib/fileUtils.js', async (load) => ({
   copyFileGuarded: m.copy,
   unlinkGuarded: m.unlink,
 }));
-vi.mock('../musicVideo/renderPool.js', () => ({ applyProjectRenderPool: async (body) => body }));
+vi.mock('../musicVideo/render/renderPool.js', () => ({ applyProjectRenderPool: async (body) => body }));
 vi.mock('../musicVideo/clipCastReferences.js', () => ({
   musicVideoLocalReferencePaths: m.localReferences,
   musicVideoClipCastReferences: m.hostedReferences,

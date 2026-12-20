@@ -9,8 +9,8 @@ import { STORYBOARD_LIMITS, newStoryboardEntityId } from '../../lib/storyboard/s
 import { toolFreeOneShotRefusal } from '../../lib/provider/providerVendors.js';
 import { artGuideProposalSchema, storyProposalSchema } from '../../lib/musicVideo/musicVideoStoryValidation.js';
 import { lyricSheetText } from './cast/castAndSetsDirection.js';
-import { mutateProjectRecord } from './projects.js';
-import { applyProjectPatch } from './projectsLogic.js';
+import { mutateProjectRecord } from './projects/projects.js';
+import { applyProjectPatch } from './projects/projectsLogic.js';
 import { applyTreatmentPatch } from './treatment.js';
 import { requireProject } from './requireProject.js';
 import { getStoryboard, mutateStoryboard } from '../storyboards/index.js';

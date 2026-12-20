@@ -9,7 +9,7 @@ import { musicVideoSpendAdjustmentSchema } from '../lib/musicVideo/routeValidati
 import { projectSpend } from '../lib/musicVideo/musicVideoSpend.js';
 import { currentRun } from '../lib/musicVideo/musicVideoSummary.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
-import { adjustProjectSpend, removeProjectSpendAdjustment } from '../services/musicVideo/renderSpend.js';
+import { adjustProjectSpend, removeProjectSpendAdjustment } from '../services/musicVideo/render/renderSpend.js';
 
 const router = Router();
 

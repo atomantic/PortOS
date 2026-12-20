@@ -130,7 +130,7 @@ vi.mock('../services/federatedMedia/sourceAudio.js', async (importOriginal) => {
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const { default: mediaJobsRoutes } = await import('./mediaJobs.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { getTrack } = await import('../services/tracks/index.js');
 const { PATHS } = await import('../lib/paths.js');
 const { videoExecutionSchema } = await import('../services/mediaJobQueue/videoExecution.js');

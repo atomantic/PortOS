@@ -117,7 +117,7 @@ async function removeOrphanedAttention() {
   const alertedProjects = new Set(notes.map(note => note.metadata?.projectId).filter(Boolean));
   if (!alertedProjects.size) return;
 
-  const { listProjectIds } = await import('./projects.js');
+  const { listProjectIds } = await import('./projects/projects.js');
   const liveProjects = new Set(await listProjectIds());
   for (const projectId of alertedProjects) {
     if (!liveProjects.has(projectId)) {

@@ -34,7 +34,7 @@ import { getCollection, mergeMediaCollectionsFromSync } from '../mediaCollection
 import { getArtist, mergeArtistsFromSync } from '../artists/index.js';
 import { getAlbum, mergeAlbumsFromSync } from '../albums/index.js';
 import { getTrack, mergeTracksFromSync } from '../tracks/index.js';
-import { getProject as getMusicVideoProject, mergeProjectsFromSync as mergeMusicVideoProjectsFromSync } from '../musicVideo/projects.js';
+import { getProject as getMusicVideoProject, mergeProjectsFromSync as mergeMusicVideoProjectsFromSync } from '../musicVideo/projects/projects.js';
 import { getAuthor, mergeAuthorsFromSync } from '../authors/index.js';
 import {
   getProject as getCreativeDirectorProject,

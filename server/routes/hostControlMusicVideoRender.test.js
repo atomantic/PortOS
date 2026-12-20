@@ -24,11 +24,11 @@ vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(async () => ({})),
   updateSettingsWith: vi.fn(async (mutate) => mutate({})),
 }));
-vi.mock('../services/musicVideo/render.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/render/render.js', async (importOriginal) => ({
   ...await importOriginal(), renderMusicVideo: sink.renderMusicVideo,
 }));
 vi.mock('../services/musicVideo/requireProject.js', () => ({ requireProject: vi.fn(async (id) => ({ id, scenes: [] })) }));
-vi.mock('../services/musicVideo/excerptRender.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/render/excerptRender.js', async (importOriginal) => ({
   ...await importOriginal(), startExcerptRender: sink.startExcerptRender,
 }));
 const mounts = [['/api/music-video', (await import('./musicVideo/index.js')).default]];

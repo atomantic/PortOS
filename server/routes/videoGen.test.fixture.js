@@ -139,7 +139,7 @@ vi.mock('../services/settings.js', () => ({
   updateSettingsWith: vi.fn(async (mutate) => mutate({ imageGen: { local: { pythonPath: '/usr/bin/python3' } } })),
 }));
 
-vi.mock('../services/musicVideo/projects.js', () => ({
+vi.mock('../services/musicVideo/projects/projects.js', () => ({
   getProject: vi.fn(),
 }));
 

@@ -9,7 +9,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
 import { buildOtioTimeline } from '../../lib/musicVideo/otioExport.js';
-import { buildMusicVideoFfmpegArgs } from './renderFfmpegArgs.js';
+import { buildMusicVideoFfmpegArgs } from './render/renderFfmpegArgs.js';
 import { OTIO_INPUT_OPTIONS } from './otioPlan.js';
 
 const STRIP_METADATA = ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'];

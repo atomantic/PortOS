@@ -17,7 +17,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await
   dataRoot: () => lazyTempDataRoot('portos-mv-performance-'),
 }));
 const getProject = vi.fn();
-vi.mock('./projects.js', () => ({ mutateProjectRecord: async (_id, transform) => { const result = transform(await getProject()); getProject.mockResolvedValue(result.project); return result; }, getProject: (...a) => getProject(...a), listProjects: vi.fn(async () => []), updateProject: vi.fn() }));
+vi.mock('./projects/projects.js', () => ({ mutateProjectRecord: async (_id, transform) => { const result = transform(await getProject()); getProject.mockResolvedValue(result.project); return result; }, getProject: (...a) => getProject(...a), listProjects: vi.fn(async () => []), updateProject: vi.fn() }));
 vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 // A pre-#9266 take's old master is found through the linked track's renders.
@@ -36,7 +36,7 @@ const { preparePerformanceShot, findStalePerformanceTakes, withDraftPerformanceF
 const { productionReviewBasis } = await import('./productionReview.js');
 const fal = await import('../videoGen/fal.js');
 const { videoGenEvents } = await import('../videoGen/events.js');
-const { buildMusicVideoFfmpegArgs, beatSnapClips, resolveSceneClips } = await import('./render.js');
+const { buildMusicVideoFfmpegArgs, beatSnapClips, resolveSceneClips } = await import('./render/render.js');
 const { appendSceneTakes } = await import('./takes.js');
 
 const ffmpeg = await findFfmpeg();

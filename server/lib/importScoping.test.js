@@ -248,10 +248,10 @@ const SELECTION_CUTS = [
     'services/musicVideo/performanceShot.js', 'services/musicVideo/vocalStem.js', 'services/federatedMedia/sourceAudio.js',
     'services/musicVideo/audioTiming.js', 'services/musicVideo/lyrics/lyricAlign.js', 'services/musicVideo/lyrics/lyricAlignCore.js',
     'services/musicVideo/lyrics/lyricVerify.js', 'services/musicVideo/performanceRepair.js', 'services/musicVideo/revisionService.js',
-    'services/musicVideo/vocalSeparation.js', 'services/musicVideo/renderPlan.js', 'services/musicVideo/renderCleanup.js',
-    'services/musicVideo/masterAudioPath.js', 'services/musicVideo/renderActivityState.js', 'services/musicVideo/blender/song.js',
-  ].map(entry => [entry, 'services/musicVideo/render.js', 'resolves the master through masterAudioPath.js and render activity through renderActivityState.js']),
-  ['services/musicVideo/shotSegments.js', 'services/musicVideo/render.js',
+    'services/musicVideo/vocalSeparation.js', 'services/musicVideo/render/renderPlan.js', 'services/musicVideo/render/renderCleanup.js',
+    'services/musicVideo/masterAudioPath.js', 'services/musicVideo/render/renderActivityState.js', 'services/musicVideo/blender/song.js',
+  ].map(entry => [entry, 'services/musicVideo/render/render.js', 'resolves the master through masterAudioPath.js and render activity through renderActivityState.js']),
+  ['services/musicVideo/render/shotSegments.js', 'services/musicVideo/render/render.js',
     'plans through renderPlan.js, builds args with renderFfmpegArgs.js and reads render activity from renderActivityState.js'],
   // #17896: the edges that tied nearly every service into one test-selection cluster.
   ...[
@@ -279,7 +279,7 @@ const SELECTION_CUTS = [
   ['services/runner.js', 'services/agent/agentCliSpawning.js',
     'reads Claude settings from lib/claudeSettingsEnv.js'],
   // #17577: the Music Video project store and the siblings it imports never import back up.
-  ['services/musicVideo/projects.js', MUSIC_VIDEO_STORE_UPWARD,
+  ['services/musicVideo/projects/projects.js', MUSIC_VIDEO_STORE_UPWARD,
     'is the low-level store; board edits and film workflows import it from projectBoardEdits.js and projectFilmActions.js'],
   ['services/musicVideo/mediaPool.js', MUSIC_VIDEO_STORE,
     'keeps cross-project deletion in mediaPoolDelete.js'],
@@ -287,7 +287,7 @@ const SELECTION_CUTS = [
     'reads the project through the getProject the store hands in'],
   ['services/musicVideo/referenceLabels.js', MUSIC_VIDEO_STORE,
     'reads and writes the project through the accessors the store hands in'],
-  ['services/musicVideo/shotSegmentPaths.js', /^services\/musicVideo\/(?:shotSegments|projects)\.js$/,
+  ['services/musicVideo/render/shotSegmentPaths.js', /^services\/musicVideo\/(?:shotSegments|projects)\.js$/,
     'is the leaf the store removes a deleted project\'s segments through'],
   // #17619: getIo / command broadcast / film emit lived on the socket composition root.
   ['services/backup.js', 'services/socket.js',
@@ -428,8 +428,8 @@ describe('CI-selection cuts stay cut (#12285)', () => {
   });
 
   it('keeps the auto-review orchestrator out of boot hook registration', () => {
-    expect(reaches('services/bootHooks.js', 'services/musicVideo/autoReviewCompletionListeners.js')).toBe(true);
-    expect(reaches('services/bootHooks.js', 'services/musicVideo/autoReviewService.js')).toBe(false);
+    expect(reaches('services/bootHooks.js', 'services/musicVideo/production/autoReviewCompletionListeners.js')).toBe(true);
+    expect(reaches('services/bootHooks.js', 'services/musicVideo/production/autoReviewService.js')).toBe(false);
   });
 
   // Positive control for the media scan: the boot owner still names every runtime and helper.
@@ -442,8 +442,8 @@ describe('CI-selection cuts stay cut (#12285)', () => {
       'services/videoGen/verticalJob.js',
     ]);
     expect(bootTargets).toEqual(expect.arrayContaining([
-      'services/musicVideo/render.js',
-      'services/musicVideo/excerptRender.js',
+      'services/musicVideo/render/render.js',
+      'services/musicVideo/render/excerptRender.js',
       'services/creativeDirector/videoExecution.js',
       'services/audioGen/local.js',
       'services/imageVerifier.js',

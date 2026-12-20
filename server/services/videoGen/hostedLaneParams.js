@@ -11,7 +11,7 @@ import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, buildHiggsfiel
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
-import { getProject } from '../musicVideo/projects.js';
+import { getProject } from '../musicVideo/projects/projects.js';
 import { VIDEO_GEN_MODE } from './modes.js';
 
 const musicVideoProjectAspect = async (projectId) => musicVideoAspect(await getProject(projectId));

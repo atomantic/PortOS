@@ -15,7 +15,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
 
 const { PATHS } = await import('../../lib/paths.js');
 const { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } = await import('../../lib/backupSnapshotBoundary.js');
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const sharing = await import('./sharingCopy.js');
 
 afterAll(() => cleanupTempDataRoots());

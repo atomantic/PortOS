@@ -48,7 +48,7 @@ export function assertCatalogReferenceFiles(project, files) {
 /** Final queued or synchronous dispatch guard, after every input-preparation step. */
 export async function assertCatalogRenderParams(params, snapshot = null) {
   if (!params?.musicVideo?.sceneId) return;
-  const { getProject } = await import('./projects.js');
+  const { getProject } = await import('./projects/projects.js');
   const project = await requireCatalogRenderReady(snapshot || await getProject(params.musicVideo.projectId));
   const basis = project?.castAndSets?.catalogCheckin?.basis;
   if (project?.castAndSets?.source === 'catalog' && basis) {
@@ -68,7 +68,7 @@ export async function assertCatalogRenderParams(params, snapshot = null) {
 /** Ordered references for a tagged shot, resolved once before the job is queued. */
 export async function musicVideoClipReferences({ projectId, sceneId } = {}, limit = MUSIC_VIDEO_MAX_REFERENCE_CHOICES, { excludePath = null, project: snapshot = null, includePromptLabels = false } = {}) {
   if (!projectId || !sceneId || limit < 1) return [];
-  const { getProject } = await import('./projects.js');
+  const { getProject } = await import('./projects/projects.js');
   const project = await requireCatalogRenderReady(snapshot || await getProject(projectId));
   const scene = project?.scenes?.find((entry) => entry.sceneId === sceneId);
   if (!scene) return [];

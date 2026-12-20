@@ -7,7 +7,7 @@
  * would lose its song first.
  */
 
-import { listProjectPickerPage } from '../musicVideo/projects.js';
+import { listProjectPickerPage } from '../musicVideo/projects/projects.js';
 import { listGames } from '../games/records.js';
 
 const ALL_ROWS = { limit: Number.MAX_SAFE_INTEGER, offset: 0 };

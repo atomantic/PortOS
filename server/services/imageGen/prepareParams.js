@@ -53,7 +53,7 @@ import {
 } from './cloudProviderConfig.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
 import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
-import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
 import { getUniverseRenderPin, getUniverseVisualProfile } from '../universeBuilder/crud.js';
 import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/systemCapabilities.js';

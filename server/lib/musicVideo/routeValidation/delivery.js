@@ -12,7 +12,7 @@ export const musicVideoOtioExportSchema = z.strictObject({ inspection: z.string(
 // A director-chosen `[startSec, endSec)` window re-rendered through the same
 // composed pipeline as a full render, plus a cut/cue contact sheet and
 // timecoded review notes against the excerpt's OWN timeline (0 = its start).
-// See services/musicVideo/excerpt.js / excerptRender.js.
+// See services/musicVideo/render/excerpt.js / excerptRender.js.
 const MUSIC_VIDEO_EXCERPT_NOTE_VERDICTS = ['flagged', 'approved'];
 
 // #9280: hook-window suggestions for social cuts.

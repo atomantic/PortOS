@@ -12,7 +12,7 @@ import researchRoutes from '../../routes/musicVideoResearchSeed.js';
 const store = vi.hoisted(() => ({ project: null }));
 const stopRun = vi.hoisted(() => vi.fn());
 vi.mock('../runner.js', () => ({ stopRun }));
-vi.mock('./projects.js', () => ({
+vi.mock('./projects/projects.js', () => ({
   getProject: async () => store.project,
   mutateProjectRecord: async (_id, transform) => {
     const outcome = await transform(store.project);

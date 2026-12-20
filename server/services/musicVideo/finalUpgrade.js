@@ -15,7 +15,7 @@ import { musicVideoUpscaleSettings } from '../../lib/musicVideo/musicVideoUpscal
 import { resolveFalApiKey } from '../falQueue.js';
 import { getSettings } from '../settings.js';
 import { upscalePlanBlocker } from '../videoGen/upscalePlanBlocker.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 import { submitShotUpscale } from './shots/shotUpscale.js';
 import { requireProject } from './requireProject.js';
 import { renderSceneClips } from './sceneCardRender.js';
@@ -31,7 +31,7 @@ const findScene = (project, sceneId) => {
  * `{ edit: true }` the edit result (editResult.js) between the record before and after.
  */
 export async function approveFinal(projectId, { sceneIds, approved }, { edit = false } = {}) {
-  const { applySceneUpdate } = await import('./projectsLogic.js');
+  const { applySceneUpdate } = await import('./projects/projectsLogic.js');
   const editWindow = edit ? {} : null;
   const { project, scenes } = await mutateProjectRecord(projectId, (current) => {
     let project = current;

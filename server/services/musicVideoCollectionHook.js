@@ -46,7 +46,7 @@ function musicVideoCollectionTarget(job) {
 /** File assets into a project's collection by id; a project that is gone files nothing. */
 export async function fileIntoMusicVideoCollection(projectId, assets) {
   const [{ getProject }, { fileMusicVideoMedia }] = await Promise.all([
-    import('./musicVideo/projects.js'), import('./musicVideo/mediaPool.js'),
+    import('./musicVideo/projects/projects.js'), import('./musicVideo/mediaPool.js'),
   ]);
   const project = await getProject(projectId).catch(() => null);
   if (!project) return false;

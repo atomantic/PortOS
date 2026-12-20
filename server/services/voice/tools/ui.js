@@ -59,7 +59,7 @@ export const UI_TOOLS = [
     execute: async ({ page, path, musicVideoProject, record } = {}, ctx = {}) => {
       if (typeof musicVideoProject === 'string') {
         const title = normalizeLabel(musicVideoProject);
-        const { listProjectNames } = await import('../../musicVideo/projects.js');
+        const { listProjectNames } = await import('../../musicVideo/projects/projects.js');
         const matches = title ? (await listProjectNames()).filter(({ name }) => normalizeLabel(name) === title) : [];
         if (matches.length !== 1) {
           return matches.length > 1

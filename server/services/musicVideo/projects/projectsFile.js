@@ -6,9 +6,9 @@ import { PATHS } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { createProjectFileStore } from '../../projectFileStore.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
-import * as logic from '../projectsLogic.js';
+import * as logic from './projectsLogic.js';
 import { compareMusicVideoProjectsNewestFirst, projectPickerHeader } from '../../../lib/musicVideo/musicVideoSummary.js';
-import { invalidateProjectCards } from '../projectCardCache.js';
+import { invalidateProjectCards } from './projectCardCache.js';
 
 const store = createProjectFileStore({
   file: join(PATHS.data, 'music-video-projects.json'),

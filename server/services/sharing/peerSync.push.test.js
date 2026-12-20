@@ -28,7 +28,7 @@ import { getCollection, findCollectionByUniverseId } from '../mediaCollections.j
 import { getArtist } from '../artists/index.js';
 import { getAlbum } from '../albums/index.js';
 import { getTrack } from '../tracks/index.js';
-import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
 import { getLoom } from '../fableLoom/records.js';
 import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { listCursors } from './peerTombstoneCursors.js';

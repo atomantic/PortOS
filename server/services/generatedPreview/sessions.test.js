@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({ page: null, playback: null, onEvent: null, openError: null, project: null }));
-vi.mock('../musicVideo/projects.js', () => ({ getProject: async () => fixture.project || { composition: { document: { directory: 'example-document' } } } }));
+vi.mock('../musicVideo/projects/projects.js', () => ({ getProject: async () => fixture.project || { composition: { document: { directory: 'example-document' } } } }));
 vi.mock('../musicVideo/documentRender.js', () => ({ openIsolatedDocumentPreview: async ({ onEvent }) => {
   if (fixture.openError) throw fixture.openError;
   fixture.onEvent = onEvent;

@@ -106,6 +106,6 @@ export async function resolveSeekedInputs(renderer, project, { resolveAudio = re
   const drawn = renderer.performanceTakes && draft ? await withDraftPerformanceFallbacks(project, audioPath) : project;
   if (renderer.performanceTakes) await assertCurrentPerformanceTakes(drawn, audioPath);
   // Lazy: renderPlan.js pulls the footage planner, which only a sound-bed mode needs here.
-  const soundBed = renderer.soundBed ? await (await import('./renderPlan.js')).resolveSoundBedPath(project) : null;
+  const soundBed = renderer.soundBed ? await (await import('./render/renderPlan.js')).resolveSoundBedPath(project) : null;
   return { audioPath, soundBed, drawn };
 }

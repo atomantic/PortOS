@@ -2,7 +2,7 @@ import { describe, it, expect, afterAll, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import * as logic from './projectsLogic.js';
+import * as logic from './projects/projectsLogic.js';
 import { createProjectFileStore } from '../projectFileStore.js';
 import { createProjectDbStore } from '../projectDbStore.js';
 import { plateCheckPrompt } from './takes.js';

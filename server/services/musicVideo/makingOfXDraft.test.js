@@ -12,7 +12,7 @@ vi.mock('../settings.js', async () => {
 });
 
 const { PATHS } = await import('../../lib/fileUtils.js');
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const { captureMakingOfItem, createMakingOfPost, updateMakingOfPost } = await import('./makingOfStory.js');
 const { musicVideoEvents } = await import('./events.js');
 const {

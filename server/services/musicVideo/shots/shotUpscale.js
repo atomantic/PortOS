@@ -3,7 +3,7 @@
 import { ServerError } from '../../../lib/errorHandler.js';
 import { assertMusicVideoMedia } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { sceneClipIsFinal, sceneFinalApproved } from '../../../lib/musicVideo/musicVideoFinalApproval.js';
-import { appendSceneTakes } from '../projects.js';
+import { appendSceneTakes } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { musicVideoEvents } from '../events.js';
 
