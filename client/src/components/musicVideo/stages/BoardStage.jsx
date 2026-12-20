@@ -95,6 +95,7 @@ export default function BoardStage({ board }) {
   const songDurationSec = project.audioAnalysis?.durationSec ?? null;
   const attentionCtx = {
     project, layered, lipSyncBackend, songDurationSec, failed: sceneMedia.failedScenes,
+    inFlight: { frame: sceneMedia.genScenes, video: sceneMedia.genVideoScenes },
     footageOptional: FOOTAGE_OPTIONAL_MODES.has(project.composition?.mode || 'concat'),
     songReview: project.songRevision?.sceneReview || null,
     videoSettings: videoSettings.settings,

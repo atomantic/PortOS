@@ -54,6 +54,7 @@ export default function ProduceStage({ board }) {
                 lipSyncBackend: videoSettings.audioReactiveSelected ? 'local' : videoSettings.settings.backend,
                 songDurationSec: project.audioAnalysis?.durationSec ?? null,
                 failed: sceneMedia.failedScenes,
+                inFlight: { frame: sceneMedia.genScenes, video: sceneMedia.genVideoScenes },
                 songReview: project.songRevision?.sceneReview || null,
                 videoSettings: videoSettings.settings,
               }} />
