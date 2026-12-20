@@ -6,11 +6,13 @@
  * Integrates with eventScheduler for daily cron scheduling.
  *
  * This module owns the backup run, the database dump, manifest generation and
- * the persisted backup state, and re-exports the rest of the public API from
- * `./backup/`: exclude policy (`excludes.js`), rsync supervision
- * (`rsync.js`), snapshot markers/leases/inventory (`snapshots.js`), file
- * restore (`restore.js`) and database restore (`dbRestore.js`). Callers keep
- * importing this module; submodules never import it.
+ * the persisted backup state, and re-exports the exclude policy
+ * (`./backup/excludes.js`), rsync binary resolution (`./backup/rsync.js`) and
+ * snapshot inventory (`./backup/snapshots.js`). The restore orchestrators are
+ * NOT re-exported: import `restoreSnapshot` from `./backup/restore.js` and
+ * `restorePostgres` from `./backup/dbRestore.js` directly, because they pull
+ * the whole migration graph into every module that reaches this barrel (and
+ * therefore into CI's test-impact fan-out). Submodules never import this module.
  */
 
 import { walkTree } from '../lib/walkTree.js';
@@ -53,8 +55,6 @@ import {
 export { DEFAULT_EXCLUDES, computeEffectiveExcludes } from './backup/excludes.js';
 export { resolveRsyncBinary } from './backup/rsync.js';
 export { listSnapshots, deleteSnapshot, openSnapshotStream } from './backup/snapshots.js';
-export { restoreSnapshot } from './backup/restore.js';
-export { restorePostgres } from './backup/dbRestore.js';
 
 // Module-level state
 let isRunning = false;

@@ -11,7 +11,7 @@ import { spawn } from '../lib/childProcess.js';
 import { checkHealth, getServerMajorVersion, openBackupDatabaseSnapshot } from '../lib/db.js';
 import { getBackendName } from './memory/memoryBackend.js';
 import * as fs from 'fs/promises';
-import { restoreSnapshot } from './backup.js';
+import { restoreSnapshot } from './backup/restore.js';
 import { reconcileBackupFiles, runRsync } from './backup/rsync.js';
 
 // =============================================================================
@@ -108,7 +108,7 @@ describe('runBackup lifecycle', () => {
   it.each(['legacy metadata', 'legacy universe config', 'legacy CoS config', 'legacy CoS agents', 'converted', 'file escape hatch'])(
     'reports restore compatibility through the backup response and durable status: %s', async (scenario) => {
       const fsp = await actualFs();
-      const { getState, restoreSnapshot } = await import('./backup.js');
+      const { getState } = await import('./backup.js');
       const fileMode = scenario === 'file escape hatch';
       if (!fileMode) delete process.env.MEMORY_BACKEND;
       getBackendName.mockReturnValue(fileMode ? 'file' : 'postgres');
@@ -945,7 +945,8 @@ describe('runBackup lifecycle', () => {
     const io = recordingOperatorIo();
     const proc = fakeProc();
     spawn.mockReturnValue(proc);
-    const { openSnapshotStream: open, restoreSnapshot: restore } = await import('./backup.js');
+    const { openSnapshotStream: open } = await import('./backup.js');
+    const { restoreSnapshot: restore } = await import('./backup/restore.js');
 
     const pending = runBackup(destRoot, io);
     await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
@@ -989,9 +990,9 @@ describe('runBackup lifecycle', () => {
     const {
       listSnapshots: listAfterRestart,
       openSnapshotStream: openAfterRestart,
-      restoreSnapshot: restoreFilesAfterRestart,
-      restorePostgres: restoreDbAfterRestart,
     } = await import('./backup.js');
+    const { restoreSnapshot: restoreFilesAfterRestart } = await import('./backup/restore.js');
+    const { restorePostgres: restoreDbAfterRestart } = await import('./backup/dbRestore.js');
 
     await expect(listAfterRestart(destRoot)).resolves.toContainEqual(expect.objectContaining({
       id: snapshotId,
@@ -1143,7 +1144,7 @@ describe('runBackup lifecycle', () => {
     // The on-disk guard, not process state, must block restore after restart,
     // where the dead process's token makes the snapshot interrupted.
     vi.resetModules();
-    const { restoreSnapshot: restoreAfterRestart } = await import('./backup.js');
+    const { restoreSnapshot: restoreAfterRestart } = await import('./backup/restore.js');
     await expect(restoreAfterRestart(destRoot, snapshotId, { dryRun: true }))
       .rejects.toMatchObject({ code: 'SNAPSHOT_INTERRUPTED' });
   });
@@ -1170,7 +1171,8 @@ describe('runBackup lifecycle', () => {
     await expect(fsp.access(joinPath(destRoot, 'snapshots', machineHost, `.${snapshotId}.in-progress`)))
       .resolves.toBeUndefined();
 
-    const { openSnapshotStream: open, restoreSnapshot: restore } = await import('./backup.js');
+    const { openSnapshotStream: open } = await import('./backup.js');
+    const { restoreSnapshot: restore } = await import('./backup/restore.js');
     spawn.mockClear();
     await expect(open(destRoot, snapshotId))
       .rejects.toMatchObject({ status: 409, code: 'SNAPSHOT_INCOMPLETE' });
@@ -1560,7 +1562,7 @@ describe('runBackup lifecycle', () => {
     it.each(['missing database dump', 'legacy database metadata'])(
       'keeps two healthy database snapshots alongside a degraded snapshot with %s', async (degradation) => {
         const fsp = await actualFs();
-        const { restorePostgres } = await import('./backup.js');
+        const { restorePostgres } = await import('./backup/dbRestore.js');
         const root = joinPath(destRoot, 'snapshots', machineHost);
         delete process.env.MEMORY_BACKEND;
         getBackendName.mockReturnValue('postgres');
@@ -1673,7 +1675,7 @@ describe('runBackup lifecycle', () => {
       expect(await readJson(joinPath(dataRoot, 'backup', 'state.json')))
         .toMatchObject({ lastSuccessfulRun: result.lastRun });
       getServerMajorVersion.mockResolvedValueOnce(17);
-      const { restorePostgres } = await import('./backup.js');
+      const { restorePostgres } = await import('./backup/dbRestore.js');
       await expect(restorePostgres(destRoot, result.snapshotId, { dryRun: true }))
         .resolves.toEqual({ status: 'ok', dryRun: true, sizeBytes: Buffer.byteLength(COMPLETE_DUMP), tableCount: 2 });
 
@@ -1804,7 +1806,7 @@ describe('runBackup lifecycle', () => {
       expect(await readJson(statePath)).toMatchObject({
         status: 'degraded', lastRun: result.lastRun, lastSuccessfulRun: priorRun, pgBackup: result.pgBackup,
       });
-      const { restorePostgres } = await import('./backup.js');
+      const { restorePostgres } = await import('./backup/dbRestore.js');
       await expect(restorePostgres(destRoot, snapshotId)).resolves.toEqual({ status: 'skipped', reason: 'no_dump' });
       await expect(fsp.stat(old1)).resolves.toBeDefined();
       await expect(fsp.stat(old2)).resolves.toBeDefined();
@@ -1840,7 +1842,7 @@ describe('runBackup lifecycle', () => {
 
     it('skips a snapshot a restore is reading and still prunes the rest (#10898)', async () => {
       const fsp = await actualFs();
-      const { restoreSnapshot } = await import('./backup.js');
+      const { restoreSnapshot } = await import('./backup/restore.js');
       const reading = await seedSnapshot(machineHost, '2020-01-01T00-00-00');
       await fsp.writeFile(joinPath(reading, 'manifest.json'), JSON.stringify({ generatedAt: '2020-01-01T00:00:00.000Z', fileCount: 0, files: {} }));
       const idle = await seedSnapshot(machineHost, '2020-01-02T00-00-00', { generatedAt: '2020-01-02T00:00:00.000Z' });

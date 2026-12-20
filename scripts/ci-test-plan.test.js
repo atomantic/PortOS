@@ -483,8 +483,8 @@ it('runs the whole-tree import-cycle guard on a PR that touches one server/servi
 });
 
 it('requests DB verification for the real deck, model pin and backup source contracts', () => {
-  // The backup facade re-exports its snapshot, file-restore and database-restore
-  // modules, so a change to any of them must still reach backup.db.test.js.
+  // backup.db.test.js imports the snapshot, file-restore and database-restore
+  // modules, so a change to any of them must still reach it.
   const sources = ['server/routes/decks.js', 'server/services/modelPinRecords.js', 'server/services/backup.js',
     'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js',
     'server/services/backup/restoreOwners.js', 'server/services/backup/restoreVerify.js', 'server/services/backup/restoreMigrations.js'];

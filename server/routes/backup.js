@@ -4,6 +4,8 @@ import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { streamAttachment } from '../lib/streamAttachment.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as backup from '../services/backup.js';
+import { restoreSnapshot } from '../services/backup/restore.js';
+import { restorePostgres } from '../services/backup/dbRestore.js';
 import { getDatabaseRestoreRecoveryStatus, resumeDatabaseRestore } from '../services/backupRestoreRecovery.js';
 import { requestHasHostControl } from '../services/authGate.js';
 import { getSettings } from '../services/settings.js';
@@ -149,7 +151,7 @@ router.post('/restore', asyncHandler(async (req, res) => {
   if (!destPath) {
     throw new ServerError('No backup destination configured in settings', { status: 400, code: 'BACKUP_NOT_CONFIGURED' });
   }
-  const result = await backup.restoreSnapshot(destPath, snapshotId, {
+  const result = await restoreSnapshot(destPath, snapshotId, {
     dryRun,
     subdirFilter,
     adoptIdentity,
@@ -166,7 +168,7 @@ router.post('/restore-db', asyncHandler(async (req, res) => {
   if (!destPath) {
     throw new ServerError('No backup destination configured in settings', { status: 400, code: 'BACKUP_NOT_CONFIGURED' });
   }
-  const result = await backup.restorePostgres(destPath, snapshotId, {
+  const result = await restorePostgres(destPath, snapshotId, {
     dryRun,
     ...(source ? { source } : {}),
   });

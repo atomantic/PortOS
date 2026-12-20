@@ -8,7 +8,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import * as fs from 'fs/promises';
 import { reloadSettings, withLiveSettingsRestore } from './settings.js';
 import { invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
-import { restoreSnapshot } from './backup.js';
+import { restoreSnapshot } from './backup/restore.js';
 import { withLiveCosRestore } from './cos/cosState.js';
 import { RESTORE_PRESERVED_RSYNC_EXCLUDES } from './backup/excludes.js';
 import { withLiveMediaModelsRestore } from '../lib/mediaModels.js';

@@ -50,7 +50,8 @@ vi.mock('../scripts/run-db-migrations.js', async (importOriginal) => {
 
 // Load the service before timing restore assertions, as other integration
 // suites do. A cold module graph is setup, not database replay time.
-const { restorePostgres, runBackup } = await import('./backup.js');
+const { runBackup } = await import('./backup.js');
+const { restorePostgres } = await import('./backup/dbRestore.js');
 // Vitest's timeout settles a case while its body keeps running: it can still be
 // between queries and start its next restore (or arm the migration fault)
 // after the following case began. Own each WHOLE body, not just its restore

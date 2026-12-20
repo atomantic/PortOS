@@ -26,7 +26,7 @@ import { existsSync, readdirSync } from 'fs';
 import { dirname, join, posix, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { staticImportClosure as walkImportClosure, staticImportSpecifiersFromSource } from './staticImportGraph.js';
-import { guardCorpus, readText } from '../../scripts/lib/guardCorpus.js';
+import { guardCorpus, readText, trackedFiles } from '../../scripts/lib/guardCorpus.js';
 import {
   BOOT_CLOSURE_GROWTH_LIMIT,
   compareImportGrowth,
@@ -36,7 +36,7 @@ import {
   measureWorkingTree,
   measureWorkingTreeAsync,
 } from '../../scripts/lib/importGrowth.js';
-import { moduleSpecifiers } from '../../scripts/lib/moduleGraph.js';
+import { createModuleGraph, moduleSpecifiers } from '../../scripts/lib/moduleGraph.js';
 
 const SERVER_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const REPO_ROOT = dirname(SERVER_DIR);
@@ -399,6 +399,27 @@ describe('CI-selection cuts stay cut (#12285)', () => {
     expect(importTargets('routes/commands.js')).toContain('services/socketIo.js');
     expect(importTargets('services/codeAnimation/films.js')).toContain('services/codeAnimation/events.js');
     expect(importTargets('services/socket.js')).toContain('services/socketIo.js');
+  });
+
+  // The restore orchestrators reach every historical migration through
+  // BOUNDED_DYNAMIC_IMPORTS loaders. Re-exporting them from the backup barrel
+  // puts those loaders in the CI dynamic reach of every suite that touches the
+  // barrel (#24523).
+  it('keeps the backup barrel out of the migration runners', () => {
+    const graph = createModuleGraph(trackedFiles(REPO_ROOT), (file) => readText(join(REPO_ROOT, file)));
+    const reach = (entry) => graph.closure([entry], graph.testDependencies);
+    const fileRunner = 'scripts/lib/fileMigrationRunner.js';
+    const dbRunner = 'server/scripts/run-db-migrations.js';
+
+    const barrel = reach('server/services/backup.js');
+    expect(barrel).not.toBeNull();
+    expect(barrel).not.toContain(fileRunner);
+    expect(barrel).not.toContain(dbRunner);
+
+    // Positive controls: the restore orchestrators do reach the runners, so an
+    // empty or truncated walk cannot pass the assertions above.
+    expect(reach('server/services/backup/restore.js')).toContain(fileRunner);
+    expect(reach('server/services/backup/dbRestore.js')).toContain(dbRunner);
   });
 
   it('still sees the processPins.js edge a project read keeps (#17576)', () => {
