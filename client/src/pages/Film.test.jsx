@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
@@ -22,7 +22,7 @@ const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-r
 
 vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
-  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(),
+  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
 }));
 
@@ -55,6 +55,15 @@ vi.mock('../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({
   createMusicVideoGlitchPainter: () => () => {},
 }));
 vi.mock('../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
+
+vi.mock('../services/apiPipeline.js', async importOriginal => ({
+  ...await importOriginal(),
+  listPipelineTtsVoices: vi.fn(async () => ({ voices: [
+    { id: 'piper:alpha', engine: 'piper', voice: 'alpha', name: 'alpha' },
+    { id: 'piper:beta', engine: 'piper', voice: 'beta', name: 'beta' },
+  ] })),
+  previewPipelineTtsVoice: vi.fn(),
+}));
 
 vi.mock('../services/apiTracks.js', () => ({
   uploadMusicLibraryFile: vi.fn(), listMusicLibrary: vi.fn(),
@@ -519,6 +528,8 @@ describe('Film soundtrack', () => {
       open('/film/example');
       await screen.findByText('A boat drifts.');
       fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+      // The Voice lines pickers load the voice catalog when the panel opens.
+      await screen.findAllByRole('option', { name: 'alpha' });
     };
 
     it('keeps the edit visible after a server error and saves it on Retry', async () => {
@@ -581,6 +592,51 @@ describe('Film soundtrack', () => {
     }, { silent: true });
     expect(screen.queryByLabelText('Upload Score audio')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Upload Dialogue audio')).toBeInTheDocument();
+  });
+});
+
+describe('Film voice lines', () => {
+  it('saves a voice per speaker, names a voice that cannot speak and binds the rendered lines as Dialogue', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'c'.repeat(64) }] });
+    let revision = 0;
+    saveWritersRoomSoundtrack.mockImplementation(async (_id, _draftId, { tracks, voices }) => ({ revision: `r${++revision}`, tracks, ...(voices ? { voices } : {}) }));
+    const voices = { ME: 'piper:alpha', CAPTAIN: 'piper:beta' };
+    renderFilmVoiceLines.mockRejectedValueOnce(Object.assign(new Error('The voice for CAPTAIN is not installed. Install it in Settings → Voice or choose another voice.'), {
+      status: 422, code: 'FILM_VOICE_UNAVAILABLE', context: { speakers: ['CAPTAIN'] },
+    }));
+    renderFilmVoiceLines.mockResolvedValueOnce({
+      soundtrack: { revision: 'r3', voices, tracks: [{ role: 'dialogue', filename: 'film-dialogue-1.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: false }] },
+      filename: 'film-dialogue-1.wav', lineCount: 2, overruns: [{ sceneId: 'pier', overSec: 1.4 }],
+    });
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    const renderButton = screen.getByRole('button', { name: 'Render voice lines' });
+    expect(renderButton).toBeDisabled();
+    expect(screen.getByText('Choose a voice for ME, CAPTAIN.')).toBeInTheDocument();
+
+    await screen.findAllByRole('option', { name: 'alpha' });
+    fireEvent.change(screen.getByLabelText('ME'), { target: { value: 'piper:alpha' } });
+    await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
+      tracks: [], voices: { ME: 'piper:alpha' }, baseRevision: null,
+    }, { silent: true }));
+    fireEvent.change(screen.getByLabelText('CAPTAIN'), { target: { value: 'piper:beta' } });
+    await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenLastCalledWith('example', 'one', {
+      tracks: [], voices, baseRevision: 'r1',
+    }, { silent: true }));
+    await waitFor(() => expect(renderButton).toBeEnabled());
+
+    fireEvent.click(renderButton);
+    const refusal = await screen.findByText(/The voice for CAPTAIN is not installed/);
+    expect(refusal).toHaveAttribute('role', 'alert');
+    expect(within(refusal).getByRole('link', { name: 'Open Settings → Voice' })).toHaveAttribute('href', '/settings/voice');
+    expect(renderFilmVoiceLines).toHaveBeenLastCalledWith('example', 'one', { contentHash: 'c'.repeat(64), baseRevision: 'r2' }, { silent: true });
+
+    fireEvent.click(renderButton);
+    expect(await screen.findByText('Bound 2 lines as the Dialogue track.')).toBeInTheDocument();
+    expect(screen.getByText('Shot pier: lines run 1.4 s over')).toBeInTheDocument();
+    expect(screen.getByText('Voice lines', { selector: 'p' })).toBeInTheDocument();
+    expect(document.querySelector('audio[data-soundtrack="dialogue"]')).toHaveAttribute('src', '/data/music/film-dialogue-1.wav');
   });
 });
 

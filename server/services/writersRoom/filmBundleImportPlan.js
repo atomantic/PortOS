@@ -17,7 +17,7 @@ import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidatio
 const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().min(1).max(100),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/).optional(), createdFromVersionId: z.string().regex(DRAFT_ID_RE).nullable().optional(),
   referencedIngredientIds: z.array(z.string().min(1).max(120)).max(500).optional(),
-  soundtrack: z.object({ revision: z.string().max(128), tracks: writersRoomSoundtrackSchema.shape.tracks }).passthrough().optional(),
+  soundtrack: z.object({ revision: z.string().max(128), tracks: writersRoomSoundtrackSchema.shape.tracks, voices: writersRoomSoundtrackSchema.shape.voices }).passthrough().optional(),
   finishing: writersRoomFinishingSchema.omit({ baseRevision: true }).extend({ revision: z.string().min(1).max(128) }).optional(),
   previz: filmPrevizStoredSchema.optional(),
 }).passthrough();

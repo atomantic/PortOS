@@ -891,7 +891,7 @@ export async function setActiveDraft(workId, draftId) {
  * reverse) but two soundtrack editors cannot overwrite each other. A file that
  * is already bound may be kept while missing, so the other tracks stay editable.
  */
-export function saveDraftSoundtrack(workId, draftId, { tracks, baseRevision }) {
+export function saveDraftSoundtrack(workId, draftId, { tracks, voices, baseRevision }) {
   return queueWorkWrite(workId, async () => {
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
@@ -907,7 +907,9 @@ export function saveDraftSoundtrack(workId, draftId, { tracks, baseRevision }) {
         throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
       }
     }
-    draft.soundtrack = { revision: randomUUID(), tracks };
+    // Absent `voices` keeps the saved speaker voices; an empty map clears them.
+    const kept = voices ?? draft.soundtrack?.voices;
+    draft.soundtrack = { revision: randomUUID(), tracks, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
     announceWorkChanged(workId, draftId, 'soundtrack');
