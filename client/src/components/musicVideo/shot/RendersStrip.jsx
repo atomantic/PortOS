@@ -49,7 +49,7 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
   const retryFailed = () => run('retry', async () => {
     const { retried, skipped, failed: refused } = await retryFailedMusicVideoSceneJobs(project.id);
     const parts = [`Retrying ${plural(retried, 'render')}`];
-    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (newer take or shot removed)`);
+    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (already rendering, newer take or shot removed)`);
     if (refused > 0) parts.push(`${formatCount(refused)} could not be queued`);
     (refused > 0 ? toast.error : toast.success)(parts.join(' · '));
   });

@@ -6,9 +6,9 @@
  * is per kind across every project.
  */
 
-import { cancelQueuedJobs, getJob } from '../mediaJobQueue/index.js';
+import { cancelQueuedJobs, getJob, listJobs, removeArchivedJob } from '../mediaJobQueue/index.js';
 import { retryMediaJob } from '../mediaJobRetry/retryMediaJob.js';
-import { isProjectSceneJob, listFailedSceneJobs, sceneJobSlot } from './sceneJobs.js';
+import { isProjectSceneJob, listFailedSceneJobs, sceneJobSlot, sceneJobSlotKeys, sceneSlotKey } from './sceneJobs.js';
 
 export const cancelQueuedSceneJobs = (projectId) => cancelQueuedJobs({ match: (job) => isProjectSceneJob(job, projectId) });
 
@@ -22,16 +22,33 @@ function hasNewerTake(scene, job, slot) {
 }
 
 /**
- * Re-queue each failed (not canceled) scene render through the shared retry. Answers `{ retried, skipped, failed }`:
- * skipped shots already hold a newer take or no longer exist; `failed` are retries the queue refused.
+ * Re-queue the newest failed (not canceled) render of each shot slot through the shared retry. Answers
+ * `{ retried, skipped, failed }`: skipped renders are older duplicate failures (their archived row is dropped),
+ * slots already queued or running, shots holding a newer take, or shots that no longer exist; `failed` are retries
+ * the queue refused.
  */
 export async function retryFailedSceneJobs(project, { operatorHostControl = false } = {}) {
   const scenes = new Map((project.scenes || []).map((scene) => [scene.sceneId, scene]));
   let retried = 0;
   let skipped = 0;
   let failed = 0;
+  const inFlight = new Set(listJobs()
+    .filter((job) => (job.status === 'queued' || job.status === 'running') && isProjectSceneJob(job, project.id))
+    .flatMap(sceneJobSlotKeys));
+  const seen = new Set();
   for (const entry of listFailedSceneJobs(project.id)) {
     if (entry.status !== 'failed') continue;
+    const key = sceneSlotKey(entry.sceneId, entry.slot);
+    if (seen.has(key)) {
+      removeArchivedJob(entry.jobId);
+      skipped += 1;
+      continue;
+    }
+    seen.add(key);
+    if (inFlight.has(key)) {
+      skipped += 1;
+      continue;
+    }
     const job = getJob(entry.jobId);
     const scene = scenes.get(entry.sceneId);
     if (!job || !scene || hasNewerTake(scene, job, sceneJobSlot(job))) {

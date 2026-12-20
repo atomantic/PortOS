@@ -73,7 +73,7 @@ describe('RendersStrip (#24583)', () => {
     setup();
     fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }));
     await waitFor(() => expect(retryFailedMusicVideoSceneJobs).toHaveBeenCalledWith('p1'));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Retrying 1 render · 1 skipped (newer take or shot removed)'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Retrying 1 render · 1 skipped (already rendering, newer take or shot removed)'));
   });
 
   it('Retry failed reports renders the queue refused as an error', async () => {

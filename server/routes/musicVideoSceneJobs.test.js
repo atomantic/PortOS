@@ -134,6 +134,44 @@ describe('POST /scene-jobs/retry-failed', () => {
     expect((await request(app).post('/api/music-video/p1/scene-jobs/retry-failed')).body).toEqual({ retried: 1, skipped: 0, failed: 0 });
   });
 
+  it('retries only the newest of two failed renders for one shot slot and drops the older archived row', async () => {
+    seed('older', { completedAt: '2026-12-01T10:05:00.000Z' });
+    seed('newer', { completedAt: '2026-12-01T10:20:00.000Z' });
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.body).toEqual({ retried: 1, skipped: 1, failed: 0 });
+    expect(enqueueJob).toHaveBeenCalledTimes(1);
+    expect([...store.jobs.keys()]).toEqual([]);
+  });
+
+  it('skips a slot that is already queued or running but still retries the shot\'s other slot', async () => {
+    seed('fail-start', { musicVideo: { slot: 'start' } });
+    seed('fail-end', { musicVideo: { slot: 'end' } });
+    seed('queued-start', { status: 'queued', error: undefined, musicVideo: { slot: 'start' } });
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.body).toEqual({ retried: 1, skipped: 1, failed: 0 });
+    expect(enqueueJob).toHaveBeenCalledTimes(1);
+    expect(enqueueJob.mock.calls[0][0].params.musicVideo.slot).toBe('end');
+    expect([...store.jobs.keys()].sort()).toEqual(['fail-start', 'queued-start']);
+  });
+
+  it('skips a clip failure when a running sequence clip covers its shot', async () => {
+    seed('fail-clip', { kind: 'video' });
+    seed('running-seq', {
+      kind: 'video', status: 'running', error: undefined,
+      musicVideo: { sceneId: undefined, sequence: { spans: [{ sceneId: 's2' }, { sceneId: 's1' }] } },
+    });
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.body).toEqual({ retried: 0, skipped: 1, failed: 0 });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('retries failures on two different shots', async () => {
+    seed('a');
+    seed('b', { musicVideo: { sceneId: 's2' } });
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.body).toEqual({ retried: 2, skipped: 0, failed: 0 });
+  });
+
   it('counts a refused retry and keeps going', async () => {
     seed('a');
     seed('b', { musicVideo: { sceneId: 's2' } });
