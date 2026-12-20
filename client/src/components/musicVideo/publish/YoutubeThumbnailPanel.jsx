@@ -244,7 +244,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {tests.map((t, i) => (
               <div key={t.filename} className="space-y-1">
-                <img src={srcFor('thumbnail', t.filename)} alt={`Test thumbnail ${i + 1}`} className="w-full aspect-video object-cover rounded border border-port-border" />
+                <MediaImage thumbnail src={srcFor('thumbnail', t.filename)} alt={`Test thumbnail ${i + 1}`} className="w-full aspect-video object-cover rounded border border-port-border" />
                 <div className="flex items-center justify-between gap-2">
                   <a href={srcFor('thumbnail', t.filename)} download className="text-port-accent flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0"><Download size={12} /> {String.fromCharCode(65 + i)}</a>
                   <button type="button" onClick={() => publishKit.removeThumbnailTest(t.filename)} aria-label={`Remove test thumbnail ${i + 1}`}
