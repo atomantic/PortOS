@@ -95,6 +95,17 @@ describe('hosted provider lane holds', () => {
     expect(mediaJobQueue.getJob(ids[4]).status).toBe('running');
   });
 
+  // A busy or unavailable provider is the requeue path's (transientRetry.js):
+  // the job goes back to the lane with a backoff instead of failing, so it never
+  // reaches the three-identical-failures streak.
+  it('requeues a provider outage instead of counting it toward a hold', async () => {
+    const [id] = await submitMany(1, 'grok');
+    await failNext(id, 'HTTP 503 service unavailable');
+    await tick();
+    expect(mediaJobQueue.getJob(id).status).toBe('queued');
+    expect(mediaJobQueue.listVideoHolds()).toEqual([]);
+  });
+
   it.each([
     ['a timeout', 'image generation timed out'],
     ['a content refusal', 'safety filter triggered'],
