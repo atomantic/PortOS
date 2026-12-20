@@ -309,7 +309,9 @@ export const installVideoExecutionRecorder = () => setVideoExecutionRecorder({
 
 export async function assertMusicVideoJobPolicy(kind, params) {
   // Release cover art is not footage in the video, so the media mode (what the
-  // video itself may contain) does not govern it.
+  // video itself may contain) does not govern it. This gate checks the media mode only; the
+  // generated-video allowance (policy and brief tools) is enforced by the submitters that
+  // enqueue the job: Board dispatch (submissionGuards.js) and Refine clip (clipRefinement.js).
   if (params?.musicVideo?.projectId && !params.musicVideo.coverArt && ['image', 'video'].includes(kind)) {
     const { getProject } = await loadMediaRuntimeModule('musicVideoProjects');
     const project = await getProject(params.musicVideo.projectId);
