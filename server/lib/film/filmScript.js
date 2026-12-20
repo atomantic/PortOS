@@ -287,6 +287,15 @@ export function moveFilmShotCut(body, sceneId, edge, t) {
     .reduce((text, { shot, seconds }) => text.slice(0, shot.markerStart) + withShotLength(shot, seconds) + text.slice(shot.markerStart + shot.markerText.length), body);
 }
 
+// Where a shot's last line (its note, takes and text) ends, before the blank gap that separates it from what follows.
+function filmShotEnd(body, shot) {
+  let at = Math.max(shot.sourceEnd, shot.markerStart + shot.markerText.length, ...shot.takes.map(item => item.end));
+  while (at > 0 && /[\r\n]/.test(body[at - 1])) at -= 1;
+  return at;
+}
+
+const lineIndent = (body, at) => body.slice(body.lastIndexOf('\n', at - 1) + 1, at).match(/^[ \t]*/)[0];
+
 /**
  * Split explicit shot `sceneId` at script time `atSec` into itself (keeping its notes and takes) and an empty
  * `<id>-2` (next free suffix) that runs to the old end, so total runtime and later shots keep their times.
@@ -305,13 +314,57 @@ export function splitFilmShot(body, sceneId, atSec) {
   while (taken.has(`${sceneId}-${suffix}`)) suffix += 1;
   const newId = `${sceneId}-${suffix}`;
   if (!FILM_SHOT_ID_PATTERN.test(newId)) return null;
-  // Insert after the shot's last line (its note, takes and text), not after the blank gap before the next shot.
-  let at = Math.max(shot.sourceEnd, shot.markerStart + shot.markerText.length, ...shot.takes.map(item => item.end));
-  while (at > 0 && /[\r\n]/.test(body[at - 1])) at -= 1;
-  const lineStart = body.lastIndexOf('\n', shot.markerStart - 1) + 1;
-  const indent = body.slice(lineStart, shot.markerStart).match(/^[ \t]*/)[0];
+  const at = filmShotEnd(body, shot);
+  const indent = lineIndent(body, shot.markerStart);
   const eol = body.includes('\r\n') ? '\r\n' : '\n';
   const marked = body.slice(0, shot.markerStart) + withShotLength(shot, first) + body.slice(shot.markerStart + shot.markerText.length);
   const shift = marked.length - body.length;
   return `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${marked.slice(at + shift)}`;
+}
+
+/**
+ * Insert an explicit `[[SHOT <id> <seconds>s]]` after the end of shot `afterSceneId` (its note, takes, sound and
+ * text), so it joins the same scene and chapter. With no `afterSceneId` it is appended to the end of the script.
+ * `id` is a base name made unique by a numeric suffix. Returns `{ body, sceneId }`, or null when `afterSceneId`
+ * is not exactly one shot, the base id is not a valid shot ID, or `seconds` is outside 0.1..3600.
+ */
+export function insertFilmShotAfter(body, afterSceneId, { id = 'shot', seconds = 5, direction = '' } = {}) {
+  if (!FILM_SHOT_ID_PATTERN.test(id) || isProvisionalFilmShotId(id) || !validFilmShotLength(seconds)) return null;
+  const { scenes } = filmScript(body);
+  const matches = afterSceneId == null ? [] : scenes.filter(shot => shot.sceneId === afterSceneId);
+  if (afterSceneId != null && matches.length !== 1) return null;
+  const taken = new Set(scenes.map(shot => shot.sceneId));
+  let sceneId = id;
+  for (let suffix = 2; taken.has(sceneId) || isProvisionalFilmShotId(sceneId); suffix += 1) sceneId = `${id}-${suffix}`;
+  if (!FILM_SHOT_ID_PATTERN.test(sceneId)) return null;
+  // A direction can't carry the note's own delimiters.
+  const note = String(direction ?? '').replace(/[[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const eol = body.includes('\r\n') ? '\r\n' : '\n';
+  const [after] = matches;
+  const at = after ? filmShotEnd(body, after) : body.trimEnd().length;
+  const indent = after && !after.estimated ? lineIndent(body, after.markerStart) : '';
+  const marker = `[[SHOT ${sceneId} ${roundMs(seconds)}s${note ? ` | ${note}` : ''}]]`;
+  const head = body.slice(0, at);
+  const tail = body.slice(at);
+  return { body: `${head}${head ? eol + eol : ''}${indent}${marker}${tail}`, sceneId };
+}
+
+/**
+ * Move explicit shot `fromIndex` to slot `toIndex` (indices into `filmScript(body).scenes`) within one scene heading,
+ * carrying its TAKE, SOUND, action and dialogue lines. The blank lines between shots stay where they were, so
+ * headings and chapters are untouched. Returns null when an index is invalid, a shot in the move is provisional,
+ * or the move would cross a scene heading or chapter.
+ */
+export function reorderFilmShot(body, fromIndex, toIndex) {
+  const { scenes } = filmScript(body);
+  if (![fromIndex, toIndex].every(index => Number.isInteger(index) && index >= 0 && index < scenes.length)) return null;
+  if (fromIndex === toIndex) return body;
+  const first = Math.min(fromIndex, toIndex);
+  const moved = scenes.slice(first, Math.max(fromIndex, toIndex) + 1);
+  if (moved.some(shot => shot.estimated || shot.section !== moved[0].section)) return null;
+  const spans = moved.map(shot => ({ start: body.lastIndexOf('\n', shot.markerStart - 1) + 1, end: filmShotEnd(body, shot) }));
+  const texts = spans.map(({ start, end }) => body.slice(start, end));
+  texts.splice(toIndex - first, 0, ...texts.splice(fromIndex - first, 1));
+  const gaps = spans.slice(1).map(({ start }, index) => body.slice(spans[index].end, start));
+  return body.slice(0, spans[0].start) + texts.map((text, index) => text + (gaps[index] ?? '')).join('') + body.slice(spans.at(-1).end);
 }

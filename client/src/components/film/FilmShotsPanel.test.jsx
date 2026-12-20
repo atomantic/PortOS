@@ -55,3 +55,18 @@ describe('FilmShotsPanel subtitles', () => {
     expect(button).toHaveAttribute('title', 'Voice lines are out of date. Render them again.');
   });
 });
+
+describe('FilmShotsPanel Add shot', () => {
+  it('asks to add a shot after the open one, beside Edit shot', () => {
+    const onAdd = vi.fn();
+    renderRail(new Map(), { onAdd });
+    fireEvent.click(screen.getByRole('button', { name: 'Add shot' }));
+    expect(onAdd).toHaveBeenCalledWith('door');
+  });
+
+  it('omits Add shot while the script cannot be edited', () => {
+    renderRail(new Map());
+    expect(screen.getByRole('button', { name: 'Edit shot' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add shot' })).toBeNull();
+  });
+});

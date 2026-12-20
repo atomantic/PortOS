@@ -66,6 +66,22 @@ describe('Film timeline editing (#24805)', () => {
     expect(toastError.mock.calls[1][0]).toMatch(/explicit \[\[SHOT\]\] note/);
   });
 
+  it('reorders explicit shots within a scene as an unsaved edit and explains a refused move', () => {
+    const { onReplaceBody } = mount(body);
+    timeline.props.onReorder(0, 1);
+    expect(onReplaceBody).toHaveBeenCalledWith('[[SHOT b 6s]]\nTwo.\n\n[[SHOT a 4s]]\nOne.');
+    const scenes = 'INT. LAB\n\n[[SHOT a 4s]]\nOne.\n\nINT. HALL\n\n[[SHOT b 6s]]\nTwo.';
+    const crossing = mount(scenes);
+    timeline.props.onReorder(0, 1);
+    expect(crossing.onReplaceBody).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(toastError.mock.calls[0][0]).toMatch(/explicit \[\[SHOT\]\] notes within the same scene/);
+    const provisionalMount = mount(provisional);
+    timeline.props.onReorder(0, 1);
+    expect(provisionalMount.onReplaceBody).not.toHaveBeenCalled();
+    expect(toastError).toHaveBeenCalledTimes(2);
+  });
+
   it('focuses the docked Effects tab and withholds editing while disabled', () => {
     const { onDockLayoutChange, layout } = mount(body);
     timeline.props.onOpenEffects();
@@ -75,5 +91,6 @@ describe('Film timeline editing (#24805)', () => {
     mount(body, { disabled: true });
     expect(timeline.props.onMoveCut).toBeNull();
     expect(timeline.props.onSplitShot).toBeNull();
+    expect(timeline.props.onReorder).toBeNull();
   });
 });
