@@ -140,7 +140,7 @@ export async function useCastAndSetsImage(projectId, { key, imageId }) {
     const old = stage.images[key];
     const revision = stage.revision + 1;
     // `updatedAt` is when this slot took its image: a frame rendered before it did not use it (#16473).
-    const image = { ...old, imageId, status: 'done', jobId: null, error: null, edit: null, updatedAt: new Date().toISOString(),
+    const image = { ...old, imageId, pinned: 'picked', status: 'done', jobId: null, error: null, edit: null, updatedAt: new Date().toISOString(),
       inspection: null, inspectionAcknowledgement: null, submittedRevision: revision,
       submittedPrompt: null, promptAdditions: [], submittedPromptTruncated: false,
       submittedReferences: [], submittedReferencesTruncated: false,
@@ -219,7 +219,7 @@ export async function discardCastAndSetsImageEdit(projectId, input) {
 
 export async function acceptCastAndSetsImageEdit(projectId, input) {
   assertLegacyCheckin(await requireProject(projectId));
-  const out = await acceptCastSetsImageEdit(projectId, input, PROCESS_ID);
+  const out = await acceptCastSetsImageEdit(projectId, input, PROCESS_ID, currentImagePlan);
   publish(projectId, out.project);
   inBackground('The accepted image edit', projectId, out.project.castAndSets, () => advance(projectId, out.project.castAndSets));
   return { project: out.project };
@@ -266,9 +266,9 @@ export async function regenerateCastAndSets(projectId, { notes = null, keys = nu
   console.log(`🎭 Music Video Cast & Sets ${short(projectId)} regenerating r${out.stage.revision} (${keys?.length ? `${keys.length} image(s), ` : ''}${source.length} note(s)${redirect ? ', new direction' : ''})`);
   publish(projectId, out.project);
   // With no notes the director asks for another take: of the images they
-  // picked, else of every image, from the current direction.
+  // picked, else of every image the director has not edited or chosen (#24571).
   const forceKeys = keys?.length ? [...new Set([...keys, ...Object.keys(imageNotes)])]
-    : source.length ? Object.keys(imageNotes) : Object.keys(stage.plan || {});
+    : source.length ? Object.keys(imageNotes) : Object.keys(stage.plan || {}).filter((key) => !stage.images?.[key]?.pinned);
   inBackground('The regeneration', projectId, out.stage, () => (redirect
     ? runDirection(projectId, out.stage, { providerId, model, effort, notes: directionNotes, forceKeys })
     : writePlan(projectId, out.stage, { forceKeys })));
