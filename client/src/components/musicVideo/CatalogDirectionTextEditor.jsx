@@ -1,7 +1,7 @@
 import { bareButtonClass as buttonClass } from './controlClasses.js';
 import { useState } from 'react';
 import { Pencil, Save } from '../icons';
-import DirectionWordsFields, { wordsDraftFrom, wordsEditsFrom, wordsOverLimit } from './DirectionWordsFields.jsx';
+import DirectionWordsFields, { wordsDraftFrom, wordsEditsFrom, wordsOverLimit } from './cast/DirectionWordsFields.jsx';
 
 /**
  * The words a catalog check-in keeps from its earlier generated direction: the

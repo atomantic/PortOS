@@ -2,7 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { inputClass } from '../controlClasses.js';
 import { useState } from 'react';
 import { Pencil, Save } from '../../icons';
-import DirectionWordsFields, { wordsDraftFrom, wordsEditsFrom, wordsOverLimit } from '../DirectionWordsFields.jsx';
+import DirectionWordsFields, { wordsDraftFrom, wordsEditsFrom, wordsOverLimit } from './DirectionWordsFields.jsx';
 
 const IMAGE_ROLES = ['background', 'texture', 'decoration', 'cutout'];
 
