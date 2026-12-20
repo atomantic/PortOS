@@ -7,6 +7,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import AgentKeyCard from './AgentKeyCard';
+import ShellSourcesCard from './ShellSourcesCard';
 import {
   getAuthStatus,
   setAuthPassword,
@@ -310,6 +311,7 @@ export function SecurityTab() {
       </div>
 
       {enabled && <AgentKeyCard />}
+      <ShellSourcesCard />
 
       {enabled && sessionsState === 'error' && (
         <ListLoadError what="agent sessions" error={sessionsError} onRetry={loadSessions} />

@@ -328,3 +328,16 @@ describe('LI_SOURCE_FIELDS', () => {
     expect(LI_SOURCE_FIELDS.map(f => f.key)).toEqual(LAYERED_INTELLIGENCE_SOURCE_KEYS);
   });
 });
+
+describe('custom command guidance', () => {
+  it('explains the read-only cmd restriction and links to Security via the guarded handler', () => {
+    const guard = vi.fn(() => (e) => e.preventDefault());
+    const li = { ...baseline, sources: { ...baseline.sources, custom: [{ type: 'cmd', cmd: 'git log' }] } };
+    render(<LayeredIntelligenceTab li={li} onChange={() => {}} providers={[]} isPortos loaded handleGuardedLink={guard} />);
+    expect(screen.getByText(/read-only inspection commands/i)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /Settings → Security/ });
+    expect(link).toHaveAttribute('href', '/settings/security');
+    fireEvent.click(link);
+    expect(guard).toHaveBeenCalledWith('/settings/security');
+  });
+});
