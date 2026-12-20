@@ -22,9 +22,9 @@ import { toPgJson } from '../lib/pgJson.js';
 export async function recordAuditQuality({ task, taskType, agentId, workspacePath, success, assessedAt, deepDiscoveryComplete = false }, deps = {}) {
   if (!success || !workspacePath || !task?.metadata?.app || !agentId) return false;
   const contents = await (deps.readFile || tryReadFile)(doneSentinelPath(workspacePath, agentId));
-  const { summary } = parseSentinelPayload(contents);
+  const { summary, auditQuality } = parseSentinelPayload(contents);
   const category = normalizeAuditTaskType(taskType);
-  const { report, reason } = evaluateAuditQualityReport(summary, category);
+  const { report, reason } = evaluateAuditQualityReport(summary, category, auditQuality);
   if (!report) {
     console.warn(`⚠️ Audit quality report missing or invalid for ${agentId} (${taskType}): ${reason}`);
     return false;

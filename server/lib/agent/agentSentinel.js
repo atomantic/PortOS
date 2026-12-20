@@ -96,7 +96,10 @@ export function parseSentinelPayload(contents) {
     const summary = typeof parsed.summary === 'string' ? parsed.summary : '';
     const payload = 'payload' in parsed ? parsed.payload : null;
     const taskOutcome = normalizeTaskOutcome(parsed.taskOutcome);
-    return { summary, payload, ...(taskOutcome ? { taskOutcome } : {}) };
+    // A top-level object (never a string) so audit reports need no JSON-inside-JSON escaping.
+    const auditQuality = parsed.auditQuality && typeof parsed.auditQuality === 'object' && !Array.isArray(parsed.auditQuality)
+      ? parsed.auditQuality : null;
+    return { summary, payload, ...(taskOutcome ? { taskOutcome } : {}), ...(auditQuality ? { auditQuality } : {}) };
   }
 
   return { summary: trimmed, payload: null };

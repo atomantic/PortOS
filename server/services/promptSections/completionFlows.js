@@ -6,6 +6,7 @@ import { PROGRAMMATIC_OUTPUT_COMPLETION_HEADING } from '../../lib/agent/agentSen
 import { CHECKOUT_WORKFLOWS, COMPLETION_MODES } from '../../lib/agent/agentCompletionMode.js';
 import { PR_COMPLETIONS } from '../../lib/prDisposition.js';
 import { DEFAULT_BRANCH_HEAD_GUIDANCE } from './reviewLifecycle.js';
+import { PATHS } from '../../lib/fileUtils.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 
 export const NO_CHANGE_AUDIT_GUIDANCE = 'This audit may legitimately conclude that no change is needed. First verify the data this audit owns against authoritative sources. If the audited data is current, leave the worktree clean and do not run the commit, push, PR, or review steps below; write the completion sentinel when this provider uses one, or exit without committing when it does not. If a change is needed, continue through the normal workflow below.';
@@ -517,7 +518,7 @@ export function buildAuditOutputCompletionSection(task, sentinelPath) {
   if (!isAuditTaskType(category)) return '';
   return `## Required audit assessment handoff
 Before writing the completion sentinel, prepare the validated QUALITY_AUDIT_JSON report described in the audit instructions for category "${category}".
-Write your human summary AND exactly one single-line QUALITY_AUDIT_JSON: {...} report together inside the \`summary\` string of the JSON completion envelope at \`${sentinelPath}\`, then stop. The report's inner JSON "summary" field must contain plain assessment prose only, with no QUALITY_AUDIT_JSON: or AUDIT_SLICE: lines. This applies to every provider, including agents that normally finish by exiting.
+Put the report in the sentinel without nesting JSON inside a JSON string: write exactly one report object (plain JSON, no \`QUALITY_AUDIT_JSON:\` prefix) to \`"$D/audit.json"\` with a quoted heredoc, in the same bash block as the sentinel-writing steps and before the \`node\` command, which then emits it as the top-level \`auditQuality\` key of the JSON completion envelope at \`${sentinelPath}\`. Then stop. If you write the envelope by other means, set \`auditQuality\` to the report object, or as a legacy fallback include exactly one single-line QUALITY_AUDIT_JSON: {...} line in the \`summary\` string. The report's inner JSON "summary" field must contain plain assessment prose only, with no QUALITY_AUDIT_JSON: or AUDIT_SLICE: lines. Keep one AUDIT_SLICE: line in the human summary. This applies to every provider, including agents that normally finish by exiting.
 The report is required even when no issues are filed or no code changes are needed. A successful issue or PR does not supply a quality assessment. A final response alone is not enough: PortOS reads the sentinel file to save the dashboard score.
 Preserve the report when following the summary template above; the template's length guidance does not replace this required output. If assessment is unavailable, use sliceScore:null and explain the missing evidence rather than inventing a score.`;
 }
@@ -577,9 +578,17 @@ export function buildSentinelWriteSteps(stepNumber, sentinelPath, sentinelTail) 
     `   ${SENTINEL_WRITE_PERMISSION_NOTE}`,
     '',
     '   ```bash',
-    `   cat > "${sentinelPath}" <<'EOF'`,
-    '   {"summary":"## Summary\\n<what was accomplished or remains unfinished>\\n## Changes\\n<changes and verification>","taskOutcome":{"status":"<completed|no-action-needed|blocked|incomplete>","reason":"<evidence or blocker>"}}',
+    '   D=$(mktemp -d)',
+    "   cat > \"$D/summary.md\" <<'EOF'",
+    '   ## Summary',
+    '   <accomplished or unfinished>',
+    '   ## Changes',
+    '   <changes, verification>',
     '   EOF',
+    "   cat > \"$D/reason.txt\" <<'EOF'",
+    '   <evidence or blocker>',
+    '   EOF',
+    `   node "${PATHS.installRoot}/server/scripts/write-completion-sentinel.mjs" "${sentinelPath}" "$D" <completed|no-action-needed|blocked|incomplete>`,
     '   ```'
   ];
 }

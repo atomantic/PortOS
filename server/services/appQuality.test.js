@@ -63,6 +63,27 @@ describe('scheduled audit measurement workflow', () => {
       assessedAt, JSON.stringify(designReport), 'client/src/components/media']);
   });
 
+  it('accepts a top-level auditQuality object on the envelope, with a broken legacy line in summary ignored', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const envelope = { summary: 'Done with `code "quoted"`.\nQUALITY_AUDIT_JSON: {broken\nAUDIT_SLICE: server/services', auditQuality: sliceReport() };
+    await expect(recordAuditQuality({ task, taskType: 'better-complexity', agentId: 'aq-1', workspacePath: '/repo', success: true, assessedAt }, {
+      readFile: vi.fn().mockResolvedValue(JSON.stringify(envelope)), query, ensureSchema: vi.fn(),
+    })).resolves.toBe(true);
+    expect(query.mock.calls[0][1]).toEqual(['portos-default', 'better-complexity', 'aq-1', assessedAt, JSON.stringify(sliceReport()), 'server/services']);
+  });
+
+  it('applies the same validation and post-fix gating to a top-level auditQuality object', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const deps = { query, ensureSchema: vi.fn() };
+    const run = { task, taskType: 'better-complexity', agentId: 'aq-2', workspacePath: '/repo', success: true, assessedAt };
+    await expect(recordAuditQuality(run, { ...deps, readFile: async () => JSON.stringify({ summary: 'x', auditQuality: sliceReport({ category: 'security' }) }) })).resolves.toBe(false);
+    await expect(recordAuditQuality(run, { ...deps, readFile: async () => JSON.stringify({ summary: 'x', auditQuality: 'not an object' }) })).resolves.toBe(false);
+    expect(query).not.toHaveBeenCalled();
+    const leaveOpen = { ...run, task: { metadata: { app: 'portos-default', prCompletion: 'leave-open' } } };
+    await recordAuditQuality(leaveOpen, { ...deps, readFile: async () => JSON.stringify({ summary: 'x', auditQuality: sliceReport({ postFixSliceScore: 95, postFixWorstSeverity: 0 }) }) });
+    expect(JSON.parse(query.mock.calls[0][1][4])).not.toHaveProperty('postFixSliceScore');
+  });
+
   it('accepts the structured sentinel envelope and uses server-owned app, category and run provenance', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     const ensureSchema = vi.fn();

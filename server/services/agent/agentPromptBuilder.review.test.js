@@ -1596,7 +1596,9 @@ describe('TUI reviewLoopFollowUp completion instructions', () => {
       providerCommand: 'agy',
     });
     expect(prompt).toContain('## Completion Handoff');
-    expect(prompt).toContain('cat > "/tmp/wt-1/.agent-done"');
+    expect(prompt).toContain('write-completion-sentinel.mjs" "/tmp/wt-1/.agent-done" "$D"');
+    expect(prompt).not.toContain('cat > "/tmp/wt-1/.agent-done"');
+    expect(prompt).not.toContain('{"summary":"## Summary');
     expect(prompt).toContain('## Summary');
   });
 
