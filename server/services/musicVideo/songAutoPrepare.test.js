@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const store = new Map();
-vi.mock('./projects.js', () => ({ getProject: vi.fn(async (id) => store.get(id) || null) }));
+vi.mock('./projects/projects.js', () => ({ getProject: vi.fn(async (id) => store.get(id) || null) }));
 
 const { autoPrepareSong } = await import('./songAutoPrepare.js');
 

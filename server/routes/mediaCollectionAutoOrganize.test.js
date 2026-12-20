@@ -24,7 +24,7 @@ vi.mock('../services/decks.js', () => ({
   attachCardRender: async () => null,
 }));
 vi.mock('../services/moodBoard/db.js', () => ({ listBoards: async () => [fixtures.board] }));
-vi.mock('../services/musicVideo/projects.js', () => ({ listProjects: async () => [{ id: 'mv-a', name: 'Clip project', scenes: [{ referenceImageId: 'frame.png' }] }] }));
+vi.mock('../services/musicVideo/projects/projects.js', () => ({ listProjects: async () => [{ id: 'mv-a', name: 'Clip project', scenes: [{ referenceImageId: 'frame.png' }] }] }));
 vi.mock('../services/storyboards/index.js', () => ({ listStoryboards: async () => [] }));
 vi.mock('../services/fableLoom/records.js', () => ({ listLooms: async () => [] }));
 vi.mock('../services/creativeDirector/local.js', () => ({ listProjects: async () => [] }));

@@ -8,7 +8,7 @@
 
 import { ServerError } from '../../../lib/errorHandler.js';
 import { musicVideoAudioAnalysisSchema } from '../../../lib/musicVideo/musicVideoValidation.js';
-import { getProject, updateProject } from '../projects.js';
+import { getProject, updateProject } from '../projects/projects.js';
 import { pickAlignmentPath } from './lyricAlignCore.js';
 import { applyLyricAlignment, decodeSourceToWav, runLyricAlignment } from '../../lyricAlignment/index.js';
 import { relabelAnalysisSections } from '../../../lib/lyricMarkers.js';

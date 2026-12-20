@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isPreMusicShot } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { planPacingSplit } from '../../lib/musicVideo/musicVideoShotTiming.js';
-import { applySceneSplit } from './projectsLogic.js';
+import { applySceneSplit } from './projects/projectsLogic.js';
 
 const revisionOf = (project) => createHash('sha256').update(JSON.stringify(project)).digest('hex');
 

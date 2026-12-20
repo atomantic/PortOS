@@ -23,7 +23,7 @@ realToolTest('cinema package real-tool integration', () => {
     const toolTmp = join(PATHS.data, 'dcp-tool-temp');
     await mkdir(toolTmp, { recursive: true });
     process.env.TMPDIR = toolTmp;
-    const projects = await import('../services/musicVideo/projects.js');
+    const projects = await import('../services/musicVideo/projects/projects.js');
     const dcp = await import('../services/musicVideo/dcp.js');
     const ffmpeg = await import('../lib/ffmpeg.js');
     const { saveHistory } = await import('../services/videoGen/history.js');

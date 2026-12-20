@@ -1,13 +1,13 @@
 /** Shared dependencies, project mutations and background work tracking for Music Video production. */
 
 import { ServerError } from '../../../lib/errorHandler.js';
-import { mutateProjectRecord as mutateRecord } from '../projects.js';
+import { mutateProjectRecord as mutateRecord } from '../projects/projects.js';
 import { musicVideoEvents } from '../events.js';
 import { isFreeProvider } from '../../../lib/modelPricing.js';
 import { isAuthoringOneShotProvider, isToolFreeOneShotProvider } from '../../../lib/provider/providerVendors.js';
 import { codeFirstProductionAssets } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { isSelfDrawnLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
-import { pilotClass } from '../productionPilot.js';
+import { pilotClass } from './productionPilot.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID, presentProductionRun } from '../processPins.js';
 import { findProductionRun, haltProduction } from './production.js';
 import { chooseProductionRoute, loadPoolEnv } from './productionPool.js';
@@ -63,13 +63,13 @@ const defaults = {
   reviewPlateStrip: async (args) => (await import('../plateReview.js')).reviewPlateStrip(args),
   chooseRoute: chooseProductionRoute,
   dispatch: async (args) => (await import('./productionDispatch.js')).dispatchProductionStep(args),
-  resolveClipFile: async (assetId) => (await import('../finalRenderFile.js')).resolveRenderVideoFile(assetId),
+  resolveClipFile: async (assetId) => (await import('../render/finalRenderFile.js')).resolveRenderVideoFile(assetId),
   queue: async () => import('../../mediaJobQueue/index.js'),
   planProject: async (...args) => (await import('../planner.js')).planProject(...args),
   startCastAndSets: async (...args) => (await import('../cast/castAndSetsService.js')).startCastAndSets(...args),
-  autoReview: async () => import('../autoReviewService.js'),
+  autoReview: async () => import('./autoReviewService.js'),
   documents: async () => import('../documentGeneration.js'),
-  render: async () => import('../render.js'),
+  render: async () => import('../render/render.js'),
   resolveAuthoring: async (input) => {
     if (!input?.providerId || !input?.model) throw new ServerError('Select a code-authoring provider and model', { status: 422, code: 'PRODUCTION_AUTHORING_REQUIRED' });
     const { resolveProviderAndModel } = await import('../../promptRunner.js');

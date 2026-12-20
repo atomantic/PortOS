@@ -16,7 +16,7 @@ vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
 const { default: storyboardRoutes } = await import('../../routes/storyboards.js');
 const { default: musicVideoRoutes } = await import('../../routes/musicVideo/index.js');
-const projects = await import('../musicVideo/projects.js');
+const projects = await import('../musicVideo/projects/projects.js');
 const boardEdits = await import('../musicVideo/projects/projectBoardEdits.js');
 const { applyMusicVideoEdit } = await import('../../lib/musicVideo/musicVideoEditResult.js');
 

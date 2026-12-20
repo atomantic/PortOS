@@ -31,8 +31,8 @@ vi.mock('./productionReviewService.js', () => ({
 import { startProductionOnProject, markProductionPlanned, reserveProductionStep } from './production.js';
 import { plateReviewEvidence } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { plateRequirements } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
-import { startAutoReviewOnProject, nextAutoReviewStep, beginAttemptReview, deferAttemptReview } from '../autoReview.js';
-import { pilotDependencies } from '../productionPilot.js';
+import { startAutoReviewOnProject, nextAutoReviewStep, beginAttemptReview, deferAttemptReview } from './autoReview.js';
+import { pilotDependencies } from './productionPilot.js';
 import { presentProjectProductionRuns } from '../processPins.js';
 import { captureImageFrameDependencies, captureMusicVideoEvidence } from '../../../lib/musicVideo/musicVideoDependencies.js';
 /**
@@ -67,7 +67,7 @@ const withWriteTail = (work) => {
   return run;
 };
 const mutateMock = (id, transform) => withWriteTail(() => mutateUnqueued(id, transform));
-vi.mock('../projects.js', () => ({
+vi.mock('../projects/projects.js', () => ({
   getProject: async (id) => (store.has(id) ? clone(store.get(id)) : null),
   getStoredProjectRecord: async (id) => (store.has(id) ? clone(store.get(id)) : null),
   listProjects: async () => [...store.values()].map(clone),
@@ -169,7 +169,7 @@ async function completeJobThroughHook(jobId) {
   const job = jobs.find((j) => j.id === jobId);
   job.status = 'completed';
   const sceneId = job.params.musicVideo.sceneId;
-  const { appendSceneTakes } = await import('../projects.js');
+  const { appendSceneTakes } = await import('../projects/projects.js');
   await appendSceneTakes('mv-example', sceneId, [{
     kind: job.kind === 'image' ? (job.params?.musicVideo?.slot === 'end' ? 'endImage' : 'image') : 'video',
     assetId: job.kind === 'image' ? `${jobId}.png` : jobId,
@@ -267,7 +267,7 @@ describe('music video production run (#9066)', () => {
     project.scenes = [{ ...project.scenes[0], referenceImageId: 'frame.png' }];
     await start({ limits: { ...LIMITS, maxGenerations: 2 } });
     const job = jobs[0];
-    const { appendSceneTakes } = await import('../projects.js');
+    const { appendSceneTakes } = await import('../projects/projects.js');
     const { appended: [take] } = await appendSceneTakes(project.id, project.scenes[0].sceneId, [{
       kind: 'video', assetId: 'rendered-clip', jobId: job.id, source: 'generated', autoSelect: false,
     }]);
@@ -955,7 +955,7 @@ describe('music video production run (#9066)', () => {
 // collaborators must honor the same publication/submission guards as providers.
 const AUTHORING = { providerId: 'local-fixture', model: 'fixture-model' };
 const authorProvider = { id: AUTHORING.providerId, type: 'api', endpoint: 'http://localhost:11434' };
-const storeMutation = async (transform) => (await import('../projects.js')).mutateProjectRecord('mv-example', transform);
+const storeMutation = async (transform) => (await import('../projects/projects.js')).mutateProjectRecord('mv-example', transform);
 function seedCodeFirst({ scenes, directions, percent = 0, ...patch } = {}) {
   return seedProject({ composition: { mode: 'document' },
     productionPolicy: { strategy: 'code-first', maxGeneratedVideoPercent: percent },

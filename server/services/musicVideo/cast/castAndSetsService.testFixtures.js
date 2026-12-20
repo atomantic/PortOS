@@ -23,7 +23,7 @@ vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await 
 vi.mock('../../settings.js', async () => ({ getSettings: vi.fn(async () => ({})), settingsEvents: new (await import('node:events')).EventEmitter() }));
 
 const { default: musicVideoRoutes } = await import('../../../routes/musicVideo/index.js');
-const projects = await import('../projects.js');
+const projects = await import('../projects/projects.js');
 const service = await import('./castAndSetsService.js');
 const production = await import('../production/production.js');
 const { productionReviewBasis } = await import('../production/productionReviewBasis.js');

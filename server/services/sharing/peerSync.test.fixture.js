@@ -34,7 +34,7 @@ import {
   getProject as getMusicVideoProject,
   listProjects as listMusicVideoProjects,
   mergeProjectsFromSync as mergeMusicVideoProjectsFromSync,
-} from '../musicVideo/projects.js';
+} from '../musicVideo/projects/projects.js';
 import { listAuthors, } from '../authors/index.js';
 import { listProjects as listCreativeDirectorProjects } from '../creativeDirector/local.js';
 import { listBoards, } from '../moodBoard/index.js';
@@ -175,7 +175,7 @@ vi.mock('../tracks/index.js', async () => ({
   }),
 }));
 
-vi.mock('../musicVideo/projects.js', async () => ({
+vi.mock('../musicVideo/projects/projects.js', async () => ({
   getProject: vi.fn(),
   listProjects: vi.fn(),
   mergeProjectsFromSync: vi.fn(),

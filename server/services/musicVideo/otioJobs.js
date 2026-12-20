@@ -7,7 +7,7 @@ import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { assertOtioSourcesCurrent, inspectOtioPlan } from './otioPlan.js';
 import { writeOtioPackage } from './otioPackage.js';
-import { createProjectJobRunner, terminal } from './projectJobRunner.js';
+import { createProjectJobRunner, terminal } from './projects/projectJobRunner.js';
 import { requireProject } from './requireProject.js';
 
 const DOWNLOAD_TTL_MS = 30 * 60 * 1000;

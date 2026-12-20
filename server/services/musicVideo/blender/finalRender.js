@@ -20,7 +20,7 @@ import { blenderLeadSec, blenderSongEndSec } from '../../film/manifest.js';
 import { assembleBlenderVideo } from '../../film/assemble.js';
 import { blenderTitleCardPlan, withBlenderTitleCard } from './titleCard.js';
 
-import { mutateProjectRecord } from '../projects.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 /** The final render's plan; refuses (409) until every shot has a complete, current final render. */
 export async function prepareBlenderFinal(project) {
   return planBlenderFinal(await readBlenderFilm(project));

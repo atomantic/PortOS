@@ -1,5 +1,5 @@
 const catalogDispatch = vi.hoisted(() => ({ getProject: vi.fn(async () => null), hydrate: vi.fn(async project => project) }));
-vi.mock('../../services/musicVideo/projects.js', () => ({ getProject: (...args) => catalogDispatch.getProject(...args) }));
+vi.mock('../../services/musicVideo/projects/projects.js', () => ({ getProject: (...args) => catalogDispatch.getProject(...args) }));
 vi.mock('../../services/musicVideo/catalogCheckin.js', async original => ({ ...await original(), withCatalogCheckin: (...args) => catalogDispatch.hydrate(...args) }));
 vi.mock('../../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: vi.fn(async id => id) }));
 import { vi, beforeEach, afterAll } from 'vitest';

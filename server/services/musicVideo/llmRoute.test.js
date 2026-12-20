@@ -23,10 +23,10 @@ vi.mock('../promptRunner.js', () => ({
 vi.mock('../../lib/tuiShellLaunch.js', () => ({
   buildTuiShellLaunch: (provider) => (provider.unlaunchable ? null : { commandLine: provider.command, env: {} }),
 }));
-vi.mock('./projects.js', () => ({ mutateProjectRecord: vi.fn() }));
+vi.mock('./projects/projects.js', () => ({ mutateProjectRecord: vi.fn() }));
 
 const { resolveMusicVideoLlm, recordLlmRoute, effortArg } = await import('./llmRoute.js');
-const { mutateProjectRecord } = await import('./projects.js');
+const { mutateProjectRecord } = await import('./projects/projects.js');
 
 const api = (id, extra = {}) => ({ id, type: 'api', enabled: true, defaultModel: 'api-model', ...extra });
 const tui = (id, extra = {}) => ({ id, type: 'tui', enabled: true, command: 'claude', defaultModel: 'tui-model', ...extra });

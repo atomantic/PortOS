@@ -8,7 +8,7 @@ import { REFERENCE_AUDIO_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, VIDEO_REFERENCE_
 import { PATHS, ensureDir, resolveGalleryImage, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
 import { probeFirstAudioStream, probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
-import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
 import { getTrack } from '../tracks/index.js';
 import { HOSTED_VIDEO_SUBMISSIONS } from './hostedSubmission.js';
 import { DEFAULT_NUM_FRAMES } from './renderArgs.js';

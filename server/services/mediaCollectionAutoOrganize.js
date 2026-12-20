@@ -12,7 +12,7 @@ import { collectionItems, fileCollectionMedia, fileOwnedMedia, imageItem, jobCol
 
 async function inventory() {
   const [decks, moodBoards, music, storyboards, fable, director, timeline, writers, external, history, sprites, universeCrud, seriesStore, issueCrud] = await Promise.all([
-    import('./decks.js'), import('./moodBoard/db.js'), import('./musicVideo/projects.js'),
+    import('./decks.js'), import('./moodBoard/db.js'), import('./musicVideo/projects/projects.js'),
     import('./storyboards/index.js'), import('./fableLoom/records.js'), import('./creativeDirector/local.js'),
     import('./videoTimeline/local.js'), import('./writersRoom/local.js'), import('./externalMediaCollection.js'),
     import('./videoGen/history.js'), import('./sprites/records.js'), import('./universeBuilder/crud.js'),

@@ -21,9 +21,9 @@ import {
   musicVideoRevisionStartSchema,
 } from '../lib/musicVideo/routeValidation/runs.js';
 import { getDependencyImpact, startDependencyRepair, startRevision, resumeRevision, cancelRevision, releaseRevisionSection } from '../services/musicVideo/revisionService.js';
-import { startAutoReview, resumeAutoReview, stopAutoReview, cancelAutoReview } from '../services/musicVideo/autoReviewService.js';
+import { startAutoReview, resumeAutoReview, stopAutoReview, cancelAutoReview } from '../services/musicVideo/production/autoReviewService.js';
 import { startProduction, resumeProduction, stopProduction, cancelProduction, acceptDirectorPilot } from '../services/musicVideo/production/productionService.js';
-import { startAutonomousVideo, resumeAutonomousVideo, stopAutonomousVideo, cancelAutonomousVideo } from '../services/musicVideo/autonomousService.js';
+import { startAutonomousVideo, resumeAutonomousVideo, stopAutonomousVideo, cancelAutonomousVideo } from '../services/musicVideo/autonomous/autonomousService.js';
 
 const router = Router();
 

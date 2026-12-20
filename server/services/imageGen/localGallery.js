@@ -13,7 +13,7 @@ import { registerGallerySha256Writer, sidecarPathForImage } from '../../lib/asse
 import { beginMediaTombstone, commitLocalDeleteTombstone, clearMediaTombstone } from '../mediaTombstones.js';
 import { withLocalImageOrigin } from './imageRecords.js';
 import { readImageSidecar, refreshImageIndex, sidecarEditQueue, editImageSidecar } from './sidecarStore.js';
-import { invalidateProjectCards } from '../musicVideo/projectCardCache.js';
+import { invalidateProjectCards } from '../musicVideo/projects/projectCardCache.js';
 
 // Validate a gallery filename: PNG-only, basename only, no path separators.
 // Delegates to the shared `assertSafeFilename` helper in fileUtils.js.

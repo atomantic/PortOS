@@ -24,9 +24,9 @@ vi.mock('../htmlComposition/encode.js', () => ({ encodeFileContactSheetAtTimes: 
 
 const { PATHS } = await import('../../lib/fileUtils.js');
 const { saveHistory, loadHistory } = await import('../videoGen/history.js');
-const { createProject, getProject, mutateProjectRecord } = await import('./projects.js');
-const { renderMusicVideo } = await import('./render.js');
-const { startExcerptRender } = await import('./excerptRender.js');
+const { createProject, getProject, mutateProjectRecord } = await import('./projects/projects.js');
+const { renderMusicVideo } = await import('./render/render.js');
+const { startExcerptRender } = await import('./render/excerptRender.js');
 const { musicVideoEvents } = await import('./events.js');
 
 const hasFfmpeg = (() => {

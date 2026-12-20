@@ -27,7 +27,7 @@ import { getCollection, findCollectionByUniverseId, findCollectionBySeriesId } f
 import { getArtist, listArtists } from '../artists/index.js';
 import { getAlbum, listAlbums } from '../albums/index.js';
 import { getTrack, listTracks } from '../tracks/index.js';
-import { getProject as getMusicVideoProject, listProjects as listMusicVideoProjects } from '../musicVideo/projects.js';
+import { getProject as getMusicVideoProject, listProjects as listMusicVideoProjects } from '../musicVideo/projects/projects.js';
 import { listAuthors } from '../authors/index.js';
 import { getLoom, listLooms } from '../fableLoom/records.js';
 import { peerFetch } from '../../lib/peer/peerHttpClient.js';

@@ -27,7 +27,7 @@ import { MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT } from '../../lib/musicVideo/music
 import { MUSIC_VIDEO_CAMEO_MAX_REFERENCES, findMusicVideoCameo } from '../../lib/musicVideo/musicVideoCameos.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
 import { musicVideoEvents } from './events.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 
 export const RESEARCH_SEED_DEFAULT_COUNT = 3;
@@ -273,7 +273,7 @@ export async function startSceneResearch(projectId, sceneId, input, { hasHostCon
     projectId, target: { sceneId }, what: 'shot', limit: MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT,
     room: MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT - (scene.researchReferences?.length || 0), input, hasHostControl,
     save: async (subject, images) => {
-      const { applySceneUpdate } = await import('./projectsLogic.js');
+      const { applySceneUpdate } = await import('./projects/projectsLogic.js');
       let added = [];
       const outcome = await mutateProjectRecord(projectId, (current) => {
         const next = addResearchReferences(current, sceneId, subject, images);

@@ -10,9 +10,9 @@ import { PATHS } from '../../../lib/fileUtils.js';
 import { audioRevisionOf } from '../../../lib/musicVideo/musicVideoSongAudio.js';
 import { startMidiTranscription } from '../../audioMidiTranscription.js';
 import { emitRecordInvalidated } from '../../sharing/recordEvents.js';
-import { resolveProjectAudioPath } from '../projectAudio.js';
-import { mutateProjectRecord } from '../projects.js';
-import { setMidiTranscription } from '../projectsLogic.js';
+import { resolveProjectAudioPath } from './projectAudio.js';
+import { mutateProjectRecord } from './projects.js';
+import { setMidiTranscription } from './projectsLogic.js';
 
 function savedFailure({ code, error }) {
   if (['MIDI_RUNTIME_VERSION_MISMATCH', 'MIDI_FFMPEG_MISSING', 'MIDI_AUDIO_DECODE_FAILED'].includes(code)) return error;

@@ -7,15 +7,15 @@ import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 import { captureMusicVideoEvidence } from '../lib/musicVideo/musicVideoDependencies.js';
-import { recordAttemptReview, nextAutoReviewStep } from '../services/musicVideo/autoReview.js';
+import { recordAttemptReview, nextAutoReviewStep } from '../services/musicVideo/production/autoReview.js';
 
 const ROOT = () => lazyTempDataRoot('mv-dependencies-');
 vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({ listJobs: vi.fn(() => []), cancelJob: vi.fn(), mediaJobEvents: new EventEmitter() }));
-vi.mock('../services/musicVideo/excerptRender.js', () => ({ startExcerptRender: vi.fn(async () => ({ jobId: 'example-render', excerptId: 'example-excerpt' })), cancelExcerptRender: vi.fn(), attachExcerptRenderSseClient: vi.fn() }));
+vi.mock('../services/musicVideo/render/excerptRender.js', () => ({ startExcerptRender: vi.fn(async () => ({ jobId: 'example-render', excerptId: 'example-excerpt' })), cancelExcerptRender: vi.fn(), attachExcerptRenderSseClient: vi.fn() }));
 const { default: router } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const { assertRevisionOpen } = await import('../services/musicVideo/revisionService.js');
 const app = express();

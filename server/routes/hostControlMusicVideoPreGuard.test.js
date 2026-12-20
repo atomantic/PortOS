@@ -68,7 +68,7 @@ vi.mock('../services/instanceIdentity.js', () => ({
   ensureInstanceId: vi.fn(async () => 'example-self'),
   loadData: vi.fn(async () => ({ peers: [] })),
 }));
-vi.mock('../services/musicVideo/projects.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) => ({
   ...await importOriginal(),
   createProject: effects.createProject,
   updateProject: effects.updateProject,
@@ -83,7 +83,7 @@ vi.mock('../services/musicVideo/requireProject.js', async (importOriginal) => ({
   // No cached analysis, so manual analysis takes the ffmpeg decode path.
   requireProject: vi.fn(async (id) => ({ id, audioAnalysis: null })),
 }));
-vi.mock('../services/musicVideo/projectAudio.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/projects/projectAudio.js', async (importOriginal) => ({
   ...await importOriginal(),
   analyzeProjectSong: effects.analyzeProjectSong,
   resolveProjectAudioPath: vi.fn(async () => 'example.mp3'),

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 // The autonomous anchor step writes through the project record; capture the transform and apply it to a fixture.
 let stored = null;
-vi.mock('../projects.js', async (importOriginal) => ({
+vi.mock('../projects/projects.js', async (importOriginal) => ({
   ...(await importOriginal()),
   mutateProjectRecord: async (_id, transform) => { stored = transform(stored).project; return { project: stored }; },
 }));

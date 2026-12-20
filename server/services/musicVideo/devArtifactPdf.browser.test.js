@@ -20,7 +20,7 @@ const canRun = browserSuiteCanRun('Sheet PDF export', { Chrome: chrome }, { onUn
 // test-memo: never — OS-jail availability decides whether the print can run.
 const isolatedHost = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
   || process.platform === 'linux' && existsSync('/usr/bin/bwrap');
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const { saveGeneratedDevArtifact } = await import('./devArtifactService.js');
 const { renderDevArtifactPdf } = await import('./devArtifactPdf.js');
 

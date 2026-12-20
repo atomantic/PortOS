@@ -29,7 +29,7 @@ vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 vi.mock('../browserService.js', () => ({ loadConfig: async () => ({ chromePath: chrome }) }));
 
 const { PATHS } = await import('../../lib/paths.js');
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const { importDocumentDirectory, importDocumentTemplate } = await import('./compositionDocument.js');
 const { startOverlayTextCheck, checkOverlayTextInBackground } = await import('./overlayTextService.js');
 const { productionReadiness } = await import('./productionReview.js');

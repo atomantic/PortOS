@@ -2,8 +2,8 @@
 import { ServerError } from '../../../lib/errorHandler.js';
 import { requireProject } from '../requireProject.js';
 import { activeLyricVerify as active, getActiveLyricVerifyJobId, getReservedLyricAlignJobId } from './lyricJobRegistry.js';
-import { createProjectJobRunner } from '../projectJobRunner.js';
-import { mutateProjectRecord } from '../projects.js';
+import { createProjectJobRunner } from '../projects/projectJobRunner.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 import { musicVideoEvents } from '../events.js';
 import { verifyLyricSheet, verifyPrerequisites } from './lyricVerify.js';
 

@@ -35,7 +35,7 @@ export const musicVideoRevisionStartSchema = z.object({
 // ---- Opt-in automatic review/retries (#8988) --------------------------------
 // Every limit is required: a run never picks its own budget. `maxAttempts`
 // bounds the reviews (provider calls); `maxGenerations` is the spend limit on
-// paid scene-generation jobs. See services/musicVideo/autoReview.js.
+// paid scene-generation jobs. See services/musicVideo/production/autoReview.js.
 const musicVideoAutoReviewLimitsSchema = z.object({
   maxAttempts: z.number().int().min(1).max(10),
   maxGenerations: z.number().int().min(0).max(100),

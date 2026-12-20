@@ -2,7 +2,7 @@
  * Music Video spend: the render spend ledger's entry and summary shapes, and the project spend
  * every surface shows (`projectSpend`), split by lane with unpriced renders counted (#16506).
  *
- * The ledger (services/musicVideo/renderSpendStore.js) holds one entry per paid render a
+ * The ledger (services/musicVideo/render/renderSpendStore.js) holds one entry per paid render a
  * project's media jobs completed, whether or not the result became a take, plus manual
  * adjustments. The server reads it at presentation time and attaches `summarizeRenderSpend`'s
  * bounded summary as `project.renderSpend`; `projectSpend` merges that with the production runs'

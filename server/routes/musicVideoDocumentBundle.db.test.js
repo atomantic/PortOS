@@ -74,7 +74,7 @@ it.skipIf(!ready)('preserves active, draft, revision files and saved playback; r
   await projects.mutateProjectRecord(source.id, current => ({ project: { ...current, status: 'ready', audioAnalysis: { durationSec: 1, beats: [], downbeats: [], sections: [] },
     scenes: [{ sceneId: 's1', order: 0, label: 'First', startSec: 0, endSec: 1 }], composition: { mode: 'document', document: pointer(active), documentDraft: pointer(draft) }, renderHistoryId: 'final-example' } }));
   const { basisFor } = await import('../services/musicVideo/documentGeneration.js');
-  const { getProject } = await import('../services/musicVideo/projects.js');
+  const { getProject } = await import('../services/musicVideo/projects/projects.js');
   const currentSource = await getProject(source.id);
   for (const dir of files.keys()) await writeFile(join(PATHS.data, ...dir.split('/'), 'manifest.json'), JSON.stringify({
     version: 1, basis: basisFor(currentSource), structuralBasis: basisFor(currentSource, false), sections: [], song: { sections: [] }, baseDocumentDirectory: active,

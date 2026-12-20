@@ -14,7 +14,7 @@ import { PATHS, sha256File, shortId } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isSafeMusicFilename } from '../../lib/musicFilename.js';
 import { safeUnder } from '../../lib/pathContainment.js';
-import { createProjectJobRunner } from '../musicVideo/projectJobRunner.js';
+import { createProjectJobRunner } from '../musicVideo/projects/projectJobRunner.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { alignLyricsToAudio, cuesFromLyricsText } from '../lyricAlignment/index.js';
 import { getTrackIntel } from '../trackAudioIntel/index.js';

@@ -16,12 +16,12 @@ import {
 import { Router } from '../../lib/http/index.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { appendTakesAcrossScenes } from '../../services/musicVideo/projects.js';
+import { appendTakesAcrossScenes } from '../../services/musicVideo/projects/projects.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
 import { buildHandoffManifest, buildHandoffBundle, matchSceneByFileTag } from '../../services/musicVideo/handoff.js';
 import { listInFlightSceneJobs, listFailedSceneJobs } from '../../services/musicVideo/sceneJobs.js';
 import { cancelQueuedSceneJobs, retryFailedSceneJobs } from '../../services/musicVideo/sceneJobBatch.js';
-import { renderMusicVideo, attachRenderSseClient, cancelRender, getActiveRenderJobId } from '../../services/musicVideo/render.js';
+import { renderMusicVideo, attachRenderSseClient, cancelRender, getActiveRenderJobId } from '../../services/musicVideo/render/render.js';
 import { prepareCodeRender } from '../../services/musicVideo/codeRender.js';
 import { DIRECTOR_STARTED } from '../../services/musicVideo/productionReview.js';
 import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../../services/musicVideo/codeGeneration.js';
@@ -42,18 +42,18 @@ router.get('/:id/render', (req, res) => {
 });
 
 router.get('/:id/render-cleanup', asyncHandler(async (req, res) => {
-  const { getRenderCleanup } = await import('../../services/musicVideo/renderCleanup.js');
+  const { getRenderCleanup } = await import('../../services/musicVideo/render/renderCleanup.js');
   res.json(await getRenderCleanup(req.params.id, await planOptions(req)));
 }));
 
 router.get('/:id/previous-final', asyncHandler(async (req, res) => {
-  const { getPreviousFinal } = await import('../../services/musicVideo/renderCleanup.js');
+  const { getPreviousFinal } = await import('../../services/musicVideo/render/renderCleanup.js');
   res.json({ previous: await getPreviousFinal(req.params.id) });
 }));
 
 router.post('/:id/render-cleanup', asyncHandler(async (req, res) => {
   const input = validateRequest(musicVideoRenderCleanupSchema, req.body ?? {});
-  const { cleanupRenders } = await import('../../services/musicVideo/renderCleanup.js');
+  const { cleanupRenders } = await import('../../services/musicVideo/render/renderCleanup.js');
   res.json(await cleanupRenders(req.params.id, input, { decode: true }));
 }));
 

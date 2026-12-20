@@ -72,7 +72,7 @@ vi.mock('../services/meatspace/meatspacePostAdaptive.js', async (importOriginal)
 import musicVideoRoutes from './musicVideo/index.js';
 import meatspaceRoutes from './meatspacePostRoutes.js';
 import { __setCoverArtDepsForTests } from '../services/musicVideo/coverArt.js';
-import { createProject } from '../services/musicVideo/projects.js';
+import { createProject } from '../services/musicVideo/projects/projects.js';
 import { planMusicVideoPromotion, promotionPlanSteps } from '../services/musicVideo/promotionPlan.js';
 import { generateLlmDrill, scoreLlmDrill } from '../services/meatspace/meatspacePostLlm.js';
 import { evaluateRhetoricAttempt } from '../services/meatspace/meatspacePostRhetoric.js';

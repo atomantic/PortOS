@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CANCEL_ALREADY_TERMINAL } from '../../../lib/cancelResponse.js';
 import { cancelLyricVerify, startLyricVerify } from './lyricVerifyJob.js';
 import { verifyLyricSheet } from './lyricVerify.js';
-import { mutateProjectRecord } from '../projects.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 import { broadcastSse } from '../../../lib/sseUtils.js';
 
 const state = vi.hoisted(() => ({ project: null }));
 vi.mock('../requireProject.js', () => ({ requireProject: async () => structuredClone(state.project) }));
-vi.mock('../projects.js', () => ({ mutateProjectRecord: vi.fn(async (_id, transform) => {
+vi.mock('../projects/projects.js', () => ({ mutateProjectRecord: vi.fn(async (_id, transform) => {
   const outcome = await transform(state.project);
   state.project = outcome.project;
   return outcome;

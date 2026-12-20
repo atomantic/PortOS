@@ -7,7 +7,7 @@ import { randomUUID } from 'crypto';
 import { castSetsInspectionInputs, currentCastSetsInspection, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
-import { mutateProjectRecord } from '../projects.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 import { CAST_SETS_PROCESS_ID as PROCESS_ID } from '../processPins.js';
 import { requireProject } from '../requireProject.js';
 import {

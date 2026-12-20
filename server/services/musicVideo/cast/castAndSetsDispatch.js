@@ -25,7 +25,7 @@ import { musicVideoReferenceCapacity } from '../../../lib/musicVideo/musicVideoC
 import { mediaRecoveryPending } from '../../../lib/mediaRecoveryActivity.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
 import { trimTo } from '../../../lib/textUtils.js';
-import { getProject, mutateProjectRecord } from '../projects.js';
+import { getProject, mutateProjectRecord } from '../projects/projects.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { requireProject } from '../requireProject.js';
 import { musicVideoEvents } from '../events.js';

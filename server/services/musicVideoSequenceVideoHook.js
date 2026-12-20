@@ -18,7 +18,7 @@
 import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
-import { appendTakesAcrossScenes, getProject, recordSceneFailure } from './musicVideo/projects.js';
+import { appendTakesAcrossScenes, getProject, recordSceneFailure } from './musicVideo/projects/projects.js';
 import { musicVideoEvents } from './musicVideo/events.js';
 import { getHistoryItem, mutateVideoHistory } from './videoGen/history.js';
 import { deleteHistoryItem } from './videoGen/historyOps.js';

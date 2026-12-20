@@ -46,7 +46,7 @@ const browser = vi.hoisted(() => {
 vi.mock('../../htmlComposition/browser.js', () => ({ openComposition: browser.openComposition }));
 
 const fixture = { clips: [], audioPath: null };
-vi.mock('../renderPlan.js', async (importOriginal) => {
+vi.mock('../render/renderPlan.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -57,7 +57,7 @@ vi.mock('../renderPlan.js', async (importOriginal) => {
   };
 });
 vi.mock('../filmLookFinish.js', () => ({ applyFilmLookFinish: vi.fn(async () => true) }));
-vi.mock('../projects.js', () => ({
+vi.mock('../projects/projects.js', () => ({
   getProject: vi.fn(async (id) => (id === fixture.project?.id ? fixture.project : null)),
   withProjectMediaMutation: async (work) => work({}),
 }));
@@ -65,8 +65,8 @@ vi.mock('../projects.js', () => ({
 const { buildTypographyDocument } = await import('../composition.js');
 const { titleCardRuntimeSource } = await import('../../../lib/musicVideo/musicVideoTitleCard.js');
 const { typographyOverlayWindows } = await import('../compositionRender.js');
-const { assertSegmentCleanupIdle, cancelShotRender, getShotRenderStatus, startShotRender } = await import('../shotSegments.js');
-const { assertRenderCleanupIdle } = await import('../renderCleanupActivity.js');
+const { assertSegmentCleanupIdle, cancelShotRender, getShotRenderStatus, startShotRender } = await import('../render/shotSegments.js');
+const { assertRenderCleanupIdle } = await import('../render/renderCleanupActivity.js');
 const { musicVideoEvents } = await import('../events.js');
 const { PATHS } = await import('../../../lib/fileUtils.js');
 

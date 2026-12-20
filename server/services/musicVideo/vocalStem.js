@@ -42,8 +42,8 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
 import { probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';
 import { importUploadedTrack, statMusicTrack } from '../pipeline/musicLibrary.js';
-import { getProject, updateProject } from './projects.js';
-import { CLEARED_VOCAL_STEM } from './projectsLogic.js';
+import { getProject, updateProject } from './projects/projects.js';
+import { CLEARED_VOCAL_STEM } from './projects/projectsLogic.js';
 import { requireProject } from './requireProject.js';
 
 // A same-session bounce differs from the master by encoder padding at most

@@ -6,7 +6,7 @@ import { reconcileInputImageRoute } from '../imageGen/inputImageRoute.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { getSettings } from '../settings.js';
 import { musicVideoEvents } from './events.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { projectPublishKit } from './publishKit.js';
 
 const MAX_GENERATED = 12;

@@ -37,7 +37,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { isPathInsideDir, resolveContainedRegularFile } from '../../lib/pathSafety.js';
 import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
 import { createZipAsync } from '../../lib/zipWriter.js';
-import { getStoredProjectRecord, listProjects, withProjectMediaMutation } from './projects.js';
+import { getStoredProjectRecord, listProjects, withProjectMediaMutation } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { assertDocumentMediaPolicy } from './documentMediaPolicy.js';
 import { validateRequest } from '../../lib/validateRequest.js';

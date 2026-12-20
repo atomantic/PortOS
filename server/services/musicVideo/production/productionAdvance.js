@@ -7,8 +7,8 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { requireProject } from '../requireProject.js';
 import { isFreeProvider } from '../../../lib/modelPricing.js';
 import { isAuthoringOneShotProvider } from '../../../lib/provider/providerVendors.js';
-import { beginNextAttempt } from '../autoReview.js';
-import { currentPilotPass } from '../productionPilot.js';
+import { beginNextAttempt } from './autoReview.js';
+import { currentPilotPass } from './productionPilot.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID } from '../processPins.js';
 import {
   attachProductionReview,

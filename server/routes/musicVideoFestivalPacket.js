@@ -10,7 +10,7 @@ router.get('/:id/festival-packet', asyncHandler(async (req, res) => {
 }));
 router.put('/:id/festival-packet', asyncHandler(async (req, res) => {
   const packet = validateRequest(festivalPacketSchema, req.body);
-  const { updateProject } = await import('../services/musicVideo/projects.js');
+  const { updateProject } = await import('../services/musicVideo/projects/projects.js');
   const project = await updateProject(req.params.id, { festivalPacket: packet });
   res.json({ packet: project.festivalPacket });
 }));

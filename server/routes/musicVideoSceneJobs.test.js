@@ -20,7 +20,7 @@ vi.mock('../services/mediaJobQueue/index.js', () => ({
     return { canceled: waiting.length };
   },
 }));
-vi.mock('../services/musicVideo/projects.js', async (original) => ({
+vi.mock('../services/musicVideo/projects/projects.js', async (original) => ({
   ...await original(),
   getProject: async (id) => (id === store.project?.id ? store.project : null),
 }));

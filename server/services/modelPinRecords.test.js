@@ -15,7 +15,7 @@ vi.mock('./universeBuilder/crud.js', () => ({ updateUniverse: vi.fn() }));
 vi.mock('./pipeline/series.js', () => ({ updateSeries: vi.fn() }));
 vi.mock('./sprites/records.js', () => ({ updateRecord: vi.fn() }));
 vi.mock('./decks.js', () => ({ updateDeck: vi.fn() }));
-vi.mock('./musicVideo/projects.js', () => ({ updateProject: vi.fn() }));
+vi.mock('./musicVideo/projects/projects.js', () => ({ updateProject: vi.fn() }));
 vi.mock('./tabletop/records.js', () => ({ updateTabletopGame: vi.fn() }));
 
 const { query } = await import('../lib/db.js');
@@ -23,7 +23,7 @@ const { updateUniverse } = await import('./universeBuilder/crud.js');
 const { updateSeries } = await import('./pipeline/series.js');
 const { updateRecord } = await import('./sprites/records.js');
 const { updateDeck } = await import('./decks.js');
-const { updateProject } = await import('./musicVideo/projects.js');
+const { updateProject } = await import('./musicVideo/projects/projects.js');
 const { updateTabletopGame } = await import('./tabletop/records.js');
 const {
   RECORD_PIN_FAMILIES, clearRecordPin, collectRecordPins, pinnedRowsSql,

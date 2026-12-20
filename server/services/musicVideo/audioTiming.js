@@ -7,9 +7,9 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum as checksum } from '../../lib/snapshotChecksum.js';
 import { presentMusicVideoDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
-import { applyProjectPatch, CLEARED_VOCAL_STEM } from './projectsLogic.js';
+import { applyProjectPatch, CLEARED_VOCAL_STEM } from './projects/projectsLogic.js';
 
 const refuse = (message, status = 409) => new ServerError(message, { status, code: 'AUDIO_TIMING_INVALID' });
 const projectBasis = (project) => checksum(presentMusicVideoDependencies(project));

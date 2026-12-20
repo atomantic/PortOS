@@ -524,7 +524,7 @@ export async function encodeReferenceContactSheet(videoPath, outputPath, { every
 // sampling a REAL rendered video file at explicit `times` (seconds, relative
 // to the file's own start) rather than a browser composition or a uniform
 // step (#8986 — the excerpt render's cut/cue contact sheet from
-// `excerptBoundaryTimes` in services/musicVideo/render.js). Each time is
+// `excerptBoundaryTimes` in services/musicVideo/render/render.js). Each time is
 // converted to an exact frame INDEX and selected with `eq(n,…)` — the same
 // technique `extractEvaluationFrames` (lib/ffmpeg.js) uses for multi-frame
 // selection — rather than a `between(t,…)` time window: at 30/60fps a time

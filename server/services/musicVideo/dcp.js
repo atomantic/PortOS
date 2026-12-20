@@ -13,10 +13,10 @@ import { safeUnder, runFfmpegProcess, findFfprobe } from '../../lib/ffmpeg.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { admittedRenderMap } from '../renderActivity.js';
-import { createProjectJobRunner } from './projectJobRunner.js';
+import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { requireProject } from './requireProject.js';
-import { mutateProjectRecord } from './projects.js';
-import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
+import { mutateProjectRecord } from './projects/projects.js';
+import { assertRenderCleanupIdle } from './render/renderCleanupActivity.js';
 import { inspectDcpReadiness, dcpSourceProblems, locateDcpTool, probeDcpSource, dcpSourceDigest } from './dcpPreflight.js';
 
 const exec = promisify(execFile);

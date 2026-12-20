@@ -21,15 +21,15 @@ vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await import
 // The route's job here is CRUD dispatch against the persisted excerpt list;
 // the ffmpeg/overlay pipeline is unit-tested in render.test.js
 // (buildMusicVideoFfmpegArgs' `excerpt` option, excerptBoundaryTimes).
-vi.mock('../services/musicVideo/excerptRender.js', () => ({
+vi.mock('../services/musicVideo/render/excerptRender.js', () => ({
   startExcerptRender: vi.fn(),
   attachExcerptRenderSseClient: vi.fn(() => true),
   cancelExcerptRender: vi.fn(() => true),
 }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const { startExcerptRender } = await import('../services/musicVideo/excerptRender.js');
-const projects = await import('../services/musicVideo/projects.js');
+const { startExcerptRender } = await import('../services/musicVideo/render/excerptRender.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 
 const app = express();

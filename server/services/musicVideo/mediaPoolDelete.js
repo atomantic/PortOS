@@ -10,7 +10,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { forgetPoolAssets, getMusicVideoMediaPool } from './mediaPool.js';
 import { KIND_OF_SLOT, isPoolDeletionReserved, reservePoolDeletion, usedKeys } from './mediaPoolWriteGuard.js';
-import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects.js';
+import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 
 /**

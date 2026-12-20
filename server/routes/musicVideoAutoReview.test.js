@@ -17,7 +17,7 @@ import { promisify } from 'util';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
-import { registerAutoReviewCompletionListeners } from '../services/musicVideo/autoReviewCompletionListeners.js';
+import { registerAutoReviewCompletionListeners } from '../services/musicVideo/production/autoReviewCompletionListeners.js';
 
 const ROOT = () => lazyTempDataRoot('mv-auto-review-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
@@ -121,18 +121,18 @@ const CLIPS = [
   { sceneId: 's2', videoPath: '/v/b.mp4', width: 640, height: 360, fps: 24, inSec: 0, outSec: 10, duration: 10, sourceSec: 10, loop: true },
   { sceneId: 's3', layer: 'still', imagePath: '/i/c.png', move: 'hold', inSec: 0, outSec: 10, duration: 10, sourceSec: 10 },
 ];
-vi.mock('../services/musicVideo/render.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/render/render.js', async (importOriginal) => ({
   ...(await importOriginal()),
   planMusicVideoRender: vi.fn(async () => ({ ffmpeg: 'ffmpeg', audioPath: '/a/song.wav', composed: true, clips: CLIPS, audioDurationSec: 30, soundBed: null })),
 }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { assertRevisionOpen } = await import('../services/musicVideo/revisionService.js');
 const { musicVideoEvents } = await import('../services/musicVideo/events.js');
 const { runPromptThroughProvider, resolveProviderAndModel } = await import('../services/promptRunner.js');
 const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
-const { __testing: autoReviewBackground } = await import('../services/musicVideo/autoReviewService.js');
+const { __testing: autoReviewBackground } = await import('../services/musicVideo/production/autoReviewService.js');
 
 registerAutoReviewCompletionListeners();
 const app = express();
@@ -516,7 +516,7 @@ describe('opt-in automatic review/retries (#8988)', () => {
 
 
 it('cloning an active draft cannot give recovery ownership of the source render', async () => {
-  const { startExcerptRender, recoverStuckMusicVideoExcerpts } = await import('../services/musicVideo/excerptRender.js');
+  const { startExcerptRender, recoverStuckMusicVideoExcerpts } = await import('../services/musicVideo/render/excerptRender.js');
   const p = await project();
   await startExcerptRender(p.id, { startSec: 5, endSec: 25 });
   await finishDraft(p.id, 1);

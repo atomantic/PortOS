@@ -2,7 +2,7 @@
 import { currentPlateEvidence, selectedPlateTake, renderQualityAcknowledged } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
-import { mutateProjectRecord } from '../projects.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { musicVideoEvents } from '../events.js';
 import { applyStoryboardReviewRevision } from './productionReviewRevisions.js';
@@ -138,7 +138,7 @@ function composeShotFramePrompt(shot, cast) {
 
 /** Explicitly create and bind an unbound draft shot, under the project write lock. */
 export async function bindProductionShot(id, shotId, { edit: answerEdit = false } = {}) {
-  const { addScene } = await import('../projectsLogic.js');
+  const { addScene } = await import('../projects/projectsLogic.js');
   const { reply } = await reviewWrite(id, current => {
     const draft = current.productionReview?.draft;
     if (draft?.storyboardSource === 'document') throw new ServerError('Document shots are edited in their authored source, not bound to Board scenes.', { status: 409, code: 'DOCUMENT_STORYBOARD' });
@@ -307,7 +307,7 @@ export async function renderProductionProof(id, { startSec, endSec, kind = 'proo
     return { project: { ...current, productionReview: { ...current.productionReview, [kind]: { startSec, endSec, excerptId: null, requestId, requestOwner: reviewProcessId } } } };
   }));
   const basis = productionReviewBasis(project).proof;
-  const { startExcerptRender } = await import('../excerptRender.js');
+  const { startExcerptRender } = await import('../render/excerptRender.js');
   let result;
   try {
     result = await startExcerptRender(id, { startSec, endSec }, { verifyCurrent: current => {

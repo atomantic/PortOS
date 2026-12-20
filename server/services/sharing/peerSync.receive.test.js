@@ -32,7 +32,7 @@ import { getCollection, listCollections, mergeMediaCollectionsFromSync } from '.
 import { mergeArtistsFromSync } from '../artists/index.js';
 import { mergeAlbumsFromSync } from '../albums/index.js';
 import { getTrack, mergeTracksFromSync } from '../tracks/index.js';
-import { getProject as getMusicVideoProject, mergeProjectsFromSync as mergeMusicVideoProjectsFromSync } from '../musicVideo/projects.js';
+import { getProject as getMusicVideoProject, mergeProjectsFromSync as mergeMusicVideoProjectsFromSync } from '../musicVideo/projects/projects.js';
 import { mergeLoomsFromSync } from '../fableLoom/records.js';
 import { peerFetch } from '../../lib/peer/peerHttpClient.js';
 import { RESPONSE_TOO_LARGE } from '../../lib/httpClient.js';

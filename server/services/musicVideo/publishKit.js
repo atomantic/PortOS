@@ -12,7 +12,7 @@
  * composition lays itself out at that frame; the copy is ONE user-triggered
  * LLM call (AI Provider Usage Policy) and every field stays editable afterwards.
  */
-import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
+import { assertRenderCleanupIdle } from './render/renderCleanupActivity.js';
 import { randomUUID } from 'crypto';
 import { existsSync } from 'fs';
 import { copyFile, unlink, writeFile } from 'fs/promises';
@@ -22,8 +22,8 @@ import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../l
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { safeUnder, edgeFadeFilter, findFfmpeg, runFfmpegProcess, probeVideoDuration, probeVideoStreamInfo, probeVideoAudioSampleCount, planLoudnessMaster, reportMasteredLoudness, installEncodedVideo, MASTER_LOUDNESS, AAC_ENCODE_ARGS } from '../../lib/ffmpeg.js';
-import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects.js';
-import { createProjectJobRunner } from './projectJobRunner.js';
+import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
+import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { requireProject } from './requireProject.js';
 import { kitCutWindows, SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
@@ -35,7 +35,7 @@ import { canonicalizeSunoUrl, isSunoShareLink } from '../sunoShareLink.js';
 import { admittedRenderMap } from '../renderActivity.js';
 import { pickThumbnailFrames, scoreThumbnailFrame, thumbnailCandidates } from './thumbnailFrames.js';
 
-import { resolveRenderVideoFile } from './finalRenderFile.js';
+import { resolveRenderVideoFile } from './render/finalRenderFile.js';
 
 const projectBuilds = admittedRenderMap('music-video-publish-kit', { noun: 'publishing kit build', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` });
 // 9:16 canvas: the full frame fitted to width over a blurred, cover-scaled copy of itself, so edge text is never cropped.
@@ -240,7 +240,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
             fade: verticalFade, signal, onProgress,
           });
         } : null,
-        native: (framedVertical || rect || fromStart) ? null : async (outputPath, onProgress) => (await import('./excerptRender.js')).renderSeekedWindow(project, {
+        native: (framedVertical || rect || fromStart) ? null : async (outputPath, onProgress) => (await import('./render/excerptRender.js')).renderSeekedWindow(project, {
           startSec: vertical.startSec, endSec: vertical.endSec, aspect: '9:16', fade: true, videoArgs: SOCIAL_VIDEO_ARGS, outputPath, jobId: `${jobId}-vertical`, signal, onProgress,
         }),
         args: [

@@ -4,14 +4,14 @@ import { PATHS } from '../../../lib/paths.js';
 import { blenderShotFrameRange, normalizeBlenderRecord } from '../../../lib/musicVideo/musicVideoBlender.js';
 import { blenderCutEffects, plannedTransitions, sceneCutEffect } from '../../../lib/musicVideo/musicVideoCutEffects.js';
 import { musicVideoEvents } from '../events.js';
-import { invalidateProjectCards } from '../projectCardCache.js';
+import { invalidateProjectCards } from '../projects/projectCardCache.js';
 import { getBlenderSong } from './song.js';
 import { mirrorBlenderScenes, scenesConflict, unmirroredScenes } from './sceneMirror.js';
 import { blenderRefusal } from '../../film/workspace.js';
 
 // Resolve project storage only for record operations; path-only adapters stay cheap.
 const requireProject = async (id) => (await import('../requireProject.js')).requireProject(id);
-const mutateProjectRecord = async (...args) => (await import('../projects.js')).mutateProjectRecord(...args);
+const mutateProjectRecord = async (...args) => (await import('../projects/projects.js')).mutateProjectRecord(...args);
 
 function musicVideoFilmCutEffects(project, manifest, record) {
   const shots = manifest?.shots;

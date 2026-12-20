@@ -7,13 +7,13 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-vi.mock('../projects.js', async (importOriginal) => ({
+vi.mock('../projects/projects.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getProject: vi.fn(),
   mutateProjectRecord: vi.fn(),
 }));
 
-const projects = await import('../projects.js');
+const projects = await import('../projects/projects.js');
 const service = await import('./castAndSetsService.js');
 
 const PROJECT_ID = 'mv-0123456789abcdef';

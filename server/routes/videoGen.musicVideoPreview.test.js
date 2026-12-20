@@ -6,7 +6,7 @@ import {
 import { describe, it, expect, vi } from 'vitest';
 import { request } from '../lib/testHelper.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
-import { getProject as getMusicVideoProject } from '../services/musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../services/musicVideo/projects/projects.js';
 import { getSettings } from '../services/settings.js';
 import { previewRetryModelInput } from '../services/mediaJobRetryPreview.js';
 

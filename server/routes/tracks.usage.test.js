@@ -12,7 +12,7 @@ vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 afterAll(cleanupTempDataRoots);
 
 const { default: tracksRoutes } = await import('./tracks.js');
-const { createProject, deleteProject } = await import('../services/musicVideo/projects.js');
+const { createProject, deleteProject } = await import('../services/musicVideo/projects/projects.js');
 const { writeRaw } = await import('../services/games/store.js');
 
 const app = express();

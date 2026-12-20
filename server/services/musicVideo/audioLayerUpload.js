@@ -9,7 +9,7 @@ import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
 import { importUploadedTrack } from '../pipeline/musicLibrary.js';
 import { AUDIO_LAYER_LIMIT, appendAudioLayer, projectAudioLayers } from './audioLayers.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 
 const layerLimit = () => new ServerError(`A video holds at most ${AUDIO_LAYER_LIMIT} audio layers. Remove one first.`, { status: 422, code: 'AUDIO_LAYER_LIMIT' });

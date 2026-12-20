@@ -82,7 +82,7 @@ const INVALID_EXPORT_CODES = new Set(['SUNO_AUDIO_INVALID', 'SUNO_AUDIO_WRONG_SO
 // autopilot uses, so a private or unpublished song in the user's own Suno
 // library imports too. Resolves the page HTML it saw (for title and lyrics).
 async function exportThroughBrowser(songId, outPath, signal, allowUnlock) {
-  const { generateSunoSong } = await import('./musicVideo/autonomousSuno.js');
+  const { generateSunoSong } = await import('./musicVideo/autonomous/autonomousSuno.js');
   // Its own signal: a cancel or the wait budget running out stops it, and a
   // queued export sees the aborted signal when its turn comes and exits.
   const exportAbort = new AbortController();
@@ -136,7 +136,7 @@ async function withSignedInStyle(song, songId, signal) {
   signal?.addEventListener('abort', stop, { once: true });
   const timer = setTimeout(stop, limits.styleReadMs);
   try {
-    const { readSunoSongPage } = await import('./musicVideo/autonomousSuno.js');
+    const { readSunoSongPage } = await import('./musicVideo/autonomous/autonomousSuno.js');
     const read = readSunoSongPage(songId, { signal: abort.signal });
     read.catch(() => {});
     const html = await Promise.race([read, new Promise((_, reject) => {

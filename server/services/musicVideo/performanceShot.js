@@ -51,7 +51,7 @@ import {
   SOURCE_AUDIO_MUSIC,
 } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
-import { getProject } from './projects.js';
+import { getProject } from './projects/projects.js';
 import { clipLocks, nameShots } from './productionReview.js';
 
 import { getTrack } from '../tracks/index.js';

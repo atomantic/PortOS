@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
-import { buildMusicVideoFfmpegArgs } from './render.js';
+import { buildMusicVideoFfmpegArgs } from './render/render.js';
 
 const ffmpeg = await findFfmpeg();
 const dir = mkdtempSync(join(tmpdir(), 'portos-mv-frame-fit-'));

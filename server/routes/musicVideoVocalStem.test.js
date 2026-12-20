@@ -35,7 +35,7 @@ vi.mock('../lib/cudaCapability.js', async (importOriginal) => ({
 }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { runStreamingCommand } = await import('../lib/streamingSpawn.js');
 const { _demucsRuntimePlan } = await import('../services/musicVideo/demucsRuntime.js');
 const { separateProjectVocals } = await import('../services/musicVideo/vocalSeparation.js');

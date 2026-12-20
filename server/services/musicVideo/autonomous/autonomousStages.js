@@ -20,7 +20,7 @@ import {
   sunoSongFields,
 } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 import { withBackupAssetPublication } from '../../../lib/backupSnapshotBoundary.js';
-import { getProject } from '../projects.js';
+import { getProject } from '../projects/projects.js';
 import {
   PROCESS_ID,
   short,

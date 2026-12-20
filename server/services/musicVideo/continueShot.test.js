@@ -17,7 +17,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 });
 vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'local-inst' }));
 vi.mock('../videoGen/history.js', () => ({ getHistoryItem: vi.fn(async (id) => (['clip-a', 'clip-30'].includes(id) ? { id, filename: `${id}.mp4` } : null)) }));
-vi.mock('./projects.js', () => ({
+vi.mock('./projects/projects.js', () => ({
   getProject: vi.fn(async () => mocks.project),
 }));
 vi.mock('./projects/projectBoardEdits.js', () => ({

@@ -53,7 +53,7 @@ vi.mock('../services/musicVideo/compositionRender.js', async (importOriginal) =>
 }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { musicVideoEvents } = await import('../services/musicVideo/events.js');
 const { __resetBlenderJobsForTests } = await import('../services/film/jobs.js');
 const { resolveBlenderMedia } = await import('../services/film/workspace.js');
@@ -401,7 +401,7 @@ describe('Blender film sync', () => {
   it('refuses to overwrite Board scenes the film did not make unless told to replace them', async () => {
     await scaffold();
     const { scene } = await projects.mutateProjectRecord(project.id, async (current) => {
-      const { addScene } = await import('../services/musicVideo/projectsLogic.js');
+      const { addScene } = await import('../services/musicVideo/projects/projectsLogic.js');
       return addScene(current, { label: 'Hand-made shot', startSec: 0, endSec: 6 });
     });
     const refused = await syncFilm();

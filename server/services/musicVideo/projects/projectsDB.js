@@ -16,7 +16,7 @@ import { toPgJson } from '../../../lib/pgJson.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { createProjectDbStore } from '../../projectDbStore.js';
-import * as logic from '../projectsLogic.js';
+import * as logic from './projectsLogic.js';
 import { compareMusicVideoProjectsNewestFirst, projectPickerHeader } from '../../../lib/musicVideo/musicVideoSummary.js';
 
 const store = createProjectDbStore({

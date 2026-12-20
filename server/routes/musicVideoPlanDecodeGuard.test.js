@@ -24,13 +24,13 @@ vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(async () => ({})),
   updateSettingsWith: vi.fn(async (mutate) => mutate({})),
 }));
-vi.mock('../services/musicVideo/shotSegments.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/render/shotSegments.js', async (importOriginal) => ({
   ...await importOriginal(),
   getShotRenderStatus: planners.getShotRenderStatus,
   listFilmLooks: planners.listFilmLooks,
   deleteFilmLook: planners.deleteFilmLook,
 }));
-vi.mock('../services/musicVideo/renderCleanup.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/render/renderCleanup.js', async (importOriginal) => ({
   ...await importOriginal(),
   getRenderCleanup: planners.getRenderCleanup,
   cleanupRenders: planners.cleanupRenders,

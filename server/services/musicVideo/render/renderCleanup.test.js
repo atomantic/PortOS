@@ -1,0 +1,502 @@
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../../lib/mockPathsDataRoot.js';
+
+const root = () => lazyTempDataRoot('mv-render-cleanup-');
+vi.mock('../../../lib/paths.js', async load => makePathsProxy(await load(), { dataRoot: root }));
+const state = { project: null, others: [], collections: [], timelines: [], director: [], boards: [], active: false, failHistory: false, failAfterHistory: false, failJournal: false, observeHistory: null, beforeStat: null, beforeUnlink: null, kitActive: false, jobs: [] };
+vi.mock('node:fs/promises', async load => {
+  const actual = await load();
+  return { ...actual,
+    stat: async path => { await state.beforeStat?.(path); return actual.stat(path); },
+    unlink: async path => {
+      if (state.failJournal && path.endsWith('.music-video-render-cleanup.json')) throw new Error('Journal settlement failed');
+      await state.beforeUnlink?.(path);
+      return actual.unlink(path);
+    } };
+});
+vi.mock('../../../lib/fileUtils.js', async load => {
+  const actual = await load();
+  return { ...actual, atomicWrite: async (path, data) => {
+    if (state.failHistory && path.endsWith('video-history.json')) throw new Error('History write failed');
+    if (state.failJournal && path.endsWith('.music-video-render-cleanup.json')) throw new Error('Journal settlement failed');
+    if (path.endsWith('video-history.json')) await state.observeHistory?.();
+    await actual.atomicWrite(path, data);
+    if (state.failAfterHistory && path.endsWith('video-history.json')) throw new Error('History acknowledgment lost');
+  } };
+});
+vi.mock('../publishKit.js', () => ({ isPublishKitBuildActive: () => state.kitActive }));
+vi.mock('../../mediaJobQueue/index.js', () => ({ listJobs: () => state.jobs }));
+vi.mock('../projects/projects.js', async original => ({
+  ...await original(),
+  getProject: vi.fn(async () => state.project), listProjects: vi.fn(async () => [state.project, ...state.others]),
+}));
+vi.mock('../../mediaCollections.js', () => ({ listCollections: async () => state.collections }));
+vi.mock('../../videoTimeline/local.js', () => ({ listProjects: async () => state.timelines }));
+vi.mock('../../creativeDirector/local.js', () => ({ listProjects: async () => state.director }));
+vi.mock('../../moodBoard/db.js', () => {
+  const listBoards = vi.fn(async () => state.boards);
+  return { listBoards, withBoardMediaReferences: async work => work(await listBoards()) };
+});
+vi.mock('../../mediaAssetIndex/index.js', () => ({ unindexVideo: vi.fn(async () => {}) }));
+vi.mock('../../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'unknown' }));
+vi.mock('./renderActivityState.js', () => ({ isProjectRenderActive: () => state.active }));
+vi.mock('./shotSegments.js', () => ({
+  assertSegmentCleanupIdle: vi.fn(), cleanupShotSegments: vi.fn(async () => {}),
+  getSegmentCleanup: async () => ({ stale: [], unusedLooks: [] }),
+}));
+
+const renderCleanup = await import('./renderCleanup.js');
+const { getRenderCleanup, assertRenderCleanupIdle } = renderCleanup;
+// Retirement mechanics are exercised with the previous-final keep switched off; its own suite below keeps it on.
+const cleanupSupersededFinals = (id, options) => renderCleanup.cleanupSupersededFinals(id, { includePrevious: true, ...options });
+const cleanupRenders = (id, input, options) => renderCleanup.cleanupRenders(id, { previousFinal: true, ...input }, options);
+const { withRenderCleanupReservation } = await import('./renderCleanupActivity.js');
+const { PATHS } = await import('../../../lib/fileUtils.js');
+const { saveHistory, loadHistory, getHistoryItem, mutateVideoHistory } = await import('../../videoGen/history.js');
+const { holdsBackupAssetPublication } = await import('../../../lib/backupSnapshotBoundary.js');
+const { unindexVideo } = await import('../../mediaAssetIndex/index.js');
+const { assertSegmentCleanupIdle } = await import('./shotSegments.js');
+const { createProject, updateProject } = await import('../projects/projects.js');
+const { listBoards } = await import('../../moodBoard/db.js');
+const loomStore = await import('../../fableLoom/store.js');
+afterAll(cleanupTempDataRoots);
+beforeEach(async () => {
+  rmSync(root(), { recursive: true, force: true });
+  mkdirSync(PATHS.videos, { recursive: true });
+  mkdirSync(PATHS.videoThumbnails, { recursive: true });
+  state.project = { id: 'example-project', renderHistoryId: 'current' };
+  state.others = []; state.collections = []; state.timelines = []; state.director = []; state.active = false; state.failHistory = false; state.kitActive = false; state.jobs = [];
+  state.boards = [];
+  state.failAfterHistory = false; state.failJournal = false; state.observeHistory = null; state.beforeStat = null; state.beforeUnlink = null;
+  vi.clearAllMocks();
+  assertSegmentCleanupIdle.mockReset();
+  await saveHistory([]);
+});
+const entry = (id, over = {}) => ({ id, filename: `${id}.mp4`, thumbnail: `${id}.jpg`, modelId: 'music-video', musicVideoProjectId: 'example-project', ...over });
+async function seed(entries) {
+  for (const item of entries) {
+    writeFileSync(join(PATHS.videos, item.filename), 'video');
+    writeFileSync(join(PATHS.videoThumbnails, item.thumbnail), 'poster');
+  }
+  await saveHistory(entries);
+}
+const journalPath = () => join(PATHS.videos, '.music-video-render-cleanup.json');
+const seedPending = entries => writeFileSync(journalPath(), JSON.stringify({ version: 1, entries }));
+const readPending = () => JSON.parse(readFileSync(journalPath(), 'utf8')).entries;
+
+describe('derived render retention', () => {
+  it('reports local bytes and distinguishes missing videos from empty files', async () => {
+    await seed(['current', 'missing', 'thumbnail-only', 'empty', 'present'].map(id => entry(id)));
+    rmSync(join(PATHS.videos, 'missing.mp4'));
+    rmSync(join(PATHS.videoThumbnails, 'missing.jpg'));
+    rmSync(join(PATHS.videos, 'thumbnail-only.mp4'));
+    writeFileSync(join(PATHS.videos, 'empty.mp4'), '');
+    rmSync(join(PATHS.videoThumbnails, 'empty.jpg'));
+
+    expect((await getRenderCleanup('example-project')).finals).toEqual([
+      expect.objectContaining({ id: 'missing', videoStatus: 'missing', bytes: 0 }),
+      expect.objectContaining({ id: 'thumbnail-only', videoStatus: 'missing', bytes: 6 }),
+      expect.objectContaining({ id: 'empty', videoStatus: 'present', bytes: 0 }),
+      expect.objectContaining({ id: 'present', videoStatus: 'present', bytes: 11 }),
+    ]);
+  });
+
+  it('does not offer a render with an invalid filename for cleanup', async () => {
+    await seed([entry('current')]);
+    await saveHistory([entry('current'), entry('invalid', { filename: '../invalid.mp4' })]);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([
+      expect.objectContaining({ id: 'invalid', videoStatus: 'invalid', reason: 'Invalid render filename' }),
+    ]);
+  });
+
+  it('retains upscaled deliverables while retiring obsolete final renders', async () => {
+    await seed([entry('current'), entry('old'), entry('topaz', { upscaledFrom: 'current', upscaleMethod: 'topaz' }), entry('lanczos', { upscaledFrom: 'current', upscaleMethod: 'lanczos' })]);
+    expect((await getRenderCleanup('example-project')).finals.map(item => item.id)).toEqual(['old']);
+    expect(await cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current', 'topaz', 'lanczos']);
+    expect(existsSync(join(PATHS.videos, 'topaz.mp4'))).toBe(true);
+    expect(existsSync(join(PATHS.videos, 'lanczos.mp4'))).toBe(true);
+  });
+
+  it('restores a journal-only upscale with its provenance and downloadable bytes while retiring unrelated finals', async () => {
+    const saved = entry('saved-upscale', { upscaledFrom: 'source-master', upscaleMethod: 'topaz', upscaleRuntime: 'example-runtime', createdAt: '2026-01-01T00:00:00Z', width: 3840, prompt: 'Example prompt', seed: 42 });
+    await seed([entry('current'), entry('source-master'), entry('old'), saved]);
+    await saveHistory([entry('current'), entry('source-master'), entry('old')]);
+    seedPending([saved]);
+    expect((await getRenderCleanup('example-project')).finals).toContainEqual(expect.objectContaining({ id: saved.id, pending: true, recoverable: true }));
+    state.observeHistory = () => {
+      expect(holdsBackupAssetPublication()).toBe(true);
+      expect(readPending()).toContainEqual(saved);
+    };
+    expect(await cleanupSupersededFinals('example-project')).toBe(1);
+    expect(await getHistoryItem(saved.id)).toEqual(saved);
+    expect(readFileSync(join(PATHS.videos, (await getHistoryItem(saved.id)).filename), 'utf8')).toBe('video');
+    expect((await loadHistory()).map(item => item.id)).toEqual([saved.id, 'current', 'source-master']);
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(false);
+    expect(existsSync(journalPath())).toBe(false);
+    expect((await cleanupRenders('example-project')).finals.map(item => item.id)).toEqual(['source-master']);
+  });
+
+  it.each(['history-write', 'history-acknowledgment', 'journal-rewrite', 'journal-remove'])('retries recovery after a failed %s without losing its evidence or duplicating history', async boundary => {
+    const saved = entry('saved-upscale', { upscaledFrom: 'current', upscaleMethod: 'topaz' });
+    const otherProject = entry('other-pending', { musicVideoProjectId: 'other-project' });
+    const pending = boundary === 'journal-rewrite' ? [saved, otherProject] : [saved];
+    await seed([entry('current'), saved]);
+    await saveHistory([entry('current')]);
+    seedPending(pending);
+    state.failHistory = boundary === 'history-write';
+    state.failAfterHistory = boundary === 'history-acknowledgment';
+    state.failJournal = boundary.startsWith('journal-');
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow(/History|Journal/);
+    expect(readPending()).toEqual(pending);
+    expect(readFileSync(join(PATHS.videos, saved.filename), 'utf8')).toBe('video');
+    expect(await getHistoryItem(saved.id)).toEqual(boundary === 'history-write' ? null : saved);
+    state.failHistory = false; state.failAfterHistory = false; state.failJournal = false;
+    // Already-published rows settle without rewriting the history on replay.
+    state.observeHistory = vi.fn();
+    expect(await cleanupSupersededFinals('example-project')).toBe(0);
+    expect((await loadHistory()).filter(item => item.id === saved.id)).toEqual([saved]);
+    expect(state.observeHistory).toHaveBeenCalledTimes(boundary === 'history-write' ? 1 : 0);
+    if (boundary === 'journal-rewrite') expect(readPending()).toEqual([otherProject]);
+    else expect(existsSync(journalPath())).toBe(false);
+  });
+
+  it.each(['history-id', 'history-filename', 'journal-id', 'journal-filename'])('preserves every row and file on a %s collision', async collision => {
+    const saved = entry('saved-upscale', { upscaledFrom: 'current', upscaleMethod: 'topaz' });
+    const conflicting = collision.endsWith('-id') ? entry(saved.id, { filename: 'different.mp4' }) : entry('different', { filename: saved.filename.toUpperCase() });
+    await seed([entry('current'), saved, conflicting]);
+    const history = collision.startsWith('history-') ? [entry('current'), conflicting] : [entry('current')];
+    const pending = collision.startsWith('journal-') ? [saved, conflicting] : [saved];
+    await saveHistory(history);
+    seedPending(pending);
+    const inventory = await cleanupRenders('example-project');
+    expect(inventory.finals).toContainEqual(expect.objectContaining({ id: saved.id, pending: true, recoverable: false, reason: expect.stringMatching(/Conflicting/) }));
+    expect(await loadHistory()).toEqual(history);
+    expect(readPending()).toEqual(pending);
+    for (const item of [saved, conflicting]) expect(existsSync(join(PATHS.videos, item.filename))).toBe(true);
+    expect(unindexVideo).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'empty', 'directory', 'symlink', 'unowned'])('retains recovery evidence when the video is %s', async condition => {
+    const saved = entry('saved-upscale', { upscaledFrom: 'current', modelId: condition === 'unowned' ? 'video-model' : 'music-video' });
+    await seed([entry('current'), saved]);
+    await saveHistory([entry('current')]);
+    seedPending([saved]);
+    const path = join(PATHS.videos, saved.filename);
+    if (condition !== 'unowned') rmSync(path);
+    if (condition === 'empty') writeFileSync(path, '');
+    if (condition === 'directory') mkdirSync(path);
+    if (condition === 'symlink') symlinkSync(join(PATHS.videos, 'current.mp4'), path);
+    const inventory = await cleanupRenders('example-project');
+    expect(inventory.finals).toEqual([expect.objectContaining({ id: saved.id, recoverable: false, reason: expect.stringMatching(/missing|nonempty regular file|ownership/) })]);
+    expect(await getHistoryItem(saved.id)).toBeNull();
+    expect(readPending()).toEqual([saved]);
+    expect(existsSync(path)).toBe(condition !== 'missing');
+    expect(readFileSync(join(PATHS.videos, 'current.mp4'), 'utf8')).toBe('video');
+  });
+
+  it('rechecks a competing history publication inside the shared history queue', async () => {
+    const saved = entry('saved-upscale', { upscaledFrom: 'current' });
+    await seed([entry('current'), saved]);
+    await saveHistory([entry('current')]);
+    seedPending([saved]);
+    let publish;
+    const ready = new Promise(resolve => { publish = resolve; });
+    const other = entry(saved.id, { filename: 'competing.mp4' });
+    const writer = mutateVideoHistory(async history => { await ready; return [...history, other]; });
+    const cleanup = cleanupSupersededFinals('example-project');
+    publish();
+    await Promise.all([writer, cleanup]);
+    expect(await getHistoryItem(saved.id)).toEqual(other);
+    expect(readPending()).toEqual([saved]);
+    expect(existsSync(join(PATHS.videos, saved.filename))).toBe(true);
+  });
+
+  it('allows project saves during both final inventory and byte removal', async () => {
+    const other = await createProject({ name: 'Unrelated project' });
+    await seed([entry('current'), entry('old')]);
+    const old = join(PATHS.videos, 'old.mp4');
+    const inventory = Promise.withResolvers();
+    const inventoried = Promise.withResolvers();
+    const removal = Promise.withResolvers();
+    const removed = Promise.withResolvers();
+    state.beforeStat = async path => { if (path === old) { inventory.resolve(); await inventoried.promise; } };
+    state.beforeUnlink = async path => { if (path === old) { removal.resolve(); await removed.promise; } };
+    const cleanup = cleanupSupersededFinals('example-project');
+    const writes = [];
+    const saveWhileHeld = async name => {
+      let saved;
+      writes.push(updateProject(other.id, { name }).then(project => { saved = project; }));
+      await vi.waitFor(() => expect(saved?.name).toBe(name));
+    };
+    try {
+      await inventory.promise;
+      await saveWhileHeld('Saved during inventory');
+      inventoried.resolve();
+      await removal.promise;
+      expect(await getHistoryItem('old')).toBeNull();
+      await saveWhileHeld('Saved during removal');
+    } finally {
+      inventoried.resolve();
+      removed.resolve();
+      await Promise.all([cleanup, ...writes]);
+    }
+    expect(await cleanup).toBe(1);
+    expect(existsSync(old)).toBe(false);
+  });
+
+  it('retains FableLoom scene and playback videos until their saved owner is deleted', async () => {
+    const protectedIds = ['scene', 'entry', 'hold', 'exit'];
+    await seed(['current', ...protectedIds, 'unused'].map(id => entry(id)));
+    const loom = {
+      id: 'loom-example', episodes: [{ nodes: [{ videoHistoryId: 'scene', playbackAssets: {
+        entryVideoHistoryId: 'entry', holdLoopVideoHistoryIds: ['hold'], exitByTransition: { next: 'exit' },
+      } }] }],
+    };
+    await loomStore.writeRaw(loom.id, loom);
+
+    expect((await getRenderCleanup('example-project')).finals.filter(item => !item.reason).map(item => item.id)).toEqual(['unused']);
+    expect(await cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect((await cleanupRenders('example-project')).finals.every(item => item.reason)).toBe(true);
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current', ...protectedIds]);
+    for (const id of protectedIds) expect(existsSync(join(PATHS.videos, `${id}.mp4`))).toBe(true);
+    await loomStore.writeRaw(loom.id, { ...loom, deleted: true });
+    expect(await cleanupSupersededFinals('example-project')).toBe(protectedIds.length);
+  });
+
+  it('keeps history and video bytes when FableLoom ownership cannot be read', async () => {
+    await seed([entry('current'), entry('old')]);
+    const read = vi.spyOn(loomStore, 'withLoomMediaReferences').mockRejectedValueOnce(new Error('Loom store unavailable'));
+    try {
+      await expect(cleanupSupersededFinals('example-project')).rejects.toThrow('Loom store unavailable');
+      expect((await loadHistory()).map(item => item.id)).toEqual(['current', 'old']);
+      expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
+      expect(unindexVideo).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+    expect(await cleanupSupersededFinals('example-project')).toBe(1);
+  });
+
+  it('removes superseded composites, posters, proof sheets and index rows, preserving sources and referenced renders', async () => {
+    const ids = ['current', 'previous', 'old', 'take', 'clone', 'collection', 'timeline', 'director', 'derived'];
+    await seed([...ids.map(id => entry(id)), entry('source', { modelId: 'video-model' }), entry('other', { musicVideoProjectId: 'another-project' }), entry('child', { sourceId: 'derived', musicVideoProjectId: null })]);
+    state.project.scenes = [{ takes: [{ assetId: 'take' }] }];
+    state.project.productionRuns = [{ status: 'completed', finalRender: { jobId: 'old' } }];
+    state.project.autonomousRun = { status: 'completed', output: { renderJobId: 'old', finalReviewedJobId: 'old' } };
+    state.others = [{ revision: { sourceRenderId: 'clone' } }];
+    state.collections = [{ items: [{ ref: 'collection' }] }];
+    state.timelines = [{ clips: [{ videoHistoryId: 'timeline' }] }];
+    state.director = [{ finalVideoId: 'director' }];
+    writeFileSync(join(PATHS.videoThumbnails, 'old-proof.png'), 'proof');
+    const inventory = await getRenderCleanup('example-project');
+    expect(inventory.finals.filter(item => !item.reason).map(item => item.id)).toEqual(['old']);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect((await loadHistory()).map(item => item.id)).not.toContain('old');
+    expect(unindexVideo).toHaveBeenCalledWith('old', { strict: true });
+    for (const file of ['old.mp4']) expect(existsSync(join(PATHS.videos, file))).toBe(false);
+    for (const file of ['old.jpg', 'old-proof.png']) expect(existsSync(join(PATHS.videoThumbnails, file))).toBe(false);
+    for (const id of [...ids.filter(id => id !== 'old'), 'source', 'other']) expect(existsSync(join(PATHS.videos, `${id}.mp4`))).toBe(true);
+  });
+
+  it('preserves canonical render URLs during automatic and explicit cleanup', async () => {
+    await seed([entry('current'), entry('path'), entry('url'), entry('proof'), entry('poster', { thumbnail: 'poster sample.jpg' }), entry('unused')]);
+    writeFileSync(join(PATHS.videoThumbnails, 'proof-proof.png'), 'proof');
+    state.others = [{ composition: { media: '/data/videos/path.mp4' }, proof: '/data/video-thumbnails/proof-proof.png' }];
+    state.collections = [{ items: [{ url: 'https://example.test/data/videos/url.mp4?download=1' }, { poster: 'https://example.test/data/video-thumbnails/poster%20sample.jpg' }] }];
+    expect(await cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    const result = await cleanupRenders('example-project');
+    expect(result.finals.map(item => [item.id, !!item.reason])).toEqual([['path', true], ['url', true], ['proof', true], ['poster', true]]);
+    expect(existsSync(join(PATHS.videoThumbnails, 'proof-proof.png'))).toBe(true);
+    expect(existsSync(join(PATHS.videoThumbnails, 'poster sample.jpg'))).toBe(true);
+    for (const id of ['current', 'path', 'url', 'proof', 'poster']) expect(existsSync(join(PATHS.videos, `${id}.mp4`))).toBe(true);
+    expect(existsSync(join(PATHS.videos, 'unused.mp4'))).toBe(false);
+  });
+
+  it('retains finals consumed by active publishing-kit builds and queued media jobs', async () => {
+    await seed([entry('current'), entry('old')]);
+    state.kitActive = true;
+    expect(await cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
+    expect((await getRenderCleanup('example-project')).finals[0].reason).toMatch(/publishing-kit/);
+    state.kitActive = false;
+    state.jobs = [{ status: 'queued', params: { sourceId: 'old' } }];
+    expect(await cleanupSupersededFinals('example-project')).toBe(0);
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
+    state.jobs = [];
+    expect(await cleanupSupersededFinals('example-project')).toBe(1);
+  });
+
+  it('preserves mood-board video keys and poster URLs through automatic and manual cleanup', async () => {
+    await seed([entry('current'), entry('pinned', { filename: 'pinned final.mp4' }), entry('poster'), entry('unused')]);
+    state.boards = [{ id: 'example-board', items: [
+      { type: 'video', mediaKey: 'video:pinned final.mp4' },
+      { type: 'image', imageUrl: 'https://example.test/data/video-thumbnails/poster.jpg?preview=1' },
+    ] }];
+    const reason = 'Referenced by saved media or production records';
+    expect((await getRenderCleanup('example-project')).finals.map(item => [item.id, item.reason]))
+      .toEqual([['pinned', reason], ['poster', reason], ['unused', null]]);
+    expect(await cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect((await cleanupRenders('example-project')).finals.map(item => item.id)).toEqual(['pinned', 'poster']);
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current', 'pinned', 'poster']);
+    expect(existsSync(join(PATHS.videos, 'pinned final.mp4'))).toBe(true);
+    expect(existsSync(join(PATHS.videoThumbnails, 'poster.jpg'))).toBe(true);
+    expect(unindexVideo.mock.calls.map(([id]) => id)).toEqual(['unused']);
+  });
+
+  it('retires nothing when mood-board ownership cannot be read, then rechecks on retry', async () => {
+    await seed([entry('current'), entry('old')]);
+    listBoards.mockRejectedValueOnce(new Error('Mood board store unavailable'));
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow('Mood board store unavailable');
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current', 'old']);
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
+    expect(unindexVideo).not.toHaveBeenCalled();
+    state.boards = [{ items: [{ type: 'video', mediaKey: 'video:old.mp4' }] }];
+    expect(await cleanupSupersededFinals('example-project')).toBe(0);
+    state.boards = [];
+    expect(await cleanupSupersededFinals('example-project')).toBe(1);
+  });
+
+  it('keeps a pending retirement when a mood-board pin arrives before its retry', async () => {
+    await seed([entry('current'), entry('old')]);
+    state.failHistory = true;
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow('History write failed');
+    state.failHistory = false;
+    state.boards = [{ items: [{ type: 'video', mediaKey: 'video:old.mp4' }] }];
+    expect(await cleanupSupersededFinals('example-project')).toBe(0);
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current', 'old']);
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
+    expect((await getRenderCleanup('example-project')).finals[0]).toMatchObject({ id: 'old', pending: true, reason: 'Referenced by saved media or production records' });
+    state.boards = [];
+    expect(await cleanupSupersededFinals('example-project')).toBe(1);
+    expect(existsSync(join(PATHS.videos, '.music-video-render-cleanup.json'))).toBe(false);
+  });
+
+  it('keeps history and bytes retryable when index removal fails, then settles them on retry', async () => {
+    await seed([entry('current'), entry('old')]);
+    unindexVideo.mockRejectedValueOnce(new Error('Index temporarily unavailable'));
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow('Index temporarily unavailable');
+    expect((await loadHistory()).map(item => item.id)).toContain('old');
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
+    expect(await cleanupSupersededFinals('example-project')).toBe(1);
+    expect((await loadHistory()).map(item => item.id)).not.toContain('old');
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(false);
+    expect(unindexVideo).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains recovery metadata and all video bytes if history publication fails', async () => {
+    await seed([entry('current'), entry('old')]);
+    state.failHistory = true;
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow('History write failed');
+    expect((await loadHistory()).map(item => item.id)).toContain('old');
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([expect.objectContaining({ id: 'old', pending: true })]);
+    state.failHistory = false;
+    expect(await cleanupSupersededFinals('example-project')).toBe(1);
+    expect(existsSync(join(PATHS.videos, '.music-video-render-cleanup.json'))).toBe(false);
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current']);
+  });
+
+  it('keeps the previous final when its replacement failed to become the current render, or its file is missing', async () => {
+    await seed([entry('current'), entry('new')]);
+    expect(await cleanupSupersededFinals('example-project', { replacementId: 'new' })).toBe(0);
+    expect(existsSync(join(PATHS.videos, 'new.mp4'))).toBe(true);
+    state.project.renderHistoryId = 'new';
+    rmSync(join(PATHS.videos, 'new.mp4'));
+    expect(await cleanupSupersededFinals('example-project', { replacementId: 'new' })).toBe(0);
+    expect(existsSync(join(PATHS.videos, 'current.mp4'))).toBe(true);
+  });
+
+  it('refuses cleanup while renders are active and fences new starts until cleanup settles', async () => {
+    await seed([entry('current'), entry('old')]);
+    state.active = true;
+    await expect(cleanupRenders('example-project')).rejects.toMatchObject({ code: 'RENDER_IN_PROGRESS' });
+    state.active = false;
+    assertSegmentCleanupIdle.mockImplementationOnce(() => { throw Object.assign(new Error('busy'), { code: 'SHOT_RENDER_ACTIVE' }); });
+    await expect(cleanupRenders('example-project')).rejects.toMatchObject({ code: 'SHOT_RENDER_ACTIVE' });
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
+    await withRenderCleanupReservation('example-project', async () => {
+      expect(() => assertRenderCleanupIdle('example-project')).toThrow(/cleanup is in progress/);
+      await expect(cleanupRenders('example-project')).rejects.toMatchObject({ code: 'RENDER_CLEANUP_ACTIVE' });
+    });
+    expect(() => assertRenderCleanupIdle('example-project')).not.toThrow();
+  });
+
+  it('reconciles a partially deleted batch without leaving broken history rows, and reports unreadable history', async () => {
+    await seed([entry('current'), entry('retired'), entry('old')]);
+    rmSync(join(PATHS.videoThumbnails, 'old.jpg'));
+    mkdirSync(join(PATHS.videoThumbnails, 'old.jpg'));
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow();
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current']);
+    expect(existsSync(join(PATHS.videos, 'retired.mp4'))).toBe(false);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([expect.objectContaining({ id: 'old', pending: true })]);
+    expect(existsSync(join(PATHS.videos, 'current.mp4'))).toBe(true);
+    rmSync(join(PATHS.videoThumbnails, 'old.jpg'), { recursive: true });
+    expect(await cleanupSupersededFinals('example-project')).toBe(1);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([]);
+    writeFileSync(join(PATHS.data, 'video-history.json'), '{invalid');
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow();
+    expect(existsSync(join(PATHS.videos, 'current.mp4'))).toBe(true);
+  });
+});
+
+describe('previous final retention', () => {
+  const finalIds = async () => (await loadHistory()).map(item => item.id);
+  const onDisk = id => existsSync(join(PATHS.videos, `${id}.mp4`));
+
+  it('keeps the newest earlier final and retires only the older ones', async () => {
+    await seed([entry('current'), entry('previous'), entry('oldest')]);
+    const inventory = await getRenderCleanup('example-project');
+    expect(inventory.finals).toEqual([
+      expect.objectContaining({ id: 'previous', previous: true, reason: expect.stringMatching(/Previous final kept/) }),
+      expect.objectContaining({ id: 'oldest', reason: null }),
+    ]);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect(await finalIds()).toEqual(['current', 'previous']);
+    expect(onDisk('previous')).toBe(true);
+    expect(onDisk('oldest')).toBe(false);
+  });
+
+  it('keeps both finals after two renders and a lone earlier final behaves as a held previous', async () => {
+    await seed([entry('current'), entry('previous')]);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
+    expect(await finalIds()).toEqual(['current', 'previous']);
+    expect(onDisk('previous')).toBe(true);
+  });
+
+  it('a project with one final has nothing to retire or hold', async () => {
+    await seed([entry('current')]);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([]);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
+  });
+
+  it('after switching back, the swapped-out final becomes the kept previous', async () => {
+    await seed([entry('newer'), entry('older'), entry('oldest')]);
+    state.project = { id: 'example-project', renderHistoryId: 'older' };
+    await renderCleanup.cleanupSupersededFinals('example-project');
+    expect(await finalIds()).toEqual(['newer', 'older']);
+  });
+
+  it('removes the previous final only on the explicit request', async () => {
+    await seed([entry('current'), entry('previous'), entry('oldest')]);
+    await renderCleanup.cleanupRenders('example-project');
+    expect(await finalIds()).toEqual(['current', 'previous']);
+    const after = await renderCleanup.cleanupRenders('example-project', { previousFinal: true });
+    expect(await finalIds()).toEqual(['current']);
+    expect(onDisk('previous')).toBe(false);
+    expect(after.finals).toEqual([]);
+  });
+
+  it('never lets a finished retirement or an upscale occupy the previous slot', async () => {
+    await seed([entry('current'), entry('upscaled', { upscaledFrom: 'current' }), entry('previous')]);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([expect.objectContaining({ id: 'previous', previous: true })]);
+  });
+
+  it('names the previous final for the switch-back control, and none for a lone final', async () => {
+    await seed([entry('current'), entry('previous', { createdAt: '2026-01-02T00:00:00Z' }), entry('oldest')]);
+    expect(await renderCleanup.getPreviousFinal('example-project')).toEqual({ id: 'previous', createdAt: '2026-01-02T00:00:00Z' });
+    await seed([entry('current')]);
+    expect(await renderCleanup.getPreviousFinal('example-project')).toBeNull();
+  });
+});

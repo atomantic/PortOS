@@ -27,7 +27,7 @@ import { enqueueVertical } from '../services/videoGen/verticalJob.js';
 import { trimHistoryItem } from '../services/videoGen/trim.js';
 import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
 import { verifyPinnedHfCache } from '../services/hfPinnedCache.js';
-import { getProject as getMusicVideoProject } from '../services/musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../services/musicVideo/projects/projects.js';
 import { inspectModelCache } from '../lib/hfCache.js';
 import { listIcLoraRemixModes, IC_LORA_MODES, icLoraWeightKey } from '../lib/icLoraWeights.js';
 

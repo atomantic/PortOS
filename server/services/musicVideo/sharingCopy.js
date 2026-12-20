@@ -12,7 +12,7 @@ import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../l
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createRevisionCache } from '../../lib/fileRevisionCache.js';
-import { getProject, listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects.js';
+import { getProject, listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { videoGenEvents } from '../videoGen/events.js';

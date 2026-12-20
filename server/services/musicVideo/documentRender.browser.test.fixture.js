@@ -80,7 +80,7 @@ export function useDocumentRenderBrowserFixture() {
     });
     ({ importDocumentTemplate } = await import('./compositionDocument.js'));
     ({ buildDocumentPreview, PREVIEW_MEDIA_BUDGET_BYTES } = await import('./documentPreview.js'));
-    projects = await import('./projects.js');
+    projects = await import('./projects/projects.js');
     const profile = join(PATHS.data, 'chrome-test-profile');
     const proc = spawn(chrome, _testChromeCaptureArgs(profile), { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
     browser = await openFixture(proc);

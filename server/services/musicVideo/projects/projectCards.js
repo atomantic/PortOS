@@ -2,10 +2,10 @@
 import { compareMusicVideoProjectsNewestFirst, summarizeMusicVideoProject } from '../../../lib/musicVideo/musicVideoSummary.js';
 import { musicVideoCompletionOverride } from '../../../lib/musicVideo/musicVideoCompletion.js';
 import { createCatalogReads } from '../catalogCheckin.js';
-import { invalidateProjectCards, pruneProjectCards, readProjectCardValues } from '../projectCardCache.js';
+import { invalidateProjectCards, pruneProjectCards, readProjectCardValues } from './projectCardCache.js';
 import { catalogEvents } from '../../catalog/catalogEvents.js';
 import { catalogCheckinUnavailable, hasPendingProjectArtwork, presentProjectForRead, readProjectCompletion } from './projectPresentation.js';
-import { describeListedProjects, getProjectSummariesByIds, listProjectCardHeaders } from '../projects.js';
+import { describeListedProjects, getProjectSummariesByIds, listProjectCardHeaders } from './projects.js';
 
 // These events also cover identity merges and federated media writes.
 for (const event of ['assets-changed', 'primitive-changed']) {

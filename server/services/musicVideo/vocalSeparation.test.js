@@ -10,7 +10,7 @@ import {
 } from './vocalSeparation.js';
 
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: (work) => work() }));
-vi.mock('./projects.js', () => ({ getProject: vi.fn() }));
+vi.mock('./projects/projects.js', () => ({ getProject: vi.fn() }));
 vi.mock('../stemSeparation/demucsRuntime.js', async (importOriginal) => {
   const actual = await importOriginal();
   const plan = actual._demucsRuntimePlan({ platform: 'linux', arch: 'x64' });

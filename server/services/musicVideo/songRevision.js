@@ -1,10 +1,10 @@
 /** Explicit, fork-scoped song revision. Never advances on boot or selects audio automatically. */
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { getProject, listProjects, mutateProjectRecord } from './projects.js';
+import { getProject, listProjects, mutateProjectRecord } from './projects/projects.js';
 import { cloneProject } from './projects/projectFilmActions.js';
 import { requireProject } from './requireProject.js';
-import { applyProjectPatch, addScenes } from './projectsLogic.js';
+import { applyProjectPatch, addScenes } from './projects/projectsLogic.js';
 import { parseLyricCues } from './timedText.js';
 import { musicVideoEvents } from './events.js';
 import { diffLyricLines, songBaseline, remapSongTimeline, remapStoryboardShots } from './songRemap.js';
@@ -15,7 +15,7 @@ const inflight = new Map();
 const inflightRetime = new Set();
 const fail = (message, code = 'SONG_REVISION_CONFLICT') => { throw new ServerError(message, { status: 409, code }); };
 const defaults = {
-  generate: async (...args) => (await import('./autonomousSuno.js')).generateSunoSong(...args),
+  generate: async (...args) => (await import('./autonomous/autonomousSuno.js')).generateSunoSong(...args),
   getTrack: async (...args) => getTrack(...args),
   cloneProject,
   proposeShotRevisions: async (...args) => (await import('./planner.js')).proposeShotRevisions(...args),
@@ -338,7 +338,7 @@ export async function retimeRevisedSong(projectId, { onProgress = () => {}, isCa
     await markSongRetime(projectId, { status: 'running', error: null });
     try {
       onProgress({ stage: 'analyzing' });
-      await (analyze || (async (id) => (await import('./projectAudio.js')).analyzeProjectSong(id)))(projectId);
+      await (analyze || (async (id) => (await import('./projects/projectAudio.js')).analyzeProjectSong(id)))(projectId);
       checkCancel();
       const project = await getProject(projectId);
       if ((project?.lyricCues || []).length) await align(projectId, { separateVocals: true, onProgress, isCancelled });

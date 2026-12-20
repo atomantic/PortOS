@@ -10,7 +10,7 @@ import { assertSongAudioCurrent } from '../../../lib/musicVideo/musicVideoSongAu
 import { musicVideoAspect, musicVideoRenderCanvas } from '../../../lib/musicVideo/musicVideoAspect.js';
 import { shotDownloadBasis } from '../../../lib/musicVideo/musicVideoShotDownloadBasis.js';
 import { requireProject } from '../requireProject.js';
-import { buildMusicVideoFfmpegArgs, resolveMasterAudioPath, resolveSceneClips } from '../render.js';
+import { buildMusicVideoFfmpegArgs, resolveMasterAudioPath, resolveSceneClips } from '../render/render.js';
 import { assertCurrentPerformanceTakes } from '../performanceShot.js';
 
 /** Render a temporary shot on its own clock with the corresponding song window. */

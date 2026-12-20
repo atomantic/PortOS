@@ -21,7 +21,7 @@ vi.mock('./tracks/index.js', () => ({
   updateTrack: vi.fn(async (id, patch) => ({ id, ...patch })),
 }));
 vi.mock('../lib/sseUtils.js', () => ({ broadcastSse: vi.fn(), attachSseClient: vi.fn(() => true), closeJobAfterDelay: vi.fn() }));
-vi.mock('./musicVideo/autonomousSuno.js', () => ({ generateSunoSong: vi.fn(), readSunoSongPage: vi.fn() }));
+vi.mock('./musicVideo/autonomous/autonomousSuno.js', () => ({ generateSunoSong: vi.fn(), readSunoSongPage: vi.fn() }));
 vi.mock('../lib/safeUrlFetch.js', () => ({ fetchPublicText: vi.fn(), fetchPublicBinary: vi.fn(), resolvePublicUrl: vi.fn() }));
 
 const { ServerError } = await import('../lib/errorHandler.js');
@@ -29,7 +29,7 @@ const { broadcastSse } = await import('../lib/sseUtils.js');
 const { probeVideoDuration, runFfmpegProcess } = await import('../lib/ffmpeg.js');
 const { fetchPublicText, fetchPublicBinary, resolvePublicUrl } = await import('../lib/safeUrlFetch.js');
 const { importUploadedTrack } = await import('./pipeline/musicLibrary.js');
-const { generateSunoSong, readSunoSongPage } = await import('./musicVideo/autonomousSuno.js');
+const { generateSunoSong, readSunoSongPage } = await import('./musicVideo/autonomous/autonomousSuno.js');
 const { createTrack, listTracks, updateTrack } = await import('./tracks/index.js');
 const { startSunoImport, cancelSunoImport, readSunoSongStyle, __testing } = await import('./trackSunoImport.js');
 

@@ -20,7 +20,7 @@ import { randomUUID } from 'crypto';
 import { trimTo } from '../../../lib/textUtils.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { PRODUCTION_TRANSIENT_RETRIES, acceptProductionPilot, transientProductionRetry } from '../production/production.js';
-import { currentPilotPass, pilotInputBasis, pilotRepair } from '../productionPilot.js';
+import { currentPilotPass, pilotInputBasis, pilotRepair } from '../production/productionPilot.js';
 import {
   AUTONOMOUS_DEFAULT_LIMITS,
   autonomousMedium,
@@ -28,7 +28,7 @@ import {
   ORCHESTRATOR_REVIEW_LOG_MAX,
   normalizeAutoApprove,
 } from '../../../lib/musicVideo/musicVideoAutonomous.js';
-import { getProject } from '../projects.js';
+import { getProject } from '../projects/projects.js';
 import { ensureSceneTakes } from '../takes.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import {
@@ -77,7 +77,7 @@ const reviewLimit = (run) => run.brief.limits?.maxReviewAttempts || AUTONOMOUS_D
 
 const revisionsSpent = (run, checkpoint) => (run?.orchestration?.reviews || [])
   .filter((r) => r.checkpoint === checkpoint && (r.verdict === 'revise' || r.verdict === 'retake')).length;
-const reviewModule = () => import('../orchestratorReview.js');
+const reviewModule = () => import('../production/orchestratorReview.js');
 const ideaOf = (run) => ({ prompt: run.brief.prompt, guidance: run.brief.guidance || '' });
 const orchestratorIdentity = (run, route) => ({ kind: 'orchestrator', runId: run.id,
   providerId: route?.providerId || run.brief.orchestrator.providerId, model: route?.model || run.brief.orchestrator.model || null,

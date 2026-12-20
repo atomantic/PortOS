@@ -18,7 +18,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { unlinkGuarded } from '../../lib/fileCore.js';
 import { MOVE_DEST_EXISTS } from '../../lib/noReplaceMove.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { musicVideoEvents } from './events.js';
 import {

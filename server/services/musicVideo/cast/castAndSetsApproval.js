@@ -5,7 +5,7 @@ import { castAndSetsApprovalInputs, castAndSetsApprovalValues, seedArtDraft } fr
 import { CAST_SETS_PROCESS_ID as PROCESS_ID, presentProjectCastAndSets } from '../processPins.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { castAndSetsPendingGreyboxSetIds } from '../../../lib/musicVideo/musicVideoGreybox.js';
-import { mutateProjectRecord } from '../projects.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { musicVideoEvents } from '../events.js';
 import {

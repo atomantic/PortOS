@@ -16,7 +16,7 @@ import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { musicVideoDependencyChanges, musicVideoTakeChanges, presentMusicVideoDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { planPerformanceRepair } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { writeLocalImageSidecarIfMissing } from '../imageGen/imageRecords.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { startRevisionOnProject } from './revision.js';
 
 const refuse = (message, code = 'PERFORMANCE_REPAIR_REVIEW_NEEDED') => new ServerError(message, { status: 409, code });

@@ -26,7 +26,7 @@ import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
  */
 
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
-import { appendSceneTakes } from './musicVideo/projects.js';
+import { appendSceneTakes } from './musicVideo/projects/projects.js';
 import { readJSONFile } from '../lib/fileUtils.js';
 import { sidecarPathForImage } from '../lib/assetHash.js';
 import { musicVideoEvents } from './musicVideo/events.js';

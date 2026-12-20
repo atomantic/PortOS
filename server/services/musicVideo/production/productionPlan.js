@@ -7,7 +7,7 @@ import { isNonBlankStr } from '../../../lib/textUtils.js';
 import { isLayeredComposition, isSelfDrawnLayer, sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { isContinuingScene } from '../../../lib/musicVideo/musicVideoSourceTake.js';
 import { codeFirstProductionAssets, normalizeMusicVideoProductionPolicy, summarizeMusicVideoMediumPlan } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
-import { projectAutoReviews } from '../autoReview.js';
+import { projectAutoReviews } from './autoReview.js';
 import { castAndSetsSettled } from '../cast/castAndSets.js';
 import { assertProductionApproval } from '../productionReview.js';
 import {
@@ -16,7 +16,7 @@ import {
   pilotInputBasis,
   pilotRepair,
   stalePilotSlot,
-} from '../productionPilot.js';
+} from './productionPilot.js';
 import { isTransientProviderError } from '../../../lib/provider/providerTransientRetry.js';
 import { selectSceneTake } from '../takes.js';
 import {

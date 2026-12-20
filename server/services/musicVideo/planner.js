@@ -45,7 +45,7 @@ import { runPromptThroughProvider } from '../promptRunner.js';
 import { withCreativeTwinBriefing } from '../digitalTwin/digital-twin-context.js';
 import { effortArg, recordLlmRoute, resolveMusicVideoLlm } from './llmRoute.js';
 import { directShots, planShots, resolveClipCapacitySec, validSections } from './shots/shotPlan.js';
-import { addProjectScenes, mutateProjectRecord } from './projects.js';
+import { addProjectScenes, mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { boardFollowsShots } from '../storyboards/followShots.js';
 import { productionFeedbackContext } from './productionReview.js';
@@ -567,7 +567,7 @@ function chosenSectionRanges(sections, sectionIndexes, mode) {
 async function persistPlan(id, sceneInputs, { hasCards, replace, ranges, scenesBasis }) {
   if (!hasCards && !replace) return addProjectScenes(id, sceneInputs, { source: 'shot-planner' });
 
-  const { addScenes, replaceScenes, replaceSectionScenes } = await import('./projectsLogic.js');
+  const { addScenes, replaceScenes, replaceSectionScenes } = await import('./projects/projectsLogic.js');
   const { normalizeComposition } = await import('./composition.js');
   const transform = (current) => {
     if (replace && canonicalSnapshotChecksum(current.scenes || []) !== scenesBasis) {

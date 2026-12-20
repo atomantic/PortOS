@@ -6,8 +6,8 @@ const startAutonomousVideo = vi.fn();
 const loadSchedule = vi.fn();
 vi.mock('../taskScheduleStore.js', () => ({ loadSchedule }));
 vi.mock('../brain/brainStorage.js', () => ({ getIdeas: async () => ideas }));
-vi.mock('../musicVideo/projects.js', () => ({ listProjects: async () => projects }));
-vi.mock('../musicVideo/autonomousService.js', () => ({ startAutonomousVideo }));
+vi.mock('../musicVideo/projects/projects.js', () => ({ listProjects: async () => projects }));
+vi.mock('../musicVideo/autonomous/autonomousService.js', () => ({ startAutonomousVideo }));
 
 const { countPending, run } = await import('./musicVideoAutopilot.js');
 

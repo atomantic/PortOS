@@ -1,7 +1,7 @@
 /** Advance Music Video production when owned jobs, takes or reviews complete. */
 
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
-import { getProject } from '../projects.js';
+import { getProject } from '../projects/projects.js';
 import { musicVideoEvents } from '../events.js';
 import {
   setProductionRender,
@@ -10,7 +10,7 @@ import {
   settleProductionStep,
   stepForJob,
 } from './production.js';
-import { SONG_CHANGED_DURING_RENDER } from '../renderSettlement.js';
+import { SONG_CHANGED_DURING_RENDER } from '../render/renderSettlement.js';
 import {
   mutateProjectRecord,
   runningHere,

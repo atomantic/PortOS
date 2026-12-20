@@ -28,7 +28,7 @@ vi.mock('../services/promptRunner.js', () => ({
 }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { runPromptThroughProvider } = await import('../services/promptRunner.js');
 
 const app = express();

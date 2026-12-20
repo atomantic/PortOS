@@ -25,7 +25,7 @@ vi.mock('../services/mediaJobQueue/index.js', () => ({
   listVideoHolds: () => [],
 }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
-vi.mock('../services/musicVideo/projects.js', () => ({ getProject: vi.fn() }));
+vi.mock('../services/musicVideo/projects/projects.js', () => ({ getProject: vi.fn() }));
 vi.mock('../services/tracks/index.js', () => ({ getTrack: vi.fn() }));
 vi.mock('../services/videoGen/local.js', () => ({
   listVideoModels: vi.fn(() => []),

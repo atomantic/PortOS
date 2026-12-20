@@ -16,7 +16,7 @@ vi.mock('../services/settings.js', async () => {
   return { getSettings: vi.fn(async () => ({})), settingsEvents: new EventEmitter() };
 });
 const h = vi.hoisted(() => ({ variant: null, pages: [] }));
-vi.mock('../services/musicVideo/render.js', () => ({
+vi.mock('../services/musicVideo/render/render.js', () => ({
   renderMusicVideoVariant: vi.fn(async (_projectId, variant) => { h.variant = variant; return { jobId: 'job-variant-1' }; }),
 }));
 vi.mock('../services/musicVideo/publish/payloads.js', () => ({
@@ -34,7 +34,7 @@ vi.mock('../services/musicVideo/publish/youtube.js', () => ({
 }));
 
 const { default: router } = await import('./musicVideoFestivalVariants.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { PATHS } = await import('../lib/fileUtils.js');
 const { youtubeAdapter } = await import('../services/musicVideo/publish/youtube.js');
 const { sanitizeRecordForWire } = await import('../lib/syncWire.js');

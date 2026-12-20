@@ -134,7 +134,7 @@ describe('unpinned image backend: every caller matches main except the listed ce
       import('../services/imageGen/cloudProviderConfig.js'),
       import('../services/fableLoom/production.js'),
       import('../services/creative/tools/media.js'),
-      import('../services/musicVideo/autoReviewDispatch.js'),
+      import('../services/musicVideo/production/autoReviewDispatch.js'),
       import('../services/musicVideo/cast/castAndSetsDispatch.js'),
       import('../services/musicVideo/coverArtShared.js'),
     ]);
