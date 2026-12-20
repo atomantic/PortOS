@@ -67,6 +67,7 @@ function formatProjectPickerLabel(project, versioned) {
 // Stable fetcher for useListResource — the hook re-runs on identity change.
 const loadTracks = () => listTracks({ silent: true });
 const loadUniverses = () => listUniverseNames({ silent: true });
+const MUSIC_VIDEO_STATUS_FILTERS = [['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress'], ['archived', 'Archive']];
 
 export default function MusicVideo() {
   // Deep-linkable project selection: the selected project lives in the URL
@@ -147,7 +148,14 @@ export default function MusicVideo() {
   // Summaries load for the index, or once the header picker is used on a deep link;
   // once wanted they stay loaded (disabling the hook would reset its items).
   const [summariesWanted, setSummariesWanted] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('in-progress');
+  // The status filter lives in the URL (?status=) so it survives a reload; absent means in-progress.
+  const requestedStatus = searchParams.get('status');
+  const statusFilter = MUSIC_VIDEO_STATUS_FILTERS.some(([value]) => value === requestedStatus) ? requestedStatus : 'in-progress';
+  const setStatusFilter = (value) => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (value === 'in-progress') next.delete('status'); else next.set('status', value);
+    return next;
+  }, { replace: true });
   // The name query is searched server-side before paging; typing debounces so each keystroke is not a request.
   const nameQuery = searchParams.get('q') || '';
   const trimmedQuery = nameQuery.trim();
@@ -717,7 +725,7 @@ export default function MusicVideo() {
         {!selected && (loading || !routeProjectId || !!stageOnlyParam) && (
           <div className="space-y-6">
             <div role="group" aria-label="Filter projects by status" className="flex flex-wrap gap-2">
-              {[['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress'], ['archived', 'Archive']].map(([value, label]) => (
+              {MUSIC_VIDEO_STATUS_FILTERS.map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}
                   className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent text-port-on-accent' : 'border-port-border hover:bg-port-card'}`}>
                   {label}

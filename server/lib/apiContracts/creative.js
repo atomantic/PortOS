@@ -16,7 +16,7 @@ export const CREATIVE_API_CONTRACTS = {
   '/api/writers-room/works': {
     get: {
       summary: 'List Writers Room works',
-      description: 'No query returns the legacy array. Paging captures ordered membership for five minutes; echo nextCursor to continue. Deleted works are omitted; total describes original membership. Restart on CURSOR_EXPIRED.',
+      description: 'No query returns the legacy array. Paging captures ordered membership for five minutes; echo nextCursor to continue. status takes `active` (not complete or archived) or a comma list of work statuses. Deleted works are omitted; total describes original membership. Restart on CURSOR_EXPIRED.',
       parameters: queryParameters(writersRoomWorksQuerySchema),
       responses: {
         200: { description: 'Legacy array or bounded snapshot page',

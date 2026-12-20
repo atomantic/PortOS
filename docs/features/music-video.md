@@ -12,7 +12,7 @@ a project Complete still requires an attached final render.
 
 Use **Archive project** in the same tab to hide just that version from All,
 Completed, In Progress, and the main navigation’s Music Video submenu.
-Find it in the library’s **Archive** filter. Choose **Restore to library** to
+Find it in the library’s **Archive** filter (kept in the page address as `?status=archived`, so a reload keeps it). Choose **Restore to library** to
 bring it back with its status intact. **Delete** is available only after
 archiving, and still asks for confirmation. Archiving itself keeps the
 project, media and progress; it does not cancel running jobs.
