@@ -30,7 +30,7 @@ vi.mock('../render/shotSegmentRender.js', async (actual) => ({
     return segment.path;
   }),
 }));
-vi.mock('../documentRender.js', () => ({
+vi.mock('../composition/documentRender.js', () => ({
   prepareDocumentRender: vi.fn(async () => ({ directory: '/tmp/doc', width: 64, height: 64, fps: 24, durationSec: 4, songDurationSec: 4 })),
   encodeDocumentComposition: vi.fn(async ({ outputPath }) => {
     state.encodeDocumentCalls += 1;

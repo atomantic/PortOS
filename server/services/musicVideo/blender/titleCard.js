@@ -37,7 +37,7 @@ export async function withBlenderTitleCard({ project, jobId, width, height, fps,
   if (!bake || !blenderTitleCardWindows(project, { startSec, endSec }).length) return work([]);
   // The capture drags in the composition browser; only a film with a card pays for it.
   const [{ titleCardOverlayCues }, { removeCompositionScratch, renderTypographyOverlays }] = await Promise.all([
-    import('../composition.js'), import('../compositionRender.js'),
+    import('../composition/composition.js'), import('../composition/compositionRender.js'),
   ]);
   const captureId = `blender-title-${jobId}`;
   try {

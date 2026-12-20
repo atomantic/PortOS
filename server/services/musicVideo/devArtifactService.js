@@ -10,7 +10,7 @@
  * pass under the lock. A stage-owned sheet writes and attaches its version only
  * after its stage guard passes under the lock.
  */
-import { assertDocumentMediaPolicy } from './documentMediaPolicy.js';
+import { assertDocumentMediaPolicy } from './composition/documentMediaPolicy.js';
 import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 
 import { extname } from 'path';

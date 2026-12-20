@@ -25,8 +25,8 @@ vi.mock('../../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn(async () =
 vi.mock('../../videoGen/history.js', async (load) => ({ ...(await load()), loadHistory: vi.fn(async () => []), mutateVideoHistory: vi.fn(async () => {}) }));
 // History is synthetic here; media-retirement ownership is covered by renderCleanup.test.js.
 vi.mock('./renderCleanup.js', () => ({ cleanupSupersededFinals: vi.fn(async () => ({})) }));
-vi.mock('../codeRender.js', async (importOriginal) => ({ ...(await importOriginal()), writeCodeProofSheet: vi.fn(async () => null) }));
-vi.mock('../documentRender.js', async (importOriginal) => ({
+vi.mock('../composition/codeRender.js', async (importOriginal) => ({ ...(await importOriginal()), writeCodeProofSheet: vi.fn(async () => null) }));
+vi.mock('../composition/documentRender.js', async (importOriginal) => ({
   ...(await importOriginal()),
   encodeDocumentComposition: vi.fn(async ({ plan }) => ({ width: plan.width, height: plan.height, fps: 24, durationSec: plan.durationSec, startSec: 0, boundaryTimes: [0] })),
 }));
@@ -35,8 +35,8 @@ const { PATHS } = await import('../../../lib/paths.js');
 const projects = await import('../projects/projects.js');
 const { renderMusicVideo } = await import('./render.js');
 const { startExcerptRender } = await import('./excerptRender.js');
-const { importDocumentTemplate } = await import('../compositionDocument.js');
-const { encodeDocumentComposition } = await import('../documentRender.js');
+const { importDocumentTemplate } = await import('../composition/compositionDocument.js');
+const { encodeDocumentComposition } = await import('../composition/documentRender.js');
 const { mutateVideoHistory } = await import('../../videoGen/history.js');
 const { musicVideoEvents } = await import('../events.js');
 

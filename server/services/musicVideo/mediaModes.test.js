@@ -53,7 +53,7 @@ vi.mock('fs/promises', async (original) => {
   return { ...fs, ...Object.fromEntries(Object.entries(phases).map(([name, phase]) =>
     [name, (...args) => importPhases.run(phase, () => fs[name](...args))])) };
 });
-vi.mock('./documentMediaPolicy.js', async (original) => {
+vi.mock('./composition/documentMediaPolicy.js', async (original) => {
   const policy = await original();
   return { ...policy, assertDocumentMediaPolicy: (...args) =>
     importPhases.run('policy', () => policy.assertDocumentMediaPolicy(...args)) };
@@ -84,7 +84,7 @@ vi.mock('./devArtifactStore.js', async (original) => {
 });
 const projects = await import('./projects/projects.js');
 const filmActions = await import('./projects/projectFilmActions.js');
-const { importDocumentDirectory } = await import('./compositionDocument.js');
+const { importDocumentDirectory } = await import('./composition/compositionDocument.js');
 const { PATHS } = await import('../../lib/paths.js');
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');
 const { assertMusicVideoMedia, musicVideoMediaMode } = await import('../../lib/musicVideo/musicVideoMediaPolicy.js');

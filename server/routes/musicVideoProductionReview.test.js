@@ -197,7 +197,7 @@ describe('human-reviewed Music Video workflow', () => {
     expect((await generate()).body.code).not.toBe('MUSIC_VIDEO_APPROVAL_REQUIRED');
     author.calls = 0;
     expect((await approve('storyboard')).status).toBe(200);
-    const { buildCodeTimeline } = await import('../services/musicVideo/codeTimeline.js');
+    const { buildCodeTimeline } = await import('../services/musicVideo/composition/codeTimeline.js');
     author.sections = buildCodeTimeline(await store.getProject(project.id)).sections.map(section => ({ id: section.id,
       source: "function render(ctx, env) { ctx.fillStyle = '#203040'; ctx.fillRect(0, 0, env.width, env.height); }" }));
     const generated = await generate();
@@ -672,7 +672,7 @@ describe('human-reviewed Music Video workflow', () => {
 
 describe('document-bound storyboard revision', () => {
   it('preserves a document manifest imported while Board preparation is in flight', async () => {
-    const { importDocumentTemplate } = await import('../services/musicVideo/compositionDocument.js');
+    const { importDocumentTemplate } = await import('../services/musicVideo/composition/compositionDocument.js');
     const imported = await importDocumentTemplate(project.id, 'layered');
     await store.mutateProjectRecord(project.id, current => ({ project: { ...current, scenes: [] } }));
     await approve('art');
@@ -694,7 +694,7 @@ describe('document-bound storyboard revision', () => {
     expect((await preparing).body.project.productionReview.draft.storyboard).toEqual(shots);
   });
   it('requires real source shots, preserves Board rows, and invalidates document, shot and master changes', async () => {
-    const { importDocumentTemplate } = await import('../services/musicVideo/compositionDocument.js');
+    const { importDocumentTemplate } = await import('../services/musicVideo/composition/compositionDocument.js');
     const imported = await importDocumentTemplate(project.id, 'layered');
     const documentDirectory = imported.document.directory;
     const shots = [
@@ -774,7 +774,7 @@ describe('revising from review feedback', () => {
     expect((await approve('storyboard')).status).toBe(200);
     expect((await requestChanges('storyboard', 'shot: Chorus', 'Keep the doorway silhouette readable', 'comment')).status).toBe(200);
     expect((await requestChanges('proof', 'frame: 0:04', 'The prop lands a beat late')).status).toBe(200);
-    const { buildCodeTimeline } = await import('../services/musicVideo/codeTimeline.js');
+    const { buildCodeTimeline } = await import('../services/musicVideo/composition/codeTimeline.js');
     author.sections = buildCodeTimeline(await store.getProject(project.id)).sections.map(section => ({ id: section.id,
       source: "function render(ctx, env) { ctx.fillStyle = '#203040'; ctx.fillRect(0, 0, env.width, env.height); }" }));
 

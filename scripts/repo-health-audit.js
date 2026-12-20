@@ -33,7 +33,7 @@ const DECLARED_LOADS = [
     'layered/engine.js': 'server/services/musicVideo/documentTemplates/layered/index.html:30',
     'lyricOverlay/engine.js': 'server/services/musicVideo/documentTemplates/lyricOverlay/index.html:18',
     'spatial/engine.js': 'server/services/musicVideo/documentTemplates/spatial/index.html:11',
-    'shared/toonWorld.js': 'server/services/musicVideo/compositionDocument.js:148',
+    'shared/toonWorld.js': 'server/services/musicVideo/composition/compositionDocument.js:148',
   }],
   ['', {
     'server/lib/agentGuard/validatePm2.js': 'server/lib/agentGuard/bin/pm2:15',

@@ -46,7 +46,7 @@ vi.mock('../lib/launchDetached.js', () => ({ launchDetached: vi.fn(async () => {
 // The film look pass drives a browser; here it only records that it was asked to run.
 vi.mock('../services/musicVideo/filmLookFinish.js', async (importOriginal) => ({ ...await importOriginal(), applyFilmLookFinish: vi.fn(async () => true) }));
 // So does the title card capture; here it answers one clip for the card's opening window.
-vi.mock('../services/musicVideo/compositionRender.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/composition/compositionRender.js', async (importOriginal) => ({
   ...await importOriginal(),
   removeCompositionScratch: vi.fn(async () => {}),
   renderTypographyOverlays: vi.fn(async ({ jobId, cues }) => [{ path: `/captures/${jobId}.mov`, startSec: cues[0].startSec, durationSec: cues[0].endSec - cues[0].startSec }]),
@@ -62,7 +62,7 @@ const { blenderSongHash } = await import('../services/film/hashing.js');
 const { prepareBlenderFinal } = await import('../services/musicVideo/blender/finalRender.js');
 const { launchDetached } = await import('../lib/launchDetached.js');
 const { applyFilmLookFinish } = await import('../services/musicVideo/filmLookFinish.js');
-const { renderTypographyOverlays } = await import('../services/musicVideo/compositionRender.js');
+const { renderTypographyOverlays } = await import('../services/musicVideo/composition/compositionRender.js');
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));

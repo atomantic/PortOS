@@ -30,14 +30,14 @@ vi.mock('../../../lib/ffmpeg.js', async (load) => ({
 }));
 vi.mock('../../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn(async () => 'test-instance') }));
 vi.mock('../../videoGen/history.js', async (load) => ({ ...(await load()), loadHistory: vi.fn(async () => []), mutateVideoHistory: vi.fn(async () => {}) }));
-vi.mock('../codeRender.js', async (load) => ({ ...await load(), writeCodeProofSheet: vi.fn(async () => null) }));
+vi.mock('../composition/codeRender.js', async (load) => ({ ...await load(), writeCodeProofSheet: vi.fn(async () => null) }));
 vi.mock('../../codeAnimation/execution.js', () => ({
   getCodeAnimationExecution: (...args) => blender.fake.getCodeAnimationExecution(...args),
   resolveBlenderTool: (...args) => blender.fake.resolveBlenderTool(...args),
 }));
 vi.mock('../filmLookFinish.js', async (load) => ({ ...await load(), applyFilmLookFinish: vi.fn(async () => true) }));
 // The title card capture drives a browser; here it answers one clip per window it was asked to capture.
-vi.mock('../compositionRender.js', async (load) => {
+vi.mock('../composition/compositionRender.js', async (load) => {
   const actual = await load();
   return {
     ...actual,
@@ -51,7 +51,7 @@ const projects = await import('../projects/projects.js');
 const { renderMusicVideo, recoverStuckMusicVideoRenders } = await import('./render.js');
 const { startExcerptRender } = await import('./excerptRender.js');
 const { applyFilmLookFinish } = await import('../filmLookFinish.js');
-const { removeCompositionScratch, renderTypographyOverlays } = await import('../compositionRender.js');
+const { removeCompositionScratch, renderTypographyOverlays } = await import('../composition/compositionRender.js');
 const { mutateVideoHistory } = await import('../../videoGen/history.js');
 const { musicVideoEvents } = await import('../events.js');
 const filmSync = await import('../../film/sync.js');

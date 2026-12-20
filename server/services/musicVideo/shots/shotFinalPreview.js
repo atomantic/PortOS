@@ -285,7 +285,7 @@ const { planShotSegments } = await import('../render/shotSegmentPlan.js');
     const freshPath = join(dir, freshName);
     await runDeduped(freshPath, async () => {
       if (existsSync(freshPath)) return freshPath;
-      const { prepareDocumentRender, encodeDocumentComposition } = await import('../documentRender.js');
+      const { prepareDocumentRender, encodeDocumentComposition } = await import('../composition/documentRender.js');
       const plan = await prepareDocumentRender(project);
       await mkdir(dir, { recursive: true });
       const jobId = randomUUID();

@@ -45,8 +45,8 @@ describe('cross-workspace browser suite registry', () => {
         expect(all, `${file} must not hide a newly added smoke case`).toEqual(expected);
       }
     }
-    const documentSource = readText(join(root, 'server/services/musicVideo/documentRenderTemplates.browser.test.js'));
-    const generationSource = readText(join(root, 'server/services/musicVideo/documentRenderGeneration.browser.test.js'));
+    const documentSource = readText(join(root, 'server/services/musicVideo/composition/documentRenderTemplates.browser.test.js'));
+    const generationSource = readText(join(root, 'server/services/musicVideo/composition/documentRenderGeneration.browser.test.js'));
     expect(documentSource).toContain("('propagates a deadline through a pending seek and waits for owned Chrome cleanup',");
     expect(generationSource).toContain("('generates and exports a Three.js scene with visible authored content',");
     expect(generationSource).toContain("('renders a generated 3-second card/still/clip document with the selected performance in-point',");

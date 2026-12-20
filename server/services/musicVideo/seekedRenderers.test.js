@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const code = vi.hoisted(() => ({ encode: vi.fn(async () => {}) }));
-vi.mock('./codeRender.js', async (load) => ({
+vi.mock('./composition/codeRender.js', async (load) => ({
   ...await load(),
   prepareCodeRender: vi.fn((_project, window = {}) => ({
     html: '<html></html>', song: { sections: [{ id: 'verse', startSec: 0, endSec: 8 }] },
@@ -11,7 +11,7 @@ vi.mock('./codeRender.js', async (load) => ({
 }));
 
 const { SEEKED_RENDERERS, seekedRendererFor } = await import('./seekedRenderers.js');
-const { documentRenderInitScripts } = await import('./documentRender.js');
+const { documentRenderInitScripts } = await import('./composition/documentRender.js');
 const { renderSeekedWindow } = await import('./render/excerptRender.js');
 
 // A neutral look and no title card would make an empty list match trivially, so grade it and title it.

@@ -12,7 +12,7 @@ vi.mock('../../videoGen/history.js', async (load) => ({ ...(await load()), loadH
 // History is synthetic here; media-retirement ownership is covered by renderCleanup.test.js.
 vi.mock('./renderCleanup.js', () => ({ cleanupSupersededFinals: vi.fn(async () => ({})) }));
 vi.mock('../statsOutro.js', () => ({ appendStatsOutro: vi.fn(async () => 0), sweepStatsOutroScratch: vi.fn(async () => {}) }));
-vi.mock('../codeRender.js', async load => ({ ...await load(), writeCodeProofSheet: vi.fn(async () => null) }));
+vi.mock('../composition/codeRender.js', async load => ({ ...await load(), writeCodeProofSheet: vi.fn(async () => null) }));
 vi.mock('../eidoverseRender.js', async load => ({
   ...await load(),
   prepareEidoverseRender: vi.fn(async project => {

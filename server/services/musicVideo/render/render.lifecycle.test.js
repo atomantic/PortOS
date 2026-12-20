@@ -58,7 +58,7 @@ vi.mock('../../tracks/index.js', () => ({ getTrack: vi.fn() }));
 vi.mock('../../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn(async () => 'inst-self') }));
 vi.mock('../../mediaCollectionRules.js', () => ({ fileOwnedMediaBestEffort: vi.fn(async () => {}), videoItem: (id) => ({ id }) }));
 vi.mock('../statsOutro.js', () => ({ appendStatsOutro: vi.fn(async () => 0), sweepStatsOutroScratch: vi.fn(async () => {}) }));
-vi.mock('../codeRender.js', async (load) => ({ ...await load(), writeCodeProofSheet: vi.fn(async () => null) }));
+vi.mock('../composition/codeRender.js', async (load) => ({ ...await load(), writeCodeProofSheet: vi.fn(async () => null) }));
 vi.mock('../projects/projects.js', () => ({ getProject: vi.fn(), listProjects: vi.fn(async () => []), updateProject: vi.fn(), mutateProjectRecord: vi.fn() }));
 vi.mock('./renderCleanup.js', () => ({ cleanupSupersededFinals: vi.fn(async () => ({})) }));
 // A composed render's shot work, held open until a case settles it or the render's abort signal fires.

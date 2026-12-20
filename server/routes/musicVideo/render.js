@@ -22,9 +22,9 @@ import { buildHandoffManifest, buildHandoffBundle, matchSceneByFileTag } from '.
 import { listInFlightSceneJobs, listFailedSceneJobs } from '../../services/musicVideo/sceneJobs.js';
 import { cancelQueuedSceneJobs, retryFailedSceneJobs } from '../../services/musicVideo/sceneJobBatch.js';
 import { renderMusicVideo, attachRenderSseClient, cancelRender, getActiveRenderJobId } from '../../services/musicVideo/render/render.js';
-import { prepareCodeRender } from '../../services/musicVideo/codeRender.js';
+import { prepareCodeRender } from '../../services/musicVideo/composition/codeRender.js';
 import { DIRECTOR_STARTED } from '../../services/musicVideo/productionReview.js';
-import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../../services/musicVideo/codeGeneration.js';
+import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../../services/musicVideo/composition/codeGeneration.js';
 import { takeAssetExists } from '../../services/musicVideo/takeAsset.js';
 import { planOptions } from './shared.js';
 

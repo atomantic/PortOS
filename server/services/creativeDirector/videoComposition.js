@@ -15,7 +15,7 @@ import { assertVideoOwner } from '../../lib/creative/creativeDirectorVideoReview
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { findFfmpeg, generateThumbnail, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
 import { getInstanceId } from '../instanceIdentity.js';
-import { DOCUMENT_RENDER_FPS as FPS } from '../musicVideo/documentTiming.js';
+import { DOCUMENT_RENDER_FPS as FPS } from '../musicVideo/composition/documentTiming.js';
 import { getProject, mutateVideoProject } from './local.js';
 import { reserveVideoAttempt, settleVideoAttempt, videoConfigurationRevision } from './videoExecution.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerOneShotArgs.js';
@@ -144,8 +144,8 @@ async function removeCandidate(projectId, document) {
 async function renderCandidate(project, input, instanceId, basis, version, signal) {
   const { loadHistory } = await import('../videoGen/history.js');
   const { prepareVideoClips } = await import('./videoAssembly.js');
-  const { generateDirectorDocument } = await import('../musicVideo/documentGeneration.js');
-  const { encodeDocumentComposition, prepareDocumentRender } = await import('../musicVideo/documentRender.js');
+  const { generateDirectorDocument } = await import('../musicVideo/composition/documentGeneration.js');
+  const { encodeDocumentComposition, prepareDocumentRender } = await import('../musicVideo/composition/documentRender.js');
   const current = async () => {
     signal.throwIfAborted();
     const latest = await getProject(project.id);

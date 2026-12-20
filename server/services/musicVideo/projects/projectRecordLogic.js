@@ -25,7 +25,7 @@ import { mirrorTimestamp } from '../../../lib/pgTimestamp.js';
 import { normalizeLyricCues, normalizePhrases, invalidateTimedText } from '../timedText.js';
 import { normalizeLyricMarkers, remapLyricMarkers } from '../../../lib/lyricMarkers.js';
 import { ensureSceneTakes } from '../takes.js';
-import { normalizeComposition, invalidateCompositionTiming, withStoredCompositionDocument } from '../composition.js';
+import { normalizeComposition, invalidateCompositionTiming, withStoredCompositionDocument } from '../composition/composition.js';
 import { normalizeSoundBed } from '../soundBed.js';
 import { applyAudioLayersPatch, normalizeAudioLayers } from '../audioLayers.js';
 import { normalizeFilmLook } from '../../../lib/film/filmLook.js';

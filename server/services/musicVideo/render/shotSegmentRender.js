@@ -23,7 +23,7 @@ import { filterGraphViaFile } from '../../../lib/ffmpegFilterGraph.js';
 import { colorMatchVideoFilter } from '../../../lib/shotColorMatch.js';
 import { buildSongAudioMix } from '../clipSoundMix.js';
 import { buildMusicVideoFfmpegArgs } from './renderFfmpegArgs.js';
-import { removeCompositionScratch, renderTypographyOverlays, typographyOverlayWindows } from '../compositionRender.js';
+import { removeCompositionScratch, renderTypographyOverlays, typographyOverlayWindows } from '../composition/compositionRender.js';
 import { stageLyricOverlay } from '../lyrics/lyricOverlayStage.js';
 import { applyFilmLookFinish } from '../filmLookFinish.js';
 import { renderStatsOutroClip } from '../statsOutro.js';

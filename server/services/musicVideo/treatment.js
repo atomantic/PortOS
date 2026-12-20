@@ -52,7 +52,7 @@ import {
 } from '../../lib/musicVideo/musicVideoValidation.js';
 import { performanceCapability } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { musicVideoAllowsMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
-import { normalizeComposition } from './composition.js';
+import { normalizeComposition } from './composition/composition.js';
 import { hookKey, hookLines, cueWordOnsets } from './hookTypography.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { applyShotSheetMedium, sheetDirectionOverlay } from '../../lib/musicVideo/musicVideoShotSheet.js';

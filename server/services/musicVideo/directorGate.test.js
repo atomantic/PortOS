@@ -17,8 +17,8 @@ vi.mock('../promptRunner.js', () => ({
 
 const { DIRECTOR_STARTED, assertProductionApproval, approveProductionStage, productionReadiness, productionAlignmentBasis } = await import('./productionReview.js');
 const { renderMusicVideo } = await import('./render/render.js');
-const { generateMusicVideoCode, regenerateMusicVideoCodeSection } = await import('./codeGeneration.js');
-const { generateMixedMediaDocument, regenerateMixedMediaSection, reviseMixedMediaEvents } = await import('./documentGeneration.js');
+const { generateMusicVideoCode, regenerateMusicVideoCodeSection } = await import('./composition/codeGeneration.js');
+const { generateMixedMediaDocument, regenerateMixedMediaSection, reviseMixedMediaEvents } = await import('./composition/documentGeneration.js');
 
 const base = () => ({
   id: 'p1', audioAnalysis: { durationSec: 8, sections: [{ id: 'a', label: 'Verse', startSec: 0, endSec: 8 }], beats: [0, 1, 2] },

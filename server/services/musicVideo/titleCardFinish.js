@@ -2,8 +2,8 @@
 import { rm } from 'node:fs/promises';
 import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, installEncodedVideo, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { titleCardOverlayCues } from './composition.js';
-import { removeCompositionScratch, renderTypographyOverlays } from './compositionRender.js';
+import { titleCardOverlayCues } from './composition/composition.js';
+import { removeCompositionScratch, renderTypographyOverlays } from './composition/compositionRender.js';
 
 /**
  * Sparse alpha captures keep slide/fade at full frame rate; audio is copied untouched.

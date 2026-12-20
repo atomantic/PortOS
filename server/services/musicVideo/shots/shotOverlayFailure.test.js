@@ -62,9 +62,9 @@ vi.mock('../projects/projects.js', () => ({
   withProjectMediaMutation: async (work) => work({}),
 }));
 
-const { buildTypographyDocument } = await import('../composition.js');
+const { buildTypographyDocument } = await import('../composition/composition.js');
 const { titleCardRuntimeSource } = await import('../../../lib/musicVideo/musicVideoTitleCard.js');
-const { typographyOverlayWindows } = await import('../compositionRender.js');
+const { typographyOverlayWindows } = await import('../composition/compositionRender.js');
 const { assertSegmentCleanupIdle } = await import('../render/shotSegmentActivity.js');
 const { cancelShotRender, getShotRenderStatus, startShotRender } = await import('../render/shotRenderJobs.js');
 const { assertRenderCleanupIdle } = await import('../render/renderCleanupActivity.js');

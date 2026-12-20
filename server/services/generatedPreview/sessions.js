@@ -418,7 +418,7 @@ async function startMusicVideo(session, input) {
   const source = pointer ? { ...project, composition: { ...project.composition, document: pointer } } : project;
   if (input.lyrics) {
     const { buildLyricPlaythroughPreview } = await import('../musicVideo/lyrics/lyricPlaythrough.js');
-    const { PREVIEW_CSP } = await import('../musicVideo/documentPreview.js');
+    const { PREVIEW_CSP } = await import('../musicVideo/composition/documentPreview.js');
     const preview = await buildLyricPlaythroughPreview(source);
     const written = await writeComposition(session.id, preview.html);
     session.scratchRoot = written.scratchRoot;
@@ -434,7 +434,7 @@ async function startMusicVideo(session, input) {
       revision: input.revision || '', frame: await capture(page),
     };
   }
-  const { openIsolatedDocumentPreview } = await import('../musicVideo/documentRender.js');
+  const { openIsolatedDocumentPreview } = await import('../musicVideo/composition/documentRender.js');
   const opened = await openIsolatedDocumentPreview({
     project: source, jobId: `preview-${session.id}`, signal: session.controller.signal,
     onEvent: (message) => session.onEvent?.(message),
@@ -463,7 +463,7 @@ async function startMusicVideo(session, input) {
 
 async function startCodeVideo(session, input) {
   const { getProject } = await import('../musicVideo/projects/projects.js');
-  const { prepareCodeRender } = await import('../musicVideo/codeRender.js');
+  const { prepareCodeRender } = await import('../musicVideo/composition/codeRender.js');
   const project = await getProject(input.projectId);
   const doc = prepareCodeRender(project);
   const written = await writeComposition(session.id, doc.html);

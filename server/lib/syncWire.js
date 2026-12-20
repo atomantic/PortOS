@@ -91,7 +91,7 @@ export function stripMusicVideoLocalRenderPins(record, { stripVideoBackend = tru
     else delete shared.makingOfStory;
   }
   // A composition document names a folder on this install only
-  // (services/musicVideo/compositionDocument.js); the render mode and HUD
+  // (services/musicVideo/composition/compositionDocument.js); the render mode and HUD
   // settings still sync, and a peer without the files refuses to render.
   if (shared.composition && typeof shared.composition === 'object' && !Array.isArray(shared.composition)
     && (Object.hasOwn(shared.composition, 'document') || Object.hasOwn(shared.composition, 'documentDraft'))) {

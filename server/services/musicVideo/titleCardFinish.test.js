@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const fixture = vi.hoisted(() => ({ dir: null }));
-vi.mock('./compositionRender.js', () => ({
+vi.mock('./composition/compositionRender.js', () => ({
   removeCompositionScratch: vi.fn(async () => {}),
   renderTypographyOverlays: vi.fn(async ({ fps, width, height, cues, window }) => {
     // An alpha graphic whose slide and fade visibly change on every source frame.
@@ -27,7 +27,7 @@ vi.mock('./compositionRender.js', () => ({
 }));
 const { applyTitleCardFinish } = await import('./titleCardFinish.js');
 const { applyFrameHold } = await import('./frameHold.js');
-const { renderTypographyOverlays, removeCompositionScratch } = await import('./compositionRender.js');
+const { renderTypographyOverlays, removeCompositionScratch } = await import('./composition/compositionRender.js');
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 beforeAll(async () => { fixture.dir = await mkdtemp(join(tmpdir(), 'steady-title-finish-')); });
 afterAll(async () => { await rm(fixture.dir, { recursive: true, force: true }); });

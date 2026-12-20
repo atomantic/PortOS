@@ -79,7 +79,7 @@
     "server/services/mediaJobQueue/index.recovery.test.js": 3,
     "server/services/musicVideo/cast/castAndSetsService.conditioning.test.js": 4,
     "server/services/musicVideo/cast/castAndSetsService.vision.test.js": 3,
-    "server/services/musicVideo/documentGeneration.test.js": 4,
+    "server/services/musicVideo/composition/documentGeneration.test.js": 4,
     "server/services/persistent/persistentMindBundle.test.js": 2,
     "server/services/repoRepairCompletion.test.js": 3,
     "server/services/updateExecutor.deferred.test.js": 2,

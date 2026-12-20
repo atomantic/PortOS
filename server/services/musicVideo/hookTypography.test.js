@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { cueWordOnsets, hookKey, hookLines } from './hookTypography.js';
-import { buildTypographyDocument, cueStateAt, normalizeComposition } from './composition.js';
+import { buildTypographyDocument, cueStateAt, normalizeComposition } from './composition/composition.js';
 
 describe('hook typography (#9291)', () => {
   it('finds lines sung two or more times, ignoring case and punctuation', () => {

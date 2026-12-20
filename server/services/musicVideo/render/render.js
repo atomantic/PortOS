@@ -53,10 +53,10 @@ import { listProjects, updateProject, mutateProjectRecord } from '../projects/pr
 import { requireProject } from '../requireProject.js';
 import { applyProjectPatch } from '../projects/projectsLogic.js';
 import { isLocalRenderMark, settledRender } from './renderSettlement.js';
-import { writeCodeProofSheet } from '../codeRender.js';
-import { sweepDocumentScratch } from '../documentRender.js';
+import { writeCodeProofSheet } from '../composition/codeRender.js';
+import { sweepDocumentScratch } from '../composition/documentRender.js';
 import { resolveSeekedInputs, seekedRendererFor } from '../seekedRenderers.js';
-import { sweepCompositionScratch } from '../compositionRender.js';
+import { sweepCompositionScratch } from '../composition/compositionRender.js';
 import { applyFilmLookFinish, filmLookFinishNeeded, sweepFilmLookScratch } from '../filmLookFinish.js';
 import { appendStatsOutro, sweepStatsOutroScratch } from '../statsOutro.js';
 import { applyFrameHold, projectFrameHold } from '../frameHold.js';

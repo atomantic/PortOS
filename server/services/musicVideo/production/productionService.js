@@ -27,7 +27,7 @@
 import { ServerError } from '../../../lib/errorHandler.js';
 import { requireProject } from '../requireProject.js';
 import { codeFirstProductionAssets } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
-import { withAutopilotCutting } from '../composition.js';
+import { withAutopilotCutting } from '../composition/composition.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID } from '../processPins.js';
 import { acceptProductionPilot, assertProductionPilotAcceptable, reserveProductionReview, quoteProductionSpend, assertProductionActive, cancelProductionOnProject, findProductionRun, normalizeProductionPool, remainingProductionGenerations, resumeProductionOnProject, startProductionOnProject, stopProductionOnProject } from './productionRun.js';
 import { assertProductionStepOpen } from './productionPlan.js';

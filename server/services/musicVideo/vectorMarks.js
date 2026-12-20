@@ -6,7 +6,7 @@ import { vectorMarkUploadSchema } from '../../lib/musicVideo/vectorMarkValidatio
 import { buildVectorMarkPrompt } from '../../lib/musicVideo/vectorMarkPrompt.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { runModel } from './codeGeneration.js';
+import { runModel } from './composition/codeGeneration.js';
 import { requireProject } from './requireProject.js';
 import { mutateProjectRecord } from './projects/projects.js';
 

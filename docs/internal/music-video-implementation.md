@@ -66,7 +66,7 @@ proof and excerpt flows.
 
 The [document router](../../server/routes/musicVideoComposition.js) defines
 manifest, import, generation, candidate, accept, export and playback endpoints.
-[Document staging](../../server/services/musicVideo/documentRender.js) packages
+[Document staging](../../server/services/musicVideo/composition/documentRender.js) packages
 `portos-mv.js` (`window.PORTOS_MV`), `song.json` and selected media in a
 job-private snapshot. Metadata includes song analysis, render size and timing,
 lyric cues, scene layers and selected effects. The
@@ -84,7 +84,7 @@ beneath it with a peak limiter. Finishing uses the current project grade, film
 look, timing effects and title settings. Steady titles are painted above film
 look when a finishing pass follows. Custom engines must declare and implement
 selected effects and automatic-lyric visibility as required by the render gate.
-Use the [render service](../../server/services/musicVideo/compositionRender.js)
+Use the [render service](../../server/services/musicVideo/composition/compositionRender.js)
 and [shared lyric type](../../server/services/musicVideo/documentTemplates/shared/lyricType.js)
 for that behavior.
 

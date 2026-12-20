@@ -20,9 +20,9 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { isNonBlankStr } from '../../../lib/textUtils.js';
 import { normalizeTitleCard, titleCardVisible } from '../../../lib/musicVideo/musicVideoTitleCard.js';
 import { sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
-import { buildDocumentPreview } from '../documentPreview.js';
-import { readLyricOverlayDocumentFiles, readTemplateDocumentFiles } from '../compositionDocumentRead.js';
-import { buildDocumentData, documentRenderClock, documentSongDuration } from '../documentRender.js';
+import { buildDocumentPreview } from '../composition/documentPreview.js';
+import { readLyricOverlayDocumentFiles, readTemplateDocumentFiles } from '../composition/compositionDocumentRead.js';
+import { buildDocumentData, documentRenderClock, documentSongDuration } from '../composition/documentRender.js';
 
 const LINES_PER_SCENE = 4;
 const finite = (n) => typeof n === 'number' && Number.isFinite(n);

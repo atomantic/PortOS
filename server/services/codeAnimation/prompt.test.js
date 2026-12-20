@@ -11,7 +11,7 @@ import {
   CODE_ANIMATION_AUDIO_GLOBAL,
   CODE_ANIMATION_MESSAGES,
 } from './prompt.js';
-import { buildSongDocument } from '../musicVideo/codeTimeline.js';
+import { buildSongDocument } from '../musicVideo/composition/codeTimeline.js';
 
 const format = { durationSeconds: 20, aspectRatio: '16:9', resolution: '1080p', fps: 30 };
 

@@ -66,8 +66,8 @@ vi.mock('../../videoGen/history.js', async (load) => ({ ...(await load()),
 }));
 vi.mock('../../tracks/index.js', () => ({ getTrack: vi.fn() }));
 vi.mock('../statsOutro.js', () => ({ appendStatsOutro: vi.fn(async () => 0), sweepStatsOutroScratch: vi.fn(async () => {}) }));
-vi.mock('../documentRender.js', async (load) => ({ ...await load(), sweepDocumentScratch: vi.fn(async () => {}) }));
-vi.mock('../compositionRender.js', () => ({
+vi.mock('../composition/documentRender.js', async (load) => ({ ...await load(), sweepDocumentScratch: vi.fn(async () => {}) }));
+vi.mock('../composition/compositionRender.js', () => ({
   removeCompositionScratch: vi.fn(async () => {}),
   sweepCompositionScratch: vi.fn(async () => {}),
 }));

@@ -114,7 +114,7 @@ const config = defineConfig({
         'lib/gitTestRepo.test.js',
         // Real-Chrome-and-ffmpeg gated renders (#9033): minutes of capture/encode each.
         'services/htmlComposition/index.test.js',
-        'services/musicVideo/compositionRender.test.js',
+        'services/musicVideo/composition/compositionRender.test.js',
       ] : []),
     ],
     // Vitest 5 clears mock call history before every test (`clearMocks`); accepted

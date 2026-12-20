@@ -7,7 +7,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { resolveDockerEngine } from '../dockerEngine.js';
 import { musicVideoEidoverseSceneSchema } from '../../lib/musicVideo/musicVideoValidation.js';
-import { codeFrameSize, quantizeSongDuration } from './codeTimeline.js';
+import { codeFrameSize, quantizeSongDuration } from './composition/codeTimeline.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 
 const EIDOVERSE_RENDER_IMAGE = 'portos-eidoverse-video:1';

@@ -3,11 +3,11 @@ import { EXCLUSIVE_CAPTURE_TESTS } from '../vitestCiPool.js';
 import { BROWSER_SUITES, browserShardSlice, browserSmokeMemoDonors, FULL_BROWSER_SHARD_COUNT } from './browserSuites.js';
 import { browserTestProfileFiles } from './browserTestProfiles.js';
 
-const visual = 'server/services/musicVideo/documentRender.browser.test.js';
-const templates = 'server/services/musicVideo/documentRenderTemplates.browser.test.js';
-const timeline = 'server/services/musicVideo/documentRenderAudioTimeline.browser.test.js';
-const effects = 'server/services/musicVideo/documentRenderEffects.browser.test.js';
-const templateParity = 'server/services/musicVideo/documentTemplateParity.browser.test.js';
+const visual = 'server/services/musicVideo/composition/documentRender.browser.test.js';
+const templates = 'server/services/musicVideo/composition/documentRenderTemplates.browser.test.js';
+const timeline = 'server/services/musicVideo/composition/documentRenderAudioTimeline.browser.test.js';
+const effects = 'server/services/musicVideo/composition/documentRenderEffects.browser.test.js';
+const templateParity = 'server/services/musicVideo/composition/documentTemplateParity.browser.test.js';
 const htmlComposition = 'server/services/htmlComposition/index.test.js';
 const animatic = 'server/services/musicVideo/animaticCapture.browser.test.js';
 const overlays = 'server/services/musicVideo/animaticCaptureOverlays.browser.test.js';

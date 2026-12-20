@@ -201,7 +201,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/media/archive/:id/poster',
     // services/catalog/catalogPhotoreal.js returns blendUrl for the download in PhotorealSceneStatus.jsx.
     'GET /api/catalog/ingredients/:id/photoreal/blend',
-    // services/musicVideo/documentPreview.js returns URL bindings for composition document assets.
+    // services/musicVideo/composition/documentPreview.js returns URL bindings for composition document assets.
     'GET /api/music-video/:id/composition/document/file',
     // services/superColliderRender.js returns audioUrl for the preview player in SuperColliderStage.jsx.
     'GET /api/music/supercollider/renders/:jobId/audio',

@@ -17,7 +17,7 @@ const { PATHS } = await import('../lib/paths.js');
 const { default: sceneRoutes } = await import('./musicVideoScenes.js');
 const { createProject, getStoredProjectRecord } = await import('../services/musicVideo/projects/projects.js');
 const { resolveSceneClips } = await import('../services/musicVideo/render/renderPlan.js');
-const { resolveSceneMedia } = await import('../services/musicVideo/documentRender.js');
+const { resolveSceneMedia } = await import('../services/musicVideo/composition/documentRender.js');
 const { applyMusicVideoSubmissionGuards } = await import('../services/musicVideo/submissionGuards.js');
 const app = express();
 app.use(express.json());

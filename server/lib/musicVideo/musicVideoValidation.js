@@ -357,10 +357,10 @@ export const musicVideoCastInputsSchema = z.object({
 // project with no manifest) is the plain clip concatenation. `code` draws the
 // whole song as a seekable composition instead of generated footage. Cue text
 // is the director's own, rendered as an independent typography layer — never
-// baked into generated pixels. See services/musicVideo/composition.js.
+// baked into generated pixels. See services/musicVideo/composition/composition.js.
 // `document` renders a project-owned HTML composition document (its own
 // folder under data/music-video/<projectId>/composition/) seeked over the
-// song; see services/musicVideo/compositionDocument.js and documentRender.js.
+// song; see services/musicVideo/composition/compositionDocument.js and documentRender.js.
 // `blender` assembles shots rendered by an operator-authored Blender film
 // (services/musicVideo/blender/); its settings live in the install-local `blender` field.
 export const MUSIC_VIDEO_COMPOSITION_MODES = ['concat', 'composed', 'code', 'document', 'eidoverse', 'blender'];

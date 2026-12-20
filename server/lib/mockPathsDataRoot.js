@@ -116,7 +116,7 @@ export function cleanupTempDataRoots() {
  * nothing else ever cleans. Call this LAST in the suite's `afterAll`, after
  * `cleanupTempDataRoots()`, to narrow (not eliminate — a genuinely still-
  * running background job can still recreate the prefix afterward) that race.
- * `server/services/musicVideo/compositionRender.test.js` and
+ * `server/services/musicVideo/composition/compositionRender.test.js` and
  * `server/routes/musicVideoVocalStem.test.js` are the worked examples.
  *
  */
