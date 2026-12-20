@@ -49,7 +49,6 @@ const QualityTab = lazyWithReload(() => import('./tabs/QualityTab'));
 const ReferencesTab = lazyWithReload(() => import('./tabs/ReferencesTab'));
 const SubmodulesTab = lazyWithReload(() => import('./tabs/SubmodulesTab'));
 const DatadogTab = lazyWithReload(() => import('./tabs/DatadogTab'));
-const ManagedPackagesTab = lazyWithReload(() => import('./tabs/ManagedPackagesTab'));
 const UpdateTab = lazyWithReload(() => import('./tabs/UpdateTab'));
 const LaunchVideoPanel = lazyWithReload(() => import('./LaunchVideoPanel'));
 
@@ -320,7 +319,7 @@ function AppDetail() {
       case 'documents':
         return <DocumentsTab appId={appId} repoPath={app.repoPath} />;
       case 'git':
-        return <GitTab appId={appId} app={app} appName={app.name} repoPath={app.repoPath} />;
+        return <GitTab appId={appId} app={app} appName={app.name} repoPath={app.repoPath} onRefresh={refetch} />;
       case 'gsd':
         return <GsdTab appId={appId} repoPath={app.repoPath} />;
       case 'issues':
@@ -342,7 +341,6 @@ function AppDetail() {
       case 'submodules':
         return <SubmodulesTab repoPath={app.repoPath} />;
       case 'update':
-        if (app.id !== PORTOS_APP_ID) return <ManagedPackagesTab app={app} onRefresh={refetch} />;
         return <UpdateTab />;
       default:
         return <OverviewTab app={app} onRefresh={refetch} />;

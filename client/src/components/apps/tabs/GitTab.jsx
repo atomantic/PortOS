@@ -3,6 +3,8 @@ import BrailleSpinner from '../../BrailleSpinner';
 import useMounted from '../../../hooks/useMounted';
 import useSingleFlight from '../../../hooks/useSingleFlight';
 import { createCommit } from '../../../services/apiGit.js';
+import { PORTOS_APP_ID } from '../../../lib/appIdentity.js';
+import ManagedPackagesTab from './ManagedPackagesTab';
 import RepositorySourcePanel from './RepositorySourcePanel';
 import useGitRepoData from './git/useGitRepoData';
 import useBranchActions from './git/useBranchActions';
@@ -18,7 +20,7 @@ import RemoteBranchesPanel from './git/RemoteBranchesPanel';
 // the repo reads (a reload swaps every panel below the header for a spinner),
 // branch-row state, and the cross-panel busy flags that gate Rebase & push.
 // Each panel under `./git/` owns the state only it uses.
-export default function GitTab({ appId, app, appName, repoPath }) {
+export default function GitTab({ appId, app, appName, repoPath, onRefresh }) {
   const repo = useGitRepoData(repoPath);
   const { gitInfo, loading, branches, loadGitData, loadGitInfo, loadRemoteBranches } = repo;
   const branchActions = useBranchActions({
@@ -72,6 +74,12 @@ export default function GitTab({ appId, app, appName, repoPath }) {
         hasLocalChanges={Boolean(gitInfo?.status?.files?.length)}
         onUpdated={() => loadGitData({ includeRemote: true })}
       />
+
+      {appId !== PORTOS_APP_ID && app?.dependencyState?.length > 0 && (
+        <div className="rounded-xl border border-port-border bg-port-card p-4">
+          <ManagedPackagesTab app={app} onRefresh={onRefresh} />
+        </div>
+      )}
 
       <GitActionsBar
         appId={appId}
