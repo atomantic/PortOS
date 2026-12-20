@@ -3,8 +3,9 @@
  * page selection, per-page metrics, thresholds, ranking, report assembly and
  * rendering. Nothing here touches a browser or the network, and nothing it
  * returns carries a record name, identifier, host or response value: pages are
- * source-declared nav paths, endpoints are source route patterns and fields are
- * sanitized names with byte counts.
+ * source-declared nav paths, endpoints are source route patterns, fields are
+ * sanitized names with byte counts and image locators are class names (source
+ * text), never a src, alt, text or id.
  */
 import { parseArgs } from 'node:util';
 
@@ -23,6 +24,9 @@ export const RELATIVE_FACTOR = 1.5;
 export const REPORT_ROW_CAP = 20;
 export const REQUEST_KINDS = Object.freeze(['script', 'stylesheet', 'font', 'image', 'media', 'api', 'other']);
 export const ENDPOINT_RUNS = 4;
+export const LARGE_RESPONSE_BYTES = 512 * 1024;
+/** An image is oversized when its natural area is `areaRatio` times its drawn area and it transferred more than `bytes`. */
+export const OVERSIZED_IMAGE = Object.freeze({ areaRatio: 4, bytes: 200 * 1024, top: 5, locatorChars: 80 });
 const CONTROL_ROLES = 'button|link|textbox|checkbox|radio|combobox|switch|slider|spinbutton|searchbox|tab|menuitem|option';
 const UNNAMED_CONTROL = new RegExp(`^\\s*- (?:${CONTROL_ROLES})(?=\\s*(?:\\[|:|$))`, 'gm');
 const MEDIA_KINDS = new Set(['script', 'stylesheet', 'font', 'image', 'media']);
@@ -145,11 +149,46 @@ export function createTimingTracker({ label }) {
 }
 
 const LARGEST_ASSETS = 5;
+
+// Class names are source text; a token shaped like a record id, or with characters beyond class syntax, is dropped.
+const CLASS_TOKEN = /^-?[A-Za-z_][A-Za-z0-9_:/.%-]{0,63}$/;
+const DATA_SHAPED_TOKEN = /\d{4,}|[a-f0-9]{8,}/i;
+const dimension = value => (Number.isFinite(value) && value > 0 ? Math.round(value) : 0);
+
+/** Locator from class names only: the element's own classes, then up to two classed ancestors, cut to the limit. */
+export function classLocator(chains) {
+  const text = (Array.isArray(chains) ? chains : []).slice(0, 3)
+    .map(classes => (Array.isArray(classes) ? classes : []).filter(token => typeof token === 'string' && CLASS_TOKEN.test(token) && !DATA_SHAPED_TOKEN.test(token))
+      .map(token => `.${token}`).join(''))
+    .filter(Boolean).join(' in ');
+  return text.slice(0, OVERSIZED_IMAGE.locatorChars) || '-';
+}
+
+/**
+ * Oversized images from in-page facts (`naturalWidth`, `naturalHeight`,
+ * `renderedWidth`, `renderedHeight`, `bytes`, `classes`). Only those fields are
+ * read, so a `src` or `alt` that rides along can never reach the report.
+ */
+export function summarizeOversizedImages(images = []) {
+  const found = [];
+  for (const image of images) {
+    const naturalWidth = dimension(image?.naturalWidth);
+    const naturalHeight = dimension(image?.naturalHeight);
+    const renderedWidth = dimension(image?.renderedWidth);
+    const renderedHeight = dimension(image?.renderedHeight);
+    const bytes = Number.isFinite(image?.bytes) ? image.bytes : 0;
+    const drawn = renderedWidth * renderedHeight;
+    if (drawn === 0 || bytes <= OVERSIZED_IMAGE.bytes || naturalWidth * naturalHeight < OVERSIZED_IMAGE.areaRatio * drawn) continue;
+    found.push({ naturalWidth, naturalHeight, renderedWidth, renderedHeight, bytes, locator: classLocator(image.classes) });
+  }
+  found.sort((a, b) => b.bytes - a.bytes || a.locator.localeCompare(b.locator));
+  return { count: found.length, bytes: found.reduce((total, { bytes }) => total + bytes, 0), top: found.slice(0, OVERSIZED_IMAGE.top) };
+}
 const top = (rows, key, count = 3) => rows.filter(r => r[key] > 0).sort((a, b) => b[key] - a[key] || a.endpoint.localeCompare(b.endpoint))
   .slice(0, count).map(({ endpoint, [key]: value }) => ({ endpoint, [key === 'ms' ? 'ms' : 'bytes']: value }));
 
 /** Join CDP traffic (per-endpoint rows keyed by redacted label), timings and DOM facts into one page record. */
-export function summarizePage({ path, status, settleMs, rows, timings, dom, consoleErrors, byKind = emptyByKind(), assets = [], blocked = {}, blockedWrites = {} }) {
+export function summarizePage({ path, status, settleMs, rows, timings, dom, consoleErrors, byKind = emptyByKind(), assets = [], images = [], blocked = {}, blockedWrites = {} }) {
   const entries = Object.entries(rows).filter(([endpoint]) => endpoint !== '/socket.io/');
   const blockedCount = toCountMap(blocked);
   const blockedWriteMap = toCountMap(blockedWrites);
@@ -165,6 +204,7 @@ export function summarizePage({ path, status, settleMs, rows, timings, dom, cons
     byKind,
     slowest: top(timings, 'ms'), largest: top(timings, 'bytes'),
     largestAssets: [...assets].sort((a, b) => b.bytes - a.bytes || a.endpoint.localeCompare(b.endpoint)).slice(0, LARGEST_ASSETS),
+    oversizedImages: summarizeOversizedImages(images),
     duplicates: counted('duplicates'), httpErrors: counted('httpErrors'),
     failedRequests: entries.reduce((total, [endpoint, row]) => total + Math.max(0, row.failed - row.canceled - (blockedCount.get(endpoint) || 0)), 0),
     blockedWrites: blockedWriteEndpoints.reduce((total, { count }) => total + count, 0),
@@ -221,6 +261,7 @@ export function flagsFor(page, limits = THRESHOLDS) {
   over('endpoint-ms', sustainedSlowest(page)?.ms ?? 0, limits.endpointMs);
   over('endpoint-bytes', page.largest[0]?.bytes ?? 0, limits.endpointBytes);
   over('elements', page.elements, limits.elements);
+  present('oversized-images', page.oversizedImages?.count ?? 0);
   present('duplicate-requests', page.duplicates.reduce((total, { count }) => total + count, 0));
   present('http-errors', page.httpErrors.reduce((total, { count }) => total + count, 0));
   present('failed-requests', page.failedRequests);
@@ -394,6 +435,14 @@ export function renderPagesReport(report) {
     .map(([path, endpoint, bytes]) => [path, endpoint, kib(bytes)]);
   pushTable(lines, 'Largest images and media on flagged pages', ['Page', 'Asset endpoint', 'Size'], assets);
 
+  const oversized = pages.filter(page => page.oversizedImages?.count > 0)
+    .sort((a, b) => b.oversizedImages.bytes - a.oversizedImages.bytes || a.path.localeCompare(b.path))
+    .flatMap(page => page.oversizedImages.top.map((image, index) => [
+      page.path, index === 0 ? page.oversizedImages.count : '', index === 0 ? kib(page.oversizedImages.bytes) : '',
+      `${image.naturalWidth}x${image.naturalHeight}`, `${image.renderedWidth}x${image.renderedHeight}`, kib(image.bytes), image.locator,
+    ]));
+  pushTable(lines, 'Oversized images', ['Page', 'Oversized', 'Total', 'Natural', 'Rendered', 'Size', 'Locator (class names)'], oversized);
+
   const overflow = pages.filter(page => page.overflowPx > 0)
     .sort((a, b) => b.overflowPx - a.overflowPx || a.path.localeCompare(b.path))
     .map(page => [page.path, `${page.overflowPx} px`]);
@@ -453,9 +502,14 @@ export function renderEndpointsReport(report) {
     `Read ${report.endpoints.length} of ${report.planned} endpoints ${ENDPOINT_RUNS} times each.`
     + (report.interrupted ? ' Interrupted: finished endpoints are kept.' : '')];
   if (report.unreached.length) lines.push('', `Never read (${report.unreached.length}): see --json`);
-  lines.push('', '| Endpoint | Times (ms) | Size | Largest fields |', '| --- | --- | --- | --- |');
+  const fieldList = row => (row.fields || []).map(({ name, bytes }) => `${name} ${kib(bytes)}`).join(', ') || '-';
+  pushTable(lines, `Large responses (over ${kib(LARGE_RESPONSE_BYTES)})`, ['Endpoint', 'Size', 'Largest fields'],
+    report.endpoints.filter(row => row.status === 'ok' && row.bytes > LARGE_RESPONSE_BYTES)
+      .sort((a, b) => b.bytes - a.bytes || a.endpoint.localeCompare(b.endpoint))
+      .map(row => [row.endpoint, kib(row.bytes), fieldList(row)]));
+  lines.push('', '## Timing', '', '| Endpoint | Times (ms) | Size | Largest fields |', '| --- | --- | --- | --- |');
   for (const row of report.endpoints) {
-    const fields = (row.fields || []).map(({ name, bytes }) => `${name} ${kib(bytes)}`).join(', ') || '-';
+    const fields = fieldList(row);
     const times = row.status === 'ok' ? row.timesMs.join(' / ') : `HTTP ${row.status}`;
     lines.push(`| ${[row.endpoint, times, row.status === 'ok' ? kib(row.bytes) : '-', fields].map(cell).join(' | ')} |`);
   }
