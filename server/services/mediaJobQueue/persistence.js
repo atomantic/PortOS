@@ -146,7 +146,8 @@ export function stageTerminalTransition(job, apply, acknowledge) {
   const target = { ...job };
   apply(target);
   job.durabilityPending = { status: target.status, result: target.result, error: target.error,
-    completedAt: target.completedAt, progress: target.progress, statusMsg: target.statusMsg, videoFailure: target.videoFailure };
+    completedAt: target.completedAt, progress: target.progress, statusMsg: target.statusMsg, videoFailure: target.videoFailure,
+    ...(target.remoteSubmittedAt ? { remoteSubmittedAt: target.remoteSubmittedAt } : {}) };
   pendingTransitions.set(job, acknowledge);
 }
 // A momentarily locked destination (concurrent reader, AV scan) clears within

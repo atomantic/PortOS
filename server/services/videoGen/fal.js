@@ -439,7 +439,7 @@ async function runFalVideo(job, jobId, {
   audioFilePath = null, uploadedTempPath = null, uploadedTempPaths = [], enableTranscription = false, requestSpec = null,
   frameAspect = null, guidanceImages = [], sourceVideoPath = null, editSource = null,
 }) {
-  const { entry, stageOutput, finishFailure, publish, fail } = runner.begin(job, createFalRequestEntry(apiKey), {
+  const { entry, stageOutput, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createFalRequestEntry(apiKey), {
     inputs: [uploadedTempPath, audioFilePath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
   const { signal } = entry.controller;
@@ -490,6 +490,7 @@ async function runFalVideo(job, jobId, {
     // there is nothing to pay for or cancel remotely.
     if (entry.aborted) return finishFailure('Canceled');
     const submitted = await submitFalRequest({ apiKey, modelId, body, signal });
+    markSubmitted();
     entry.cancelUrl = submitted.cancel_url;
     meta.falRequestId = submitted.request_id;
     const responseUrl = submitted.response_url;

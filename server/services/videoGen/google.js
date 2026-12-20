@@ -138,7 +138,7 @@ async function runGoogleVideo(job, jobId, {
   config, spec, sourceImagePath, lastImagePath, referenceImagePaths, meta,
   uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
 }) {
-  const { entry, finishFailure, publish, fail } = runner.begin(job, createGoogleOperationEntry(), {
+  const { entry, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createGoogleOperationEntry(), {
     inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
   const deadline = Date.now() + GOOGLE_RENDER_TIMEOUT_MS;
@@ -157,6 +157,7 @@ async function runGoogleVideo(job, jobId, {
     if (entry.aborted) return finishFailure('Canceled');
     const request = buildGoogleVideoRequest({ ...spec, image: start?.image ?? null, lastImage: end?.image ?? null, referenceImages });
     entry.operationName = await submitGoogleOperation(config, spec.modelId, request.body, { signal });
+    markSubmitted();
     meta.googleOperationName = entry.operationName;
 
     emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering on Google…');

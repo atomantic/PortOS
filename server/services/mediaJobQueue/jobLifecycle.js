@@ -190,7 +190,11 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
         job.visualProfileFinishing.abort(new Error(payload.error || 'Image finishing interrupted'));
         return;
       }
+      const recordSubmit = (j) => {
+        if (typeof payload.remoteSubmittedAt === 'string') j.remoteSubmittedAt = payload.remoteSubmittedAt;
+      };
       const recordPartialOutputs = (j) => {
+        recordSubmit(j);
         if (Array.isArray(payload.referenceImageFilenames)) j.referenceImageFilenames = payload.referenceImageFilenames;
         if (Array.isArray(payload.results) && payload.results.length) j.result = { ...j.result, results: payload.results };
       };

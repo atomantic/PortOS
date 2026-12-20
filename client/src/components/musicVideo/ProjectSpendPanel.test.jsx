@@ -26,6 +26,13 @@ describe('ProjectSpendPanel', () => {
     expect(rows.find((row) => row.textContent.includes('fal.ai')).textContent).toMatch(/3 renders.*\$3\.95/);
   });
 
+  it('shows billed failed renders apart from completed spend', () => {
+    const withFailed = { ...project, renderSpend: { ...renderSpend(), failedBilled: { count: 3, usd: 1.05, unpriced: 0 } } };
+    render(<ProjectSpendPanel project={withFailed} />);
+    expect(screen.getByRole('heading', { name: /Spend \$3\.95/ })).toBeTruthy();
+    expect(screen.getByText(/3 failed renders billed \(\$1\.05\)/)).toBeTruthy();
+  });
+
   it("saves a lane's actual spend as a true-up and applies the server's summary at once", async () => {
     const onProjectUpdated = vi.fn();
     const adjusted = renderSpend([{ id: 'adjustment:a', lane: 'fal', usd: 35.05, statedUsd: 39, note: 'fal dashboard', at: '2026-11-16T00:00:00.000Z' }]);

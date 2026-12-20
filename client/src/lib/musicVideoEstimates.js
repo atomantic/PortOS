@@ -4,7 +4,7 @@ import { meteredModelLabel, meteredSceneTake } from './musicVideoShotTiming.js';
 import { currentProductionRun } from './musicVideoStageProgress.js';
 import { projectSpend as sharedProjectSpend } from '../../../server/lib/musicVideo/musicVideoSpend.js';
 
-export { SPEND_ADJUSTMENT_LANES, spendLaneLabel } from '../../../server/lib/musicVideo/musicVideoSpend.js';
+export { SPEND_ADJUSTMENT_LANES, failedBilledLabel, spendLaneLabel } from '../../../server/lib/musicVideo/musicVideoSpend.js';
 
 /**
  * What the project has spent on paid generation (server/lib/musicVideo/musicVideoSpend.js): production runs,

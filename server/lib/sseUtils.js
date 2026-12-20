@@ -164,8 +164,8 @@ export const createJobFailureFinalizer = ({
     );
     closeJobAfterDelay(jobs, jobId);
   };
-  finalize.canceled = (job, jobId, slotOwner = null) => {
-    if (!emitCanceledFrame) return finalize(job, jobId, slotOwner, 'Canceled', { force: true });
+  finalize.canceled = (job, jobId, slotOwner = null, evidence) => {
+    if (!emitCanceledFrame) return finalize(job, jobId, slotOwner, 'Canceled', { force: true, evidence });
     if (job.status === 'canceled') return;
     clearActive(jobId, slotOwner);
     dispatchCanceledJob(job, jobId, label, () => events.emit('failed', failedPayload(jobId, 'Canceled', slotOwner)));
