@@ -4,8 +4,11 @@
  * explicit Post press, and keeps a sign-in refusal beside its platform.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
+import { getTrack } from '../../../services/apiTracks.js';
 import PublishPostingPanel, { PUBLISH_TARGETS } from './PublishPostingPanel.jsx';
+
+vi.mock('../../../services/apiTracks.js', () => ({ getTrack: vi.fn() }));
 
 vi.mock('../../imageGen/GalleryImagePicker', () => ({
   default: ({ onSelect }) => <button type="button" onClick={() => onSelect({ filename: 'artwork.png' })}>Pick artwork.png</button>,
@@ -57,6 +60,33 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(within(row(other)).getByLabelText('AI disclosure')).toHaveValue('studio');
   });
 
+  it('prefills both Suno forms from the linked audio and never saves the derived URL as an override', async () => {
+    const songId = '0a1b2c3d-1111-4222-8333-444455556666';
+    const songUrl = `https://suno.com/song/${songId}`;
+    getTrack.mockResolvedValueOnce({ audioFilename: 'master.wav', renders: [{ source: 'suno', audioFilename: 'master.wav', sunoSongId: songId }] });
+    const savePostOptions = vi.fn(async () => true);
+    const publishing = hook({ savePostOptions });
+    const current = { ...project(), trackId: 'suno-track' };
+    const { rerender } = render(<PublishPostingPanel project={current} publishing={publishing} />);
+    expandAll();
+    const input = () => screen.getByLabelText('Song URL (the take to publish)');
+    await waitFor(() => expect(input()).toHaveValue(songUrl));
+    expect(screen.getByLabelText('Song URL (the take the Hook plays)')).toHaveValue(songUrl);
+    expect(savePostOptions).not.toHaveBeenCalled();
+
+    fireEvent.click(within(row('Suno')).getByLabelText('Pin to profile'));
+    fireEvent.blur(input());
+    await waitFor(() => expect(savePostOptions).toHaveBeenCalledWith(current.id, 'suno', { pin: false }));
+    fireEvent.click(within(row('Suno')).getByRole('button', { name: 'Fill draft' }));
+    expect(publishing.prepare).toHaveBeenCalledWith('suno', { pin: false });
+
+    getTrack.mockResolvedValueOnce({ audioFilename: 'local.wav', renders: [{ source: 'suno', audioFilename: 'master.wav', sunoSongId: songId }] });
+    rerender(<PublishPostingPanel project={{ ...current, trackId: 'local-track' }} publishing={publishing} />);
+    expect(input()).toHaveValue('');
+    await waitFor(() => expect(getTrack).toHaveBeenCalledWith('local-track', { silent: true }));
+    expect(screen.getByLabelText('Song URL (the take the Hook plays)')).toHaveValue('');
+  });
+
   it('shows the Suno song page a pasted share link resolved to once the draft is filled', () => {
     const song = 'https://suno.com/song/0a1b2c3d-1111-4222-8333-444455556666';
     const { rerender } = render(<PublishPostingPanel project={project()} publishing={hook()} />);
@@ -72,7 +102,7 @@ describe('PublishPostingPanel (#9282)', () => {
     try {
       const savePostOptions = vi.fn(async () => true);
       const publishing = hook({ savePostOptions });
-      const saved = project({ thumbnails: ['t1.jpg', 't2.jpg'], postOptions: { suno: { songUrl: 'https://suno.com/s/AbCdEf123', pin: false }, x: { storyImage: 't2.jpg' } } });
+      const saved = project({ links: { song: 'https://suno.com/s/KitSong' }, thumbnails: ['t1.jpg', 't2.jpg'], postOptions: { suno: { songUrl: 'https://suno.com/s/AbCdEf123', pin: false }, x: { storyImage: 't2.jpg' } } });
       const { unmount } = render(<PublishPostingPanel project={saved} publishing={publishing} />);
       expandAll();
       const suno = row('Suno');

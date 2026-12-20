@@ -19,6 +19,7 @@ import { mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
 import { missingReleaseFile, resolvePublishFiles } from './files.js';
+import { activeTrackSunoUrl } from '../../../lib/sunoSong.js';
 import { canonicalizeSunoUrl, isSunoShareLink, readSunoSongTitle } from '../../sunoShareLink.js';
 import { connectPortosBrowser, serializeBrowserOperation as serialize } from './browser.js';
 import { createDraftTabs } from './draftTabs.js';
@@ -161,6 +162,11 @@ const SUNO_SONG_TARGETS = new Set(['suno', 'sunoHook']);
 async function withSongPage(target, project, options, deps) {
   if (!SUNO_SONG_TARGETS.has(target)) return options;
   const url = publishSongUrl(project, options);
+  if (!url && project.trackId) {
+    const { getTrack } = await import('../../tracks/index.js');
+    const songUrl = activeTrackSunoUrl(await getTrack(project.trackId));
+    return songUrl ? { ...options, songUrl } : options;
+  }
   if (!isSunoShareLink(url)) return options;
   const songUrl = await canonicalizeSunoUrl(url, deps).catch(() => {
     throw new ServerError('That Suno share link did not open a song page. Open it in a browser and paste the suno.com/song/… address it lands on', { status: 422, code: 'PUBLISH_ASSET_MISSING' });

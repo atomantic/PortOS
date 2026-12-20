@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isSunoSongUrl, sunoSongIdFromUrl, parseSunoSongPage } from './sunoSong.js';
+import { activeTrackSunoUrl, isSunoSongUrl, sunoSongIdFromUrl, parseSunoSongPage } from './sunoSong.js';
 
 const ID = '11111111-2222-4333-8444-555555555555';
 const PARENT = '99999999-8888-4777-8666-555555555555';
@@ -30,6 +30,19 @@ describe('Suno song URLs', () => {
   ])('rejects %s', (url) => {
     expect(isSunoSongUrl(url)).toBe(false);
   });
+});
+
+it('derives a Suno link only from a current take with recorded provenance', () => {
+  const renders = [
+    { audioFilename: 'older.wav', source: 'suno', sunoSongId: OTHER },
+    { audioFilename: 'master.wav', source: 'suno', sunoSongId: ID.toUpperCase() },
+    { audioFilename: 'legacy.wav', source: 'suno' },
+    { audioFilename: 'bad-id.wav', source: 'suno', sunoSongId: 'bad' },
+  ];
+  expect(activeTrackSunoUrl({ audioFilename: 'master.wav', renders })).toBe(`https://suno.com/song/${ID}`);
+  for (const audioFilename of ['legacy.wav', 'bad-id.wav', 'local.wav', '']) {
+    expect(activeTrackSunoUrl({ audioFilename, renders })).toBe('');
+  }
 });
 
 describe('parseSunoSongPage', () => {

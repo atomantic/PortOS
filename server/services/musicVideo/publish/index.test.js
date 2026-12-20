@@ -13,6 +13,7 @@ vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await 
 }));
 
 const { PATHS } = await import('../../../lib/paths.js');
+const { createTrack, updateTrack } = await import('../../tracks/index.js');
 const projects = await import('../projects/projects.js');
 const { preparePublishDraft, previewPublishPost, discardPublishDraft, listPublishDrafts, recordPublishPost, removePublishPost, prepareCrossLinkEdit, setPublishCrossLinks } = await import('./index.js');
 const { musicVideoEvents } = await import('../events.js');
@@ -81,6 +82,37 @@ async function readyProject() {
 }
 
 describe('publish drafts (#9282)', () => {
+  it('previews and fills the linked Suno master without copying its URL into the kit', async () => {
+    const songId = '12345678-abcd-4abc-8abc-123456789abc';
+    const oldId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const track = await createTrack({ title: 'Existing song', audioFilename: 'suno-master.wav', renders: [
+      { audioFilename: 'older.wav', source: 'suno', sunoSongId: oldId },
+      { audioFilename: 'suno-master.wav', source: 'suno', sunoSongId: songId },
+      { audioFilename: 'local.wav', source: 'upload' },
+    ] });
+    const { id } = await projects.createProject({ name: 'Existing video', trackId: track.id });
+    const { connect } = fakeBrowser();
+    const suno = adapter({ label: 'Suno' });
+    const deps = { connect, adapters: { suno }, platforms: { suno: { enabled: true } } };
+    const songUrl = `https://suno.com/song/${songId}`;
+    await expect(previewPublishPost(id, 'suno', {}, deps)).resolves.toMatchObject({
+      ready: true, parts: expect.arrayContaining([{ label: 'Song', text: songUrl }]),
+    });
+    const draft = await preparePublishDraft(id, 'suno', {}, deps);
+    expect(suno.prepare).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ songUrl }));
+    await discardPublishDraft(id, draft.id);
+    expect((await projects.getProject(id)).publishKit?.links?.song).toBeUndefined();
+
+    const override = `https://suno.com/song/${oldId}`;
+    await expect(previewPublishPost(id, 'suno', { songUrl: override }, deps)).resolves.toMatchObject({
+      ready: true, parts: expect.arrayContaining([{ label: 'Song', text: override }]),
+    });
+    await updateTrack(track.id, { audioFilename: 'local.wav' });
+    await expect(previewPublishPost(id, 'suno', {}, deps)).resolves.toMatchObject({
+      ready: false, problem: expect.stringMatching(/Give the Suno song URL/),
+    });
+  });
+
   it('rejects an unreachable Hook cut before connecting a browser or uploading', async () => {
     const { id } = await projects.createProject({ name: 'Synthetic hook' });
     await projects.mutateProjectRecord(id, current => ({ project: { ...current,
@@ -134,12 +166,13 @@ describe('publish drafts (#9282)', () => {
 
   it("looks a Hook's song up by the title Suno shows now, and by the project's name when Suno gives none", async () => {
     const songId = '12345678-abcd-4abc-8abc-123456789abc';
-    const { id } = await projects.createProject({ name: 'Example Song' });
+    const track = await createTrack({ title: 'Example Song', audioFilename: 'suno-hook-source.wav',
+      renders: [{ audioFilename: 'suno-hook-source.wav', source: 'suno', sunoSongId: songId }] });
+    const { id } = await projects.createProject({ name: 'Example Song', trackId: track.id });
     await mkdir(PATHS.videos, { recursive: true });
     await writeFile(join(PATHS.videos, 'vertical.mp4'), 'x');
     await projects.mutateProjectRecord(id, current => ({ project: { ...current,
       audioAnalysis: { durationSec: 200 }, publishKit: {
-        links: { song: `https://suno.com/song/${songId}` },
         master: { renderHistoryId: current.renderHistoryId },
         exports: [{ kind: 'vertical-9x16', filename: 'vertical.mp4', startSec: 30, endSec: 55 }],
       },

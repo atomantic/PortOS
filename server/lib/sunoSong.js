@@ -39,6 +39,14 @@ export function normalizeSunoSongId(value) {
 /** The public song page for a Suno song id. Store the id; build this when showing a link. */
 export const sunoSongUrl = (songId) => `https://suno.com/song/${encodeURIComponent(songId)}`;
 
+/** Canonical song page for the audio a track actually plays, not another historical take. */
+export function activeTrackSunoUrl(track) {
+  if (!track?.audioFilename || !Array.isArray(track.renders)) return '';
+  const take = track.renders.find((render) => render?.audioFilename === track.audioFilename);
+  const id = take?.source === 'suno' && normalizeSunoSongId(take.sunoSongId);
+  return id ? sunoSongUrl(id) : '';
+}
+
 /** Suno's own hosts — the only places the import follows a share link or downloads from. */
 export function isSunoHost(hostname) {
   const host = String(hostname || '').toLowerCase();
