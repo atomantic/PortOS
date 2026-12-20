@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { formatDurationSec, } from '../../lib/formatters.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
-import { findPaneForPanel } from '../../lib/dockLayout.js';
+import { findPaneForPanel, focusDockPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
@@ -33,7 +33,7 @@ import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
+import { filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -274,6 +274,25 @@ export default function FilmWorkspace({
     soundtrack.clearOverrun(sceneId);
   };
 
+  // Timeline edits are ordinary unsaved script edits; a provisional shot or an out-of-range length cannot be edited this way.
+  const moveCut = (sceneId, edge, t) => {
+    const next = moveFilmShotCut(bodyRef.current, sceneId, edge, t);
+    if (next === null) {
+      toast.error('That cut needs explicit [[SHOT]] notes on both sides, with lengths from 0.1 to 3600 seconds. Add them in Script.');
+      return;
+    }
+    onReplaceBody(next);
+  };
+  const splitShot = (sceneId, atSec) => {
+    const next = splitFilmShot(bodyRef.current, sceneId, atSec);
+    if (next === null) {
+      toast.error(`Shot ${sceneId} needs an explicit [[SHOT]] note to split, and each half at least 0.1 seconds. Add one in Script.`);
+      return;
+    }
+    onReplaceBody(next);
+  };
+  const openEffects = () => onDockLayoutChange((prev) => focusDockPanel(prev, 'effects'));
+
   const scriptPane = findPaneForPanel(dockLayout, 'script');
   const stagePane = findPaneForPanel(dockLayout, 'stage');
   const effectsPane = findPaneForPanel(dockLayout, 'effects');
@@ -477,6 +496,9 @@ export default function FilmWorkspace({
             shotName={shotName}
             effectOptions={FILM_EFFECT_OPTIONS}
             onEditShot={finishing.available ? finishing.patchShot : null}
+            onMoveCut={disabled ? null : moveCut}
+            onSplitShot={disabled ? null : splitShot}
+            onOpenEffects={openEffects}
             libraryEl={effectsVisible ? effectsEl : null}
           />
         </div>

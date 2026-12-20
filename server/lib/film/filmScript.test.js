@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmTake } from './filmScript.js';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmTake, moveFilmShotCut, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -52,5 +52,65 @@ describe('filmTakeAdditions', () => {
 
   it('returns an empty list for identical text', () => {
     expect(filmTakeAdditions(body, body)).toEqual([]);
+  });
+});
+
+const cutScript = [
+  'INT. LAB - NIGHT', '', '[[SHOT a 4s]]', 'She works.', '', '[[TAKE a.png]]', '', '[[SHOT b 6s | wide]]', 'He enters.', '', '[[SHOT c 2s]]', 'Silence.',
+].join('\n');
+const timing = (body) => filmScript(body).scenes.map(shot => [shot.sceneId, shot.startSec, shot.endSec]);
+
+describe('moveFilmShotCut', () => {
+  it('rolls the boundary so the total and later shots hold', () => {
+    const next = moveFilmShotCut(cutScript, 'a', 'end', 4.5);
+    expect(timing(next)).toEqual([['a', 0, 4.5], ['b', 4.5, 10], ['c', 10, 12]]);
+    expect(filmScript(next).duration).toBe(12);
+    expect(next).toContain('[[SHOT b 5.5s | wide]]');
+  });
+  it('treats a start cut as the end of the previous shot', () => {
+    expect(timing(moveFilmShotCut(cutScript, 'c', 'start', 9))).toEqual([['a', 0, 4], ['b', 4, 9], ['c', 9, 12]]);
+  });
+  it('resizes the final shot end', () => {
+    const next = moveFilmShotCut(cutScript, 'c', 'end', 15);
+    expect(next).toContain('[[SHOT c 5s]]');
+    expect(filmScript(next).duration).toBe(15);
+  });
+  it('refuses bounds, the first start, provisional shots and bad input', () => {
+    expect(moveFilmShotCut(cutScript, 'a', 'end', 10)).toBeNull();
+    expect(moveFilmShotCut(cutScript, 'a', 'end', 0.05)).toBeNull();
+    expect(moveFilmShotCut(cutScript, 'a', 'start', 1)).toBeNull();
+    expect(moveFilmShotCut(cutScript, 'c', 'end', 3700)).toBeNull();
+    expect(moveFilmShotCut(cutScript, 'zz', 'end', 3)).toBeNull();
+    expect(moveFilmShotCut(cutScript, 'a', 'end', Number.NaN)).toBeNull();
+    expect(moveFilmShotCut('INT. LAB\n\nHe waits.\n\n[[SHOT x 3s]]\nHi.', 'auto-1', 'end', 4)).toBeNull();
+    expect(moveFilmShotCut('[[SHOT x 3s]]\nHi.\n\nINT. LAB\n\nHe waits.', 'x', 'end', 4)).toBeNull();
+  });
+});
+
+describe('splitFilmShot', () => {
+  it('splits into two explicit shots, keeping takes on the first and later times', () => {
+    const next = splitFilmShot(cutScript, 'b', 9);
+    expect(timing(next)).toEqual([['a', 0, 4], ['b', 4, 9], ['b-2', 9, 10], ['c', 10, 12]]);
+    expect(filmScript(next).scenes[1].direction).toBe('wide');
+    expect(filmScript(next).duration).toBe(12);
+    expect(filmScript(next).issues).toEqual([]);
+    expect(filmScript(splitFilmShot(cutScript, 'a', 1)).scenes[0].takes).toHaveLength(1);
+  });
+  it('picks the next free suffix and handles the last shot', () => {
+    const body = `${cutScript}\n\n[[SHOT c-2 1s]]`;
+    const next = splitFilmShot(body, 'c', 11);
+    expect(timing(next).map(row => row[0])).toEqual(['a', 'b', 'c', 'c-3', 'c-2']);
+    expect(filmScript(next).duration).toBe(13);
+  });
+  it('refuses provisional shots, out-of-range points and duplicates', () => {
+    expect(splitFilmShot('INT. LAB\n\nHe waits.', 'auto-1', 4)).toBeNull();
+    expect(splitFilmShot(cutScript, 'b', 4.05)).toBeNull();
+    expect(splitFilmShot(cutScript, 'b', 10)).toBeNull();
+    expect(splitFilmShot(cutScript, 'nope', 5)).toBeNull();
+    expect(splitFilmShot(`${cutScript}\n\n[[SHOT a 1s]]`, 'a', 2)).toBeNull();
+  });
+  it('keeps CRLF scripts consistent', () => {
+    const next = splitFilmShot('[[SHOT a 4s]]\r\nHi.', 'a', 1);
+    expect(next).toBe('[[SHOT a 1s]]\r\nHi.\r\n\r\n[[SHOT a-2 3s]]');
   });
 });
