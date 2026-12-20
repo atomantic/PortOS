@@ -128,6 +128,12 @@ export async function resolveSoundBedPath(project) {
 // its length. Null when the scene is not timed.
 const authoredSpan = (scene) => (sceneHasAuthoredSpan(scene) ? round3(scene.endSec - scene.startSec) : null);
 
+// A draft's stand-in for a shot with no picture: black for its authored span, like a blank card.
+const blackHold = (scene) => {
+  const spanSec = authoredSpan(scene);
+  return { sceneId: scene.sceneId, layer: 'card', inSec: 0, outSec: spanSec, duration: spanSec, sourceSec: spanSec, cardText: '', cardColor: '#000000' };
+};
+
 // A composed render's non-footage section — a still, a card or a code shot —
 // or the problem that keeps it out of the render: `untimed` (no authored span
 // to take a length from) or `missing-still` (the selected reference frame is gone).
@@ -289,24 +295,22 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
     const resolved = resolveSourceTake(s, sourceScenes);
     return Boolean(resolved?.referenceImageId || s.referenceImageId) && sceneVisualLayer(s, { layered }) === 'footage';
   };
-  const scenes = allScenes
-    .slice()
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .filter((s) => s && (!sceneId || s.sceneId === sceneId) && (roughCut || playableId(s) || sceneVisualLayer(s, { layered }) !== 'footage' || standIn(s)));
+  const sorted = allScenes.slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const inScope = (s) => s && (!sceneId || s.sceneId === sceneId);
+  const scenes = sorted.filter((s) => inScope(s) && (roughCut || playableId(s) || sceneVisualLayer(s, { layered }) !== 'footage' || standIn(s)));
   if (roughCut && !scenes.length) return [];
-  if (report) {
-    const kept = new Set(scenes);
-    for (const s of allScenes) {
-      if (s && (!sceneId || s.sceneId === sceneId) && !kept.has(s)) report.push({ sceneId: s.sceneId, kind: 'missing' });
-    }
-  }
+  const kept = new Set(scenes);
+  // A draft keeps a dropped shot's time as a black hold, so the shots after it stay on the song.
+  const dropped = report ? sorted.filter((s) => inScope(s) && !kept.has(s)) : [];
+  for (const s of dropped) report.push({ sceneId: s.sceneId, kind: authoredSpan(s) == null ? 'untimed' : 'missing' });
   if (scenes.length === 0) {
     throw new ServerError('No scene videos to render — generate at least one scene clip first', {
       status: 400, code: 'NO_SCENE_CLIPS',
     });
   }
   const planned = plannedTransitions(project.productionReview?.draft?.storyboard);
-  const shots = scenes.map((scene) => {
+  const shots = (report ? sorted.filter(inScope) : scenes).map((scene) => {
+    if (!kept.has(scene)) return { scene, layer: 'hold' };
     const resolved = resolveSourceTake(scene, sourceScenes);
     const played = resolved
       ? { ...scene, videoHistoryId: resolved.videoHistoryId, referenceImageId: resolved.referenceImageId || scene.referenceImageId || null }
@@ -322,6 +326,11 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
   const problems = { 'missing-clip': [], 'invalid-clip': [], 'probe-unavailable': [], 'missing-still': [], untimed: [] };
   const clips = [];
   for (const { scene, played, layer, shot, edit, geometry, clipSound, videoPath, problem } of shots) {
+    if (layer === 'hold') {
+      // Untimed, so it cannot hold time: left out, as the report says.
+      if (authoredSpan(scene) != null) clips.push(blackHold(scene));
+      continue;
+    }
     const cut = problem ? { problem } : layer === 'footage'
       ? await footageClip(shot, geometry, probeCache.audio.get(videoPath) ? clipSound : null, planned, edit, project, roughCut)
       : await sectionClip(shot, layer, planned, { layered, project, roughCut });
@@ -342,8 +351,11 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
     }
     if (report && layer === 'still' && standIn(scene)) {
       // A stand-in that cannot be drawn (no timed span, still gone) leaves a gap, not a refusal.
-      report.push({ sceneId: scene.sceneId, kind: cut.clip ? 'still' : 'missing' });
-      if (!cut.clip) continue;
+      report.push({ sceneId: scene.sceneId, kind: cut.clip ? 'still' : cut.problem === 'untimed' ? 'untimed' : 'missing' });
+      if (!cut.clip) {
+        if (authoredSpan(scene) != null) clips.push(blackHold(scene));
+        continue;
+      }
     }
     if (cut.clip) clips.push(withMirror(withCameraPicture(cut.clip, played, project), played));
     else problems[cut.problem].push(scene);

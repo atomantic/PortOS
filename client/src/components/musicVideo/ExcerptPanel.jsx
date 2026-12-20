@@ -96,6 +96,7 @@ const PROBLEM_TEXT = {
   held: (problem) => `held ${Number.isFinite(problem.shortBySec) ? `${Math.round(problem.shortBySec * 10) / 10} s` : 'its last frame'}`,
   still: () => 'shows its still',
   missing: () => 'has no picture',
+  untimed: () => 'has no start and end time, so it was left out',
 };
 
 /** What a draft held, stood in for or left blank (#24588), each shot a link to its card. */
