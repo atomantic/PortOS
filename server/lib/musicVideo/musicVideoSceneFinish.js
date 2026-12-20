@@ -1,9 +1,10 @@
 /**
- * The ffmpeg filters that paint a cut's per-shot finishing over its joined picture: each shot's
- * glitch transitions on its cuts and timed in-shot glitches, and the fades through black its cut
- * effects set. Pure, with no Music Video grade, cameras beyond the optional rig, or storyboard
- * beyond the optional planned transitions, so a Blender film's assembly and a Film cut's Video
- * Timeline render share one definition and paint the same frames for the same times.
+ * The ffmpeg filters that paint each shot's glitches and fades through black over a joined cut. Pure.
+ *
+ * Covers each shot's glitch transitions on its cuts, its timed in-shot glitches and the fades through
+ * black its cut effects set. It leaves out the Music Video grade, the camera rig beyond the optional
+ * `cameras` and storyboard beyond the optional planned transitions, so a Blender film's assembly and a
+ * Film cut's Video Timeline render share one definition and paint the same frames for the same times.
  *
  * Dissolves, beat toggles and wipes are not drawn here: they need footage handles or a second
  * stream, which each renderer joins on its own.
