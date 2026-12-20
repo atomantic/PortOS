@@ -170,7 +170,8 @@ export default function AppQualityScheduleForm({ app }) {
     setData(result);
     setBaseline({ selected, modes, options });
     setHasSaved(true);
-    toast.success(`Scheduled ${result.plan.slots.length} quality checks across the week`);
+    const count = result.plan.slots.length;
+    toast.success(`Scheduled ${count} quality ${count === 1 ? 'check' : 'checks'} across the week`);
   };
 
   const resetToDefaults = async () => {
@@ -250,7 +251,7 @@ export default function AppQualityScheduleForm({ app }) {
       <p className="text-xs text-gray-400">
         {applicable.length} of {checks.length} checks apply to this repository
         {complete ? '' : ' (scan incomplete, so every check is offered)'}
-        {skipped.length > 0 && `; ${skipped.length} skipped`}. Spread over {daysUsed === 7 ? 'all seven days' : `${daysUsed} day${daysUsed === 1 ? '' : 's'}`}, clear of this app’s other scheduled jobs.
+        {skipped.length > 0 && `; ${skipped.length} skipped`}. {daysUsed === 0 ? 'No checks selected.' : `Spread over ${daysUsed === 7 ? 'all seven days' : `${daysUsed} day${daysUsed === 1 ? '' : 's'}`}, clear of this app’s other scheduled jobs.`}
       </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
@@ -283,8 +284,8 @@ export default function AppQualityScheduleForm({ app }) {
         <FormField label="Default delivery">
           {/* Changing the form-wide default clears the per-check overrides —
               otherwise a row the user never touched would keep the old mode.
-              "Each check's default" is the shipped answer: 11 audits declare
-              `defaultFileIssues: false` in the catalog, and forcing them all to
+              "Each check's default" is the shipped answer: `security` and
+              `accessibility` declare `defaultFileIssues: false` in the catalog, and forcing them all to
               file issues would silently contradict every other dispatch path. */}
           <select className={selectClass} value={options.fileIssues === null ? 'default' : options.fileIssues ? 'file' : 'fix'} disabled={busy}
             onChange={event => {
@@ -397,7 +398,7 @@ export default function AppQualityScheduleForm({ app }) {
         <Link to="/cos/schedule" className="text-xs text-port-accent hover:underline">Review on the Schedule page</Link>
       </div>
       <p className="text-xs text-gray-500">
-        Apply enables the selected checks and disables the unselected ones. Other task types are untouched.
+        Apply enables the selected checks (and the chosen claim job, if set) and disables unselected checks and any claim job this planner replaced. Other task types are untouched.
       </p>
     </section>
   );

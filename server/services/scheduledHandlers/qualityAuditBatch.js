@@ -44,6 +44,6 @@ export async function run({ params, job, family } = {}) {
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason.message);
   return {
     dispatched: started.length > 0,
-    summary: `Started ${started.length} quality batches${failures.length ? `; ${failures.length} could not start: ${failures.join(', ')}` : ''}`,
+    summary: `Started ${started.length} quality ${started.length === 1 ? 'batch' : 'batches'}${failures.length ? `; ${failures.length} could not start: ${failures.join(', ')}` : ''}`,
   };
 }
