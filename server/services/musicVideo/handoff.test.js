@@ -179,3 +179,12 @@ describe('sceneShotPrompt camera block (#10589)', () => {
     expect(sceneShotPrompt(project, { ...scene, camera: { move: 'teleport' } })).toBe(plain);
   });
 });
+
+describe('authoredFramePrompt camera style', () => {
+  it("returns the director's words for a prompt that carried a camera style", async () => {
+    const { authoredFramePrompt } = await import('./handoff.js');
+    const project = { concept: { style: 'grainy 16mm' }, cameras: [{ id: 'old', name: 'Flashback', kind: 'in-world', style: 'sepia, soft focus' }] };
+    expect(authoredFramePrompt(project, 'An editing bay at night, sepia, soft focus\nCamera: Flashback.')).toBe('An editing bay at night');
+    expect(authoredFramePrompt(project, 'An editing bay at night, grainy 16mm')).toBe('An editing bay at night');
+  });
+});

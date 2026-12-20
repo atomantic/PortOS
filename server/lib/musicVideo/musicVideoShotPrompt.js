@@ -23,7 +23,7 @@ import { musicVideoSubjectScaleText } from './musicVideoSubjectScale.js';
 import { activeMusicVideoSubjects, musicVideoReferenceSubjectIds } from './musicVideoCastSelection.js';
 import { musicVideoConditioningReferences } from './musicVideoConditioning.js';
 import { routeMapShotText } from './musicVideoRouteMaps.js';
-import { sceneFramingScale, lyricOverlayOff, shotCameraRuleText, shotSheetCharacterNames, shotSheetDrivesPrompt, shotSheetFocalSubject, shotSheetFramingConflicts, shotSheetPromptLines } from './musicVideoShotSheet.js';
+import { sceneFramingScale, lyricOverlayOff, shotCameraRuleText, shotCameraStyle, shotSheetCharacterNames, shotSheetDrivesPrompt, shotSheetFocalSubject, shotSheetFramingConflicts, shotSheetPromptLines } from './musicVideoShotSheet.js';
 import { shotFilmLook } from './musicVideoFilmLook.js';
 
 /**
@@ -134,6 +134,13 @@ function audioReferencePrompt(modelId) {
   return `${frame}${model.referenceAudio.promptName || 'Audio 1'} is the song playing under this shot: time the movement to its beat.`;
 }
 
+/** The shot's style addition: its camera's picture style in place of the project's, else the project's. */
+function styleAddition(project, scene, { finishing = false } = {}) {
+  const cameraStyle = shotCameraStyle(project, scene);
+  const style = cameraStyle || project?.concept?.style;
+  return addition('project-style', cameraStyle ? 'Camera style' : 'Project style', finishing ? finishingStyleText(style) : style);
+}
+
 function shotObjectPrompt(project, scene) {
   const ids = scene?.shotSheet?.objectIds;
   if (!ids?.length) return null;
@@ -172,7 +179,7 @@ function composeShotModelInput(project, scene, {
   const clipConcept = concept && scene?.omittedCatalogSubjectIds?.length
     ? { ...concept, subjects: subjectsAfterShotOmissions(concept, scene) } : concept;
   const look = !asTyped && hears ? [
-    addition('project-style', 'Project style', project?.concept?.style),
+    styleAddition(project, scene),
     bible ? addition('creative-context', 'Production bible', musicVideoCreativeContext(clipConcept, { moodBoard: false, look: musicVideoDirectorLook(project), framingScale: sceneFramingScale(scene) })) : null,
     addition('visual-direction', 'Palette and camera rules', visualDirection(project?.visualSpec)),
   ] : [];
@@ -361,7 +368,7 @@ function composeFrameModelInput(project, scene, {
   const finishing = shotFilmLook(project, scene);
   const look = [
     addition('reference-map', 'Reference images', musicVideoReferenceMapText(references)),
-    addition('project-style', 'Project style', finishing ? finishingStyleText(project?.concept?.style) : project?.concept?.style),
+    styleAddition(project, scene, { finishing: !!finishing }),
     finishing ? addition('clean-frame', 'Clean frame', CLEAN_FRAME_LINE) : null,
     addition('creative-context', 'Production bible', musicVideoCreativeContext(concept, { look: musicVideoDirectorLook(project), framingScale: sceneFramingScale(scene, board) })),
     addition('real-world-scale', 'Real-world scale', musicVideoSubjectScaleText(concept, sizes)),
@@ -369,7 +376,7 @@ function composeFrameModelInput(project, scene, {
     addition('visual-direction', 'Palette and camera rules', visualDirection(project?.visualSpec)),
     ...(slot === 'end' ? [] : [addition('frame-direction', 'Frame direction', directionClauseForPrompt(project, scene, scene?.direction?.frameClause))]),
     productionMediumAddition(project),
-    addition('people-light', 'Lighting on people', peopleLightLine([project?.concept?.style, musicVideoDirectorLook(project)])),
+    addition('people-light', 'Lighting on people', peopleLightLine([shotCameraStyle(project, scene) || project?.concept?.style, musicVideoDirectorLook(project)])),
   ].filter(Boolean);
   const lookText = look.map((item) => item.text).join(', ');
   // The storyboard leads on its own lines, ahead of the long look blocks.

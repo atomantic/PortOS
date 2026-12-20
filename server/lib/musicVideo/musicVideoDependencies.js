@@ -10,6 +10,7 @@ import { activeShotColorMatch } from '../shotColorMatch.js';
 import { shotImageTreatment } from './musicVideoImageTreatments.js';
 import { isEndFrameImageEffect } from './musicVideoImageEffects.js';
 import { isCatalogMediaReferenceId, isLegacyCatalogReference, musicVideoClipConditioningReferences, musicVideoClipReferenceChoices, musicVideoPanelArtReferences, musicVideoSceneCastIds, musicVideoShotSheetCastIds } from './musicVideoConditioning.js';
+import { shotCameraStyle } from './musicVideoShotSheet.js';
 import { presentCharacterReferenceStates } from './musicVideoCharacterReferenceAge.js';
 
 export const MUSIC_VIDEO_DEPENDENCY_VERSION = 1;
@@ -128,10 +129,11 @@ const FRAME_UNKNOWN = 'Frame evidence was not recorded; review again';
 const textOf = (value) => (typeof value === 'string' ? value.trim() : '');
 const frameSlot = (slot) => (slot === 'end' ? 'end' : 'start');
 const framePromptText = (scene, slot) => textOf(frameSlot(slot) === 'end' ? scene?.endFramePrompt : scene?.framePrompt);
-const frameCameraValue = (scene) => ({
-  cameraId: scene?.shotSheet?.cameraId || null,
-  move: scene?.camera || null,
-});
+// A camera picture style joins only when set, so frames of other cameras keep their evidence.
+const frameCameraValue = (project, scene) => {
+  const style = shotCameraStyle(project, scene);
+  return { cameraId: scene?.shotSheet?.cameraId || null, move: scene?.camera || null, ...(style ? { style } : {}) };
+};
 const frameLocationValue = (scene) => textOf(scene?.shotSheet?.location) || null;
 const frameCastNames = (scene) => (Array.isArray(scene?.shotSheet?.characters) ? scene.shotSheet.characters : []).map(textOf).filter(Boolean).sort();
 // Stored data only, so capture and check agree whether or not the record carries its catalog check-in (#16274).
@@ -206,7 +208,7 @@ const frameRef = (scene, slot, role, value) => ({
 export function captureImageFrameDependencies(project, scene, { slot = 'start' } = {}) {
   const references = [
     frameRef(scene, slot, 'framePrompt', framePromptText(scene, slot)),
-    frameRef(scene, slot, 'frameCamera', frameCameraValue(scene)),
+    frameRef(scene, slot, 'frameCamera', frameCameraValue(project, scene)),
     frameRef(scene, slot, 'frameLocation', frameLocationValue(scene)),
     frameRef(scene, slot, 'frameCast', frameCastValue(project, scene)),
   ];
@@ -217,7 +219,7 @@ export function captureImageFrameDependencies(project, scene, { slot = 'start' }
 function readFrameReference(project, scene, ref) {
   if (!scene || !FRAME_ROLES[ref.role]) return null;
   const value = ref.role === 'framePrompt' ? framePromptText(scene, ref.assetId)
-    : ref.role === 'frameCamera' ? frameCameraValue(scene)
+    : ref.role === 'frameCamera' ? frameCameraValue(project, scene)
       : ref.role === 'frameLocation' ? frameLocationValue(scene)
         : ref.role === 'frameCast' ? frameCastValue(project, scene)
           : frameReferenceValue(scene);
