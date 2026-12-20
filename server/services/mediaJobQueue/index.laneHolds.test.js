@@ -96,13 +96,23 @@ describe('hosted provider lane holds', () => {
   });
 
   it.each([
-    ['a provider outage', 'HTTP 503 service unavailable'],
     ['a timeout', 'image generation timed out'],
     ['a content refusal', 'safety filter triggered'],
   ])('never counts %s toward a hold', async (_label, error) => {
     const ids = await submitMany(4, 'grok');
     for (const id of ids.slice(0, 3)) await failNext(id, error);
     await tick();
+    expect(mediaJobQueue.listVideoHolds()).toEqual([]);
+  });
+
+  // A busy provider is requeued by the transient-retry path (#24580), so one job
+  // fails repeatedly and is never counted toward the hold, even once its retries run out.
+  it('never counts a provider outage toward a hold', async () => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10, 10, 10, 10]);
+    const [id] = await submitMany(1, 'grok');
+    for (let attempt = 0; attempt < 5; attempt += 1) await failNext(id, 'HTTP 503 service unavailable');
+    await tick();
+    expect(mediaJobQueue.getJob(id).status).toBe('failed');
     expect(mediaJobQueue.listVideoHolds()).toEqual([]);
   });
 
