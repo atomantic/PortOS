@@ -48,6 +48,36 @@ describe('Image Gen queue lifecycle', () => {
     expect(mocks.setAvatar).toHaveBeenCalledWith('/data/images/avatar.png');
   });
 
+  it('completes a Codex still whose CLI hit resource_exhausted once, as one job that never failed (#24580)', async () => {
+    const { getSettings } = await import('../services/settings.js');
+    getSettings.mockResolvedValue({ imageGen: { mode: 'codex', codex: { enabled: true } } });
+    mediaJobQueue.setTransientRetryDelaysForTests([30, 30, 30, 30]);
+    // The adapter reports what the CLI runner emits when the child exits.
+    const outcomes = ['Codex generation failed: Exit code 1\nERROR: stream error: resource_exhausted'];
+    stubs.generateImageCodex.mockImplementation(async ({ jobId }) => {
+      const error = outcomes.shift();
+      setTimeout(() => (error
+        ? imageGenEvents.emit('failed', { generationId: jobId, mode: 'codex', error })
+        : imageGenEvents.emit('completed', { generationId: jobId, mode: 'codex', filename: `${jobId}.png`, path: `/data/images/${jobId}.png` })), 0);
+      return { jobId };
+    });
+    const failed = [];
+    const onFailed = job => failed.push(job.id);
+    mediaJobQueue.mediaJobEvents.on('failed', onFailed);
+    try {
+      const result = await api.post(`${base}/generate`).send({ prompt: 'A synthetic lighthouse', mode: 'codex' });
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      const { jobId } = result.body;
+      await waitFor(() => status(jobId) === 'completed');
+      expect(mediaJobQueue.listJobs({ kind: 'image' }).map(job => job.id)).toEqual([jobId]);
+      expect(mediaJobQueue.getJob(jobId)).toMatchObject({ transientAttempts: 1, result: { path: `/data/images/${jobId}.png` } });
+      expect(stubs.generateImageCodex).toHaveBeenCalledTimes(2);
+      expect(failed).toEqual([]);
+    } finally {
+      mediaJobQueue.mediaJobEvents.off('failed', onFailed);
+    }
+  });
+
   it('refuses external enqueue when the catalog changes after preparation', async () => {
     const project = { mediaMode: 'code-images-video', scenes: [{ sceneId: 's1' }], castAndSets: { source: 'catalog',
       catalogCheckin: { approved: true, problems: [], basis: 'original' } } };

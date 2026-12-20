@@ -259,13 +259,17 @@ function captureQueueSnapshot() {
   const canWriteOutcome = (job) => completionAdmitted || job.durabilityPending?.status !== 'completed';
   const hasDeferredCompletion = [...pendingTransitions.keys()].some((job) => !canWriteOutcome(job));
   // Strip non-serializable bits.
-  const serializable = live.map((job) => (canWriteOutcome(job) ? { ...job, ...job.durabilityPending } : job)).map(({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs, durabilityPending, imported, referenceImageFilenames, videoExecution, videoExecutions, cancelRequested, visualProfileFinishing }) =>
+  const serializable = live.map((job) => (canWriteOutcome(job) ? { ...job, ...job.durabilityPending } : job)).map(({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs, durabilityPending, imported, referenceImageFilenames, videoExecution, videoExecutions, cancelRequested, visualProfileFinishing, transientAttempts, transientRetryAt }) =>
     ({ id, kind, owner, status, queuedAt, startedAt, completedAt, params, result, error, position, progress, statusMsg, etaMs,
       ...((status === 'running' && visualProfileFinishing || kind === 'video-upscale' && params?.mode === 'topaz') && cancelRequested === true ? { cancelRequested: true } : {}),
       ...(imported === true ? { imported } : {}),
       ...(Array.isArray(referenceImageFilenames) ? { referenceImageFilenames } : {}),
       ...(videoExecution ? { videoExecution } : {}),
       ...(videoExecutions ? { videoExecutions } : {}),
+      // A busy-provider requeue (transientRetry.js): the attempt count, and the
+      // retry instant its lane holds for, survive a restart.
+      ...(Number.isSafeInteger(transientAttempts) && transientAttempts > 0 ? { transientAttempts } : {}),
+      ...(status === 'queued' && Number.isFinite(transientRetryAt) ? { transientRetryAt } : {}),
       ...(status !== 'completed' && durabilityPending?.status === 'completed' ? { durabilityPending } : {}) }),
   );
   const transitions = [...pendingTransitions].filter(([job]) => canWriteOutcome(job));

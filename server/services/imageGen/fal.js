@@ -532,7 +532,7 @@ async function runFal(job, jobId, {
     });
     if (job.status === 'complete') void autoDeleteHostedCopy('fal', 'image', meta.filename, { apiKey });
   } catch (err) {
-    await runner.failRun(job, entry, formatStepFailure(currentStep, err));
+    await runner.failRun(job, entry, formatStepFailure(currentStep, err), err);
   }
 }
 

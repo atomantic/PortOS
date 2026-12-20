@@ -22,6 +22,7 @@ import { readFile } from 'fs/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { markUnbilledSubmitRejection } from '../lib/provider/providerFailureEvidence.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { stripImageMetadataPreservingOrientation } from '../lib/image/imageClean.js';
 import { detectImageFormat } from '../lib/mimeTypes.js';
@@ -151,7 +152,7 @@ export async function submitHiggsfieldRequest({ apiKey, endpoint, body, signal }
   if (!res.ok || typeof payload?.request_id !== 'string') {
     if (res.ok || res.status >= 500) maintenance.markCurrentUnsettled();
     const detail = higgsfieldErrorDetail(payload);
-    throw new ServerError(`Higgsfield rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'HIGGSFIELD_SUBMIT_FAILED' });
+    throw markUnbilledSubmitRejection(new ServerError(`Higgsfield rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'HIGGSFIELD_SUBMIT_FAILED' }), res.status);
   }
   const requestBase = `${HIGGSFIELD_API_BASE}/requests/${encodeURIComponent(payload.request_id)}`;
   return {
