@@ -4,6 +4,7 @@ import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import Modal from '../ui/Modal.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
+import MediaImage from '../MediaImage.jsx';
 
 function Picture({ take, thumbnail = false }) {
   const url = useFileObjectUrl(take.file);
@@ -16,7 +17,8 @@ function Picture({ take, thumbnail = false }) {
     className: 'h-full w-full object-contain',
     onError: () => setFailed(src),
   };
-  if (!take.video) return <img {...props} loading={thumbnail ? 'lazy' : 'eager'} alt={thumbnail ? '' : take.name} />;
+  if (!take.video && thumbnail) return <MediaImage thumbnail {...props} loading="lazy" alt="" />;
+  if (!take.video) return <img {...props} loading="eager" alt={take.name} />;
   return (
     <video {...props} controls={!thumbnail} muted={thumbnail} playsInline preload="metadata"
       aria-hidden={thumbnail} aria-label={thumbnail ? undefined : take.name}>

@@ -16,6 +16,7 @@ import { trackAudioUrl } from '../../services/apiTracks.js';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
+import MediaImage from '../MediaImage.jsx';
 import CutEffectOverlay from './CutEffectOverlay.jsx';
 import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
 import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
@@ -234,7 +235,7 @@ function FilmStagePanel({
   );
 }
 
-function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, takes, onEdit, onOpenEditor }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, takes, onEdit, onOpenEditor }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -294,7 +295,7 @@ function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording
                 }`}
               >
                 <span className="grid h-7 w-10 place-items-center overflow-hidden rounded bg-port-bg">
-                  {posters.has(item.sceneId) ? <img src={posters.get(item.sceneId)} loading="lazy" alt="" className="h-full w-full object-cover" /> : <Clapperboard size={14} aria-hidden="true" />}
+                  {posters.has(item.sceneId) ? <MediaImage thumbnail src={posters.get(item.sceneId)} loading="lazy" alt="" className="h-full w-full object-cover" /> : <Clapperboard size={14} aria-hidden="true" />}
                 </span>
                 <span className="font-mono text-[11px] tabular-nums text-port-accent">{time(item.startSec)}</span>
                 <span className="min-w-0 truncate" title={`${item.sceneId} · ${item.direction || item.heading}`}>
