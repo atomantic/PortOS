@@ -6,6 +6,7 @@ import { PROGRAMMATIC_OUTPUT_COMPLETION_HEADING } from '../../lib/agent/agentSen
 import { CHECKOUT_WORKFLOWS, COMPLETION_MODES } from '../../lib/agent/agentCompletionMode.js';
 import { PR_COMPLETIONS } from '../../lib/prDisposition.js';
 import { DEFAULT_BRANCH_HEAD_GUIDANCE } from './reviewLifecycle.js';
+import { PATHS } from '../../lib/fileUtils.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 
 export const NO_CHANGE_AUDIT_GUIDANCE = 'This audit may legitimately conclude that no change is needed. First verify the data this audit owns against authoritative sources. If the audited data is current, leave the worktree clean and do not run the commit, push, PR, or review steps below; write the completion sentinel when this provider uses one, or exit without committing when it does not. If a change is needed, continue through the normal workflow below.';
@@ -66,13 +67,6 @@ const SENTINEL_WATCH_TAIL = 'PortOS watches this sentinel and finalizes the run 
  * "prints a sentinel path" and "says the write is permitted" one fact.
  */
 const TASK_OUTCOME_GUIDANCE = 'Write a JSON envelope with `summary` (your markdown report), `taskOutcome: { "status": "completed" | "no-action-needed" | "blocked" | "incomplete", "reason": "specific evidence or blocker" }`, and the existing `payload` when your task requires one. Use completed for finished deliverables, no-action-needed for verified stand-downs, blocked for unmet prerequisites, and incomplete for unfinished work. For a claim that needs no code or PR, use no-action-needed even when your only action was closing the issue. For a selected or bound issue, record its number, live state, and why no actionable work remains in reason and summary. An unpinned GitHub picker with an exhausted queue and no owned or retained delivery can report no-action-needed without selecting an issue. PortOS verifies the queue and ownership before accepting that result. For selected or bound issues, the server independently verifies the issue and either its merged closing PR, a repository operator\'s closure, or its current `blocked` or `needs-input` label applied by a repository operator with a clean checkout fully contained in the live default branch. An operator-parked issue stays open for its documented unblock condition; completing this attempt does not resolve the underlying defect. Agent prose or an unverified label alone does not pass. Use no-action-needed for this verified stand-down, not blocked; explicit runtime, approval, and cleanup recovery remain separate. Unfinished work resumes automatically within the existing retry/spawn budget. Recovery goes inside taskOutcome: `recovery: { "mode": "cleanup" }` only when repository cleanup alone remains after verified delivery (the server owns it once this run releases ownership; never for unmerged PRs, red validation, missing deliverables or unresolved findings); status blocked with `recovery: { "mode": "runtime", "prUrl": "https://github.com/owner/repository/pull/123", "requiredCommit": "<full merged PR head or merge commit>" }` for a PortOS investigation whose merged fix must be running before verification (the server checks boot ancestry and waits for the idle update policy, keeping budgets; never restart or force an update yourself); `recovery: { "mode": "approval", "options": ["concrete option and consequence", "alternative and consequence"] }` only when proceeding needs a human safety or preference decision, explained in reason, never for routine mechanical recovery. Process exit and writing this file do not prove task achievement. Preserve unfinished work and name what remains in the reason.';
-
-/**
- * One-line node program that assembles the completion envelope from plain-text files (argv: sentinel path, temp dir,
- * status). `audit.json` (a raw report object, never a string) becomes the top-level `auditQuality` key when present;
- * JSON.parse rejects a malformed report before the sentinel is written.
- */
-export const SENTINEL_SERIALIZER = "const fs=require(\"fs\"),[p,d,status]=process.argv.slice(1),r=f=>fs.readFileSync(d+\"/\"+f,\"utf8\").trim(),e={summary:r(\"summary.md\"),taskOutcome:{status,reason:r(\"reason.txt\")}};if(fs.existsSync(d+\"/audit.json\"))e.auditQuality=JSON.parse(r(\"audit.json\"));fs.writeFileSync(p,JSON.stringify(e))";
 
 const sentinelCompletionSection = (notice, writeInstruction) =>
   [notice, '', `${writeInstruction} ${SENTINEL_WATCH_TAIL}`, '', TASK_OUTCOME_GUIDANCE, '', SENTINEL_WRITE_PERMISSION_NOTE].join('\n');
@@ -524,7 +518,7 @@ export function buildAuditOutputCompletionSection(task, sentinelPath) {
   if (!isAuditTaskType(category)) return '';
   return `## Required audit assessment handoff
 Before writing the completion sentinel, prepare the validated QUALITY_AUDIT_JSON report described in the audit instructions for category "${category}".
-Put the report in the sentinel without nesting JSON inside a JSON string: write exactly one report object (plain JSON, no \`QUALITY_AUDIT_JSON:\` prefix) to \`"$D/audit.json"\` with a quoted heredoc, in the same bash block as the sentinel-writing steps and before the \`node -e\` command, which then emits it as the top-level \`auditQuality\` key of the JSON completion envelope at \`${sentinelPath}\`. Then stop. If you write the envelope by other means, set \`auditQuality\` to the report object, or as a legacy fallback include exactly one single-line QUALITY_AUDIT_JSON: {...} line in the \`summary\` string. The report's inner JSON "summary" field must contain plain assessment prose only, with no QUALITY_AUDIT_JSON: or AUDIT_SLICE: lines. Keep one AUDIT_SLICE: line in the human summary. This applies to every provider, including agents that normally finish by exiting.
+Put the report in the sentinel without nesting JSON inside a JSON string: write exactly one report object (plain JSON, no \`QUALITY_AUDIT_JSON:\` prefix) to \`"$D/audit.json"\` with a quoted heredoc, in the same bash block as the sentinel-writing steps and before the \`node\` command, which then emits it as the top-level \`auditQuality\` key of the JSON completion envelope at \`${sentinelPath}\`. Then stop. If you write the envelope by other means, set \`auditQuality\` to the report object, or as a legacy fallback include exactly one single-line QUALITY_AUDIT_JSON: {...} line in the \`summary\` string. The report's inner JSON "summary" field must contain plain assessment prose only, with no QUALITY_AUDIT_JSON: or AUDIT_SLICE: lines. Keep one AUDIT_SLICE: line in the human summary. This applies to every provider, including agents that normally finish by exiting.
 The report is required even when no issues are filed or no code changes are needed. A successful issue or PR does not supply a quality assessment. A final response alone is not enough: PortOS reads the sentinel file to save the dashboard score.
 Preserve the report when following the summary template above; the template's length guidance does not replace this required output. If assessment is unavailable, use sliceScore:null and explain the missing evidence rather than inventing a score.`;
 }
@@ -583,21 +577,18 @@ export function buildSentinelWriteSteps(stepNumber, sentinelPath, sentinelTail) 
     `   Include in the summary: ${sentinelTail.trim()}`,
     `   ${SENTINEL_WRITE_PERMISSION_NOTE}`,
     '',
-    '   Never hand-write the JSON envelope: put each human-readable part in a plain-text file through a quoted heredoc (no escaping needed, markdown and quotes are fine), then let `node` serialize the envelope with `JSON.stringify`.',
-    '',
     '   ```bash',
     '   D=$(mktemp -d)',
     "   cat > \"$D/summary.md\" <<'EOF'",
     '   ## Summary',
-    '   <what was accomplished or remains unfinished>',
+    '   <accomplished or unfinished>',
     '   ## Changes',
-    '   <changes and verification>',
+    '   <changes, verification>',
     '   EOF',
     "   cat > \"$D/reason.txt\" <<'EOF'",
     '   <evidence or blocker>',
     '   EOF',
-    `   node -e '${SENTINEL_SERIALIZER}' "${sentinelPath}" "$D" <completed|no-action-needed|blocked|incomplete>`,
-    '   rm -rf "$D"',
+    `   node "${PATHS.installRoot}/server/scripts/write-completion-sentinel.mjs" "${sentinelPath}" "$D" <completed|no-action-needed|blocked|incomplete>`,
     '   ```'
   ];
 }
