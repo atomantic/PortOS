@@ -157,18 +157,20 @@ describe('Music Video track choices', () => {
   });
 
   // Uniquely catches a deleted song surfacing as its raw id, or flashing as deleted while the library loads.
-  it('names a deleted track instead of showing its id, and only once the library has loaded', () => {
+  it('names a deleted track instead of showing its id, and only once the library has loaded', async () => {
     const gone = { id: 'example-project', trackId: 'track-deleted-id' };
     const panel = (state, list) => (
       <TrackPanel project={gone} tracks={list} trackLibrary={{ state, items: list }}
         trackName={(id) => trackLabel(list, state, id)} youtube={youtube} onChangeTrack={vi.fn()} onProjectUpdated={vi.fn()} />
     );
     const { rerender } = render(panel('loading', []));
+    await act(async () => {});
     expect(screen.queryByText('Deleted track')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Choose another track' })).toBeNull();
     expect(screen.queryByText(/track-deleted-id/)).toBeNull();
 
     rerender(panel('ready', tracks));
+    await act(async () => {});
     expect(screen.getByText('Deleted track')).toBeInTheDocument();
     expect(screen.queryByText(/track-deleted-id/)).toBeNull();
     const select = screen.getByRole('combobox', { name: 'Change track' });
@@ -176,9 +178,10 @@ describe('Music Video track choices', () => {
     expect(select).toHaveFocus();
   });
 
-  it('offers no replacement action for a project whose track still exists', () => {
+  it('offers no replacement action for a project whose track still exists', async () => {
     render(<TrackPanel project={project} tracks={tracks} trackLibrary={{ state: 'ready', items: tracks }}
       trackName={(id) => trackLabel(tracks, 'ready', id)} youtube={youtube} onChangeTrack={vi.fn()} onProjectUpdated={vi.fn()} />);
+    await act(async () => {});
     expect(screen.getByText('Example Song')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Choose another track' })).toBeNull();
   });
