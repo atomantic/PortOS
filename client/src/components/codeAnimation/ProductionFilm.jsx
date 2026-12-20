@@ -18,6 +18,7 @@ import {
   trustImportedFilmSource,
   listProductionFilmHistory,
 } from '../../services/apiCodeAnimation.js';
+import RecordThreadsStrip from '../threads/RecordThreadsStrip.jsx';
 import BlenderFilmPanel from '../musicVideo/BlenderFilmPanel.jsx';
 import FilmLivePreview from '../musicVideo/blender/FilmLivePreview.jsx';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
@@ -88,6 +89,7 @@ export default function ProductionFilm() {
   return <div className="min-w-0 space-y-4">
     <Link to="/code-animation/production" className="text-port-accent">All Production projects</Link>
     <h2 className="text-lg font-semibold">{project.title}</h2>
+    <RecordThreadsStrip kind="code-animation-film" id={filmId} label={project.title} />
     <div className="flex flex-wrap items-center gap-3">
       <a className={buttonCls} href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download>Export Film bundle (preview)</a>
       <span className="text-xs text-port-text-muted">Preview, not a full backup. Includes the workspace, rendered takes, soundtrack, history and linked Catalog media; external dependencies need review.</span>

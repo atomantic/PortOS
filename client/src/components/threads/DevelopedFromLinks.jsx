@@ -18,7 +18,8 @@ export default function DevelopedFromLinks({ kind, id }) {
   const seen = new Set();
   for (const thread of items) {
     for (const ref of thread.refs || []) {
-      const url = ref.kind === 'brain.idea' ? threadRefUrl(ref.kind, ref.id) : null;
+      const url = ref.kind === 'brain.idea' ? threadRefUrl(ref.kind, ref.id)
+        : ref.kind === 'catalog.ingredient' ? threadRefUrl(ref.kind, ref.id, { catalogType: 'idea' }) : null;
       if (!url || seen.has(url)) continue;
       seen.add(url);
       links.push({ url, label: ref.label || ref.id });

@@ -1147,6 +1147,13 @@ it('returns to the music video that opened a cast member to revise its look', as
 });
 
 describe('Catalog writing workspace', () => {
+  it('links the screenplays developed from an idea, but not from other types', async () => {
+    const record = { id: 'idea-1', name: 'Observatory', type: 'idea', tags: [], payload: { summary: 'x' }, refs: [], sources: [] };
+    getCatalogIngredientDetails.mockResolvedValue(detailsOf(record));
+    await renderPage('/catalog/idea/idea-1');
+    expect(await screen.findByRole('link', { name: 'Example film' })).toHaveAttribute('href', '/film/w1');
+  });
+
   it.each(['idea', 'scene', 'concept'])('reads and previews the %s draft without leaking images or changing saved text', async type => {
     const text = 'First **light**\n\n' + 'The sky darkens. '.repeat(300) + '\n\n![remote](https://example.invalid/image)';
     const record = { id: 'writing-test', name: 'Observatory', type, tags: ['sky'], payload: { summary: text, notes: 'At dusk' }, refs: [], sources: [] };

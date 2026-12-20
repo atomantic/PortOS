@@ -8,6 +8,7 @@ import { Link } from '../../../lib/router/index.js';
 import { ArrowLeft, Loader2, Save, Trash2 } from '../../icons';
 import AddToThreadButton from '../../threads/AddToThreadButton';
 import DevelopAsMenu from '../../threads/DevelopAsMenu';
+import DevelopedAsLinks from '../../threads/DevelopedAsLinks';
 import { CATALOG_BADGE_BY_ID } from '../../../lib/catalogTypes';
 
 export default function IngredientHeader({ heading, record, name, backPath, backLabel, isDirty, overlongVideoDescription, saving, saveDisabled, onSave, readOnly, onDelete, children }) {
@@ -76,6 +77,7 @@ export default function IngredientHeader({ heading, record, name, backPath, back
           )}
         </div>
       </div>
+      {record.type === 'idea' && <DevelopedAsLinks kind="catalog.ingredient" id={record.id} />}
     </header>
   );
 }

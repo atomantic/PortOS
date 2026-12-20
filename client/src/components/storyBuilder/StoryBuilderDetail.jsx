@@ -6,6 +6,7 @@ import {
   Palette, GitBranch, Map as MapIcon, Users, BookOpen, Clapperboard, Lightbulb,
 } from '../icons';
 import PageHeader from '../PageHeader';
+import RecordThreadsStrip from '../threads/RecordThreadsStrip.jsx';
 import PageSkeleton from '../ui/PageSkeleton';
 import Banner from '../ui/Banner';
 import TabPills, { TabPanel } from '../ui/TabPills';
@@ -274,6 +275,8 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                 onSessionFields={applySessionFields}
                 onUniverseUpdate={setUniverse}
               />
+              {/* After the step panel so the persistent stage keeps its height. */}
+              <RecordThreadsStrip kind="story-builder" id={session.id} label={session.title} className="mt-4" />
             </div>
           </TabPanel>
         </div>
