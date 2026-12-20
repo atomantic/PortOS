@@ -271,6 +271,16 @@ Follow each moving part against a fixed landmark. After trimming, verify
 that the cause is still visible before the reaction. Recheck neighboring
 cuts and distant returns whenever you replace a take.
 
+## Grok clips on a Mac whose Grok build cannot save them
+
+Some Grok builds on macOS (2.0.21 and 2.0.25 for image-to-video) refuse a restricted clip render after it is queued. PortOS reads the cached CLI version once (`grokRestrictedVideo` on `GET /api/video-gen/model-context`) and acts before queueing:
+
+- Production runs skip a Grok clip route this Mac cannot use and queue the shots on the pool's other routes. When Grok is the only clip route, the run halts with one line naming the shots, and Start refuses a pool that includes it.
+- Any other unattended Music Video submission (final upgrade, batch render) is refused with `GROK_UNATTENDED_CLIPS_UNAVAILABLE` instead of being queued.
+- The draft clip backend picker marks Grok "board renders only on this Mac". It stays selectable, because a render you start from the board runs through the operator runner.
+- A job that was refused this way shows "Render from the board" and "Choose another route" in place of Retry, and the retry endpoint answers 409.
+- The in-job refusal is logged as a handled skip, not an error.
+
 ## Compare takes
 
 Open **Compare takes** in a shot's **Clip** tab when it has two or more video
