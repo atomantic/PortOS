@@ -92,6 +92,7 @@ vi.mock('../services/apiProviders.js', () => ({
 vi.mock('../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
 vi.mock('../services/apiImageVideo.js', () => ({ generateImage: api.generateImage }));
 vi.mock('../services/apiCatalog.js', () => ({ listCatalogIngredientsByIds: api.listCatalogIngredientsByIds }));
+vi.mock('../services/apiBrainThreads.js', () => ({ listThreads: vi.fn(async () => ({ threads: [] })) }));
 
 // Some descendants import Socket.IO directly rather than via the shared
 // service. Keep the test boundary closed for either form of that dependency.
