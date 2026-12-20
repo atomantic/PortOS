@@ -429,3 +429,33 @@ it('shows an inline reason beside the disabled Run CTA when unavailable or uncon
   expect(screen.getByRole('button', { name: 'Run 2 checks now' })).toBeDisabled();
   expect(screen.getByText(/Select a provider and model/)).toBeInTheDocument();
 });
+
+it('surfaces provider load failure with a working retry', async () => {
+  const retry = vi.fn();
+  useProviderModels.mockReturnValue({ providers: [], selectedProviderId: '', selectedModel: '', availableModels: [], loading: false, error: new Error('x'), retry });
+  render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
+  await act(async () => {});
+  expect(useProviderModels).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
+  expect(screen.getAllByText('Providers could not be loaded.').length).toBeGreaterThan(0);
+  expect(screen.queryByText('Select a provider and model to run checks.')).toBeNull();
+  const alert = screen.getAllByRole('alert').find(el => el.textContent.includes('Providers could not be loaded.'));
+  fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+  expect(retry).toHaveBeenCalled();
+});
+
+it('dismisses a launch error from the checks-in-flight status', async () => {
+  useProviderModels.mockReturnValue({ providers: [], selectedProviderId: 'codex', selectedModel: 'gpt-5', availableModels: [], loading: false });
+  startMaintenanceRun.mockRejectedValue(new Error('launch failed'));
+  render(<MemoryRouter><AppQualityRunner app={app}>{(controls, status) => <><div data-testid="drawer">{controls}</div><div data-testid="status">{status}</div></>}</AppQualityRunner></MemoryRouter>);
+  fireEvent.click(await findEnabledByRole('button', { name: 'Run 2 checks now' }));
+  const status = screen.getByTestId('status');
+  expect(await within(status).findByText('launch failed')).toBeTruthy();
+  fireEvent.click(within(status).getByRole('button', { name: 'Dismiss' }));
+  expect(screen.queryByText('launch failed')).toBeNull();
+});
+
+it('shows an empty state for archived runs', async () => {
+  useProviderModels.mockReturnValue({ providers: [], selectedProviderId: 'codex', selectedModel: 'gpt-5', availableModels: [], loading: false });
+  render(<MemoryRouter initialEntries={['/x?qualityHistory=archived']}><AppQualityRunner app={app} /></MemoryRouter>);
+  expect(await screen.findByText('No archived runs yet.')).toBeTruthy();
+});
