@@ -28,13 +28,14 @@ describe('ImageGen Send to Video', () => {
       w: '1280',
       h: '720',
       musicVideo: 'mv-example',
+      musicVideoShot: 'scene-1',
       film: 'work-example',
       filmDraft: 'draft-example',
       filmShot: 'shot-example',
     });
   }
 
-  it('hands a gallery card still to Video Gen with its Music Video, Film shot and size', async () => {
+  it('hands a gallery card still to Video Gen with its Music Video shot, Film shot and size', async () => {
     state.mediaCardFactory = ({ item, onSendToVideo }) => (
       <button type="button" onClick={() => onSendToVideo(item)}>Send {item.filename}</button>
     );

@@ -1,7 +1,7 @@
 /** Track catalog records in the PostgreSQL backend. */
 import { createLwwRecordDbBackend } from '../../lib/lwwRecordStore.js';
 import { query } from '../../lib/db.js';
-import { applyTrackPatch, buildTrackRecord, mergeTrackRecord, sanitizeTrack, summarizeTrack } from './logic.js';
+import { applyTrackPatch, buildTrackRecord, mergeTrackRecord, sanitizeTrack, summarizeTrack, TRACK_SEARCH_LYRICS_MAX } from './logic.js';
 
 export const {
   list: listTracks,
@@ -47,4 +47,17 @@ export async function listTrackSummaries() {
        FROM tracks WHERE deleted = FALSE ORDER BY created_at ASC`,
   );
   return rows.map(summarizeTrack).filter(Boolean);
+}
+
+/** ⌘K projection: the summary fields plus the first lyric characters, never the take history. */
+export async function listTrackSearchRows() {
+  const { rows } = await query(
+    `SELECT id, title,
+            data->>'artist' AS artist,
+            LEFT(data->>'lyrics', $1) AS lyrics,
+            COALESCE(data->>'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "createdAt"
+       FROM tracks WHERE deleted = FALSE ORDER BY created_at ASC`,
+    [TRACK_SEARCH_LYRICS_MAX],
+  );
+  return rows.map(row => ({ ...row, artist: row.artist ?? '', lyrics: row.lyrics ?? '' }));
 }

@@ -83,6 +83,9 @@ describe('buildSceneClipRequest', () => {
     // The card's "Note on the last take" switch rides the request only when it is off (#24578).
     expect(typed.body.musicVideo).not.toHaveProperty('takeNote');
     expect(request(settings, { card: { takeNote: false } }).body.musicVideo.takeNote).toBe(false);
+    // So does the "People in frame" switch (#24712).
+    expect(typed.body.musicVideo).not.toHaveProperty('castLock');
+    expect(request(settings, { card: { castLock: false } }).body.musicVideo.castLock).toBe(false);
   });
 
   it('uses project-default LTX references when the saved greybox set is omitted', () => {

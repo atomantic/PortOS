@@ -5,16 +5,19 @@
 // unsaved text it raises `elsewhere` and leaves the buffer alone until the director chooses. Reads wait while this page has a
 // write in flight, so an older read cannot move a slot revision backwards under a save.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
 import { filmTakeAdditions, insertFilmTake } from '../../lib/filmScript';
+import { plural } from '../../lib/formatters';
 import toast from '../ui/Toast';
 
 const EVENT = 'writers-room:work-changed';
 const SLOTS = ['soundtrack', 'finishing', 'previz'];
 const PARTS = new Set(['body', 'meta', ...SLOTS]);
+// Renders skipped by one batch arrive as separate events; one toast covers those within this window.
+const SKIP_TOAST_MS = 400;
 const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle'];
 
 /** Replace the named slots of the matching draft(s) with the fresh copy; a null draftId means every draft. */
@@ -99,7 +102,25 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     flush();
   }, [flush]);
 
+  const skipped = useRef({ count: 0, timer: null });
+  useEffect(() => () => clearTimeout(skipped.current.timer), []);
+  const noteSkipped = () => {
+    const pending = skipped.current;
+    pending.count += 1;
+    if (pending.timer) return;
+    pending.timer = setTimeout(() => {
+      const { count } = pending;
+      pending.count = 0;
+      pending.timer = null;
+      toast(`${plural(count, 'render')} finished for an earlier version and stayed in Media History.`, { icon: 'ℹ️' });
+    }, SKIP_TOAST_MS);
+  };
+
   useSocketEvent(EVENT, (payload) => {
+    if (payload?.workId === latest.current.work.id && payload.part === 'take-skipped') {
+      noteSkipped();
+      return;
+    }
     if (payload?.workId === latest.current.work.id && PARTS.has(payload.part)) request(payload.part, payload.draftId ?? null);
   }, { reconcile: () => request('all') });
 

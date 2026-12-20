@@ -147,6 +147,12 @@ router.post('/works/:id/film-otio-export', asyncHandler(async (req, res) => {
   } finally { res.off('close', onClose); }
 }));
 
+router.get('/works/:id/film-cuts', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listFilmCuts } = await import('../services/writersRoom/filmChapterCut.js');
+  res.json(await listFilmCuts(req.params.id));
+}));
+
 // Film stills batch (#24606): stills in flight, a no-queue preview for the confirm panel, then the queue.
 router.get('/works/:id/film/stills', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

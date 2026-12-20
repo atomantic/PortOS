@@ -116,6 +116,10 @@ describe('MakingOfStage', () => {
     expect(screen.getByText('Part 2 of 2')).toBeTruthy();
     expect(screen.getByText('Fixed final take')).toBeTruthy();
 
+    // Media tiles load the small derivative of an image, not the original.
+    expect(document.querySelector('img[src="/data/image-thumbnails/fail-frame.webp"]')).not.toBeNull();
+    expect(document.querySelector('img[src="/data/images/fail-frame.png"]')).toBeNull();
+
     fireEvent.click(screen.getByRole('button', { name: /New post/i }));
     fireEvent.change(screen.getByLabelText('Post title'), { target: { value: 'Prop continuity breakdown' } });
     fireEvent.click(screen.getByRole('button', { name: /Create post/i }));

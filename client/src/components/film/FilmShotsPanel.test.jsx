@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { FilmShotsPanel } from './FilmBoard.jsx';
+import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 
 const scene = (sceneId, startSec) => ({
   sceneId, startSec, endSec: startSec + 4, estimated: false, direction: '', heading: sceneId,

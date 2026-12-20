@@ -12,7 +12,7 @@ import { listWritersRoomWorks } from '../../../services/apiWritersRoom.js';
 import { listCreativeDirectorProjects } from '../../../services/apiCreativeDirector.js';
 import { imageSrcForJob, videoPosterForJob } from '../../../lib/creativeDirectorPreview.js';
 import {
-  CREATIVE_SUITES, buildCreativeRows, creativeProjectPath, creativeProjectStatusLabel,
+  CREATIVE_SUITES, buildCreativeRows, creativeFilmGlance, creativeProjectPath, creativeProjectStatusLabel,
 } from '../../../lib/creativeProjectPhase.js';
 import { timeAgo } from '../../../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../../../lib/safeStorage';
@@ -46,7 +46,10 @@ const fetchFilm = async () => asPage(await listWritersRoomWorks({ kind: 'screenp
 const fetchCreativeDirector = async () => asPage(await listCreativeDirectorProjects({ view: 'summary', silent: true }));
 
 function rowIdentity(suite, project) {
-  if (suite === 'film') return { name: project.title, poster: null };
+  if (suite === 'film') {
+    const glance = creativeFilmGlance(project);
+    return { name: project.title, poster: glance?.poster ?? null, detail: glance?.detail ?? null };
+  }
   if (suite === 'creative-director') {
     const preview = project.renderPreview;
     const poster = preview?.kind === 'video' ? videoPosterForJob(preview.jobId)
@@ -58,7 +61,7 @@ function rowIdentity(suite, project) {
 
 function Row({ row, lastSeen }) {
   const { suite, project, phase } = row;
-  const { name, poster } = rowIdentity(suite, project);
+  const { name, poster, detail } = rowIdentity(suite, project);
   const status = creativeProjectStatusLabel(suite, project);
   const updated = Date.parse(project.updatedAt);
   const changed = lastSeen != null && Number.isFinite(updated) && updated > lastSeen;
@@ -71,7 +74,7 @@ function Row({ row, lastSeen }) {
       >
         <div className="w-14 aspect-video shrink-0 rounded overflow-hidden bg-port-bg border border-port-border flex items-center justify-center text-gray-600">
           {poster
-            ? <MediaImage src={poster} alt="" className="w-full h-full object-cover" />
+            ? <MediaImage src={poster} thumbnail={suite === 'film'} alt="" className="w-full h-full object-cover" />
             : <Clapperboard size={16} aria-hidden="true" />}
         </div>
         <div className="min-w-0 flex-1">
@@ -84,6 +87,7 @@ function Row({ row, lastSeen }) {
             {status && <span className="text-gray-400">· {status}</span>}
             <span className="hidden @sm:inline">· {timeAgo(project.updatedAt, '')}</span>
           </div>
+          {detail && <div className="text-xs text-gray-400 truncate">{detail}</div>}
         </div>
         {waiting && <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-port-warning/15 text-port-warning">Waiting on you</span>}
       </Link>

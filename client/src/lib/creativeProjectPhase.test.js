@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCreativeRows, creativeProjectPath, creativeProjectPhase, creativeProjectStatusLabel } from './creativeProjectPhase.js';
+import { buildCreativeRows, creativeFilmGlance, creativeProjectPath, creativeProjectPhase, creativeProjectStatusLabel } from './creativeProjectPhase.js';
 
 describe('creativeProjectPhase', () => {
   it.each([
@@ -56,5 +56,16 @@ describe('buildCreativeRows', () => {
       'creative-director': [{ id: 'cd-paused', status: 'paused', updatedAt: '2025-06-01T00:00:00Z' }],
     });
     expect(rows.map((r) => r.project.id)).toEqual(['cd-paused', 'mv-wait', 'f-new', 'mv-old']);
+  });
+});
+
+describe('creativeFilmGlance', () => {
+  it('gives the poster path and a picture-coverage line, and nothing without a summary', () => {
+    const film = { shots: 12, runtimeSec: 60, poster: 'a b.png', byStatus: { none: 4, still: 8 } };
+    expect(creativeFilmGlance({ film })).toEqual({ poster: '/data/images/a%20b.png', detail: '8 of 12 shots have a picture' });
+    expect(creativeFilmGlance({ film: { ...film, shots: 1, byStatus: { none: 0, still: 1 } } }).detail).toBe('1 of 1 shot has a picture');
+    expect(creativeFilmGlance({ film: { ...film, poster: null } }).poster).toBeNull();
+    expect(creativeFilmGlance({})).toBeNull();
+    expect(creativeFilmGlance({ film: { shots: 0, runtimeSec: 0 } })).toBeNull();
   });
 });

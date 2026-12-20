@@ -11,6 +11,7 @@ import { usePreviewFonts } from '../CoverLetteringPanel.jsx';
 import PublishCard from './PublishCard.jsx';
 import { groupSources } from './sourceGroups.js';
 import ListLoadError from '../../ui/ListLoadError';
+import MediaImage from '../../MediaImage';
 
 const PAINT_NOTE_LIMIT = 1500;
 
@@ -206,7 +207,7 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
                     <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => make(s)} disabled={busy || needsTitle}
                       aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the thumbnail from ${s.label}`} title={s.label}
                       className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
-                      <img src={s.src} alt="" loading="lazy" className="w-full aspect-video object-cover" />
+                      <MediaImage thumbnail src={s.src} alt="" loading="lazy" className="w-full aspect-video object-cover" />
                     </button>
                   ))}
                 </div>

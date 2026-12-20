@@ -11,6 +11,7 @@ import { memo } from 'react';
 import { Music, Trash2 } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
+import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
 import { assetUrl, clampTrim, fitFadePatch, MAX_FADE_SEC, segmentDuration } from '../../lib/videoTimelineModel';
 
 /**
@@ -68,6 +69,21 @@ export const FadeFields = memo(function FadeFields({ idPrefix, entry, duration, 
         id={`${idPrefix}-fade-out`} label="Fade out (s)" value={entry.fadeOutSec ?? 0} max={max}
         onCommit={(n) => onCommit({ fadeOutSec: n })}
       />
+    </div>
+  );
+});
+
+/**
+ * A segment's own Film Look from Film, read-only: editing looks stays in Film.
+ * Clear drops it so the render grades that segment with the film-wide look only.
+ */
+export const SegmentLookChip = memo(function SegmentLookChip({ look, onClear }) {
+  if (!look) return null;
+  const name = FILM_LOOK_PRESETS.find((preset) => preset.id === look.preset)?.label || 'Custom';
+  return (
+    <div className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
+      <span>Look: {name}</span>
+      <button type="button" onClick={onClear} aria-label="Clear this segment's look" className="px-1 text-gray-400 hover:text-white">Clear</button>
     </div>
   );
 });
@@ -146,6 +162,7 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             id="segment-volume" label="Volume (×)" value={selectedSegment.volume ?? 1} max={MAX_VOLUME}
             onCommit={(n) => patchLane('segment', selectedSegment._key, () => ({ volume: n }))}
           />
+          <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }))} />
           <RemoveButton label="Remove from timeline" onClick={() => removeFromLane('segment', selectedSegment._key)} />
         </>
       )}
@@ -164,6 +181,7 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             duration={segmentDuration(selectedSegment)}
             onCommit={(patch) => patchLane('segment', selectedSegment._key, (s) => fitFadePatch(s, patch, segmentDuration(s)))}
           />
+          <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }))} />
           <RemoveButton label="Remove from timeline" onClick={() => removeFromLane('segment', selectedSegment._key)} />
         </>
       )}

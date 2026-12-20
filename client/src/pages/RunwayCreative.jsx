@@ -2,6 +2,8 @@ import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextar
 import { useEffect, useRef, useState } from 'react';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
 import { loadTasks, makeRoom, saveTasks, TASKS_KEY } from '../lib/runwayCreativeTasks.js';
+import { parseRunwayCreativeRemix, runwayCreativeRemixForm } from '../lib/runwayCreativeRemix.js';
+import { fetchMediaRecord } from '../components/media/mediaDetail.js';
 import RunwayCreativeTaskCard from './RunwayCreativeTaskCard.jsx';
 import {
   runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
@@ -14,6 +16,7 @@ const REFERENCE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:png|jpe?g|webp)$/i;
 const REFERENCE_MAX_BYTES = 16 * 1024 * 1024;
 
 const OPTIONS = { silent: true };
+const REMIX_MISSING = 'That result is no longer in Media History, so it cannot be remixed.';
 const button = 'rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
 const field = 'w-full rounded border border-port-border bg-port-bg px-3 py-2';
 
@@ -55,6 +58,13 @@ export default function RunwayCreative() {
   const [error, setError] = useState(null);
   const pending = useRef(false);
   const initial = useRef(null);
+  // A Remix hand-off: the stored record waits here until the catalog is loaded, then fills the form once.
+  const [remixSource, setRemixSource] = useState(null);
+  const [remixNote, setRemixNote] = useState(null);
+  // True from reading a remix URL until its record fills the form, so the form never shows blank first.
+  const [remixPending, setRemixPending] = useState(false);
+  const remixLoad = useRef(null);
+  const loadModelsForRemix = useRef(false);
 
   const tasksRef = useRef(tasks);
   const commitTasks = (next) => {
@@ -86,7 +96,15 @@ export default function RunwayCreative() {
       const code = currentUrl.searchParams.get('code');
       const state = currentUrl.searchParams.get('state');
       const refused = currentUrl.searchParams.has('error');
-      if (code || state || refused) window.history.replaceState(window.history.state, '', currentUrl.pathname);
+      const remixParam = currentUrl.searchParams.get('remix');
+      if (code || state || refused || remixParam !== null) window.history.replaceState(window.history.state, '', currentUrl.pathname);
+      // Read once; an OAuth return in progress owns the URL, so a remix beside it is ignored.
+      const remix = code || state || refused ? null : parseRunwayCreativeRemix(remixParam);
+      if (remix) {
+        setRemixPending(true);
+        loadModelsForRemix.current = true;
+        remixLoad.current = { kind: remix.kind, request: fetchMediaRecord(remix.kind, remix.ref) };
+      }
       initial.current = Promise.resolve().then(() => {
         if (refused) throw new Error('Runway sign-in was not completed. Choose Connect to try again.');
         return code && state ? runwayCreativeCallback({ code, state, origin: currentUrl.origin }, OPTIONS) : runwayCreativeStatus(OPTIONS);
@@ -96,6 +114,17 @@ export default function RunwayCreative() {
       (status) => { if (current) setConnected(status.connected); },
       (err) => { if (current) { setConnected(false); setError(err.message); } },
     );
+    const load = remixLoad.current;
+    if (load) {
+      load.request.then(
+        (record) => {
+          if (!current) return;
+          if (record) setRemixSource({ kind: load.kind, record });
+          else { setRemixPending(false); setError(REMIX_MISSING); }
+        },
+        (err) => { if (current) { setRemixPending(false); setError(err.message || REMIX_MISSING); } },
+      );
+    }
     return () => { current = false; };
   }, []);
 
@@ -180,13 +209,51 @@ export default function RunwayCreative() {
     if (url.origin !== 'https://mcp.runwayml.com' || url.pathname !== '/authorize') throw new Error('Runway returned an unexpected sign-in address.');
     window.location.assign(url.href);
   });
-  const refreshModels = () => act(async () => {
+  const loadModels = async () => {
     setModels(null);
     setCatalogStatus(null);
     const result = await runwayCreativeModels(OPTIONS);
     setCatalogStatus(result.catalog?.status ?? 'unavailable');
     if (result.catalog?.status === 'ready') setModels(result.models);
+  };
+  const refreshModels = () => act(loadModels);
+  // Remix from one of this page's saved results: the same lookup the URL hand-off uses.
+  const remixResult = (item) => act(async () => {
+    const target = parseRunwayCreativeRemix(item.key);
+    const record = target && await fetchMediaRecord(target.kind, target.ref);
+    if (!record) throw new Error(REMIX_MISSING);
+    if (!models) await loadModels();
+    setRemixSource({ kind: target.kind, record });
   });
+  // A remix arriving by URL loads the catalog itself, since the form (and the model check) needs it.
+  useEffect(() => {
+    if (!remixPending || connected !== true || models || !loadModelsForRemix.current) return;
+    loadModelsForRemix.current = false;
+    void refreshModels();
+  }, [remixPending, connected, models]);
+  // Fill the form from the record once the catalog is known. It never submits; the user reviews and generates.
+  useEffect(() => {
+    if (!remixSource || !models) return;
+    const form = runwayCreativeRemixForm(remixSource.kind, remixSource.record, models);
+    setKind(form.kind);
+    setModel(form.model);
+    setPrompt(form.prompt);
+    setRatio(form.ratio);
+    setVideoRatio(form.videoRatio);
+    setResolution(form.resolution);
+    setDuration(form.duration);
+    setAudio(form.audio);
+    setStartFrame(form.startFrame);
+    setEndFrame(form.endFrame);
+    setStills(form.stills);
+    setReferenceTaskId('');
+    setReferenceFile(null);
+    setStillError(null);
+    setError(null);
+    setRemixNote(form.modelGone ? 'That model is no longer offered. Choose another model before generating.' : null);
+    setRemixSource(null);
+    setRemixPending(false);
+  }, [remixSource, models]);
   const showPreview = () => act(async () => {
     setPreview({ key: requestKey, ...await runwayCreativePreview(previewInput, OPTIONS) });
   });
@@ -226,21 +293,22 @@ export default function RunwayCreative() {
           </div>
           {catalogStatus === 'stale' && <p role="status">Runway returned an out-of-date model catalog. Refresh models to check current access.</p>}
           {catalogStatus === 'unavailable' && <p role="status">Runway could not verify which models this workspace can use. Refresh models to try again.</p>}
-          {models && (
+          {models && !remixPending && (
             <form onSubmit={generate} className="flex flex-col gap-3">
               <label className="space-y-1" htmlFor="runway-creative-kind">Output
-                <select id="runway-creative-kind" className={field} value={kind} onChange={(event) => { setKind(event.target.value); setModel(''); }}>
+                <select id="runway-creative-kind" className={field} value={kind} onChange={(event) => { setKind(event.target.value); setModel(''); setRemixNote(null); }}>
                   <option value="video">Video</option>
                   <option value="image">Image</option>
                   <option value="audio">Audio (voice or soundtrack)</option>
                 </select>
               </label>
               <label className="space-y-1" htmlFor="runway-creative-model">Model
-                <select id="runway-creative-model" className={field} value={selected} onChange={(event) => setModel(event.target.value)}>
+                <select id="runway-creative-model" className={field} value={selected} onChange={(event) => { setModel(event.target.value); setRemixNote(null); }}>
                   {!choices.length && <option value="">No compatible models returned</option>}
                   {choices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
                 </select>
               </label>
+              {remixNote && <p role="status" className="text-sm text-port-warning">{remixNote}</p>}
               {kind === 'audio' && !choices.length && <p role="status">This Runway workspace did not advertise a compatible Seed Audio model.</p>}
               {kind === 'image' && choice && (
                 <>
@@ -371,7 +439,7 @@ export default function RunwayCreative() {
           )}
           <GalleryImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addStill} />
           {tasks.map(item => (
-            <RunwayCreativeTaskCard key={item.id} task={item} busy={busy} act={act} onChange={(value) => changeTask(item.id, value)} />
+            <RunwayCreativeTaskCard key={item.id} task={item} busy={busy} act={act} onChange={(value) => changeTask(item.id, value)} onRemix={() => remixResult(item)} />
           ))}
         </>
       )}

@@ -11,7 +11,9 @@ import {
   assetPathFor,
   fitFades,
   segmentDuration,
+  timelineFinishing,
 } from './segments.js';
+import { filmLookPreset } from '../../lib/film/filmLook.js';
 
 const CLIP_A = '11111111-1111-4111-8111-111111111111';
 const CLIP_B = '22222222-2222-4222-8222-222222222222';
@@ -304,5 +306,41 @@ describe('asset extension gate', () => {
     expect(() => validateSegments([{ type: 'still', assetKind: 'images', assetFile: 'PLATE.PNG', durationSec: 2 }])).not.toThrow();
     expect(() => validateOverlays([{ assetKind: 'images', assetFile: 'logo.webp', startSec: 0, durationSec: 2 }])).not.toThrow();
     expect(() => validateAudio({ tracks: [{ assetKind: 'audio', assetFile: 'vo.wav', startSec: 0, durationSec: 2 }] })).not.toThrow();
+  });
+});
+
+describe('segment filmLook and timelineFinishing', () => {
+  const look = (id) => filmLookPreset(id);
+  const clip = (clipId, filmLook) => ({ type: 'clip', clipId, inSec: 0, outSec: 2, ...(filmLook ? { filmLook } : {}) });
+  // Resolved lane shape: `index` points at the stored segment, `duration` is its cut length.
+  const resolved = (segments) => segments.map((s, index) => ({ index, duration: segmentDuration(s) }));
+
+  it('persists a normalized look through validate and normalizeProject, and drops garbage', () => {
+    const [kept, junk] = validateSegments([clip(CLIP_A, look('polaroid')), { ...clip(CLIP_B), filmLook: 'nope' }]);
+    expect(kept.filmLook).toEqual(look('polaroid'));
+    expect(junk).not.toHaveProperty('filmLook');
+    const normalized = normalizeProject({ id: 'p', segments: [kept] });
+    expect(normalized.segments[0].filmLook).toEqual(look('polaroid'));
+  });
+
+  it('moves a look with its segment when the segment is reordered', () => {
+    const lane = validateSegments([clip(CLIP_A), { ...clip(CLIP_B, look('polaroid')), outSec: 3 }, clip(CLIP_A)]);
+    const reordered = [lane[0], lane[2], lane[1]];
+    const out = timelineFinishing({ segments: reordered, finishing: { filmLook: null } }, resolved(reordered));
+    expect(out.scenes).toEqual([{ startSec: 4, endSec: 7, filmLook: look('polaroid') }]);
+  });
+
+  it('leaves no window for a deleted segment', () => {
+    const lane = validateSegments([clip(CLIP_A), clip(CLIP_B, look('polaroid'))]);
+    const remaining = [lane[0]];
+    expect(timelineFinishing({ segments: remaining, finishing: { filmLook: null } }, resolved(remaining)).scenes ?? []).toEqual([]);
+  });
+
+  it('keeps the film-wide look and renders a legacy project with finishing.scenes unchanged', () => {
+    const lane = validateSegments([clip(CLIP_A, look('polaroid'))]);
+    expect(timelineFinishing({ segments: lane, finishing: { filmLook: look('kodak-double-x') } }, resolved(lane)).filmLook)
+      .toEqual(look('kodak-double-x'));
+    const legacy = { segments: validateSegments([clip(CLIP_A)]), finishing: { filmLook: null, scenes: [{ startSec: 0, endSec: 1, filmLook: look('polaroid') }] } };
+    expect(timelineFinishing(legacy, resolved(legacy.segments))).toBe(legacy.finishing);
   });
 });

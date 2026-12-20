@@ -26,7 +26,10 @@ const hasClock = (text, clock) => new RegExp(`\\b${clock}\\b`).test(String(text 
 export function pickSongRow(rows, { songId, durationSec, title }) {
   const byId = rows.findIndex((r) => songId && r.html.toLowerCase().includes(songId.toLowerCase()));
   if (byId >= 0) return byId;
-  const exactTitle = rows.map((r, i) => [r, i]).filter(([r]) => normalizeTitle(rowTitle(r.text, title)) === normalizeTitle(title));
+  // A different linked take can have the same title and rounded duration.
+  const exactTitle = rows.map((r, i) => [r, i]).filter(([r]) =>
+    !(songId && /href=["'][^"']*\/song\/[0-9a-f-]{36}/i.test(r.html)) &&
+    normalizeTitle(rowTitle(r.text, title)) === normalizeTitle(title));
   if (!title || exactTitle.length === 0) return -1;
   if (!Number.isFinite(durationSec)) return exactTitle.length === 1 ? exactTitle[0][1] : -1;
   const clock = Number.isFinite(durationSec) ? fmtClock(Math.round(durationSec)) : null;

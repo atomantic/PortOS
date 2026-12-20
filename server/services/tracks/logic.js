@@ -285,6 +285,17 @@ export function summarizeTrack(raw) {
   };
 }
 
+/** Characters of lyrics a ⌘K search row carries; the search reads no more of a long lyric sheet. */
+export const TRACK_SEARCH_LYRICS_MAX = 4000;
+
+/** Search-only projection of a track: the summary fields plus bounded lyric text. */
+export function trackSearchRow(raw) {
+  const summary = summarizeTrack(raw);
+  if (!summary) return null;
+  const { id, title, artist, createdAt } = summary;
+  return { id, title, artist, createdAt, lyrics: isStr(raw.lyrics) ? raw.lyrics.slice(0, TRACK_SEARCH_LYRICS_MAX) : '' };
+}
+
 /**
  * The bare music-library filename for a track's audio (already a basename), or
  * null when no audio is attached. Tracks store the filename directly (not a

@@ -17,6 +17,8 @@ export const exportFilmOtio = (id, input, options = {}) => request(`/writers-roo
   ...options, method: 'POST', body: JSON.stringify(input), responseType: 'blob',
 });
 
+export const listFilmCuts = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film-cuts`, options);
+
 // Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
 export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);
 export const previewFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/preview`, {
