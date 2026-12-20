@@ -1,7 +1,7 @@
 /**
- * Cross-sheet look-alike check for Cast & Sets: which cast faces to compare, the exact prompt sent,
- * how untrusted model output is accepted, and how an accepted pair becomes a `lookalike` discrepancy
- * on both images' inspections. Pure; the vision call lives in services/musicVideo/cast.
+ * Cast & Sets look-alike check: which faces to compare, the exact prompt, and how accepted pairs flag both images.
+ *
+ * Pure; the vision call lives in services/musicVideo/cast. Model output is untrusted: only plan keys are accepted.
  */
 import { randomUUID } from 'crypto';
 import { castSetsInspectionInputs, currentCastSetsInspection } from './musicVideoCastSetsInspection.js';
