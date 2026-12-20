@@ -27,7 +27,7 @@ export async function prepareBlenderFinal(project) {
 }
 
 /** Join the final shot videos with the master song into `outputPath`. */
-export async function encodeBlenderFinal({ plan, project, projectId, jobId, audioPath, outputPath, signal, onProgress, lookPass = false }) {
+export async function encodeBlenderFinal({ plan, project, projectId, jobId, audioPath, soundBed, outputPath, signal, onProgress, lookPass = false }) {
   const { width, height, fps, segments, durationSec, boundaryTimes, signature } = plan;
   const film = await readBlenderFilm(project);
   const leadSec = blenderLeadSec(film.shots);
@@ -38,7 +38,7 @@ export async function encodeBlenderFinal({ plan, project, projectId, jobId, audi
   await withBlenderTitleCard({ project, jobId, width, height, fps, ...window, filmEndSec: songEnd, bake: card.bake, signal }, (overlays) => assembleBlenderVideo({
     segments, width, height, fps, quality: 'final', overlays,
     filter: blenderFinishFilter(project, { width, height, fps, ...window }),
-    audio: { path: audioPath, startSec: 0, ...(leadSec > 0 ? { leadSec, leadPath } : {}) },
+    audio: { path: audioPath, startSec: 0, soundBed, ...(leadSec > 0 ? { leadSec, leadPath } : {}) },
     output: outputPath, scratch: blenderScratchDir(projectId, jobId), signal, onProgress,
   }));
   return {
@@ -80,7 +80,7 @@ export async function prepareBlenderExcerpt(project) {
 export const assertBlenderExcerptWindow = ({ prepared, startSec, endSec }) => { planBlenderWindow(prepared.film, { startSec, endSec }); };
 
 /** Cut `[startSec, endSec)` out of the best available shot videos, with the song for that window. */
-export async function encodeBlenderExcerpt({ prepared, project, projectId, jobId, audioPath, outputPath, signal, startSec, endSec, onProgress, lookPass = false }) {
+export async function encodeBlenderExcerpt({ prepared, project, projectId, jobId, audioPath, soundBed, outputPath, signal, startSec, endSec, onProgress, lookPass = false }) {
   const window = planBlenderWindow(prepared.film, { startSec, endSec });
   const { width, height, fps } = window;
   const span = { startSec: window.startSec, endSec: window.startSec + window.durationSec };
@@ -88,7 +88,7 @@ export async function encodeBlenderExcerpt({ prepared, project, projectId, jobId
   await withBlenderTitleCard({ project, jobId, width, height, fps, ...span, filmEndSec: prepared.totalSec, bake: card.bake, signal }, (overlays) => assembleBlenderVideo({
     segments: window.segments, width, height, fps, quality: 'final', overlays,
     filter: blenderFinishFilter(project, { width, height, fps, ...span }),
-    audio: { path: audioPath, startSec: window.startSec }, output: outputPath, scratch: blenderScratchDir(projectId, jobId), signal, onProgress,
+    audio: { path: audioPath, startSec: window.startSec, soundBed }, output: outputPath, scratch: blenderScratchDir(projectId, jobId), signal, onProgress,
   }));
   const boundaryTimes = prepared.film.shots.map((shot) => shot.start - window.startSec).filter((time) => time > 0 && time < window.durationSec);
   return { width, height, fps, boundaryTimes: [0, ...boundaryTimes], lookPassInputs: card.pass };

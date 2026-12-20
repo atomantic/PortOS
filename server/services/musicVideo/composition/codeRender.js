@@ -12,6 +12,7 @@ import { join } from 'path';
 import { ensureDir, PATHS } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { requireTrustedMusicVideoSource } from '../importedSourceTrust.js';
+import { songWindowMux } from '../clipSoundMix.js';
 import { buildCodeDocument } from './codeComposition.js';
 import { buildCodeTimeline, buildSongDocument, codeFrameSize, paletteFromProject, quantizeSongDuration } from './codeTimeline.js';
 
@@ -19,20 +20,19 @@ import { buildCodeTimeline, buildSongDocument, codeFrameSize, paletteFromProject
 // so unit tests of the footage renderer can keep a partial ffmpeg mock.
 const AAC_MUX_ARGS = Object.freeze(['-c:a', 'aac', '-b:a', '192k']);
 
-export function _muxExactArgs(videoPath, audioPath, outputPath, durationSec, audioStartSec = 0, fade = '') {
-  const args = ['-hide_banner', '-loglevel', 'error', '-i', videoPath];
-  if (audioStartSec > 0) args.push('-ss', String(audioStartSec));
-  args.push(
-    '-i', audioPath,
-    '-map', '0:v:0', '-map', '1:a:0',
+// `soundBed` (the bed and the timeline's audio layers) is mixed on song time, bounded to `songDurationSec`.
+export function _muxExactArgs(videoPath, audioPath, outputPath, durationSec, audioStartSec = 0, fade = '', { soundBed = null, songDurationSec = durationSec } = {}) {
+  const { inputArgs, mapArgs, filterArgs } = songWindowMux({ audioPath, startSec: audioStartSec, durationSec, songDurationSec, soundBed, fade });
+  return [
+    '-hide_banner', '-loglevel', 'error', '-i', videoPath, ...inputArgs,
+    '-map', '0:v:0', ...mapArgs,
     '-t', String(durationSec),
     '-c:v', 'copy',
-    '-af', `atrim=duration=${durationSec},apad=whole_dur=${durationSec},asetpts=PTS-STARTPTS${fade}`,
+    ...filterArgs,
     ...AAC_MUX_ARGS,
     '-movflags', '+faststart',
     '-y', outputPath,
-  );
-  return args;
+  ];
 }
 
 /**
@@ -76,7 +76,7 @@ export function prepareCodeRender(project, { windowStart = null, windowEnd = nul
 }
 
 export async function encodeCodeComposition({
-  html, song, width, height, fps, durationSec, audioPath, outputPath, directory, signal, onProgress, audioStartSec = 0, fade = false, initScripts = [], videoArgs,
+  html, song, width, height, fps, durationSec, audioPath, soundBed = null, outputPath, directory, signal, onProgress, audioStartSec = 0, fade = false, initScripts = [], videoArgs,
 }) {
   const { findFfmpeg, runFfmpegProcess, edgeFadeFilter } = await import('../../../lib/ffmpeg.js');
   const { openComposition } = await import('../../htmlComposition/browser.js');
@@ -97,7 +97,7 @@ export async function encodeCodeComposition({
     });
     signal?.throwIfAborted();
     const mux = await runFfmpegProcess({
-      bin: ffmpeg, signal, args: _muxExactArgs(silent, audioPath, outputPath, durationSec, audioStartSec, fade ? edgeFadeFilter(durationSec) : ''),
+      bin: ffmpeg, signal, args: _muxExactArgs(silent, audioPath, outputPath, durationSec, audioStartSec, fade ? edgeFadeFilter(durationSec) : '', { soundBed, songDurationSec: song.durationSec }),
     });
     if (!mux.ok) {
       if (signal?.aborted || /cancelled/.test(mux.reason || '')) {

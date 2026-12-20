@@ -7,6 +7,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { resolveDockerEngine } from '../dockerEngine.js';
 import { musicVideoEidoverseSceneSchema } from '../../lib/musicVideo/musicVideoValidation.js';
+import { songWindowMux } from './clipSoundMix.js';
 import { codeFrameSize, quantizeSongDuration } from './composition/codeTimeline.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 
@@ -59,7 +60,7 @@ async function outputOverLimit(directory) {
 }
 
 /** Render full song time before trimming: simulations preserve their pre-roll. */
-export async function encodeEidoverseComposition({ plan, project, audioPath, outputPath, signal, onProgress, windowStart = 0, windowEnd = plan.durationSec, fade = false, videoArgs = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p'] }) {
+export async function encodeEidoverseComposition({ plan, project, audioPath, soundBed = null, outputPath, signal, onProgress, windowStart = 0, windowEnd = plan.durationSec, fade = false, videoArgs = ['-c:v', 'libx264', '-pix_fmt', 'yuv420p'] }) {
   const { findFfmpeg, runFfmpegProcess, probeVideoDuration, probeVideoGeometry, edgeFadeFilter } = await import('../../lib/ffmpeg.js');
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
@@ -109,11 +110,10 @@ export async function encodeEidoverseComposition({ plan, project, audioPath, out
     signal?.throwIfAborted();
     onProgress?.(0.9);
     const span = windowEnd - windowStart;
+    const song = songWindowMux({ audioPath, startSec: windowStart, durationSec: span, songDurationSec: plan.durationSec, soundBed, fade: fade ? edgeFadeFilter(span) : '' });
     const mux = await runFfmpegProcess({ bin: ffmpeg, signal, args: [
-      '-hide_banner', '-loglevel', 'error', '-ss', String(windowStart), '-i', silent,
-      '-ss', String(windowStart), '-i', audioPath, '-map', '0:v:0', '-map', '1:a:0',
-      '-t', String(span), ...videoArgs, '-c:a', 'aac', '-b:a', '192k',
-      '-af', `atrim=duration=${span},apad=whole_dur=${span},asetpts=PTS-STARTPTS${fade ? edgeFadeFilter(span) : ''}`,
+      '-hide_banner', '-loglevel', 'error', '-ss', String(windowStart), '-i', silent, ...song.inputArgs,
+      '-map', '0:v:0', ...song.mapArgs, '-t', String(span), ...videoArgs, '-c:a', 'aac', '-b:a', '192k', ...song.filterArgs,
       '-movflags', '+faststart', '-y', outputPath,
     ] });
     signal?.throwIfAborted();

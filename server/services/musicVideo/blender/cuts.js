@@ -48,6 +48,7 @@ export async function startBlenderCut(projectId, { quality, animatic = false, fi
     afterCut: animatic ? (output) => publishReviewDraft(projectId, output) : null,
     async finish({ entry, film, plan, output, signal, log, progress, assemble }) {
       const project = await requireProject(projectId);
+      const soundBed = await (await import('../render/renderPlan.js')).resolveSoundBedPath(project);
       const { finishNeeded, lookPass } = await filmLookPass(project, filmLook);
       const leadSec = blenderLeadSec(film.shots);
       const songEnd = leadSec > 0 ? blenderSongEndSec(film.shots) : film.shots[film.shots.length - 1].end;
@@ -58,7 +59,7 @@ export async function startBlenderCut(projectId, { quality, animatic = false, fi
         if (overlays.length) log.write('PortOS: title card over the cut');
         return assemble({
           overlays, filter: blenderFinishFilter(project, frame), onProgress: progress(0, finishNeeded ? 0.5 : 1),
-          audio: { path: audioPath, startSec: 0, leadSec, leadPath },
+          audio: { path: audioPath, startSec: 0, soundBed, leadSec, leadPath },
         });
       });
       if (finishNeeded) {
