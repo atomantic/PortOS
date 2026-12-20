@@ -180,7 +180,8 @@ const lyricWordSchema = z.object({
   w: z.string().min(1).max(80),
   startSec: z.number().min(0).max(36000),
   endSec: z.number().min(0).max(36000),
-  conf: z.enum(['matched', 'interpolated']),
+  // 'manual' = a director set the time by hand; alignment and song re-times keep it.
+  conf: z.enum(['matched', 'interpolated', 'manual']),
 }).strict().refine((word) => word.endSec >= word.startSec, {
   message: 'word endSec must be >= startSec',
 });

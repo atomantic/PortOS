@@ -1,0 +1,45 @@
+import { describe, it, expect } from 'vitest';
+import { applyLyricAlignment } from './pipeline.js';
+
+const w = (word, startSec, endSec, conf = 'matched') => ({ w: word, startSec, endSec, conf });
+const raw = (forcedWords) => ({ forcedWords, recognized: [], stemPcm: null, windowed: false, durationSec: 20 });
+const fresh = [[w('one', 1, 1.5), w('two', 1.6, 2.1), w('three', 2.2, 2.7), w('four', 2.8, 3.3)]];
+const handSet = (text, words) => [{ id: 'a', text, startSec: 1, endSec: 3.3, words }];
+
+describe('applyLyricAlignment hand-set words', () => {
+  it('keeps hand-set words, takes the rest from the alignment and never overlaps them', () => {
+    const cues = handSet('one two three four', [
+      w('one', 0.9, 1.4, 'interpolated'), w('two', 1.55, 2.4, 'manual'), w('three', 2.4, 2.9, 'manual'), w('four', 3, 3.1, 'interpolated'),
+    ]);
+    const [cue] = applyLyricAlignment(raw(fresh), cues).cues;
+    expect(cue.words[1]).toEqual(w('two', 1.55, 2.4, 'manual'));
+    expect(cue.words[2]).toEqual(w('three', 2.4, 2.9, 'manual'));
+    expect(cue.words[0]).toMatchObject({ startSec: 1, endSec: 1.5, conf: 'matched' });
+    expect(cue.words[3]).toMatchObject({ startSec: 2.9, endSec: 3.3, conf: 'matched' });
+    expect(cue.words[0].endSec).toBeLessThanOrEqual(cue.words[1].startSec);
+    expect(cue.matched).toBe(1);
+    expect(cue.suspect).toBe(false);
+  });
+
+  it('keeps a line whose words are all hand-set untouched', () => {
+    const words = ['one', 'two', 'three', 'four'].map((word, i) => w(word, 5 + i, 5.5 + i, 'manual'));
+    const [cue] = applyLyricAlignment(raw(fresh), handSet('one two three four', words)).cues;
+    expect(cue.words).toEqual(words);
+  });
+
+  it('re-aligns a line whose text changed and drops the manual marks', () => {
+    const cues = handSet('one two three five', [
+      w('one', 0.9, 1.4, 'manual'), w('two', 1.5, 2, 'manual'), w('three', 2.1, 2.6, 'manual'), w('four', 2.7, 3, 'manual'),
+    ]);
+    const [cue] = applyLyricAlignment(raw(fresh), cues).cues;
+    expect(cue.words).toEqual(fresh[0]);
+  });
+
+  it('replaces a line the director asked to re-align by id', () => {
+    const cues = handSet('one two three four', [
+      w('one', 0.9, 1.4, 'manual'), w('two', 1.5, 2, 'manual'), w('three', 2.1, 2.6, 'manual'), w('four', 2.7, 3, 'manual'),
+    ]);
+    const [cue] = applyLyricAlignment({ ...raw(fresh), windowed: true, forcedWords: fresh }, cues, { cueId: 'a' }).cues;
+    expect(cue.words.every((word) => word.conf === 'matched')).toBe(true);
+  });
+});

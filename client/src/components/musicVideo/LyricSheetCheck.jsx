@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
 import { verifyMusicVideoLyrics, musicVideoLyricVerifyEventsUrl, cancelMusicVideoLyricVerify } from '../../services/apiMusicVideo.js';
 import { formatTimecode } from '../../lib/formatters.js';
+import { playPreviewTrackAudio } from '../../lib/previewTrackAudio.js';
 
 const sheetSignature = (project, cues = project.lyricCues || []) => JSON.stringify([project.id, project.trackId,
   project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename,
@@ -113,7 +114,7 @@ export default function LyricSheetCheck({ project, audioFilename, aligning, onEd
       {result.uncheckedCues?.length > 0 && <div><h4>Could not verify these lines</h4><p>Not enough words were recognized to check their placement. Listen and correct them, then check again.</p><ul>{result.uncheckedCues.map(cue => <li key={cue.cueId}>{cue.text}</li>)}</ul></div>}
       {result.extraPhrases.length > 0 && <div><h4>Sung but not on the sheet</h4>{result.extraPhrases.map((phrase, index) => <div key={`${phrase.startSec}-${phrase.endSec}`}>
         <span>{formatTimecode(phrase.startSec)}–{formatTimecode(phrase.endSec)} · {phrase.text || 'vocal, no words recognised'}</span>{' '}
-        <button type="button" className="min-h-[44px] text-port-accent" onClick={() => { const audio = document.querySelector('audio[aria-label="Preview track audio"]'); if (audio) { audio.currentTime = phrase.startSec; void audio.play().catch(() => {}); } }}>Play</button>{' '}
+        <button type="button" className="min-h-[44px] text-port-accent" onClick={() => playPreviewTrackAudio(phrase.startSec)}>Play</button>{' '}
         <button type="button" className="min-h-[44px] text-port-accent disabled:opacity-50" disabled={inserting || !phrase.text?.trim()} onClick={() => void insert(phrase, index)}>Insert line here</button>
       </div>)}</div>}
       {result.unsungCues.length > 0 && <div><h4>On the sheet but not sung</h4>{result.unsungCues.map(cue => <div key={cue.cueId}>{cue.text} <button type="button" className="min-h-[44px] text-port-accent" onClick={() => document.getElementById(`mv-lyric-cue-${cue.cueId}`)?.scrollIntoView({ block: 'center' })}>Show in Lyrics</button></div>)}</div>}
