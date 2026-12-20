@@ -93,6 +93,37 @@ function open(path) {
 }
 
 describe('Film', () => {
+  it('previews earlier frames and clips and saves a choice without losing the other attempts or changing other shots', async () => {
+    const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
+    const body = draft.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', ' [[TAKE old.jpg | Rejected frame]]')
+      .replace('A boat drifts.', 'A boat drifts.\n  [[TAKE test.mp4 | Motion]]')
+      .replace('A door opens.', '[[TAKE test.mp4 | Other shot]]\nA door opens.').replaceAll('\n', '\r\n');
+    const work = { ...draft, activeDraftBody: body, activeDraftVersionId: 'one', drafts: [baseDraft] };
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example/shot/pier');
+    fireEvent.click(await screen.findByRole('button', { name: 'Shot editor' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Shot editor' }));
+    fireEvent.click(dialog.getByRole('button', { name: /Frames · 2/ }));
+    fireEvent.click(dialog.getByRole('button', { name: /Rejected frame/ }));
+    expect(dialog.getByRole('img', { name: 'Rejected frame' })).toHaveAttribute('src', '/data/images/old.jpg');
+    expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+    fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
+    expect(dialog.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
+    fireEvent.click(dialog.getByRole('button', { name: 'Use in draft' }));
+    const changed = body.replace('[[TAKE pier.png | Frame]]', '[[TAKE test.mp4 | Motion]]')
+      .replace(' [[TAKE old.jpg | Rejected frame]]', ' [[TAKE pier.png | Frame]]')
+      .replace('  [[TAKE test.mp4 | Motion]]', '  [[TAKE old.jpg | Rejected frame]]');
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: changed });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save draft' }));
+    expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', changed, { silent: true, baseDraft });
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled());
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    expect(screen.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
+    fireEvent.click(screen.getByRole('button', { name: 'Review takes for shot 2' }));
+    expect(await screen.findByText('Shot editor · cabin')).toBeVisible();
+    expect(within(screen.getByRole('dialog')).getByLabelText('Other shot')).toBeInTheDocument();
+  });
+
   it('features one screenplay and searches the paged library', async () => {
     const row = { ...draft, kind: 'screenplay', status: 'revision', draftCount: 1, wordCount: 20 };
     listWritersRoomWorks.mockResolvedValue({ items: [row], nextCursor: null, total: 1 });

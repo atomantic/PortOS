@@ -32,7 +32,8 @@ import FilmPrevizPanel from './FilmPrevizPanel.jsx';
 import FilmDevelopmentPanel from './FilmDevelopmentPanel.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
-import { stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
+import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
+import FilmShotEditor from './FilmShotEditor.jsx';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -104,7 +105,7 @@ function FilmGuidePanel() {
 }
 
 function FilmStagePanel({
-  shot, take, src, scenes, duration, posters, position, read,
+  shot, take, src, scenes, duration, posters, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook,
   videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d,
 }) {
@@ -117,7 +118,7 @@ function FilmStagePanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-port-bg/30" {...noPointerFocusSurfaceProps}>
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-port-border/60 px-2.5 py-1 text-[11px] text-port-text-muted">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border/60 px-2.5 py-1 text-[11px] text-port-text-muted">
         <div className="flex min-w-0 items-center gap-2">
           <span className="shrink-0 font-mono font-semibold text-port-accent">
             S{shot.section} · {shot.sceneId}
@@ -126,8 +127,9 @@ function FilmStagePanel({
             {shot.heading}
           </h3>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <div role="group" aria-label="Stage view" className="inline-flex gap-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div role="group" aria-label="Stage view" className="inline-flex flex-wrap gap-0.5">
+            <button type="button" className="port-studio-btn" onClick={onOpenEditor}>Shot editor</button>
             <button type="button" className={`port-studio-btn px-1.5 ${previz3d.on ? '' : 'port-studio-btn-primary'}`} aria-pressed={!previz3d.on} onClick={() => previz3d.setOn(false)}>Take</button>
             <button type="button" className={`port-studio-btn px-1.5 ${previz3d.on ? 'port-studio-btn-primary' : ''}`} aria-pressed={previz3d.on} onClick={() => previz3d.setOn(true)}>
               <Box size={12} aria-hidden="true" />3D
@@ -232,7 +234,7 @@ function FilmStagePanel({
   );
 }
 
-function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, takes, onEdit }) {
+function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, takes, onEdit, onOpenEditor }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -281,13 +283,13 @@ function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording
           const fxCount = shotEffects(item, FILM_EFFECT_OPTIONS).length;
           const hasOwnLook = item.filmLook != null;
           return (
-            <li key={item.sceneId}>
+            <li key={item.sceneId} className="flex min-w-0 items-center">
               <button
                 type="button"
                 ref={active ? current : null}
                 onClick={() => select(item)}
                 aria-current={active ? 'true' : undefined}
-                className={`grid min-h-8 w-full grid-cols-[auto_auto_1fr_auto] items-center gap-2 px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11 ${
+                className={`grid min-h-8 min-w-0 flex-1 grid-cols-[auto_auto_1fr_auto] items-center gap-2 px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11 ${
                   active ? 'bg-port-accent/15 text-port-text' : 'hover:bg-port-border/30 text-port-text'
                 }`}
               >
@@ -314,6 +316,10 @@ function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording
                     <span className="h-1.5 w-1.5 rounded-full bg-port-success" title="Has linked takes" aria-hidden="true" />
                   )}
                 </span>
+              </button>
+              <button type="button" className="port-studio-btn mr-1 shrink-0" onClick={() => onOpenEditor(item)}
+                title="Open shot editor" aria-label={`Review takes for shot ${item.number}`}>
+                <FilmIcon size={13} aria-hidden="true" />{plural(item.takes.length, 'take')}
               </button>
             </li>
           );
@@ -429,6 +435,7 @@ export default function FilmWorkspace({
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
   const [takes, setTakes] = useState({});
+  const [reviewing, setReviewing] = useState(false);
   const [recording, setRecording] = useState(null);
   const [effectsEl, setEffectsEl] = useState(null);
   const [stageLookOn, setStageLookOn] = useState(true);
@@ -535,10 +542,19 @@ export default function FilmWorkspace({
     playback.preview(next.startSec);
     open(next.sceneId);
   };
+  const reviewShot = (item) => {
+    select(item);
+    setReviewing(true);
+  };
   const changeTakes = (list) => {
     if (!shot) return;
     playback.preview(shot.startSec);
     setTakes((prev) => ({ ...prev, [shot.sceneId]: list }));
+  };
+  const choose = (item) => {
+    if (!item.file) onChange(chooseFilmTake(body, shot, item.src));
+    changeTakes([item, ...choices.filter(other => other !== item)]);
+    setStage3d(false);
   };
   const onTryFiles = (event) => {
     const files = Array.from(event.target.files, (file) => ({ file, name: file.name, video: file.type.startsWith('video/') }));
@@ -613,6 +629,7 @@ export default function FilmWorkspace({
           posters={posters}
           takes={takes}
           onEdit={editShot}
+          onOpenEditor={reviewShot}
         />
       ) : (
         <div className="p-3 text-xs text-port-text-muted">
@@ -637,6 +654,7 @@ export default function FilmWorkspace({
       ) : (
         <FilmStagePanel
           shot={shot}
+          onOpenEditor={() => reviewShot(shot)}
           take={take}
           src={src}
           scenes={filmProject.scenes}
@@ -725,7 +743,7 @@ export default function FilmWorkspace({
             songClock={playback.read}
             onSeek={playback.preview}
             onPreview={playback.preview}
-            onOpenShot={select}
+            onOpenShot={next => next.sceneId === currentShotId ? reviewShot(next) : select(next)}
             shotName={shotName}
             effectOptions={FILM_EFFECT_OPTIONS}
             onEditShot={finishing.available ? finishing.patchShot : null}
@@ -836,6 +854,12 @@ export default function FilmWorkspace({
         ariaLabel="Film editor workspace"
         className="flex-1 min-h-0"
       />
+      {reviewing && shot && !reading && (
+        <FilmShotEditor key={shot.sceneId} shot={shot} scenes={filmProject.scenes} choices={choices}
+          onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
+          onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
+          onSave={onSave} dirty={dirty} busy={saving || disabled} />
+      )}
       {audioUrl && (
         <audio
           ref={playback.voice}
