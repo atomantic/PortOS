@@ -2,6 +2,22 @@ import { resolveContinuityRequest } from '../../lib/video/videoContinuity.js';
 import { describe, expect, it } from 'vitest';
 import { sanitizeJob } from './sanitizeJob.js';
 
+describe('sanitizeJob origin (#24582)', () => {
+  it('projects ids and enums from the music-video tag, never prompt text', () => {
+    const projected = sanitizeJob({ kind: 'video', params: { prompt: 'secret words', musicVideo: {
+      projectId: 'p1', sceneId: 's1', slot: 'end', tier: 'final', castKey: 'lead', note: 'secret words', songAudio: false,
+    } } });
+    expect(projected.origin).toEqual({ app: 'music-video', projectId: 'p1', sceneId: 's1', slot: 'end', castKey: 'lead', tier: 'final' });
+    expect(JSON.stringify(projected.origin)).not.toContain('secret');
+    expect(projected.params).not.toHaveProperty('musicVideo');
+  });
+
+  it('omits origin for an untagged job or a tag without a project id', () => {
+    expect(sanitizeJob({ kind: 'video', params: { prompt: 'x' } })).not.toHaveProperty('origin');
+    expect(sanitizeJob({ kind: 'video', params: { musicVideo: { sceneId: 's1' } } })).not.toHaveProperty('origin');
+  });
+});
+
 describe('sanitizeJob', () => {
   it('projects bounded continuation evidence without worker paths or unsupported nested values', () => {
     const continuation = resolveContinuityRequest({ model: { runtime: 'minimax_h3' }, continuityStrategy: 'frame' });

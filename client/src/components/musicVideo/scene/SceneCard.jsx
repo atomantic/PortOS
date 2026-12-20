@@ -2,6 +2,7 @@ import ContinuityReportBadge from '../../continuity/ContinuityReportBadge.jsx';
 import ShotContinuityLedger from '../../continuity/ShotContinuityLedger.jsx';
 import { Suspense, useCallback, useId, useRef, useState } from 'react';
 import { AlertTriangle } from '../../icons';
+import { Link } from '../../../lib/router/index.js';
 import { shotSheetDrivesPrompt } from '../../../../../server/lib/musicVideo/musicVideoShotSheet.js';
 import { resolveSourceTake } from '../../../../../server/lib/musicVideo/musicVideoSourceTake.js';
 import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
@@ -74,7 +75,14 @@ function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow
       <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1 break-words">
         {isVideo ? 'Video failed' : isEndFrame ? 'End frame render failed' : 'Frame failed'}: {failure.error}
+        {(failure.mode || failure.model) && <span className="block text-port-text-muted" data-testid="scene-failure-backend">{[failure.mode, failure.model].filter(Boolean).join(' · ')}</span>}
       </span>
+      {failure.jobId && (
+        <Link to={`/media/history#job-${encodeURIComponent(failure.jobId)}`}
+          className="inline-flex min-h-[44px] shrink-0 items-center rounded border border-port-error/40 px-2 py-1 font-medium hover:bg-port-error/10 pointer-fine:sm:min-h-0">
+          Open job
+        </Link>
+      )}
       <button type="button"
         onClick={() => {
           // #16178: repeat the failed tier; a failure with none recorded retries the cheap draft on a tiered lane.
