@@ -49,6 +49,19 @@ it.each([
   expect(resolver('ffmpeg')).toBe(matches ? ffmpeg : null);
 });
 
+// #24828: the OS jail a suite probes is `darwin` with Seatbelt, `linux` with bubblewrap, else none.
+it.each([
+  ['darwin', ['/usr/bin/sandbox-exec'], 'darwin /usr/bin/sandbox-exec'],
+  ['darwin', ['/usr/bin/bwrap'], 'none'],
+  ['darwin', [], 'none'],
+  ['linux', ['/usr/bin/bwrap'], 'linux /usr/bin/bwrap'],
+  ['linux', ['/usr/bin/sandbox-exec'], 'none'],
+  ['win32', ['/usr/bin/sandbox-exec', '/usr/bin/bwrap'], 'none'],
+])('resolves the osJail tool on %s with %j present as %s', (platform, present, identity) => {
+  const resolver = createToolVersionResolver({ platform, exists: (file) => present.includes(file) });
+  expect(resolver('osJail')).toBe(identity);
+});
+
 // What a git-fixture suite runs against besides its sources (#18634): the git
 // binary and everything a repository made on this machine inherits.
 describe('git tool identity', () => {

@@ -2,7 +2,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { resolveTestChrome } from './testChrome.js';
@@ -103,15 +103,27 @@ function gitToolIdentity({ env, run, scratch, read }) {
 }
 
 /**
+ * The OS jail a suite runs generated content under, by the host predicate the
+ * suites and `ownedBrowser` use: Seatbelt on macOS, bubblewrap on Linux. `none`
+ * is a real answer (the jailed path is skipped there), never an unresolved tool.
+ */
+function osJailIdentity({ platform, exists }) {
+  if (platform === 'darwin' && exists('/usr/bin/sandbox-exec')) return 'darwin /usr/bin/sandbox-exec';
+  if (platform === 'linux' && exists('/usr/bin/bwrap')) return 'linux /usr/bin/bwrap';
+  return 'none';
+}
+
+/**
  * Version strings for `TEST_MEMO_TOOLS`, resolved once per process the way
  * the suites find the programs: `PORTOS_TEST_PYTHON` or `python3`, `ffmpeg`
  * on PATH, Chrome through the suites' own candidate list
  * (`resolveTestChrome`), and git with what its repositories inherit
  * (`gitToolIdentity`; `scratch` is the directory the suites' temp root is
  * made under, as `bootstrapVitestTempRoot` picks it, and `read` reads a
- * file). Null when the program cannot be run.
+ * file). The OS jail is `osJailIdentity` on `platform`, tested with `exists`.
+ * Null when the program cannot be run.
  */
-export function createToolVersionResolver({ env = process.env, verifyAudioPair = false, run = spawnSync, scratch = env.PORTOS_TEST_TEMP_ROOT || tmpdir(), read = readFileSync } = {}) {
+export function createToolVersionResolver({ env = process.env, verifyAudioPair = false, run = spawnSync, scratch = env.PORTOS_TEST_TEMP_ROOT || tmpdir(), read = readFileSync, platform = process.platform, exists = existsSync } = {}) {
   const cache = new Map();
   const firstLine = (command, args) => {
     if (!command) return null;
@@ -134,7 +146,8 @@ export function createToolVersionResolver({ env = process.env, verifyAudioPair =
       : tool === 'ffmpeg' ? audioVersion()
         : tool === 'chrome' ? firstLine(resolveTestChrome(env), ['--version'])
           : tool === 'git' ? gitToolIdentity({ env, run, scratch, read })
-            : null;
+            : tool === 'osJail' ? osJailIdentity({ platform, exists })
+              : null;
     cache.set(tool, version);
     return version;
   };
