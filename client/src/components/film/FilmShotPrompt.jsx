@@ -1,0 +1,171 @@
+// Per-shot prompt editor and the Takes & Prompt panel, split out of FilmBoard.jsx.
+
+import { useMemo, useState } from 'react';
+import { plural } from '../../lib/formatters.js';
+import FilePickerButton from '../ui/FilePickerButton';
+import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
+import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
+import { filmDefaultTake } from '../../lib/filmScript.js';
+
+function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
+  const scriptPrompt = scriptShotPrompt(shot);
+  // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
+  const [typed, setTyped] = useState(null);
+  const text = typed ?? savedPrompt ?? scriptPrompt;
+  const [dropped, setDropped] = useState([]);
+  const { prompt, chips, referenceFiles } = useMemo(
+    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped }),
+    [title, shot, text, worldStyle, cast.characters, cast.places, dropped],
+  );
+  const over = text.length > FILM_SHOT_PROMPT_MAX;
+  const saveText = () => {
+    if (over || typed == null || text === (savedPrompt ?? scriptPrompt)) { if (!over) setTyped(null); return; }
+    onSavePrompt(!text.trim() || text === scriptPrompt ? null : text);
+  };
+  const toggleChip = (id) => setDropped((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  const open = (kind) => onGenerate(kind, prompt, shot, kind === 'image' ? referenceFiles : []);
+  return (
+    <details className="rounded border border-port-border/80 bg-port-bg/40 p-2" onToggle={(event) => { if (event.currentTarget.open) onOpen(); }}>
+      <summary className="cursor-pointer text-xs font-medium text-port-text">Prepare a frame or clip</summary>
+      <label className="mt-2 block text-[11px] text-port-text-muted" htmlFor="film-prompt">Visual prompt for this shot</label>
+      <textarea
+        className="my-1.5 w-full rounded border border-port-border bg-port-bg p-2 text-xs leading-relaxed"
+        rows={4}
+        id="film-prompt"
+        value={text}
+        aria-invalid={over}
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={saveText}
+      />
+      {over && (
+        <p role="alert" className="text-[11px] text-port-error">
+          This prompt is {text.length} characters; the limit is {FILM_SHOT_PROMPT_MAX}. It is not saved until it is shorter.
+        </p>
+      )}
+      {chips.length > 0 && (
+        <div className="mb-1.5 space-y-1">
+          <p className="text-[11px] text-port-text-muted">Added to the prompt from your work. Click to leave one out.</p>
+          <ul className="flex flex-wrap gap-1" aria-label="Prompt additions">
+            {chips.map((chip) => (
+              <li key={chip.id}>
+                <button
+                  type="button"
+                  aria-pressed={!chip.dropped}
+                  title={chip.text}
+                  className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'opacity-60 line-through' : ''}`}
+                  onClick={() => toggleChip(chip.id)}
+                >
+                  {chip.label}: {chip.text.length > 40 ? `${chip.text.slice(0, 40)}…` : chip.text}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <label className="block text-[11px] text-port-text-muted" htmlFor="film-prompt-sent">Sent to the generator</label>
+      <textarea
+        id="film-prompt-sent"
+        readOnly
+        className="my-1.5 w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted"
+        rows={3}
+        value={prompt}
+      />
+      {referenceFiles.length > 0 && (
+        <p className="mb-1.5 text-[11px] text-port-text-muted">
+          Image Gen opens with {plural(referenceFiles.length, 'reference sheet')} loaded.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" disabled={generateBlocked || !prompt.trim()} className="port-studio-btn" onClick={() => open('image')}>
+          Open Image Gen
+        </button>
+        <button type="button" disabled={generateBlocked || !prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => open('video')}>
+          Open Video Gen
+        </button>
+        <button
+          type="button"
+          className="port-studio-btn"
+          disabled={savedPrompt == null && text === scriptPrompt}
+          onClick={() => { setTyped(null); onSavePrompt(null); }}
+        >
+          Reset to script
+        </button>
+        {generateBlocked && <span className="text-[11px] text-port-text-subtle">Save the script first to open a generator.</span>}
+      </div>
+    </details>
+  );
+}
+
+
+export function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
+  return (
+    <div className="space-y-2.5">
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
+            Try frames or clips
+          </FilePickerButton>
+          {take && (
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              <label htmlFor="film-take" className="shrink-0 text-xs text-port-text-muted">Take</label>
+              <select
+                id="film-take"
+                className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11"
+                value="0"
+                onChange={(event) => {
+                  const index = Number(event.target.value);
+                  changeTakes([choices[index], ...choices.filter((_, i) => i !== index)]);
+                }}
+              >
+                {choices.map((item, i) => <option key={i} value={i}>{item.name}</option>)}
+              </select>
+            </div>
+          )}
+        </div>
+        {choices.length > 1 && (
+          <div className="flex flex-wrap gap-1">
+            {choices.map((item, i) => (
+              <button
+                key={`${item.name}-${i}`}
+                type="button"
+                aria-pressed={i === 0}
+                className={`port-studio-btn text-[11px] ${i === 0 ? 'port-studio-btn-primary' : ''}`}
+                onClick={() => changeTakes([choices[i], ...choices.filter((_, idx) => idx !== i)])}
+              >
+                {item.name}
+              </button>
+            ))}
+          </div>
+        )}
+        {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
+          <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
+        )}
+        {take?.file && onKeep && (
+          <button type="button" className="port-studio-btn" onClick={() => onKeep(take)}>Keep this take</button>
+        )}
+        {take && !take.file && take.filename && onReview && (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Review ${take.name}`}>
+            {['approved', 'rejected'].map((review) => (
+              <button
+                key={review}
+                type="button"
+                aria-pressed={take.review === review}
+                className={`port-studio-btn text-[11px] ${take.review === review ? 'port-studio-btn-primary' : ''}`}
+                onClick={() => onReview(take, take.review === review ? null : review)}
+              >
+                {review === 'approved' ? 'Approve' : 'Reject'}
+              </button>
+            ))}
+            {take.review && <span className="text-[11px] text-port-text-muted">Marked {take.review} in the script.</span>}
+          </div>
+        )}
+        <p className="text-[11px] text-port-text-subtle">
+          Local files stay for this visit unless you keep them; short clips hold their final frame.
+        </p>
+      </div>
+
+      {onGenerate && <ShotPrompt key={shot.sceneId} shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />}
+    </div>
+  );
+}
+
