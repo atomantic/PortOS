@@ -1,8 +1,9 @@
 /**
- * `providerFailureEvidence(err)` — the facts about a provider failure the media
- * queue needs to decide whether it may resend: `notRendered: true` when the
- * adapter knows the provider took nothing (and billed nothing), and the
- * provider's own HTTP status as `upstreamStatus`. Absent facts stay absent.
+ * `providerFailureEvidence(err)` — what the media queue needs to decide whether
+ * it may resend a failed provider request.
+ *
+ * `notRendered: true` when the adapter knows the provider took (and billed)
+ * nothing, and the provider's own HTTP status as `upstreamStatus`. Absent facts stay absent.
  *
  * `markUnbilledSubmitRejection(err, status)` stamps a submit rejection: a 429
  * on submit is a refusal before any render, so it is known unbilled. Any other

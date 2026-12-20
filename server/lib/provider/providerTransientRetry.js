@@ -1,7 +1,8 @@
 /**
- * `isTransientProviderError(errOrText)` — a provider at capacity, overloaded, rate limited, briefly
- * unavailable (HTTP 429/500/502/503/504/529, `resource_exhausted`) or unreachable in time (a CLI
- * session or connection timeout), by its words or an explicit `err.transient`; never a hard usage limit.
+ * `isTransientProviderError(errOrText)` — a busy, rate-limited or briefly unreachable provider (by its
+ * words or `err.transient`), never a hard usage limit.
+ *
+ * Busy covers HTTP 429/500/502/503/504/529, `resource_exhausted`, and a CLI session or connection timeout.
  *
  * `runWithTransientRetry(attempt, { isTransient, delaysMs, signal, onRetryWait })` resends after
  * `TRANSIENT_RETRY_DELAYS_MS` (~15 min in all) with a countdown callback and stamps
