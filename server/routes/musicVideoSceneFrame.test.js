@@ -35,7 +35,7 @@ vi.mock('../services/mediaJobQueue/index.js', async (importOriginal) => {
 });
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { MEDIA_RUNTIME_MODULES, registerMediaRuntimeModules } = await import('../services/bootHookRegistry.js');
 
 // The queue's media-mode gate reads the project through its runtime slot; every other slot stays empty.
