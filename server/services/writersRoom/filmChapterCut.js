@@ -40,8 +40,9 @@ export function filmChapterCutPlan(work, body, input, history) {
   const active = work.drafts.find(draft => draft.id === work.activeDraftVersionId);
   if (active?.id !== input.draftId || active.contentHash !== input.contentHash
       || createHash('sha256').update(body).digest('hex') !== input.contentHash
-      || (active.soundtrack?.revision ?? null) !== input.soundtrackRevision) {
-    throw invalid('The script or soundtrack changed. Reload the film before preparing a cut.', 409);
+      || (active.soundtrack?.revision ?? null) !== input.soundtrackRevision
+      || (input.finishingRevision !== undefined && (active.finishing?.revision ?? null) !== input.finishingRevision)) {
+    throw invalid('The script, soundtrack, or finishing changed. Reload the film before preparing a cut.', 409);
   }
   const plan = filmScript(body);
   if (plan.issues.length) throw invalid(plan.issues[0]);
@@ -117,7 +118,12 @@ export async function resolveFilmCut(workId, input) {
 export async function createFilmChapterCut(workId, input) {
   const [{ lanes }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
   const { draftId, contentHash } = input;
-  const source = { kind: 'film', workId, draftId, contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null };
+  const source = {
+    kind: 'film', workId, draftId, contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null,
+    soundtrackRevision: input.soundtrackRevision,
+    // Recorded only when the caller checked it, so cuts made without it are never flagged stale by finishing.
+    ...(input.finishingRevision !== undefined ? { finishingRevision: input.finishingRevision } : {}),
+  };
   return createProject(lanes.name, { ...lanes, source });
 }
 
@@ -137,6 +143,8 @@ export async function listFilmCuts(workId) {
   return projects.filter(project => project.source?.kind === 'film' && project.source.workId === workId).map(project => ({
     projectId: project.id, name: project.name, chapterId: project.source.chapterId ?? null,
     draftId: project.source.draftId, contentHash: project.source.contentHash,
+    ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
+    ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
     ...(lastRender.has(project.id) ? { lastRender: lastRender.get(project.id) } : {}),
   }));

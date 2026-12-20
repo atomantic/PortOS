@@ -7,6 +7,8 @@ export const filmChapterCutSchema = z.object({
   draftId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/),
   soundtrackRevision: z.string().max(128).nullable(),
+  // Optional so API callers that predate finishing revisions still work; the client always sends it.
+  finishingRevision: z.string().max(128).nullable().optional(),
 }).strict().refine(value => value.target === 'film' ? value.chapterId === undefined : value.chapterId !== undefined, {
   path: ['chapterId'], message: 'Choose a chapter only for a chapter cut',
 });

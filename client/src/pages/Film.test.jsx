@@ -510,8 +510,52 @@ describe('Film', () => {
     expect(await screen.findByRole('link', { name: 'Open Journey · Inside' })).toHaveAttribute('href', '/media/timeline/timeline-1');
     expect(screen.queryByText('Stale')).not.toBeInTheDocument();
     expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
-      target: 'chapter', chapterId: 'inside', draftId: 'wr-draft-1', contentHash: 'hash-after', soundtrackRevision: null,
+      target: 'chapter', chapterId: 'inside', draftId: 'wr-draft-1', contentHash: 'hash-after', soundtrackRevision: null, finishingRevision: null,
     }, { silent: true });
+  });
+
+  it('sends the soundtrack and finishing revisions with a cut and flags cuts that predate a soundtrack or finishing change', async () => {
+    const active = {
+      ...draft, activeDraftVersionId: 'wr-draft-1',
+      drafts: [{ id: 'wr-draft-1', contentHash: 'hash-now', soundtrack: { revision: 's1', tracks: [] }, finishing: { revision: 'f1' } }],
+    };
+    getWritersRoomWork.mockResolvedValue(active);
+    const base = { chapterId: null, createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z', draftId: 'wr-draft-1', contentHash: 'hash-now' };
+    listFilmCuts.mockResolvedValueOnce([
+      { ...base, projectId: 'fresh', name: 'Fresh cut', soundtrackRevision: 's1', finishingRevision: 'f1' },
+      { ...base, projectId: 'soundtrack', name: 'Soundtrack cut', soundtrackRevision: 's0', finishingRevision: 'f1' },
+      { ...base, projectId: 'finishing', name: 'Finishing cut', soundtrackRevision: 's1', finishingRevision: 'f0' },
+      { ...base, projectId: 'legacy', name: 'Legacy cut' },
+    ]);
+    createFilmChapterCut.mockResolvedValueOnce({
+      id: 'timeline-2', name: 'Journey · Full film', createdAt: '2026-01-03T00:00:00.000Z', updatedAt: '2026-01-03T00:00:00.000Z',
+      source: { kind: 'film', workId: 'example', draftId: 'wr-draft-1', contentHash: 'hash-now', chapterId: null, soundtrackRevision: 's1', finishingRevision: 'f1' },
+    });
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    expect(await screen.findByRole('link', { name: 'Open Fresh cut' })).toBeInTheDocument();
+    const stale = screen.getAllByText('Stale').map(badge => badge.closest('li'));
+    expect(stale.map(row => row.textContent)).toEqual([expect.stringMatching(/Soundtrack cut/), expect.stringMatching(/Finishing cut/)]);
+    expect(within(stale[0]).getByText('Stale')).toHaveAttribute('title', 'The script, soundtrack, or finishing changed since this cut was prepared.');
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare full-film cut' }));
+    await waitFor(() => expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
+      target: 'film', draftId: 'wr-draft-1', contentHash: 'hash-now', soundtrackRevision: 's1', finishingRevision: 'f1',
+    }, { silent: true }));
+    expect(await screen.findByRole('link', { name: 'Open Journey · Full film' })).toBeInTheDocument();
+    expect(screen.getAllByText('Stale')).toHaveLength(2);
+  });
+
+  it('disables Prepare cut and Export timeline while a finishing save is in flight', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'hash-1' }] });
+    saveWritersRoomFinishing.mockReturnValue(new Promise(() => {}));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Film Look/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Kodak Vision3 500T' }));
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalled());
+    fireEvent.click(screen.getByText('Chapters', { selector: 'summary' }));
+    expect(screen.getByRole('button', { name: 'Prepare full-film cut' })).toBeDisabled();
+    for (const button of screen.getAllByRole('button', { name: 'Export timeline (.otio)' })) expect(button).toBeDisabled();
   });
 
   it('exports the timeline for a chapter and the full film from a saved revision, disabled like Prepare cut', async () => {

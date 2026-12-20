@@ -121,6 +121,9 @@ export const timelineSourceSchema = z.object({
   draftId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
   contentHash: z.string().regex(/^[a-f0-9]{64}$/),
   chapterId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).nullable(),
+  // The slot revisions the cut was prepared from; absent on cuts made before they were recorded.
+  soundtrackRevision: z.string().max(128).nullable().optional(),
+  finishingRevision: z.string().max(128).nullable().optional(),
 }).strict();
 
 export const timelineFinishingSchema = z.object({
