@@ -4,9 +4,10 @@ import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
 // Elapsed editorial time keeps advancing over missing footage and short takes.
 // Narration, the saved soundtrack and the current picture all follow that clock.
 const NO_TRACKS = [];
+const NO_STARTS = {};
 
 // With `loopShot`, playback reaching the current shot's cut starts that shot again.
-export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false) {
+export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, loopShot = false, clipStarts = NO_STARTS) {
   const { scenes, duration } = plan;
   const start = scenes.find(scene => scene.sceneId === shotId)?.startSec ?? 0;
   const [position, setPosition] = useState({ t: start, playing: false });
@@ -73,8 +74,9 @@ export default function useFilmPlayback(plan, shotId, soundtrack = NO_TRACKS, lo
   }, [sync, failTrack]);
   useEffect(() => {
     sync(voice.current, 0);
-    if (shot) sync(video.current, shot.startSec);
+    // A clip starting at `clipStartSec` reads that far into the file when the shot begins.
+    if (shot) sync(video.current, shot.startSec - (clipStarts[shot.sceneId] ?? 0));
     for (const track of soundtrack) syncTrack(trackMedia.current.get(track.role), track);
-  }, [position, shot, sync, soundtrack, syncTrack]);
-  return { read, preview, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, syncTrack };
+  }, [position, shot, sync, soundtrack, syncTrack, clipStarts]);
+  return { read, preview, clipStarts, shot, position, voice, video, sync, error, setError, trackMedia, trackErrors, failTrack, syncTrack };
 }
