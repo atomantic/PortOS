@@ -12,7 +12,7 @@ import { lstat, mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite } from '../../lib/fileCore.js';
 import {
-  MUSIC_VIDEO_BLENDER_SHEET_LIMITS, blenderRenderFrame, blenderShotFrameRange, blenderShotHandleRanges,
+  MUSIC_VIDEO_BLENDER_SHADOW_POOL_WARNING, MUSIC_VIDEO_BLENDER_SHEET_LIMITS, blenderRenderFrame, blenderShotFrameRange, blenderShotHandleRanges,
   normalizeBlenderHandles, normalizeBlenderRecord, normalizeBlenderSheetOptions,
 } from '../../lib/musicVideo/musicVideoBlender.js';
 import { blenderScratchDir, blenderShotDir, readBlenderJson } from './workspace.js';
@@ -28,11 +28,13 @@ import {
   blenderCompositedHandleName, blenderCompositedHandlesDir, blenderFilmOptions, blenderFrameName, blenderFramePattern, blenderFramesDir, blenderHandleFrameName, blenderHandleFrameParts, blenderLayerFrameName,
   blenderLayerFramePattern, blenderLayerFramesDir, blenderLayerHandleFrameName, blenderLayersRoot, blenderRenderFile, blenderSheetName,
   blenderSheetsFile, blenderShotPoster, blenderShotVideo, blenderStillThumbnail, blenderStillsFile,
-  countBlenderFrames, countBlenderHandleFrames, isBlenderRenderCurrent, writeBlenderRender,
+  countBlenderFrames, countBlenderHandleFrames, hasShadowOverflow, isBlenderRenderCurrent, writeBlenderRender,
 } from './renderIndex.js';
 
 const STILLS_KEPT = 24;
 const SHEETS_KEPT = 24;
+// What EEVEE prints when the shadow pool cannot hold every light's shadow maps: it keeps rendering, without them.
+const SHADOW_POOL_FULL = /shadow buffer full/i;
 
 /** A failure the job reports as its error; `canceled` marks an aborted run. */
 const jobFailure = (message, { canceled = false } = {}) => Object.assign(new Error(message), { canceled });
@@ -397,6 +399,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
     let resume = false;
     let meta = null;
     let resumedImports = null;
+    let resumedShadowOverflow = false;
     if (!still) {
       const previous = await readBlenderJson(blenderRenderFile(owner, shotId, quality));
       const prevHandles = normalizeBlenderHandles(previous?.handles);
@@ -409,6 +412,8 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
         && (previous?.optionsHash ?? BLENDER_NO_OPTIONS_HASH) === optionsHash && previous?.songHash != null && blenderSongHashes(song).includes(previous.songHash);
       resume = resumeBase && (previous?.complete !== true || handlesChanged);
       resumedImports = resume ? previous.imports : null;
+      // Frames kept from the earlier run may be the ones that overflowed.
+      resumedShadowOverflow = resume && hasShadowOverflow(previous);
       const framesDir = blenderFramesDir(owner, shotId, quality);
       const layersRoot = blenderLayersRoot(owner, shotId, quality);
       if (!resume) {
@@ -448,6 +453,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
       });
     };
     let result = { ok: true, canceled: false, events: {} };
+    const shadows = { overflow: resumedShadowOverflow, poolMb: null };
     if (codeShot) {
       if (still) await mkdir(blenderShotDir(owner, shotId, 'stills'), { recursive: true });
       await drawCode(shot.entry, (item) => platePath(owner, shotId, quality, settings.fps, item), {
@@ -460,15 +466,26 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
           ...blenderJobBase(owner, { settings, options }), mode: 'render', quality, scale: frame.scale, samples: frame.samples,
           resume, saveBlend: settings.saveBlend, shots: [shot], ...(still ? { frames: stillFrames } : {}),
         },
-        onLog: log.write,
-        onEvent: (event) => { if (event.event === 'frame') noteFrame(event); },
+        onLog: (line) => {
+          if (SHADOW_POOL_FULL.test(line)) shadows.overflow = true;
+          log.write(line);
+        },
+        onEvent: (event) => {
+          if (event.event === 'frame') noteFrame(event);
+          else if (event.event === 'built') shadows.poolMb = event.shadowPool;
+        },
       });
     }
     // Reused frames may have imported modules in callbacks skipped by this run.
     const imports = !codeShot && Array.isArray(result.events.done?.imports)
       ? { ...resumedImports, ...blenderImportHashes(result.events.done.imports, files) } : null;
-    if (meta && imports) {
-      meta.imports = imports;
+    // Recorded before a cancel or failure is thrown: a resumed job keeps the frames that overflowed.
+    if (meta && shadows.overflow) {
+      meta.warnings = [MUSIC_VIDEO_BLENDER_SHADOW_POOL_WARNING];
+      meta.shadowPoolMb = shadows.poolMb;
+    }
+    if (meta && (imports || shadows.overflow)) {
+      if (imports) meta.imports = imports;
       await writeBlenderRender(owner, shotId, quality, meta);
     }
     if (result.canceled || signal.aborted) throw jobFailure('Canceled', { canceled: true });
@@ -552,6 +569,9 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
       if (layers.length) await rm(posterScratch, { recursive: true, force: true }).catch(() => {});
     }
     if (signal.aborted) throw jobFailure('Canceled', { canceled: true });
+    if (shadows.overflow) {
+      console.log(`⚠️ Blender film shot ${shotId} ${quality} render overflowed the EEVEE shadow pool${shadows.poolMb ? ` (${shadows.poolMb} MB)` : ''}: shadows are missing, so the render is not current`);
+    }
     await writeBlenderRender(owner, shotId, quality, {
       ...meta, blenderVersion: codeShot ? null : (result.events.start?.blender || tool?.version || null),
       device: codeShot ? null : (result.events.start?.device || null),

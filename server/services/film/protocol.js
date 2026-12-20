@@ -35,7 +35,7 @@ export function parseBlenderDriverLine(line) {
       return { event: 'frame', shot, frame, index, total, sec: duration(raw.sec) ?? 0, skipped: raw.skipped === true };
     }
     case 'built':
-      return { event: raw.event, shot, sec: duration(raw.sec) };
+      return { event: raw.event, shot, sec: duration(raw.sec), shadowPool: count(raw.shadowPool) };
     case 'done':
       return { event: raw.event, shot, sec: duration(raw.sec),
         ...(Array.isArray(raw.imports) ? { imports: [...new Set(raw.imports.filter(sourcePath))].sort() } : {}),

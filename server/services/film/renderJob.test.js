@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { basename, join } from 'node:path';
 import { compositeFilmStill, renderFilmCodeFrames } from './codeRender.js';
+import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { requireBlenderFilmTool, runBlenderDriver } from './driver.js';
 import { encodeBlenderPoster, encodeBlenderShot } from './encode.js';
 import { __resetBlenderJobsForTests, createBlenderJob } from './jobs.js';
-import { writeBlenderManifest } from './manifest.js';
+import { readBlenderManifest, writeBlenderManifest } from './manifest.js';
 import { runBlenderShotRender } from './renderJob.js';
 import { blenderRendersDir } from './workspace.js';
-import { blenderCompositedHandlesDir, blenderFramesDir, blenderLayerFramesDir, blenderRenderFile } from './renderIndex.js';
+import { blenderCompositedHandlesDir, blenderFramesDir, blenderLayerFramesDir, blenderRenderFile, readBlenderRenders } from './renderIndex.js';
 
 vi.mock('./driver.js', async (load) => ({
   ...await load(),
@@ -219,4 +220,64 @@ it.each([
   encodeBlenderPoster.mockImplementation(async () => { entry.abort.abort(); throw new Error('killed'); });
   await expect(runBlenderShotRender(entry, { owner, shotId, quality })).rejects.toThrow(cancel ? 'Canceled' : 'poster composite broke');
   expect(await scratchDirs()).toEqual([]);
+});
+
+// EEVEE keeps rendering when its shadow pool is full, so the frames exist but lack shadows.
+const SHADOW_LINE = 'EEVEE: Shadow buffer full, may result in missing shadows';
+const finalRender = async () => {
+  const { settings: current } = normalizeBlenderRecord(await owner.readRecord());
+  return (await readBlenderRenders(owner, await readBlenderManifest(owner), { settings: current }))[shotId].final;
+};
+
+function renderFrames({ log = [], pool = 1024, ok = true, canceled = false } = {}) {
+  runBlenderDriver.mockImplementationOnce(async ({ onLog, onEvent }) => {
+    onEvent({ event: 'built', shot: shotId, sec: 1, shadowPool: pool });
+    for (const line of log) onLog(line);
+    await writeFile(join(frames(), frame24), 'frame');
+    await writeFile(join(frames(), frame25), 'frame');
+    return { ok, canceled, events: {} };
+  });
+}
+
+it('records a shadow pool overflow on the render and leaves the shot out of date, while a clean log stays current', async () => {
+  renderFrames({ log: ['Fra:24 Mem:12M', SHADOW_LINE] });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  await render();
+
+  expect(await renderMeta()).toMatchObject({ complete: true, warnings: ['shadow-pool-overflow'], shadowPoolMb: 1024 });
+  expect(await finalRender()).toMatchObject({
+    complete: true, stale: true, staleReasons: ['shadows'], warnings: ['shadow-pool-overflow'], shadowPoolMb: 1024,
+  });
+  expect(log).toHaveBeenCalledWith(expect.stringContaining(`⚠️ Blender film shot ${shotId}`));
+  log.mockRestore();
+
+  // The re-render starts clean and, with no overflow this time, is current again.
+  renderFrames({ log: ['Fra:24 Mem:12M'] });
+  await render();
+  expect(await renderMeta()).not.toHaveProperty('warnings');
+  expect(await finalRender()).toMatchObject({ complete: true, stale: false, staleReasons: [] });
+});
+
+it('keeps the warning when the re-render overflows again at the larger pool', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  renderFrames({ log: [SHADOW_LINE], pool: null });
+  await render();
+  expect(await finalRender()).toMatchObject({ stale: true, shadowPoolMb: null });
+
+  renderFrames({ log: [SHADOW_LINE], pool: 1024 });
+  await render();
+  expect(await finalRender()).toMatchObject({ stale: true, staleReasons: ['shadows'], shadowPoolMb: 1024 });
+  log.mockRestore();
+});
+
+it('carries an overflow seen before a cancel into the resumed render', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  renderFrames({ log: [SHADOW_LINE], ok: false, canceled: true });
+  await expect(render()).rejects.toMatchObject({ canceled: true });
+  expect(await renderMeta()).toMatchObject({ complete: false, warnings: ['shadow-pool-overflow'] });
+
+  renderFrames({ log: [] });
+  await render();
+  expect(await finalRender()).toMatchObject({ complete: true, stale: true, staleReasons: ['shadows'] });
+  log.mockRestore();
 });

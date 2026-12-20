@@ -127,6 +127,29 @@ describe('BlenderFilmPanel: motion references', () => {
 });
 
 describe('BlenderFilmPanel: shots', () => {
+  it('flags a shot whose shadows were dropped, counts it in the out-of-date scope, and names the next step once a larger pool still overflowed', async () => {
+    const state = blenderFilmState();
+    const dropped = { stale: true, staleReasons: ['shadows'], warnings: ['shadow-pool-overflow'] };
+    state.renders.s010.final = { ...state.renders.s010.final, ...dropped, shadowPoolMb: null };
+    state.renders.s020.final = { ...state.renders.s010.final, ...dropped, file: 's020/final/shot.mp4', shadowPoolMb: 1024 };
+    state.renders.s020.preview = { ...state.renders.s020.preview, stale: false, staleReasons: [] };
+    getMusicVideoBlender.mockResolvedValue(state);
+    await renderPanel();
+
+    expect(row('s010')).toHaveTextContent('Final shadows dropped');
+    expect(row('s030')).toHaveTextContent('Final none');
+    // The first overflow is fixed by a re-render, which uses the larger pool.
+    expect(detail('s010')).toHaveTextContent('Final is out of date: shadows were dropped (the shadow pool overflowed). Render it again to bring it up to date.');
+    // Overflowing at the larger pool too is not fixed by rendering again.
+    fireEvent.click(row('s020'));
+    expect(detail('s020')).toHaveTextContent("Shadows dropped even at the 1024 MB shadow pool: reduce shadow-casting lights or raise the pool in the film's setup.");
+    expect(detail('s020')).not.toHaveTextContent('Render it again to bring it up to date.');
+
+    // Both shots are stale finals, so "Out of date only" takes them and nothing else.
+    fireEvent.change(screen.getByLabelText('Render'), { target: { value: 'stale' } });
+    expect(screen.getByRole('button', { name: 'Render finals (2)' })).toBeEnabled();
+  });
+
   it('lists every shot with its renders named in words and plays the selected shot\'s newest render', async () => {
     await renderPanel();
     expect(screen.getByRole('region', { name: 'Blender film' })).toHaveTextContent('3 shots · 1 previews · 1 finals current');

@@ -12,7 +12,9 @@ describe('parseBlenderDriverLine', () => {
     expect(parseBlenderDriverLine(line({ event: 'frame', shot: 's010', frame: 0, index: 1, total: 2, skipped: true }))).toMatchObject({ frame: 0, sec: 0, skipped: true });
     expect(parseBlenderDriverLine(line({ event: 'frame', shot: 's000', frame: -24, index: 1, total: 24, sec: 0.25, skipped: false })))
       .toEqual({ event: 'frame', shot: 's000', frame: -24, index: 1, total: 24, sec: 0.25, skipped: false });
-    expect(parseBlenderDriverLine(line({ event: 'built', shot: 's010', sec: 1.2 }))).toEqual({ event: 'built', shot: 's010', sec: 1.2 });
+    expect(parseBlenderDriverLine(line({ event: 'built', shot: 's010', sec: 1.2 }))).toEqual({ event: 'built', shot: 's010', sec: 1.2, shadowPool: null });
+    expect(parseBlenderDriverLine(line({ event: 'built', shot: 's010', sec: 1.2, shadowPool: 1024 }))).toMatchObject({ shadowPool: 1024 });
+    expect(parseBlenderDriverLine(line({ event: 'built', shot: 's010', sec: 1.2, shadowPool: '1024' }))).toMatchObject({ shadowPool: null });
     expect(parseBlenderDriverLine(line({ event: 'done', shot: 's010', sec: 44 }))).toEqual({ event: 'done', shot: 's010', sec: 44 });
     expect(parseBlenderDriverLine(line({ event: 'done', shot: 's010', sec: 44, imports: ['z.py', '../outside.py', '/outside.py', 'C:/outside.py', 'z.py', 'a.py', null, 'data.json'] })))
       .toEqual({ event: 'done', shot: 's010', sec: 44, imports: ['a.py', 'z.py'] });

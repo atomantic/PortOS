@@ -293,6 +293,14 @@ current final renders are required for the final join. Re-rendering a shot or
 making it stale invalidates the existing final's basis. Review excerpts can
 use current finals or fitted previews.
 
+A final, or a preview at 1080p or above, gets a 1024 MB EEVEE shadow pool unless
+the film already set its own. When Blender logs `Shadow buffer full` anyway, the
+frames keep rendering without shadows. PortOS records `shadow-pool-overflow` on
+that render, which is then out of date: the shot shows **shadows dropped**,
+"Render finals (out of date only)" takes it and the final join refuses it until
+it is rendered again. If a render at the larger pool still overflows, reduce the
+shadow-casting lights or raise the pool in the film's setup.
+
 Blender typography is authored in the film using `song.json` timings. Finishing
 applies the grade, supported cut and timed effects, project/camera/shot film
 look and the opening title card. An explicit Clean look overrides inheritance.
