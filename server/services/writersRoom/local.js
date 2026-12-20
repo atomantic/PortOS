@@ -798,6 +798,25 @@ function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expe
   });
 }
 
+/**
+ * Rewrite draft `draftId`'s saved body with `edit(body)` while it is still the active
+ * version, reading and writing inside the work queue so a concurrent save cannot land
+ * between the two. Resolves `{ status: 'inactive' | 'unchanged' }`, or
+ * `{ status: 'saved', manifest, body }` when `edit` returned a different body.
+ */
+export function editActiveDraftBody(workId, draftId, edit) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft || manifest.activeDraftVersionId !== draftId) return { status: 'inactive' };
+    const body = await readDraftFile(workId, draftId);
+    const next = edit(body);
+    if (next === body) return { status: 'unchanged' };
+    const saved = await saveDraftBodyNow(workId, next, { expectedContentHash: draft.contentHash });
+    return { status: 'saved', ...saved };
+  });
+}
+
 /** Publish verified peer bytes without advancing the work's federation timestamp. */
 export function applyPulledDraftBody({ workId, draftId, sha256 }, bytes, source) {
   return queueWorkWrite(workId, () => withBackupAssetPublication(async () => {

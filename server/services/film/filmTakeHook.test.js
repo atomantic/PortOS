@@ -1,0 +1,110 @@
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { makePathsProxy, mockNoPeerSync, mockNoPeers } from '../../lib/mockPathsDataRoot.js';
+
+// Module imports read PATHS, so a root exists before the first test makes its own.
+const importRoot = mkdtempSync(join(tmpdir(), 'film-take-import-'));
+let tempRoot = importRoot;
+
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
+  return makePathsProxy(actual, { dataRoot: () => tempRoot });
+});
+vi.mock('../instances.js', async (importOriginal) => mockNoPeers(await importOriginal()));
+vi.mock('../sharing/index.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
+const getHistoryItem = vi.fn(async () => null);
+vi.mock('../videoGen/history.js', () => ({ getHistoryItem }));
+
+const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
+const { createWork, saveDraftBody, snapshotDraft, getWorkWithBody } = await import('../writersRoom/local.js');
+const { filmChapterCutPlan } = await import('../writersRoom/filmChapterCut.js');
+const hook = await import('./filmTakeHook.js');
+
+const SCRIPT = [
+  'EXT. PIER - DAY', '', '[[SHOT pier 4s | Long lens.]]', '[[TAKE pier.png | Frame]]', 'A boat drifts.', '',
+  '[[SHOT cabin 2s]]', 'A door opens.',
+].join('\n');
+
+async function filmWork(body = SCRIPT) {
+  const work = await createWork({ title: 'Example film', kind: 'screenplay' });
+  const { manifest } = await saveDraftBody(work.id, body);
+  return { workId: work.id, draftId: manifest.activeDraftVersionId };
+}
+
+const completed = (kind, filmShot, { id = `job-${kind}`, result } = {}) => {
+  mediaJobEvents.emit('completed', {
+    kind, id, params: { prompt: 'a shot', filmShot },
+    result: result ?? (kind === 'image' ? { filename: `${id}.png` } : { generationId: id, filename: `${id}.mp4` }),
+  });
+  return hook.__testing.settled();
+};
+
+afterAll(() => rmSync(importRoot, { recursive: true, force: true }));
+
+const savedBody = async (workId) => (await getWorkWithBody(workId)).body;
+
+describe('filmTakeHook', () => {
+  beforeEach(() => {
+    tempRoot = mkdtempSync(join(tmpdir(), 'film-take-'));
+    hook.__testing.reset();
+    hook.initFilmTakeHook();
+    getHistoryItem.mockClear();
+  });
+
+  afterEach(() => {
+    hook.__testing.reset();
+    rmSync(tempRoot, { recursive: true, force: true });
+    tempRoot = importRoot;
+  });
+
+  it('appends one clip take under the shot and keeps its first take', async () => {
+    const { workId, draftId } = await filmWork();
+    await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'clip-1' });
+    expect(await savedBody(workId)).toBe(SCRIPT.replace('[[TAKE pier.png | Frame]]', '[[TAKE pier.png | Frame]]\n[[TAKE clip-1.mp4 | Video Gen clip]]'));
+    // The same completion delivered twice files nothing new.
+    await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'clip-1' });
+    expect((await savedBody(workId)).match(/clip-1\.mp4/g)).toHaveLength(1);
+  });
+
+  it('names a clip from its history entry when the result carries no filename', async () => {
+    const { workId, draftId } = await filmWork();
+    getHistoryItem.mockResolvedValueOnce({ id: 'clip-2', filename: 'clip-2-final.mp4' });
+    await completed('video', { workId, draftId, shotId: 'cabin' }, { id: 'clip-2', result: { generationId: 'clip-2' } });
+    expect(getHistoryItem).toHaveBeenCalledWith('clip-2');
+    expect(await savedBody(workId)).toContain('[[SHOT cabin 2s]]\n[[TAKE clip-2-final.mp4 | Video Gen clip]]\nA door opens.');
+  });
+
+  it('files a still on a shot with no takes so Prepare cut can use it right away', async () => {
+    const { workId, draftId } = await filmWork();
+    await completed('image', { workId, draftId, shotId: 'cabin' }, { id: 'still-1' });
+    const { manifest, body } = await getWorkWithBody(workId);
+    expect(body).toContain('[[SHOT cabin 2s]]\n[[TAKE still-1.png | Image Gen still]]\nA door opens.');
+    const active = manifest.drafts.find((draft) => draft.id === draftId);
+    const cut = filmChapterCutPlan(manifest, body, { target: 'film', draftId, contentHash: active.contentHash, soundtrackRevision: null }, []);
+    expect(cut.segments).toMatchObject([{ type: 'still', assetFile: 'pier.png' }, { type: 'still', assetFile: 'still-1.png' }]);
+  });
+
+  it('changes nothing when the draft is no longer active or the shot left the script', async () => {
+    const { workId, draftId } = await filmWork();
+    await snapshotDraft(workId);
+    const before = await getWorkWithBody(workId);
+    expect(before.manifest.activeDraftVersionId).not.toBe(draftId);
+    await completed('image', { workId, draftId, shotId: 'pier' });
+    await completed('image', { workId, draftId: before.manifest.activeDraftVersionId, shotId: 'gone' });
+    const after = await getWorkWithBody(workId);
+    expect(after.body).toBe(SCRIPT);
+    expect(after.manifest.drafts).toEqual(before.manifest.drafts);
+  });
+
+  it('lands both takes when two renders for one work finish together', async () => {
+    const { workId, draftId } = await filmWork();
+    mediaJobEvents.emit('completed', { kind: 'image', id: 'a', params: { filmShot: { workId, draftId, shotId: 'pier' } }, result: { filename: 'a.png' } });
+    mediaJobEvents.emit('completed', { kind: 'video', id: 'b', params: { filmShot: { workId, draftId, shotId: 'cabin' } }, result: { generationId: 'b', filename: 'b.mp4' } });
+    await hook.__testing.settled();
+    const body = await savedBody(workId);
+    expect(body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE a.png | Image Gen still]]');
+    expect(body).toContain('[[SHOT cabin 2s]]\n[[TAKE b.mp4 | Video Gen clip]]');
+  });
+});
