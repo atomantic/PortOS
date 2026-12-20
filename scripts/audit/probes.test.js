@@ -84,6 +84,22 @@ describe('local audit CLI probes', () => {
     expect(markdown.toLowerCase()).not.toContain('sample-person');
   });
 
+  it('breaks media job failures down by kind, renderer and scrubbed reason without private text', () => {
+    const at = new Date(Date.now() - 60 * 60_000).toISOString();
+    write('logs/portos-server-error.log', [
+      `${at}: ❌ media-job [a1b2c3d4] local image failed: CLI exited with code 3 at ${homePath}/${fakeName}`,
+      `${at}: ❌ media-job [e5f6a7b8] local image failed: CLI exited with code 7 at ${homePath}/${fakeName}`,
+      `${at}: ❌ media-job [0a1b2c3d] codex video failed: Safety block for ${fakeToken}`,
+    ].join('\n'));
+    const report = JSON.parse(cli('logs', '--json'));
+    expect(report.mediaFailures).toHaveLength(2);
+    expect(report.mediaFailures[0]).toMatchObject({ kind: 'image', renderer: 'local', count: 2 });
+    expect(report.mediaFailures[1]).toMatchObject({ kind: 'video', renderer: 'codex', count: 1 });
+    expect(report.mediaFailures[0].reason).toMatch(/code <n>/);
+    expect(report.attributed).toEqual([]);
+    expect(cli('logs')).toContain('## Media job failures');
+  });
+
   it('groups normalized PM2 shapes across rotated files and reports first and last seen', () => {
     const first = new Date(Date.now() - 120 * 60_000).toISOString();
     const last = new Date(Date.now() - 60 * 60_000).toISOString();
@@ -166,7 +182,7 @@ describe('local audit CLI probes', () => {
     expect(find('⚠️ Something unrelated')).toEqual({ bare: true, candidates: 2 });
   });
 
-  it('attributes media failures, folds multiline entries and tallies each process safely', () => {
+  it('keeps media failures in their own table, folds multiline entries and tallies each process safely', () => {
     const earlier = new Date(Date.now() - 120 * 60_000).toISOString();
     const later = new Date(Date.now() - 60 * 60_000).toISOString();
     const failure = stamp => `${stamp}: ❌ media-job [abc01234] local video failed: ${privateText}`;
@@ -185,15 +201,15 @@ describe('local audit CLI probes', () => {
 
     const result = JSON.parse(cli('logs', '--json'));
     expect(result).toMatchObject({ status: 'ok', linesWithoutTimestamp: 3, unreadableLogs: 0, entriesWithStack: 1, shapes: [] });
+    expect(result.mediaFailures).toEqual([
+      expect.objectContaining({ kind: 'video', renderer: 'local', count: 30, firstSeen: earlier, lastSeen: later, entriesWithStack: 1 }),
+    ]);
     expect(result.attributed).toEqual([
-      { head: '❌ media-job [', locations: [expect.stringMatching(/^server\/services\/mediaJobQueue\/persistence\.js:\d+$/)],
-        count: 30, firstSeen: earlier, lastSeen: later, entriesWithStack: 1 },
       { head: '❌ media-job [', locations: [expect.stringMatching(/^server\/services\/mediaJobQueue\/persistence\.js:\d+$/)],
         count: 1, firstSeen: later, lastSeen: later, entriesWithStack: 0 },
       { head: '❌ media-job queue change notification failed: ', locations: [expect.stringMatching(/^server\/services\/mediaJobQueue\/persistence\.js:\d+$/)],
         count: 1, firstSeen: later, lastSeen: later, entriesWithStack: 0 },
     ]);
-    expect(result.attributed[0].locations).not.toEqual(result.attributed[1].locations);
     expect(result.processes).toEqual([
       { process: '<process 1>', entries: 0, linesWithoutTimestamp: 1 },
       { process: 'portos-cos', entries: 0, linesWithoutTimestamp: 2 },
