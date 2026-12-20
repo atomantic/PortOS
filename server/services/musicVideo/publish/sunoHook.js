@@ -61,11 +61,9 @@ function searchResultContainsSong(value, songId) {
   return Object.values(value).some(entry => searchResultContainsSong(entry, songId));
 }
 
-async function selectSong(page, payload) {
-  // A restored draft shows Replace Song and keeps a hidden Select Song; only a visible one can be clicked.
-  await page.locator('button:visible').filter({ hasText: /Replace Song|Select Song/ }).first().click({ timeout: T });
-  await page.locator('[role=dialog]').first().waitFor({ timeout: T });
-  const search = page.locator('textarea[placeholder*="Search by song name"]').first();
+// Each query gets its own request tracking and stability checks. A previous
+// response must never qualify rows from a different query.
+async function searchSongRows(page, search, query, songId) {
   const readRows = () => page.evaluate(() => [...document.querySelectorAll('[role=dialog] button')]
     .filter((b) => (b.innerText || '').trim() === 'Use')
     .map((b) => {
@@ -95,8 +93,8 @@ async function selectSong(page, payload) {
     lastFailure = failure;
     failedSearches.set(searchKey(request), failure);
   };
-  const normalizedTitle = String(payload.title || '').trim().replace(/\s+/g, ' ').toLowerCase();
-  const encodedTitle = encodeURIComponent(String(payload.title || '').trim()).toLowerCase();
+  const normalizedTitle = String(query || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const encodedTitle = encodeURIComponent(String(query || '').trim()).toLowerCase();
   const onRequest = (request) => {
     if (!['fetch', 'xhr'].includes(request.resourceType())) return;
     const requestText = `${request.url()} ${request.postData() || ''}`.replace(/\+/g, ' ').toLowerCase();
@@ -110,8 +108,8 @@ async function selectSong(page, payload) {
     if (response.ok()) {
       successfulSearches += 1;
       failedSearches.delete(searchKey(request));
-      if (payload.songId) void response.json().then(result => {
-        if (searchResultContainsSong(result, payload.songId)) responseContainsSong = true;
+      if (songId) void response.json().then(result => {
+        if (searchResultContainsSong(result, songId)) responseContainsSong = true;
       }).catch(() => {});
       return;
     }
@@ -137,7 +135,7 @@ async function selectSong(page, payload) {
   let tries = 1;
   let rows = [];
   try {
-    await search.fill(payload.title, { timeout: T });
+    await search.fill(query, { timeout: T });
     for (;;) {
       const searchValue = await search.inputValue();
       rows = await readRows();
@@ -147,10 +145,10 @@ async function selectSong(page, payload) {
       const idle = activeRequests.size === 0 && loading === 0;
       // Identical results need no DOM change: the response and the selected row
       // must both identify this exact song. Title/length alone cannot prove that.
-      const confirmedSongRow = responseContainsSong && rows.some(row => row.html.toLowerCase().includes(payload.songId.toLowerCase()));
+      const confirmedSongRow = responseContainsSong && rows.some(row => row.html.toLowerCase().includes(songId.toLowerCase()));
       const searchSucceeded = confirmedSongRow || (successfulSearches > 0 && failedSearches.size === 0);
       const resultsVerified = snapshot !== beforeSearch || sawLoading || confirmedSongRow;
-      stablePolls = searchValue === payload.title && searchSucceeded && resultsVerified && idle && snapshot === previous ? stablePolls + 1 : 0;
+      stablePolls = searchValue === query && searchSucceeded && resultsVerified && idle && snapshot === previous ? stablePolls + 1 : 0;
       if (stablePolls >= SONG_RESULTS_STABLE_POLLS) break;
       previous = snapshot;
       polls += 1;
@@ -163,7 +161,7 @@ async function selectSong(page, payload) {
         polls = 0;
         failedPolls = 0;
         await search.fill('', { timeout: T });
-        await search.fill(payload.title, { timeout: T });
+        await search.fill(query, { timeout: T });
         continue;
       }
       if (polls >= SONG_RESULTS_POLLS) break;
@@ -180,11 +178,34 @@ async function selectSong(page, payload) {
       const limited = lastFailure.status === 429 ? '. Suno is limiting requests: wait a minute, then Fill again' : '';
       throw new Error(`${lastFailure.reason} on each of ${tries} ${tries === 1 ? 'try' : 'tries'}${limited}`);
     }
-    throw new Error(`${rows.length} rows match "${payload.title}" and Suno search did not complete and settle within ${SONG_RESULTS_POLLS * SONG_RESULTS_POLL_MS} ms`);
+    throw new Error(`${rows.length} rows shown for "${query}", but Suno search did not complete and settle within ${SONG_RESULTS_POLLS * SONG_RESULTS_POLL_MS} ms`);
   }
+  return rows;
+}
+
+async function selectSong(page, payload) {
+  // A restored draft shows Replace Song and keeps a hidden Select Song; only a visible one can be clicked.
+  await page.locator('button:visible').filter({ hasText: /Replace Song|Select Song/ }).first().click({ timeout: T });
+  await page.locator('[role=dialog]').first().waitFor({ timeout: T });
+  const search = page.locator('textarea[placeholder*="Search by song name"]').first();
+  const { title, songId } = payload;
+  const rows = await searchSongRows(page, search, title, songId);
   const index = pickSongRow(rows, payload);
-  if (index < 0) throw new Error(`${rows.length} rows match "${payload.title}" and none could be told apart by id or length`);
-  await page.locator('[role=dialog] button').filter({ hasText: /^Use$/ }).nth(index).click({ timeout: T });
+  if (index >= 0) {
+    await page.locator('[role=dialog] button').filter({ hasText: /^Use$/ }).nth(index).click({ timeout: T });
+  } else {
+    // Suno can fill its first page with unrelated hits for a leading article.
+    // A shorter query is discovery only. Bind Use to the exact song link even
+    // if results reorder, never to a similar title or a rounded duration.
+    const shorter = title.replace(/^(?:the|an?)\s+/i, '').trim();
+    if (!songId || !shorter || shorter === title) {
+      throw new Error(`Suno returned ${rows.length} results for "${title}" without a unique song ID or title and length match`);
+    }
+    await searchSongRows(page, search, shorter, songId);
+    const exact = page.locator('[role=dialog] li:visible').filter({ has: page.locator(`a[href="/song/${songId}" i]`) });
+    if (await exact.count() !== 1) throw new Error(`Suno did not show a unique link to the selected song after searching for "${title}" and "${shorter}"`);
+    await exact.getByRole('button', { name: 'Use', exact: true }).click({ timeout: T });
+  }
   await search.locator('xpath=ancestor::*[@role="dialog"][1]').waitFor({ state: 'hidden', timeout: T });
   await page.waitForFunction(markHookWaveform, { legacyWaveformSelector: SUNO_LEGACY_CLASSES.waveformSelector, maxReadoutGap: WINDOW_READOUT_GAP_PX }, { timeout: T });
 }

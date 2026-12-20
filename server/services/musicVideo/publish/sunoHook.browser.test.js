@@ -27,7 +27,7 @@ function fixtureHtml(kind, initiallyOn) {
   </style></head><body>
     <input type="file" accept="video/mp4"><button id="select">Select Song</button>
     <div id="songs" role="dialog" hidden><textarea placeholder="Search by song name"></textarea>
-      <div><a href="/song/${ID}">Synthetic song</a><button id="use">Use</button><button>A</button><button>B</button></div>
+      <ul><li><a href="/song/${ID}">Synthetic song</a><p></p><button id="use">Use</button><button>A</button><button>B</button></li></ul>
     </div>
     <canvas width="20" height="20"></canvas>
     <span style="position:absolute;top:40px">3:07</span>
@@ -58,6 +58,15 @@ function fixtureHtml(kind, initiallyOn) {
       document.querySelector('#songs textarea').oninput = async event => {
         const response = await fetch('/api/search?query=' + encodeURIComponent(event.target.value));
         await response.json();
+        if (kind.startsWith('article-')) {
+          const shorter = event.target.value === 'Synthetic song';
+          const link = document.querySelector('#songs a');
+          link.href = shorter && kind === 'article-match' ? '/song/${ID}' : '/song/87654321-dcba-4cba-8cba-cba987654321';
+          link.textContent = shorter ? 'The Synthetic song' : 'Other result';
+          document.querySelector('#songs p').textContent = '4:18';
+          window.searchSettled = shorter;
+          return;
+        }
         if ('${kind}' !== 'unchanged-results') document.querySelector('#songs a').innerHTML = '<span>Synthetic song</span>';
         window.searchSettled = true;
       };
@@ -90,6 +99,8 @@ describe.skipIf(!canRun)('Suno Hook synthetic draft UI in Chrome', () => {
   afterAll(() => fixture?.close());
 
   it.each([
+    { kind: 'article-match', initial: true, wanted: false },
+    { kind: 'article-mismatch', initial: true, wanted: false, problem: /unique link to the selected song/ },
     { kind: 'unchanged-results', initial: true, wanted: false },
     { kind: 'checkbox', initial: true, wanted: false },
     { kind: 'shadow', initial: false, wanted: true },
@@ -103,18 +114,21 @@ describe.skipIf(!canRun)('Suno Hook synthetic draft UI in Chrome', () => {
     const errors = [], unexpected = [];
     page.on('pageerror', error => errors.push(error.message));
     page.waitForTimeout = async () => { expect(errors).toEqual([]); };
+    const queries = [];
+    const article = kind.startsWith('article-');
     await context.route('**/*', route => {
       if (route.request().url() === 'https://suno.com/hooks/create' && route.request().resourceType() === 'document') {
         return route.fulfill({ contentType: 'text/html', body: fixtureHtml(kind, initial) });
       }
-      if (route.request().url() === 'https://suno.com/api/search?query=Synthetic%20song' && route.request().resourceType() === 'fetch') {
+      if (route.request().url().startsWith('https://suno.com/api/search?query=') && route.request().resourceType() === 'fetch') {
+        queries.push(new URL(route.request().url()).searchParams.get('query'));
         return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ clips: [{ id: ID, title: 'Synthetic song', metadata: { duration: 258 } }] }) });
       }
       unexpected.push(route.request().resourceType());
       return route.abort();
     });
     try {
-      const prepare = sunoHookAdapter.prepare(page, { video: { path: video }, songId: ID, title: 'Synthetic song',
+      const prepare = sunoHookAdapter.prepare(page, { video: { path: video }, songId: ID, title: article ? 'The Synthetic song' : 'Synthetic song',
         durationSec: 258, startSec: windowProblem ? 187 : 20, caption: 'Synthetic caption', showLyrics: wanted });
       if (problem) await expect(prepare).rejects.toThrow(problem);
       else {
@@ -124,8 +138,9 @@ describe.skipIf(!canRun)('Suno Hook synthetic draft UI in Chrome', () => {
       }
       const state = await page.evaluate(() => ({ at: window.windowAt, points: window.points, drags: window.dragCount, posts: window.publishClicks,
         usedAfterSearch: window.usedAfterSearch }));
-      expect(state.usedAfterSearch).toBe(true);
-      if (windowProblem) {
+      expect(queries).toEqual(article ? ['The Synthetic song', 'Synthetic song'] : ['Synthetic song']);
+      expect(state.usedAfterSearch).toBe(kind !== 'article-mismatch');
+      if (windowProblem || kind === 'article-mismatch') {
         expect(state.at).toBe(158);
         expect(state.drags).toBe(0);
         expect(await page.locator('#post').isVisible()).toBe(false);
