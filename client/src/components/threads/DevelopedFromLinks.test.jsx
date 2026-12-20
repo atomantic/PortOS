@@ -21,6 +21,15 @@ describe('DevelopedFromLinks', () => {
     expect(listThreads).toHaveBeenCalledWith({ refKind: 'music-video', refId: 'm1' }, { silent: true });
   });
 
+  it('links the Catalog idea a project was developed from', async () => {
+    listThreads.mockResolvedValue({ threads: [{ id: 't', refs: [
+      { kind: 'work', id: 'w1', label: 'Film' },
+      { kind: 'catalog.ingredient', id: 'ing-1', label: 'Catalog idea' },
+    ] }] });
+    wrap(<DevelopedFromLinks kind="work" id="w1" />);
+    expect(await screen.findByRole('link', { name: 'Catalog idea' })).toHaveAttribute('href', '/catalog/idea/ing-1');
+  });
+
   it('renders nothing when no thread names an idea', async () => {
     listThreads.mockResolvedValue({ threads: [{ id: 't', refs: [{ kind: 'work', id: 'w1', label: 'Other' }] }] });
     const { container } = wrap(<DevelopedFromLinks kind="work" id="w1" />);

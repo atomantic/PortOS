@@ -29,6 +29,9 @@ vi.mock('../../services/apiTracks.js', () => ({
 vi.mock('../../services/apiMedia.js', () => ({
   uploadFile: vi.fn(),
 }));
+vi.mock('../threads/RecordThreadsStrip.jsx', () => ({
+  default: ({ kind, id }) => <div data-testid="threads-strip">{kind}:{id}</div>,
+}));
 vi.mock('../musicVideo/blender/BlenderReadiness.jsx', () => ({ default: () => <div>Blender setup</div> }));
 import ProductionFilm from './ProductionFilm.jsx';
 import { getCodeAnimationProject } from '../../services/apiCodeAnimation';
@@ -74,6 +77,13 @@ it('opens the URL-selected film shot, uses standalone media/files/cut APIs and p
   expect(filmApi.listProductionFilmHistory).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Also publish as review draft')).toBeNull();
   expect(screen.queryByText('Open Film look')).toBeNull();
+});
+
+it('shows the film\'s Brain threads strip', async () => {
+  render(<MemoryRouter initialEntries={[`/code-animation/production/films/${id}`]}>
+    <Routes><Route path="/code-animation/production/films/:filmId/:tab?/:shotId?" element={<ProductionFilm />} /></Routes>
+  </MemoryRouter>);
+  expect((await screen.findByTestId('threads-strip')).textContent).toBe(`code-animation-film:${id}`);
 });
 
 it('keeps film detail drafts after a rejected save', async () => {

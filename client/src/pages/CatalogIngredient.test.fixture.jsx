@@ -109,6 +109,7 @@ vi.mock('../services/socket', () => ({
 
 vi.mock('../services/apiSystem', () => ({ getSettings: vi.fn(async () => ({})), updateSettings: vi.fn(async () => ({})), getSelfInstance: vi.fn(async () => ({ instanceId: 'canonical-owner' })) }));
 vi.mock('../services/apiInstances', () => ({ getInstances: vi.fn(async () => ({ peers: [{ instanceId: 'canonical-owner', host: 'canonical.example', port: 5555 }] })) }));
+vi.mock('../services/apiBrainThreads.js', () => ({ listThreads: vi.fn(async () => ({ threads: [{ id: 't1', refs: [{ kind: 'catalog.ingredient', id: 'idea-1' }, { kind: 'work', id: 'w1', label: 'Example film' }] }] })) }));
 
 
 vi.mock('../services/apiCatalogTypes', () => ({
