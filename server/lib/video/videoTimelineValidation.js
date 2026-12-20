@@ -100,6 +100,15 @@ const audioSchema = z.object({
 // shots' own looks, each on its shot's window in cut time. The render hands it
 // to the footage film-look pass (services/musicVideo/filmLookFinish.js), which
 // reads exactly this `{ filmLook, scenes }` shape.
+// Where a Film cut came from: ids and a content hash only, so the film can list its cuts and flag stale ones.
+export const timelineSourceSchema = z.object({
+  kind: z.literal('film'),
+  workId: z.string().min(1).max(128),
+  draftId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  chapterId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).nullable(),
+}).strict();
+
 export const timelineFinishingSchema = z.object({
   filmLook: filmLookSchema.nullable(),
   scenes: z.array(z.object({

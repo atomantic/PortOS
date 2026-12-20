@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, listFilmCuts, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
@@ -23,7 +23,7 @@ vi.mock('../services/socket', () => ({
 const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
 
 vi.mock('../services/apiWritersRoom.js', () => ({
-  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
+  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), listFilmCuts: vi.fn(async () => []), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
   listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
@@ -417,7 +417,10 @@ describe('Film', () => {
     saveWritersRoomDraft.mockImplementationOnce(async (_id, body) => ({
       ...active, activeDraftBody: body, drafts: [{ id: 'wr-draft-1', contentHash: 'hash-after' }],
     }));
-    createFilmChapterCut.mockResolvedValueOnce({ id: 'timeline-1' });
+    createFilmChapterCut.mockResolvedValueOnce({
+      id: 'timeline-1', name: 'Journey · Inside', createdAt: '2026-01-02T00:00:00.000Z',
+      source: { kind: 'film', workId: 'example', draftId: 'wr-draft-1', contentHash: 'hash-after', chapterId: 'inside' },
+    });
     open('/film/example/script');
     fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
     fireEvent.change(screen.getByLabelText('Chapter title'), { target: { value: 'Inside' } });
@@ -429,10 +432,30 @@ describe('Film', () => {
     expect(saveWritersRoomDraft.mock.calls.at(-1)[1]).toContain('[[CHAPTER inside | Inside]]\n\nINT. CABIN');
     const inside = screen.getByText('Inside', { selector: 'p' }).closest('li');
     fireEvent.click(within(inside).getByRole('button', { name: 'Prepare cut' }));
-    expect(await screen.findByRole('link', { name: 'Open cut in Video Timeline' })).toHaveAttribute('href', '/media/timeline/timeline-1');
+    expect(await screen.findByRole('link', { name: 'Open Journey · Inside' })).toHaveAttribute('href', '/media/timeline/timeline-1');
+    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
     expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
       target: 'chapter', chapterId: 'inside', draftId: 'wr-draft-1', contentHash: 'hash-after', soundtrackRevision: null,
     }, { silent: true });
+  });
+
+  it('lists the cuts already prepared from the film after a reload and flags one the script has moved past', async () => {
+    getWritersRoomWork.mockResolvedValueOnce({
+      ...draft, activeDraftVersionId: 'wr-draft-2', drafts: [{ id: 'wr-draft-2', contentHash: 'hash-now' }],
+    });
+    const base = { chapterId: null, createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z' };
+    listFilmCuts.mockResolvedValueOnce([
+      { ...base, projectId: 'fresh', name: 'Fresh cut', draftId: 'wr-draft-2', contentHash: 'hash-now', lastRender: { historyId: 'h1', at: '2026-01-03T00:00:00.000Z' } },
+      { ...base, projectId: 'old', name: 'Old cut', draftId: 'wr-draft-1', contentHash: 'hash-before' },
+    ]);
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    expect(await screen.findByRole('link', { name: 'Open Fresh cut' })).toHaveAttribute('href', '/media/timeline/fresh');
+    expect(screen.getByRole('link', { name: 'Open render of Fresh cut' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open render of Old cut' })).not.toBeInTheDocument();
+    const stale = screen.getAllByText('Stale');
+    expect(stale).toHaveLength(1);
+    expect(within(stale[0].closest('li')).getByText(/Old cut/)).toBeInTheDocument();
   });
 
   it('opens a paged Writers Room draft, follows shots on the shared timeline and hands only the edited visual prompt to Video Gen', async () => {

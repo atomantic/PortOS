@@ -85,3 +85,35 @@ it('copies the Film Look onto the prepared cut and Remove clears it from that ti
     .send({ finishing: { filmLook: { grain: 99 }, scenes: [] } });
   expect(bad.status).toBe(400);
 });
+
+it('lists the cuts prepared from one film, with their source, and never another film\'s', async () => {
+  const make = async (title) => {
+    const work = (await request(app).post('/api/writers-room/works').send({ title, kind: 'screenplay' })).body;
+    const base = `/api/writers-room/works/${work.id}`;
+    const saved = await request(app).put(`${base}/draft`).send({ body: '[[CHAPTER first | First]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n' });
+    const revision = saved.body.drafts.find(draft => draft.id === saved.body.activeDraftVersionId);
+    return { work, base, revision };
+  };
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  await writeFile(join(ROOT(), 'images', 'a.png'), 'fixture');
+  const one = await make('Listed Film');
+  const two = await make('Other Film');
+  const input = rev => ({ draftId: rev.id, contentHash: rev.contentHash, soundtrackRevision: null });
+  const chapter = await request(app).post(`${one.base}/film-chapter-cut`).send({ ...input(one.revision), target: 'chapter', chapterId: 'first' });
+  await request(app).post(`${one.base}/film-chapter-cut`).send({ ...input(one.revision), target: 'film' });
+  await request(app).post(`${two.base}/film-chapter-cut`).send({ ...input(two.revision), target: 'film' });
+  const manual = await request(app).post('/api/video-timeline/projects').send({ name: 'Manual' });
+  expect(await getProject(manual.body.id)).not.toHaveProperty('source');
+
+  const listed = (await request(app).get(`${one.base}/film-cuts`)).body;
+  expect(listed).toHaveLength(2);
+  expect(listed.find(item => item.projectId === chapter.body.id)).toMatchObject({
+    chapterId: 'first', draftId: one.revision.id, contentHash: one.revision.contentHash,
+  });
+  expect(listed.find(item => item.projectId === chapter.body.id)).not.toHaveProperty('lastRender');
+  expect((await request(app).get(`${two.base}/film-cuts`)).body).toHaveLength(1);
+  expect((await request(app).get('/api/writers-room/works/wr-work-00000000-0000-0000-0000-000000000000/film-cuts')).status).toBe(404);
+  const del = await request(app).delete(`/api/video-timeline/projects/${chapter.body.id}`);
+  expect(del.status).toBe(200);
+  expect((await request(app).get(`${one.base}/film-cuts`)).body).toHaveLength(1);
+});

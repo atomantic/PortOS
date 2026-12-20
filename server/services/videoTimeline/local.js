@@ -50,8 +50,9 @@ import {
 } from './segments.js';
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan } from '../../lib/video/videoTimelineSourceSpans.js';
+import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
-import { timelineFinishingSchema } from '../../lib/video/videoTimelineValidation.js';
+import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 
@@ -147,11 +148,17 @@ export async function getProject(id) {
 
 export const createProject = (name, lanes) => queueProjectWrite(() => createProjectNow(name, lanes));
 
-async function createProjectNow(name, { segments: input, audio, finishing: finishingInput, canvas } = {}) {
+// A cut tied to a film announces itself so that film's cut list updates without a read on a timer.
+const announceFilmCuts = (project) => {
+  if (project?.source?.workId) writersRoomEvents.emit('film-cuts', { workId: project.source.workId });
+};
+
+async function createProjectNow(name, { segments: input, audio, finishing: finishingInput, canvas, source: sourceInput } = {}) {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new ServerError('Project name required', { status: 400, code: 'VALIDATION_ERROR' });
   const segments = input == null ? [] : validateSegments(input);
   const finishing = validateFinishing(finishingInput);
+  const source = sourceInput == null ? null : timelineSourceSchema.parse(sourceInput);
   const projects = await loadProjects();
   const now = new Date().toISOString();
   const project = {
@@ -166,9 +173,11 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
     clips: deriveLegacyClips(segments),
     ...(finishing ? { finishing } : {}),
     ...(validCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
+    ...(source ? { source } : {}),
   };
   projects.unshift(project);
   await saveProjects(projects);
+  announceFilmCuts(project);
   console.log(`🎬 Timeline project created: ${project.id.slice(0, 8)} "${project.name}"`);
   return project;
 }
@@ -258,6 +267,7 @@ async function deleteProjectNow(id) {
     throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   }
   await saveProjects(filtered);
+  announceFilmCuts(projects.find((p) => p.id === id));
   console.log(`🗑️ Timeline project deleted: ${id.slice(0, 8)}`);
   return { ok: true };
 }

@@ -96,5 +96,28 @@ export async function createFilmChapterCut(workId, input) {
     if (duration == null) throw invalid(`Could not read the length of video take ${segment.index + 1} in this cut.`);
     if (duration + 0.05 < segment.outSec) throw invalid(`Video take ${segment.index + 1} is shorter than its shot. Adjust the shot or take before preparing this cut.`);
   }
-  return createProject(lanes.name, lanes);
+  const { draftId, contentHash } = input;
+  const source = { kind: 'film', workId, draftId, contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null };
+  return createProject(lanes.name, { ...lanes, source });
+}
+
+/** The cuts prepared from one film, newest first, each with its latest rendered MP4 from Media History. */
+export async function listFilmCuts(workId) {
+  const [{ getWorkWithBody }, { loadHistory }, { listProjects }] = await Promise.all([
+    import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
+  ]);
+  await getWorkWithBody(workId);
+  const [projects, history] = await Promise.all([listProjects(), loadHistory()]);
+  const lastRender = new Map();
+  for (const entry of Array.isArray(history) ? history : []) {
+    if (!entry?.timelineProjectId || !entry.id) continue;
+    const seen = lastRender.get(entry.timelineProjectId);
+    if (!seen || String(entry.createdAt) > String(seen.at)) lastRender.set(entry.timelineProjectId, { historyId: entry.id, at: entry.createdAt });
+  }
+  return projects.filter(project => project.source?.kind === 'film' && project.source.workId === workId).map(project => ({
+    projectId: project.id, name: project.name, chapterId: project.source.chapterId ?? null,
+    draftId: project.source.draftId, contentHash: project.source.contentHash,
+    createdAt: project.createdAt, updatedAt: project.updatedAt,
+    ...(lastRender.has(project.id) ? { lastRender: lastRender.get(project.id) } : {}),
+  }));
 }
