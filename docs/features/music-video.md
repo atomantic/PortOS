@@ -104,6 +104,16 @@ MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.
 
+**AI Plan** cuts shots per analyzed section. On a board that already has shots,
+choose **Add to board** or **Replace…**. Replace asks which sections to re-plan
+(every section by default) and shows how many shots it will replace: the shots
+whose midpoint falls in a chosen section. Their prompts, camera and references
+are rewritten, and a shot whose time span is reused keeps its id, takes and
+picked media. Locked shots and every shot outside the chosen sections stay as
+they are. **Undo** restores the board as it was before the re-plan. Through the
+API, `POST /api/music-video/:id/plan` with `mode: "replace"` takes optional
+`sectionIndexes`; without them the whole song is re-planned.
+
 Save the visual guide and art direction before approving the storyboard. Include
 the timed choreography and energy plan in motion language, then record action,
 staging, camera, transitions and lyric anchors on the corresponding shots. Bind
@@ -286,6 +296,10 @@ use current finals or fitted previews.
 Blender typography is authored in the film using `song.json` timings. Finishing
 applies the grade, supported cut and timed effects, project/camera/shot film
 look and the opening title card. An explicit Clean look overrides inheritance.
+Use one camera per era: a camera's **Picture style** replaces the project style in its
+shots' frame and clip prompts (shown as the "Camera style" chip), and its film look
+grades them. Style is for the picture, film look for the grade. Changing a camera's
+style marks only that camera's frames stale.
 Finished frame cleanup retains the encoded shot videos, stills and cuts. A fork
 copies editable source, settings and synced inventory into its own workspace
 and renders independently.

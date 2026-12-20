@@ -3,12 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { GenerationActions } from './ProjectActionGroups.jsx';
 
 const scene = (order, extra = {}) => ({ sceneId: `s${order}`, order, startSec: order * 5, endSec: order * 5 + 5, prompt: 'p', ...extra });
-const idleBatch = () => ({ state: null, cancel: vi.fn(), dismiss: vi.fn() });
-
-const setup = ({ scenes, backend = 'fal', videoBatch = idleBatch(), pending } = {}) => {
+const setup = ({ scenes, backend = 'fal', pending, renders = null, submittingRenders = 0 } = {}) => {
   const sceneMedia = {
     genScenes: {}, genVideoScenes: {},
-    frameBatch: idleBatch(), videoBatch,
+    renders, submittingRenders, setRenders: vi.fn(),
     planMissingFrames: () => scenes.filter((s) => !s.referenceImageId),
     planMissingVideos: () => ({ pending: pending ?? scenes.filter((s) => s.referenceImageId && !s.videoHistoryId), skipped: 0 }),
     generateMissingFrames: vi.fn(),
@@ -40,11 +38,12 @@ describe('GenerationActions batch confirm (#10153)', () => {
     expect(screen.getByRole('button', { name: /^Videos 0\/2/ }).disabled).toBe(true);
   });
 
-  it('shows the running batch with Cancel remaining wired to the batch', () => {
-    const videoBatch = { ...idleBatch(), state: { total: 14, done: 6, failed: 2, canceled: 0, cancelRequested: false } };
-    setup({ scenes: [scene(0, { referenceImageId: 'a.png' })], videoBatch });
-    expect(screen.getByRole('status').textContent).toContain('Videos: 6 of 14 done · 2 failed');
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel remaining' }));
-    expect(videoBatch.cancel).toHaveBeenCalledTimes(1);
+  it('shows the Renders strip from the server list and the kickoff count, and nothing when idle', () => {
+    setup({ scenes: [scene(0, { referenceImageId: 'a.png' })], renders: { queued: 3, running: 1, failed: [] }, submittingRenders: 2 });
+    expect(screen.getByRole('status', { name: 'Renders' }).textContent).toContain('Renders: Submitting 2… · 3 queued · 1 running');
+  });
+  it('renders no strip before the list has loaded', () => {
+    setup({ scenes: [scene(0, { referenceImageId: 'a.png' })] });
+    expect(screen.queryByRole('status', { name: 'Renders' })).toBeNull();
   });
 });

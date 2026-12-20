@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { ArrowLeft, Loader2, Save, Trash2 } from '../../icons';
 import AddToThreadButton from '../../threads/AddToThreadButton';
+import DevelopAsMenu from '../../threads/DevelopAsMenu';
 import { CATALOG_BADGE_BY_ID } from '../../../lib/catalogTypes';
 
 export default function IngredientHeader({ heading, record, name, backPath, backLabel, isDirty, overlongVideoDescription, saving, saveDisabled, onSave, readOnly, onDelete, children }) {
@@ -53,6 +54,7 @@ export default function IngredientHeader({ heading, record, name, backPath, back
             buttonText="Thread"
             className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg text-sm border border-port-border text-gray-300 hover:text-white hover:border-port-accent/40 transition-colors"
           />
+          {record.type === 'idea' && <DevelopAsMenu source={{ kind: 'catalog.ingredient', id: record.id }} />}
           {armedDelete ? (
             <span className="inline-flex items-center gap-1 text-sm">
               <span className="text-gray-400 px-1">Delete?</span>

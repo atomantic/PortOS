@@ -99,8 +99,8 @@ describe('previewVideoPrompt', () => {
       .rejects.toMatchObject({ status: 400, code: 'GROK_IMAGEGEN_DISABLED' });
   });
 
-  it('returns the shot-card fallback when the project default resolves to a backend other than Grok', async () => {
-    await expect(previewVideoPrompt({ prompt, musicVideo })).resolves.toEqual({ backend: 'local', shotPreviewUnavailable: true });
+  it('previews a shot on the project default renderer, and refuses one without a resolvable frame', async () => {
+    await expect(previewVideoPrompt({ prompt, musicVideo })).rejects.toMatchObject({ status: 400, code: 'MUSIC_VIDEO_SOURCE_REQUIRED' });
   });
 
   it('refuses to preview a typed Grok shot without a resolvable source', async () => {

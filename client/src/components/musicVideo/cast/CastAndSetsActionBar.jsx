@@ -8,14 +8,18 @@ import { formatCount } from '../../../lib/formatters';
 import { sheetRegenerateCounts } from './castAndSetsRegenerate.js';
 
 export default function CastAndSetsActionBar({
-  project, stage, busy, working, feedbackPending, queuedImages, staleText, approvalBlockedReason = null, sheetActions, onEditDirection,
+  project, stage, busy, working, feedbackPending, queuedImages, staleText, approvalBlockedReason = null, sheetActions, onEditDirection, onEditDirectionText,
 }) {
   const { onOpenSheet, onRegenerate, onApprove, onResume, onRebuild, onDiscard, onSkip } = sheetActions;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const sheet = stage.artifactId ? (project.devArtifacts || []).find((a) => a.id === stage.artifactId && !a.deleted) : null;
+  // Saved words keep the revision, so the draft also resets when the direction itself changes.
+  const directionKey = `${stage.revision}:${JSON.stringify(stage.direction)}`;
   const counts = sheetRegenerateCounts(stage);
   const openNotes = (sheet?.notes || []).filter((n) => !n.resolvedAt).length;
+  // A plain Regenerate also folds in the open art-stage production review notes (castAndSetsActions.regenerateCastAndSets), turning it into a direction rewrite.
+  const reviewNotes = (project.productionReview?.feedback || []).filter((n) => n.stage === 'art' && !n.resolvedAt);
   return (
     <div className="flex flex-wrap gap-2">
       {sheet && (
@@ -26,17 +30,18 @@ export default function CastAndSetsActionBar({
       {stage.status === 'review' && !feedbackPending && (
         <>
           {confirmRegenerate ? (
-            <ConfirmButtonPair prompt={openNotes ? 'Re-renders the images your notes touch.' : `Re-renders ${formatCount(counts.rerender)} image${counts.rerender === 1 ? '' : 's'}. Keeps ${formatCount(counts.kept)} you edited or chose.`}
+            <ConfirmButtonPair prompt={reviewNotes.length ? `Applies ${formatCount(reviewNotes.length)} open art review note${reviewNotes.length === 1 ? '' : 's'}: the direction is revised and the images it touches re-render.` : openNotes ? 'Re-renders the images your notes touch.' : `Re-renders ${formatCount(counts.rerender)} image${counts.rerender === 1 ? '' : 's'}. Keeps ${formatCount(counts.kept)} you edited or chose.`}
               confirmText="Regenerate" tone="warning" busy={busy} responsiveTouchTargets ariaLabel="Regenerate Cast & Sets" confirmAriaLabel="Confirm regenerate"
               onConfirm={() => { setConfirmRegenerate(false); onRegenerate(); }} onCancel={() => setConfirmRegenerate(false)} />
           ) : (
-            <button type="button" disabled={busy} onClick={() => setConfirmRegenerate(true)} title={openNotes ? 'Re-render what your notes touch' : 'Re-render every image you have not edited or chosen — or add a note on the sheet to change just one'}
+            <button type="button" disabled={busy} onClick={() => setConfirmRegenerate(true)}
+              title={reviewNotes.length ? `Also applies the open art review notes: ${reviewNotes.map((n) => n.text).join('; ')}` : openNotes ? 'Re-render what your notes touch' : 'Re-render every image you have not edited or chosen — or add a note on the sheet to change just one'}
               className={`${buttonClass} border border-port-border`}>
-              <RotateCcw size={14} aria-hidden="true" /> {openNotes ? 'Regenerate with notes' : 'Regenerate'}
+              <RotateCcw size={14} aria-hidden="true" /> {reviewNotes.length ? `Regenerate with review notes (${reviewNotes.length})` : openNotes ? 'Regenerate with notes' : 'Regenerate'}
             </button>
           )}
           {onEditDirection && stage.direction && (
-            <CastAndSetsDirectionEditor key={stage.revision} project={project} direction={stage.direction} busy={busy} onSave={onEditDirection} />
+            <CastAndSetsDirectionEditor key={directionKey} project={project} direction={stage.direction} busy={busy} onSave={onEditDirection} onSaveWords={onEditDirectionText} />
           )}
           <button type="button" disabled={busy || !!approvalBlockedReason} onClick={onApprove} aria-describedby={approvalBlockedReason ? 'cast-sets-approve-blocked' : undefined}
             className={`${buttonClass} bg-port-accent text-port-on-accent`}>
@@ -44,6 +49,9 @@ export default function CastAndSetsActionBar({
           </button>
           {approvalBlockedReason && <p id="cast-sets-approve-blocked" className="basis-full text-xs text-port-warning">{approvalBlockedReason}</p>}
         </>
+      )}
+      {stage.status === 'approved' && !feedbackPending && onEditDirectionText && stage.direction && (
+        <CastAndSetsDirectionEditor key={directionKey} project={project} direction={stage.direction} busy={busy} onSave={onEditDirection} onSaveWords={onEditDirectionText} wordsOnly />
       )}
       {(stage.interrupted || stage.status === 'failed') && (
         <button type="button" disabled={busy} onClick={onResume} className={`${buttonClass} border border-port-border`}>

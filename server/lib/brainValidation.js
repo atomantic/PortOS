@@ -646,6 +646,15 @@ export const threadAttachSchema = z.object({
   title: z.string().trim().min(1).max(200).optional()
 }).strict();
 
+// POST /api/brain/develop — turn an idea into a screenplay or Music Video (#24598).
+export const developIdeaSchema = z.object({
+  source: z.object({
+    kind: z.enum(['brain.idea', 'catalog.ingredient']),
+    id: z.string().trim().min(1).max(128),
+  }).strict(),
+  target: z.enum(['screenplay', 'music-video']),
+}).strict();
+
 // =============================================================================
 // YOUTUBE INGEST SCHEMAS (POST /api/brain/youtube/*)
 // =============================================================================

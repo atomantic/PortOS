@@ -27,6 +27,8 @@ import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
 
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
 import { appendSceneTakes } from './musicVideo/projects/projects.js';
+import { readJSONFile } from '../lib/fileUtils.js';
+import { sidecarPathForImage } from '../lib/assetHash.js';
 import { musicVideoEvents } from './musicVideo/events.js';
 import { recordSceneLastFailure } from './musicVideo/sceneFailure.js';
 
@@ -50,13 +52,17 @@ const hook = createMediaJobImageHook({
   // A deleted project/scene 404s here, so a late completion can't resurrect it.
   // A render tagged `slot: 'end'` (#11173) is a candidate for the scene's
   // style-break end frame, never its start frame.
-  attach: ({ projectId, sceneId, filename, job }) => {
+  attach: async ({ projectId, sceneId, filename, job }) => {
     const tag = job.params?.musicVideo || {};
+    // #24585: a still the aspect conform cropped says so on its take; the sidecar records the crop.
+    const sidecarPath = sidecarPathForImage(filename);
+    const sidecar = sidecarPath ? await readJSONFile(sidecarPath, null, { logError: false }) : null;
     return appendSceneTakes(projectId, sceneId, [{
       kind: tag.slot === 'end' ? 'endImage' : 'image',
       assetId: filename,
       source: 'generated',
       provider: 'portos',
+      deliveryShortfall: sidecar?.deliveryShortfall ?? null,
       jobId: typeof job.id === 'string' ? job.id : null,
       prompt: effectiveJobPrompt(job),
       // Copied from the submit, not recomputed: a long render can finish after Casting changes.

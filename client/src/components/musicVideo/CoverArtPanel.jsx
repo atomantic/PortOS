@@ -6,30 +6,29 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import useMusicVideoCoverLettering from '../../hooks/useMusicVideoCoverLettering.js';
 import CoverLetteringPanel from './CoverLetteringPanel.jsx';
 import PublishCard from './publish/PublishCard.jsx';
+import { groupSources } from './publish/sourceGroups.js';
 
 const DIRECTION_LIMIT = 1500;
 
-const MAX_SOURCES = 24;
-
-/** Images the cover can be made from: the current one, cover images made for it, Cast & Sets renders, look references, scene frames, then kit thumbnails. */
+/** Every image the cover can be made from, grouped: video frames, cover images, Cast & Sets renders, look references, then shot stills. */
 export function coverArtSources(project) {
   const kit = project?.publishKit || {};
   const seen = new Set();
   const out = [];
-  const add = (kind, filename, label) => {
+  const add = (group, kind, filename, label) => {
     if (!filename || seen.has(`${kind}:${filename}`)) return;
     seen.add(`${kind}:${filename}`);
-    out.push({ kind, filename, label, src: kind === 'thumbnail' ? `/data/video-thumbnails/${encodeURIComponent(filename)}` : `/data/images/${encodeURIComponent(filename)}` });
+    out.push({ group, kind, filename, label, src: kind === 'thumbnail' ? `/data/video-thumbnails/${encodeURIComponent(filename)}` : `/data/images/${encodeURIComponent(filename)}` });
   };
-  (kit.frames || []).forEach((f, i) => add('thumbnail', f, `Taken frame ${i + 1}`));
+  (kit.frames || []).forEach((f, i) => add('Video frames', 'thumbnail', f, `Taken frame ${i + 1}`));
   // An image picked from history or uploaded is in none of the lists below.
-  if (kit.coverArt?.source?.kind === 'image') add('image', kit.coverArt.source.filename, 'Current cover image');
-  for (const f of kit.coverArt?.generated || []) add('image', f, 'Cover image');
-  for (const [key, img] of Object.entries(project?.castAndSets?.images || {})) add('image', img?.imageId, `Cast & Sets: ${key}`);
-  for (const ref of project?.visualSpec?.references || []) add('image', ref?.imageId, ref?.label || 'Look reference');
-  (project?.scenes || []).forEach((scene, i) => add('image', scene?.referenceImageId, `Shot ${i + 1}${scene?.sectionLabel ? ` (${scene.sectionLabel})` : ''}`));
-  (kit.thumbnails || []).forEach((f, i) => add('thumbnail', f, `Video frame ${i + 1}`));
-  return out.slice(0, MAX_SOURCES);
+  if (kit.coverArt?.source?.kind === 'image') add('Cover images', 'image', kit.coverArt.source.filename, 'Current cover image');
+  for (const f of kit.coverArt?.generated || []) add('Cover images', 'image', f, 'Cover image');
+  for (const [key, img] of Object.entries(project?.castAndSets?.images || {})) add('Cast & Sets', 'image', img?.imageId, `Cast & Sets: ${key}`);
+  for (const ref of project?.visualSpec?.references || []) add('Look references', 'image', ref?.imageId, ref?.label || 'Look reference');
+  (project?.scenes || []).forEach((scene, i) => add('Shot stills', 'image', scene?.referenceImageId, `Shot ${i + 1}${scene?.sectionLabel ? ` (${scene.sectionLabel})` : ''}`));
+  (kit.thumbnails || []).forEach((f, i) => add('Video frames', 'thumbnail', f, `Video frame ${i + 1}`));
+  return out;
 }
 
 /**
@@ -131,13 +130,20 @@ export default function CoverArtPanel({ project, publishKit }) {
           </button>
         </div>
         {sources.length ? (
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            {sources.map((s) => (
-              <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => compose(s)} disabled={busy || needsTitle}
-                aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the cover from ${s.label}`} title={s.label}
-                className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
-                <img src={s.src} alt="" loading="lazy" className="w-full aspect-square object-cover" />
-              </button>
+          <div className="space-y-2">
+            {groupSources(sources).map(({ heading, items }) => (
+              <div key={heading} className="space-y-1">
+                <p className="text-[11px] text-port-text-muted">{heading}</p>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  {items.map((s) => (
+                    <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => compose(s)} disabled={busy || needsTitle}
+                      aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the cover from ${s.label}`} title={s.label}
+                      className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
+                      <img src={s.src} alt="" loading="lazy" className="w-full aspect-square object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         ) : (

@@ -9,42 +9,42 @@ import useMusicVideoCoverLettering from '../../../hooks/useMusicVideoCoverLetter
 import { YOUTUBE_THUMBNAIL_SIZE, canvasCoverWidths, coverOverlaySvg, normalizeCoverDesign } from '../../../lib/musicVideoCoverOverlay.js';
 import { usePreviewFonts } from '../CoverLetteringPanel.jsx';
 import PublishCard from './PublishCard.jsx';
+import { groupSources } from './sourceGroups.js';
 import ListLoadError from '../../ui/ListLoadError';
 
 const PAINT_NOTE_LIMIT = 1500;
 
-const MAX_SOURCES = 24;
 // YouTube's Test & Compare runs up to three thumbnails on a published video.
 const MAX_TESTS = 3;
 const button = 'flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0';
 const srcFor = (kind, filename) => (kind === 'thumbnail' ? `/data/video-thumbnails/${encodeURIComponent(filename)}` : `/data/images/${encodeURIComponent(filename)}`);
 
 /**
- * Images a thumbnail can be made from: the video's best frames (the kit keeps
- * the sharpest frame of each shot, best first), then each shot's still (clean,
- * full resolution, no lyrics drawn on it), then the cover's images and the
- * Cast & Sets renders.
+ * Every image a thumbnail can be made from, grouped: the video's best frames
+ * (the kit keeps the sharpest frame of each shot, best first), then the shot
+ * stills (clean, full resolution, no lyrics drawn on them), the painted and
+ * cover images, and the Cast & Sets renders.
  */
 export function thumbnailSources(project) {
   const kit = project?.publishKit || {};
   const seen = new Set();
   const out = [];
-  const add = (kind, filename, label) => {
+  const add = (group, kind, filename, label) => {
     if (!filename || seen.has(`${kind}:${filename}`)) return;
     seen.add(`${kind}:${filename}`);
-    out.push({ kind, filename, label, src: srcFor(kind, filename) });
+    out.push({ group, kind, filename, label, src: srcFor(kind, filename) });
   };
-  (kit.frames || []).forEach((f, i) => add('thumbnail', f, `Taken frame ${i + 1}`));
+  (kit.frames || []).forEach((f, i) => add('Video frames', 'thumbnail', f, `Taken frame ${i + 1}`));
   // An image picked from history or uploaded is in none of the lists below.
   const current = kit.youtubeThumbnail?.source;
-  (kit.youtubeThumbnail?.generated || []).forEach((f, i) => add('image', f, `Painted ${i + 1}`));
-  if (current?.kind === 'image') add('image', current.filename, 'Current thumbnail image');
-  (kit.thumbnails || []).forEach((f, i) => add('thumbnail', f, i === 0 ? 'Video frame 1 (best)' : `Video frame ${i + 1}`));
-  (project?.scenes || []).forEach((scene, i) => add('image', scene?.referenceImageId, `Shot ${i + 1}${scene?.sectionLabel ? ` (${scene.sectionLabel})` : ''}`));
-  if (kit.coverArt?.source?.kind === 'image') add('image', kit.coverArt.source.filename, 'Cover image');
-  for (const f of kit.coverArt?.generated || []) add('image', f, 'Cover image');
-  for (const [key, img] of Object.entries(project?.castAndSets?.images || {})) add('image', img?.imageId, `Cast & Sets: ${key}`);
-  return out.slice(0, MAX_SOURCES);
+  (kit.youtubeThumbnail?.generated || []).forEach((f, i) => add('Thumbnail images', 'image', f, `Painted ${i + 1}`));
+  if (current?.kind === 'image') add('Thumbnail images', 'image', current.filename, 'Current thumbnail image');
+  (kit.thumbnails || []).forEach((f, i) => add('Video frames', 'thumbnail', f, i === 0 ? 'Video frame 1 (best)' : `Video frame ${i + 1}`));
+  (project?.scenes || []).forEach((scene, i) => add('Shot stills', 'image', scene?.referenceImageId, `Shot ${i + 1}${scene?.sectionLabel ? ` (${scene.sectionLabel})` : ''}`));
+  if (kit.coverArt?.source?.kind === 'image') add('Cover images', 'image', kit.coverArt.source.filename, 'Cover image');
+  for (const f of kit.coverArt?.generated || []) add('Cover images', 'image', f, 'Cover image');
+  for (const [key, img] of Object.entries(project?.castAndSets?.images || {})) add('Cast & Sets', 'image', img?.imageId, `Cast & Sets: ${key}`);
+  return out;
 }
 
 /**
@@ -197,13 +197,20 @@ export default function YoutubeThumbnailPanel({ project, publishKit }) {
           </button>
         </div>
         {sources.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {sources.map((s) => (
-              <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => make(s)} disabled={busy || needsTitle}
-                aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the thumbnail from ${s.label}`} title={s.label}
-                className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
-                <img src={s.src} alt="" loading="lazy" className="w-full aspect-video object-cover" />
-              </button>
+          <div className="space-y-2">
+            {groupSources(sources).map(({ heading, items }) => (
+              <div key={heading} className="space-y-1">
+                <p className="text-[11px] text-port-text-muted">{heading}</p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {items.map((s) => (
+                    <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => make(s)} disabled={busy || needsTitle}
+                      aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the thumbnail from ${s.label}`} title={s.label}
+                      className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
+                      <img src={s.src} alt="" loading="lazy" className="w-full aspect-video object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         )}

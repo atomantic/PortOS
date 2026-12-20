@@ -61,8 +61,8 @@ router.post('/:id/analyze/sections/lyrics', asyncHandler(async (req, res) => {
 
 // Autonomous shot planner (#1855): seed one editable scene per analyzed audio section.
 router.post('/:id/plan', asyncHandler(async (req, res) => {
-  const { seedPrompts, providerId, model, effort, mode } = validateRequest(musicVideoPlanRequestSchema, req.body || {});
-  const result = await planProject(req.params.id, { seedPrompts, providerId, model, effort, mode: mode ?? 'require' });
+  const { seedPrompts, providerId, model, effort, mode, sectionIndexes } = validateRequest(musicVideoPlanRequestSchema, req.body || {});
+  const result = await planProject(req.params.id, { seedPrompts, providerId, model, effort, mode: mode ?? 'require', sectionIndexes });
   res.json(result);
 }));
 

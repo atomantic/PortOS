@@ -106,7 +106,7 @@ const cases = [
   },
   {
     method: 'patch', path: '/direction-text', service: castAndSets.editCastAndSetsDirectionText,
-    body: { look: 'Painted glass', props: [] }, invalid: { props: [{ name: 'Star' }] }, conflict: 'CAST_SETS_NOT_CATALOG',
+    body: { look: 'Painted glass', props: [] }, invalid: { props: [{ name: 'Star' }] }, conflict: 'CAST_SETS_NOT_IN_REVIEW',
   },
   {
     method: 'post', path: '/feedback', service: castAndSets.applyCastAndSetsFeedback, status: 202,

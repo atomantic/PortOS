@@ -350,7 +350,7 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
   if (missingShots.length > 0) {
     const one = missingShots.length === 1;
     throw new ServerError(`${nameShots(project, missingShots.map((s) => s.sceneId))}: the selected clip file ${one ? 'is' : 'are'} missing. Pick another take or render a new one`, {
-      status: 404, code: 'MISSING_CLIPS', context: { missingClipIds: missingShots.map((s) => playableId(s) || s.videoHistoryId) },
+      status: 404, code: 'MISSING_CLIPS', context: { missingClipIds: missingShots.map((s) => playableId(s) || s.videoHistoryId), sceneIds: missingShots.map((s) => s.sceneId) },
     });
   }
   if (problems['invalid-clip'].length > 0) {

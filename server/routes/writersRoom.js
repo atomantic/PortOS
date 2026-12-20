@@ -3,7 +3,7 @@
  * exercise sessions. AI analysis + Creative Director handoff land in Phase 2/3.
  */
 
-import { promoteSchema } from '../lib/writersRoomValidation.js';
+import { promoteSchema, writersRoomFilmStillsSchema } from '../lib/writersRoomValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -131,6 +131,27 @@ router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
   const input = validateRequest(filmChapterCutSchema, req.body);
   const { createFilmChapterCut } = await import('../services/writersRoom/filmChapterCut.js');
   res.status(201).json(await createFilmChapterCut(req.params.id, input));
+}));
+
+// Film stills batch (#24606): stills in flight, a no-queue preview for the confirm panel, then the queue.
+router.get('/works/:id/film/stills', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listFilmStillJobs } = await import('../services/writersRoom/filmStills.js');
+  res.json({ jobs: await listFilmStillJobs(req.params.id) });
+}));
+
+router.post('/works/:id/film/stills/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(writersRoomFilmStillsSchema, req.body ?? {});
+  const { previewFilmStills } = await import('../services/writersRoom/filmStills.js');
+  res.json(await previewFilmStills(req.params.id, input));
+}));
+
+router.post('/works/:id/film/stills', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(writersRoomFilmStillsSchema, req.body ?? {});
+  const { queueFilmStills } = await import('../services/writersRoom/filmStills.js');
+  res.status(202).json(await queueFilmStills(req.params.id, input));
 }));
 
 router.put('/works/:id/draft', asyncHandler(async (req, res) => {

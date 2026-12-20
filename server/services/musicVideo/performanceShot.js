@@ -56,6 +56,8 @@ import { clipLocks, nameShots } from './productionReview.js';
 
 import { getTrack } from '../tracks/index.js';
 export const SHOT_INSTRUCTION_VERSION = 2;
+/** Stands in for the sliced song window in a compose-time preview. */
+export const PREVIEW_AUDIO_PLACEHOLDER = '(song window)';
 
 const hashFile = (path) => new Promise((resolve, reject) => {
   const hash = createHash('sha256');
@@ -301,9 +303,10 @@ export async function assertCurrentPerformanceTakes(project, masterPath, options
  * the project's `videoSettings.falLipSyncResolution`, else the capability
  * default (1080P). `musicModelId` is a music-driven model picked for this one
  * take (ignored unless it is a curated music lane). Throws a 4xx ServerError when the scene is a performance
- * shot the backend or its timing cannot deliver.
+ * shot the backend or its timing cannot deliver. `preview` plans the take without
+ * slicing audio: its `audioFilePath` is a placeholder and `shotInstruction` only its mode and edit points.
  */
-export async function preparePerformanceShot({ musicVideo, backend, sourceImagePath, mode, resolution = null, musicModelId = null }) {
+export async function preparePerformanceShot({ musicVideo, backend, sourceImagePath, mode, resolution = null, musicModelId = null, preview = false }) {
   if (!musicVideo?.projectId || !musicVideo?.sceneId) return null;
   const project = await getProject(musicVideo.projectId);
   const scene = project?.scenes?.find((s) => s.sceneId === musicVideo.sceneId);
@@ -358,6 +361,15 @@ export async function preparePerformanceShot({ musicVideo, backend, sourceImageP
   const pick = (value) => (typeof value === 'string' ? offered.find((o) => o.toLowerCase() === value.trim().toLowerCase()) : null);
   const pinnedResolution = musicDriven ? project.videoSettings?.falMusicResolution : project.videoSettings?.falLipSyncResolution;
   const takeResolution = pick(resolution) || pick(pinnedResolution) || capability.defaultResolution;
+
+  // A compose-time preview needs the plan, never the slice: no hashing, stem checks or audio file.
+  if (preview) {
+    return {
+      audioFilePath: PREVIEW_AUDIO_PLACEHOLDER,
+      shotInstruction: { shotMode: 'performance', performanceStyle: capability.style, edit: { inSec: plan.editInSec, outSec: plan.editOutSec, targetSec: plan.spanSec } },
+      modelId: capability.modelId, resolution: takeResolution, enableTranscription: capability.transcription === true && project.videoSettings?.falLipSyncTranscription !== false,
+    };
+  }
 
   // An optional vocal stem conditions the provider in place of the mix. It
   // is re-checked here because the file could have been replaced on disk or

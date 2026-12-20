@@ -192,18 +192,4 @@ describe('useSceneRenderLifecycle progress and settled outcomes (#10153)', () =>
     fire('image-gen:progress', { generationId: 'job-1', progress: 0.15 });
     expect(result.current.sceneJobs.s1[0].retry).toBeNull();
   });
-
-  it('reports each tracked job once with its terminal outcome, including an orphan that raced ahead', () => {
-    const onSettled = vi.fn();
-    const { result } = renderLane({ onSettled });
-    act(() => { result.current.startScene('s1'); result.current.startScene('s2'); result.current.startScene('s3'); });
-    act(() => { result.current.trackJob('a', 's1'); result.current.trackJob('b', 's2'); });
-    fire('image-gen:completed', { generationId: 'a' });
-    fire('image-gen:failed', { generationId: 'b' });
-    fire('image-gen:canceled', { generationId: 'c' }); // terminal beats trackJob
-    act(() => result.current.trackJob('c', 's3'));
-    expect(onSettled.mock.calls.map(([e]) => [e.jobId, e.sceneId, e.outcome])).toEqual([
-      ['a', 's1', 'completed'], ['b', 's2', 'failed'], ['c', 's3', 'canceled'],
-    ]);
-  });
 });

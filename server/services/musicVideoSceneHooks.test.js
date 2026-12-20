@@ -74,13 +74,19 @@ describe('music-video scene completion hooks → takes', () => {
     // hook tests on that boundary, including direct selection of source plates.
     mkdirSync(join(TEST_DATA_ROOT, 'images'), { recursive: true });
     for (const name of ['newer', 'older', 'first', 'second', 'third', 'one', 'two', 'three',
-      'frame-a', 'frame-b', 'start', 'sketch', 'late', 'kept', 'frame', 'recast', 'clip-guided-first-frame']) {
+      'frame-a', 'frame-b', 'start', 'sketch', 'late', 'kept', 'frame', 'recast', 'clip-guided-first-frame', 'cropped']) {
       writeFileSync(join(TEST_DATA_ROOT, 'images', `${name}.png`), 'synthetic image');
     }
+    writeFileSync(join(TEST_DATA_ROOT, 'images', 'cropped.metadata.json'), JSON.stringify({
+      requested: { width: 1600, height: 900 }, deliveryShortfall: { aspectCrop: { from: '640x640', to: '640x360' } },
+    }));
     mkdirSync(join(TEST_DATA_ROOT, 'videos'), { recursive: true });
-    const clips = ['clip-upscaled', 'clip-1', 'clip-2', 'clip-old', 'late-clip', 'clip-ok', 'clip-guided', 'clip-draft', 'clip-final', 'clip-plain'];
+    const clips = ['clip-upscaled', 'clip-1', 'clip-2', 'clip-old', 'late-clip', 'clip-ok', 'clip-guided', 'clip-draft', 'clip-final', 'clip-plain', 'clip-short'];
     for (const id of clips) writeFileSync(join(TEST_DATA_ROOT, 'videos', `${id}.mp4`), 'synthetic clip');
-    writeFileSync(join(TEST_DATA_ROOT, 'video-history.json'), JSON.stringify(clips.map(id => ({ id, filename: `${id}.mp4` }))));
+    writeFileSync(join(TEST_DATA_ROOT, 'video-history.json'), JSON.stringify(clips.map(id => ({
+      id, filename: `${id}.mp4`,
+      ...(id === 'clip-short' ? { deliveryShortfall: { seconds: { asked: 10, delivered: 6 } } } : {}),
+    }))));
     imageHook.__testing.reset();
     videoHook.__testing.reset();
     imageHook.initMusicVideoSceneImageHook();
@@ -327,6 +333,20 @@ describe('music-video scene completion hooks → takes', () => {
     const takes = (await sceneOf(project.id, scene.sceneId)).takes.filter((t) => t.kind === 'video');
     expect(Object.fromEntries(takes.map((t) => [t.assetId, t.tier]))).toEqual({ 'clip-draft': 'draft', 'clip-final': 'final', 'clip-plain': undefined });
     expect(takes.find((t) => t.assetId === 'clip-plain')).not.toHaveProperty('tier');
+  });
+
+  // #24585: the delivery shortfall on the history entry or sidecar rides onto the take, and a clean delivery files none.
+  it('copies a clip or still delivery shortfall onto its take and none for a clean delivery', async () => {
+    mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-short'));
+    mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-plain'));
+    mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'cropped.png'));
+    mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'first.png'));
+    await waitFor(async () => (await sceneOf(project.id, scene.sceneId))?.takes?.length === 4);
+    const takes = Object.fromEntries((await sceneOf(project.id, scene.sceneId)).takes.map((t) => [t.assetId, t]));
+    expect(takes['clip-short'].deliveryShortfall).toEqual({ seconds: { asked: 10, delivered: 6 } });
+    expect(takes['cropped.png'].deliveryShortfall).toEqual({ aspectCrop: { from: '640x640', to: '640x360' } });
+    expect(takes['clip-plain']).not.toHaveProperty('deliveryShortfall');
+    expect(takes['first.png']).not.toHaveProperty('deliveryShortfall');
   });
 
   // Uniquely catches a completed clip dropping the character references its submit recorded (#16473).

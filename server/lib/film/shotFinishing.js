@@ -16,6 +16,8 @@ export function cleanShotFinishing(entry) {
   if (entry.wipeIn) cleaned.wipeIn = entry.wipeIn;
   if (entry.wipeOut) cleaned.wipeOut = entry.wipeOut;
   if (entry.cutEffect) cleaned.cutEffect = entry.cutEffect;
+  if (typeof entry.prompt === 'string' && entry.prompt.trim()) cleaned.prompt = entry.prompt;
+  if (typeof entry.prompt === 'string' && entry.prompt.trim()) cleaned.prompt = entry.prompt;
   if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }

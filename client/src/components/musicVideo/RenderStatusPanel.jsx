@@ -5,6 +5,7 @@ import { Film, Download, Maximize2, AlertTriangle } from '../icons';
 import { STALE_RENDER_MESSAGE } from '../../lib/musicVideoStages.js';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { formatDateTime } from '../../lib/formatters.js';
+import { shotNamer } from './shot/shotCardHelpers.js';
 
 // The final-render surface: a progress bar while the assemble job runs, and the
 // finished MP4 (inline player + download + Media History deep link) once the
@@ -144,6 +145,12 @@ export function RenderFailure({ project, renderJob, onPatchShots }) {
   if (!error) return null;
   const offered = refusalFix(failure);
   const fix = offered && onPatchShots ? offered : null;
+  // Shots the refusal names (the server's `sceneIds`), each linked to its card on the board.
+  const { shotName } = shotNamer(project);
+  const shots = (failure?.context?.sceneIds || []).map((id) => {
+    const scene = (project.scenes || []).find((s) => s.sceneId === id);
+    return { id, label: scene ? shotName(scene) : 'Shot' };
+  });
   const apply = () => {
     setFixing(true);
     Promise.resolve(onPatchShots(fix.ids, fix.patch, fix.done)).finally(() => setFixing(false));
@@ -151,6 +158,12 @@ export function RenderFailure({ project, renderJob, onPatchShots }) {
   return (
     <Banner tone="error" title="Render failed" className="break-words">
       {error}
+      {shots.length > 0 && (
+        <p className="mt-2 flex flex-wrap gap-x-3 text-xs">
+          <span>Go to:</span>
+          {shots.map(({ id, label }) => <a key={id} href={`#scene-${id}`} className="text-port-accent underline min-h-[44px] inline-flex items-center pointer-fine:sm:min-h-0">{label}</a>)}
+        </p>
+      )}
       {fix && (
         <button type="button" onClick={apply} disabled={fixing}
           className="mt-2 block min-h-[44px] pointer-fine:sm:min-h-0 rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text hover:bg-port-border/40 disabled:opacity-50">

@@ -3,6 +3,7 @@
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
+import { FRAME_ASPECTS, FRAME_HEIGHTS } from './film/filmFrame.js';
 import { voiceOverLineSchema } from './projectVoiceOver.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS, parseWorkStatusFilter } from './writersRoomPresets.js';
 import { ALL_STYLE_IDS, STYLE_ID } from './writersRoomStylePresets.js';
@@ -26,6 +27,8 @@ import {
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
+import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
+import { IMAGE_GEN_MODES } from './generationModes.js';
 import { nullishString } from './sharedSchemas.js';
 
 export const writersRoomWorkKindSchema = z.enum(WORK_KINDS);
@@ -201,6 +204,11 @@ export const writersRoomSoundtrackSchema = z.object({
   }),
 }).strict();
 
+export const filmFrameSchema = z.object({
+  aspect: z.enum(FRAME_ASPECTS),
+  height: z.number().int().refine((height) => FRAME_HEIGHTS.includes(height), 'Unsupported frame height'),
+}).strict();
+
 // Render the draft's spoken lines against the saved script and soundtrack the client last saw.
 export const filmVoiceLinesRenderSchema = z.object({
   contentHash: z.string().regex(/^[a-f0-9]{64}$/),
@@ -212,10 +220,23 @@ export const filmVoiceLinesRenderSchema = z.object({
 export const writersRoomFinishingSchema = z.object({
   baseRevision: z.string().max(128).nullable(),
   filmLook: filmLookSchema.nullable().optional(),
+  // The film's frame format; absent reads as the default (16:9 at 1080).
+  frame: filmFrameSchema.nullable().optional(),
   shots: z.record(z.string().trim().min(1).max(128), shotFinishingSchema)
     .refine((shots) => Object.keys(shots).length <= 500, 'At most 500 shots')
     .optional()
     .default({}),
+}).strict();
+
+// Film stills batch (#24606): the saved draft the confirm panel read, the shots to render
+// (absent: every timed shot without a picture) and the renderer and model the director chose
+// (absent: the install's Image Gen default).
+export const writersRoomFilmStillsSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
+  mode: z.enum(IMAGE_GEN_MODES).nullable().optional(),
+  model: z.string().trim().min(1).max(128).nullable().optional(),
 }).strict();
 
 export const writersRoomExerciseCreateSchema = z.object({

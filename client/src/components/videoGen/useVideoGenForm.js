@@ -914,6 +914,9 @@ export function useVideoGenForm({
       streamingMode, setStreamingMode, ltxVideoDecoder, setLtxVideoDecoder,
     },
     sampler: {
+      shotHandoff: Number(incoming.incomingShotSec) > 0
+        ? { sec: Number(incoming.incomingShotSec), id: incoming.incomingShotId || null }
+        : null,
       width, height, handleResolutionChange,
       numFrames, setNumFrames,
       fps, setFps,

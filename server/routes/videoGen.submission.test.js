@@ -677,7 +677,7 @@ describe('videoGen routes', () => {
     it('resolves the project default and keeps an unconditioned Grok shot on image_to_video', async () => {
       const { getSettings } = await import('../services/settings.js');
       const project = { id: 'mv-1', scenes: [{ sceneId: 's1', prompt: 'A person waves' }] };
-      getMusicVideoProject.mockResolvedValueOnce(project).mockResolvedValueOnce(project).mockResolvedValueOnce(project);
+      getMusicVideoProject.mockResolvedValue(project);
       getSettings.mockResolvedValueOnce({ ...settings, videoGen: { mode: 'grok' } }).mockResolvedValueOnce({ videoGen: { mode: 'local' } });
       const body = { mode: 'image', prompt: 'A person waves', sourceImageFile: 'still.png',
         musicVideo: { projectId: 'mv-1', sceneId: 's1', compose: true, promptAsTyped: true } };
@@ -686,7 +686,10 @@ describe('videoGen routes', () => {
       expect(grok.body.sentPrompt).toContain('image_to_video tool');
       expect(grok.body.sentPrompt).not.toContain('reference_to_video');
       const local = await request(app).post('/api/video-gen/prompt-preview').send(body);
-      expect(local.body).toEqual({ backend: 'local', shotPreviewUnavailable: true });
+      expect(local.status).toBe(200);
+      expect(local.body).toMatchObject({ backend: 'local', sentPrompt: expect.stringContaining('A person waves') });
+      expect(local.body).not.toHaveProperty('shotPreviewUnavailable');
+      getMusicVideoProject.mockReset();
       expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     });
 

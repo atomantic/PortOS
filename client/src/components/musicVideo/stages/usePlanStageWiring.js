@@ -46,10 +46,11 @@ export default function usePlanStageWiring({
   // Director-first — seeded shots are ordinary, fully-editable board entries.
   // `target` lets the autopilot kickoff plan the freshly analyzed record
   // before `selected` re-renders with it.
-  const handlePlan = (target = selected, mode) => {
+  // `sectionIndexes` re-plans only those sections (Replace with a section pick).
+  const handlePlan = (target = selected, mode, sectionIndexes) => {
     if (!target?.audioAnalysis) return Promise.resolve();
     setPlanning(true);
-    return planMusicVideoProject(target.id, { seedPrompts: true, ...(mode ? { mode } : {}) }, { silent: true })
+    return planMusicVideoProject(target.id, { seedPrompts: true, ...(mode ? { mode } : {}), ...(sectionIndexes ? { sectionIndexes } : {}) }, { silent: true })
       .then(({ project, scenesAdded, promptsSeeded, promptsSkippedReason }) => {
         replaceProject(project);
         const suffix = promptsSeeded
@@ -173,7 +174,7 @@ export default function usePlanStageWiring({
       kickoff,
       autopilotBlockedReason,
       saveAutomation,
-      onPlan: (mode) => handlePlan(selected, mode),
+      onPlan: (mode, sectionIndexes) => handlePlan(selected, mode, sectionIndexes),
       onAutoArrange: handleAutoArrange,
       onKickoff: handleKickoff,
       approveCastAndSets,

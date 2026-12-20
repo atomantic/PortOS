@@ -85,7 +85,7 @@ export default function VideoGenRenderSettingsPanel({
         <AdvancedParamsPanel
           mode={mode} currentModel={currentModel}
           timing={{
-            numFrames: sampler.numFrames, onNumFramesChange: sampler.setNumFrames,
+            numFrames: sampler.numFrames, onNumFramesChange: sampler.setNumFrames, shotHandoff: sampler.shotHandoff,
             chunks: sampler.chunks, onChunksChange: sampler.setChunks, keyframesActive,
             chunkPrompts: sampler.chunkPrompts, onChunkPromptChange: sampler.setChunkPromptAt, chainingActive: sampler.chainingActive,
             contextFrames: sampler.contextFrames, onContextFramesChange: sampler.setContextFrames,

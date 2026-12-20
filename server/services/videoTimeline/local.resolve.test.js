@@ -134,6 +134,20 @@ describe('resolveTimeline — canonical canvas', () => {
     expect([resolved.canonW, resolved.canonH, resolved.fps]).toEqual([1280, 720, 24]);
     expect(resolved.segments[0]).toMatchObject({ type: 'still', duration: 3 });
   });
+
+  it('uses the project canvas, not the first clip or the fallback, when one is set', async () => {
+    h.history = [historyEntry(CLIP_A, { width: 1080, height: 1920, fps: 30 })];
+    const stills = await resolveTimeline(project({
+      canvas: { width: 1920, height: 1080 },
+      segments: [{ type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3, fadeInSec: 0, fadeOutSec: 0 }],
+    }));
+    expect([stills.canonW, stills.canonH]).toEqual([1920, 1080]);
+    const clip = await resolveTimeline(project({
+      canvas: { width: 1920, height: 1080 },
+      segments: [{ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 4 }],
+    }));
+    expect([clip.canonW, clip.canonH, clip.fps]).toEqual([1920, 1080, 30]);
+  });
 });
 
 describe('resolveTimeline — fades that a later change made too long', () => {

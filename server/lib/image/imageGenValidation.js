@@ -275,11 +275,14 @@ export const avatarSchema = z.object({
 });
 
 // Upload a user-supplied image straight into the gallery (`data/images/`) so it
-// rides the existing `image` peer-sync asset path. `data` is base64 (no data:
-// URI prefix); the real format is sniffed server-side, so the schema only caps
-// the legacy JSON request. Multipart uploads have no size cap.
+// rides the existing `image` peer-sync asset path. `data` is base64, or a
+// `data:image/*;base64,` URL (the prefix is stripped here). The real format is
+// sniffed server-side, so the schema only caps the legacy JSON request.
+// Multipart uploads have no size cap.
 export const uploadImageSchema = z.object({
-  data: z.string().min(1).max(24 * 1024 * 1024),
+  data: z.string().min(1).max(24 * 1024 * 1024)
+    .describe('Base64-encoded image bytes, optionally as a data:image/*;base64, URL')
+    .transform((value) => value.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '')),
 });
 
 // SynthID-defeat regen (issue #912). Body is optional — every field defaults

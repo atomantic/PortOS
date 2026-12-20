@@ -45,3 +45,9 @@ export const attachToThread = (body = {}, options) =>
 // Explicit, on-demand GitHub discovery; no background polling is enabled.
 export const syncGithubThreads = (body, options) =>
   request('/brain/threads/sync', { method: 'POST', body: JSON.stringify(body), ...options });
+
+// Develop an idea into a screenplay or Music Video (#24598): `source` is { kind: 'brain.idea' | 'catalog.ingredient', id },
+// `target` is 'screenplay' | 'music-video'. Resolves `{ thread, created, target: { id, label, openPath } }`; the server
+// records the idea → project link on a Brain thread and never changes the idea.
+export const developIdea = (source, target, options) =>
+  request('/brain/develop', { method: 'POST', body: JSON.stringify({ source, target }), ...options });

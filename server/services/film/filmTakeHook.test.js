@@ -98,6 +98,16 @@ describe('filmTakeHook', () => {
     expect(after.manifest.drafts).toEqual(before.manifest.drafts);
   });
 
+  it('leaves a batch still in the gallery when its shot gained a take while it rendered', async () => {
+    const { workId, draftId } = await filmWork();
+    // Both were queued by the stills batch while the shots had no picture; pier has one now.
+    await completed('image', { workId, draftId, shotId: 'pier', onlyWithoutTake: true }, { id: 'batch-pier' });
+    await completed('image', { workId, draftId, shotId: 'cabin', onlyWithoutTake: true }, { id: 'batch-cabin' });
+    const body = await savedBody(workId);
+    expect(body).not.toContain('batch-pier');
+    expect(body).toBe(SCRIPT.replace('[[SHOT cabin 2s]]', '[[SHOT cabin 2s]]\n[[TAKE batch-cabin.png | Image Gen still]]'));
+  });
+
   it('lands both takes when two renders for one work finish together', async () => {
     const { workId, draftId } = await filmWork();
     mediaJobEvents.emit('completed', { kind: 'image', id: 'a', params: { filmShot: { workId, draftId, shotId: 'pier' } }, result: { filename: 'a.png' } });

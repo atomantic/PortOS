@@ -17,8 +17,7 @@ vi.mock('../services/apiMusicVideo.js', () => ({
   renderMusicVideoSceneFrame: vi.fn(async () => ({ status: 'queued', jobId: 'frame-job' })),
   renderMusicVideoSceneClip: (_id, _sceneId, body) => generateVideo(body),
 }));
-const cancelMediaJob = vi.fn(() => Promise.resolve({}));
-vi.mock('../services/apiMediaJobs', () => ({ getMediaJob: vi.fn(), cancelMediaJob: (...a) => cancelMediaJob(...a) }));
+vi.mock('../services/apiMediaJobs', () => ({ getMediaJob: vi.fn() }));
 vi.mock('../components/ui/Toast');
 
 const useMusicVideoSceneMedia = (await import('./useMusicVideoSceneMedia.js')).default;
@@ -38,7 +37,7 @@ const renderMedia = () => renderHook(() => useMusicVideoSceneMedia({ project, vi
 const flush = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 describe('useMusicVideoSceneMedia clip batch (#10153)', () => {
-  beforeEach(() => { handlers.clear(); generateVideo.mockReset(); cancelMediaJob.mockClear(); });
+  beforeEach(() => { handlers.clear(); generateVideo.mockReset(); });
 
   it('generates a clip for every scene that has a frame while one scene still waits for its own', async () => {
     let n = 0;
@@ -48,13 +47,34 @@ describe('useMusicVideoSceneMedia clip batch (#10153)', () => {
     act(() => { result.current.generateMissingVideos(); result.current.generateMissingVideos(); });
     await flush();
     expect(generateVideo).toHaveBeenCalledTimes(9);
-    expect(result.current.videoBatch.state).toMatchObject({ total: 9, done: 0, failed: 0 });
+    // Every kickoff answered, so nothing is left to count optimistically.
+    expect(result.current.submittingRenders).toBe(0);
     fire('video-gen:started', { generationId: 'job-0' });
     fire('video-gen:progress', { generationId: 'job-0', progress: 0.5 });
     expect(result.current.videoSceneProgress.s0).toEqual({ progress: 0.5 });
     fire('video-gen:completed', { generationId: 'job-0' });
-    fire('video-gen:failed', { generationId: 'job-1' });
-    expect(result.current.videoBatch.state).toMatchObject({ done: 1, failed: 1 });
+    expect(result.current.genVideoScenes.s0).toBeUndefined();
+  });
+
+  it('counts the clip requests still on their way to the queue', async () => {
+    const answers = [];
+    generateVideo.mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+    const { result } = renderMedia();
+    act(() => { result.current.generateMissingVideos(); });
+    await flush();
+    expect(result.current.submittingRenders).toBe(9);
+    await act(async () => { answers.slice(0, 4).forEach((resolve, i) => resolve({ status: 'queued', jobId: `job-${i}` })); });
+    expect(result.current.submittingRenders).toBe(5);
+    await act(async () => { answers.slice(4).forEach((resolve, i) => resolve({ status: 'queued', jobId: `job-${i + 4}` })); });
+    expect(result.current.submittingRenders).toBe(0);
+  });
+
+  it('counts a refused kickoff as answered so the strip does not keep saying Submitting', async () => {
+    generateVideo.mockRejectedValue(new Error('refused'));
+    const { result } = renderMedia();
+    act(() => { result.current.generateMissingVideos(); });
+    await flush();
+    expect(result.current.submittingRenders).toBe(0);
   });
 
   // #16136: a batch on a model with resolution tiers renders drafts; an untiered lane sends no tier.
@@ -102,20 +122,6 @@ describe('useMusicVideoSceneMedia clip batch (#10153)', () => {
     for (const [body] of generateVideo.mock.calls) {
       expect(body).toMatchObject({ mode: 'ic-ingredients-25', numFrames: 193, icReferenceImageFiles: ['lead.png'] });
     }
-  });
-
-  it('Cancel remaining cancels every unfinished job and clears the spinners through the canceled event', async () => {
-    let n = 0;
-    generateVideo.mockImplementation(() => Promise.resolve({ status: 'queued', jobId: `job-${n++}` }));
-    const { result } = renderMedia();
-    act(() => { result.current.generateMissingVideos(); });
-    await flush();
-    fire('video-gen:completed', { generationId: 'job-0' });
-    act(() => result.current.videoBatch.cancel());
-    expect(cancelMediaJob.mock.calls.map(([id]) => id).sort()).toEqual(Array.from({ length: 8 }, (_, i) => `job-${i + 1}`));
-    for (let i = 1; i < 9; i += 1) fire('video-gen:canceled', { generationId: `job-${i}` });
-    expect(Object.keys(result.current.genVideoScenes)).toEqual([]);
-    expect(result.current.videoBatch.state).toMatchObject({ done: 1, canceled: 8, failed: 0 });
   });
 });
 

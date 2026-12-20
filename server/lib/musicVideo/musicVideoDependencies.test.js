@@ -435,3 +435,16 @@ it('judges a restored earlier final against its own evidence, not the newer rend
   expect(withFinal(newerEvidence).renderDependencyState.status).toBe('current');
   expect(withFinal(olderEvidence).renderDependencyState.status).toBe('stale');
 });
+
+it('marks only the frames of a camera whose picture style changed as stale', () => {
+  const cameras = [{ id: 'cam-1', name: 'Flashback', kind: 'in-world' }, { id: 'cam-2', name: 'Present', kind: 'observer' }];
+  const project = { cameras, scenes: [] };
+  const onFlashback = frameShot();
+  const onPresent = frameShot({ sceneId: 's2', shotSheet: { cameraId: 'cam-2', location: 'Harbor', characters: ['Ada'] } });
+  const frameOf = (scene) => ({ kind: 'image', assetId: 'a.png', frameDependencies: captureImageFrameDependencies(project, scene) });
+  const [a, b] = [frameOf(onFlashback), frameOf(onPresent)];
+  const restyled = { ...project, cameras: [{ ...cameras[0], style: 'sepia' }, cameras[1]] };
+  expect(frameState(restyled, onFlashback, a)).toEqual({ status: 'stale', reasons: ['Camera changed'] });
+  expect(frameState(restyled, onPresent, b).status).toBe('current');
+  expect(frameState(project, onFlashback, a).status).toBe('current');
+});

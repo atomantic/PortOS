@@ -286,6 +286,21 @@ export async function moveProjectSceneEnd(id, sceneId, { endSec }) {
   return moveCutOnBoard(id, outcome, [outcome.scene, outcome.next], edit);
 }
 
+/**
+ * Write an AI Plan replace (whole song or chosen sections, planner.js) as one undoable
+ * board edit labelled "re-plan". Answers the write's outcome; its project carries the
+ * undo summary GET would show, so the Undo control appears without a read.
+ */
+export async function replanProjectBoard(id, transform, options = {}) {
+  const edit = {};
+  const outcome = await mutateProjectRecord(id, transform, { ...options, edit });
+  if (edit.before && !(edit.before.storyboardId && edit.before.storyboardSync === true)) {
+    recordBoardUndo(id, { label: 're-plan', before: edit.before, after: edit.after });
+  }
+  const boardUndo = peekBoardUndo(id);
+  return boardUndo && outcome.project ? { ...outcome, project: { ...outcome.project, boardUndo } } : outcome;
+}
+
 /** Restore the most recent structural/timing board edit snapshot. Answers `{ undone, edit }`. */
 export async function undoProjectBoardEdit(id) {
   const beforeBoardUndo = peekBoardUndo(id);

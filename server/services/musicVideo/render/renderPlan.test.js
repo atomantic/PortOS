@@ -79,6 +79,6 @@ describe('planMusicVideoRender clip probes', () => {
     await expect(planMusicVideoRender({
       uploadedAudioFilename: 'master.wav',
       scenes: [{ sceneId: 'shot', videoHistoryId: 'clip' }],
-    })).rejects.toMatchObject({ code: 'MISSING_CLIPS' });
+    })).rejects.toMatchObject({ code: 'MISSING_CLIPS', context: { sceneIds: ['shot'] } });
   });
 });

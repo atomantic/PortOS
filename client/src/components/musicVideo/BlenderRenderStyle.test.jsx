@@ -40,7 +40,9 @@ describe('Blender film render style', () => {
     // The finishing pass still runs over a Blender film's final render, and the panel links here.
     expect(document.getElementById('mv-film-look')).toContainElement(screen.getByTestId('film-look'));
     expect(screen.queryByTestId('typography')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Render grade' })).toBeInTheDocument();
+    // No grade is stored on this film, so the grade panel is a pointer to Film look.
+    expect(screen.queryByRole('region', { name: 'Render grade' })).toBeNull();
+    expect(screen.getByText(/Film look below/)).toBeInTheDocument();
     expect(screen.queryByText(/No live preview for this style/)).toBeNull();
     expect(screen.getByText('Blender film')).toBeInTheDocument();
 
@@ -89,7 +91,7 @@ describe('Blender film render style', () => {
 
   it('does not offer footage generation for mirrored Blender shots', () => {
     const project = blenderFilmProject({ scenes: [{ sceneId: 'scene-s010', order: 0, prompt: 'The stage wakes up.', visualLayer: 'code' }] });
-    const sceneMedia = { genScenes: {}, genVideoScenes: {}, planMissingFrames: vi.fn(() => []), planMissingVideos: vi.fn(() => ({ pending: [] })), frameBatch: { state: null }, videoBatch: { state: null } };
+    const sceneMedia = { genScenes: {}, genVideoScenes: {}, planMissingFrames: vi.fn(() => []), planMissingVideos: vi.fn(() => ({ pending: [] })), renders: null, submittingRenders: 0 };
     render(<GenerationActions project={project} videoSettings={{ settings: {}, framePinSaving: false, saving: false }} sceneMedia={sceneMedia} />);
     for (const button of screen.getAllByRole('button')) {
       expect(button).toBeDisabled();
