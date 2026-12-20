@@ -11,7 +11,7 @@ import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Orbit, Sparkles, Users, Zap } from '../icons';
+import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Loader2, Music, Orbit, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
@@ -35,6 +35,8 @@ import FilmPrevizView from './FilmPrevizView.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
+import FilmStillsBatch from './FilmStillsBatch.jsx';
+import useFilmStillJobs from './useFilmStillJobs.js';
 import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
@@ -52,6 +54,7 @@ const EMPTY_FINISHING = Object.freeze({
   patchShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
+const NO_SHOTS = Object.freeze(new Set());
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
@@ -236,7 +239,7 @@ function FilmStagePanel({
   );
 }
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -280,6 +283,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
       )}
 
       <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
+      {stills && <FilmStillsBatch {...stills} scenes={scenes} onOpenShot={(id) => { const next = scenes.find(item => item.sceneId === id); if (next) select(next); }} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
         <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="all">All shots ({scenes.length})</option>
@@ -313,6 +317,9 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
                   <strong className="font-semibold">{item.sceneId}</strong> · {item.direction || item.heading}
                 </span>
                 <span className="flex shrink-0 items-center gap-1">
+                  {rendering.has(item.sceneId) && (
+                    <Loader2 size={11} className="animate-spin text-port-accent" title="Rendering a still" aria-label="Rendering a still" />
+                  )}
                   {fxCount > 0 && (
                     <span className="inline-flex items-center gap-0.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent" title={`${plural(fxCount, 'effect')}`}>
                       <Zap size={9} aria-hidden="true" />{fxCount}
@@ -473,6 +480,8 @@ export default function FilmWorkspace({
   const stageMediaRef = useRef(null);
   const internalPlayingShot = useRef(null);
   const playingShot = playingShotRef || internalPlayingShot;
+  const stillJobs = useFilmStillJobs(workId);
+  const stillsRevision = drafts.find((item) => item.id === activeDraftId) || null;
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
   const staleShot = !reading && ready && Boolean(shotId) && !selected;
@@ -661,6 +670,11 @@ export default function FilmWorkspace({
           posters={posters}
           onEdit={editShot}
           onOpenEditor={reviewShot}
+          rendering={stillJobs.rendering}
+          stills={{
+            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add,
+            blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
+          }}
         />
       ) : (
         <div className="p-3 text-xs text-port-text-muted">
