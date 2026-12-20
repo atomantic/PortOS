@@ -44,7 +44,7 @@ import FilmShotEditor from './FilmShotEditor.jsx';
 import { shotChoices } from './filmTakes.js';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import useFilmStillJobs from './useFilmStillJobs.js';
-import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
+import { FILM_SHOT_STATUSES, filmScript, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -691,8 +691,9 @@ export default function FilmWorkspace({
     setKeeping(false);
     if (!saved) return;
     // The gallery owns the bytes now; the script may have moved on while they uploaded.
-    const next = saved.filename ? insertFilmTake(bodyRef.current, sceneId, saved.filename, item.name) : null;
-    if (next === null) {
+    const next = saved.filename ? insertFilmTake(bodyRef.current, sceneId, saved.filename, item.name) : bodyRef.current;
+    const listed = filmScript(next).scenes.find((scene) => scene.sceneId === sceneId)?.takes.some((t) => t.filename === saved.filename);
+    if (!listed) {
       toast.error(`${item.name} is in the gallery, but shot ${sceneId} changed. Add a TAKE note for ${saved.filename || 'it'} in Script.`);
       return;
     }
