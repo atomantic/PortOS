@@ -5,6 +5,8 @@
  * handling and archive prune.
  */
 
+import { ServerError } from '../../lib/errorHandler.js';
+import { GROK_OUTPUT_UNAVAILABLE_CODE } from '../../lib/grok/restrictedVideo.js';
 import { buildRetryJob } from './retryJob.js';
 import { enqueueJob, removeArchivedJob } from '../mediaJobQueue/index.js';
 import { isRemoteMediaJob } from '../mediaJobQueue/remoteMediaJob.js';
@@ -12,6 +14,11 @@ import { IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 
 /** `body` is the validated retry body (`{ params? }`); `operatorHostControl` is the caller's host-control state. */
 export async function retryMediaJob(job, body, { operatorHostControl = false } = {}) {
+  // A job this Grok build refused before submitting is refused again on every unattended retry.
+  if (job?.errorCode === GROK_OUTPUT_UNAVAILABLE_CODE && !(operatorHostControl && job.params?.grokOperatorRender === true)) {
+    throw new ServerError('This Grok build cannot save clips for unattended runs, so retrying would be refused again. Render it from the board, or choose another route.',
+      { status: 409, code: 'GROK_UNATTENDED_CLIPS_UNAVAILABLE' });
+  }
   const { keepArchived, ...retry } = await buildRetryJob(job, body);
   if (job.params?.musicVideo?.projectId) {
     const { assertMusicVideoRetryCurrent } = await import('../musicVideo/submissionGuards.js');
