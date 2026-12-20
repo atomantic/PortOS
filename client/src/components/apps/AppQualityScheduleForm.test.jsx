@@ -86,6 +86,24 @@ describe('AppQualityScheduleForm', () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it('singularizes the saved-check toast for a one-check plan', async () => {
+    renderForm();
+    await screen.findByRole('heading', { name: 'Weekly quality schedule' });
+    fireEvent.click(screen.getByRole('button', { name: /Apply schedule/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Scheduled 1 quality check across the week'));
+  });
+
+  it('says no checks are selected instead of spreading over zero days', async () => {
+    previewAppQualitySchedule.mockImplementation(async (_id, body) => response(body?.taskTypes?.length ? {} : {
+      plan: { checksPerDay: 0, slots: [], claim: null, warnings: [], options: OPTIONS },
+    }));
+    renderForm();
+    await screen.findByRole('heading', { name: 'Weekly quality schedule' });
+    fireEvent.click(screen.getByLabelText('Security'));
+    expect(await screen.findByText(/No checks selected\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Spread over 0 days/)).not.toBeInTheDocument();
+  });
+
   it('asks for one plan after a burst of edits, not one per keystroke', async () => {
     renderForm();
     await screen.findByRole('heading', { name: 'Weekly quality schedule' });

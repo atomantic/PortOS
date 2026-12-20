@@ -5,7 +5,7 @@ PortOS ships one scheduled task per category of software quality. Each is an
 decision-complete tracker items or implements a fix — a per-task toggle, not two
 different tasks.
 
-Configure them in **CoS → Schedule**. Every lane is on-demand and enabled by
+Configure them in **Chief of Staff → Schedule**. Every lane is on-demand and enabled by
 default, so a fresh install spends nothing until you press Run or pick a cadence
 (the AI Provider Usage Policy in `AGENTS.md`).
 
@@ -17,7 +17,7 @@ existing slugged checklist IDs.
 
 ## Scheduled quality batches
 
-In Task Runner → Schedule, open **Quality audit batch**. It defaults to Deep,
+In Chief of Staff → Schedule, open **Quality audit batch**. It defaults to Deep,
 File issues, and all applicable categories for PortOS. Choose a repository (or
 all active repositories), provider, model, effort, and a recurring cadence.
 The Checks setting also supports missing or outdated evidence, scores below
