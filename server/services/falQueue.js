@@ -18,7 +18,7 @@ import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { readFile } from 'fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
-import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob, waitWithAbort } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { describeFetchError } from '../lib/fetchErrorChain.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
@@ -353,7 +353,8 @@ export async function readCompletedFalResult(url, { apiKey, signal, deadline, bi
       const transient = err.transientRead ?? (err.name === 'AbortError' || err.name === 'TimeoutError' ||
         /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)|fetch failed|network error|socket hang up/i.test(describeFetchError(err)));
       if (!transient || attempt >= FAL_MAX_READ_RETRIES) throw err;
-      await delay(Math.min(500 * (2 ** attempt), Math.max(0, deadline - Date.now())), undefined, { signal });
+      // Resolves early on abort; the loop's throwIfAborted() rejects with the abort reason.
+      await waitWithAbort(Math.min(500 * (2 ** attempt), Math.max(0, deadline - Date.now())), signal);
     }
   }
 }
