@@ -12,13 +12,15 @@ const router = Router();
 // The central host gate covers all Workbench requests. With authentication on,
 // only a signed-in operator may grant future provider access to saved notes or
 // read the private draft; a delegated agent cannot use its run token here.
-router.use('/workbench', asyncHandler(async (req, _res, next) => {
-  if (req.portosAuthContext?.enabled !== false) {
-    const session = await verifyRequestSessionIdentity(req);
-    if (session?.kind !== 'session' || session.label !== null) {
-      throw new ServerError('Open Workbench from your signed-in PortOS session.', { status: 403, code: 'IDEA_DRAFT_OPERATOR_REQUIRED' });
-    }
+export async function assertWorkbenchOperator(req) {
+  if (req.portosAuthContext?.enabled === false) return;
+  const session = await verifyRequestSessionIdentity(req);
+  if (session?.kind !== 'session' || session.label !== null) {
+    throw new ServerError('Open Workbench from your signed-in PortOS session.', { status: 403, code: 'IDEA_DRAFT_OPERATOR_REQUIRED' });
   }
+}
+router.use('/workbench', asyncHandler(async (req, _res, next) => {
+  await assertWorkbenchOperator(req);
   next();
 }));
 

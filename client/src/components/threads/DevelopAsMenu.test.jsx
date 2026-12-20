@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import DevelopAsMenu from './DevelopAsMenu';
 import DevelopedAsLinks from './DevelopedAsLinks';
+import toast from '../ui/Toast';
 import { developIdea, listThreads } from '../../services/apiBrainThreads.js';
 
 vi.mock('../../services/apiBrainThreads.js', () => ({ developIdea: vi.fn(), listThreads: vi.fn() }));
@@ -22,6 +23,15 @@ describe('DevelopAsMenu', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Music Video/ }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/music-video/mv-1/setup'));
     expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.idea', id: 'idea-1' }, 'music-video');
+  });
+
+  it('uses a caller label and reports when the seed text was cut', async () => {
+    developIdea.mockResolvedValue({ target: { openPath: '/music-video/mv-1/setup' }, truncated: { field: 'concept.prompt', limit: 8000, length: 9500 } });
+    wrap(<DevelopAsMenu source={{ kind: 'brain.workbench-draft', id: 'draft-1' }} label="Develop this draft as…" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Develop this draft as…' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Music Video/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/music-video/mv-1/setup'));
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('8,000 of 9,500'));
   });
 
   it('stays put when the request fails', async () => {

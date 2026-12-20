@@ -33,7 +33,7 @@ Checks run at intervals of 15 minutes or more. Only public HTTP and HTTPS source
 
 ## Develop an idea overnight
 
-In **Brain → Ideas**, choose **Develop this**, select an API provider and model,
+In **Brain → Ideas**, choose **Draft in Workbench**, select an API provider and model,
 and choose a text recipe. PortOS makes a private snapshot of the idea’s title,
 one-liner, notes and the direction you explicitly enter. Capture or
 classification does not queue anything. There is no automatic model fallback,
@@ -46,3 +46,11 @@ it. It does not catch up on a missed slot or retry a failed attempt automaticall
 keep the result, queue a revision with feedback, or park it. Previous versions
 stay in **Ideas → Workbench**. Feedback is specific to that revision; it does
 not automatically change Brain memories, other projects, or future ideas.
+
+A ready or kept draft has **Develop this draft as…** (Screenplay or Music Video). It
+copies the draft's title and text into the new project, with no model call, and
+links it to the parent idea's thread, so the idea and the draft both show
+"Developed as". **Develop as…** on the idea card starts from the original one-liner
+and notes instead. A Music Video concept holds 8,000 characters: a longer draft is
+cut and the toast reports the kept and full counts; a screenplay keeps the whole
+draft. The idea stores stay separate; this is a promotion path only.
