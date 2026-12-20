@@ -1,31 +1,49 @@
-// Persist the active draft version's soundtrack bindings, one save at a time.
+// Persist the active draft version's soundtrack bindings and speaker voices, one save at a time.
 
 import { useRef, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import useMounted from '../../hooks/useMounted';
-import { saveWritersRoomSoundtrack } from '../../services/apiWritersRoom';
+import { useSingleFlight } from '../../hooks/useSingleFlight';
+import { renderFilmVoiceLines, saveWritersRoomSoundtrack } from '../../services/apiWritersRoom';
 import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import toast from '../ui/Toast';
 
 const EMPTY = [];
+const NO_VOICES = {};
 
 export default function useFilmSoundtrack({ work, onChange, onConflict }) {
   const draftId = work.activeDraftVersionId;
-  const stored = work.drafts?.find((draft) => draft.id === draftId)?.soundtrack;
+  const draft = work.drafts?.find((item) => item.id === draftId);
+  const stored = draft?.soundtrack;
   const serverTracks = Array.isArray(stored?.tracks) ? stored.tracks : EMPTY;
+  const serverVoices = stored?.voices ?? NO_VOICES;
   const [uploading, setUploading] = useState(false);
+  const [rendering, setRendering] = useState(false);
+  // `{ lineCount, overruns }` after a render, `{ error, speakers }` after a refusal.
+  const [voiceReport, setVoiceReport] = useState(null);
   const mounted = useMounted();
+  // A body carries `voices` only once they are edited, so a track edit leaves the saved voices alone.
   const { pending, commit, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'soundtrack', baseRevision: stored?.revision, label: 'Soundtrack', onChange, onConflict,
-    save: ({ draftId: id, body, baseRevision }) => saveWritersRoomSoundtrack(work.id, id, { tracks: body, baseRevision }, { silent: true }),
+    save: ({ draftId: id, body, baseRevision }) => saveWritersRoomSoundtrack(work.id, id, {
+      tracks: body.tracks, ...(body.voices ? { voices: body.voices } : {}), baseRevision,
+    }, { silent: true }),
   });
+  const base = { tracks: serverTracks };
 
-  const update = (change) => commit(change, { base: serverTracks });
+  const update = (change) => commit((body) => ({ ...body, tracks: change(body.tracks) }), { base });
 
   const bind = (role, filename, label) => update((tracks) => [
     ...tracks.filter((track) => track.role !== role),
     { role, filename, label: label.slice(0, 200), offsetSec: 0, gain: 1, muted: false },
   ]);
+
+  const setVoice = (speaker, voice) => commit((body) => {
+    const voices = { ...(body.voices ?? serverVoices) };
+    if (voice) voices[speaker] = voice;
+    else delete voices[speaker];
+    return { ...body, voices };
+  }, { base });
 
   // A finished upload must bind through the latest render's `update`.
   const bindRef = useRef(bind);
@@ -42,15 +60,42 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     if (result) bindRef.current(role, result.filename, file.name);
   };
 
+  const renderVoices = useSingleFlight(async () => {
+    if (!draft) return;
+    setRendering(true);
+    setVoiceReport(null);
+    const outcome = await renderFilmVoiceLines(work.id, draftId, {
+      contentHash: draft.contentHash, baseRevision: stored?.revision ?? null,
+    }, { silent: true }).then((result) => ({ result }), (err) => ({ err }));
+    if (!mounted.current) return;
+    setRendering(false);
+    if (outcome.err) {
+      setVoiceReport({ error: outcome.err.message, speakers: outcome.err.context?.speakers ?? EMPTY });
+      if (outcome.err.code === 'FILM_VOICE_LINES_STALE') onConflict?.();
+      return;
+    }
+    const { soundtrack, lineCount, overruns } = outcome.result;
+    onChange((current) => ({
+      ...current,
+      drafts: current.drafts.map((item) => (item.id === draftId ? { ...item, soundtrack } : item)),
+    }));
+    setVoiceReport({ lineCount, overruns });
+  });
+
   return {
-    tracks: pending ?? serverTracks,
+    tracks: pending?.tracks ?? serverTracks,
+    voices: pending?.voices ?? serverVoices,
     available: Boolean(draftId),
     uploading,
+    rendering,
+    voiceReport,
     error,
     retry,
-    busy: uploading || pending !== null,
+    busy: uploading || rendering || pending !== null,
     bind,
     upload,
+    setVoice,
+    renderVoices,
     patch: (role, fields) => update((tracks) => tracks.map((track) => (track.role === role ? { ...track, ...fields } : track))),
     remove: (role) => update((tracks) => tracks.filter((track) => track.role !== role)),
   };

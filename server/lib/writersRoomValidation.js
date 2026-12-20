@@ -4,6 +4,7 @@ import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
 import { FRAME_ASPECTS, FRAME_HEIGHTS } from './film/filmFrame.js';
+import { voiceOverLineSchema } from './projectVoiceOver.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS, parseWorkStatusFilter } from './writersRoomPresets.js';
 import { ALL_STYLE_IDS, STYLE_ID } from './writersRoomStylePresets.js';
 import {
@@ -183,9 +184,15 @@ const soundtrackTrack = z.object({
   muted: z.boolean().default(false),
 }).strict();
 
+// Speaker (parentheticals stripped) → catalog voice for the rendered Dialogue stem.
+export const filmSoundtrackVoicesSchema = z.record(z.string().min(1).max(80), voiceOverLineSchema.shape.voice)
+  .refine((voices) => Object.keys(voices).length <= 200, 'At most 200 speakers');
+
 export const writersRoomSoundtrackSchema = z.object({
   // The revision the client last saw; null when the draft had no bindings.
   baseRevision: z.string().max(128).nullable(),
+  // Absent keeps the saved speaker voices; an empty map clears them.
+  voices: filmSoundtrackVoicesSchema.optional(),
   tracks: z.array(soundtrackTrack).max(4).superRefine((tracks, ctx) => {
     const roles = tracks.map((track) => track.role);
     if (new Set(roles).size !== roles.length) ctx.addIssue({ code: 'custom', message: 'Each soundtrack role can be bound once' });
@@ -198,6 +205,12 @@ export const writersRoomSoundtrackSchema = z.object({
 export const filmFrameSchema = z.object({
   aspect: z.enum(FRAME_ASPECTS),
   height: z.number().int().refine((height) => FRAME_HEIGHTS.includes(height), 'Unsupported frame height'),
+}).strict();
+
+// Render the draft's spoken lines against the saved script and soundtrack the client last saw.
+export const filmVoiceLinesRenderSchema = z.object({
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  baseRevision: z.string().max(128).nullable(),
 }).strict();
 
 // Film finishing state (project-wide film look + per-shot looks, cut transitions,

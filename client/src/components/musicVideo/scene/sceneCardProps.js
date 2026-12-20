@@ -7,7 +7,7 @@ export const STILL_MOVE_LABELS = [['hold', 'Hold'], ['push', 'Push in'], ['pan',
 // #10583: the shared lyric type's zone and style for this shot (composition documents).
 export const SHOT_MODE_LABELS = { cutaway: 'Cutaway', performance: 'Performance (lip-sync)', music: 'Performance (music-driven)' };
 export const PRIMARY_BUTTON = 'port-studio-btn port-studio-btn-primary flex gap-1 min-h-[44px] pointer-fine:sm:min-h-0 whitespace-nowrap';
-export const DOWNLOAD_FIELDS = new Set(['startSec', 'endSec', 'offsetFrames', 'speedFps', 'reverse', 'loop', 'holdLastFrame', 'sourceTake', 'videoHistoryId', 'frameFit', 'imageTreatments']);
+export const DOWNLOAD_FIELDS = new Set(['startSec', 'endSec', 'offsetFrames', 'speedFps', 'reverse', 'mirror', 'loop', 'holdLastFrame', 'sourceTake', 'videoHistoryId', 'frameFit', 'imageTreatments']);
 // The two timeline-bound scene fields rendered as identical number inputs.
 export const SCENE_TIME_FIELDS = [['Start', 'startSec'], ['End', 'endSec']];
 

@@ -70,6 +70,7 @@ const emitSocket = (event, payload) => {
 };
 
 import MediaJobsQueue from './MediaJobsQueue';
+import { MemoryRouter } from '../../lib/router/index.js';
 import { expandReel } from '../../test/mediaJobsQueueFixtures.js';
 
 beforeEach(() => {
@@ -444,6 +445,23 @@ describe('MediaJobsQueue — Creative Director renders', () => {
     expect(listQueueMediaJobs).toHaveBeenCalledWith({ kind: 'video', limit: 10 });
     expect(screen.getByText(/#2 in queue/)).toBeInTheDocument();
     expect(screen.getByText(/an invented establishing shot/)).toBeInTheDocument();
+  });
+});
+
+describe('MediaJobsQueue — job origin (#24582)', () => {
+  it('links a tagged job to its shot and leaves an untagged job as before', async () => {
+    listQueueMediaJobs.mockResolvedValue([
+      { id: 'tagged00000000aa', kind: 'video', status: 'queued', position: 1, queuedAt: '2026-06-19T10:00:00Z',
+        origin: { app: 'music-video', projectId: 'p 1', sceneId: 's1', slot: 'end' }, params: { prompt: 'tagged shot' } },
+      { id: 'plain000000000bb', kind: 'video', owner: 'voice', status: 'queued', position: 2, queuedAt: '2026-06-19T10:00:01Z',
+        params: { prompt: 'plain shot' } },
+    ]);
+    render(<MemoryRouter><MediaJobsQueue kind="video" /></MemoryRouter>);
+    const link = await screen.findByTestId('job-origin-link');
+    expect(link).toHaveTextContent('Music video · Shot · end frame');
+    expect(link).toHaveAttribute('href', '/music-video/p%201/produce#scene-s1');
+    expect(screen.getAllByTestId('job-origin-link')).toHaveLength(1);
+    expect(screen.getByText(/voice/)).toBeInTheDocument();
   });
 });
 

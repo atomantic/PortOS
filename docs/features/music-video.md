@@ -254,6 +254,17 @@ Gemini takes up to five; Seedance takes up to 30 and names them `@Image1`,
 `@Image2`, etc., with the clip as `@Video1`. The result is a separate take:
 the original and timeline selection stay unchanged until you pick a take.
 
+## Mirror a shot
+
+Tick **Mirror** beside **Reverse** in a shot's **Clip** tab to flip its picture left to
+right when the subject faces or moves the wrong way for the cut. The final render,
+the shot render cache, proof approval and the editable-cut export all follow the flag,
+so toggling it makes them stale. Lyrics, titles and overlays are never flipped. A
+footage shot with no clip yet flips its stand-in still, and a card stays as drawn. The
+animatic and the **Source clip** preview flip with CSS; **Final look** plays a render
+that already carries the flip. A start frame sent to a clip render is the stored,
+unflipped picture: the flag applies at playback, to still and clip alike.
+
 ## Blender films
 
 Use Blender mode to build and render scripted shots against the song. Music
@@ -306,6 +317,7 @@ in place.
 | Workflow | What it does |
 | --- | --- |
 | Publish kit | Build from the approved final. As mixed is the default. The Web preset targets −14 LUFS and −1.5 dBTP per generated copy, measures the output and preserves the source. Failed or canceled builds retain the previous kit. |
+| Cover and thumbnail frame | **Use a frame from the video** steps one frame at a time with the frame stepper: ← and → move one frame, Shift with an arrow one second, at the video's own frame rate. The source is the final render once one exists, or any shot's selected clip (or its still, when it has no clip) while the cut is still being built, so cover art can be chosen before a final. A shot with neither is refused by name. Each taken frame records its source (final render, or shot clip/still) in the kit's `frameSources`. |
 | Previous final | A successful rerender keeps the newest earlier final and retires only older ones. The final render panel lists it as **Previous final** with its date. **Use previous final** switches the project back to it, judges it stale against the evidence it was rendered from and keeps the swapped-out final as the new previous. Production cleanup lists it under its own heading, and **Remove previous final** deletes it after a confirm. Variants, upscales and publishing-kit retention are unchanged. |
 | Private sharing copy | Prepare and download a local size-limited copy from the final render panel. The full-quality download remains available. |
 | Making-of export | Select planning artifacts and explicit rights/attribution, preview the inventory, then download a local ZIP bound to that preview's digest. Changes require a fresh preview. |

@@ -9,7 +9,6 @@ import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPers
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
-import { filmGenerateHandoff } from '../components/film/filmGenerateHandoff.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
@@ -27,6 +26,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import { createWritersRoomWork, getWritersRoomWork, importFilmBundle } from '../services/apiWritersRoom';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
+import { filmGeneratorPath } from '../lib/filmFiling.js';
 import { formatDateTime, plural } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
@@ -430,7 +430,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         castLoaded={castLoaded}
         onLoadCast={() => setCastLoaded(true)}
         missing={<p>Shot unavailable in this draft. <Link className={link} to={base}>Open from the start</Link></p>}
-        onGenerate={draft.dirty || busy ? null : (kind, mediaPrompt, shot) => navigate(filmGenerateHandoff(kind, finishing.frame, shot), { state: { mediaPrompt } })}
+        onGenerate={draft.dirty || busy ? null : (kind, mediaPrompt, shot) => navigate(filmGeneratorPath(kind, workId, data.activeDraftVersionId, shot, finishing.frame), { state: { mediaPrompt } })}
       />
     </PageLayout>
   );

@@ -7,6 +7,12 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-film-bundle-' });
+const space = vi.hoisted(() => ({ calls: 0, exhaustAfter: Infinity }));
+// Admission (the first statfs of an upload) sees real space; later calls see a full disk once armed.
+vi.mock('node:fs/promises', async original => {
+  const actual = await original();
+  return { ...actual, statfs: async (...args) => (space.calls++ >= space.exhaustAfter ? { bavail: 0, bsize: 4096 } : actual.statfs(...args)) };
+});
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../lib/paths.js', async original => makeProxy(await original()));
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
@@ -105,6 +111,11 @@ it('round trips Bible reference images and keeps voice bindings visible for revi
     expect(manifest).toMatchObject({ version: 5, portability: { status: 'limited', limitations: expect.arrayContaining([expect.objectContaining({ code: 'voice_assets' }), expect.objectContaining({ code: 'external_links' })]) } });
     const form = new FormData();
     form.append('file', new Blob([zip]), 'film.zip');
+    space.calls = 0; space.exhaustAfter = 1;
+    const full = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+    space.exhaustAfter = Infinity;
+    expect(full.status).toBe(507);
+    expect(await full.json()).toMatchObject({ code: 'BUNDLE_NO_SPACE', error: expect.stringContaining('stage Film') });
     const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
     const result = await imported.json();
     expect(imported.status, JSON.stringify(result)).toBe(201);
@@ -134,7 +145,7 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nFirst draft.');
   const next = await snapshotDraft(work.id, { label: 'Revision' });
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nSecond draft.');
-  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false }] });
+  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false }], voices: { ADA: 'piper:example' } });
   const server = await startLoopbackServer(app);
   const url = `http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/film-bundle`;
   try {
@@ -162,6 +173,9 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(plan.items).toMatchObject([{ id: 'cat-chr-example', roles: ['cast'], media: [{ kind: 'reference', sha256: expect.any(String) }] }]);
     expect(manifest.project.drafts.map(item => item.body)).toEqual([expect.stringContaining('First draft.'), expect.stringContaining('Second draft.')]);
     expect(manifest.project.work.drafts[1].soundtrack.tracks[0].filename).toBe('score.wav');
+    expect(manifest.project.work.drafts[1].soundtrack.voices).toEqual({ ADA: 'piper:example' });
+    const invalidVoices = structuredClone(manifest); invalidVoices.project.work.drafts[1].soundtrack.voices = { ADA: '../escape' };
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(invalidVoices, bytesByHash))).toThrow();
     expect(manifest.project.work.drafts[1].finishing).toEqual(finishing);
     expect(manifest.project.work.drafts[1].previz).toEqual(previz);
     const invalidPreviz = structuredClone(manifest); invalidPreviz.project.work.drafts[1].previz.shots.s1.holderId = 'i-nobody';
@@ -203,6 +217,7 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     const reopened = await (await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${result.work.id}`)).json();
     expect(reopened.activeDraftBody).toContain('Second draft.');
     expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).finishing).toEqual(finishing);
+    expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).soundtrack.voices).toEqual({ ADA: 'piper:example' });
     // Blocking comes back with Catalog ids remapped to the linked identity; an id the import did not link stays for repair.
     const restoredPreviz = reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).previz;
     expect(restoredPreviz.cast.map(instance => instance.ingredientId)).toEqual(['cat-chr-canonical', 'cat-chr-unlinked']);

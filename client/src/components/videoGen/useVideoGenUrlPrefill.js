@@ -25,7 +25,7 @@ export const readVideoGenIncoming = (searchParams) => ({
   incomingHeight: searchParams.get('h'),
   // A Film shot's length (and its id) so the duration can be sized to cover the shot.
   incomingShotSec: searchParams.get('shotSec'),
-  incomingShotId: searchParams.get('shot'),
+  incomingShotId: searchParams.get('filmShot'),
 });
 
 /**

@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { filmGenerateHandoff } from './filmGenerateHandoff.js';
-import { framesCoveringShot } from '../../lib/videoGenParams.js';
+import { filmGeneratorPath } from './filmFiling.js';
+import { framesCoveringShot } from './videoGenParams.js';
 
-describe('film generate handoff', () => {
-  const shot = { sceneId: 'room', startSec: 1, endSec: 5.2 };
+describe('filmGeneratorPath frame handoff', () => {
+  const shot = { sceneId: 'room', startSec: 1, endSec: 5.2, takes: [] };
   it('sends the frame size and the shot length to Video Gen', () => {
-    const url = new URL(filmGenerateHandoff('video', { aspect: '16:9', height: 720 }, shot), 'http://x');
-    expect(url.pathname).toBe('/media/video');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ w: '1280', h: '720', shotSec: '4.2', shot: 'room' });
+    const url = new URL(filmGeneratorPath('video', 'w1', 'd1', shot, { aspect: '16:9', height: 720 }), 'http://x');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ w: '1280', h: '720', shotSec: '4.2', filmShot: 'room' });
   });
-  it('sends the frame size to Image Gen, defaulting to 16:9 at 1080', () => {
-    const url = new URL(filmGenerateHandoff('image', undefined, shot), 'http://x');
+  it('sends the frame size to Image Gen, defaulting to 16:9 at 1080, even without a saved draft', () => {
+    const url = new URL(filmGeneratorPath('image', 'w1', null, shot), 'http://x');
     expect(Object.fromEntries(url.searchParams)).toEqual({ width: '1920', height: '1080' });
   });
 });

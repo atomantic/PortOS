@@ -2,10 +2,12 @@
 
 import { useState } from 'react';
 import useMounted from '../../hooks/useMounted';
+import { Link } from '../../lib/router/index.js';
 import { listMusicLibrary } from '../../services/apiTracks';
 import DraftNumber from '../ui/DraftNumber';
 import FilePickerButton from '../ui/FilePickerButton';
 import toast from '../ui/Toast';
+import VoicePicker from '../voice/VoicePicker';
 
 export const SOUNDTRACK_ROLES = [
   { role: 'master', label: 'Master' },
@@ -116,7 +118,55 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
   );
 }
 
-export default function FilmSoundtrackPanel({ soundtrack, missing }) {
+// Speak each saved line with its speaker's local voice, bound as the Dialogue track.
+function VoiceLines({ soundtrack, speakers, scriptDirty }) {
+  const report = soundtrack.voiceReport;
+  const unvoiced = speakers.filter((speaker) => !soundtrack.voices[speaker]);
+  const blocked = scriptDirty ? 'Save the script to render its voice lines.'
+    : !speakers.length ? 'Put a speaker in capitals above their lines to voice them.'
+      : unvoiced.length ? `Choose a voice for ${unvoiced.join(', ')}.` : '';
+  return (
+    <section aria-labelledby="film-voice-lines" className="space-y-1.5 rounded border border-port-border/80 bg-port-bg/40 p-2">
+      <h4 id="film-voice-lines" className="text-xs font-semibold text-port-text">Voice lines</h4>
+      <p className="text-[11px] text-port-text-muted">
+        Speak each line with a local voice at the start of its shot, as the Dialogue track. Unchanged lines are reused.
+      </p>
+      {speakers.length > 0 && (
+        <ul className="grid gap-1.5 sm:grid-cols-2">
+          {speakers.map((speaker) => (
+            <li key={speaker} className="min-w-0">
+              <VoicePicker value={soundtrack.voices[speaker] ?? ''} label={speaker} placeholder="Choose a local voice"
+                disabled={soundtrack.rendering} onChange={(voice) => soundtrack.setVoice(speaker, voice || '')} />
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={Boolean(blocked) || soundtrack.busy}
+          onClick={soundtrack.renderVoices}>
+          {soundtrack.rendering ? 'Rendering voice lines…' : 'Render voice lines'}
+        </button>
+        {blocked && <span className="text-[11px] text-port-text-subtle">{blocked}</span>}
+      </div>
+      {report?.error && (
+        <p role="alert" className="text-[11px] text-port-error">
+          {report.error}{' '}
+          {report.speakers.length > 0 && <Link to="/settings/voice" className="underline">Open Settings → Voice</Link>}
+        </p>
+      )}
+      {report?.overruns && (
+        <div role="status" className="space-y-0.5 text-[11px] text-port-text-muted">
+          <p>Bound {report.lineCount === 1 ? '1 line' : `${report.lineCount} lines`} as the Dialogue track.</p>
+          {report.overruns.map(({ sceneId, overSec }) => (
+            <p key={sceneId} className="text-port-warning">Shot {sceneId}: lines run {overSec.toFixed(1)} s over</p>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function FilmSoundtrackPanel({ soundtrack, missing, speakers = [], scriptDirty = false }) {
   const [library, setLibrary] = useState(null);
   const mounted = useMounted();
   if (!soundtrack.available) {
@@ -156,6 +206,7 @@ export default function FilmSoundtrackPanel({ soundtrack, missing }) {
           />
         ))}
       </ul>
+      <VoiceLines soundtrack={soundtrack} speakers={speakers} scriptDirty={scriptDirty} />
     </div>
   );
 }
