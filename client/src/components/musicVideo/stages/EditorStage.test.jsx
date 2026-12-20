@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { PROJECT_WITH_CLIP, PROJECT_ANALYZED, MV_ROUTES, LocationProbe, NavTo, editResult, installMusicVideoPageHooks } from '../../../test/musicVideoPageMocks.jsx';
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { listMusicVideoProjects, renderMusicVideoExcerpt, updateMusicVideoProject, updateMusicVideoScene } from '../../../services/apiMusicVideo.js';
+import { getMusicVideoProject, listMusicVideoProjects, renderMusicVideoExcerpt, splitMusicVideoAudioLayer, undoMusicVideoBoardEdit, updateMusicVideoProject, updateMusicVideoScene } from '../../../services/apiMusicVideo.js';
 import { filmLookPreset } from '../../../lib/filmLook.js';
 
 // The effects library's canvas thumbnails need a real 2D context.
@@ -265,5 +265,55 @@ describe('MusicVideo editor page', () => {
       toDataURL.mockRestore();
       vi.unstubAllGlobals();
     }
+  });
+
+  describe('board undo and audio layer edits', () => {
+    const VOICE = { id: 'layer-1', filename: 'music-example.wav', label: 'sky line', startSec: 4, durationSec: 2, volume: 1, muted: false };
+    const UNDO = { count: 1, label: 'split audio layer' };
+    const withUndo = { ...PROJECT, audioLayers: [VOICE], boardUndo: UNDO };
+
+    // Uniquely catches the Editor having no way to reach Board Undo: toolbar button and Cmd/Ctrl+Z.
+    it('undoes the latest board edit from the timeline toolbar and on Cmd/Ctrl+Z outside inputs', async () => {
+      listMusicVideoProjects.mockResolvedValue([withUndo]);
+      undoMusicVideoBoardEdit.mockResolvedValue({ undone: 'split audio layer', edit: editResult(withUndo.scenes, [], { project: { boardUndo: null, audioLayers: [VOICE] } }) });
+      renderAt('/music-video/mv-1/editor');
+      const timeline = await screen.findByRole('region', { name: 'Timeline' });
+      await act(async () => { fireEvent.click(within(timeline).getByRole('button', { name: 'Undo split audio layer' })); });
+      expect(undoMusicVideoBoardEdit).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(within(screen.getByRole('region', { name: 'Timeline' })).queryByRole('button', { name: /^Undo/ })).toBeNull());
+    });
+
+    it('binds Cmd/Ctrl+Z to Board Undo, leaving typing targets alone', async () => {
+      listMusicVideoProjects.mockResolvedValue([withUndo]);
+      undoMusicVideoBoardEdit.mockResolvedValue({ undone: 'split audio layer', edit: editResult(withUndo.scenes, [], { project: { boardUndo: UNDO } }) });
+      renderAt('/music-video/mv-1/editor');
+      await screen.findByRole('region', { name: 'Timeline' });
+      const field = document.createElement('input');
+      document.body.appendChild(field);
+      fireEvent.keyDown(field, { key: 'z', ctrlKey: true });
+      expect(undoMusicVideoBoardEdit).not.toHaveBeenCalled();
+      field.remove();
+      await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+      expect(undoMusicVideoBoardEdit).toHaveBeenCalledTimes(1);
+    });
+
+    // Uniquely catches an audio layer edit refetching the project, or skipping the Undo toast.
+    it('folds an audio layer split through the board edit path without a refetch, and offers Undo', async () => {
+      listMusicVideoProjects.mockResolvedValue([{ ...PROJECT, audioLayers: [VOICE] }]);
+      const left = { ...VOICE, durationSec: 1 };
+      const right = { ...VOICE, id: 'layer-2', startSec: 5, inSec: 1, durationSec: 1 };
+      splitMusicVideoAudioLayer.mockResolvedValue({ edit: editResult(PROJECT.scenes, [], { project: { audioLayers: [left, right], boardUndo: UNDO } }) });
+      renderAt('/music-video/mv-1/editor');
+      const timeline = await screen.findByRole('region', { name: 'Timeline' });
+      const block = within(timeline).getByRole('slider', { name: /^Audio layer sky line/ });
+      fireEvent.pointerDown(block, { clientX: 90, pointerId: 1, button: 0 });
+      fireEvent.pointerUp(block, { clientX: 90, pointerId: 1 });
+      getMusicVideoProject.mockClear();
+      await act(async () => { fireEvent.click(within(timeline).getByRole('button', { name: /Split at playhead/ })); });
+      expect(splitMusicVideoAudioLayer).toHaveBeenCalledWith('mv-1', 'layer-1', expect.any(Number), expect.objectContaining({ silent: true }));
+      await waitFor(() => expect(within(screen.getByRole('region', { name: 'Timeline' })).getAllByRole('slider', { name: /^Audio layer sky line/ })).toHaveLength(2));
+      expect(within(screen.getByRole('region', { name: 'Timeline' })).getByRole('button', { name: 'Undo split audio layer' })).toBeInTheDocument();
+      expect(getMusicVideoProject).not.toHaveBeenCalled();
+    });
   });
 });

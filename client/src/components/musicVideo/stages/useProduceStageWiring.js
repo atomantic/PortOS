@@ -203,6 +203,12 @@ export default function useProduceStageWiring({
       .catch((err) => toast.error(err?.message || 'Failed to split scene'));
   };
 
+  // An audio layer split, duplicate or use-original: sent with this tab's origin, its reply's edit
+  // result folded in through the board's edit path, and Board Undo offered for it.
+  const handleAudioLayerEdit = (send, label, failure) => boardEdit(send)
+    .then((reply) => showBoardUndoToast(label, handleUndoBoardEdit, canUndoReply(reply)))
+    .catch((err) => toast.error(err?.message || failure));
+
   // Cut the board on sung words over a run of lyric lines (#14820).
   const handleCutOnLyrics = ({ cueIds, mode }) => boardEdit((projectId, options) => cutMusicVideoScenesOnLyrics(projectId, { cueIds, mode }, options))
     .then((reply) => {
@@ -301,6 +307,7 @@ export default function useProduceStageWiring({
       boardUndo: selected.boardUndo || null,
       undoingBoard: undoing,
       onUndoBoardEdit: handleUndoBoardEdit,
+      onAudioLayerEdit: handleAudioLayerEdit,
       onAddScene: handleAddScene,
       onDeleteScene: handleDeleteScene,
       onSplitScene: handleSplitScene,

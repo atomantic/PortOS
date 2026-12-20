@@ -305,4 +305,16 @@ describe('ShotTimeline', () => {
     expect(screen.getByTestId('shot-timeline-waveform').querySelector('path').getAttribute('d')).toMatch(/^M0 0\.5L0 0\.4L1 0\.1/);
     expect(screen.getByText('Song')).toBeInTheDocument();
   });
+
+  // Uniquely catches the sticky left rail dropping the Clip sound label its right-hand row has.
+  it('labels the Clip sound row in the left rail, and Undo in the toolbar', () => {
+    const onUndoBoardEdit = vi.fn();
+    const scenes = project.scenes.map((scene) => (scene.sceneId === 's2' ? { ...scene, videoHistoryId: 'vh-1', clipSound: { volume: 1, musicLevel: 0.5 } } : scene));
+    render(<ShotTimeline project={{ ...project, scenes }} shotName={shotName} onOpenShot={() => {}} onSeek={() => {}}
+      boardUndo={{ count: 2, label: 'cut move' }} onUndoBoardEdit={onUndoBoardEdit} />);
+    expect(screen.getByRole('group', { name: 'Clip sound' })).toBeInTheDocument();
+    expect(screen.getByText('Clip sound')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo cut move' }));
+    expect(onUndoBoardEdit).toHaveBeenCalledTimes(1);
+  });
 });

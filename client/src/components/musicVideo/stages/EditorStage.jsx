@@ -19,9 +19,9 @@ import { scenePlayableClipId } from '../../../../../server/lib/musicVideo/musicV
 import { songScenes } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { MUSIC_VIDEO_SCROLL_ID } from '../MusicVideoLayout.jsx';
 import toast from '../../ui/Toast';
-import { applyMusicVideoEdit } from '../../../../../server/lib/musicVideo/musicVideoEditResult.js';
+import useBoardUndoShortcut from '../hooks/useBoardUndoShortcut.js';
 import {
-  duplicateMusicVideoAudioLayer, getMusicVideoProject, restoreMusicVideoAudioLayerOriginal, splitMusicVideoAudioLayer, uploadMusicVideoAudioLayer,
+  duplicateMusicVideoAudioLayer, restoreMusicVideoAudioLayerOriginal, splitMusicVideoAudioLayer, uploadMusicVideoAudioLayer,
 } from '../../../services/apiMusicVideo.js';
 import useMusicVideoLayerIsolation from '../hooks/useMusicVideoLayerIsolation.js';
 
@@ -165,21 +165,19 @@ export default function EditorStage({ board }) {
       return layer;
     })
     .catch((err) => { toast.error(err?.message || 'Failed to add the audio layer'); throw err; });
-  // Split, duplicate and use-original answer a board edit result: folded into the open project, or the
-  // project is read again when the result cannot apply (a newer save landed). Board Undo reverses them.
-  const applyLayerEdit = (edit) => {
-    const next = applyMusicVideoEdit(project, edit);
-    if (next) { board.replaceProject(next); return Promise.resolve(); }
-    return getMusicVideoProject(project.id, { silent: true }).then(board.replaceProject);
-  };
-  const layerEdit = (request, failure) => request
-    .then(({ edit }) => applyLayerEdit(edit))
-    .catch((err) => { toast.error(err?.message || failure); });
+  // Split, duplicate and use-original answer a board edit result, folded in by the board's edit path
+  // (own-write origin, Undo toast). Board Undo reverses them.
+  const layerEdit = (label, failure, send) => board.onAudioLayerEdit(
+    (projectId, options) => send(projectId, { silent: true, ...options }), label, failure);
+  useBoardUndoShortcut({ locked: board.locked, boardUndo: board.boardUndo, undoing: board.undoingBoard, onUndo: board.onUndoBoardEdit });
   const isolation = useMusicVideoLayerIsolation({ onIsolated: board.replaceProject });
-  const audioLayerTools = board.replaceProject && !board.locked ? {
-    onSplit: (layerId, atSec) => layerEdit(splitMusicVideoAudioLayer(project.id, layerId, atSec, { silent: true }), 'Failed to split the audio layer'),
-    onDuplicate: (layerId, atSec) => layerEdit(duplicateMusicVideoAudioLayer(project.id, layerId, atSec, { silent: true }), 'Failed to duplicate the audio layer'),
-    onUseOriginal: (layerId) => layerEdit(restoreMusicVideoAudioLayerOriginal(project.id, layerId, { silent: true }), 'Failed to switch back to the original audio'),
+  const audioLayerTools = board.replaceProject && board.onAudioLayerEdit && !board.locked ? {
+    onSplit: (layerId, atSec) => layerEdit('Split audio layer', 'Failed to split the audio layer',
+      (projectId, options) => splitMusicVideoAudioLayer(projectId, layerId, atSec, options)),
+    onDuplicate: (layerId, atSec) => layerEdit('Duplicated audio layer', 'Failed to duplicate the audio layer',
+      (projectId, options) => duplicateMusicVideoAudioLayer(projectId, layerId, atSec, options)),
+    onUseOriginal: (layerId) => layerEdit('Switched to the original audio', 'Failed to switch back to the original audio',
+      (projectId, options) => restoreMusicVideoAudioLayerOriginal(projectId, layerId, options)),
     onIsolate: (layerId) => isolation.start({ projectId: project.id, layerId }),
     isolation,
   } : null;
@@ -228,7 +226,8 @@ export default function EditorStage({ board }) {
       libraryEl={wideStage ? libraryEl : null}
       onAddAudioLayer={board.replaceProject ? addAudioLayer : null}
       onEditAudioLayers={board.saveProjectFields ? editAudioLayers : null}
-      audioLayerTools={audioLayerTools} />
+      audioLayerTools={audioLayerTools}
+      boardUndo={board.boardUndo} onUndoBoardEdit={board.locked ? null : board.onUndoBoardEdit} undoingBoard={board.undoingBoard} />
   );
   const filmLookPanel = (
     <EditorFilmLookPanel
