@@ -87,6 +87,20 @@ export const frameOptionsForModel = (model, currentValue = null, minFrames = nul
   return minFrames == null ? choices : choices.filter((count) => count >= minFrames);
 };
 export const frameDurationLabel = (frames, fps) => `${Math.round(frames / fps * 10) / 10}s`;
+/**
+ * The shortest frame-count option the model offers that covers `shotSec` at `fps`, or the longest
+ * option (`covers: false`) when none reaches it. `null` for an unusable shot length or no options.
+ */
+export const framesCoveringShot = (model, fps, shotSec) => {
+  const seconds = Number(shotSec);
+  const rate = Number(fps);
+  if (!(seconds > 0) || !(rate > 0)) return null;
+  const options = frameOptionsForModel(model);
+  if (!options.length) return null;
+  const sorted = [...options].sort((a, b) => a - b);
+  const fit = sorted.find((frames) => frames / rate >= seconds - 1e-6);
+  return fit != null ? { frames: fit, covers: true } : { frames: sorted.at(-1), covers: false };
+};
 export const fpsOptionsForModel = (model) => Array.isArray(model?.fpsOptions) && model.fpsOptions.length > 0
   ? model.fpsOptions
   : FPS_OPTIONS;

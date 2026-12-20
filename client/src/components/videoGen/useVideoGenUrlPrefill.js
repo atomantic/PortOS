@@ -12,6 +12,7 @@ import toast from '../ui/Toast';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { isVideoLoraFamily, loraFamilyOf, videoLoraFamily } from '../../lib/runnerFamilies';
 import { appendTriggerWords } from '../../lib/loraTriggers';
+import { framesCoveringShot } from '../../lib/videoGenParams';
 import { normalizeVideoTiling } from '../../lib/videoTilingOptions';
 
 /** The handoff values the field state seeds its initial values from. */
@@ -22,6 +23,9 @@ export const readVideoGenIncoming = (searchParams) => ({
   incomingNegativePrompt: searchParams.get('negativePrompt'),
   incomingWidth: searchParams.get('w'),
   incomingHeight: searchParams.get('h'),
+  // A Film shot's length (and its id) so the duration can be sized to cover the shot.
+  incomingShotSec: searchParams.get('shotSec'),
+  incomingShotId: searchParams.get('shot'),
 });
 
 /**
@@ -34,12 +38,12 @@ export function useVideoGenUrlPrefill({
 }) {
   const {
     incomingSourceImage, incomingAudioFilename, incomingPrompt, incomingNegativePrompt,
-    incomingWidth, incomingHeight,
+    incomingWidth, incomingHeight, incomingShotSec,
   } = incoming;
   const { setPrompt, setNegativePrompt, setStylePreset, setSelectedUniverse } = fields.prompt;
   const { setModelId, setRemixSourceModel, setSelectedLoras } = fields.model;
   const {
-    setWidth, setHeight, sizeManuallySetRef, setNumFrames, setFps, setSeed, setSteps,
+    setWidth, setHeight, sizeManuallySetRef, numFrames, setNumFrames, fps, setFps, setSeed, setSteps,
     setGuidanceScale, setTiling, setDisableAudio,
   } = fields.sampler;
   const { setMode, setSourceImageFile, setSourceImageUpload, setUnavailableSourceImageName } = fields.frames;
@@ -115,6 +119,14 @@ export function useVideoGenUrlPrefill({
     if (Number.isFinite(w) && w > 0) { setWidth(w); sizeManuallySetRef.current = true; }
     if (Number.isFinite(h) && h > 0) { setHeight(h); sizeManuallySetRef.current = true; }
   }, [incomingWidth, incomingHeight]);
+
+  // A Film shot handoff sizes the duration to the shortest option that covers the shot. It re-runs
+  // when the model or fps changes (their options differ), never on the user's own frame pick.
+  const handoffModel = models.find((m) => m.id === modelId);
+  useEffect(() => {
+    const fit = handoffModel ? framesCoveringShot(handoffModel, fps, incomingShotSec) : null;
+    if (fit && fit.frames !== numFrames) setNumFrames(fit.frames);
+  }, [handoffModel?.id, fps, incomingShotSec]);
 
   // Remix payload from MediaPreview (?modelId=…&numFrames=…&seed=…). Populate
   // form state once on mount, then strip the params so a hot-reload or back-

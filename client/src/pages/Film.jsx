@@ -9,6 +9,7 @@ import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPers
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
+import { filmGenerateHandoff } from '../components/film/filmGenerateHandoff.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
@@ -429,7 +430,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         castLoaded={castLoaded}
         onLoadCast={() => setCastLoaded(true)}
         missing={<p>Shot unavailable in this draft. <Link className={link} to={base}>Open from the start</Link></p>}
-        onGenerate={draft.dirty || busy ? null : (kind, mediaPrompt) => navigate(`/media/${kind}`, { state: { mediaPrompt } })}
+        onGenerate={draft.dirty || busy ? null : (kind, mediaPrompt, shot) => navigate(filmGenerateHandoff(kind, finishing.frame, shot), { state: { mediaPrompt } })}
       />
     </PageLayout>
   );

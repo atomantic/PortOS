@@ -438,7 +438,8 @@ describe('work-changed announcements', () => {
     try {
       const saved = await saveDraftBody(work.id, 'EXT. PIER - DAY\nA boat.');
       await saveDraftSoundtrack(work.id, draftId, { tracks: [], baseRevision: null });
-      await saveDraftFinishing(work.id, draftId, { filmLook: null, shots: {}, baseRevision: null });
+      const first = await saveDraftFinishing(work.id, draftId, { filmLook: null, frame: { aspect: '16:9', height: 1080 }, shots: {}, baseRevision: null });
+      expect(first).not.toHaveProperty('frame'); // the default frame is stored as absent
       const hash = saved.manifest.drafts[0].contentHash;
       await saveDraftPreviz(work.id, draftId, { previz: { cast: [], shots: {} }, baseRevision: null, baseContentHash: hash });
       await updateWork(work.id, { title: 'Renamed' });

@@ -3,6 +3,7 @@
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
+import { FRAME_ASPECTS, FRAME_HEIGHTS } from './film/filmFrame.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS, parseWorkStatusFilter } from './writersRoomPresets.js';
 import { ALL_STYLE_IDS, STYLE_ID } from './writersRoomStylePresets.js';
 import {
@@ -194,11 +195,18 @@ export const writersRoomSoundtrackSchema = z.object({
   }),
 }).strict();
 
+export const filmFrameSchema = z.object({
+  aspect: z.enum(FRAME_ASPECTS),
+  height: z.number().int().refine((height) => FRAME_HEIGHTS.includes(height), 'Unsupported frame height'),
+}).strict();
+
 // Film finishing state (project-wide film look + per-shot looks, cut transitions,
 // wipes, cut handovers and in-shot glitches) for one draft version, keyed by shot id.
 export const writersRoomFinishingSchema = z.object({
   baseRevision: z.string().max(128).nullable(),
   filmLook: filmLookSchema.nullable().optional(),
+  // The film's frame format; absent reads as the default (16:9 at 1080).
+  frame: filmFrameSchema.nullable().optional(),
   shots: z.record(z.string().trim().min(1).max(128), shotFinishingSchema)
     .refine((shots) => Object.keys(shots).length <= 500, 'At most 500 shots')
     .optional()

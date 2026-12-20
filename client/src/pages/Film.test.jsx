@@ -301,7 +301,7 @@ describe('Film', () => {
     expect(input.value).toBe('INT. CABIN - DAY\nClose.\nA door opens.');
     fireEvent.change(input, { target: { value: 'Slow push in.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open Video Gen' }));
-    expect(await screen.findByText('/media/video • Slow push in.')).toBeInTheDocument();
+    expect(await screen.findByText(/^\/media\/video\?w=1920&h=1080&shotSec=[\d.]+&shot=\S+ • Slow push in\.$/)).toBeInTheDocument();
   });
 
   it('opens a bookmarked shot and steps back to a frame prompt without narration', async () => {
@@ -311,7 +311,7 @@ describe('Film', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Previous shot' }));
     fireEvent.click(screen.getByText('Prepare a frame or clip'));
     fireEvent.click(screen.getByRole('button', { name: 'Open Image Gen' }));
-    expect(await screen.findByText('/media/image • EXT. HARBOUR - DAY Long lens. A boat drifts.')).toBeInTheDocument();
+    expect(await screen.findByText('/media/image?width=1920&height=1080 • EXT. HARBOUR - DAY Long lens. A boat drifts.')).toBeInTheDocument();
   });
 
   it.each([NaN, Infinity])('syncs a take whose duration is %s and keeps narration through an empty pick', async duration => {

@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import useDraftSlotSave from './useDraftSlotSave.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/filmLook.js';
 import { cleanShotFinishing } from '../../../../server/lib/film/shotFinishing.js';
+import { isDefaultFrame, normalizeFrame } from '../../../../server/lib/film/filmFrame.js';
 import { saveWritersRoomFinishing } from '../../services/apiWritersRoom';
 
 const EMPTY_SHOTS = {};
@@ -20,6 +21,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   const draftId = work.activeDraftVersionId;
   const stored = work.drafts?.find((draft) => draft.id === draftId)?.finishing;
   const serverLook = stored?.filmLook ?? null;
+  const serverFrame = normalizeFrame(stored?.frame);
   const serverShots = stored?.shots && typeof stored.shots === 'object' ? stored.shots : EMPTY_SHOTS;
 
   // `liveLook` updates on every slider drag; `pending` holds the latest committed payload in flight.
@@ -28,13 +30,13 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
     onSettled: () => setLiveLook(undefined),
     save: ({ draftId: id, body, baseRevision }) => saveWritersRoomFinishing(
-      work.id, id, { filmLook: body.filmLook, shots: body.shots, baseRevision }, { silent: true },
+      work.id, id, { filmLook: body.filmLook, frame: isDefaultFrame(body.frame) ? undefined : body.frame, shots: body.shots, baseRevision }, { silent: true },
     ),
   });
 
   const commit = (transform) => {
     setLiveLook(undefined);
-    commitSlot(transform, { base: { filmLook: serverLook, shots: serverShots } });
+    commitSlot(transform, { base: { filmLook: serverLook, frame: serverFrame, shots: serverShots } });
   };
 
   const setFilmLookLocal = useCallback((nextLook) => {
@@ -48,6 +50,11 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     commit((state) => ({ ...state, filmLook: cleaned }));
   }, [commit]);
 
+  const saveFrame = useCallback((nextFrame) => {
+    const frame = normalizeFrame(nextFrame);
+    commit((state) => (isDefaultFrame(state.frame) && isDefaultFrame(frame) ? state : { ...state, frame }));
+  }, [commit]);
+
   const patchShot = useCallback((sceneId, patch) => {
     commit((state) => ({ ...state, shots: applyShotPatch(state.shots, sceneId, patch) }));
   }, [commit]);
@@ -58,10 +65,12 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
   return {
     filmLook: activeLook,
     shots: activeShots,
+    frame: normalizeFrame(pending ? pending.frame : serverFrame),
     available: Boolean(draftId),
     busy: pending !== null,
     setFilmLookLocal,
     saveFilmLook,
+    saveFrame,
     patchShot,
   };
 }

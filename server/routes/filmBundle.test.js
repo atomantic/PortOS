@@ -139,10 +139,11 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
   const url = `http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/film-bundle`;
   try {
     const finishingResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/versions/${next.activeDraftVersionId}/finishing`, {
-      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevision: null, filmLook: null, shots: { s1: { transitionIn: 'camera-flash' } } }),
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevision: null, filmLook: null, frame: { aspect: '2.39:1', height: 720 }, shots: { s1: { transitionIn: 'camera-flash' } } }),
     });
     expect(finishingResponse.status).toBe(200);
     const finishing = await finishingResponse.json();
+    expect(finishing.frame).toEqual({ aspect: '2.39:1', height: 720 });
     const contentHash = (await (await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}`)).json())
       .drafts.find(draft => draft.id === next.activeDraftVersionId).contentHash;
     const previzResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/versions/${next.activeDraftVersionId}/previz`, {
