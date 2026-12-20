@@ -143,6 +143,7 @@ function SceneClipRenderControls({
     musicVideo: {
       projectId: project.id, sceneId: scene.sceneId, catalogBasis: project.castAndSets?.catalogCheckin?.basis,
       compose: true, promptAsTyped: true, ...songAudioField,
+      ...(cardRequest.takeNote?.state === 'off' ? { takeNote: false } : {}),
       ...(startFrameLayout ? { startFrameLayout: true } : {}),
     },
   } : null;

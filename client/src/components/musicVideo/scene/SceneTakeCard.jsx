@@ -133,7 +133,7 @@ export function buildTakeActions({
       icon: MessageSquare,
       label: 'Edit take note',
       disabled: busy,
-      title: 'Note what to change on the next attempt',
+      title: 'Note what to change on the next attempt. It is sent with that slot\'s next render while this is its newest take.',
       onClick: () => openNote(take),
     },
     take.takeId && makingOf && {

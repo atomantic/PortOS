@@ -544,6 +544,30 @@ it('composes a board still from the director\'s text and lists what it adds', as
   expect(data.promptAdditions.map((item) => item.id)).toEqual(['project-style', 'rework-frame', 'mood-board-style']);
 });
 
+// Uniquely catches a rejected still's note never reaching the next render of its slot (#24578):
+// the stored prompt carries it with its chip, an end frame reads its own slot's newest take, and a newer unnoted take sends none.
+it('sends the note on the slot\'s last take with a board still, per slot', async () => {
+  getSettings.mockResolvedValue({ imageGen: { mode: 'external' } });
+  const takes = [
+    { takeId: 't1', kind: 'image', assetId: 'a.png', note: 'too bright', createdAt: '2026-01-01T00:00:00Z' },
+    { takeId: 't2', kind: 'endImage', assetId: 'b.png', note: 'less blur', createdAt: '2026-01-01T00:00:00Z' },
+  ];
+  const scene = { sceneId: 's1', framePrompt: 'harbor at dawn', endFramePrompt: 'harbor at dusk', takes };
+  getProject.mockResolvedValue({ scenes: [scene] });
+  const tag = { projectId: 'mv-1', sceneId: 's1', compose: true };
+  const start = (await run({ prompt: 'harbor at dawn', musicVideo: tag })).data;
+  expect(start.prompt).toContain('Change from the previous take: too bright');
+  expect(start.prompt).not.toContain('less blur');
+  expect(start.promptAdditions).toContainEqual({ id: 'take-note', label: 'Note on the last take', text: 'Change from the previous take: too bright' });
+  const end = (await run({ prompt: 'harbor at dusk', musicVideo: { ...tag, slot: 'end' } })).data;
+  expect(end.prompt).toContain('Change from the previous take: less blur');
+  expect(end.promptAdditions.map((item) => item.id)).toContain('take-note');
+  getProject.mockResolvedValue({ scenes: [{ ...scene, takes: [...takes, { takeId: 't3', kind: 'image', assetId: 'c.png', note: null, createdAt: '2026-01-02T00:00:00Z' }] }] });
+  const next = (await run({ prompt: 'harbor at dawn', musicVideo: tag })).data;
+  expect(next.prompt).not.toContain('Change from the previous take');
+  expect((next.promptAdditions || []).map((item) => item.id)).not.toContain('take-note');
+});
+
 // The preview and submission share this preparation path: a Casting guide must
 // keep its identity and position even when an init image leads the inputs.
 it('names Casting guides and project references in the order the backend receives them', async () => {

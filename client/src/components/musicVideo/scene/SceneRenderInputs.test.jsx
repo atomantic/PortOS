@@ -156,6 +156,25 @@ describe('SceneRenderInputs', () => {
     expect(onChange).toHaveBeenCalledWith({ songAudio: true });
   });
 
+  // Catches a rejected clip's note that the card neither lists nor lets the director leave out of one render (#24578).
+  it('lists the last clip take\'s note as a chip and switches it off for one render', () => {
+    const noted = scene({ takes: [{ takeId: 't1', kind: 'video', assetId: 'old.mp4', note: 'slower push', createdAt: '2026-01-01T00:00:00Z' }] });
+    const settings = { backend: 'local', modelId: 'wan_example' };
+    const on = shotCardRenderRequest({ scene: noted, settings, models });
+    expect(on.takeNote).toEqual({ state: 'on', note: null });
+    expect(on.prompt).toContain('Change from the previous take: slower push');
+    expect(on.promptAdditions).toContainEqual({ id: 'take-note', label: 'Note on the last take', text: 'Change from the previous take: slower push' });
+    const off = shotCardRenderRequest({ scene: noted, settings, models, inputs: { takeNote: false } });
+    expect(off.takeNote.state).toBe('off');
+    expect(off.prompt).not.toContain('slower push');
+    expect(shotCardRenderRequest({ scene: scene(), settings, models }).takeNote).toBeNull();
+
+    const onChange = vi.fn();
+    render(<SceneRenderInputs id="card" request={on} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('Note on the last take'));
+    expect(onChange).toHaveBeenCalledWith({ takeNote: false });
+  });
+
   it('shows the server preview of Grok cast instructions beside the shot prompt', async () => {
     previewVideoPrompt.mockResolvedValueOnce({
       backend: 'grok',
