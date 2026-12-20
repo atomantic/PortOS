@@ -14,13 +14,14 @@ const appNotFound = notFound('App not found');
 const protectedApp = { 403: { description: 'The PortOS baseline app cannot be changed this way', 'x-portos-error-codes': ['PROTECTED'] } };
 const providerNotFound = { 404: { description: 'Provider not found' } };
 
-const gitWriteOperation = (summary, schema) => ({
+const gitWriteOperation = (summary, schema, refusalCodes) => ({
   post: {
     summary,
     requestBody: jsonBody(schema),
     responses: {
       200: { description: 'Git operation result' },
       400: { description: 'Invalid request body', 'x-portos-error-codes': ['VALIDATION_ERROR'] },
+      ...(refusalCodes && { 409: { description: 'Git refused the operation', 'x-portos-error-codes': refusalCodes } }),
     },
   },
 });
@@ -73,7 +74,7 @@ export const SOFTWARE_API_CONTRACTS = {
   '/api/git/status': gitWriteOperation('Read git status for a path', gitPathBodySchema),
   '/api/git/diff': gitWriteOperation('Read the working-tree or staged diff', gitDiffBodySchema),
   '/api/git/stage': gitWriteOperation('Stage files', gitStageBodySchema),
-  '/api/git/unstage': gitWriteOperation('Unstage files', gitStageBodySchema),
+  '/api/git/unstage': gitWriteOperation('Unstage files', gitStageBodySchema, ['GIT_UNSTAGE_FAILED']),
   '/api/git/commit': gitWriteOperation('Create a commit', gitCommitBodySchema),
   '/api/git/update-branches': gitWriteOperation('Fetch and merge the latest dev and main', gitPathBodySchema),
   '/api/git/branch-comparison': gitWriteOperation('Compare two branches', gitBranchComparisonBodySchema),
@@ -86,7 +87,7 @@ export const SOFTWARE_API_CONTRACTS = {
   '/api/git/remote-branches': gitWriteOperation('List remote branches with merge status', gitRemoteBranchesBodySchema),
   '/api/git/merge': gitWriteOperation('Merge a branch into the current branch', gitBranchBodySchema),
   '/api/git/checkout-remote': gitWriteOperation('Check out a remote branch locally', gitBranchBodySchema),
-  '/api/git/reset-to-default': gitWriteOperation("Discard local changes and match origin's default branch", gitPathBodySchema),
+  '/api/git/reset-to-default': gitWriteOperation("Discard local changes and match origin's default branch", gitPathBodySchema, ['AGENT_RUNNING', 'GIT_RESET_FAILED']),
   '/api/git/cleanup-merged': gitWriteOperation('Delete merged branches and their worktrees', gitCleanupMergedBodySchema),
   '/api/git/delete-branch': {
     post: {
@@ -95,6 +96,7 @@ export const SOFTWARE_API_CONTRACTS = {
       responses: {
         200: { description: 'Branch deletion result' },
         400: { description: 'Invalid branch deletion request', 'x-portos-error-codes': ['VALIDATION_ERROR'] },
+        409: { description: 'Branch deletion refused by a safety guard', 'x-portos-error-codes': ['PROTECTED_BRANCH', 'CURRENT_BRANCH', 'WORKTREE_BRANCH', 'AGENT_BRANCH', 'BRANCH_OWNER_HELD', 'BRANCH_HEAD_CHANGED'] },
       },
     },
   },

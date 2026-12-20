@@ -129,7 +129,7 @@ export async function unstageFiles(dir, files) {
 
 async function unstageFilesAdmitted(dir, files) {
   const safePaths = validateFilePaths(files).map(toLiteralPathspec);
-  await execGit(['reset', 'HEAD', '--', ...safePaths], dir);
+  await execGitMutation(['reset', 'HEAD', '--', ...safePaths], dir, 'GIT_UNSTAGE_FAILED');
   return true;
 }
 

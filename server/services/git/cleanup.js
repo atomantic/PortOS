@@ -8,6 +8,7 @@ import { requireMergedBranchCleanup } from '../bootHookRegistry.js';
 import { withCheckoutMutation, SEQUENCER_STATE } from './checkoutMutation.js';
 import { getBranch, getDefaultBranch, getRepoBranches, getStatusPorcelain } from './status.js';
 import { fetchOrigin } from './fetch.js';
+import { execGitMutation } from './mutationRefusal.js';
 import { deleteRemoteBranchAtHead, readOriginBranchHead, REMOTE_DELETE_FAILED, REMOTE_HEAD_CHANGED } from './remoteBranch.js';
 import {
   readBranchLineage,
@@ -64,26 +65,26 @@ async function deleteBranchAdmitted(dir, branchName, { local = false, remote = f
   const protectedSet = new Set(PROTECTED_BRANCHES);
   if (baseBranch) protectedSet.add(baseBranch);
   if (protectedSet.has(branchName)) {
-    throw new Error(`Cannot delete protected branch: ${branchName}`);
+    throw new ServerError(`Cannot delete protected branch: ${branchName}`, { status: 409, code: 'PROTECTED_BRANCH' });
   }
 
   // Safety: don't delete the current branch
   const currentBranch = await getBranch(dir);
   if (currentBranch === branchName && local) {
-    throw new Error(`Cannot delete the currently checked-out branch: ${branchName}`);
+    throw new ServerError(`Cannot delete the currently checked-out branch: ${branchName}`, { status: 409, code: 'CURRENT_BRANCH' });
   }
 
   // Safety: don't delete branches checked out in worktrees (active agent workspaces)
   if (local) {
     const worktreeBranches = await getWorktreeBranches(dir);
     if (worktreeBranches.has(branchName)) {
-      throw new Error(`Cannot delete branch checked out in a worktree: ${branchName}`);
+      throw new ServerError(`Cannot delete branch checked out in a worktree: ${branchName}`, { status: 409, code: 'WORKTREE_BRANCH' });
     }
   }
 
   // Safety: don't delete branches explicitly excluded (e.g., active CoS agent branches)
   if (excludeBranches?.has(branchName)) {
-    throw new Error(`Cannot delete branch in active use by an agent: ${branchName}`);
+    throw new ServerError(`Cannot delete branch in active use by an agent: ${branchName}`, { status: 409, code: 'AGENT_BRANCH' });
   }
 
   const localResult = local ? await deletePinnedLocalBranch(dir, branchName, expectedHead) : null;
@@ -275,7 +276,7 @@ async function resetToDefaultBranchAdmitted(dir) {
 
   const clearedOperations = await clearSequencerState(dir, resolve(dir, gitDir || '.git'));
 
-  await execGit(['checkout', '--force', '-B', branch, target], dir);
+  await execGitMutation(['checkout', '--force', '-B', branch, target], dir, 'GIT_RESET_FAILED');
 
   return {
     success: true,

@@ -32,6 +32,7 @@ vi.mock('../services/git/sync.js', () => ({
 vi.mock('../services/git/cleanup.js', () => ({
   deleteMergedBranches: vi.fn().mockResolvedValue({}),
   deleteBranch: vi.fn().mockResolvedValue({}),
+  resetToDefaultBranch: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock('../services/gitSubmodules.js', () => ({
@@ -170,7 +171,14 @@ describe('git route refusals', () => {
     ['/push', gitSyncService.push, {}, 'GIT_PUSH_FAILED'],
     ['/checkout', gitSyncService.checkout, { branch: 'missing' }, 'GIT_CHECKOUT_FAILED'],
     ['/checkout-remote', gitSyncService.checkoutRemoteBranch, { branch: 'missing' }, 'GIT_CHECKOUT_FAILED'],
-    ['/stage', gitStatusService.stageFiles, { files: ['missing.txt'] }, 'GIT_STAGE_FAILED']
+    ['/stage', gitStatusService.stageFiles, { files: ['missing.txt'] }, 'GIT_STAGE_FAILED'],
+    ['/unstage', gitStatusService.unstageFiles, { files: ['missing.txt'] }, 'GIT_UNSTAGE_FAILED'],
+    ['/reset-to-default', gitCleanupService.resetToDefaultBranch, {}, 'GIT_RESET_FAILED'],
+    ['/submodules/update', gitSubmoduleService.updateSubmodule, { path: 'lib/dep' }, 'GIT_SUBMODULE_UPDATE_FAILED'],
+    ['/delete-branch', gitCleanupService.deleteBranch, { branch: 'feature/x', local: true }, 'PROTECTED_BRANCH'],
+    ['/delete-branch', gitCleanupService.deleteBranch, { branch: 'feature/x', local: true }, 'CURRENT_BRANCH'],
+    ['/delete-branch', gitCleanupService.deleteBranch, { branch: 'feature/x', local: true }, 'WORKTREE_BRANCH'],
+    ['/delete-branch', gitCleanupService.deleteBranch, { branch: 'feature/x', local: true }, 'AGENT_BRANCH']
   ])('returns 409 without logging a route crash for %s', async (route, service, data, code, context) => {
     allowWorkspace();
     const logError = vi.spyOn(console, 'error');
@@ -378,20 +386,6 @@ describe('git routes — active agent branch exclusion', () => {
       expect(res.status).toBe(400);
       expect(res.body.code).toBe('VALIDATION_ERROR');
       expect(gitService.deleteBranch).not.toHaveBeenCalled();
-    });
-
-    it('service error propagates as 500', async () => {
-      cosAgentLifecycleService.getAgents.mockResolvedValue([]);
-      gitService.deleteBranch.mockRejectedValue(
-        Object.assign(new Error('Cannot delete branch in active use by an agent: feature/agent-active'), { status: 500 })
-      );
-
-      const app = makeApp();
-      const res = await request(app)
-        .post('/api/git/delete-branch')
-        .send({ path: WORKSPACE, branch: 'feature/agent-active', local: true });
-
-      expect(res.status).toBe(500);
     });
   });
 });

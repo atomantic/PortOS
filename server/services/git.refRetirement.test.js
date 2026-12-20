@@ -147,3 +147,17 @@ it('accepts a caller-pushed remote head only for a remote-only delete', async ()
     .rejects.toMatchObject({ code: 'INVALID_BRANCH_DELETION' });
   expect(await git(['ls-remote', '--heads', 'origin', 'refs/heads/finished'])).toBe(`${head}\trefs/heads/finished`);
 });
+
+it('refuses delete-branch safety guards with typed 409 errors, not bare errors', async () => {
+  await expect(deleteBranch(sandbox.repo, 'main', { local: true }))
+    .rejects.toMatchObject({ status: 409, code: 'PROTECTED_BRANCH' });
+  await git(['checkout', 'finished']);
+  await expect(deleteBranch(sandbox.repo, 'finished', { local: true }))
+    .rejects.toMatchObject({ status: 409, code: 'CURRENT_BRANCH' });
+  await git(['checkout', 'main']);
+  await expect(deleteBranch(sandbox.repo, 'finished', { local: true, excludeBranches: new Set(['finished']) }))
+    .rejects.toMatchObject({ status: 409, code: 'AGENT_BRANCH' });
+  await git(['worktree', 'add', join(sandbox.scratch, 'held-wt'), 'finished']);
+  await expect(deleteBranch(sandbox.repo, 'finished', { local: true }))
+    .rejects.toMatchObject({ status: 409, code: 'WORKTREE_BRANCH' });
+});

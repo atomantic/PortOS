@@ -11,6 +11,7 @@ import {
   cleanupMergedBranches,
   getBranches,
 } from '../../../../services/apiGit.js';
+import { branchDeleteOutcome } from './branchDeleteOutcome.js';
 
 // Per-row branch actions for the Local and Remote Branches panels: in-flight
 // markers (the branch name being acted on), the open inline confirm, and the
@@ -109,7 +110,11 @@ export default function useBranchActions({ appId, appName, repoPath, setBranches
     if (result) {
       const results = result.results || {};
       const parts = Object.entries(results).map(([k, v]) => `${k}: ${v}`);
-      toast.success(`Branch ${branchName} — ${parts.join(', ')}`);
+      const message = `Branch ${branchName} — ${parts.join(', ')}`;
+      const outcome = branchDeleteOutcome(results);
+      if (outcome === 'error') toast.error(message);
+      else if (outcome === 'partial') toast(message, { icon: '⚠️' });
+      else toast.success(message);
       const localDeleted = local && results.local === 'deleted';
       const remoteDeleted = remote && results.remote === 'deleted';
       if (localDeleted) {

@@ -44,6 +44,16 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('Git tab reads', () => {
     expect((await getStatus(repo)).staged).toBe(0);
   });
 
+  it('refuses an unstage blocked by an index lock with a typed 409', async () => {
+    await writeFile(join(repo, 'staged.txt'), 'x\n');
+    await git('add', '--', 'staged.txt');
+    await writeFile(join(repo, '.git', 'index.lock'), '');
+
+    await expect(unstageFiles(repo, ['staged.txt'])).rejects.toMatchObject({
+      status: 409, code: 'GIT_UNSTAGE_FAILED', message: expect.stringContaining('index.lock')
+    });
+  });
+
   it('reports a conflicting merge with exact paths and leaves the merge available for resolution', async () => {
     const path = 'café notes.txt';
     await writeFile(join(repo, path), 'base\n');
