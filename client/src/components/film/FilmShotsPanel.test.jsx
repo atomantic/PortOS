@@ -32,6 +32,14 @@ describe('FilmShotsPanel rail', () => {
   });
 });
 
+describe('FilmShotsPanel clip failures', () => {
+  it('shows a Clip failed chip with the error on a shot whose clip failed', () => {
+    const failed = new Map([['table', { status: 'failed', shotId: 'table', error: 'provider said no' }]]);
+    renderRail(new Map(), { clips: { workId: 'wr-1', revision: null, stableIds: new Set(), blocked: 'Save first.', rendering: new Set(), failed, onQueued: vi.fn() } });
+    expect(screen.getByText('Clip failed')).toHaveAttribute('title', 'provider said no');
+  });
+});
+
 describe('FilmShotsPanel subtitles', () => {
   it('downloads the stored cues, and names why it cannot when the track is missing or out of date', () => {
     const text = filmSrt([{ shotId: 'door', speaker: 'ME', text: 'Hello.', startSec: 0, durationSec: 1.5 }]);

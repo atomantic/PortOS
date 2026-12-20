@@ -8,7 +8,7 @@ import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../
 import MediaImage from '../MediaImage.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
-import { failedStillShots } from './filmTakes.js';
+import { failedClipShots, failedStillShots } from './filmTakes.js';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
@@ -17,6 +17,7 @@ const time = formatDurationSec;
 const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
+const NO_FAILED_CLIPS = Object.freeze(new Map());
 
 export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null, clips = null }) {
   const [filter, setFilter] = useState('all');
@@ -34,6 +35,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, su
   const statuses = useMemo(() => new Map(scenes.map(item => [item.sceneId, filmShotStatus(item)])), [scenes]);
   const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
   const failedStills = useMemo(() => failedStillShots(scenes, rendering, stills?.failed ?? NO_FAILED_STILLS), [scenes, rendering, stills?.failed]);
+  const failedClips = useMemo(() => failedClipShots(scenes, clips?.rendering ?? NO_SHOTS, clips?.failed ?? NO_FAILED_CLIPS), [scenes, clips?.rendering, clips?.failed]);
   const matches = scenes.filter(item => {
     const status = statuses.get(item.sceneId);
     if (filter === 'picture') return status !== 'none';
@@ -64,7 +66,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, su
 
       <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
       {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
-      {clips && <FilmClipsBatch {...clips} scenes={scenes} />}
+      {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
         <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="all">All shots ({scenes.length})</option>
@@ -107,6 +109,11 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, su
                   {failedStills.has(item.sceneId) && (
                     <span className="rounded bg-port-error/15 px-1 text-[10px] text-port-error" title={failedStills.get(item.sceneId).error || 'The still failed'}>
                       Still failed
+                    </span>
+                  )}
+                  {failedClips.has(item.sceneId) && (
+                    <span className="rounded bg-port-error/15 px-1 text-[10px] text-port-error" title={failedClips.get(item.sceneId).error || 'The clip failed'}>
+                      Clip failed
                     </span>
                   )}
                   {fxCount > 0 && (

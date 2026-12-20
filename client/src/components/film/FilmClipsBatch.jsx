@@ -11,6 +11,7 @@ import { cancelQueuedFilmClips, previewFilmClips, queueFilmClips, retryFailedFil
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 import { BatchQueueStrip, useBatchQueueActions } from './FilmBatchQueue.jsx';
+import { filmDefaultTake } from '../../lib/filmScript.js';
 import { failedClipShots } from './filmTakes.js';
 
 const NO_RENDERING = new Set();
@@ -19,10 +20,9 @@ const NO_LOCAL_MODELS = Object.freeze({ status: 'idle', models: [] });
 const FIELD = 'min-w-0 max-w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text pointer-coarse:min-h-11';
 const LANES = filmClipLaneOptions();
 
-const hasStill = (shot) => shot.takes.some((take) => !take.video && take.review !== 'rejected');
 const hasClip = (shot) => shot.takes.some((take) => take.video && take.review !== 'rejected');
 
-function ClipRow({ shot }) {
+function ClipRow({ shot, onOpenShot }) {
   return (
     <li className="space-y-1 px-2 py-1.5 text-xs">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -31,6 +31,9 @@ function ClipRow({ shot }) {
         <span className="shrink-0 text-[10px] text-port-text-muted">
           {shot.clipSec} s clip · {shot.costUsd === null ? 'price unknown' : formatUsd(shot.costUsd)}
         </span>
+        <button type="button" className="text-[11px] text-port-accent hover:underline pointer-coarse:min-h-11" onClick={() => onOpenShot(shot.shotId)}>
+          Open shot
+        </button>
       </div>
       <details>
         <summary className="cursor-pointer text-[11px] text-port-text-muted">Prompt</summary>
@@ -47,8 +50,9 @@ function ClipRow({ shot }) {
  * those), `revision` the saved draft `{ id, contentHash }`. `blocked` names why the batch is unavailable (unsaved
  * text). `onQueued(jobs)` receives `[{ jobId, shotId }]`. `rendering` is the set of shots with a queued or running
  * clip, `failed` the failed clips by shot id (from `useFilmShotJobs`) and `loadError` why that list could not be read.
+ * `onOpenShot(shot)` selects a shot from a preview or skipped row.
  */
-export default function FilmClipsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, rendering = NO_RENDERING, failed = NO_FAILED, loadError = null }) {
+export default function FilmClipsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, failed = NO_FAILED, loadError = null }) {
   const [open, setOpen] = useState(false);
   const [lane, setLane] = useState('');
   const [model, setModel] = useState('');
@@ -60,7 +64,23 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
   const eligible = useMemo(() => scenes.filter((shot) => stableIds.has(shot.sceneId)), [scenes, stableIds]);
-  const waitingCount = eligible.filter((shot) => hasStill(shot) && !hasClip(shot) && !rendering.has(shot.sceneId)).length;
+  // The same test the server's skipReason applies to a still, so the count matches the preview under either setting.
+  const stillReady = (shot) => {
+    const still = filmDefaultTake(shot, { kind: 'still' });
+    return Boolean(still) && (!onlyApproved || still.review === 'approved');
+  };
+  const waitingCount = eligible.filter((shot) => stillReady(shot) && !hasClip(shot) && !rendering.has(shot.sceneId)).length;
+  const order = useMemo(() => eligible.map((shot) => shot.sceneId), [eligible]);
+  // The To shot choices start at the From shot, so an inverted range cannot be picked.
+  const toOptions = useMemo(() => eligible.slice(Math.max(0, order.indexOf(fromShot))), [eligible, order, fromShot]);
+  const pickFrom = (next) => {
+    setFromShot(next);
+    if (toShot && order.indexOf(toShot) < order.indexOf(next)) setToShot('');
+  };
+  const openShot = (id) => {
+    const shot = scenes.find((item) => item.sceneId === id);
+    if (shot) onOpenShot(shot);
+  };
   const failedShots = useMemo(() => failedClipShots(scenes, rendering, failed), [scenes, rendering, failed]);
   const modelOptions = useMemo(() => filmClipModelOptions(lane, local.models), [lane, local.models]);
   const needsModel = modelOptions !== null;
@@ -164,14 +184,14 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
               Only shots whose still is approved
             </label>
             <label htmlFor="film-clips-from" className="text-port-text-muted">From shot</label>
-            <select id="film-clips-from" className={FIELD} value={fromShot} onChange={(event) => setFromShot(event.target.value)}>
+            <select id="film-clips-from" className={FIELD} value={fromShot} onChange={(event) => pickFrom(event.target.value)}>
               <option value="">First</option>
               {eligible.map((shot) => <option key={shot.sceneId} value={shot.sceneId}>{shot.sceneId}</option>)}
             </select>
             <label htmlFor="film-clips-to" className="text-port-text-muted">To shot</label>
             <select id="film-clips-to" className={FIELD} value={toShot} onChange={(event) => setToShot(event.target.value)}>
               <option value="">Last</option>
-              {eligible.map((shot) => <option key={shot.sceneId} value={shot.sceneId}>{shot.sceneId}</option>)}
+              {toOptions.map((shot) => <option key={shot.sceneId} value={shot.sceneId}>{shot.sceneId}</option>)}
             </select>
           </div>
           {!input && <p className="text-xs text-port-text-muted">{lane ? 'Choose a model to see the clips.' : 'Choose a renderer to see the clips and their price.'}</p>}
@@ -196,7 +216,14 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
             <details className="text-xs text-port-text-muted">
               <summary className="cursor-pointer">{plural(data.skipped.length, 'shot')} skipped</summary>
               <ul aria-label="Skipped shots" className="mt-1 space-y-0.5">
-                {data.skipped.map((item) => <li key={item.shotId}><strong>{item.shotId}</strong>: {item.reason}</li>)}
+                {data.skipped.map((item) => (
+                  <li key={item.shotId} className="flex flex-wrap items-center gap-1.5">
+                    <strong>{item.shotId}</strong>: {item.reason}
+                    <button type="button" className="text-[11px] text-port-accent hover:underline pointer-coarse:min-h-11" onClick={() => openShot(item.shotId)}>
+                      Open shot
+                    </button>
+                  </li>
+                ))}
               </ul>
             </details>
           )}
@@ -213,7 +240,7 @@ export default function FilmClipsBatch({ workId, revision, scenes, stableIds, bl
                 Each clip starts from its shot's still and is added to the shot as a take. One batch queues at most {FILM_CLIPS_MAX_BATCH} clips.
               </p>
               <ol aria-label="Clips to queue" className="max-h-72 divide-y divide-port-border/50 overflow-y-auto rounded border border-port-border/60">
-                {data.shots.map((shot) => <ClipRow key={shot.shotId} shot={shot} />)}
+                {data.shots.map((shot) => <ClipRow key={shot.shotId} shot={shot} onOpenShot={openShot} />)}
               </ol>
             </>
           )}
