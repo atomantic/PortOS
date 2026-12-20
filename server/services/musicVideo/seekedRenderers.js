@@ -91,6 +91,9 @@ export const SEEKED_RENDERERS = Object.freeze({
   },
 });
 
+/** Final-render model IDs of every seeked mode: the ownership tag its final renders carry in video history. */
+export const SEEKED_FINAL_MODEL_IDS = Object.freeze(Object.values(SEEKED_RENDERERS).map((renderer) => renderer.modelId));
+
 /** The seeked renderer for a project's render mode, or null for footage modes. */
 export const seekedRendererFor = (project) => SEEKED_RENDERERS[project?.composition?.mode] || null;
 

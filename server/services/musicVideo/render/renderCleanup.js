@@ -21,6 +21,7 @@ import { requireProject } from '../requireProject.js';
 import { withRenderCleanupReservation } from './renderCleanupActivity.js';
 export { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 import { musicVideoEvents } from '../events.js';
+import { SEEKED_FINAL_MODEL_IDS } from '../seekedRenderers.js';
 import { loadHistory, mutateVideoHistory, HISTORY_UNCHANGED } from '../../videoGen/history.js';
 
 // Filesystem recovery metadata is local to these generated videos, never federated.
@@ -41,7 +42,7 @@ const retirementEntries = (history, pending) => {
   // Never collapse conflicting journal rows or replace their recovery evidence.
   return [...pending, ...history.filter(entry => !pendingIds.has(entry.id))];
 };
-const FINAL_MODELS = new Set(['music-video', 'music-video-code', 'music-video-document', 'music-video-eidoverse']);
+export const FINAL_MODELS = new Set(['music-video', ...SEEKED_FINAL_MODEL_IDS]);
 const identityConflict = (entry, history, pending) => {
   // Also refuse filename aliases on the supported case-insensitive filesystems.
   const sharesIdentity = other => other.id === entry.id || other.filename?.toLowerCase() === entry.filename?.toLowerCase();
