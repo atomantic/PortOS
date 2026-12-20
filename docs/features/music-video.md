@@ -101,6 +101,12 @@ Render placement and peer eligibility follow the
 
 ## Setup and production review
 
+The open project (`GET /api/music-video/:id`) leaves out the review's archived
+evidence: `productionReview.reviewedRevisions`, `approvalHistory` and the `inputs` and
+`values` each approval keeps for the staleness report and revert. Read the first two
+from `GET /api/music-video/:id/review-history`; the stored record keeps all of them,
+and no write accepts `productionReview` from the client.
+
 Analyze the exact master to get the beat and downbeat grids, sections and feature
 track. Check lyric placement against the song. Vocal projects require positive,
 bounded lyric word times and verification for the current audio and timing

@@ -17,7 +17,9 @@ export function cleanShotFinishing(entry) {
   if (entry.wipeOut) cleaned.wipeOut = entry.wipeOut;
   if (entry.cutEffect) cleaned.cutEffect = entry.cutEffect;
   if (typeof entry.prompt === 'string' && entry.prompt.trim()) cleaned.prompt = entry.prompt;
-  if (typeof entry.prompt === 'string' && entry.prompt.trim()) cleaned.prompt = entry.prompt;
+  // Absent means 0 for both, so a zero is dropped rather than stored.
+  if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(1, entry.clipVolume);
+  if (Number.isFinite(entry.clipStartSec) && entry.clipStartSec > 0) cleaned.clipStartSec = entry.clipStartSec;
   if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }

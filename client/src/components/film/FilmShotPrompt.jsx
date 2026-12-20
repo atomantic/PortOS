@@ -1,6 +1,6 @@
 // Per-shot prompt editor and the Takes & Prompt panel, split out of FilmBoard.jsx.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { plural } from '../../lib/formatters.js';
 import FilePickerButton from '../ui/FilePickerButton';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
@@ -97,7 +97,41 @@ function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, 
 }
 
 
-export function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
+// Per-shot clip sound and start for the default video take; rehearsal and Prepare cut both follow them.
+function ClipFinishing({ shotId, saved, onPatch }) {
+  const volume = saved?.clipVolume ?? 0;
+  const start = saved?.clipStartSec ?? 0;
+  const [startText, setStartText] = useState(String(start));
+  useEffect(() => { setStartText(String(start)); }, [shotId, start]);
+  const field = 'min-h-7 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11';
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5" role="group" aria-label="Clip finishing">
+      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-volume">
+        Clip sound
+        <input
+          id="film-clip-volume" type="range" min="0" max="100" step="5" value={Math.round(volume * 100)}
+          onChange={(event) => onPatch(shotId, { clipVolume: Number(event.target.value) / 100 })}
+        />
+        <span className="w-9 tabular-nums">{Math.round(volume * 100)}%</span>
+      </label>
+      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-start">
+        Start clip at
+        <input
+          id="film-clip-start" type="number" min="0" step="0.1" className={`${field} w-20`} value={startText}
+          onChange={(event) => setStartText(event.target.value)}
+          onBlur={() => {
+            const next = Number(startText);
+            if (Number.isFinite(next) && next >= 0 && next !== start) onPatch(shotId, { clipStartSec: next });
+            else setStartText(String(start));
+          }}
+        />
+        s
+      </label>
+    </div>
+  );
+}
+
+export function FilmTakesPromptPanel({ shot, take, choices, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -158,6 +192,9 @@ export function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFi
             ))}
             {take.review && <span className="text-[11px] text-port-text-muted">Marked {take.review} in the script.</span>}
           </div>
+        )}
+        {take?.video && onPatchFinishing && (
+          <ClipFinishing shotId={shot.sceneId} saved={savedFinishing} onPatch={onPatchFinishing} />
         )}
         <p className="text-[11px] text-port-text-subtle">
           Local files stay for this visit unless you keep them; short clips hold their final frame.

@@ -5,6 +5,8 @@ import ProductionReviewPanel from './ProductionReviewPanel.jsx';
 import { openDisclosure } from '../../test/openDisclosure.js';
 import { problem, withProblems } from '../../test/musicVideoProblems.js';
 
+vi.mock('../../services/apiMusicVideoPlanning', async (original) => ({ ...await original(), getMusicVideoReviewHistory: vi.fn(async () => ({ reviewedRevisions: {}, approvalHistory: [] })) }));
+
 afterEach(() => { vi.unstubAllGlobals(); window.location.hash = ''; });
 
 const approvalAction = 'Approve proof — watched with sound';

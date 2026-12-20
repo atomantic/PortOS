@@ -105,3 +105,14 @@ it('cuts the first take that is not rejected and refuses a shot whose takes are 
   expect(() => plan(rejected.replace('[[TAKE room.png]]', '[[TAKE room.png | Room | rejected]]')))
     .toThrow('Shot room has only rejected takes. Approve one or add a take.');
 });
+
+it('cuts clips silent from their first frame by default and follows per-shot clip sound and start', () => {
+  const plain = filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, history);
+  expect(plain.segments[1]).toMatchObject({ type: 'clip', inSec: 0, outSec: 2, volume: 0 });
+  const long = [{ ...history[0], numFrames: 240 }];
+  const set = (shot) => ({ ...work, drafts: [{ ...draft, finishing: { revision: 'f3', shots: { street: shot } } }] });
+  const cut = filmChapterCutPlan(set({ clipVolume: 0.5, clipStartSec: 1.5 }), body, { ...snapshot, target: 'film' }, long);
+  expect(cut.segments[1]).toMatchObject({ inSec: 1.5, outSec: 3.5, volume: 0.5 });
+  // 72 frames at 24 fps is 3 s: a 2 s shot fits from 0 but not from 1.5.
+  expect(() => filmChapterCutPlan(set({ clipStartSec: 1.5 }), body, { ...snapshot, target: 'film' }, history)).toThrow(/longer than its video take/);
+});

@@ -41,11 +41,12 @@ export function FilmGuidePanel() {
 export function FilmStagePanel({
   shot, take, src, scenes, duration, posters, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook,
-  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d,
+  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0,
 }) {
   const figureRef = useRef(null);
   const [videoReady, setVideoReady] = useState(false);
   useEffect(() => { setVideoReady(false); }, [src]);
+  useEffect(() => { if (videoRef?.current) videoRef.current.volume = clipVolume; }, [videoRef, clipVolume, src]);
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
   const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
   const hasAnyLook = Boolean(activeLook);
@@ -117,10 +118,10 @@ export function FilmStagePanel({
                     src={src}
                     data-ready={videoReady ? 'true' : undefined}
                     playsInline
-                    muted
+                    muted={!(clipVolume > 0)}
                     className="h-full w-full object-contain"
                     aria-label={take.name}
-                    onLoadedMetadata={(e) => sync(e.currentTarget, shot.startSec)}
+                    onLoadedMetadata={(e) => { e.currentTarget.volume = clipVolume; sync(e.currentTarget, shot.startSec - clipStartSec); }}
                     onLoadedData={() => setVideoReady(true)}
                     onCanPlay={() => setVideoReady(true)}
                     onSeeked={() => setVideoReady(true)}

@@ -155,7 +155,9 @@ export default function FilmWorkspace({
   }, [castTabActive, castLoaded, onLoadCast]);
 
   const audioUrl = useFileObjectUrl(recording);
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks, loopShot);
+  const clipStarts = useMemo(() => Object.fromEntries(Object.entries(finishing.shots ?? {})
+    .filter(([, entry]) => entry?.clipStartSec > 0).map(([id, entry]) => [id, entry.clipStartSec])), [finishing.shots]);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks, loopShot, clipStarts);
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [track.role, !!playback.trackErrors[track.filename]]));
   const rawShot = ready && !staleShot ? playback.shot : null;
   const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
@@ -351,6 +353,8 @@ export default function FilmWorkspace({
           lookEnabled={stageLookOn}
           onToggleLook={() => setStageLookOn((on) => !on)}
           videoRef={playback.video}
+          clipVolume={finishing.shots[shot.sceneId]?.clipVolume ?? 0}
+          clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
           stageMediaRef={stageMediaRef}
           sync={playback.sync}
           error={playback.error}
@@ -451,6 +455,8 @@ export default function FilmWorkspace({
           shot={shot}
           take={take}
           choices={choices}
+          savedFinishing={finishing.shots[shot.sceneId]}
+          onPatchFinishing={finishing.available ? finishing.patchShot : null}
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
           onUseDefault={disabled ? null : setDefaultTake}
