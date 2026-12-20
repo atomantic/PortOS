@@ -351,8 +351,21 @@ export function safeJSONLParse(content, { logErrors = false, context = '' } = {}
   return results;
 }
 
-/** Read a JSONL file safely; missing or unreadable files yield []. */
-export async function readJSONLFile(filePath, { logErrors = false } = {}) {
+/**
+ * Read a JSONL file; missing files yield [] and malformed lines are skipped.
+ *
+ * By default other read failures (EACCES, EBUSY, EMFILE, EIO) also yield [].
+ * Callers that rewrite, unlink or cache what they read must pass
+ * `{ strict: true }` so a transient failure rejects instead of passing for an
+ * empty file.
+ *
+ * @param {string} filePath
+ * @param {Object} [options]
+ * @param {boolean} [options.logErrors=false]
+ * @param {boolean} [options.strict=false] - Rethrow non-ENOENT read errors.
+ * @returns {Promise<Array>}
+ */
+export async function readJSONLFile(filePath, { logErrors = false, strict = false } = {}) {
   let content;
   try {
     content = await readFile(filePath, 'utf-8');
@@ -361,6 +374,7 @@ export async function readJSONLFile(filePath, { logErrors = false } = {}) {
     if (err.code === 'ENOENT') {
       return [];
     }
+    if (strict) throw err;
     // Log other I/O errors if requested
     if (logErrors) {
       console.warn(`⚠️ Failed to read file ${filePath}: ${err.message}`);

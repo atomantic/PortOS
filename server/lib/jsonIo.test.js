@@ -579,6 +579,23 @@ describe('fileUtils', () => {
       const result = await readJSONLFile(filePath);
       expect(result).toEqual([{ valid: 1 }, { also: 'valid' }]);
     });
+
+    it('reads an unreadable path as [] by default but rethrows it when strict', async () => {
+      // A directory fails readFile with EISDIR on every platform: a non-ENOENT error.
+      const dirPath = join(testDir, 'is-a-directory.jsonl');
+      await mkdir(dirPath);
+
+      expect(await readJSONLFile(dirPath)).toEqual([]);
+      await expect(readJSONLFile(dirPath, { strict: true })).rejects.toMatchObject({ code: 'EISDIR' });
+    });
+
+    it('keeps ENOENT as [] and skips malformed lines when strict', async () => {
+      const filePath = join(testDir, 'mixed-strict.jsonl');
+      await writeFile(filePath, '{"valid": 1}\nnot json\n{"also": "valid"}');
+
+      expect(await readJSONLFile(join(testDir, 'missing.jsonl'), { strict: true })).toEqual([]);
+      expect(await readJSONLFile(filePath, { strict: true })).toEqual([{ valid: 1 }, { also: 'valid' }]);
+    });
   });
 
   describe('JSONL write helpers', () => {
