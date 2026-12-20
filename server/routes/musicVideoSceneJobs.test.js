@@ -1,0 +1,144 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import express from '../lib/http/index.js';
+import { request } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+
+// The Music Video board's project-scoped render list and bulk actions (#24583)
+// through the real router, the real sceneJobs/sceneJobBatch services and the
+// real retry builder. Only the media queue and the project store are stubbed.
+const store = vi.hoisted(() => ({ jobs: new Map(), project: null }));
+const enqueueJob = vi.hoisted(() => vi.fn());
+vi.mock('../services/mediaJobQueue/index.js', () => ({
+  listJobs: () => [...store.jobs.values()],
+  getJob: (id) => store.jobs.get(id) || null,
+  enqueueJob: (...args) => enqueueJob(...args),
+  removeArchivedJob: (id) => store.jobs.delete(id),
+  // The queue's own contract: cancel the waiting jobs that pass the kind/match filter.
+  cancelQueuedJobs: async ({ kind, match } = {}) => {
+    const waiting = [...store.jobs.values()].filter((job) => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
+    waiting.forEach((job) => { job.status = 'canceled'; });
+    return { canceled: waiting.length };
+  },
+}));
+vi.mock('../services/musicVideo/projects.js', async (original) => ({
+  ...await original(),
+  getProject: async (id) => (id === store.project?.id ? store.project : null),
+}));
+vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+
+const { default: router } = await import('./musicVideo/render.js');
+const app = express();
+app.use(express.json());
+app.use('/api/music-video', router);
+app.use(errorMiddleware);
+
+const tag = (over = {}) => ({ musicVideo: { projectId: 'p1', sceneId: 's1', ...over } });
+const seed = (id, over = {}) => {
+  const { musicVideo, ...rest } = over;
+  const job = {
+    id, kind: 'image', owner: null, status: 'failed', error: 'provider said no', queuedAt: '2026-12-01T10:00:00.000Z', completedAt: '2026-12-01T10:05:00.000Z',
+    ...rest, params: { mode: 'codex', prompt: 'a lantern', ...(musicVideo === null ? {} : tag(musicVideo)), ...rest.params },
+  };
+  store.jobs.set(id, job);
+  return job;
+};
+
+beforeEach(() => {
+  store.jobs.clear();
+  store.project = { id: 'p1', scenes: [{ sceneId: 's1', takes: [] }, { sceneId: 's2', takes: [] }] };
+  enqueueJob.mockReset();
+  enqueueJob.mockImplementation(async () => ({ jobId: 'new-job', position: 1, status: 'queued' }));
+});
+
+describe('GET /scene-jobs?include=failed', () => {
+  it('lists this project\'s failed and canceled renders after the live ones, and nothing without the flag', async () => {
+    seed('live', { status: 'running' });
+    seed('fail-start', { error: 'provider said no' });
+    seed('fail-end', { musicVideo: { sceneId: 's2', slot: 'end' }, completedAt: '2026-12-01T10:10:00.000Z' });
+    seed('gone', { status: 'canceled', error: 'Canceled before start', kind: 'video', musicVideo: { sceneId: 's2' } });
+    seed('other-project', { musicVideo: { projectId: 'p2' } });
+    seed('done', { status: 'completed' });
+
+    const plain = await request(app).get('/api/music-video/p1/scene-jobs');
+    expect(plain.body.failed).toBeUndefined();
+    expect(plain.body.jobs.map((j) => j.jobId)).toEqual(['live']);
+
+    const res = await request(app).get('/api/music-video/p1/scene-jobs?include=failed');
+    expect(res.status).toBe(200);
+    expect(res.body.jobs.map((j) => j.jobId)).toEqual(['live']);
+    expect(res.body.failed).toEqual([
+      { jobId: 'fail-end', lane: 'image', sceneId: 's2', slot: 'end', status: 'failed', error: 'provider said no', at: '2026-12-01T10:10:00.000Z' },
+      { jobId: 'fail-start', lane: 'image', sceneId: 's1', slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:05:00.000Z' },
+      { jobId: 'gone', lane: 'video', sceneId: 's2', slot: 'clip', status: 'canceled', error: 'Canceled before start', at: '2026-12-01T10:05:00.000Z' },
+    ]);
+  });
+
+  it('rejects an unknown include value', async () => {
+    expect((await request(app).get('/api/music-video/p1/scene-jobs?include=everything')).status).toBe(400);
+  });
+});
+
+describe('POST /scene-jobs/cancel-queued', () => {
+  it('cancels this project\'s queued renders and leaves other projects\' and running ones alone', async () => {
+    seed('mine-queued', { status: 'queued' });
+    seed('mine-clip', { status: 'queued', kind: 'video' });
+    seed('mine-running', { status: 'running' });
+    seed('theirs-queued', { status: 'queued', musicVideo: { projectId: 'p2' } });
+    seed('untagged-queued', { status: 'queued', musicVideo: null });
+
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/cancel-queued');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ canceled: 2 });
+    expect(store.jobs.get('mine-queued').status).toBe('canceled');
+    expect(store.jobs.get('mine-clip').status).toBe('canceled');
+    expect(store.jobs.get('mine-running').status).toBe('running');
+    expect(store.jobs.get('theirs-queued').status).toBe('queued');
+    expect(store.jobs.get('untagged-queued').status).toBe('queued');
+  });
+
+  it('404s an unknown project', async () => {
+    expect((await request(app).post('/api/music-video/nope/scene-jobs/cancel-queued')).status).toBe(404);
+  });
+});
+
+describe('POST /scene-jobs/retry-failed', () => {
+  it('re-queues each failed render with identical params and skips a shot that has a newer take', async () => {
+    seed('retry-me', { params: { seed: 7 } });
+    seed('has-newer-take', { musicVideo: { sceneId: 's2' } });
+    seed('canceled-one', { status: 'canceled' });
+    seed('other-project', { musicVideo: { projectId: 'p2' } });
+    store.project.scenes[1].takes = [{ takeId: 't1', kind: 'image', createdAt: '2026-12-01T10:30:00.000Z' }];
+    const original = structuredClone(store.jobs.get('retry-me').params);
+
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ retried: 1, skipped: 1, failed: 0 });
+    expect(enqueueJob).toHaveBeenCalledTimes(1);
+    const queued = enqueueJob.mock.calls[0][0];
+    expect(queued.kind).toBe('image');
+    expect(queued.params).toMatchObject({ mode: 'codex', prompt: 'a lantern', seed: 7, musicVideo: original.musicVideo });
+    // The retried row leaves the archive; the skipped and canceled rows stay.
+    expect([...store.jobs.keys()].sort()).toEqual(['canceled-one', 'has-newer-take', 'other-project']);
+  });
+
+  it('a take older than the failure does not count as newer', async () => {
+    seed('retry-me');
+    store.project.scenes[0].takes = [{ takeId: 't0', kind: 'image', createdAt: '2026-12-01T09:00:00.000Z' }];
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.body).toEqual({ retried: 1, skipped: 0, failed: 0 });
+  });
+
+  it('a take for the other slot is not a newer take', async () => {
+    seed('end-frame', { musicVideo: { slot: 'end' } });
+    store.project.scenes[0].takes = [{ takeId: 't1', kind: 'image', createdAt: '2026-12-01T10:30:00.000Z' }];
+    expect((await request(app).post('/api/music-video/p1/scene-jobs/retry-failed')).body).toEqual({ retried: 1, skipped: 0, failed: 0 });
+  });
+
+  it('counts a refused retry and keeps going', async () => {
+    seed('a');
+    seed('b', { musicVideo: { sceneId: 's2' } });
+    enqueueJob.mockRejectedValueOnce(new Error('queue refused'));
+    const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+    expect(res.body).toEqual({ retried: 1, skipped: 0, failed: 1 });
+  });
+});

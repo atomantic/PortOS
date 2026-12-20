@@ -1,0 +1,113 @@
+/**
+ * The Music Video board's Renders strip (#24583): this project's queued, running and failed
+ * scene renders as the server's queue reports them (so a reload keeps them), an expandable
+ * failed list that links each row to its shot, and the three project-scoped actions: Cancel
+ * queued, Retry failed and Clear failed. Use when: the board needs to say what its batch left
+ * behind. The list arrives through `useMusicVideoSceneMedia`'s `renders` and its
+ * `media-jobs:changed` subscription; this component never polls.
+ */
+
+import { useState } from 'react';
+import toast from '../../ui/Toast';
+import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
+import { ChevronDown, ChevronRight } from '../../icons';
+import { compactButtonClass as buttonCls } from '../controlClasses.js';
+import { cancelQueuedMusicVideoSceneJobs, retryFailedMusicVideoSceneJobs } from '../../../services/apiMusicVideo.js';
+import { deleteMediaJob } from '../../../services/apiMediaJobs';
+import { batchSceneName } from '../../../lib/musicVideoBatchPlan.js';
+import { formatCount, plural } from '../../../lib/formatters.js';
+
+const SLOT_LABEL = { start: 'frame', end: 'end frame', clip: 'clip', upscale: 'upscale' };
+
+export default function RendersStrip({ project, renders, submitting = 0, onRenders }) {
+  const [confirming, setConfirming] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [open, setOpen] = useState(false);
+  if (!renders && submitting === 0) return null;
+
+  const { queued = 0, running = 0, failed = [] } = renders || {};
+  const failedCount = failed.filter((job) => job.status === 'failed').length;
+  const canceledCount = failed.length - failedCount;
+  if (submitting === 0 && queued + running + failed.length === 0) return null;
+
+  const scenesById = new Map((project.scenes || []).map((scene) => [scene.sceneId, scene]));
+  const sceneName = (sceneId) => (scenesById.has(sceneId) ? batchSceneName(scenesById.get(sceneId)) : sceneId);
+
+  const run = async (action, work) => {
+    setConfirming(null);
+    setBusy(action);
+    // The request layer toasts a refusal; the queue's push event then refreshes the counts.
+    await work().catch(() => {});
+    setBusy(null);
+  };
+
+  const cancelQueued = () => run('cancel', async () => {
+    const { canceled } = await cancelQueuedMusicVideoSceneJobs(project.id);
+    toast.success(`Canceled ${plural(canceled, 'queued render')}`);
+  });
+
+  const retryFailed = () => run('retry', async () => {
+    const { retried, skipped, failed: refused } = await retryFailedMusicVideoSceneJobs(project.id);
+    const parts = [`Retrying ${plural(retried, 'render')}`];
+    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (newer take or shot removed)`);
+    if (refused > 0) parts.push(`${formatCount(refused)} could not be queued`);
+    (refused > 0 ? toast.error : toast.success)(parts.join(' · '));
+  });
+
+  const clearFailed = () => run('clear', async () => {
+    const ids = failed.map((job) => job.jobId);
+    const outcomes = await Promise.allSettled(ids.map((id) => deleteMediaJob(id, { silent: true })));
+    // A row another tab already removed (404) is gone all the same.
+    const cleared = new Set(ids.filter((_, i) => outcomes[i].status === 'fulfilled' || outcomes[i].reason?.status === 404));
+    onRenders?.((prev) => (prev ? { ...prev, failed: prev.failed.filter((job) => !cleared.has(job.jobId)) } : prev));
+    if (cleared.size < ids.length) toast.error(`${plural(ids.length - cleared.size, 'render')} could not be cleared`);
+  });
+
+  const summary = [
+    submitting > 0 && `Submitting ${formatCount(submitting)}…`,
+    queued > 0 && `${formatCount(queued)} queued`,
+    running > 0 && `${formatCount(running)} running`,
+    failedCount > 0 && `${formatCount(failedCount)} failed`,
+    canceledCount > 0 && `${formatCount(canceledCount)} canceled`,
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <div role="status" aria-label="Renders" className="flex w-full min-w-0 flex-col gap-1 text-xs text-port-text-muted">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="min-w-0 break-words">Renders: {summary}</span>
+        {failed.length > 0 && (
+          <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={`${buttonCls} !py-1`}>
+            {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />} Failed shots
+          </button>
+        )}
+        {confirming === 'cancel' ? (
+          <ConfirmButtonPair prompt={`Cancel ${formatCount(queued)} queued?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
+            onConfirm={cancelQueued} onCancel={() => setConfirming(null)} />
+        ) : queued > 0 && (
+          <button type="button" onClick={() => setConfirming('cancel')} disabled={busy !== null} className={`${buttonCls} !py-1 text-port-warning`}>Cancel queued</button>
+        )}
+        {failedCount > 0 && (
+          <button type="button" onClick={retryFailed} disabled={busy !== null} className={`${buttonCls} !py-1`}>
+            {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
+          </button>
+        )}
+        {confirming === 'clear' ? (
+          <ConfirmButtonPair prompt={`Clear ${formatCount(failed.length)} from the queue?`} confirmText="Clear failed" cancelText="Keep" largeTouchTargets
+            onConfirm={clearFailed} onCancel={() => setConfirming(null)} />
+        ) : failed.length > 0 && (
+          <button type="button" onClick={() => setConfirming('clear')} disabled={busy !== null} className={`${buttonCls} !py-1`}>Clear failed</button>
+        )}
+      </div>
+      {open && failed.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {failed.map((job) => (
+            <li key={job.jobId} className="min-w-0 break-words">
+              <a href={`#scene-${job.sceneId}`} className="text-port-accent hover:underline">{sceneName(job.sceneId)}</a>
+              {' '}· {SLOT_LABEL[job.slot] || job.slot} · {job.status}{job.error ? `: ${job.error}` : ''}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

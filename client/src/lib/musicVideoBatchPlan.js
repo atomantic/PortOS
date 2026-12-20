@@ -1,10 +1,10 @@
 /**
  * Pure Music Video batch helpers: `videoBatchPreview` cost estimate, `scenesWaitingForFrame`,
- * `videosButtonLabel`, `batchSummary`, `batchActive` and `batchSceneName`.
+ * `videosButtonLabel`, `summarizeSceneRenders` and `batchSceneName`.
  *
  * Pure helpers for the Music Video missing-frame / missing-clip batches (#10153): `videoBatchPreview`
  * (count + paid-lane estimate summed from `meteredSceneTake`, unpriced count), `scenesWaitingForFrame`,
- * `videosButtonLabel`, `batchSummary`, `batchActive`, `batchSceneName`. Used by
+ * `videosButtonLabel`, `summarizeSceneRenders`, `batchSceneName`. Used by
  * `components/musicVideo/ProjectActionGroups.jsx`.
  */
 
@@ -72,13 +72,12 @@ export function videoBatchPreview({ scenes, backend, videoSettings, songDuration
   };
 }
 
-/** "Videos: 6 of 14 done · 2 failed" plus the canceled tally once there is one. */
-export function batchSummary(noun, state) {
-  const parts = [`${noun}: ${state.done} of ${state.total} done`];
-  if (state.failed > 0) parts.push(`${state.failed} failed`);
-  if (state.canceled > 0) parts.push(`${state.canceled} canceled`);
-  return parts.join(' · ');
+/**
+ * The Renders strip's counts from the server's project render list (#24583): `jobs` are the live scene
+ * renders (a sequence clip appears once per shot it covers, so count job ids) and `failed` the archive's
+ * failed and canceled ones.
+ */
+export function summarizeSceneRenders(jobs, failed) {
+  const countJobs = (status) => new Set(jobs.filter((job) => job.status === status).map((job) => job.jobId)).size;
+  return { queued: countJobs('queued'), running: countJobs('running'), failed };
 }
-
-/** True while at least one submitted scene has no outcome yet. */
-export const batchActive = (state) => !!state && state.done + state.failed + state.canceled < state.total;

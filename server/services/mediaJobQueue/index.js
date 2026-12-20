@@ -475,11 +475,12 @@ export async function resumeVideoHold(holdId) {
   return true;
 }
 
-// Bulk-cancel waiting jobs, optionally filtered by kind.
-export async function cancelQueuedJobs({ kind } = {}) {
+// Bulk-cancel waiting jobs, optionally filtered by kind and/or a `match(job)` predicate
+// (a caller scoping the cancel to its own jobs, e.g. one project's renders).
+export async function cancelQueuedJobs({ kind, match } = {}) {
   // Snapshot the queue because cancellation removes entries from it. Each
   // cancellation awaits persistence, so a later entry may start meanwhile.
-  const waiting = queue.filter((job) => !kind || job.kind === kind);
+  const waiting = queue.filter((job) => (!kind || job.kind === kind) && (!match || match(job)));
   let canceled = 0;
   for (const job of waiting) {
     if (!queue.includes(job)) continue;

@@ -63,9 +63,6 @@ function failureToastMessage(failMessage, failures) {
  *   - `startedEvent` / `progressEvent` — optional `*-gen:started` / `*-gen:progress`
  *                        events; they feed `sceneProgress` (queued → running +
  *                        a 0..1 fraction) for the scene whose job they name.
- *   - `onSettled({ jobId, sceneId, outcome })` — optional; called once per
- *                        tracked job with `'completed' | 'failed' | 'canceled'`
- *                        (the batch counter in `useSceneBatch` listens here).
  *   - `apply(data)`    — fold the finished asset onto the matching scene
  *                        (functional setProjects update); called on `attachEvent`.
  *   - `failMessage`    — the toast headline for a confirmed render failure
@@ -107,7 +104,6 @@ export default function useSceneRenderLifecycle({
   canceledEvent,
   startedEvent,
   progressEvent,
-  onSettled,
   apply,
   failMessage,
   sceneLabel,
@@ -153,8 +149,8 @@ export default function useSceneRenderLifecycle({
   // Latest `apply` / `failMessage` without re-subscribing the socket every
   // render — the effect keys on the (static) event names and reads the mutable
   // callbacks through this ref, mirroring the original `[]`-deps effects.
-  const cfgRef = useRef({ apply, failMessage, onSettled, sceneLabel });
-  cfgRef.current = { apply, failMessage, onSettled, sceneLabel };
+  const cfgRef = useRef({ apply, failMessage, sceneLabel });
+  cfgRef.current = { apply, failMessage, sceneLabel };
   // Failures waiting for the batch window to close, and that window's timer.
   const failuresRef = useRef([]);
   const flushTimerRef = useRef(null);
@@ -225,7 +221,6 @@ export default function useSceneRenderLifecycle({
         markFailed(sceneId, true);
         reportFailure(sceneId, error);
       }
-      cfgRef.current.onSettled?.({ jobId, sceneId, outcome });
       return;
     }
     pendingRef.current.set(jobId, sceneId);
@@ -281,7 +276,6 @@ export default function useSceneRenderLifecycle({
         markFailed(sceneId, true);
         reportFailure(sceneId, data?.error);
       }
-      cfgRef.current.onSettled?.({ jobId, sceneId, outcome });
     };
     settleRef.current = settle;
     const onCompleted = (data) => settle(data, 'completed');
