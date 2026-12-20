@@ -8,6 +8,7 @@ import { createGhReadBudget } from './ghReadBudget.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { isForgeNoAccessMessage, parseForgeMissingScopes } from '../../lib/forgeAccessErrors.js';
+import { ServerError } from '../../lib/http/serverError.js';
 
 export const GITHUB_HOST = 'github.com';
 export const DEFAULT_EXEC_GH_TIMEOUT_MS = 60000;
@@ -169,10 +170,30 @@ export function ghListQuotaWaitUntil(host, env, now = Date.now()) {
   return Math.max(ghQuotaFor({ key, resource: 'core' }, now), ghQuotaFor({ key, resource: 'graphql' }, now));
 }
 
+/**
+ * Typed HTTP failure for a gh rejection: routes that let it escape answer the
+ * mapped status instead of a 500. Extra props (`retryAt`, `ghStderr`, ...) stay
+ * on the error itself for non-HTTP callers.
+ */
+function ghHttpError(message, { status, code, context, ...props }) {
+  return Object.assign(new ServerError(message, { status, code, context }), props);
+}
+
 export function ghQuotaError(until) {
-  return Object.assign(new Error(`Waiting for GitHub quota: backing off until ${new Date(until).toISOString()} after the GitHub API rate limit`), {
-    code: 'GITHUB_QUOTA_WAIT', retryAt: until,
+  return ghHttpError(`Waiting for GitHub quota: backing off until ${new Date(until).toISOString()} after the GitHub API rate limit`, {
+    status: 503, code: 'GITHUB_QUOTA_WAIT', context: { retryAt: until }, retryAt: until,
   });
+}
+
+/** Map a non-zero `gh` exit to the HTTP status a caller can act on. */
+function classifyGhExit({ detail, retryAt, noAccess, missingScopes }) {
+  if (retryAt) return { status: 503, code: 'GITHUB_QUOTA_WAIT', context: { retryAt } };
+  if (missingScopes.length > 0) return { status: 403, code: 'GITHUB_MISSING_SCOPE', context: { scopes: missingScopes } };
+  if (noAccess || /\bHTTP 404\b/i.test(detail)) return { status: 404, code: 'GITHUB_NOT_FOUND' };
+  if (/\bHTTP 401\b|bad credentials|authentication required|not logged in/i.test(detail)) return { status: 401, code: 'GITHUB_NOT_AUTHENTICATED' };
+  if (/\bHTTP 403\b/i.test(detail)) return { status: 403, code: 'GITHUB_FORBIDDEN' };
+  if (/\bHTTP 422\b/i.test(detail)) return { status: 422, code: 'GITHUB_UNPROCESSABLE' };
+  return { status: 502, code: 'GITHUB_UPSTREAM_ERROR' };
 }
 
 function isGhRateLimitProbe(args) {
@@ -310,7 +331,7 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
     return Promise.reject(ghQuotaError(until));
   }
   if (backoffKey !== null && ghBackoffActive(backoffKey)) {
-    return Promise.reject(Object.assign(new Error(`gh command backing off for ${backoffKey} after repeated failures`), { code: 'GH_BACKOFF_ACTIVE' }));
+    return Promise.reject(ghHttpError(`gh command backing off for ${backoffKey} after repeated failures`, { status: 503, code: 'GH_BACKOFF_ACTIVE' }));
   }
   const caller = ghCallerLabel();
   const run = () => spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, result, signal, baseEnv, context, caller });
@@ -355,7 +376,7 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
       // the process (e.g. the child already exited between checks).
       try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ execGh: failed to kill timed-out ${operation}: ${err.message}`); }
       settle(false);
-      reject(Object.assign(new Error(`${operation} timed out after ${timeoutMs}ms`), { ghStderr: stderr.trim() }));
+      reject(ghHttpError(`${operation} timed out after ${timeoutMs}ms`, { status: 504, ghStderr: stderr.trim() }));
     }, timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) onAbort();
@@ -391,11 +412,11 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
         // A rate-limit pause is the global quota window, not another
         // exponential step on this key.
         settle(noAccess || missingScopes.length > 0 || rateLimited ? null : false);
-        const error = new Error(detail || `gh exited with ${exitSignal ? `signal ${exitSignal}` : `code ${code}`}`);
+        const error = ghHttpError(detail || `gh exited with ${exitSignal ? `signal ${exitSignal}` : `code ${code}`}`, classifyGhExit({ detail, retryAt, noAccess, missingScopes }));
         error.ghExitCode = code;
         error.ghStderr = detail;
         if (result) error.ghStdout = stdout.trim();
-        if (retryAt) Object.assign(error, { code: 'GITHUB_QUOTA_WAIT', retryAt });
+        if (retryAt) error.retryAt = retryAt;
         if (noAccess) error.ghNoAccess = true;
         if (missingScopes.length > 0) error.ghMissingScopes = missingScopes;
         const probe = isGhListRead(args) && retryAt && ghQuotaScopes.get(context.key)?.probe;
@@ -404,6 +425,7 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
         if (probe) {
           void probe.then(() => {
             error.retryAt = ghQuotaFor(context, Date.now()) || retryAt;
+            error.context.retryAt = error.retryAt;
             reject(error);
           });
         } else reject(error);
@@ -418,7 +440,11 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
       if (timedOut) return;
       clearTimeout(timer);
       settle(false);
-      reject(Object.assign(err, { ghStderr: stderr.trim() }));
+      // Keep the spawn `code` (ENOENT) for classifyGhProbe; status/responseMessage
+      // give HTTP callers a 503 instead of the generic filesystem 500.
+      reject(Object.assign(err, { ghStderr: stderr.trim() }, err.code === 'ENOENT' && {
+        status: 503, responseMessage: 'GitHub CLI (gh) is not installed on this host',
+      }));
     });
     if (input !== null && input !== undefined) {
       child.stdin.on('error', (err) => {

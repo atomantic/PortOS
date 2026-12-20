@@ -22,7 +22,7 @@ import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { execGh } from './ghCli.js';
-import { classifyGhProbe, ghRemedy } from './ghHealth.js';
+import { classifyGhError, ghRemedy } from './ghHealth.js';
 import {
   GITHUB_ACCOUNT_HOST_RE as HOST_RE,
   GITHUB_ACCOUNT_LOGIN_RE as LOGIN_RE,
@@ -207,12 +207,6 @@ export function deleteAccount(id) {
 
 const loginCommand = (host) => `gh auth login --hostname ${host} --web --clipboard`;
 
-function classifyError(error) {
-  if (error?.ghExitCode !== undefined) return classifyGhProbe({ code: error.ghExitCode, stderr: error.ghStderr });
-  if (error?.code) return classifyGhProbe({ spawnError: error });
-  return classifyGhProbe({ code: null, stderr: error?.message });
-}
-
 // `gh auth token` only reads gh's local credential store, so a non-zero exit
 // means "no credential for that login" — unless gh itself is missing or the
 // call never finished, which must not be reported as signed out.
@@ -235,7 +229,7 @@ export async function resolveGitHubAccountEnv(account, { baseEnv = process.env }
     .then((token) => ({ token, error: null }))
     .catch((error) => ({ token: null, error }));
   if (!lookup.token) {
-    const { status } = classifyError(lookup.error);
+    const { status } = classifyGhError(lookup.error);
     return { status: TOKEN_LOOKUP_FAULTS.has(status) ? status : 'not-authenticated' };
   }
   return {
@@ -286,7 +280,7 @@ export async function getAccountStatus(id) {
     }
     return { id, host, status: 'ok', login: attempt.answer, checkedAt, remedy: null, command: null };
   }
-  const classified = classifyError(attempt.error);
+  const classified = classifyGhError(attempt.error);
   const status = classified.status === 'ok' ? 'error' : classified.status;
   return {
     id, host, status, login: null, checkedAt,

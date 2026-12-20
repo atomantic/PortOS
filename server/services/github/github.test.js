@@ -162,6 +162,74 @@ describe('execGh', () => {
     await expect(promise).rejects.toThrow(/ENOENT/);
   });
 
+  it('types a timeout as HTTP 504 and keeps the stderr it captured', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const promise = execGh(['api', 'slow'], 50);
+    promise.catch(() => {});
+    child.stderr.emit('data', Buffer.from('still waiting'));
+    vi.advanceTimersByTime(50);
+    await expect(promise).rejects.toMatchObject({ status: 504, code: 'GATEWAY_TIMEOUT', ghStderr: 'still waiting' });
+  });
+
+  it('keeps ENOENT for the health probe while answering HTTP 503 with a readable message', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const promise = execGh(['api', 'x'], 5000);
+    const missing = Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' });
+    child.emit('error', missing);
+    await expect(promise).rejects.toMatchObject({
+      code: 'ENOENT', status: 503, responseMessage: 'GitHub CLI (gh) is not installed on this host',
+    });
+  });
+
+  it('leaves non-ENOENT spawn errors untyped', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const promise = execGh(['api', 'x'], 5000);
+    child.emit('error', Object.assign(new Error('spawn gh EACCES'), { code: 'EACCES' }));
+    const error = await promise.catch((err) => err);
+    expect(error.status).toBeUndefined();
+  });
+
+  it.each([
+    ['HTTP 404: Not Found (https://api.github.com/repos/o/r)', 404, 'GITHUB_NOT_FOUND'],
+    ['HTTP 401: Bad credentials', 401, 'GITHUB_NOT_AUTHENTICATED'],
+    ['You are not logged in to any GitHub hosts.', 401, 'GITHUB_NOT_AUTHENTICATED'],
+    ['HTTP 403: Resource not accessible by integration', 403, 'GITHUB_FORBIDDEN'],
+    ['HTTP 422: Validation Failed', 422, 'GITHUB_UNPROCESSABLE'],
+    ['HTTP 500: Server Error', 502, 'GITHUB_UPSTREAM_ERROR'],
+    ['something unexpected', 502, 'GITHUB_UPSTREAM_ERROR'],
+  ])('maps a non-zero gh exit (%s) to HTTP %i', async (stderr, status, code) => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const promise = execGh(['api', 'bad'], 5000);
+    child.stderr.emit('data', Buffer.from(stderr));
+    child.emit('close', 1);
+    await expect(promise).rejects.toMatchObject({ status, code, ghExitCode: 1, ghStderr: stderr });
+  });
+
+  it('maps a missing OAuth scope to HTTP 403 and keeps ghMissingScopes', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const promise = execGh(['api', 'bad'], 5000);
+    child.stderr.emit('data', Buffer.from('error: missing required scopes [workflow]'));
+    child.emit('close', 1);
+    await expect(promise).rejects.toMatchObject({
+      status: 403, code: 'GITHUB_MISSING_SCOPE', ghMissingScopes: ['workflow'], context: { scopes: ['workflow'] },
+    });
+  });
+
+  it('maps a no-access 404 to HTTP 404 and keeps ghNoAccess', async () => {
+    const child = makeChild();
+    spawn.mockReturnValue(child);
+    const promise = execGh(['api', 'bad'], 5000);
+    child.stderr.emit('data', Buffer.from('GraphQL: Could not resolve to a Repository with the name \'o/r\'. (repository)'));
+    child.emit('close', 1);
+    const error = await promise.catch((err) => err);
+    expect(error).toMatchObject({ status: 404, code: 'GITHUB_NOT_FOUND', ghNoAccess: true });
+  });
+
   it('reports a timed-out account check as unreachable rather than signed out', async () => {
     const child = makeChild();
     spawn.mockReturnValue(child);
@@ -200,7 +268,7 @@ describe('execGh backoffKey', () => {
     expect(spawn).toHaveBeenCalledTimes(1);
 
     await expect(execGh(['pr', 'list'], 5000, { backoffKey: 'github.com/o/r' }))
-      .rejects.toMatchObject({ code: 'GH_BACKOFF_ACTIVE', message: expect.stringMatching(/backing off/) });
+      .rejects.toMatchObject({ code: 'GH_BACKOFF_ACTIVE', status: 503, message: expect.stringMatching(/backing off/) });
     expect(spawn).toHaveBeenCalledTimes(1); // second call never spawned a child
   });
 
@@ -398,6 +466,23 @@ describe('execGh rate limit and call accounting', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     __resetGhCallBackoff();
+  });
+
+  it('types a rate-limited exit and later quota refusals as HTTP 503 carrying retryAt', async () => {
+    const failing = makeChild();
+    spawn.mockReturnValueOnce(failing).mockReturnValueOnce(makeChild());
+    const first = execGh(['api', 'repos/o/r'], 5000);
+    first.catch(() => {});
+    failing.stderr.emit('data', Buffer.from('HTTP 403: API rate limit exceeded for user ID 1'));
+    failing.emit('close', 1);
+    const limited = await first.catch((err) => err);
+    expect(limited).toMatchObject({ status: 503, code: 'GITHUB_QUOTA_WAIT', ghExitCode: 1 });
+    expect(limited.retryAt).toBeGreaterThan(Date.now());
+    expect(limited.context.retryAt).toBe(limited.retryAt);
+
+    const refused = await execGh(['pr', 'list'], 5000).catch((err) => err);
+    expect(refused).toMatchObject({ status: 503, code: 'GITHUB_QUOTA_WAIT', context: { retryAt: refused.retryAt } });
+    expect(refused.retryAt).toBeGreaterThan(Date.now());
   });
 
   it('backs off every caller until the probed reset and logs that time once', async () => {
