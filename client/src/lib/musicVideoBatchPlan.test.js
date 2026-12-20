@@ -37,6 +37,18 @@ describe('musicVideoBatchPlan', () => {
     expect(videoBatchPreview({ scenes: [scene(0), scene(1)], backend: 'grok', videoSettings: {} }).text).toBe('Generate 2 clips on Grok');
   });
 
+  it('names the Google and Higgsfield backend and prices their clips', () => {
+    const google = videoBatchPreview({ scenes: [scene(0), scene(1)], backend: 'google', videoSettings: {} });
+    expect(google.text).toMatch(/^Generate 2 draft clips on Google Veo \/ .* · est\. \$/);
+    expect(google.costUsd).toBeGreaterThan(0);
+    expect(google.unpriced).toBe(0);
+    const higgsfield = videoBatchPreview({ scenes: [scene(0)], backend: 'higgsfield', videoSettings: {} });
+    expect(higgsfield.text).toMatch(/^Generate 1 draft clip on Higgsfield \/ .* · est\. \$/);
+    expect(higgsfield.costUsd).toBeGreaterThan(0);
+    expect(google.text).not.toContain('local renderer');
+    expect(higgsfield.text).not.toContain('local renderer');
+  });
+
   it('names the scenes waiting for a frame, ignoring ones that already have a clip', () => {
     const footage = [scene(0, { referenceImageId: 'a.png' }), scene(1, { sectionLabel: 'Chorus' }), scene(2, { videoHistoryId: 'v' })];
     const waiting = scenesWaitingForFrame(footage);
