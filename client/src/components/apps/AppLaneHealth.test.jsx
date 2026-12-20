@@ -25,7 +25,7 @@ it('lists lanes with filed issues noisiest first, names the flagged findings, an
   const rows = within(table).getAllByRole('row').slice(1);
   expect(rows.map((row) => within(row).getByRole('rowheader').textContent)).toEqual(['Cyclomatic complexity', 'Security']);
   expect(within(rows[0]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['12', '9', '2', '1', '1']);
-  expect(screen.getByText(/counts cover issues filed since/)).toHaveTextContent(/commits could not be read/);
+  expect(screen.getByText(/counts cover issues filed since/)).toHaveTextContent(/Commits could not be read/);
   fireEvent.click(screen.getByRole('button', { name: 'Cyclomatic complexity findings that were rejected, reverted or repeated' }));
   const tooltip = screen.getByRole('tooltip');
   expect(tooltip).toHaveTextContent('#31 Dispatcher branches on every provider · re-filed after #20');

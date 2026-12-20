@@ -354,6 +354,17 @@ describe('JobCard schedule anchor (#15395)', () => {
     expect(updateCosJob.mock.calls[0][1]).toMatchObject({ interval: 'weekly', scheduleAnchor: 4 });
   });
 
+  it('shows a custom cadence and saves its intervalMs unchanged (#24548)', async () => {
+    vi.mocked(updateCosJob).mockResolvedValue({ success: true });
+    renderCard({ ...SCRIPT_JOB, id: 'job-custom', interval: 'custom', intervalMs: 900000, scheduledTime: null, scheduleAnchor: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    expect(screen.getByRole('combobox', { name: 'Interval' }).value).toBe('custom');
+    expect(screen.getByRole('option', { name: /Custom \(15m/ })).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Save/ })); });
+    expect(updateCosJob.mock.calls[0][1]).toMatchObject({ interval: 'custom', intervalMs: 900000 });
+  });
+
   it('sets weekdaysOnly from the edit form and drops the weekday anchor picker', async () => {
     vi.mocked(updateCosJob).mockResolvedValue({ success: true });
     renderCard(weekly);

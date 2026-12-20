@@ -19,6 +19,12 @@ const describeFlag = (reason) => {
   if (reason.kind === 're-filed') return reason.of != null ? `re-filed after #${reason.of}` : 're-filed';
   return 'flagged';
 };
+// Server sources arrive as kebab-case tokens; show them as readable words.
+const PARTIAL_LABELS = { 'pull-requests': 'pull requests', commits: 'commits' };
+const humanizePartial = (partial) => {
+  const words = partial.map((token) => PARTIAL_LABELS[token] ?? token).join(' and ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 /** Per-lane outcome of the issues each audit lane filed (#12088): a read on request, never polled. */
 export default function AppLaneHealth({ appId }) {
@@ -90,7 +96,7 @@ function LaneHealth({ appId }) {
         : <>
           {(data.truncated || data.partial?.length > 0) && <p className="text-xs text-port-warning">
             {data.truncated ? `The tracker read was truncated; counts cover issues filed since ${formatDateShort(data.from)}. ` : ''}
-            {data.partial?.length > 0 ? `${data.partial.join(' and ')} could not be read, so reverted counts are incomplete.` : ''}
+            {data.partial?.length > 0 ? `${humanizePartial(data.partial)} could not be read, so reverted counts are incomplete.` : ''}
           </p>}
           <div className="overflow-x-auto"><table className="w-full text-left text-sm" aria-label="Audit lane outcomes">
             <thead className="text-xs text-gray-400"><tr>

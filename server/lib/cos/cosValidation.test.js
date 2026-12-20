@@ -415,3 +415,25 @@ describe('codeReviewSettingsSchema goalFidelity normalization (#23750)', () => {
     expect(codeReviewSettingsSchema.safeParse({ goalFidelity: { bogus: 1 } }).success).toBe(false);
   });
 });
+
+describe('audit metadata contract (#24549)', () => {
+  const invalid = [
+    { auditWorkflow: 'extended-v1' },
+    { auditDepth: 'quick', auditWorkflow: 'extended-v1' },
+    { auditDepth: 'deep', auditWorkflow: 'bogus' },
+    { auditDepth: 'deep', deepAuditId: 'old-checkpoint' },
+    { auditDepth: 'deep', auditWorkflow: 'extended-v1', deepAuditId: 'old-checkpoint' },
+  ];
+  it.each(invalid)('sanitizeTaskMetadata returns null without throwing for %j', (meta) => {
+    expect(sanitizeTaskMetadata(meta)).toBeNull();
+  });
+  it.each(invalid)('job schemas reject %j', (taskMetadata) => {
+    const base = { name: 'j', taskMetadata };
+    expect(createCosJobSchema.safeParse(base).success).toBe(false);
+    expect(updateCosJobSchema.safeParse({ taskMetadata }).success).toBe(false);
+  });
+  it.each([{ auditDepth: 'deep', auditWorkflow: 'extended-v1' }, { auditDepth: 'deep' }, { auditDepth: 'quick' }])('accepts valid %j', (meta) => {
+    expect(sanitizeTaskMetadata(meta)).toMatchObject(meta);
+    expect(createCosJobSchema.safeParse({ name: 'j', taskMetadata: meta }).success).toBe(true);
+  });
+});

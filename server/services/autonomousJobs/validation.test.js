@@ -86,6 +86,18 @@ describe('assertValidJob', () => {
     expectValidationError(() => assertValidJob(validAgent({ cronExpression: '0 0 31 2 *' }), { creating: true }));
   });
 
+  it('accepts leap-day cron in any year, reports field ranges, rejects impossible dates', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2025-03-01T00:00:00Z'));
+      expect(() => assertValidJob(validAgent({ cronExpression: '0 0 29 2 *' }), { creating: true })).not.toThrow();
+      expectValidationError(() => assertValidJob(validAgent({ cronExpression: '0 0 31 2 *' }), { creating: true }));
+      expect(() => assertValidJob(validAgent({ cronExpression: '0 25 * * *' }), { creating: true })).toThrow(/hour/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('validates cronSchedule recurrence rules', () => {
     expectValidationError(() => assertValidJob(validAgent({
       cronSchedule: { frequency: 'weekly', interval: 2, weekdays: [], time: '02:00' },
@@ -133,4 +145,18 @@ describe('service-level job validation without HTTP', () => {
     expect(updated).toMatchObject({ type: 'agent', promptTemplate: 'Now an agent job', command: null });
     expect(saveJobs).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { auditWorkflow: 'extended-v1' },
+    { auditDepth: 'quick', auditWorkflow: 'extended-v1' },
+    { auditDepth: 'deep', deepAuditId: 'old-checkpoint' },
+    { auditDepth: 'deep', auditWorkflow: 'extended-v1', deepAuditId: 'old-checkpoint' },
+  ])('assertValidJob rejects invalid audit taskMetadata %j', (taskMetadata) => {
+    expectValidationError(() => assertValidJob(validAgent({ taskMetadata })));
+  });
+
+  it.each([{ auditDepth: 'deep', auditWorkflow: 'extended-v1' }, { auditDepth: 'deep' }, { auditDepth: 'quick' }])(
+    'assertValidJob accepts valid audit taskMetadata %j', (taskMetadata) => {
+      expect(() => assertValidJob(validAgent({ taskMetadata }))).not.toThrow();
+    });
 });

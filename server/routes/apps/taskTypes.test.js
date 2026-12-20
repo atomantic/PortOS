@@ -365,6 +365,19 @@ describe('Apps Task-Type Routes', () => {
     });
 
     it.each([
+      { auditWorkflow: 'extended-v1' },
+      { auditDepth: 'quick', auditWorkflow: 'extended-v1' },
+      { auditDepth: 'deep', deepAuditId: 'old' },
+    ])('rejects invalid audit taskMetadata %j with 400, not 500', async (taskMetadata) => {
+      const response = await request(app)
+        .put('/api/apps/app-001/task-types/layered-intelligence')
+        .send({ taskMetadata });
+
+      expect(response.status).toBe(400);
+      expect(appsService.updateAppTaskTypeOverride).not.toHaveBeenCalled();
+    });
+
+    it.each([
       { providerId: 'claude-code', intervalMs: 60_000 },
       { providerId: '', intervalMs: 120_000 },
       { providerId: null, intervalMs: null },
@@ -433,7 +446,8 @@ describe('Apps Task-Type Routes', () => {
         .send({ taskMetadata: { unknownKey: true } });
 
       expect(response.status).toBe(400);
-      expect(response.body.error).toContain('unrecognized');
+      expect(response.body.code).toBe('VALIDATION_ERROR');
+      expect(JSON.stringify(response.body)).toContain('unrecognized');
     });
 
     it('should reject taskMetadata with non-boolean values for allowed keys', async () => {
@@ -471,6 +485,18 @@ describe('Apps Task-Type Routes', () => {
           .put('/api/apps/app-001/task-types/feature-ideas')
           .send({ interval });
         expect(response.status, interval).toBe(400);
+        expect(appsService.updateAppTaskTypeOverride).not.toHaveBeenCalled();
+      }
+    });
+
+    it('rejects a bare cron or unknown interval instead of clearing the override', async () => {
+      for (const interval of ['cron', 'bogus-cadence']) {
+        appsService.updateAppTaskTypeOverride.mockClear();
+        const response = await request(app)
+          .put('/api/apps/app-001/task-types/feature-ideas')
+          .send({ interval });
+        expect(response.status, interval).toBe(400);
+        expect(response.body.code, interval).toBe('VALIDATION_ERROR');
         expect(appsService.updateAppTaskTypeOverride).not.toHaveBeenCalled();
       }
     });

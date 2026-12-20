@@ -143,4 +143,22 @@ describe('autonomous job schema and CRUD parity', () => {
       expect(saved.type).toBe('shell')
     })
   })
+
+  it('keeps a stored custom intervalMs when re-saving without one, and applies an explicit one', async () => {
+    const stored = { ...sampleValues, id: 'custom-job', interval: 'custom', intervalMs: 900_000, cronExpression: null, cronSchedule: null, scheduledTime: null }
+    data = { jobs: [stored] }
+    expect((await updateJob(stored.id, { interval: 'custom', name: 'Renamed' })).intervalMs).toBe(900_000)
+    expect((await updateJob(stored.id, { interval: 'custom', intervalMs: 60_000 })).intervalMs).toBe(60_000)
+    expect((await updateJob(stored.id, { interval: 'daily' })).intervalMs).toBe(86_400_000)
+    expect((await updateJob(stored.id, { interval: 'custom' })).intervalMs).toBe(86_400_000)
+  });
+
+  it('does not mutate the caller updates and normalizes an empty cronExpression to null', async () => {
+    const created = await createJob(createCosJobSchema.parse(sampleValues))
+    const updates = { command: undefined, cronExpression: '', type: 'agent' }
+    const frozen = { ...updates }
+    const saved = await updateJob(created.id, updates)
+    expect(updates).toEqual(frozen)
+    expect(saved.cronExpression).toBeNull()
+  });
 });

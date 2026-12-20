@@ -38,6 +38,17 @@ describe('scheduled quality batch', () => {
     });
   });
 
+  it.each([
+    [1, 'Started 1 quality batch'],
+    [2, 'Started 2 quality batches'],
+  ])('summarizes %i started batch(es) with correct pluralization', async (count, summary) => {
+    mocks.startMaintenanceRun.mockResolvedValue({});
+    const targets = count === 1 ? [apps[0]] : apps;
+    mocks.enrichAppsWithQuality.mockImplementation(async selected => selected.map(app => ({ ...app, quality: { score: 78, categories } })));
+    expect(await run({ job, params: { qualityAuditBatch: { appId: count === 1 ? 'app-1' : 'all' } } })).toMatchObject({ dispatched: true, summary });
+    expect(mocks.startMaintenanceRun).toHaveBeenCalledTimes(targets.length);
+  });
+
   it('skips active batches and selects the remaining repositories', async () => {
     mocks.listMaintenanceRuns.mockResolvedValue([{ appId: 'app-1', status: 'running' }]);
     expect(await run({ job, params: { qualityAuditBatch: { appId: 'all' } } })).toMatchObject({ dispatched: true });

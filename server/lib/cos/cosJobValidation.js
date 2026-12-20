@@ -4,6 +4,7 @@
 
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
 import { z } from '../schema/index.js';
+import { findAuditMetadataError } from '../auditWorkflow.js';
 import { effortUpdateSchema } from './cosSharedValidation.js';
 import { emptyToUndefined, emptyToNull, providerRefFieldSchema, } from '../zodCompat.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
@@ -65,6 +66,9 @@ export const cosJobTaskMetadataSchema = z.object({
   // vanish the first time the user saved that job.
   noCodeOutput: z.boolean().optional(),
   discardWorktree: z.boolean().optional(),
+}).superRefine((value, ctx) => {
+  const message = findAuditMetadataError(value);
+  if (message) ctx.addIssue({ code: 'custom', message, path: ['auditWorkflow'] });
 });
 
 export const createCosJobSchema = z.object({

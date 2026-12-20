@@ -9,7 +9,9 @@ import { validateAppLifecycleCommand } from './commandSecurity.js';
 import { APP_FEATURE_IDS } from './instanceFeatureRegistry.js';
 import { emptyToUndefined, providerRefSchema, presetProviderIdSchema, partialWithoutDefaults } from './zodCompat.js';
 import { LAYERED_INTELLIGENCE_SOURCE_KEYS } from './layeredIntelligenceSourceKeys.js';
-import { isCronShaped, isValidCronExpression } from './cronValidation.js';
+import { findCronExpressionError } from './cronValidation.js';
+import { INTERVAL_TYPES, decodeIntervalType, isCronExpression, isKnownIntervalType } from './cos/scheduleCadence.js';
+import { sanitizeTaskMetadata } from './cos/cosTaskMetadata.js';
 import { MERGE_METHODS, PR_COMPLETION_VALUES } from './prDisposition.js';
 import { WORK_TRACKERS } from './workTracker.js';
 import { MAX_PR_REVIEWER_AUTHORS, isPrReviewerLogin, prReviewerLoginKey } from './prReviewerAuthors.js';
@@ -207,6 +209,62 @@ export const appLifecycleSchema = z.object({
   }, 'Enter an HTTP(S) URL without credentials').optional(),
 });
 
+// One per-app task-type override shape for PUT /api/apps/:id and
+// PUT /api/apps/:id/task-types/:taskType. A cadence is null (inherit),
+// 'on-demand', or a 5-field cron; retired names (rotation/daily/weekly/once/
+// custom) are rewritten onto that model. Bare 'cron' and unknown strings are
+// rejected (silently reading them as null/on-demand would drop the override).
+// The cron walker returns null for a leap-day cron, which is still valid syntax (#6634).
+export function normalizeAppTaskInterval(interval, intervalMs) {
+  if (isCronExpression(interval)) {
+    const cronError = findCronExpressionError(interval);
+    return cronError ? { error: `interval is invalid: ${cronError}` } : { value: interval.trim() };
+  }
+  if (interval === INTERVAL_TYPES.CRON || !isKnownIntervalType(interval)) {
+    return { error: `interval must be '${INTERVAL_TYPES.ON_DEMAND}', a 5-field cron expression, or null` };
+  }
+  const decoded = decodeIntervalType(interval, { intervalMs });
+  return { value: decoded.type === INTERVAL_TYPES.CRON ? decoded.cronExpression : INTERVAL_TYPES.ON_DEMAND };
+}
+
+const appTaskTypeOverrideFields = {
+  enabled: z.boolean().optional(),
+  interval: z.string().nullish(),
+  // Per-app scheduling fields for handler-backed tasks (e.g. layered-intelligence);
+  // nullable = "clear back to inherit/default".
+  intervalMs: taskIntervalMsSchema.nullish(),
+  // PRESET-ONLY: an app pin is read straight off `providers.json` by the task
+  // walker, so a composite (`harness.method@service`) would name a record
+  // that never exists there (#7564).
+  providerId: z.union([z.literal(''), presetProviderIdSchema]).nullish(),
+  model: nullishString,
+  taskMetadata: z.record(z.string(), z.unknown()).nullish(),
+};
+
+// Normalizes interval and sanitizes taskMetadata so both routes persist the same shape.
+const normalizeAppTaskTypeOverride = (value, ctx) => {
+  const out = { ...value };
+  if (typeof value.interval === 'string') {
+    const result = normalizeAppTaskInterval(value.interval, value.intervalMs);
+    if (result.error) {
+      ctx.addIssue({ code: 'custom', path: ['interval'], message: result.error });
+      return z.NEVER;
+    }
+    out.interval = result.value;
+  }
+  if (value.taskMetadata) {
+    const clean = sanitizeTaskMetadata(value.taskMetadata);
+    if (clean === null) {
+      ctx.addIssue({ code: 'custom', path: ['taskMetadata'], message: 'Invalid taskMetadata: unrecognized keys or values' });
+      return z.NEVER;
+    }
+    out.taskMetadata = clean;
+  }
+  return out;
+};
+
+const appTaskTypeOverrideSchema = z.object(appTaskTypeOverrideFields).transform(normalizeAppTaskTypeOverride);
+
 export const appSchema = z.object({
   name: z.string().min(1).max(100),
   repoPath: z.string().min(1),
@@ -240,28 +298,7 @@ export const appSchema = z.object({
   archived: z.boolean().optional(),
   pm2Home: z.string().optional(), // Custom PM2_HOME path for apps that run in their own PM2 instance
   disabledTaskTypes: z.array(z.string()).optional(), // Legacy: migrated to taskTypeOverrides
-  taskTypeOverrides: z.record(z.object({
-    enabled: z.boolean().optional(),
-    // A cron-SHAPED override must also be in range, or this generic PUT would
-    // persist an enabled schedule the walker can never match (#6634). A
-    // non-cron-shaped string is a named/legacy cadence the route decodes, and
-    // null clears the override back to inherit — both pass through untouched.
-    interval: z.string().refine(
-      (v) => !isCronShaped(v) || isValidCronExpression(v),
-      'interval must be a valid 5-field cron expression'
-    ).nullable().optional(),
-    // Per-app scheduling fields for handler-backed tasks (e.g. layered-intelligence);
-    // persisted by updateAppTaskTypeOverride. Nullable = "clear back to inherit/default".
-    // Declared here so a generic PUT /api/apps/:id can't silently strip them (Zod drops
-    // unknown keys and updateApp replaces taskTypeOverrides wholesale).
-    intervalMs: taskIntervalMsSchema.nullish(),
-    // PRESET-ONLY: an app pin is read straight off `providers.json` by the task
-    // walker, so a composite (`harness.method@service`) would name a record
-    // that never exists there (#7564).
-    providerId: presetProviderIdSchema.nullable().optional(),
-    model: z.string().nullable().optional(),
-    taskMetadata: z.record(z.any()).nullable().optional()
-  })).optional(), // Per-task overrides: { [taskType]: { enabled, interval, intervalMs, providerId, model, taskMetadata } }
+  taskTypeOverrides: z.record(appTaskTypeOverrideSchema).optional(), // Per-task overrides: { [taskType]: { enabled, interval, intervalMs, providerId, model, taskMetadata } }
   defaultUseWorktree: z.boolean().optional(),
   defaultOpenPR: z.boolean().optional(),
   // Omitted inherits reviewed PortOS auto-merge for new tasks; PATCH must not
@@ -337,14 +374,7 @@ export const jiraTicketKeySchema = z.string().max(64).regex(/^([A-Za-z][A-Za-z0-
 
 // Per-app task-type overrides (routes/apps/taskTypes.js)
 export const appTaskTypeToggleBodySchema = z.object({ enabled: z.boolean() });
-export const appTaskTypeOverrideBodySchema = z.object({
-  enabled: z.boolean().optional(),
-  interval: nullishString,
-  intervalMs: taskIntervalMsSchema.nullish(),
-  providerId: z.union([z.literal(''), presetProviderIdSchema]).nullish(),
-  model: nullishString,
-  taskMetadata: z.record(z.string(), z.unknown()).nullish(),
-}).refine((body) => Object.values(body).some((value) => value !== undefined), {
+export const appTaskTypeOverrideBodySchema = z.object(appTaskTypeOverrideFields).transform(normalizeAppTaskTypeOverride).refine((body) => Object.values(body).some((value) => value !== undefined), {
   message: 'enabled (boolean), interval (string|null), intervalMs (number|null), providerId (string|null), model (string|null), or taskMetadata (object|null) required',
 });
 

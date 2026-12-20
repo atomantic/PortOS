@@ -9,7 +9,8 @@
 import { addLocalDays, getLocalParts } from '../../lib/timezone.js'
 import { nearestLocalTime, nextAnchoredFireTime } from '../../lib/scheduleAnchor.js'
 import { getUserTimezone } from '../userTimezone.js'
-import { parseCronToNextRun, parseRecurrenceToNextRun } from '../eventScheduler.js'
+import { parseCronToNextRun, parseRecurrenceToNextRun, isValidRecurrence } from '../eventScheduler.js'
+import { isValidCronExpression } from '../../lib/cronValidation.js'
 import { HOUR, isOnDemandJob } from './constants.js'
 import { loadJobs } from './store.js'
 
@@ -101,14 +102,22 @@ export function nextIntervalJobFireTime(job, timezone) {
  */
 export function computeNextJobRun(job, timezone) {
   const from = job.lastRun ? new Date(job.lastRun) : new Date()
-  if (job.cronSchedule) return parseRecurrenceToNextRun(job.cronSchedule, from, timezone)?.getTime() ?? null
+  // A malformed stored schedule yields null (rendered as unscheduled) instead of
+  // throwing out of the cron walker and crashing list endpoints.
+  if (job.cronSchedule) {
+    if (!isValidRecurrence(job.cronSchedule)) return null
+    return parseRecurrenceToNextRun(job.cronSchedule, from, timezone)?.getTime() ?? null
+  }
 
   // No recurrence to project forward from — the caller renders 'On demand'
   // rather than an arithmetic-on-null date.
   if (!job.cronExpression && isOnDemandJob(job)) return null
 
   const cronExpr = clockCronExpression(job)
-  if (cronExpr) return parseCronToNextRun(cronExpr, from, timezone)?.getTime() ?? null
+  if (cronExpr) {
+    if (!isValidCronExpression(cronExpr)) return null
+    return parseCronToNextRun(cronExpr, from, timezone)?.getTime() ?? null
+  }
 
   return nextIntervalJobFireTime(job, timezone)
 }

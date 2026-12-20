@@ -199,16 +199,18 @@ async function updateJob(jobId, updates) {
     // Build a merged copy so a validation error leaves the in-memory record untouched.
     const next = { ...job }
 
-    // Normalize falsy command values to empty string for consistent validation
+    // Normalize on a copy so the caller's object is never mutated. A falsy command
+    // becomes '' for validation; away from shell it is cleared to null.
+    updates = { ...updates }
     if (updates.command !== undefined && !updates.command) {
       updates.command = ''
     }
-
-    // If type is being changed away from shell, allow clearing the command
     const effectiveType = updates.type ?? next.type
     if (effectiveType !== 'shell' && updates.command === '') {
       updates.command = null
     }
+    // Same shape createJob persists: an empty cron expression means none.
+    if (updates.cronExpression === '') updates.cronExpression = null
 
     const previousAnchorKind = scheduleAnchorKind(next)
     for (const field of JOB_UPDATABLE_FIELDS) {
@@ -221,7 +223,9 @@ async function updateJob(jobId, updates) {
 
     // Recalculate intervalMs if interval changed
     if (updates.interval) {
-      next.intervalMs = resolveIntervalMs(updates.interval, updates.intervalMs)
+      // Re-saving a custom cadence without a duration keeps the stored one.
+      const keptCustomMs = job.interval === 'custom' ? job.intervalMs : undefined
+      next.intervalMs = resolveIntervalMs(updates.interval, updates.intervalMs ?? (updates.interval === 'custom' ? keptCustomMs : undefined))
       // Switching to a no-recurrence cadence (on-demand) leaves no schedule for
       // a pinned time-of-day to align to.
       if (next.intervalMs == null) next.scheduledTime = null

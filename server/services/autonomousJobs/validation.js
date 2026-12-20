@@ -6,8 +6,10 @@
  */
 
 import { validateCommand } from '../../lib/commandSecurity.js'
+import { findAuditMetadataError } from '../../lib/auditWorkflow.js'
 import { ServerError } from '../../lib/http/serverError.js'
 import { parseCronToNextRun, isValidRecurrence } from '../eventScheduler.js'
+import { findCronExpressionError } from '../../lib/cronValidation.js'
 
 const validationError = (message) => new ServerError(message, { status: 400, code: 'VALIDATION_ERROR' })
 
@@ -19,13 +21,13 @@ function assertValidCronExpression(cronExpression) {
   if (typeof cronExpression !== 'string') {
     throw validationError('cronExpression must be a 5-field cron expression (minute hour dayOfMonth month dayOfWeek)')
   }
-  const parts = cronExpression.trim().split(/\s+/)
-  if (parts.length !== 5) {
-    throw validationError('cronExpression must be a 5-field cron expression (minute hour dayOfMonth month dayOfWeek)')
-  }
+  const syntaxError = findCronExpressionError(cronExpression)
+  if (syntaxError) throw validationError(`Invalid cronExpression: ${syntaxError}`)
+  // Calendar reachability against a fixed leap-year window so leap-day crons
+  // pass in any year while impossible dates (0 0 31 2 *) are still rejected.
   let nextRun
   try {
-    nextRun = parseCronToNextRun(cronExpression, new Date(), 'UTC')
+    nextRun = parseCronToNextRun(cronExpression, new Date('2024-01-01T00:00:00Z'), 'UTC')
   } catch (err) {
     throw validationError(`Invalid cronExpression: ${err?.message || 'unable to parse'}`)
   }
@@ -71,4 +73,6 @@ export function assertValidJob(job, { creating = false } = {}) {
   if (job.cronSchedule) {
     assertValidRecurrenceRule(job.cronSchedule)
   }
+  const auditError = job.taskMetadata && findAuditMetadataError(job.taskMetadata)
+  if (auditError) throw validationError(auditError)
 }
