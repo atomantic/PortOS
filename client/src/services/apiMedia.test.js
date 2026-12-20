@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { cleanImage, fetchCleanResult, saveCleanResult } from './apiMedia.js';
+import { cleanImage, fetchCleanResult, saveCleanResult, listUploads } from './apiMedia.js';
 
 // Exercise the real raw transport and HTTP error handling. The gallery save
 // call uses the JSON request wrapper instead.
@@ -114,3 +114,17 @@ describe('saveCleanResult', () => {
   });
 });
 // @vitest-environment node
+
+describe('listUploads', () => {
+  it('sends limit and offset as query params, not fetch options', async () => {
+    request.mockResolvedValue({ items: [], total: 0 });
+    await listUploads({ limit: 50, offset: 0, silent: true });
+    expect(request).toHaveBeenCalledWith('/uploads?limit=50&offset=0', { silent: true });
+  });
+
+  it('keeps an unpaginated call on the bare path', async () => {
+    request.mockResolvedValue({ uploads: [] });
+    await listUploads();
+    expect(request).toHaveBeenCalledWith('/uploads', {});
+  });
+});
