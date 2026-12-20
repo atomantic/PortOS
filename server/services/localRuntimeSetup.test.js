@@ -169,6 +169,24 @@ afterEach(async () => {
 });
 
 describe('describeRuntimeSetup', () => {
+  it('blocks a stopped Slotstream with an empty cache instead of offering a Start that cannot work', () => {
+    const restore = pinPlatform('darwin');
+    try {
+      expect(describeRuntimeSetup('slotstream', { installed: true, running: false, weights: 'empty' }))
+        .toMatchObject({ action: null, actionLabel: null, blockedReason: expect.stringContaining('add a checkpoint') });
+      expect(describeRuntimeSetup('slotstream', { installed: true, running: false, weights: 'ready' }))
+        .toMatchObject({ action: 'start', blockedReason: null });
+    } finally { restore(); }
+  });
+
+  it.each(['linux', 'win32'])('blocks an uninstalled SGLang on %s since PortOS never installs it', (platform) => {
+    const restore = pinPlatform(platform);
+    try {
+      expect(describeRuntimeSetup('sglang', { installed: false, running: false }))
+        .toMatchObject({ action: null, actionLabel: null, blockedReason: expect.stringMatching(/does not install this stack/) });
+    } finally { restore(); }
+  });
+
   it('offers install AND start when nothing is there yet', () => {
     const restore = pinPlatform('darwin');
     expect(describeRuntimeSetup('mtplx', { installed: false, running: false })).toEqual({

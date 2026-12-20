@@ -630,6 +630,21 @@ describe.each([
     }
   });
 
+  it.runIf(kind === 'slotstream')('offers no Start for an installed, stopped Slotstream with an empty cache', async () => {
+    const restore = pinPlatform('darwin');
+    readInstall.mockReturnValue(installation);
+    try {
+      const readiness = await getProviderReadinessMap([{ ...provider, type: 'api' }], {
+        findCommand: (command, resolve) => command === 'slotstream' ? resolve() : null, probe: unreachable(), readWeights: async () => 'empty',
+      });
+      expect(readiness[kind].setup).toMatchObject({ action: null, blockedReason: expect.any(String) });
+      expect(JSON.stringify(readiness[kind])).not.toContain('Use “Start Slotstream” below');
+    } finally {
+      readInstall.mockReset();
+      restore();
+    }
+  });
+
   it('offers installation when there is no usable install evidence and the daemon is down', async () => {
     const restore = pinPlatform('darwin');
     readInstall.mockReturnValue(null);
