@@ -20,6 +20,7 @@ vi.mock('./encode.js', async (importOriginal) => ({
 vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({ ...await importOriginal(), bt709TagFilter: vi.fn(async () => null) }));
 
 const { assembleBlenderVideo } = await import('./assemble.js');
+const { songBedMixer } = await import('../musicVideo/clipSoundMix.js');
 
 const BED = { path: '/music/rain.wav', volume: 0.5, layers: [{ assetPath: '/music/hit.wav', offsetSec: 0, startSec: 1, durationSec: 2, volume: 0.8 }] };
 let directory;
@@ -31,7 +32,7 @@ async function songMux(audio) {
   ffmpegCalls.length = 0;
   await assembleBlenderVideo({
     segments: [{ source: '/shots/s010.mp4', offsetFrames: 0, frames: 96, direct: true }], width: 32, height: 32, fps: 24,
-    audio: { path: '/audio/song.wav', ...audio }, output: join(directory, 'out.mp4'), scratch: join(directory, 'scratch'),
+    audio: { path: '/audio/song.wav', startSec: audio.startSec, leadSec: audio.leadSec, leadPath: audio.leadPath, mixSong: songBedMixer(audio.soundBed) }, output: join(directory, 'out.mp4'), scratch: join(directory, 'scratch'),
   });
   return ffmpegCalls.find((args) => args.includes('-filter_complex') && args.includes('[a]'));
 }

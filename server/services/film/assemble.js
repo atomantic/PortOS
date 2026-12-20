@@ -15,7 +15,6 @@ import { dirname, join } from 'node:path';
 import { AAC_ENCODE_ARGS, bt709TagFilter } from '../../lib/ffmpeg.js';
 import { blenderVideoEncodeArgs, requireFfmpeg, runBlenderFfmpeg } from './encode.js';
 import { blenderHandleFrameName } from './renderIndex.js';
-import { buildSongAudioMix } from '../musicVideo/clipSoundMix.js';
 
 const QUIET = ['-hide_banner', '-loglevel', 'error'];
 
@@ -94,16 +93,14 @@ function blenderTransitionSegmentArgs({ transition, width, height, fps, quality,
 
 /**
  * ffmpeg arguments that lay the song under `video`. A lead-in plays its own sound first, then the song.
- * A `soundBed` (the bed and the timeline's audio layers) is mixed with the master on song time, before
- * the window is cut and the lead-in is put ahead of it.
+ * `mixSong` (the caller's bed and audio-layer mix, see `songBedMixer`) is applied to the master on song
+ * time, before the window is cut and the lead-in is put ahead of it.
  */
-function blenderSongMuxArgs({ video, audioPath, startSec, durationSec, leadSec = 0, leadPath = null, soundBed = null, output }) {
+function blenderSongMuxArgs({ video, audioPath, startSec, durationSec, leadSec = 0, leadPath = null, mixSong, output }) {
   const lead = Number(leadSec) > 0 ? Number(leadSec) : 0;
   const songDur = Math.max(0, durationSec - lead);
   const songInput = lead && leadPath ? 2 : 1;
-  const mix = buildSongAudioMix({
-    mainLabel: `[${songInput}:a]`, soundBed, firstInputIdx: songInput + 1, durationSec: startSec + songDur, outLabel: '[songmix]',
-  });
+  const mix = mixSong?.({ mainLabel: `[${songInput}:a]`, firstInputIdx: songInput + 1, durationSec: startSec + songDur, outLabel: '[songmix]' }) ?? null;
   const songFrom = mix ? '[songmix]' : `[${songInput}:a]`;
   const songTrim = `atrim=start=${startSec}:end=${startSec + songDur},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo`;
   const mixInputs = mix?.inputs || [];
@@ -167,7 +164,7 @@ function blenderFinishArgs({ joined, filter = null, overlays = [], fps, quality,
 /**
  * Assemble `segments` (`{ source, offsetFrames, frames, direct }`, in film
  * order; `source: null` is black) into `output` at `width`x`height`, `fps`,
- * with the song from `audio.startSec` (and the project's `audio.soundBed` mixed in, when it has one). `filter` and `overlays` are painted
+ * with the song from `audio.startSec` (and `audio.mixSong` applied to it, when the project has a bed or layers). `filter` and `overlays` are painted
  * over the joined picture (blenderFinishArgs). `scratch` is a folder this call
  * owns and removes. `onProgress(fraction)` reports coarse progress.
  */
@@ -229,7 +226,7 @@ export async function assembleBlenderVideo({ segments, width, height, fps, quali
     await run(audio?.path
       ? blenderSongMuxArgs({
         video: picture, audioPath: audio.path, startSec: audio.startSec || 0, durationSec,
-        leadSec: audio.leadSec, leadPath: audio.leadPath, soundBed: audio.soundBed, output: partial,
+        leadSec: audio.leadSec, leadPath: audio.leadPath, mixSong: audio.mixSong, output: partial,
       })
       : [...QUIET, '-i', picture, '-map', '0:v:0', '-c', 'copy', '-an', '-movflags', '+faststart', '-y', partial],
     audio?.path ? 'Laying the song under the picture' : 'Writing the silent cut')

@@ -18,6 +18,7 @@ import { blenderFinishFilter } from './finishFilter.js';
 import { blenderLeadAudio } from './leadAudio.js';
 import { blenderLeadSec, blenderSongEndSec } from '../../film/manifest.js';
 import { assembleBlenderVideo } from '../../film/assemble.js';
+import { songBedMixer } from '../clipSoundMix.js';
 import { blenderTitleCardPlan, withBlenderTitleCard } from './titleCard.js';
 
 import { mutateProjectRecord } from '../projects/projects.js';
@@ -38,7 +39,7 @@ export async function encodeBlenderFinal({ plan, project, projectId, jobId, audi
   await withBlenderTitleCard({ project, jobId, width, height, fps, ...window, filmEndSec: songEnd, bake: card.bake, signal }, (overlays) => assembleBlenderVideo({
     segments, width, height, fps, quality: 'final', overlays,
     filter: blenderFinishFilter(project, { width, height, fps, ...window }),
-    audio: { path: audioPath, startSec: 0, soundBed, ...(leadSec > 0 ? { leadSec, leadPath } : {}) },
+    audio: { path: audioPath, startSec: 0, mixSong: songBedMixer(soundBed), ...(leadSec > 0 ? { leadSec, leadPath } : {}) },
     output: outputPath, scratch: blenderScratchDir(projectId, jobId), signal, onProgress,
   }));
   return {
@@ -88,7 +89,7 @@ export async function encodeBlenderExcerpt({ prepared, project, projectId, jobId
   await withBlenderTitleCard({ project, jobId, width, height, fps, ...span, filmEndSec: prepared.totalSec, bake: card.bake, signal }, (overlays) => assembleBlenderVideo({
     segments: window.segments, width, height, fps, quality: 'final', overlays,
     filter: blenderFinishFilter(project, { width, height, fps, ...span }),
-    audio: { path: audioPath, startSec: window.startSec, soundBed }, output: outputPath, scratch: blenderScratchDir(projectId, jobId), signal, onProgress,
+    audio: { path: audioPath, startSec: window.startSec, mixSong: songBedMixer(soundBed) }, output: outputPath, scratch: blenderScratchDir(projectId, jobId), signal, onProgress,
   }));
   const boundaryTimes = prepared.film.shots.map((shot) => shot.start - window.startSec).filter((time) => time > 0 && time < window.durationSec);
   return { width, height, fps, boundaryTimes: [0, ...boundaryTimes], lookPassInputs: card.pass };

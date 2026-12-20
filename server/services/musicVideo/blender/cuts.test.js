@@ -44,12 +44,14 @@ describe('startBlenderCut audio', () => {
     state.bed = { path: '/music/rain.wav', volume: 0.5, layers: [{ assetPath: '/music/hit.wav', offsetSec: 0, startSec: 1, durationSec: 1 }] };
     await startBlenderCut('p1', { quality: 'preview' });
     await runFinish();
-    expect(state.assembled[0].audio).toEqual({ path: '/audio/song.wav', startSec: 0, soundBed: state.bed, leadSec: 0, leadPath: null });
+    const { audio } = state.assembled[0];
+    expect(audio).toMatchObject({ path: '/audio/song.wav', startSec: 0, leadSec: 0, leadPath: null });
+    expect(audio.mixSong({ mainLabel: '[1:a]', firstInputIdx: 2, durationSec: 4, outLabel: '[m]' }).inputs).toEqual(['-i', '/music/rain.wav', '-i', '/music/hit.wav']);
   });
 
   it('keeps the bare song when the project has no bed and no layers', async () => {
     await startBlenderCut('p1', { quality: 'preview' });
     await runFinish();
-    expect(state.assembled[0].audio).toMatchObject({ path: '/audio/song.wav', soundBed: null });
+    expect(state.assembled[0].audio.mixSong).toBeUndefined();
   });
 });

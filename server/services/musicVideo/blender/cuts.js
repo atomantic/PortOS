@@ -8,6 +8,7 @@ import { blenderNotSynced, readBlenderFilm } from './film.js';
 import { blenderFinishFilter } from './finishFilter.js';
 import { blenderLeadAudio } from './leadAudio.js';
 import { blenderLeadSec, blenderSongEndSec } from '../../film/manifest.js';
+import { songBedMixer } from '../clipSoundMix.js';
 import { blenderTitleCardPlan, withBlenderTitleCard } from './titleCard.js';
 import { requireFfmpeg } from '../../film/encode.js';
 import { updateBlenderJob } from '../../film/jobs.js';
@@ -59,7 +60,7 @@ export async function startBlenderCut(projectId, { quality, animatic = false, fi
         if (overlays.length) log.write('PortOS: title card over the cut');
         return assemble({
           overlays, filter: blenderFinishFilter(project, frame), onProgress: progress(0, finishNeeded ? 0.5 : 1),
-          audio: { path: audioPath, startSec: 0, soundBed, leadSec, leadPath },
+          audio: { path: audioPath, startSec: 0, mixSong: songBedMixer(soundBed), leadSec, leadPath },
         });
       });
       if (finishNeeded) {

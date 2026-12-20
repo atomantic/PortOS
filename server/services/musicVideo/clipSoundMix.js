@@ -95,6 +95,13 @@ export function buildSongAudioMix({ mainLabel, soundBed = null, voices = [], fir
 }
 
 /**
+ * `soundBed` as the mixer a film join applies to its master (film/assemble.js stays free of Music Video
+ * code): `({ mainLabel, firstInputIdx, durationSec, outLabel })` -> `{ inputs, filters }`, or null when
+ * there is nothing to mix. Undefined (not a function) when the project has no bed and no layers.
+ */
+export const songBedMixer = (soundBed) => (soundBed ? (labels) => buildSongAudioMix({ ...labels, soundBed }) : undefined);
+
+/**
  * The song as audio input 1 of a mux (video is input 0), cut to
  * `[startSec, startSec + durationSec)`. With a bed or audio layers the mix is
  * built on song time first, so a window starting inside a layer hears the
