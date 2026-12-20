@@ -10,7 +10,7 @@
  * `text` being the `Label: url` lines to add.
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, pasteText, step } from './browser.js';
-import { SUNO_SONG_MENU_SELECTOR, waitForSunoSongPage, markSunoSongMenu } from '../../../lib/sunoPage.js';
+import { SUNO_SONG_MENU_SELECTOR, waitForSunoSongPage, markSunoSongMenu, openMarkedSunoSongMenu } from '../../../lib/sunoPage.js';
 import { typeXText } from './xTyping.js';
 import { facebookSignedOut, typeFacebookComment } from './facebook.js';
 
@@ -62,7 +62,7 @@ const suno = {
     const caption = await (async () => {
       const songId = sunoSongIdOf(page.url()) || sunoSongIdOf(row.url);
       if (!songId || !(await page.evaluate(markSunoSongMenu, { songId, menuSelector: SUNO_SONG_MENU_SELECTOR }))) return null;
-      await page.locator('[data-portos-song-menu]').click({ timeout: 15_000 });
+      if (!(await openMarkedSunoSongMenu(page, { timeoutMs: 15_000 }))) return null;
       await page.locator('[role=menuitem]').first().waitFor({ state: 'visible', timeout: 15_000 });
       const item = (re) => page.locator('[role=menuitem]').filter({ hasText: re }).first();
       if (await item(/^Edit$/).isVisible().catch(() => false)) {

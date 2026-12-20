@@ -77,6 +77,10 @@ describe('pickSongRow', () => {
     expect(pickSongRow(noIds, { songId: ID, title: 'Night Drive', durationSec: null })).toBe(-1);
     expect(pickSongRow([row('Night Drive 3:07')], { songId: ID, title: 'Night Drive', durationSec: null })).toBe(0);
   });
+  it('rejects a different linked take even with the same title and duration', () => {
+    const other = row('Night Drive 3:07', '<a href="/song/87654321-dcba-4cba-8cba-cba987654321">');
+    expect(pickSongRow([other], { songId: ID, title: 'Night Drive', durationSec: 187 })).toBe(-1);
+  });
   it('requires an exact title and uses length to disambiguate exact-title rows', () => {
     expect(pickSongRow([row('Another Song 3:07')], { title: 'Night Drive', durationSec: 187 })).toBe(-1);
     expect(pickSongRow([row('Night Drive (Remix) 3:07')], { title: 'Night Drive', durationSec: 187 })).toBe(-1);

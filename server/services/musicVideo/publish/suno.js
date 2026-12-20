@@ -7,7 +7,7 @@
  * Lyrics and styles are left exactly as the director made them.
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, ensureToggleBeside, loginRequired, step } from './browser.js';
-import { SUNO_SONG_MENU_SELECTOR, waitForSunoSongPage, markSunoSongMenu } from '../../../lib/sunoPage.js';
+import { SUNO_SONG_MENU_SELECTOR, waitForSunoSongPage, markSunoSongMenu, openMarkedSunoSongMenu } from '../../../lib/sunoPage.js';
 
 const label = 'Suno';
 
@@ -19,15 +19,17 @@ export const sunoAdapter = {
     await step(label, 'open the song', () => page.goto(payload.songUrl, { waitUntil: 'domcontentloaded', timeout: T }));
     const readiness = await step(label, 'wait for the song menu or sign-in page', () => waitForSunoSongPage(page, { timeoutMs: T }));
     if (readiness === 'signed-out') throw loginRequired(label, payload.songUrl);
-    await step(label, 'open the Publish dialog', async () => {
+    await step(label, 'open the song menu', async () => {
       // A cover's page lists the song it covers first, with its own menu, so the
       // page song's menu is picked by which song card it sits in.
       // A share link or redirect can land on the song under another URL; the page's own wins.
       const songId = songIdOf(page.url()) || songIdOf(payload.songUrl);
       if (!songId) throw new Error(`no song id in ${payload.songUrl}`);
       if (!(await page.evaluate(markSunoSongMenu, { songId, menuSelector: SUNO_SONG_MENU_SELECTOR }))) throw new Error("no menu could be tied to this page's own song (its title or own-song link)");
-      await page.locator('[data-portos-song-menu]').click({ timeout: T });
-      await page.locator('[role=menuitem]').filter({ hasText: /^Publish$/ }).first().click({ timeout: T });
+      if (!(await openMarkedSunoSongMenu(page, { timeoutMs: T }))) throw new Error('the song menu stayed closed after repeated clicks');
+    });
+    await step(label, 'open the Publish dialog', async () => {
+      await page.locator('[role=menuitem]:visible').filter({ hasText: /^Publish$/ }).click({ timeout: T });
       await page.locator('[role=dialog]').first().waitFor({ timeout: T });
     });
     let cover = false;
