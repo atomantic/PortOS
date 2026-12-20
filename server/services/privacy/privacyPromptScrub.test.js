@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'fs/pr
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fenceBlock } from '../../lib/promptFencing.js';
-import { PRIVACY_FACTS_HEADING, PRIVACY_FACTS_NOTICE, redactStoredPrivacyPrompt, trackPrivateRunOutput } from '../../lib/privacyPrompt.js';
+import { hasStoredPrivacyFacts, PRIVACY_FACTS_HEADING, PRIVACY_FACTS_NOTICE, redactStoredPrivacyPrompt, trackPrivateRunOutput } from '../../lib/privacyPrompt.js';
 import { PRIVACY_SELF_SUBJECT_ID } from '../../lib/privacyConstants.js';
 import { encryptValue } from '../../lib/vaultCrypto.js';
 import { deleteVaultRecord, updateVaultRecord } from './privacyVault.js';
@@ -184,6 +184,71 @@ describe('privacy vault mutations and existing local run artifacts', () => {
     expect(agents['agent-clean'].output[0].line).toBe(survivor);
     expect(cosStateFixture.saveState).toHaveBeenCalledTimes(1);
     expect(cosStateFixture.saveState).toHaveBeenCalledWith(cosStateFixture.state, { changedAgentIds: ['agent-live'] });
+  });
+
+  it('scrubs every echoed prose field of a live cos_agents record and leaves structural keys alone', async () => {
+    cosStateFixture.state.agents = {
+      'agent-live': {
+        id: 'agent-live', taskDescription: `Look up ${fact}`, error: `failed for ${fact}`,
+        result: { summary: `Found ${fact}`, error: `bad ${fact}`, warnings: [`warn ${fact}`, survivor] },
+        output: [],
+        metadata: {
+          taskId: 'task-1', workspacePath: '/work/example', taskDescription: `Look up ${fact}`, outputSummary: `Summary ${fact}`,
+          prompt: `Prompt ${fact}`, auditAssessment: `Audit ${fact}`, error: `meta ${fact}`, warnings: [`w ${fact}`],
+          taskOutcome: { status: 'completed', reason: `Done for ${fact}` },
+        },
+      },
+    };
+    await updateVaultRecord('record-example', { shareWithTwin: false });
+
+    expect(cosStateFixture.state.agents['agent-live']).toEqual({
+      id: 'agent-live', taskDescription: 'Look up [redacted]', error: 'failed for [redacted]',
+      result: { summary: 'Found [redacted]', error: 'bad [redacted]', warnings: ['warn [redacted]', survivor] },
+      output: [],
+      metadata: {
+        taskId: 'task-1', workspacePath: '/work/example', taskDescription: 'Look up [redacted]', outputSummary: 'Summary [redacted]',
+        prompt: 'Prompt [redacted]', auditAssessment: 'Audit [redacted]', error: 'meta [redacted]', warnings: ['w [redacted]'],
+        taskOutcome: { status: 'completed', reason: 'Done for [redacted]' },
+      },
+    });
+    expect(cosStateFixture.saveState).toHaveBeenCalledWith(cosStateFixture.state, { changedAgentIds: ['agent-live'] });
+  });
+
+  it('scrubs tui-response.txt and failure metadata of a private run', async () => {
+    const analysis = { category: 'provider', message: `Provider rejected ${fact}` };
+    await Promise.all([
+      writeFixture(join(paths.twinRun, 'tui-response.txt'), `answer: ${fact}`),
+      writeFixture(join(paths.twinRun, 'metadata.json'), JSON.stringify({
+        purpose: 'test', prompt: prompt.slice(0, 500), error: `Failed for ${fact}`, errorAnalysis: analysis,
+      })),
+      writeFixture(join(paths.unrelated, 'tui-response.txt'), `answer: ${fact}`),
+    ]);
+    await updateVaultRecord('record-example', { shareWithTwin: false });
+
+    expect(await readFile(join(paths.twinRun, 'tui-response.txt'), 'utf8')).toBe('answer: [redacted]');
+    const metadata = JSON.parse(await readFile(join(paths.twinRun, 'metadata.json'), 'utf8'));
+    expect(metadata.error).toBe('Failed for [redacted]');
+    expect(metadata.errorAnalysis).toEqual({ category: 'provider', message: 'Provider rejected [redacted]' });
+    // A run with no private provenance is not rewritten.
+    expect(await readFile(join(paths.unrelated, 'tui-response.txt'), 'utf8')).toBe(`answer: ${fact}`);
+  });
+
+  it('scrubs vault values echoed outside the facts block of prompt.txt and its metadata preview', async () => {
+    const echoed = `Please contact ${fact} soon.\n${prompt}`;
+    await Promise.all([
+      writeFixture(join(paths.twinRun, 'prompt.txt'), echoed),
+      writeFixture(join(paths.twinRun, 'metadata.json'), JSON.stringify({ purpose: 'test', prompt: echoed.slice(0, 500) })),
+    ]);
+    await updateVaultRecord('record-example', { shareWithTwin: false });
+
+    const stored = await readFile(join(paths.twinRun, 'prompt.txt'), 'utf8');
+    expect(stored).not.toContain(fact);
+    expect(stored).toContain('Please contact [redacted] soon.');
+    expect(hasStoredPrivacyFacts(stored)).toBe(true);
+    const metadata = JSON.parse(await readFile(join(paths.twinRun, 'metadata.json'), 'utf8'));
+    expect(metadata.prompt).not.toContain(fact);
+    expect(metadata.prompt).toContain('Please contact [redacted] soon.');
+    expect(metadata.prompt).toBe(stored.slice(0, 500));
   });
 
   it('scrubs echoed values from archived agent metadata.json and invalidates the archive cache', async () => {
