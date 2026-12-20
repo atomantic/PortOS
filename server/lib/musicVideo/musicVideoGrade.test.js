@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { findFfmpeg } from '../ffmpeg.js';
 import { filterFileOptionFor } from '../ffmpegFilterGraph.js';
 import { musicVideoCompositionSchema } from './musicVideoValidation.js';
-import { normalizeComposition } from '../../services/musicVideo/composition.js';
+import { normalizeComposition } from '../../services/musicVideo/composition/composition.js';
 import { musicVideoGradeFilter } from './musicVideoGrade.js';
 import { _wipePixel, wipeDefinition, wipeProgress } from './musicVideoWipes.js';
 

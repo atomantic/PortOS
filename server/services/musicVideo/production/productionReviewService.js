@@ -104,7 +104,7 @@ export async function importDocumentShots(id, input, { edit: answerEdit = false 
   if (before.composition?.mode !== 'document' || before.composition.document?.directory !== input.documentDirectory || !alignmentBasisMatches(before, input.audioBasis)) {
     throw new ServerError('The composition version changed. Export its source and import a matching shot manifest.', { status: 409, code: 'DOCUMENT_STORYBOARD_STALE' });
   }
-  const { resolveDocumentFile } = await import('../compositionDocument.js');
+  const { resolveDocumentFile } = await import('../composition/compositionDocument.js');
   await resolveDocumentFile(before, input.sourceFile);
   const alignment = productionAlignmentBasis(before);
   const { reply } = await reviewWrite(id, current => {
@@ -233,7 +233,7 @@ async function validateGuideSelection(project, selectedId) {
   if (id) {
     const { findDevArtifact } = await import('../devArtifacts.js');
     const { resolveDevArtifactFile } = await import('../devArtifactStore.js');
-    const { assertDocumentMediaPolicy } = await import('../documentMediaPolicy.js');
+    const { assertDocumentMediaPolicy } = await import('../composition/documentMediaPolicy.js');
     const artifact = findDevArtifact(project, id);
     const abs = resolveDevArtifactFile(artifact.file);
     if (!abs) throw new ServerError('Guide artifact file path is invalid', { status: 422, code: 'VALIDATION_ERROR' });
@@ -422,12 +422,12 @@ export async function reviseProductionFromFeedback(id, { stage, ...route }) {
   }
   const mode = project.composition?.mode;
   if (mode === 'code') {
-    const { generateMusicVideoCode } = await import('../codeGeneration.js');
+    const { generateMusicVideoCode } = await import('../composition/codeGeneration.js');
     await generateMusicVideoCode(id, route);
   } else if (mode === 'document') {
     const kind = project.composition?.document?.source?.kind;
     if (kind && !['generated', 'template'].includes(kind)) throw refuse('This composition was imported from its own source. Revise that source and reimport it, then resolve each request.');
-    const { generateMixedMediaDocument } = await import('../documentGeneration.js');
+    const { generateMixedMediaDocument } = await import('../composition/documentGeneration.js');
     await generateMixedMediaDocument(id, route);
   } else if (mode === 'blender') {
     // The film is the operator's scripts: nothing here can rewrite them from review notes.

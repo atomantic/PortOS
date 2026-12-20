@@ -1,4 +1,4 @@
-import { layeredPreviewPlaybackSource } from '../services/musicVideo/previewPlaybackRuntime.js';
+import { layeredPreviewPlaybackSource } from '../services/musicVideo/composition/previewPlaybackRuntime.js';
 
 /**
  * Synthetic custom-document reference, not an admission rule or a shipped

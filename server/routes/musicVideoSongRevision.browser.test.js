@@ -116,7 +116,7 @@ describe.skipIf(!canRun)('song revision in Chrome (client dependencies required)
     const selected = await store.getProject(new URL(page.url()).pathname.split('/')[2]);
     expect(selected).toMatchObject({ uploadedAudioFilename: 'synthetic.wav', audioAnalysis: null, trackId: null });
     expect(selected.lyricCues[0].text).toBe('New lyric'); expect(await store.getProject(original.id)).toEqual(before);
-    const { importDocumentTemplate } = await import('../services/musicVideo/compositionDocument.js');
+    const { importDocumentTemplate } = await import('../services/musicVideo/composition/compositionDocument.js');
     const { productionAlignmentBasis } = await import('../services/musicVideo/productionReview.js');
     const doc = await importDocumentTemplate(selected.id, 'layered');
     musicVideoEvents.emit('song-revision', { projectId: selected.id, project: doc.project });

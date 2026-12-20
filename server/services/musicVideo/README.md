@@ -12,6 +12,7 @@ services and workflows that span multiple production stages.
 | `blender/` | Blender film sources, board synchronization, and render integration. |
 | `bundles/` | Project bundle export and import. |
 | `cast/` | Cast and set planning, image generation and edits, review, and approval. |
+| `composition/` | Composition documents, code-rendered frames, document render, preview playback and generated canvas and three.js playback. |
 | `documentTemplates/` | Composition templates and their shared rendering and layout code. |
 | `lyrics/` | Lyric alignment, verification, transcription, and timed playback and overlays. |
 | `production/` | Production dispatch, pilot renders, media pool, review records, and automatic and orchestrator review. |

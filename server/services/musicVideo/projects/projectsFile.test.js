@@ -430,7 +430,7 @@ it('roundtrips asset-bound plate evidence through the real serialized project st
 
 describe('editable code revisions and footage variants', () => {
   it('keeps scene-based code addressable in a revision and isolates subsequent edits', async () => {
-    const { prepareCodeRender } = await import('../codeRender.js');
+    const { prepareCodeRender } = await import('../composition/codeRender.js');
     const source = await file.createProject({ name: 'Example Animation', trackId: 'example-track' });
     const { scenes: [scene] } = await file.mutateProjectRecord(source.id, current => addScenes(current, [{ startSec: 0, endSec: 4 }]));
     const originalSource = 'function render(ctx) { ctx.fillRect(0, 0, 10, 10); }';

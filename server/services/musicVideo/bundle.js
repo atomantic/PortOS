@@ -226,7 +226,7 @@ export async function importMusicVideoBundle(path, { signal } = {}) {
           sourceHistory: history, sourceCollection: collection, sourceAudio: audio, catalogReport: linked, notes,
           media: [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(keyOf(asset.area, asset.filename)).filename })) } };
       if (documentManifests.length) {
-        const { basisFor, matchesBasis, matchesStructuralBasis } = await import('./documentGeneration.js');
+        const { basisFor, matchesBasis, matchesStructuralBasis } = await import('./composition/documentGeneration.js');
         const { presentMusicVideoDependencies } = await import('../../lib/musicVideo/musicVideoDependencies.js');
         const presentedSource = presentMusicVideoDependencies(project), presentedResult = presentMusicVideoDependencies(result);
         const entries = documentManifests.map(manifest => ({ sourceBasis: manifest.basis, sourceStructuralBasis: manifest.structuralBasis || null,

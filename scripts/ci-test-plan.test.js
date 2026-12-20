@@ -57,7 +57,7 @@ const REAL_TREE_SOURCES = [
   'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx',
   'client/src/components/musicVideo/FrameStepper.jsx', 'client/src/components/musicVideo/PreviewVideo.jsx',
   'client/src/components/musicVideo/ProductionReviewPanel.jsx',
-  'server/lib/eidoverse/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
+  'server/lib/eidoverse/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/composition/documentRender.js',
   'server/services/maintenanceRun.js', 'scripts/lib/guardBudget.js', 'scripts/pregate.js', 'server/test/admissionSetup.js',
   'server/lib/testHelper.js',
 ];
@@ -499,19 +499,19 @@ it('requests DB verification for the real deck, model pin and backup source cont
 it('keeps document generation and provider inputs out of the render-only browser closure', () => {
   const { browserDependencies } = realTree();
   const renderSuites = [
-    'server/services/musicVideo/documentRender.browser.test.js',
-    'server/services/musicVideo/documentRenderAudioTimeline.browser.test.js',
-    'server/services/musicVideo/documentRenderEffects.browser.test.js',
+    'server/services/musicVideo/composition/documentRender.browser.test.js',
+    'server/services/musicVideo/composition/documentRenderAudioTimeline.browser.test.js',
+    'server/services/musicVideo/composition/documentRenderEffects.browser.test.js',
   ];
-  const generation = browserDependencies['server/services/musicVideo/documentRenderGeneration.browser.test.js'];
+  const generation = browserDependencies['server/services/musicVideo/composition/documentRenderGeneration.browser.test.js'];
   const generationInputs = [
-    'server/services/musicVideo/documentGeneration.js',
+    'server/services/musicVideo/composition/documentGeneration.js',
     'server/lib/aiToolkit/internal/providerCatalogService.js',
     'server/lib/systemCapabilities.js',
   ];
   for (const suite of renderSuites) {
     const render = browserDependencies[suite];
-    expect(render).toContain('server/services/musicVideo/documentRender.js');
+    expect(render).toContain('server/services/musicVideo/composition/documentRender.js');
     for (const input of generationInputs) expect(render).not.toContain(input);
   }
   expect(generation).toEqual(expect.arrayContaining(generationInputs));
@@ -538,15 +538,15 @@ describe('late-bound hubs keep unrelated suites out of browser and DB plans (#17
 
   it('still selects real direct and transitive dependents', () => {
     const inputs = realTree();
-    const render = 'server/services/musicVideo/documentRender.js';
+    const render = 'server/services/musicVideo/composition/documentRender.js';
     expect(planFor(render).browserFiles).toEqual(expect.arrayContaining([
-      'server/services/musicVideo/documentRender.browser.test.js',
-      'server/services/musicVideo/documentRenderAudioTimeline.browser.test.js',
-      'server/services/musicVideo/documentRenderEffects.browser.test.js',
-      'server/services/musicVideo/documentVignette.browser.test.js',
+      'server/services/musicVideo/composition/documentRender.browser.test.js',
+      'server/services/musicVideo/composition/documentRenderAudioTimeline.browser.test.js',
+      'server/services/musicVideo/composition/documentRenderEffects.browser.test.js',
+      'server/services/musicVideo/composition/documentVignette.browser.test.js',
     ]));
     // Reached only through a lazy import, several modules below the suite.
-    expect(inputs.browserDependencies['server/services/musicVideo/documentVignette.browser.test.js']).toContain('server/services/htmlComposition/index.js');
+    expect(inputs.browserDependencies['server/services/musicVideo/composition/documentVignette.browser.test.js']).toContain('server/services/htmlComposition/index.js');
     expect(inputs.dbDependencies).toEqual(expect.arrayContaining([
       'server/services/catalog/catalogSync.js', 'server/services/syncCursors.js', 'server/services/instanceFeatures.js',
     ]));
@@ -713,8 +713,8 @@ describe('cross-workspace browser suites (#10312)', () => {
       'server/services/htmlComposition/index.test.js',
       'server/services/musicVideo/animaticCapture.browser.test.js',
       'server/services/musicVideo/animaticCaptureOverlays.browser.test.js',
-      'server/services/musicVideo/documentTemplateParity.browser.test.js',
-      'server/services/musicVideo/documentFilmLook.browser.test.js',
+      'server/services/musicVideo/composition/documentTemplateParity.browser.test.js',
+      'server/services/musicVideo/composition/documentFilmLook.browser.test.js',
       'server/services/musicVideo/lyrics/lyricPlaythrough.browser.test.js',
     ];
     const catalogFiles = [
@@ -761,7 +761,7 @@ describe('cross-workspace browser suites (#10312)', () => {
     expect(plan.browserFiles).toEqual(mountedSuites);
     expect(plan.browserFiles).not.toContain('server/routes/catalogGreyboxViewer.browser.test.js');
     expect(plan.browserFiles).not.toContain('server/lib/musicVideo/musicVideoTitleCard.browser.test.js');
-    expect(plan.browserFiles).not.toContain('server/services/musicVideo/documentRender.browser.test.js');
+    expect(plan.browserFiles).not.toContain('server/services/musicVideo/composition/documentRender.browser.test.js');
     expect(plan.suiteReasons.browser).toMatch(/browser suite/);
   });
 
@@ -780,7 +780,7 @@ describe('cross-workspace browser suites (#10312)', () => {
       ...BROWSER_SUITES,
       'client/src/pages/Shell.browser.test.js',
       'server/routes/browser.test.js',
-      'server/services/musicVideo/documentRender.browser.test.js',
+      'server/services/musicVideo/composition/documentRender.browser.test.js',
     ];
     const plan = buildCiTestPlan(['package.json'], { trackedFiles });
 
@@ -1279,7 +1279,7 @@ it('runs the shipped prompt-hash guard on every plan', () => {
 describe('workspace-scoped featureDirectory matching (#17895)', () => {
   it('plans DocumentTemplateCanvas.jsx on the real tree with documentTemplateParity and the scoped server guards', () => {
     const source = 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx';
-    const paritySuite = 'server/services/musicVideo/documentTemplateParity.browser.test.js';
+    const paritySuite = 'server/services/musicVideo/composition/documentTemplateParity.browser.test.js';
     const inputs = realTree();
     const plan = buildCiTestPlan([source], inputs);
     const expectedServerFiles = [

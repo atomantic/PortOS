@@ -102,11 +102,11 @@ vi.mock('../services/musicVideo/cast/castAndSetsService.js', async (importOrigin
   approveCastAndSets: effects.approveCastAndSets,
   skipCastAndSets: effects.skipCastAndSets,
 }));
-vi.mock('../services/musicVideo/documentGeneration.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/composition/documentGeneration.js', async (importOriginal) => ({
   ...await importOriginal(),
   acceptMixedMediaDocument: effects.acceptMixedMediaDocument,
 }));
-vi.mock('../services/musicVideo/compositionDocument.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/composition/compositionDocument.js', async (importOriginal) => ({
   ...await importOriginal(),
   importDocumentZip: effects.importDocumentZip,
 }));

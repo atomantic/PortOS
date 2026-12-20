@@ -78,7 +78,7 @@ it.skipIf(process.platform === 'win32')('hands the browser plan to the supervise
   const preplanned = join(fixture, 'browser-run.json');
   const output = join(fixture, 'github-output');
   const owned = 'server/services/musicVideo/animaticCapture.browser.test.js';
-  const otherShard = 'server/services/musicVideo/documentRenderAudioTimeline.browser.test.js';
+  const otherShard = 'server/services/musicVideo/composition/documentRenderAudioTimeline.browser.test.js';
   try {
     installFakeNpm(fixture, [
       REPORTING_NPM,

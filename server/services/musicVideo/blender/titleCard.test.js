@@ -9,7 +9,7 @@ const capture = vi.hoisted(() => ({
   renderTypographyOverlays: vi.fn(),
   removeCompositionScratch: vi.fn(async () => {}),
 }));
-vi.mock('../compositionRender.js', () => capture);
+vi.mock('../composition/compositionRender.js', () => capture);
 
 const { blenderTitleCardPlan, withBlenderTitleCard } = await import('./titleCard.js');
 

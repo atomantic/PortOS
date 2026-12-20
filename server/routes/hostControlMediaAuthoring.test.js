@@ -66,7 +66,7 @@ vi.mock('../services/musicVideo/autonomous/autonomousService.js', () => ({
 }));
 vi.mock('../services/tracks/index.js', async () => ({ ...await import('../services/tracks/logic.js') }));
 vi.mock('../services/pipeline/musicLibrary.js', () => ({ MUSIC_UPLOAD_MAX_BYTES: 1024 }));
-vi.mock('../services/musicVideo/compositionDocument.js', () => ({ DOCUMENT_ZIP_MAX_BYTES: 1024 }));
+vi.mock('../services/musicVideo/composition/compositionDocument.js', () => ({ DOCUMENT_ZIP_MAX_BYTES: 1024 }));
 vi.mock('../services/codeAnimation/soundAssets.js', () => ({}));
 vi.mock('../services/codeAnimation/preflight.js', () => ({}));
 vi.mock('../services/codeAnimation/package.js', () => ({}));
@@ -88,8 +88,8 @@ vi.mock('../services/audioMidiTranscription.js', () => ({}));
 vi.mock('../lib/audioAnalysis.js', () => ({}));
 vi.mock('../services/musicVideo/projects/projectAudio.js', () => ({}));
 vi.mock('../services/musicVideo/render/render.js', () => ({}));
-vi.mock('../services/musicVideo/codeRender.js', () => ({}));
-vi.mock('../services/musicVideo/codeGeneration.js', () => ({
+vi.mock('../services/musicVideo/composition/codeRender.js', () => ({}));
+vi.mock('../services/musicVideo/composition/codeGeneration.js', () => ({
   generateMusicVideoCode: vi.fn(async () => ({ code: 'example' })),
   regenerateMusicVideoCodeSection: vi.fn(async () => ({ code: 'example' })),
 }));
@@ -120,8 +120,8 @@ vi.mock('../services/musicVideo/production/productionReviewService.js', () => ({
 vi.mock('../services/musicVideo/planner.js', () => ({
   planProject: vi.fn(async () => ({ project: {}, promptsSeeded: false })),
 }));
-vi.mock('../services/musicVideo/documentPreview.js', () => ({}));
-vi.mock('../services/musicVideo/documentGeneration.js', () => ({
+vi.mock('../services/musicVideo/composition/documentPreview.js', () => ({}));
+vi.mock('../services/musicVideo/composition/documentGeneration.js', () => ({
   generateMixedMediaDocument: vi.fn(async () => ({ document: {} })),
   reviseMixedMediaEvents: vi.fn(async () => ({ document: {} })),
   regenerateMixedMediaSection: vi.fn(async () => ({ document: {} })),
@@ -156,8 +156,8 @@ import { drawWaveSketchForTrack } from '../services/musicWaveform.js';
 import { resolveSongRevisionScenes } from '../services/musicVideo/songRevision.js';
 import { reviseProductionFromFeedback } from '../services/musicVideo/production/productionReviewService.js';
 import { planProject } from '../services/musicVideo/planner.js';
-import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../services/musicVideo/codeGeneration.js';
-import { generateMixedMediaDocument, reviseMixedMediaEvents, regenerateMixedMediaSection } from '../services/musicVideo/documentGeneration.js';
+import { generateMusicVideoCode, regenerateMusicVideoCodeSection } from '../services/musicVideo/composition/codeGeneration.js';
+import { generateMixedMediaDocument, reviseMixedMediaEvents, regenerateMixedMediaSection } from '../services/musicVideo/composition/documentGeneration.js';
 import { DIRECTOR_STARTED } from '../services/musicVideo/productionReview.js';
 import { startAutoReview, } from '../services/musicVideo/production/autoReviewService.js';
 import { startCastAndSets, } from '../services/musicVideo/cast/castAndSetsService.js';

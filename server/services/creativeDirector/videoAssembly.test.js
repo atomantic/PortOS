@@ -42,7 +42,7 @@ vi.mock('../promptRunner.js', () => ({
 vi.mock('../../lib/audioAnalysis.js', () => ({
   analyzeAudioFile: async () => ({ durationSec: 5, beats: [0.25, 0.75, 1.25, 1.75, 2.25, 2.83, 3.33, 3.83, 4.33, 4.83], downbeats: [] }),
 }));
-vi.mock('../musicVideo/documentRender.js', async original => ({
+vi.mock('../musicVideo/composition/documentRender.js', async original => ({
   ...await original(),
   encodeDocumentComposition: async ({ project, plan, audioPath, outputPath }) => {
     state.author.render = { project, plan, audioPath };

@@ -1021,7 +1021,7 @@ describe('code-first production execution (#9301)', () => {
       audioAnalysis: { durationSec: 30, sections: ids.map((id, i) => ({ id, label: id, startSec: i * 10, endSec: (i + 1) * 10 })) },
       productionReview: { draft: { storyboard: scenes.map((scene) => ({ sceneId: scene.sceneId, action: 'Planned choreography. '.repeat(2000) })) } },
     });
-    const documents = await import('../documentGeneration.js');
+    const documents = await import('../composition/documentGeneration.js');
     documentDoubles(documents);
     const asked = [];
     localAuthor.submit = async (prompt) => {

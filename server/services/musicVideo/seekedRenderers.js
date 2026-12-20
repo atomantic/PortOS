@@ -11,8 +11,8 @@
  */
 
 import { documentSceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
-import { encodeCodeComposition, prepareCodeRender } from './codeRender.js';
-import { documentRenderInitScripts, encodeDocumentComposition, prepareDocumentRender } from './documentRender.js';
+import { encodeCodeComposition, prepareCodeRender } from './composition/codeRender.js';
+import { documentRenderInitScripts, encodeDocumentComposition, prepareDocumentRender } from './composition/documentRender.js';
 import { assertCurrentPerformanceTakes, withDraftPerformanceFallbacks } from './performanceShot.js';
 import { resolveMasterAudioPath } from './masterAudioPath.js';
 

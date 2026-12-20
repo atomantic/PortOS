@@ -18,7 +18,7 @@ vi.mock('sharp', () => ({ default: (input) => {
   const pipe = { resize: () => pipe, flop: () => { sharpLog.flopped.push(input); return pipe; }, png: () => ({ toBuffer: async () => Buffer.alloc(1) }) };
   return pipe;
 } }));
-vi.mock('./compositionRender.js', () => ({ COMPOSITION_SCRATCH_DIR: 'music-video-compositions' }));
+vi.mock('./composition/compositionRender.js', () => ({ COMPOSITION_SCRATCH_DIR: 'music-video-compositions' }));
 vi.mock('../../lib/pathSafety.js', () => ({ resolveGalleryImage: (assetId) => `/synthetic/${assetId}` }));
 const scene = { startSec: 0, endSec: 4, direction: { actionContract: { version: 1, purpose: 'A greeting', actions: [{ startSec: 0, endSec: 2, subject: 'Person A', description: 'waves to Person B' }], reactions: [{ startSec: 2, endSec: 4, subject: 'Person B', description: 'returns the greeting' }] } } };
 const response = (statuses = {}) => JSON.stringify({ checks: plateRequirements(scene).map(({ id }) => ({ id, status: statuses[id] || 'pass', note: 'Visible in the plate' })) });

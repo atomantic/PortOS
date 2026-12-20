@@ -568,7 +568,7 @@ async function persistPlan(id, sceneInputs, { hasCards, replace, ranges, scenesB
   if (!hasCards && !replace) return addProjectScenes(id, sceneInputs, { source: 'shot-planner' });
 
   const { addScenes, replaceScenes, replaceSectionScenes } = await import('./projects/projectsLogic.js');
-  const { normalizeComposition } = await import('./composition.js');
+  const { normalizeComposition } = await import('./composition/composition.js');
   const transform = (current) => {
     if (replace && canonicalSnapshotChecksum(current.scenes || []) !== scenesBasis) {
       throw new ServerError('The shots changed while the plan was being prepared. Review them and plan again.', { status: 409, code: 'SHOT_PLAN_STALE' });

@@ -68,7 +68,7 @@ const defaults = {
   planProject: async (...args) => (await import('../planner.js')).planProject(...args),
   startCastAndSets: async (...args) => (await import('../cast/castAndSetsService.js')).startCastAndSets(...args),
   autoReview: async () => import('./autoReviewService.js'),
-  documents: async () => import('../documentGeneration.js'),
+  documents: async () => import('../composition/documentGeneration.js'),
   render: async () => import('../render/render.js'),
   resolveAuthoring: async (input) => {
     if (!input?.providerId || !input?.model) throw new ServerError('Select a code-authoring provider and model', { status: 422, code: 'PRODUCTION_AUTHORING_REQUIRED' });

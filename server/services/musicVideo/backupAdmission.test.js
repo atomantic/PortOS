@@ -31,8 +31,8 @@ vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
 }));
 vi.mock('../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn(async () => 'instance-test') }));
 vi.mock('../videoGen/history.js', async (load) => ({ ...(await load()), mutateVideoHistory: vi.fn(async () => {}) }));
-vi.mock('./codeRender.js', async (importOriginal) => ({ ...(await importOriginal()), writeCodeProofSheet: vi.fn(async () => null) }));
-vi.mock('./documentRender.js', async (importOriginal) => ({
+vi.mock('./composition/codeRender.js', async (importOriginal) => ({ ...(await importOriginal()), writeCodeProofSheet: vi.fn(async () => null) }));
+vi.mock('./composition/documentRender.js', async (importOriginal) => ({
   ...(await importOriginal()),
   encodeDocumentComposition: vi.fn(async ({ plan, outputPath }) => {
     await writeFile(outputPath, 'synthetic render');
@@ -44,10 +44,10 @@ const { PATHS } = await import('../../lib/paths.js');
 const projects = await import('./projects/projects.js');
 const { renderMusicVideo, getActiveRenderJobId } = await import('./render/render.js');
 const { startExcerptRender } = await import('./render/excerptRender.js');
-const { importDocumentTemplate } = await import('./compositionDocument.js');
+const { importDocumentTemplate } = await import('./composition/compositionDocument.js');
 const { startPublishKitBuild } = await import('./publishKit.js');
 const { thumbnailCandidates } = await import('./thumbnailFrames.js');
-const { encodeDocumentComposition } = await import('./documentRender.js');
+const { encodeDocumentComposition } = await import('./composition/documentRender.js');
 const { runFfmpegProcess } = await import('../../lib/ffmpeg.js');
 const { mutateVideoHistory, saveHistory } = await import('../videoGen/history.js');
 const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBoundary.js');

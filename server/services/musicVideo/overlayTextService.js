@@ -47,7 +47,7 @@ function assertCheckable(project) {
 
 /** Render the document at its text moments and return the stored check (no write). */
 async function inspectOverlayText(project, { signal, onProgress } = {}) {
-  const { probeDocumentText } = await import('./documentRender.js');
+  const { probeDocumentText } = await import('./composition/documentRender.js');
   const samples = [];
   // Each extra probe, in the order it was queued: which sample's problems it traces, which way, how far.
   const steps = [];

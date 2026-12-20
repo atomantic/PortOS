@@ -316,9 +316,9 @@ const SELECTION_CUTS = [
   ['services/musicVideo/processPins.js', /^services\/musicVideo\/(?:projects\.js|cast\/castAndSetsService\.js|autonomousService\.js|autonomous\/autonomousRunStore\.js)$/,
     'owns the process pins without the stage orchestrators or the project store'],
   // #17579: sibling pairs inside musicVideo/ are one-way, not hidden behind lazy import().
-  ['services/musicVideo/compositionDocument.js', 'services/musicVideo/documentRender.js',
+  ['services/musicVideo/composition/compositionDocument.js', 'services/musicVideo/composition/documentRender.js',
     'leaves the native-playback verdict to documentRender.js, which sits above it'],
-  ['services/musicVideo/compositionRender.js', /^services\/musicVideo\/(?:compositionDocument|lyrics\/lyricPlaythrough)\.js$/,
+  ['services/musicVideo/composition/compositionRender.js', /^services\/musicVideo\/(?:compositionDocument|lyrics\/lyricPlaythrough)\.js$/,
     'receives the lyric overlay stager from lyricOverlayStage.js through its caller'],
   ['services/musicVideo/youtubeThumbnail.js', 'services/musicVideo/coverArt.js',
     'shares the cover helpers through the coverArtShared.js leaf'],

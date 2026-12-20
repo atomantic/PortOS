@@ -48,7 +48,7 @@ import { requireProject } from '../requireProject.js';
 import { isProjectGoneError } from '../projects/projectGone.js';
 import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes, isLocalRenderMark, resolveMasterAudioPath, sweepPartialSiblings } from './render.js';
 import { SOCIAL_VIDEO_ARGS } from '../socialCuts.js';
-import { writeCodeProofSheet } from '../codeRender.js';
+import { writeCodeProofSheet } from '../composition/codeRender.js';
 import { SEEKED_RENDERERS, resolveSeekedInputs, seekedRendererFor } from '../seekedRenderers.js';
 import { applyFilmLookFinish, filmLookFinishNeeded } from '../filmLookFinish.js';
 import { startExcerptOnProject, applyExcerptPatch, windowProblems } from './excerpt.js';

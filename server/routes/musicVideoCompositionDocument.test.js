@@ -27,7 +27,7 @@ vi.mock('../services/settings.js', () => ({ settingsEvents: new EventEmitter(), 
 // Imports schedule a real overlay check. Own its full promise before replacing
 // project fixtures; the pixel/browser contract lives in overlayTextService.browser.test.js.
 const overlayChecks = vi.hoisted(() => ({ pending: [], probe: vi.fn() }));
-vi.mock('../services/musicVideo/documentRender.js', async (original) => ({ ...await original(), probeDocumentText: overlayChecks.probe }));
+vi.mock('../services/musicVideo/composition/documentRender.js', async (original) => ({ ...await original(), probeDocumentText: overlayChecks.probe }));
 vi.mock('../services/musicVideo/overlayTextService.js', async (original) => {
   const service = await original();
   return { ...service, checkOverlayTextInBackground(projectId) {
@@ -50,8 +50,8 @@ const { createSession } = await import('../services/auth.js');
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
 const projects = await import('../services/musicVideo/projects/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
-const { unsupportedDocumentEffects, UPGRADABLE_IMAGE_EFFECT_MODULES, COMPATIBLE_IMAGE_EFFECT_MODULES } = await import('../services/musicVideo/compositionDocumentRead.js');
-const { buildDocumentPreview } = await import('../services/musicVideo/documentPreview.js');
+const { unsupportedDocumentEffects, UPGRADABLE_IMAGE_EFFECT_MODULES, COMPATIBLE_IMAGE_EFFECT_MODULES } = await import('../services/musicVideo/composition/compositionDocumentRead.js');
+const { buildDocumentPreview } = await import('../services/musicVideo/composition/documentPreview.js');
 const { captureMusicVideoEvidence, musicVideoDependencyChanges } = await import('../lib/musicVideo/musicVideoDependencies.js');
 
 // The document preview page has no HTTP route; the service is the contract.

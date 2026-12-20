@@ -29,8 +29,8 @@ const FLAT_LIMITS = {
     clusters: { project: 8 },
   },
   'server/services/musicVideo': {
-    ceiling: 160,
-    clusters: { document: 8 },
+    ceiling: 134,
+    clusters: {},
   },
 };
 
