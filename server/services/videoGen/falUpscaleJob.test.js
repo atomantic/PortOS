@@ -167,6 +167,41 @@ describe('enqueueFalSeedvr2Upscale', () => {
 });
 
 describe('runVideoUpscale & spend accounting', () => {
+  it('refuses cancel once the history write has begun, so a published row never reports canceling', async () => {
+    mocks.probeVideoStreamInfo
+      .mockResolvedValueOnce({ width: 854, height: 480, fps: 24, frameCount: 121 })
+      .mockResolvedValueOnce({ width: 1936, height: 1088, fps: 24, frameCount: 121 })
+      .mockResolvedValueOnce({ width: 1936, height: 1088, fps: 24, frameCount: 121 });
+    mocks.probeVideoDuration.mockResolvedValue(5.041667);
+    mocks.generateThumbnail.mockResolvedValue('thumb.jpg');
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-input.mp4');
+    mocks.submitFalRequest.mockResolvedValue({
+      request_id: 'fal-req-publish',
+      status_url: 'https://queue.fal.run/status/publish',
+      response_url: 'https://queue.fal.run/response/publish',
+      cancel_url: 'https://queue.fal.run/cancel/publish',
+    });
+    mocks.awaitFalCompletion.mockResolvedValueOnce({ outcome: 'completed' });
+    mocks.readCompletedFalResult
+      .mockResolvedValueOnce({ video: { url: 'https://fal.media/example-output.mp4' } })
+      .mockResolvedValueOnce(Buffer.from('upscaled-mp4').buffer);
+    mocks.finalizeUpscaleOutput.mockImplementation(async (_raw, dest) => {
+      await writeFile(dest, Buffer.from('final-mp4'));
+      return { ok: true };
+    });
+    // Attempt a cancel from inside the history write, the window the publish boundary must close.
+    let cancelDuringWrite;
+    mocks.mutateVideoHistory.mockImplementation(async (fn) => {
+      cancelDuringWrite = cancel('job-publish-window');
+      fn([]);
+    });
+
+    const entry = await runVideoUpscale({ jobId: 'job-publish-window', historyId: SOURCE_ID, targetResolution: '1080p' });
+
+    expect(cancelDuringWrite).toBe(false);
+    expect(entry).toMatchObject({ upscaledFrom: SOURCE_ID, upscaleMethod: 'fal-seedvr2' });
+  });
+
   it('uploads, upscales via SeedVR2, records history + cost + Music Video tag, and counts in renderSpend', async () => {
     mocks.probeVideoStreamInfo
       .mockResolvedValueOnce({ width: 854, height: 480, fps: 24, frameCount: 121 })
