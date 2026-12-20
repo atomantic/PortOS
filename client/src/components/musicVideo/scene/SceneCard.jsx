@@ -8,7 +8,7 @@ import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoC
 import { MUSIC_VIDEO_VISUAL_LAYERS, sceneHasAuthoredSpan, sceneVisualLayer } from '../../../lib/musicVideoLayers.js';
 import { isEndFrameImageEffect } from '../../../../../server/lib/musicVideo/musicVideoImageEffects.js';
 import { isPerformanceScene } from '../../../lib/musicVideoShotTiming.js';
-import { sceneAttention, selectedFrameReadiness } from '../../../lib/musicVideoSceneAttention.js';
+import { lastFailureStands, sceneAttention, selectedFrameReadiness } from '../../../lib/musicVideoSceneAttention.js';
 import useSceneClipPlayback from './useSceneClipPlayback.js';
 import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
 import TabPills, { tabButtonId } from '../../ui/TabPills.jsx';
@@ -240,6 +240,7 @@ export default function SceneCard({
     project, layered: composition.layered, footageOptional: composition.footageOptional,
     lipSyncBackend: media.lipSyncBackend, songDurationSec: composition.songDurationSec,
     clipSec: playedSec, spanExtraSec, failed: media.failedScenes || {}, songReview: composition.songReview,
+    inFlight: { frame: { [scene.sceneId]: media.generatingFrame }, video: { [scene.sceneId]: media.generatingVideo } },
     videoSettings: media.falVideoSettings, scenes: project?.scenes, assetMarks: project?.assetMarks,
   });
   const frameReadiness = selectedFrameReadiness(sourceWindow?.source && sourceWindow.referenceImageId ? sourceWindow.source : scene, {
@@ -248,8 +249,7 @@ export default function SceneCard({
   const songChange = composition.songReview?.[scene.sceneId];
   // #10154: the server-persisted failure of the last render, shown until a
   // retry is in flight (or lands a take, which clears it server-side).
-  const failure = scene.lastFailure && !(scene.lastFailure.lane === 'video' ? media.generatingVideo : media.generatingFrame)
-    ? scene.lastFailure : null;
+  const failure = lastFailureStands(scene.lastFailure, { frame: media.generatingFrame, video: media.generatingVideo }) ? scene.lastFailure : null;
   // A composed still shows its picture (the still, or the still playing its image effect) in place of a clip.
   const stillPicture = composition.layered && layer === 'still';
   const endFrameEffect = stillPicture && isEndFrameImageEffect(scene.imageEffect);
