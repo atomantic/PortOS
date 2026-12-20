@@ -165,7 +165,7 @@ export function auditQualityInstructions(taskType, app, { priorityScope = null }
 This contract overrides narrower slice-selection or ranking advice in the mission, including customized prompts. Preserve the selected file-issues/fix mode and documented non-issues. Read the lane-health block: do not re-file a finding it lists as reverted or not-planned without new evidence.
 1. Use git ls-files or rg --files to build the eligible first-party inventory for this audit domain across the repository. Exclude vendored/generated/build/dependency output and paths outside the domain or assigned scope. Do a cheap repository-wide signal scan across that inventory BEFORE choosing where to investigate. Do not deep-read the entire repository.
 2. Category search: ${AUDIT_DISCOVERY[auditDomainFor(category)]}
-3. Check \`audit-slice-history\` FIRST for any slice that scored below ${QUALITY_HEALTHY_THRESHOLD} whose filed issues or fix PRs have landed in the checkout (skip slices already re-verified since those fixes). Prefer to re-verify one such remediated slice before rotating to a new area, still completing the cheap Step 1 signal scan so the run qualifies as \`broad\` and supersedes the older slice, and retaining the same canonical primary path or covering all original paths in AUDIT_SLICE. When rotating to a new area, rank at least the top five candidates (or all if fewer), with paths, measured signals, impact, reach, confidence and why higher candidates win. Validate the top candidates through callers, tests and relevant history before filing or fixing. Severity and user impact outrank ease, small scope and recency. Churn and fan-in break ties; inactivity alone never dismisses a severe offender. If the raw worst is exempt, already filed or not actionable, report why and continue down the ranking. Existing unresolved issues still count against quality. Never pick a nit while a verified major problem remains actionable. Scope a new rotation to a cohesive feature or subsystem slice (for example an entire router/service family or feature directory, typically 5–15 related files) rather than narrowing the slice to only the 1–2 files containing a defect, and place the specific feature or store path first in AUDIT_SLICE (not a shared hub file). Use canonical repo-relative paths in AUDIT_SLICE, never prose descriptions.
+3. Check \`audit-slice-history\` FIRST for any slice that scored below ${QUALITY_HEALTHY_THRESHOLD} whose filed issues or fix PRs have landed in the checkout (skip slices already re-verified since those fixes). Prefer to re-verify one such remediated slice before rotating to a new area, still completing the cheap Step 1 signal scan so the run qualifies as \`broad\` and supersedes the older slice, and retaining the same canonical primary path or covering all original paths in AUDIT_SLICE. When rotating to a new area, rank at least the top five candidates (or all if fewer), with paths, measured signals, impact, reach, confidence and why higher candidates win. Validate the top candidates through callers, tests and relevant history before filing or fixing. Severity and user impact outrank ease, small scope and recency. Churn and fan-in break ties; inactivity alone never dismisses a severe offender. If the raw worst is exempt, already filed or not actionable, report why and continue down the ranking. Existing unresolved issues still count against quality. Never pick a nit while a verified major problem remains actionable. Scope a new rotation to a cohesive feature or subsystem slice (for example an entire router/service family or feature directory, typically 5–15 related files) rather than narrowing the slice to only the 1–2 files containing a defect, and place the specific feature or store path first in AUDIT_SLICE (not a shared hub file). Use canonical repo-relative paths in AUDIT_SLICE, never prose descriptions. AUDIT_SLICE and the report's slice field must each stay within ${MAX_SLICE_CHARS} characters: name the top-level directories or path prefixes you reviewed (for example \`server/services/daily/\`) rather than enumerating every file.
    Proportionality check, before filing or fixing any candidate: the proposed fix must be the smallest change that removes the demonstrated harm, and should avoid unnecessary validation layers, archives, ledgers, retries, recovery workflows, extra CI stages or slower processes. A demonstrated security boundary may require a new or strengthened control; do not reject one solely because it adds validation. Speed of execution (CI time, agent turnaround, local build/test gate time) counts as a cost: a fix that slows CI or process needs a measured harm that outweighs it. Defer to the project's existing sources of truth (for example its code host or CI system, whether GitHub, GitLab or a self-hosted/enterprise instance, for branch, merge and review state; the platform toolchain for build and signing state) instead of building a parallel verification of them. If proposed process machinery lacks demonstrated harm or a reachable failure to justify it, do not file that robust-process fix; file at most one documentation or decision-gap item stating the question and the simple options, and score the slice without penalizing the gap. When the audited code is itself machinery of that kind, prefer a finding that removes or simplifies it.
    Reachability check, before ranking: apply the section below to every candidate.
 ${category === 'security' ? `   Security assessment: require evidence of attacker control, a reachable sink and unauthorized impact, including configuration and existing controls. Distinguish accidental owner-input reliability harm, conditional exposure, unconfirmed candidates and justified dispositions. Calibrate severity by exploitability under the threat model: host-local or conditional defense-in-depth gaps without a direct exploit path are severity 3–5, not 7–8. Do not count rejected or unconfirmed candidates as verified security defects. Preserve defenses against compromised dependencies, external content and browser-origin access to local services; trace and reuse existing screening only where the actual path invokes it. For PortOS, follow docs/SECURITY_RISK_ASSESSMENT.md, search prior dispositions and record conditions for reevaluation.` : ''}${category === 'privacy' ? `   Privacy calibration: distinguish remote, external-API or operational-log personal-data exfiltration (severity 7–9) from single-user host-local file-mode or temp-file umask tightening (severity 3–5).` : ''}${category === 'test-quality-coverage' ? `   Coverage verification: before marking a split helper or route untested, inspect parent routers, facade service suites and shared assertion harnesses to confirm whether the behavior is already covered at a higher public boundary.` : ''}
@@ -220,7 +220,7 @@ const severitySchema = z.number().int().min(0).max(10);
 const qualityReportSchema = category => z.discriminatedUnion('version', [
   z.object({ version: z.literal(1), category, score: scoreSchema, ...reportFields }).strict(),
   z.object({
-    version: z.literal(2), category, slice: z.string().trim().min(1).max(500), sliceScore: scoreSchema,
+    version: z.literal(2), category, slice: z.string().trim().min(1).max(MAX_SLICE_CHARS), sliceScore: scoreSchema,
     postFixSliceScore: scoreSchema.optional(),
     postFixWorstSeverity: severitySchema.optional(),
     ...reportFields,
@@ -296,21 +296,46 @@ function calibrateIncomingReport(data) {
   return calibrated;
 }
 
-export function parseAuditQualityReport(summary, category) {
-  if (typeof summary !== 'string') return null;
+// A v2 slice past the budget is cut to the last comma before the limit (or hard-cut when none),
+// matching how parseAuditSlice bounds the AUDIT_SLICE line, so a valid report is kept rather than dropped.
+function clampAuditSlice(slice) {
+  const trimmed = slice.trim();
+  if (trimmed.length <= MAX_SLICE_CHARS) return trimmed;
+  const head = trimmed.slice(0, MAX_SLICE_CHARS);
+  const comma = head.lastIndexOf(',');
+  return (comma > 0 ? head.slice(0, comma) : head).trim();
+}
+
+/**
+ * Validates one run's assessment. Returns `{ report }` or `{ reason }` where `reason` is a short,
+ * non-sensitive code (`missing-json-line`, `invalid-json`, `schema:<path>:<code>`, `category-mismatch`)
+ * so a dropped report can say why it was dropped.
+ */
+export function evaluateAuditQualityReport(summary, category) {
+  if (typeof summary !== 'string') return { reason: 'missing-json-line' };
   const lines = summary.split(/\r?\n/).filter(line => line.startsWith(REPORT_PREFIX));
-  if (lines.length !== 1) return null;
+  if (lines.length === 0) return { reason: 'missing-json-line' };
+  if (lines.length > 1) return { reason: 'duplicate-json-line' };
   const raw = safeJSONParse(lines[0].slice(REPORT_PREFIX.length), null);
-  if (typeof raw?.summary === 'string') raw.summary = sanitizeReportSummary(raw.summary);
+  if (!raw || typeof raw !== 'object') return { reason: 'invalid-json' };
+  if (typeof raw.summary === 'string') raw.summary = sanitizeReportSummary(raw.summary);
+  if (raw.version === 2 && typeof raw.slice === 'string') raw.slice = clampAuditSlice(raw.slice);
   // Keep scored evidence below the broad coverage minimum as a partial assessment.
-  const claim = raw && typeof raw === 'object' && raw.coverage === 'broad' && qualityRunScore(raw) !== null
+  const claim = raw.coverage === 'broad' && qualityRunScore(raw) !== null
     && Number.isFinite(raw.scannedFiles) && Number.isFinite(raw.totalFiles)
     && raw.scannedFiles > 0 && raw.totalFiles > 0 && !meetsBroadCoverageMinimum(raw.scannedFiles, raw.totalFiles)
     ? { ...raw, coverage: 'partial' } : raw;
   const parsed = auditQualityReportSchema.safeParse(claim);
-  return parsed.success && parsed.data.category === normalizeAuditTaskType(category)
-    ? calibrateIncomingReport(parsed.data)
-    : null;
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return { reason: `schema:${issue.path.join('.') || 'root'}:${issue.code}` };
+  }
+  if (parsed.data.category !== normalizeAuditTaskType(category)) return { reason: 'category-mismatch' };
+  return { report: calibrateIncomingReport(parsed.data) };
+}
+
+export function parseAuditQualityReport(summary, category) {
+  return evaluateAuditQualityReport(summary, category).report ?? null;
 }
 
 /**

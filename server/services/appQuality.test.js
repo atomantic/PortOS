@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { recordAuditQuality, enrichAppsWithQuality, getAppQualityHistory, readRecentAuditSlices, AUDIT_SLICE_HISTORY_RUNS } from './appQuality.js';
 import { AUDIT_DEFINITIONS } from '../lib/auditCatalog.js';
-import { AUDIT_DISCOVERY, auditQualityInstructions, parseAuditQualityReport, parseRecommendedAudits, summarizeAppQuality, AUDIT_FRESHNESS_MS, buildAppQualityHistory, dailyQualityRecords, numericQualityReport, parseAuditSlice, QUALITY_WINDOW_RUNS, QUALITY_HEALTHY_THRESHOLD } from '../lib/auditQuality.js';
+import { AUDIT_DISCOVERY, auditQualityInstructions, parseAuditQualityReport, parseRecommendedAudits, summarizeAppQuality, AUDIT_FRESHNESS_MS, buildAppQualityHistory, dailyQualityRecords, numericQualityReport, parseAuditSlice, QUALITY_WINDOW_RUNS, QUALITY_HEALTHY_THRESHOLD, MAX_SLICE_CHARS } from '../lib/auditQuality.js';
 import { buildQualitySnapshot, exportPortosQuality, readQualityRecords } from './appQualityFederation.js';
 import { classifyQualitySnapshot, serializeQualitySnapshot } from './appQualitySnapshotFormat.js';
 
@@ -25,6 +25,7 @@ describe('scheduled audit measurement workflow', () => {
     }
     expect(auditQualityInstructions('claim-issue')).toBe('');
     expect(auditQualityInstructions('code-quality')).toContain('Proportionality check');
+    expect(auditQualityInstructions('code-quality')).toContain('within 500 characters');
     expect(auditQualityInstructions('react-lifecycle')).toContain('"category":"ui-lifecycle"');
   });
 
@@ -86,6 +87,29 @@ describe('scheduled audit measurement workflow', () => {
     ]);
   });
 
+  it('keeps a valid v2 report whose slice exceeds the budget, cutting it at a comma boundary', async () => {
+    const longSlice = Array.from({ length: 60 }, (_, i) => `server/services/area${i}/handler.js`).join(', ');
+    const summary = `${sentinel(sliceReport({ slice: longSlice }))}AUDIT_SLICE: ${longSlice}`;
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    await expect(recordAuditQuality({ task, taskType: 'better-complexity', agentId: 'long-slice', workspacePath: '/repo', success: true, assessedAt }, {
+      readFile: async () => JSON.stringify({ summary }), query, ensureSchema: vi.fn(),
+    })).resolves.toBe(true);
+    const head = longSlice.slice(0, MAX_SLICE_CHARS);
+    const stored = JSON.parse(query.mock.calls[0][1][4]);
+    expect(stored).toEqual({ ...sliceReport({ slice: head.slice(0, head.lastIndexOf(',')) }), sliceScore: 35 });
+    expect(stored.slice.length).toBeLessThanOrEqual(MAX_SLICE_CHARS);
+  });
+
+  it('names the failure reason when a report is rejected', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const run = { task, taskType: 'better-complexity', agentId: 'agent-1', workspacePath: '/repo', success: true, assessedAt };
+    await recordAuditQuality(run, { readFile: async () => sentinel(sliceReport({ sliceScore: 101 })), query: vi.fn() });
+    expect(warning).toHaveBeenLastCalledWith('⚠️ Audit quality report missing or invalid for agent-1 (better-complexity): schema:sliceScore:too_big');
+    await recordAuditQuality(run, { readFile: async () => '', query: vi.fn() });
+    expect(warning).toHaveBeenLastCalledWith('⚠️ Audit quality report missing or invalid for agent-1 (better-complexity): missing-json-line');
+    warning.mockRestore();
+  });
+
   it('rejects reports with only protocol lines in the assessment summary', () => {
     const markerOnly = report({ summary: '  AUDIT_SLICE: server/services\r\n\tQUALITY_AUDIT_JSON:\n ' });
     expect(parseAuditQualityReport(sentinel(markerOnly), 'better-complexity')).toBeNull();
@@ -113,7 +137,7 @@ describe('scheduled audit measurement workflow', () => {
       expect(await recordAuditQuality(run, { readFile: async () => contents, query })).toBe(false);
     }
     expect(await recordAuditQuality({ ...run, success: false }, { readFile: async () => sentinel(report()), query })).toBe(false);
-    expect(warning).toHaveBeenCalledWith('⚠️ Audit quality report missing or invalid for agent-1 (better-complexity)');
+    expect(warning).toHaveBeenCalledWith('⚠️ Audit quality report missing or invalid for agent-1 (better-complexity): missing-json-line');
     expect(await recordAuditQuality({ ...run, assessedAt: undefined }, { readFile: async () => sentinel(report()), query })).toBe(false);
     expect(warning).toHaveBeenLastCalledWith('⚠️ Audit quality skipped for agent-1: no valid run start time');
     warning.mockRestore();
