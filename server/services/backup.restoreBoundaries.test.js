@@ -22,6 +22,10 @@ import * as messageDrafts from './messageDrafts.js';
 import { mutateVideoHistory } from './videoGen/history.js';
 import * as autobiography from './autobiography.js';
 import { queueAutobiographyConfigWrite, queueAutobiographyStoriesWrite } from './autobiographyFileQueues.js';
+import { recordPersistentMindJournalOperations } from './persistent/persistentMindJournal.js';
+import { clearPersistentMindRollups } from './persistent/persistentMindContext.js';
+import { reserveMaintainerInference } from './persistent/persistentMindMaintainerInference.js';
+import { normalizePersistentMindMaintainer } from '../lib/persistent/persistentMindMaintainer.js';
 
 const machineLocalCredentialRestoreExcludes = [
   '--exclude=/[cC][aA][lL][eE][nN][dD][aA][rR]/[gG][oO][oO][gG][lL][eE]-[aA][uU][tT][hH]',
@@ -308,7 +312,12 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
   });
 
   describe('CoS restore ownership boundary', () => {
-    it.each([undefined, 'cos', 'cos/', 'cos/config.json', 'cos/state.json', 'cos/agents', 'cos/agents/', 'cos/agents/index.json', 'cos/persistent-mind-journal.json'])('holds the boundary for affected live scope %s', async subdirFilter => {
+    it.each([undefined, 'cos', 'cos/', 'cos/config.json', 'cos/state.json', 'cos/agents', 'cos/agents/', 'cos/agents/index.json', 'cos/persistent-mind-journal.json',
+      // Persistent Mind ledgers and the run/mind event log (#24494).
+      'cos/persistent-mind-rollups.json', 'cos/persistent-mind-process-audit.json', 'cos/maintainer-inference.json',
+      'cos/persistent-mind-local-context.json', 'cos/mind-events.jsonl', 'cos/mind-events.1.jsonl',
+      'cos/persistent-mind-sequences.json', 'cos/run-events.jsonl', 'cos/run-events.1.jsonl',
+      'COS/Mind-Events.jsonl'])('holds the boundary for affected live scope %s', async subdirFilter => {
       await runRestore('/dest', 'snap-1', { dryRun: false, subdirFilter });
       expect(withLiveCosRestore).toHaveBeenCalledTimes(1);
     });
@@ -320,6 +329,37 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
       withLiveCosRestore.mockRejectedValueOnce(Object.assign(new Error('Stop CoS before restoring'), { code: 'COS_RESTORE_BUSY' }));
       await expect(restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter })).rejects.toMatchObject({ code: 'COS_RESTORE_BUSY' });
       expect(spawn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Persistent Mind file-primary store restore ownership boundary (#24494)', () => {
+    const policy = normalizePersistentMindMaintainer({ enabled: true }).inference;
+    // Each write lands on its own file whenever it runs, so a write that is
+    // admitted mid-restore would hit disk before rsync's replacement bytes.
+    it.each([
+      ['cos/persistent-mind-journal.json', 'persistent-mind-journal.json',
+        () => recordPersistentMindJournalOperations({ extractedEvent: { sequence: 1, eventId: 'example-event' } })],
+      ['cos/persistent-mind-rollups.json', 'persistent-mind-rollups.json', () => clearPersistentMindRollups()],
+      ['cos/maintainer-inference.json', 'maintainer-inference.json',
+        () => reserveMaintainerInference({ turnId: 'example-turn', lane: 'local-curation', policy })],
+    ])('holds writes to %s until the transfer and reconciliation settle', async (subdirFilter, file, write) => {
+      const target = join(PATHS.cos, file);
+      await fs.mkdir(PATHS.cos, { recursive: true });
+      const proc = fakeProc();
+      spawn.mockReturnValue(proc);
+      const pending = restoreSnapshot('/dest', 'snap-1', { dryRun: false, subdirFilter });
+      await flush();
+      const queued = write();
+      // The queued write must neither run before nor race the transfer.
+      await new Promise(resolve => setTimeout(resolve, 25));
+      await expect(fs.access(target)).rejects.toMatchObject({ code: 'ENOENT' });
+      // Synthetic rsync boundary only: replace bytes in the isolated test root.
+      writeFileSync(target, JSON.stringify({ restored: true }));
+      proc.emit('close', 0);
+      await pending;
+      // The writer runs after the restore, on the restored bytes, and rejects the unreadable shape instead of replacing it.
+      await queued.catch(() => {});
+      expect(JSON.parse(readFileSync(target, 'utf8'))).toMatchObject({ restored: true });
     });
   });
 

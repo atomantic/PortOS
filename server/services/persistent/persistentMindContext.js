@@ -66,6 +66,9 @@ import {
 const ROLLUP_PATH = join(PATHS.cos, 'persistent-mind-rollups.json');
 const ROLLUP_STORE_SCHEMA_VERSION = 1;
 const queueRollupWrite = createFileWriteQueue();
+
+/** Live file restore fence for the rollup cache: drains in-flight writes and holds new ones until the restore settles. */
+export const withLiveRollupsRestore = (restore) => queueRollupWrite(() => restore());
 const queueMemoryWrite = createFileWriteQueue();
 const memoryCreationRuns = new Map();
 

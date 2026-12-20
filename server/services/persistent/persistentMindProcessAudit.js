@@ -29,6 +29,17 @@ const getAgentRecord = async id => (await import('../cos/cosAgentLifecycle.js'))
 
 const STORE = join(PATHS.cos, 'persistent-mind-process-audit.json');
 const serialize = createFileWriteQueue();
+
+/** Live file restore fence: drains in-flight ledger writes and holds new ones until the restore settles. */
+export const withLiveRestore = (restore) => serialize(() => restore());
+
+// A cold agent index loads under a backup publication lease, which waits out
+// the snapshot cut a live restore holds while it drains this queue. Warm it
+// before taking a queue turn so no turn blocks on the cut and stalls the drain.
+async function serializeWithAgentIndex(work) {
+  await loadAgentIndex();
+  return serialize(work);
+}
 const KNOWN_CLEANUP_FIX = '1eee506b4b1591ce0e316eb5d2dace37e1163c32';
 const RECORD_READ_CONCURRENCY = 16;
 const empty = () => ({ version: 1, receipts: {}, turns: {}, findings: {}, checkpoints: {}, turnBytes: {} });
@@ -167,7 +178,7 @@ export async function nextProcessAuditBatch(raw, context = {}) {
   const args = processAuditNextSchema.parse(raw);
   const { root } = await authorize(args.appId);
   if (!context.turnId || typeof context.turnId !== 'string') throw new Error('A trusted mind turn is required');
-  return serialize(async () => {
+  return serializeWithAgentIndex(async () => {
     const store = await readStore();
     const turnKey = processAuditFingerprint(context.turnId);
     const reserved = store.turns[turnKey] || [];
@@ -235,7 +246,7 @@ export async function nextProcessAuditBatch(raw, context = {}) {
 export async function readProcessAuditExcerpt(raw, context = {}) {
   const args = processAuditReadSchema.parse(raw);
   await authorize(args.appId);
-  return serialize(async () => {
+  return serializeWithAgentIndex(async () => {
     const store = await readStore();
     const receipt = store.receipts[args.receiptId];
     if (!receipt || receipt.appId !== args.appId || !store.turns[processAuditFingerprint(context.turnId)]?.includes(args.receiptId)) throw new Error('Receipt is not reserved for this turn and app');
@@ -300,7 +311,7 @@ async function verifiedAnchors(app, anchors = []) {
 export async function recordProcessAuditOutcome(raw, context = {}) {
   const args = processAuditOutcomeSchema.parse(raw);
   await authorize(args.appId);
-  return serialize(async () => {
+  return serializeWithAgentIndex(async () => {
     const store = await readStore();
     const receipt = store.receipts[args.receiptId];
     if (!receipt || receipt.appId !== args.appId || !store.turns[processAuditFingerprint(context.turnId)]?.includes(args.receiptId)) throw new Error('Receipt is not reserved for this turn and app');
