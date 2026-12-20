@@ -82,7 +82,7 @@ export default function CoverArtPanel({ project, publishKit }) {
         <div className="w-full sm:w-48 shrink-0 space-y-1">
           {art.filename ? (
             <>
-              <img src={`/data/video-thumbnails/${encodeURIComponent(art.filename)}`} alt={`Cover art for ${project?.name || 'the song'}`} className="w-full aspect-square object-cover rounded border border-port-border" />
+              <MediaImage thumbnail src={`/data/video-thumbnails/${encodeURIComponent(art.filename)}`} alt={`Cover art for ${project?.name || 'the song'}`} className="w-full aspect-square object-cover rounded border border-port-border" />
               <a href={`/data/video-thumbnails/${encodeURIComponent(art.filename)}`} download className="text-port-accent flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0"><Download size={12} /> Download</a>
               {art.source?.filename && <p className="text-port-text-muted break-all">From {art.source.filename}</p>}
             </>

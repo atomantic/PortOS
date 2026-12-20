@@ -1,5 +1,5 @@
 // `imageThumbnailSrc(src)` maps a gallery PNG (`/data/images/x.png`) or video poster
-// (`/data/video-thumbnails/x.jpg`) to its on-demand 512px WebP, else null.
+// or publish-kit frame (`/data/video-thumbnails/x.jpg|png`) to its on-demand 512px WebP, else null.
 //
 // `galleryTileSources(filenames)` orders each gallery filename's WebP derivative before its original
 // for walk-back tile chains; `<MediaImage thumbnail>` applies the same order to one src. Used by
@@ -7,14 +7,14 @@
 // multi-MB originals.
 //
 // The served 512px WebP derivative of a gallery PNG (`/data/images/x.png` →
-// `/data/image-thumbnails/x.webp`) or of a video poster (`/data/video-thumbnails/x.jpg` →
+// `/data/image-thumbnails/x.webp`) or of a video-thumbnails poster/frame (`/data/video-thumbnails/x.jpg|png` →
 // `/data/video-poster-thumbnails/x.webp`), generated on first request, or null when
 // `src` is neither. Callers keep the original as the fallback.
 export function imageThumbnailSrc(src) {
   const value = typeof src === 'string' ? src : '';
   const image = /^\/data\/images\/([^/?#]+)\.png$/i.exec(value);
   if (image) return `/data/image-thumbnails/${image[1]}.webp`;
-  const poster = /^\/data\/video-thumbnails\/([^/?#]+)\.jpg$/i.exec(value);
+  const poster = /^\/data\/video-thumbnails\/([^/?#]+)\.(?:jpg|png)$/i.exec(value);
   return poster ? `/data/video-poster-thumbnails/${poster[1]}.webp` : null;
 }
 
