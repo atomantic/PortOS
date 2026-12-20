@@ -222,6 +222,65 @@ describe('publishing kit build (#9281)', () => {
     } finally { read.mockRestore(); }
   });
 
+  describe('frames from a shot, before or after a final exists', () => {
+    // A 160x90 clip and a 64x48 still, so each source is recognizable from the frame it yields.
+    async function shotProject({ final = false } = {}) {
+      const id = final ? await renderedProject() : (await projects.createProject({ name: 'Unrendered Song' })).id;
+      await mkdir(PATHS.videos, { recursive: true });
+      await mkdir(PATHS.images, { recursive: true });
+      const clipName = `shot-clip-${id.slice(3, 11)}.mp4`;
+      const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=4:d=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(PATHS.videos, clipName)] });
+      expect(made.ok).toBe(true);
+      const sharp = (await import('sharp')).default;
+      const stillName = `shot-still-${id.slice(3, 11)}.png`;
+      await sharp({ create: { width: 64, height: 48, channels: 3, background: '#336699' } }).png().toFile(join(PATHS.images, stillName));
+      const history = final ? [{ id: 'render-1', filename: `master-${id.slice(3, 11)}.mp4`, durationSec: 36 }] : [];
+      await saveHistory([...history, { id: `clip-${id}`, filename: clipName, durationSec: 3 }]);
+      await projects.mutateProjectRecord(id, current => ({ project: { ...current, scenes: [
+        { ...scene(0, 3, 'Verse 1'), sceneId: 'shot-clip', videoHistoryId: `clip-${id}`, referenceImageId: stillName },
+        { ...scene(3, 6, 'Chorus 1'), sceneId: 'shot-still', referenceImageId: stillName },
+        { ...scene(6, 9, 'Bridge'), sceneId: 'shot-empty' },
+      ] } }));
+      return id;
+    }
+    const sizeOf = async (name) => (await import('sharp')).default(join(PATHS.videoThumbnails, name)).metadata();
+
+    it.skipIf(!ffmpeg)('takes a frame from a shot clip with no final render, and records where it came from', { timeout: 60000 }, async () => {
+      const id = await shotProject();
+      await expect(kit.capturePublishKitFrame(id, 1)).rejects.toMatchObject({ code: 'NO_FINAL_RENDER' });
+      await expect(kit.capturePublishKitFrame(id, 3, { sceneId: 'shot-clip' })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+      const saved = (await kit.capturePublishKitFrame(id, 1.25, { sceneId: 'shot-clip' })).project.publishKit;
+      expect(await sizeOf(saved.frames[0])).toMatchObject({ width: 160, height: 90 });
+      expect(saved.frameSources[saved.frames[0]]).toMatchObject({ kind: 'shot', sceneId: 'shot-clip', medium: 'clip', atSec: 1.25 });
+    });
+
+    it.skipIf(!ffmpeg)('returns the still of a shot with no clip, and keeps final captures marked as final', { timeout: 60000 }, async () => {
+      const id = await shotProject({ final: true });
+      const still = (await kit.capturePublishKitFrame(id, 0, { sceneId: 'shot-still' })).project.publishKit;
+      expect(await sizeOf(still.frames[0])).toMatchObject({ width: 64, height: 48 });
+      expect(still.frameSources[still.frames[0]]).toMatchObject({ kind: 'shot', sceneId: 'shot-still', medium: 'still' });
+      const final = (await kit.capturePublishKitFrame(id, 2)).project.publishKit;
+      expect(await sizeOf(final.frames[0])).toMatchObject({ width: 320, height: 180 });
+      expect(final.frameSources[final.frames[0]]).toEqual({ kind: 'final', renderHistoryId: 'render-1' });
+      expect(final.frameSources[final.frames[1]]).toMatchObject({ kind: 'shot' });
+    });
+
+    it.skipIf(!ffmpeg)('refuses a shot with neither a clip nor a still, naming the shot, and an unknown shot', { timeout: 60000 }, async () => {
+      const id = await shotProject();
+      await expect(kit.capturePublishKitFrame(id, 0, { sceneId: 'shot-empty' })).rejects.toMatchObject({ status: 422, code: 'NO_SHOT_MEDIA', message: expect.stringContaining('Shot 3 · Bridge') });
+      await expect(kit.capturePublishKitFrame(id, 0, { sceneId: 'missing' })).rejects.toMatchObject({ status: 404 });
+      expect((await projects.getProject(id)).publishKit?.frames ?? []).toEqual([]);
+    });
+
+    it.skipIf(!ffmpeg)('describes each source for the picker with its frame rate', { timeout: 60000 }, async () => {
+      const id = await shotProject({ final: true });
+      expect(await kit.describePublishFrameSource(id)).toMatchObject({ kind: 'final', fps: 1, durationSec: 36, src: `/api/music-video/${id}/publish-kit/video?render=render-1` });
+      expect(await kit.describePublishFrameSource(id, 'shot-clip')).toMatchObject({ kind: 'clip', fps: 4, src: expect.stringMatching(/^\/data\/videos\/shot-clip-/) });
+      expect(await kit.describePublishFrameSource(id, 'shot-still')).toMatchObject({ kind: 'still', fps: null, src: expect.stringMatching(/^\/data\/images\/shot-still-/) });
+      await expect(kit.describePublishFrameSource(id, 'shot-empty')).rejects.toMatchObject({ code: 'NO_SHOT_MEDIA' });
+    });
+  });
+
   it('refuses to build before there is a final render', async () => {
     const { id } = await projects.createProject({ name: 'Unrendered' });
     await expect(kit.startPublishKitBuild(id)).rejects.toMatchObject({ status: 409, code: 'NO_FINAL_RENDER' });

@@ -238,9 +238,9 @@ export default function useMusicVideoPublishKit({ project, replaceProject } = {}
   };
 
   // The API request uses its default error toast; catch only settles this button action.
-  const captureFrame = (atSec) => {
+  const captureFrame = (atSec, sceneId = null) => {
     setCapturingFrame(true);
-    return captureMusicVideoPublishFrame(projectId, atSec).then(apply).catch(() => null).finally(() => setCapturingFrame(false));
+    return captureMusicVideoPublishFrame(projectId, atSec, sceneId).then(apply).catch(() => null).finally(() => setCapturingFrame(false));
   };
 
   const setVerticalMode = (mode) => {
