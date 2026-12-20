@@ -9,6 +9,7 @@ import { FormField } from '../components/ui/FormField';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import useListResource from '../hooks/useListResource.js';
 import ListLoadError from '../components/ui/ListLoadError';
+import toast from '../components/ui/Toast';
 
 const ICONS = {
   layers: Layers,
@@ -25,6 +26,10 @@ function TemplatesContent() {
   const selectedId = searchParams.get('template');
   const [appName, setAppName] = useState('');
   const [targetPath, setTargetPath] = useState('');
+  const [uiPort, setUiPort] = useState('');
+  const [apiPort, setApiPort] = useState('');
+  const [createGitHubRepo, setCreateGitHubRepo] = useState(false);
+  const [githubOrg, setGithubOrg] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState(null);
 
@@ -50,6 +55,10 @@ function TemplatesContent() {
   useEffect(() => {
     setAppName('');
     setTargetPath('');
+    setUiPort('');
+    setApiPort('');
+    setCreateGitHubRepo(false);
+    setGithubOrg('');
     setError(null);
   }, [selectedId]);
 
@@ -67,7 +76,11 @@ function TemplatesContent() {
     const result = await createFromTemplate({
       templateId: selectedTemplate.id,
       name: appName,
-      targetPath
+      targetPath,
+      ...(selectedTemplate.ports?.ui && uiPort !== '' && { uiPort: Number(uiPort) }),
+      ...(selectedTemplate.ports?.api && apiPort !== '' && { apiPort: Number(apiPort) }),
+      ...(createGitHubRepo && { createGitHubRepo: true }),
+      ...(createGitHubRepo && githubOrg.trim() && { githubOrg: githubOrg.trim() })
     }, { silent: true }).catch(err => ({ error: err.message }));
 
     setCreating(false);
@@ -75,6 +88,13 @@ function TemplatesContent() {
     if (result.error) {
       setError(result.error);
       return;
+    }
+
+    // The app is registered even when a step fails (HTTP 200), so report the
+    // failures instead of navigating away as if setup fully succeeded.
+    const failed = (result?.steps || []).filter(s => s.status === 'error');
+    if (failed.length) {
+      toast.error(`App created, but: ${failed.map(s => `${s.name} failed${s.error ? ` (${s.error})` : ''}`).join('; ')}`);
     }
 
     navigate('/apps');
@@ -149,6 +169,31 @@ function TemplatesContent() {
                 App will be created at: {targetPath ? `${targetPath}/${appName || 'app-name'}` : '...'}
               </p>
             </div>
+
+            {(selectedTemplate.ports?.ui || selectedTemplate.ports?.api) && (
+              <div className="grid grid-cols-2 gap-4">
+                {selectedTemplate.ports?.ui && (
+                  <FormField label="UI Port">
+                    <input type="number" min="1" max="65535" value={uiPort} onChange={(e) => setUiPort(e.target.value)} placeholder="Auto-allocate" className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden" />
+                  </FormField>
+                )}
+                {selectedTemplate.ports?.api && (
+                  <FormField label="API Port">
+                    <input type="number" min="1" max="65535" value={apiPort} onChange={(e) => setApiPort(e.target.value)} placeholder="Auto-allocate" className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden" />
+                  </FormField>
+                )}
+              </div>
+            )}
+
+            <label className="flex items-center gap-2 text-sm text-gray-300">
+              <input type="checkbox" checked={createGitHubRepo} onChange={(e) => setCreateGitHubRepo(e.target.checked)} />
+              Create private GitHub repository
+            </label>
+            {createGitHubRepo && (
+              <FormField label="GitHub Organization / Owner">
+                <input type="text" value={githubOrg} onChange={(e) => setGithubOrg(e.target.value)} placeholder="Optional (defaults to your account)" className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden" />
+              </FormField>
+            )}
 
             {error && (
               <div role="alert" className="p-3 bg-port-error/20 border border-port-error rounded-lg text-port-error text-sm">

@@ -167,13 +167,15 @@ router.get('/templates', asyncHandler(async (req, res) => {
 
 // POST /api/scaffold/templates/create - User-friendly template creation
 router.post('/templates/create', asyncHandler(async (req, res) => {
-  const { templateId, name, targetPath } = validateRequest(scaffoldTemplateCreateBodySchema, req.body);
+  const { templateId, name, targetPath, ...options } = validateRequest(scaffoldTemplateCreateBodySchema, req.body);
 
-  // Map to scaffold endpoint format
+  // Map to scaffold endpoint format; undefined options are dropped by JSON-less
+  // forwarding and re-defaulted by scaffoldSchema.
   const scaffoldData = {
     name,
     template: templateId,
-    parentDir: targetPath
+    parentDir: targetPath,
+    ...options
   };
 
   // Reuse scaffold logic
