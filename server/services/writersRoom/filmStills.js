@@ -12,24 +12,31 @@
  */
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filmScript, filmSpeakerName, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { frameSize } from '../../lib/film/filmFrame.js';
+import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { composeShotPrompt, scriptShotPrompt } from '../../lib/film/filmShotPrompt.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
-import { buildPlaceByKey, buildCharByKey, buildScenePromptParts, matchSceneCharacters, matchScenePlace } from '../../lib/scenePrompt.js';
+import { isEditCapableMode, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
+import { fitLocalImageSize, localImageInputLimits } from '../../lib/localImageInputRules.js';
+import { promptAddition } from '../../lib/modelInput.js';
+import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
+import { IMAGE_REFERENCE_REQUEST_LIMIT } from '../../lib/referenceLimits.js';
 import { estimateAgyImageCost, estimateGrokImagineCost } from '../../lib/modelPricing.js';
 import { buildFalImageRequest } from '../../lib/falImageModels.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 
 const fail = (message, status = 422, code = 'FILM_STILLS') => new ServerError(message, { status, code });
 
-/** The prompt a shot's still is rendered from: the director's saved one (#24564), else direction or heading with the action. */
+/** The text a shot's still is rendered from: the director's saved prompt (#24564), else the script's own wording the shot panel starts from. */
 function shotVisual(shot, saved) {
   if (typeof saved === 'string' && saved.trim()) return { text: saved.trim(), composed: false };
-  return { text: [shot.direction || shot.heading, shot.action].filter(Boolean).join('\n'), composed: true };
+  return { text: scriptShotPrompt(shot), composed: true };
 }
 
 /**
- * The shots a batch renders, each with its composed prompt and labelled additions (world style,
- * title, place and cast), checked against the saved draft the panel read. `shotIds` absent means
+ * The shots a batch renders, each with the prompt the shot panel composes (`composeShotPrompt`),
+ * its labelled additions (world style, title, place and cast) and the cast's reference sheets,
+ * checked against the saved draft the panel read. `shotIds` absent means
  * every timed shot without a picture. A provisional shot has no SHOT note to file a take under.
  */
 export function filmStillsPlan(work, body, input, { characters = [], places = [] } = {}) {
@@ -52,20 +59,19 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
   } else {
     shots = plan.scenes.filter(shot => stable.has(shot.sceneId) && !shot.takes.length);
   }
-  const charByKey = buildCharByKey(characters);
-  const placeByKey = buildPlaceByKey(places);
   const style = work.imageStyle?.prompt || '';
   return {
     draftId: active.id,
+    frame: frameSize(active.finishing?.frame),
     negativePrompt: work.imageStyle?.negativePrompt || '',
     shots: shots.map((shot) => {
       const visual = shotVisual(shot, active.finishing?.shots?.[shot.sceneId]?.prompt);
-      const speakers = [...shot.dialogue, ...shot.narration].map(line => filmSpeakerName(line.name));
-      const { prompt, additions } = buildScenePromptParts(work.title, { visualPrompt: visual.text },
-        matchSceneCharacters(speakers, charByKey), style, matchScenePlace(shot.heading, placeByKey));
+      const { prompt, additions, referenceFiles, references } = composeShotPrompt({
+        title: work.title, shot, text: visual.text, worldStyle: style, characters, places,
+      });
       return {
         shotId: shot.sceneId, number: shot.number, heading: shot.heading, direction: shot.direction,
-        hasTake: shot.takes.length > 0, composed: visual.composed, prompt, promptAdditions: additions,
+        hasTake: shot.takes.length > 0, composed: visual.composed, prompt, promptAdditions: additions, referenceFiles, references,
       };
     }),
   };
@@ -111,18 +117,54 @@ async function loadStillsInput(workId, input) {
   return { plan, target, settings };
 }
 
-const stillBody = (plan, shot, { mode, local, cloud }) => ({
-  mode, ...(local ? { modelId: local.id } : {}), ...(cloud ? { cloudModel: cloud.modelId } : {}),
-  prompt: shot.prompt, promptAdditions: shot.promptAdditions,
-  ...(plan.negativePrompt ? { negativePrompt: plan.negativePrompt } : {}),
-});
+/** How many reference images one still takes on this renderer; 0 for one that takes none. */
+function referenceCapacity({ mode, local, cloud }) {
+  if (!isEditCapableMode(mode)) return 0;
+  if (mode === IMAGE_GEN_MODE.LOCAL) return localImageInputLimits(local).maxReferences;
+  return Math.min(maxInputImages(mode, cloud?.modelId) ?? IMAGE_REFERENCE_REQUEST_LIMIT, IMAGE_REFERENCE_REQUEST_LIMIT);
+}
+
+/**
+ * The cast's sheets this renderer can attach, and the ones it cannot: past its limit, or a file no
+ * longer in the gallery. A renderer that takes no references renders without them.
+ */
+function splitReferences(shot, target) {
+  const capacity = referenceCapacity(target);
+  const sent = [];
+  const skipped = [];
+  for (const reference of shot.references) {
+    const exists = Boolean(resolveGalleryImage(reference.filename) || resolveImageInputPath(reference.filename));
+    if (!exists) skipped.push({ ...reference, reason: 'missing' });
+    else if (sent.length >= capacity) skipped.push({ ...reference, reason: 'unsupported' });
+    else sent.push(reference);
+  }
+  return { sent, skipped };
+}
+
+/** The request one still is rendered from: the film's frame size, the panel's prompt and the cast's reference sheets. */
+function stillBody(plan, shot, target) {
+  const { mode, local, cloud } = target;
+  const { sent } = splitReferences(shot, target);
+  // A reference chip carries the sheet it attaches, so the preview shows it beside the text additions.
+  const sheets = sent.map(({ name, filename }, index) => ({
+    ...promptAddition(`reference-sheet-${index + 1}`, `Reference sheet: ${name}`, `Sent as a reference image with this still: ${filename}`),
+    referenceImages: [filename],
+  }));
+  return {
+    mode, ...(local ? { modelId: local.id } : {}), ...(cloud ? { cloudModel: cloud.modelId } : {}),
+    ...(local ? fitLocalImageSize(local, plan.frame) : plan.frame),
+    prompt: shot.prompt, promptAdditions: [...shot.promptAdditions, ...sheets],
+    ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}),
+    ...(plan.negativePrompt ? { negativePrompt: plan.negativePrompt } : {}),
+  };
+}
 
 /** What the batch would send, per shot, without queueing anything. */
 export async function previewFilmStills(workId, input) {
   const { plan, target } = await loadStillsInput(workId, input);
   const { previewImagePrompt } = await import('../imageGen/promptPreview.js');
   const shots = await mapWithConcurrency(plan.shots, 4, async shot => ({
-    ...shot, ...(await previewImagePrompt(stillBody(plan, shot, target))),
+    ...shot, skippedReferences: splitReferences(shot, target).skipped, ...(await previewImagePrompt(stillBody(plan, shot, target))),
   }));
   const usd = perImageUsd(target);
   return {
