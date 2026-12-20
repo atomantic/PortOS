@@ -1,7 +1,7 @@
 /** Prepare a Video Timeline from a saved screenplay or one of its chapters. */
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filmScript } from '../../lib/film/filmScript.js';
+import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
@@ -46,8 +46,9 @@ export function filmChapterCutPlan(work, body, input, history) {
   if (!shots.length) throw invalid('Add timed shots before preparing this cut.');
   const byFilename = new Map(history.filter(entry => entry?.id && entry.filename).map(entry => [entry.filename, entry]));
   const segments = shots.map(shot => {
-    const take = shot.takes[0];
-    if (!take) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
+    if (!shot.takes.length) throw invalid(`Shot ${shot.sceneId} has no saved take.`);
+    const take = filmDefaultTake(shot);
+    if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
     const filename = take.src.split('/').at(-1);
     const durationSec = rounded(shot.endSec - shot.startSec);
     if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec };

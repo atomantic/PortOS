@@ -6,6 +6,7 @@ import FilePickerButton from '../ui/FilePickerButton.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
+import { filmDefaultTake } from '../../lib/filmScript.js';
 
 function Picture({ take, thumbnail = false }) {
   const url = useFileObjectUrl(take.file);
@@ -39,7 +40,7 @@ export default function FilmShotEditor({
   const [candidate, setCandidate] = useState(null);
   const visible = choices.filter(item => matches(item, group));
   const preview = visible.find(item => keyOf(item) === candidate) ?? visible[0];
-  const current = shot.takes[0];
+  const current = filmDefaultTake(shot);
   const selected = preview && !preview.file && preview.src === current?.src;
   const skip = t => {
     const next = scenes.findLast(scene => scene.startSec <= t);

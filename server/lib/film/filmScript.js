@@ -157,6 +157,14 @@ export function filmSpokenLines(scenes) {
 
 export const filmSpeakers = (scenes) => [...new Set(filmSpokenLines(scenes).map(line => line.speaker))];
 
+/**
+ * The saved take a shot uses: the first whose review is not "rejected", or null.
+ * `{ kind: 'still' }` looks for a still image specifically.
+ */
+export function filmDefaultTake(shot, { kind } = {}) {
+  return (shot?.takes ?? []).find(item => item.review !== 'rejected' && (kind !== 'still' || !item.video)) ?? null;
+}
+
 // Film plays the first linked take. Move only the note contents, leaving
 // cues, indentation and line endings in place even with interleaved action.
 export function chooseFilmTake(body, shot, src) {
