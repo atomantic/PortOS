@@ -221,6 +221,7 @@ export {
   prepareMusicVideoSharingCopy,
   musicVideoSharingCopyDownloadUrl,
   captureMusicVideoPublishFrame,
+  getMusicVideoPublishFrameSource,
 } from './apiMusicVideoPublishing.js';
 export {
   startMusicVideoRevision,

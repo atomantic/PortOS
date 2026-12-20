@@ -69,7 +69,10 @@ export const musicVideoPromotionPlanSchema = z.object({
   days: z.number().int().min(1).max(30).optional(),
 }).strict();
 
-export const musicVideoPublishFrameSchema = z.object({ atSec: z.number().finite().min(0) }).strict();
+// `sceneId` takes the frame from that shot's selected clip (or its still) instead of the final render.
+const frameSceneIdSchema = z.string().min(1).max(200);
+export const musicVideoPublishFrameSchema = z.object({ atSec: z.number().finite().min(0), sceneId: frameSceneIdSchema.optional() }).strict();
+export const musicVideoPublishFrameSourceQuerySchema = z.object({ sceneId: frameSceneIdSchema.optional() }).strict();
 
 export const musicVideoPublishKitBuildSchema = z.object({
   loudnessPreset: z.enum(['as-mixed', 'web']).default('as-mixed'),
