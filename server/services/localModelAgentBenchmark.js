@@ -88,7 +88,7 @@ const validateProvider = (provider, target, backend) => {
  * takes: a 10-minute run on the same runtime would otherwise contend with them
  * and corrupt both sets of timings. Refuses with 409 instead of waiting.
  *
- * @param {{backend:'llama'|'mtplx'|'ollama'|'ollama-coder'|'claude-ollama'|'splash'|'splash-qwen4'|'mkserve', modelId:string, timeoutMs?:number}} options
+ * @param {{backend:keyof typeof LOCAL_TUI_AGENT_BENCHMARK_TARGETS, modelId:string, timeoutMs?:number}} options
  */
 export async function runOpenCodeAgentBenchmark({ backend, modelId, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const target = targetFor(backend, modelId);

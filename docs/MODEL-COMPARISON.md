@@ -20,6 +20,8 @@ The X axis can also be **Output (decode) speed (tokens/s)**, **Prefill speed (to
 
 The restored historical Artificial Analysis observations retain their original retrieval dates and versions. Refreshed public chart values record their actual retrieval time, collection page and publisher-estimated status. Dated checkpoints and named releases (such as Kimi K2 Thinking or Qwen Max) retain distinct identities. The main index prefers newer observations of an identical configuration. These are public external measurements, not tests run by this PortOS instance.
 
+For Muse Glimmer 1.5 30B, Qwen4 35B-A3B, and Inkling 2 Mini, select **Artificial Analysis Intelligence Index v5.1** to compare the same version. Their separate published Terminal-Bench 4.1 and FrontierCode-AA 2.0 results remain source observations. Neither set of scores is a measurement of a local quantization. Muse Glimmer 1.5 is an optional Ollama Library install requiring Ollama 0.40.25 or newer; it does not change any default model.
+
 ## Research and persistence
 
 **Research all gaps** and **Research selected** expose the CoS on-demand research task. **Research selected** scopes the investigation strictly to models currently enabled in the comparison selector, while **Research all gaps** checks all coverage gaps across your selectable providers.

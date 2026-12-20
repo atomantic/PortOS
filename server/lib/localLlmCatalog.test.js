@@ -76,6 +76,17 @@ describe('localLlmCatalog', () => {
       expect(gemmaLms.id).toBe('lmstudio-community/gemma-4-12B-it-GGUF');
     });
 
+    it('offers Muse Glimmer 1.5 as an optional Ollama coding model', () => {
+      const glimmer = getCatalog('ollama', []).find(entry => entry.key === 'muse-glimmer-1.5-30b');
+      expect(glimmer).toMatchObject({
+        id: 'muse-glimmer-1.5:30b', category: 'coding', contextLength: 1048576, installed: false,
+      });
+      expect(glimmer.note).toContain('Ollama 0.40.25');
+      expect(findCatalogEntryForInstalledModel('ollama', 'muse-glimmer-1.5:latest')).toMatchObject({
+        key: glimmer.key, installed: true,
+      });
+    });
+
     it('only includes entries that ship a build for the backend', () => {
       expect(getCatalog('ollama').length).toBe(LOCAL_LLM_CATALOG.filter((e) => e.ollama).length);
     });

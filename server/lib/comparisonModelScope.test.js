@@ -42,6 +42,28 @@ describe('catalogSlugForProviderModel', () => {
     }
   });
 
+  it('keeps the Muse Glimmer releases distinct and links local coding peers to public evidence', async () => {
+    const catalog = JSON.parse(await readFile(join(root, 'data.reference/model-comparison.json'), 'utf8'));
+    for (const [tag, model, index, terminalBench, frontierCode] of [
+      ['muse-glimmer-1.5:30b', 'muse-glimmer-1.5', 31, 34.8, 26.2],
+      ['qwen4:35b-a3b', 'qwen4-35b-a3b', 24, 21.2, 16.1],
+      ['inkling-2-mini:26b-a5b-nvfp4', 'inkling-2-mini', 19, 5.6, 15.1],
+    ]) {
+      expect(catalogSlugForProviderModel(tag)).toBe(model);
+      const rows = catalog.observations.filter(row => row.model === model);
+      for (const [benchmark, value] of [
+        ['Artificial Analysis Intelligence Index v5.1', index],
+        ['Terminal-Bench 4.1', terminalBench],
+        ['FrontierCode-AA 2.0', frontierCode],
+      ]) {
+        expect(rows).toContainEqual(expect.objectContaining({
+          benchmark, quality: expect.objectContaining({ value }), tokensPerSecond: null,
+        }));
+      }
+    }
+    expect(catalogSlugForProviderModel('muse-glimmer:30b')).not.toBe('muse-glimmer-1.5');
+  });
+
   it('gives a local build no benchmark identity unless its entry declares one', () => {
     // These are all real catalog entries — the mappings a textual rule would
     // invent are simply wrong: `-Reasoning` is model identity, not an effort

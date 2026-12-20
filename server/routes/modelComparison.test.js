@@ -23,6 +23,7 @@ let seed;
 let observation;
 let providers;
 
+const aa51Anchor = 'Artificial Analysis Intelligence Index v5.1';
 const astraAnchor = 'Artificial Analysis Intelligence Index v5.0.2';
 const summaryPath = '/comparison?view=summary';
 // Parse the ~3 MB shipped seed once per file instead of re-reading and parsing it in every beforeEach.
@@ -98,7 +99,7 @@ it('serves one summary anchor with a current fallback and preserves the full res
   expect(summary.body).toEqual({
     schemaVersion: 1,
     inventory: full.body.inventory,
-    anchors: [astraAnchor, CURRENT_COMPARISON_ANCHOR, COMPARISON_ANCHOR],
+    anchors: [aa51Anchor, astraAnchor, CURRENT_COMPARISON_ANCHOR, COMPARISON_ANCHOR],
     composite: expect.objectContaining({ anchor: CURRENT_COMPARISON_ANCHOR, methods: expect.any(Array) }),
   });
   expect(unknown.body).toEqual(summary.body);
@@ -108,6 +109,24 @@ it('serves one summary anchor with a current fallback and preserves the full res
   expect(full.body.composite).not.toHaveProperty('methods');
   expect(full.body.currentComposite).not.toHaveProperty('methods');
   expect(buildModelComparisonComposite).toHaveBeenCalledTimes(2);
+});
+
+it('shows like-version public reference scores without claiming local speed', async () => {
+  providers = [{
+    id: 'ollama', name: 'Ollama', servicePlan: 'local',
+    models: ['muse-glimmer-1.5:30b', 'qwen4:35b-a3b', 'inkling-2-mini:26b-a5b-nvfp4'],
+  }];
+  const result = await request(app).get(summaryPath + '&anchor=' + encodeURIComponent(aa51Anchor));
+  expect(result.status).toBe(200);
+  expect(result.body.composite.anchor).toBe(aa51Anchor);
+  for (const [model, value] of [
+    ['muse-glimmer-1.5:30b', 31], ['qwen4:35b-a3b', 24], ['inkling-2-mini:26b-a5b-nvfp4', 19],
+  ]) {
+    expect(result.body.composite.rows).toContainEqual(expect.objectContaining({
+      model, localInference: true, quality: expect.objectContaining({ value, estimated: true }),
+      tokensPerSecond: null,
+    }));
+  }
 });
 
 it('reuses the same composite for concurrent and repeated requests with unchanged inputs', async () => {
