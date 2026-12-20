@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { cancelFalRequest, submitFalRequest, awaitFalCompletion, createFalRequestEntry, hostFalDataUri } from './falQueue.js';
+import { cancelFalRequest, submitFalRequest, awaitFalCompletion, createFalRequestEntry, hostFalDataUri, readCompletedFalResult } from './falQueue.js';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -345,5 +345,70 @@ describe('hostFalDataUri', () => {
     })).rejects.toThrow(/HTTP 400/);
 
     expect(callCount).toBe(1);
+  });
+});
+
+describe('fal.ai unread response bodies', () => {
+  const dummyDataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const bodyWithCancel = () => ({ cancel: vi.fn(async () => {}) });
+
+  it.each([200, 502])('hostFalDataUri cancels the PUT response body on HTTP %i', async (putStatus) => {
+    const putBody = bodyWithCancel();
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      if (url.includes('/storage/upload/initiate')) {
+        return { ok: true, status: 200, json: async () => ({ upload_url: 'https://fal.media/upload/target', file_url: 'https://fal.media/files/u.png' }) };
+      }
+      if (opts.method === 'PUT') return { ok: putStatus === 200, status: putStatus, body: putBody };
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+
+    await hostFalDataUri({ apiKey: 'test-key', dataUri: dummyDataUri, fileName: 'test-img', maxRetries: 0 }).catch(() => {});
+
+    expect(putBody.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('hostFalDataUri cancels the failed initiate response body before throwing', async () => {
+    const initiateBody = bodyWithCancel();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 400, body: initiateBody, json: async () => ({}) })));
+
+    await expect(hostFalDataUri({ apiKey: 'test-key', dataUri: dummyDataUri, fileName: 'test-img', maxRetries: 0 }))
+      .rejects.toThrow('fal.ai upload could not start: HTTP 400');
+
+    expect(initiateBody.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('awaitFalCompletion cancels the status response body on HTTP error', async () => {
+    vi.useFakeTimers();
+    const statusBody = bodyWithCancel();
+    const entry = createFalRequestEntry('test-key');
+    entry.cancelUrl = 'https://queue.fal.run/example/requests/abc/cancel';
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 400, body: statusBody })));
+    const start = Date.now();
+    const poll = awaitFalCompletion({
+      entry, statusUrl: 'https://queue.fal.run/example/requests/abc/status', apiKey: 'test-key',
+      deadline: start + 60_000, timeoutMs: 60_000,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(statusBody.cancel).toHaveBeenCalled();
+    entry.aborted = true;
+    entry.controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    await poll;
+  });
+
+  it('readCompletedFalResult rejects promptly when aborted during transient retry backoff', async () => {
+    const controller = new AbortController();
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      setTimeout(() => controller.abort(), 10);
+      return { ok: false, status: 503, body: bodyWithCancel() };
+    }));
+
+    const start = Date.now();
+    await expect(readCompletedFalResult('https://queue.fal.run/example/requests/abc', {
+      signal: controller.signal,
+      deadline: Date.now() + 30_000,
+      label: 'result retrieval',
+    })).rejects.toThrow();
+    expect(Date.now() - start).toBeLessThan(350);
   });
 });
