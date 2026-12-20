@@ -3,6 +3,7 @@ import { useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
 import { formatCount } from '../../lib/formatters.js';
 import LlmRouteNote from './LlmRouteNote.jsx';
+import { Link } from '../../lib/router/index.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
 import { Film, Music, Activity, Image as ImageIcon, Video, Wand2, X } from '../icons';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
@@ -88,13 +89,21 @@ export function PlanActions({ project, busy, onPlan, onAutoArrange }) {
   // planning blindly would stack a second full-song plan on top of it.
   const [choosing, setChoosing] = useState(false);
   const choose = (mode) => { setChoosing(false); onPlan(mode); };
+  // Synced shots are timed by the storyboard panels; a plan or re-arrange here is rewritten by the next sync.
+  const followsBoard = project.storyboardSync === true;
   return (
     <div className={groupCls}>
-      <button onClick={() => (sceneCount > 0 ? setChoosing(true) : onPlan())} disabled={busy.planning || !project.audioAnalysis}
-        title={!project.audioAnalysis ? 'Analyze the track first' : 'AI-plan bounded shots per song section, cut on timed lyrics, phrases and beats'}
+      <button onClick={() => (sceneCount > 0 ? setChoosing(true) : onPlan())} disabled={busy.planning || !project.audioAnalysis || followsBoard}
+        title={followsBoard ? 'Shots follow the storyboard' : !project.audioAnalysis ? 'Analyze the track first' : 'AI-plan bounded shots per song section, cut on timed lyrics, phrases and beats'}
         className={buttonCls}>
         <Wand2 size={15} /> {busy.planning ? 'Planning…' : 'AI Plan'}
       </button>
+      {followsBoard && (
+        <p role="note" className="basis-full text-xs text-port-text-muted">
+          This video's shots follow its storyboard. Change the panels in the{' '}
+          <Link to={`/music-video/${encodeURIComponent(project.id)}/board`} className="underline">storyboard</Link>, or stop keeping shots in sync first.
+        </p>
+      )}
       <LlmRouteNote route={project.automation?.routes?.plan} />
       {choosing && !busy.planning && (
         <div role="group" aria-label="Plan mode" className="flex flex-wrap items-center gap-2 text-sm">
@@ -111,12 +120,14 @@ export function PlanActions({ project, busy, onPlan, onAutoArrange }) {
         </div>
       )}
       <button onClick={onAutoArrange}
-        disabled={busy.arranging || !project.audioAnalysis || sceneCount === 0}
-        title={!project.audioAnalysis
-          ? 'Analyze the track first'
-          : sceneCount === 0
-            ? 'Add scenes first'
-            : 'Distribute scenes across song sections by energy'}
+        disabled={busy.arranging || !project.audioAnalysis || sceneCount === 0 || followsBoard}
+        title={followsBoard
+          ? 'Shots follow the storyboard'
+          : !project.audioAnalysis
+            ? 'Analyze the track first'
+            : sceneCount === 0
+              ? 'Add scenes first'
+              : 'Distribute scenes across song sections by energy'}
         className={buttonCls}>
         <Wand2 size={15} /> {busy.arranging ? 'Arranging…' : 'Auto-arrange'}
       </button>

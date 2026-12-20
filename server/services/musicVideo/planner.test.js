@@ -389,6 +389,22 @@ describe('planProject', () => {
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
+  it('409s PLAN_FOLLOWS_STORYBOARD before any LLM or write when the shots follow a storyboard', async () => {
+    getProject.mockResolvedValue(makeProject({ storyboardId: 'sb-1', storyboardSync: true }));
+    await expect(planProject('mv-1', { seedPrompts: true })).rejects.toMatchObject({ status: 409, code: 'PLAN_FOLLOWS_STORYBOARD' });
+    expect(addProjectScenes).not.toHaveBeenCalled();
+    expect(mutateProjectRecord).not.toHaveBeenCalled();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
+
+  it('plans a video whose storyboard is linked but not kept in sync', async () => {
+    getProject.mockResolvedValue(makeProject({ storyboardId: 'sb-1', storyboardSync: false }));
+    addProjectScenes.mockResolvedValue(freshProjectResult());
+    const result = await planProject('mv-1', { seedPrompts: false });
+    expect(addProjectScenes).toHaveBeenCalledTimes(1);
+    expect(result.scenesAdded).toBe(3);
+  });
+
   it('plans normally under mode "require" when the board is empty', async () => {
     getProject.mockResolvedValue(makeProject({ scenes: [] }));
     addProjectScenes.mockResolvedValue(freshProjectResult());

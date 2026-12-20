@@ -47,6 +47,7 @@ import { effortArg, recordLlmRoute, resolveMusicVideoLlm } from './llmRoute.js';
 import { directShots, planShots, resolveClipCapacitySec, validSections } from './shots/shotPlan.js';
 import { addProjectScenes, mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
+import { boardFollowsShots } from '../storyboards/followShots.js';
 import { productionFeedbackContext } from './productionReview.js';
 import { parseShotCamera, planShotCameras, shotCameraPromptSection } from './shots/shotCamera.js';
 import { getCameraMovement } from '../../lib/cameraMovements.js';
@@ -374,6 +375,10 @@ async function tryProposeScenePrompts(project, shots, { providerId, model, effor
  */
 export async function planProject(id, { seedPrompts = true, providerId, model, effort, directive, mode = 'append' } = {}) {
   const project = await requireProject(id);
+  // The storyboard sync rewrites shots from its panels on the next board edit, so a plan here would not survive.
+  if (boardFollowsShots(project)) {
+    throw new ServerError("This video's shots follow its storyboard. Change the panels in the storyboard, or stop keeping shots in sync first.", { status: 409, code: 'PLAN_FOLLOWS_STORYBOARD' });
+  }
   const scenesBasis = canonicalSnapshotChecksum(project.scenes || []);
   const existingCount = (project.scenes || []).length;
   if (mode === 'require' && existingCount > 0) {

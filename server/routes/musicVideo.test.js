@@ -1182,6 +1182,14 @@ describe('musicVideo routes', () => {
       expect(r.body.code).toBe('PLAN_MODE_REQUIRED');
     });
 
+    it('surfaces the 409 PLAN_FOLLOWS_STORYBOARD the planner raises for a synced video', async () => {
+      const { ServerError } = await import('../lib/errorHandler.js');
+      planProject.mockRejectedValueOnce(new ServerError('follows', { status: 409, code: 'PLAN_FOLLOWS_STORYBOARD' }));
+      const r = await request(app).post('/api/music-video/mv-1/plan');
+      expect(r.status).toBe(409);
+      expect(r.body.code).toBe('PLAN_FOLLOWS_STORYBOARD');
+    });
+
     it('rejects an unknown mode', async () => {
       const r = await request(app).post('/api/music-video/mv-1/plan').send({ mode: 'merge' });
       expect(r.status).toBe(400);
