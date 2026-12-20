@@ -597,6 +597,9 @@ describe('codex provider — image harvest', () => {
     expect({ width, height }).toEqual({ width: 640, height: 360 });
     const sidecar = JSON.parse(await readFile(join(FAKE_IMAGES_DIR, `${job.generationId}.metadata.json`), 'utf8'));
     expect(sidecar.aspectConformed).toEqual({ from: '640x640', to: '640x360' });
+    // #24585: the ask beside the crop, in the shape the Music Video take copies.
+    expect(sidecar.requested).toEqual({ width: 1600, height: 900 });
+    expect(sidecar.deliveryShortfall).toEqual({ aspectCrop: { from: '640x640', to: '640x360' } });
   });
 
   it('harvests the exec-named PNG emitted by newer Codex image tools', async () => {

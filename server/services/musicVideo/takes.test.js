@@ -331,3 +331,19 @@ describe('copies of the selected clip replace it', () => {
     expect(take).not.toHaveProperty('sequence');
   });
 });
+
+// #24585: a take keeps the shortfall its asset was delivered with; a clean or malformed one files none.
+describe('delivery shortfall on a filed take', () => {
+  const project = () => ({ id: 'p', scenes: [{ sceneId: 's1', order: 0, takes: [] }] });
+  it('copies a valid shortfall onto the take and omits it otherwise', () => {
+    const shortfall = { resolution: { asked: '720p', width: 720, height: 416 }, seconds: { asked: 10, delivered: 6 } };
+    const { appended } = appendSceneTakes(project(), 's1', [
+      { kind: 'video', assetId: 'clip-1', source: 'generated', deliveryShortfall: shortfall },
+      { kind: 'video', assetId: 'clip-2', source: 'generated', deliveryShortfall: null },
+      { kind: 'video', assetId: 'clip-3', source: 'generated', deliveryShortfall: { seconds: { asked: 'x' } } },
+    ]);
+    expect(appended[0].deliveryShortfall).toEqual(shortfall);
+    expect('deliveryShortfall' in appended[1]).toBe(false);
+    expect('deliveryShortfall' in appended[2]).toBe(false);
+  });
+});
