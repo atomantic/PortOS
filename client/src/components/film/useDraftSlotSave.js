@@ -7,7 +7,8 @@ import toast from '../ui/Toast';
 /**
  * `save({ draftId, body, meta, baseRevision })` persists one body. Edits made while a save runs
  * coalesce into the next one, sent with the revision the previous save returned. A 409 drops the
- * edit and calls `onConflict`; any other failure keeps the edit on screen (`pending`, `error`) until
+ * edit, toasts the server's explanation and calls `onConflict` so the caller can adopt the slot
+ * revision that won; any other failure keeps the edit on screen (`pending`, `error`) until
  * `retry()` or a newer edit. `commit(transform, { base, meta })` applies `transform` to the latest
  * desired body (or `base`); a null/identical result is ignored.
  */
@@ -50,6 +51,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
         queued.current = null;
         if (failure.status === 409) {
           outcome = 'conflict';
+          toast.error(`${failure.message || `${latest.current.label} changed elsewhere.`} The latest version is loaded; make your change again.`, { label: `${latest.current.label} changed elsewhere` });
         } else {
           outcome = 'failed';
           kept.current = next;
