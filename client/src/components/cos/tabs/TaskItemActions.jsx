@@ -7,7 +7,7 @@ import { forceSpawnTask, resetSpawnBudgetAndRun } from '../../../services/apiAge
 import { isDeliveryCleanupHeld, isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
 import { MAX_SPAWNS_BLOCKED_CATEGORY, hasSpawnBudgetResetPrerequisite } from '../../../../../server/lib/taskBlockCategories.js';
 
-export default function TaskItemActions({ task, agent, unconfirmed, editing, retryWaiting, deleteConfirmation, budget, onRefresh, onRelaunch, onUnblock, unblocking, onMarkBlocked, onEdit }) {
+export default function TaskItemActions({ task, agent, unconfirmed, editing, retryWaiting, deleteConfirmation, budget, onRefresh, onRelaunch, onUnblock, unblocking, onMarkBlocked, onEdit, editButtonRef }) {
   const { confirming, onConfirmDelete, onCancelDelete, onRequestDelete } = deleteConfirmation;
   const deleteButtonRef = useRef(null);
   const [spawning, setSpawning] = useState(false);
@@ -122,6 +122,7 @@ export default function TaskItemActions({ task, agent, unconfirmed, editing, ret
               </button>
             )}
             <button
+              ref={editButtonRef}
               onClick={onEdit}
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-white transition-colors"
               title="Edit"
