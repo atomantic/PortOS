@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { execGit } from '../../lib/execGit.js';
+import { readClosedClaimReplacement } from './forgeShipment.js';
 import { checkoutIdleMs } from './checkoutIdle.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
@@ -213,7 +214,7 @@ export async function cleanupMerged(repoPath, defaultBranch, merged, { activeAge
  * @returns {Promise<{reaped:string[], held:object[], skipped:{branch:string,reason:string,retryAt?:string}[]}>}
  *   `held` is the live entries the reap could not take, for the caller to report.
  */
-export async function reapSupersededBranches(repoPath, defaultBranch, superseded, { activeAgentIds, claimOwners, cosDir, appId = null } = {}) {
+export async function reapSupersededBranches(repoPath, defaultBranch, superseded, { activeAgentIds, claimOwners, cosDir, appId = null, forgeAccount = null } = {}) {
   const reaped = [];
   const held = [];
   const skipped = [];
@@ -232,12 +233,26 @@ export async function reapSupersededBranches(repoPath, defaultBranch, superseded
       hold(b, { reason: 'verdict-does-not-match-branch' });
       continue;
     }
+    // A closed delivery is not permission to reopen or merge it. Retiring a
+    // duplicate clean branch is different: require both the semantic verdict
+    // and a fresh forge match for its landed replacement.
+    let verifiedReplacement = null;
+    if (b.closedClaimReplacement) {
+      verifiedReplacement = await readClosedClaimReplacement(repoPath, b.branch, { defaultBranch, forgeAccount });
+      if (!verifiedReplacement || verifiedReplacement.mergeCommit !== b.closedClaimReplacement.mergeCommit
+        || verifiedReplacement.baseTip !== verdict.comparedDefaultTip
+        || !Array.isArray(verdict.replacedBy) || !verdict.replacedBy.includes(verifiedReplacement.mergeCommit)) {
+        hold(b, { reason: 'superseded-delivery-unverified' });
+        continue;
+      }
+    }
     const retired = await retireBranch(repoPath, b, {
       claimOwners,
       activeAgentIds,
       appId,
       allowLiveClaim: true,
       superseded: true,
+      verifiedReplacement,
       label: `🔀 branch-reconcile: remove superseded worktree for ${b.branch}`,
       // A worktree outside the managed roots is reachable here and nowhere else —
       // the fresh verdict and a clean tree supply the preservation proof, and the
@@ -368,7 +383,7 @@ async function retireBranch(repoPath, b, opts) {
  * removal needs. The gates and their order are `decideBranchRetirement`'s; this
  * only reads each fact when the decision asks for it.
  */
-async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimIdleMs = STALE_CLAIM_IDLE_MS, allowLiveClaim = false, label, requireCleanWorktree = true, unmanagedIdleMs, prepare, claimOwners, mergedRetirement = false, mergeTarget, forgeAccount = null, appId = null, disposableHead = null, shippedHead = null, claimReserved, superseded = false }) {
+async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimIdleMs = STALE_CLAIM_IDLE_MS, allowLiveClaim = false, label, requireCleanWorktree = true, unmanagedIdleMs, prepare, claimOwners, mergedRetirement = false, mergeTarget, forgeAccount = null, appId = null, disposableHead = null, shippedHead = null, claimReserved, superseded = false, verifiedReplacement = null }) {
   const completionPolicy = await import('../branchCompletionPolicy.js');
   const completionEvidence = () => import('../completedCheckoutEvidence.js');
   const readPolicyHold = async (tip) => {
@@ -376,6 +391,10 @@ async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimId
     if (!superseded || b.openPr) return completionPolicy.readBranchCompletionHold(input);
     const agents = await completionPolicy.readBranchCompletionPolicies({ repoPath, branch: b.branch }).catch(() => null);
     const detail = await completionPolicy.readBranchCompletionHoldDetail({ ...input, agents });
+    if (verifiedReplacement && tip === b.tip && detail.reason === 'pr-completion-review-required') {
+      const current = await execGit(['cat-file', '-e', `${verifiedReplacement.baseTip}^{commit}`], repoPath, { ignoreExitCode: true }).catch(() => null);
+      if (current?.exitCode === 0) return null;
+    }
     return supersededPolicyHold({ hold: detail.reason, superseded, openPr: b.openPr, detail }).hold;
   };
   const readers = {

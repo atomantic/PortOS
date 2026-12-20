@@ -22,6 +22,7 @@ export const actionOn = (actions, key) => actions?.[key] !== false;
 export function filterActionable(inFlight, actions) {
   return inFlight.filter((b) => {
     if (b.openPr?.isDraft) return false;
+    if (b.state === 'COMPARE_SHIPPED_CLAIM') return actionOn(actions, 'cleanupMerged');
     if (b.state === 'ABANDONED_WIP') return actionOn(actions, 'finishAbandoned');
     if (b.state === 'NEEDS_PR') return actionOn(actions, 'openPr');
     if (b.state === 'CONFLICTED') return actionOn(actions, 'resolveConflicts');
@@ -98,6 +99,11 @@ export const driveToMerge = (pr, { mergeHandoff = false, requirements = null } =
 
 // These steps supply both the legacy inline instruction and the batch procedures.
 function endStateSteps(state, actions, { prNumber, worktreePath, collisionPaths, behind, mergeHandoff = false, requirements = null, batch = false } = {}) {
+  if (state === 'COMPARE_SHIPPED_CLAIM') return [['Compare only', [
+    'Read the local commits against the current default branch, not just the merged issue or closed PR. Inspect staged and unstaged changes, untracked files, and any interrupted merge separately. Do not edit, resolve conflicts, push, reopen, merge or remove anything in this checkout.',
+    'If there is a worthwhile difference, report the exact delta and an isolated follow-up; leave the original intact. If all work is redundant, record a SUPERSEDED verdict including the supplied replacement merge SHA and set `comparedDefaultTip` to the supplied default-branch SHA. If the default tip changes before you finish, defer to the next scan. The scheduler handles safe cleanup; do not run cleanup commands yourself.',
+    recordVerdictInstruction(ledgerPath()),
+  ].join(' ')]];
   const canMerge = actionOn(actions, 'autoMerge');
   const merge = () => ['Drive to merge', driveToMerge(prNumber ? String(prNumber) : '<num>', { mergeHandoff, requirements })];
   const stillNeeded = () => [
@@ -179,7 +185,7 @@ export function desiredEndState(state, actions, ctx) {
  */
 export function actionableSignature(actionable) {
   return actionable
-    .map((b) => `${b.branch}:${b.state}:${b.openPr?.number ?? 'none'}${b.tip ? `:${b.tip}` : ''}`)
+    .map((b) => `${b.branch}:${b.state}:${b.openPr?.number ?? 'none'}${b.tip ? `:${b.tip}` : ''}${b.closedClaimReplacement ? `:${b.closedClaimReplacement.baseTip}` : ''}`)
     .sort()
     .join('|');
 }
@@ -247,7 +253,7 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
   const [dispatchLines, requirements] = await Promise.all([
     Promise.all(inFlight.map((b) => dispatchHintLineForBranch(b.branch, repoPath, app?.forgeAccount ?? null))),
     Promise.all(inFlight.map((b) => {
-      if (!app || !actionOn(actions, 'autoMerge')) return null;
+      if (!app || b.state === 'COMPARE_SHIPPED_CLAIM' || !actionOn(actions, 'autoMerge')) return null;
       const base = b.openPr?.baseRefName;
       // Share the default-base cache with claims and PLAN.md runs.
       return readGithubPromptRequirements(app, { base: base === defaultBranch ? null : base });
@@ -259,7 +265,7 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
   }
   // This list is a scan from before dispatch; a claim run can take a branch
   // after it. Each branch's own recheck runs right before its first mutation (#10089).
-  if (appId && inFlight.length) {
+  if (appId && inFlight.some(b => b.state !== 'COMPARE_SHIPPED_CLAIM')) {
     lines.splice(lines.length - 1, 0, '', 'Ownership recheck: immediately before the FIRST edit, commit, rebase, push, merge, PR change, move or removal on a branch below (and again before its merge), run that branch\'s "Recheck" command and require a parsed JSON response with admitted:true. On admitted:false, an HTTP/auth/transport error or unreadable JSON, leave that branch and its checkout untouched and report it as held by a live owner with the returned reason — a live claim run owns it now. A successful Recheck also reserves that branch for this run until it ends, so no claim run can take it mid-mutation.');
   }
   const batch = inFlight.length > 1;
@@ -283,7 +289,12 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
     const pr = b.openPr ? ` — PR #${b.openPr.number} (${b.openPr.mergeable})${b.openPr.url ? ` ${b.openPr.url}` : ''}` : ' — no PR';
     lines.push(`### \`${b.branch}\` [${b.state}]${pr}`);
     if (b.worktreePath) lines.push(`- Worktree: \`${b.worktreePath}\`${b.state === 'ABANDONED_WIP' ? ' (holds UNCOMMITTED work — read it before doing anything)' : ''}`);
-    if (appId) {
+    if (b.closedClaimReplacement) {
+      const { issue, closedPrs, mergedPr, mergeCommit, baseTip } = b.closedClaimReplacement;
+      lines.push(`- Shipped issue #${issue}: merged PR #${mergedPr} (${mergeCommit}); local delivery PR(s) ${closedPrs.map(n => '#' + n).join(', ')} closed without merging.`);
+      lines.push(`- Scanned default tip: ${baseTip}. Scanned local tip: ${b.tip}. Uncommitted paths: ${b.dirtyPaths?.join(', ') || 'none'}.`);
+    }
+    if (appId && b.state !== 'COMPARE_SHIPPED_CLAIM') {
       // `{agentId}` is filled at spawn (`injectReconcileAgentId`): the run has no id yet.
       const payload = JSON.stringify({
         action: 'check', appId, branch: b.branch, ...(b.worktreePath ? { worktreePath: b.worktreePath } : {}),

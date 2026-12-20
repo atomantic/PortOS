@@ -999,3 +999,15 @@ describe('shutdown interruption (#6992)', () => {
     expect(error).toHaveBeenCalledWith(expect.stringContaining('signal SIGSEGV'));
   });
 });
+
+it('compares a closed delivery without instructing the agent to acquire or mutate the branch', async () => {
+  const branch = { branch: 'claim/issue-9', state: 'COMPARE_SHIPPED_CLAIM', tip: 'b'.repeat(40),
+    dirtyPaths: ['src/game.js'], closedClaimReplacement: { issue: 9, closedPrs: [24], mergedPr: 18, mergeCommit: 'a'.repeat(40) } };
+  const prompt = await formatInFlightForPrompt([branch], { defaultBranch: 'main', appId: 'app-1' });
+  expect(prompt).toContain('merged PR #18');
+  expect(prompt).toContain('Uncommitted paths: src/game.js');
+  expect(prompt).toContain('record a SUPERSEDED verdict');
+  expect(prompt).not.toContain('Recheck:');
+  expect(prompt).not.toContain('/do:pr');
+  expect(prompt).not.toContain('gh pr merge');
+});

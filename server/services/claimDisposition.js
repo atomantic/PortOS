@@ -111,7 +111,7 @@ async function verifyQueueOwnership({ task, agent, source, inFlight, target, run
     const worktrees = await listWorktrees(source).catch(() => null);
     if (!Array.isArray(worktrees) || hasLiveWorktreeForIssues(worktrees, priorReleasedIssues)) return false;
     for (const number of priorReleasedIssues) {
-      const disposition = await githubDisposition({ number, target, run });
+      const disposition = await readGithubClaimDisposition({ number, target, run });
       if (disposition.status !== 'verified') return false;
       if (NO_CODE_DISPOSITIONS.has(disposition.disposition) && !isCommitSha(disposition.defaultCommit)) return false;
     }
@@ -194,7 +194,7 @@ function deliveredPr(pr, number, target, defaultBranch, closedAt) {
       && sameRepo(issue.repository?.nameWithOwner, target.fullName));
 }
 
-async function githubDisposition({ number, target, run }) {
+export async function readGithubClaimDisposition({ number, target, run, includeDefaultCommit = false }) {
   const [owner, name] = target.fullName.split('/');
   const raw = await run(['api', 'graphql', '--hostname', target.apiHost, '-f', `query=${CLAIM_QUERY}`,
     '-f', `owner=${owner}`, '-f', `name=${name}`, '-F', `number=${number}`]);
@@ -231,7 +231,8 @@ async function githubDisposition({ number, target, run }) {
   const candidates = [closed.closer, ...events.map(event => event?.source)];
   const pr = candidates.find(candidate => deliveredPr(candidate, number, target, defaultBranch, closed.createdAt));
   if (pr) return { status: 'verified', disposition: 'delivered', issue: number, closedAt: closed.createdAt,
-    changeRequest: pr.number, mergeCommit: pr.mergeCommit.oid, defaultBranch };
+    changeRequest: pr.number, mergeCommit: pr.mergeCommit.oid, defaultBranch,
+    ...(includeDefaultCommit && { defaultCommit: repository.defaultBranchRef?.target?.oid }) };
   // Revalidation can find a fix shipped without a closing-keyword link, or
   // superseding work. A trusted manual closure settles the selected task; it
   // does not prove a particular PR delivered code. An automatic PR closure
@@ -463,7 +464,7 @@ async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false
   if (!numbers?.length) return verifyGithubQueueDisposition({ task, agent, source, target, run });
   const issues = [];
   for (const number of numbers) {
-    const result = await (tracker === 'github' ? githubDisposition : gitlabDisposition)({ number, target, run });
+    const result = await (tracker === 'github' ? readGithubClaimDisposition : gitlabDisposition)({ number, target, run });
     if (result.status !== 'verified') return result;
     issues.push(result);
   }
