@@ -61,8 +61,10 @@ describe('render tier resolution per model family (#16136)', () => {
     expect(choices.map((c) => [c.tier, c.resolution])).toEqual([['draft', '480p'], ['final', '1080p']]);
     expect(choices[0].costUsd).toBeGreaterThan(0);
     expect(choices[1].costUsd).toBeGreaterThan(choices[0].costUsd);
-    // Higgsfield has no price table here, so its tiers carry no price.
-    expect(sceneRenderTierChoices('higgsfield', ctx({})).map((c) => c.costUsd)).toEqual([null, null]);
+    // Higgsfield prices each tier through the same take the batch confirm reads.
+    const higgsfield = sceneRenderTierChoices('higgsfield', ctx({}));
+    expect(higgsfield.map((c) => c.costUsd).every((usd) => usd > 0)).toBe(true);
+    expect(higgsfield[1].costUsd).toBeGreaterThan(higgsfield[0].costUsd);
   });
 });
 
