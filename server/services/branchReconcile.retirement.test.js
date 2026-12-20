@@ -119,6 +119,17 @@ describe('cleanupMerged', () => {
     expect(wt.deleteCompletedLocalBranch).toHaveBeenCalledWith('/repo', 'next/issue-2190', RETIRE_HEAD, expect.objectContaining({ onRetired: expect.any(Function) }));
   });
 
+  it('reports worktreesRemoved only for branches whose linked worktree was removed', async () => {
+    git.hasBranchMergeEvidence.mockResolvedValue(true);
+    execGit.mockImplementation(gitFixtureResult('', 0));
+    const res = await cleanupMerged('/repo', 'main', [
+      { branch: 'next/issue-2190', worktreePath: '/repo/.claude/worktrees/next-2190' },
+      { branch: 'feature/branch-only' }
+    ]);
+    expect(res.cleaned).toEqual(['next/issue-2190', 'feature/branch-only']);
+    expect(res.worktreesRemoved).toEqual(['next/issue-2190']);
+  });
+
   it.each([
     '/repo/.claude/worktrees-other/next-2190',
     '/repo/.claude/worktrees/../outside/next-2190'
