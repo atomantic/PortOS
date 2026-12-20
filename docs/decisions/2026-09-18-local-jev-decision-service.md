@@ -142,7 +142,7 @@ uninvited — it costs memory, and on a laptop that is the scarcer resource.
   control, and a loopback-only bind — but it is a real addition to what can be
   wrong on an install, and `docs/JEV_SETUP.md` carries the failure-code table
   for it.
-- No entry is added to `server/lib/creativeLatitude.js`. That module classifies
+- No entry is added to `server/lib/creative/creativeLatitude.js`. That module classifies
   stage names and `runPromptThroughProvider` source tags; jev builds no prompt
   and reaches neither shared runner, so there is nothing for either guard test
   to see. Recorded here rather than added as a row no code path consults.
