@@ -4,10 +4,11 @@
 # the command in the lock header.
 # scripts/ml/generate_musicgen.py writes WAV with stdlib wave and imports only
 # musicgen.MusicGen (never mlx-examples/musicgen/utils.py), so scipy is omitted.
+# torch is omitted too: scripts/ml/_musicgen_weights.py reads the PyTorch ZIP
+# checkpoints with stdlib zipfile + numpy.
 mlx==0.32.4
 mlx-metal==0.32.4
 numpy==2.5.4
-torch==2.15.0
 transformers==5.22.2
 sentencepiece==0.2.3
 huggingface-hub[hf_xet]==2.4.0
