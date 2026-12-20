@@ -50,6 +50,7 @@ export function jobToFormValues(job, { showTaskMetadata = false } = {}) {
     type: job.type || 'agent',
     scheduleMode: job.cronExpression || job.cronSchedule ? 'cron' : 'interval',
     interval: job.interval,
+    ...(job.interval === 'custom' && job.intervalMs ? { intervalMs: job.intervalMs } : {}),
     scheduledTime: job.scheduledTime || '',
     weekdaysOnly: !!job.weekdaysOnly,
     scheduleAnchor: job.scheduleAnchor ?? null,
