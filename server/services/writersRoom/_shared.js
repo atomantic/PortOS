@@ -82,5 +82,6 @@ export function summarizeWork(work, draftCount, wordCount, film) {
     draftCount: draftCount ?? drafts.length,
     wordCount: wordCount ?? drafts.find(draft => draft.id === work.activeDraftVersionId)?.wordCount ?? 0,
     ...(activeFilm ? { film: activeFilm } : {}),
+    ...(work.releaseUrl ? { releaseUrl: work.releaseUrl } : {}),
   };
 }

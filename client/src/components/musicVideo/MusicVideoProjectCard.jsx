@@ -1,6 +1,6 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
-import { Film, Play, Music, Wand2, Sparkles, Copy, Trash2, ArrowUpRight, ChevronLeft, ChevronRight, Pencil } from '../icons';
+import { ExternalLink, Film, Play, Music, Wand2, Sparkles, Copy, Trash2, ArrowUpRight, ChevronLeft, ChevronRight, Pencil } from '../icons';
 import MediaImage from '../MediaImage.jsx';
 import ScenePreview from '../creative-director/ScenePreview.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
@@ -8,6 +8,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import AddToThreadButton from '../threads/AddToThreadButton.jsx';
 import { Link } from '../../lib/router/index.js';
 import { threadRefUrl } from '../../lib/threadRefKinds.js';
+import { isHttpUrl } from '../../lib/urlNormalize.js';
 import { formatUsd } from '../../lib/formatters.js';
 import { selectMusicVideoPreview } from '../../lib/musicVideoPreview.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
@@ -56,6 +57,9 @@ export default function MusicVideoProjectCard({
   const forkLabel = cloning ? 'Forking…' : 'Fork';
 
   const pill = resolveProjectRunPill(project);
+  // A summary carries releaseUrl; a full record reads the Publish kit link. Only a completed project offers it.
+  const releaseLink = project.releaseUrl ?? project.publishKit?.links?.youtube;
+  const releaseUrl = (project.isCompleted ?? project.status === 'complete') && isHttpUrl(releaseLink) ? releaseLink : null;
 
   return (
     <div
@@ -142,6 +146,18 @@ export default function MusicVideoProjectCard({
           >
             <Copy size={13} aria-hidden="true" /> {forkLabel}
           </button>
+          {releaseUrl && (
+            <a
+              href={releaseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Watch ${project.name}`}
+              title="Watch the released video"
+              className="bg-port-bg border border-port-border hover:bg-port-border/40 text-port-text rounded px-2 py-1 text-xs flex items-center gap-1 min-h-[44px] transition-colors"
+            >
+              Watch <ExternalLink size={13} aria-hidden="true" />
+            </a>
+          )}
           <AddToThreadButton
             refItem={{ kind: 'music-video', id: project.id, label: project.name || project.id }}
             size="sm"

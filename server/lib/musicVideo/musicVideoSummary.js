@@ -17,6 +17,7 @@ import { supersededStillsCheckpoint } from './musicVideoAutonomous.js';
 import { currentRun, selectCurrentStage, shotsFacts } from './musicVideoStageSelection.js';
 
 export { currentRun };
+import { isSafeHref } from '../isSafeHref.js';
 import { projectSpend } from './musicVideoSpend.js';
 import { musicVideoCompletionOverride } from './musicVideoCompletion.js';
 
@@ -143,6 +144,12 @@ export function projectPickerHeader(project) {
   };
 }
 
+/** The director-typed YouTube link when it is http(s); anything else (javascript:, data:) is null. */
+export const releaseUrlOf = (project) => {
+  const url = project?.publishKit?.links?.youtube;
+  return isSafeHref(url) ? url : null;
+};
+
 /** Newest created first, then newest updated — the order the index and picker show. */
 export function compareMusicVideoProjectsNewestFirst(a, b) {
   const created = (Date.parse(b?.createdAt || b?.updatedAt) || 0) - (Date.parse(a?.createdAt || a?.updatedAt) || 0);
@@ -186,6 +193,8 @@ export function summarizeMusicVideoProject(project, readiness) {
     mode: project.mode || 'director',
     libraryArchived: project.libraryArchived === true,
     isCompleted: isMusicVideoCompleted(project),
+    // The one primary release link the card offers; Publish still lists every posted platform.
+    releaseUrl: releaseUrlOf(project),
     stage: currentStage(project, readiness, run),
     runStatus: project.autonomousRun?.status || run?.status || null,
     runInterrupted: Boolean(project.autonomousRun?.interrupted || project.castAndSets?.interrupted || run?.interrupted),

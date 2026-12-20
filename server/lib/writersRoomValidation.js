@@ -30,7 +30,7 @@ import { shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import { FILM_CLIP_LANES } from './film/filmClipLanes.js';
-import { nullishString } from './sharedSchemas.js';
+import { httpUrlSchema, nullishString } from './sharedSchemas.js';
 
 export const writersRoomWorkKindSchema = z.enum(WORK_KINDS);
 export const writersRoomWorkStatusSchema = z.enum(WORK_STATUSES);
@@ -99,6 +99,8 @@ export const writersRoomWorkUpdateSchema = z.object({
   title: z.string().trim().min(1).max(300).optional(),
   kind: writersRoomWorkKindSchema.optional(),
   status: writersRoomWorkStatusSchema.optional(),
+  // Where a finished film was released; http(s) only because it renders as a link. '' clears it.
+  releaseUrl: z.union([httpUrlSchema.max(500), z.literal('')]).optional(),
   folderId: wrIdNullable.optional(),
   imageStyle: writersRoomImageStyleSchema.optional(),
   // partialWithoutDefaults (not .partial()) so a single-knob PATCH doesn't inject

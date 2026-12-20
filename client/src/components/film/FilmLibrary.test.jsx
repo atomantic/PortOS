@@ -118,3 +118,17 @@ describe('FilmLibrary row summary', () => {
     expect(screen.queryByText(/with picture/)).toBeNull();
   });
 });
+
+describe('FilmLibrary release link', () => {
+  it('shows Watch for an http(s) release link and never links a javascript: value', () => {
+    libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', releaseUrl: 'https://example.com/watch?v=1' }, { ...harbor, id: 'work-3', title: 'Pier', releaseUrl: 'javascript:alert(1)' }];
+    renderAt('/film?kind=all');
+    const quay = screen.getByText('Quay').closest('li').querySelector('a[href^="https://"]');
+    expect(quay).toHaveTextContent('Watch');
+    expect(quay).toHaveAttribute('target', '_blank');
+    expect(quay).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText('Pier').closest('li')).not.toHaveTextContent('Watch');
+    expect(screen.getByText('Harbor').closest('li')).not.toHaveTextContent('Watch');
+    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
+  });
+});

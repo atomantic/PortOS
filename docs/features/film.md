@@ -17,7 +17,7 @@ Choose **Write screenplay** for a new project. For an existing film, **Read & ed
 - **New version** copies the saved text and makes that copy active. Use it before beginning a rewrite if you want to preserve an earlier cut. Save changes before preparing new media. Local auditions and the narration recording stay on screen after **New version**, because the new version holds the same text.
 - If another editor changed the version or text, save and snapshot requests with the original draft ID and content hash return a conflict. Export the unsaved text before reloading to reconcile changes.
 
-Open **Project** in the header to rename the work, change its status or choose an active version. Save unsaved edits before changing versions; switching to another saved version clears temporary auditions and the narration recording.
+Open **Project** in the header to rename the work, change its status or choose an active version. When the status is Complete, or a link already exists, **Release link** records where the finished film was released (http or https, up to 500 characters; empty clears it). The library row and the featured film then show **Watch**. The link travels in the film bundle and in Writers Room sync as an optional work field: a peer on an older version keeps it unread rather than rejecting the work, and a peer value that is not http or https is dropped. Save unsaved edits before changing versions; switching to another saved version clears temporary auditions and the narration recording.
 
 ## Group a film into chapters
 
