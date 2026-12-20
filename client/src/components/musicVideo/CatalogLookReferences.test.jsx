@@ -5,11 +5,15 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter } from '../../lib/router/index.js';
 import { openDisclosure } from '../../test/openDisclosure.js';
 import CastSetsStage from './stages/CastSetsStage.jsx';
-import { detachCatalogIngredientMedia, listCatalogIngredientMedia } from '../../services/apiCatalog.js';
+import { detachCatalogIngredientMedia, listCatalogIngredientsMedia } from '../../services/apiCatalog.js';
 
 vi.mock('../../services/apiMusicVideo.js', () => ({ getMusicVideoCastAndSets: vi.fn() }));
 vi.mock('../../services/socket.js', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
-vi.mock('../../services/apiCatalog.js', () => ({ listCatalogIngredientMedia: vi.fn(), detachCatalogIngredientMedia: vi.fn() }));
+const listCatalogIngredientMedia = vi.fn();
+vi.mock('../../services/apiCatalog.js', () => ({
+  listCatalogIngredientsMedia: vi.fn(async (ids, options) => Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await listCatalogIngredientMedia(id, options).catch(() => null)])))),
+  detachCatalogIngredientMedia: vi.fn(),
+}));
 vi.mock('./cast/CastAndSetsCheckin.jsx', () => ({ default: () => <p>Approved sheet</p> }));
 vi.mock('./DevArtifactsPanel.jsx', () => ({ default: () => null }));
 vi.mock('./LookReferencesPanel.jsx', () => ({ default: () => null }));
@@ -56,7 +60,7 @@ describe('live catalog references on the Look step', () => {
     expect(region.getByText('Unlinked object · no catalog record (optional)')).toBeInTheDocument();
     expect(region.queryByRole('link', { name: /Unlinked object/ })).toBeNull();
     expect(region.queryByText(/Not linked|Use Manage catalog links/)).toBeNull();
-    expect(listCatalogIngredientMedia.mock.calls.map(([id]) => id).sort()).toEqual(['cat-bike', 'cat-camera', 'cat-cast']);
+    expect(listCatalogIngredientsMedia).toHaveBeenCalledWith(['cat-bike', 'cat-camera', 'cat-cast'], { silent: true });
     expect(save).not.toHaveBeenCalled();
     expect(project.castAndSets.images.character.imageId).toBe('approved.png');
     // Every linked image is offered to shots directly: there is nothing to pin.

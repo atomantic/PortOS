@@ -9,7 +9,7 @@
  * preview/apply/history/recovery.
  */
 
-import { request, API_BASE } from './apiCore.js';
+import { request, API_BASE, singleFlightRead } from './apiCore.js';
 import { fetchByIds, normalizeIds } from './apiBatch.js';
 
 // Creative Ingredients Catalog API surface. Every helper takes an optional
@@ -247,12 +247,18 @@ export const unlinkCatalogIngredientRelation = (id, body, options) =>
 
 // --- Media attachments (portrait / reference / audio / video / document) ---
 
-export const listCatalogIngredientMedia = (id, options) =>
-  request(`/catalog/ingredients/${enc(id)}/media`, options);
-
-/** Media for several ingredients in one request: `{ [ingredientId]: media[] }`. */
-export const listCatalogIngredientsMedia = (ids, options) =>
-  request(`/catalog/ingredients/media?ids=${enc([...ids].join(','))}`, options);
+/** Batched media by ingredient ID, with null for failed reads. Share concurrent reads but refetch after settlement. */
+export async function listCatalogIngredientsMedia(ids, options) {
+  const list = normalizeIds(ids).sort();
+  const pages = await Promise.all(Array.from({ length: Math.ceil(list.length / 50) }, (_, index) => {
+    const batch = list.slice(index * 50, (index + 1) * 50);
+    const query = enc(batch.join(','));
+    return singleFlightRead(`/catalog/ingredients/media?ids=${query}`, () => request(`/catalog/ingredients/media?ids=${query}`, options), options)
+      .then((rows) => Object.fromEntries(batch.map((id) => [id, Array.isArray(rows?.[id]) ? rows[id] : null])),
+        () => Object.fromEntries(batch.map((id) => [id, null])));
+  }));
+  return Object.assign({}, ...pages);
+}
 
 export const attachCatalogIngredientMedia = (id, body, options) =>
   request(`/catalog/ingredients/${enc(id)}/media`, { method: 'POST', body: JSON.stringify(body), ...options });

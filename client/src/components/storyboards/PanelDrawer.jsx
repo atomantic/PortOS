@@ -10,7 +10,7 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import IngredientPicker from '../IngredientPicker';
 import useDrawerTab from '../../hooks/useDrawerTab';
-import { listCatalogIngredientMedia, listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
+import { listCatalogIngredientsMedia, listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
 import { STORYBOARD_LIMITS } from '../../../../server/lib/storyboard/storyboardVocabulary.js';
 import {
   SHOT_ANGLES, SHOT_ANGLE_HINTS, SHOT_ANGLE_LABELS, SHOT_COMPOSITIONS, SHOT_COMPOSITION_HINTS, SHOT_COMPOSITION_LABELS,
@@ -319,12 +319,10 @@ function LinkedImagePicker({ panel, names, onPatch }) {
     const missing = ids.filter((id) => !(id in media));
     if (!missing.length) return undefined;
     let active = true;
-    Promise.all(missing.map((id) => listCatalogIngredientMedia(id, { silent: true })
-      .then((rows) => [id, Array.isArray(rows) ? rows : null])
-      .catch(() => [id, null])))
+    listCatalogIngredientsMedia(missing, { silent: true })
       .then((entries) => {
         if (!active) return;
-        setMedia((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
+        setMedia((prev) => ({ ...prev, ...entries }));
       });
     return () => { active = false; };
   }, [ids, media]);
