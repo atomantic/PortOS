@@ -26,6 +26,26 @@ describe('buildChapters (#9281)', () => {
     expect(chaptersText(chapters)).toBe('0:00 I’m walking in the lab\n0:29 One more layer\n0:43 Hold the line\n1:12 Outro');
   });
 
+  it('shifts every chapter by a cold open of 10 s or more and opens with it at 0:00', () => {
+    const chapters = buildChapters(project, { leadSec: 12 });
+    expect(chaptersText(chapters)).toBe('0:00 Cold open\n0:12 I’m walking in the lab\n0:41 One more layer\n0:55 Hold the line\n1:24 Outro');
+  });
+
+  it('lets the first song chapter absorb a cold open shorter than a chapter', () => {
+    const chapters = buildChapters(project, { leadSec: 6 });
+    expect(chaptersText(chapters)).toBe('0:00 I’m walking in the lab\n0:35 One more layer\n0:49 Hold the line\n1:18 Outro');
+  });
+
+  it('counts the cold open toward the three chapters YouTube needs', () => {
+    const short = { scenes: [scene(0, 12, 'A'), scene(12, 25, 'B')] };
+    expect(buildChapters(short, { leadSec: 5 })).toEqual([]);
+    expect(chaptersText(buildChapters(short, { leadSec: 10 }))).toBe('0:00 Cold open\n0:10 A\n0:22 B');
+  });
+
+  it.each([undefined, null, 0, -3, Number.NaN, '6'])('is identical to no offset for leadSec %s', (leadSec) => {
+    expect(buildChapters(project, { leadSec })).toEqual(buildChapters(project));
+  });
+
   it('offers no chapters when the song cannot make three of at least 10 s', () => {
     expect(buildChapters({ scenes: [scene(0, 12, 'A'), scene(12, 25, 'B')] })).toEqual([]);
     expect(buildChapters({})).toEqual([]);
@@ -38,9 +58,21 @@ describe('buildSrt (#9281)', () => {
     expect(srt).toBe('1\n00:00:01,000 --> 00:00:01,480\none\n\n2\n00:00:01,500 --> 00:00:03,880\ntwo\n\n3\n00:00:03,900 --> 00:00:05,000\nthree\n');
     expect(buildSrt({})).toBeNull();
   });
+
+  it('starts every cue after the cold open', () => {
+    const lyricCues = [cue('ten seconds in', 10, 12), cue('next', 13, 15)];
+    expect(buildSrt({ lyricCues }, { leadSec: 6 })).toBe('1\n00:00:16,000 --> 00:00:18,000\nten seconds in\n\n2\n00:00:19,000 --> 00:00:21,000\nnext\n');
+    for (const leadSec of [undefined, null, 0, -2, Number.NaN]) expect(buildSrt({ lyricCues }, { leadSec })).toBe(buildSrt({ lyricCues }));
+  });
 });
 
 describe('publish copy prompt + parser (#9281)', () => {
+  it('times the chapters it includes to the final, cold open and all', () => {
+    const prompt = buildPublishCopyPrompt(project, { include: { chapters: true }, leadSec: 12 });
+    expect(prompt).toContain('0:00 Cold open\n0:12 I’m walking in the lab');
+    expect(buildPublishCopyPrompt(project, { include: { chapters: true } })).toContain('0:00 I’m walking in the lab\n0:29 One more layer');
+  });
+
   it('states only the facts it was given', () => {
     const withSpend = buildPublishCopyPrompt(project, { notes: 'hummed it in the car', spentUsd: 37.876, links: { youtube: 'https://example.com/v' }, include: { spend: true } });
     expect(withSpend).toContain('Video generation spend: $37.88');
