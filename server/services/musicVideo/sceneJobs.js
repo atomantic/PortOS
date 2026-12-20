@@ -60,6 +60,17 @@ export function sceneJobSlot(job) {
   return job.kind === 'video-upscale' ? 'upscale' : 'clip';
 }
 
+/** The `sceneId:slot` render slot a scene and slot name identify. */
+export const sceneSlotKey = (sceneId, slot) => `${sceneId}:${slot}`;
+
+/** Every `sceneId:slot` a job fills: a sequence clip covers each scene it spans. */
+export function sceneJobSlotKeys(job) {
+  const tag = job.params?.musicVideo;
+  const slot = sceneJobSlot(job);
+  const sceneIds = tag?.sceneId ? [tag.sceneId] : (tag?.sequence?.spans || []).map((span) => span.sceneId);
+  return sceneIds.map((sceneId) => sceneSlotKey(sceneId, slot));
+}
+
 /** The project's failed and canceled scene renders still in the media queue's archive, newest first. */
 export function listFailedSceneJobs(projectId) {
   const out = [];
