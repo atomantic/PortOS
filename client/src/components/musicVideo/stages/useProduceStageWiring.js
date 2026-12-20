@@ -23,6 +23,7 @@ import useMusicVideoTakes from './useMusicVideoTakes.js';
 import useMusicVideoRevisions from './useMusicVideoRevisions.js';
 import useMusicVideoProduction from './useMusicVideoProduction.js';
 import { createClipTimingWrites, isClipTimingPatch } from './clipTimingWrites.js';
+import { createSceneFieldSaves } from './sceneFieldSaves.js';
 import { compositionDraft } from '../compositionDraft.js';
 import { isLtx2FamilyRuntime } from '../../../lib/runnerFamilies';
 import { mergeCameoScenes } from '../../../lib/musicVideoCameos.js';
@@ -42,9 +43,13 @@ export default function useProduceStageWiring({
   applyEdit, reloadOpenProject,
   replaceProject, patchProject, patchScene, editProjectLocal, saveProjectFields, seekToScene, routeSceneId, navigate, sceneStage = 'produce',
 }) {
+  const fieldSaves = useRef(null);
+  fieldSaves.current ??= createSceneFieldSaves();
   const sceneMedia = useMusicVideoSceneMedia({
     project: selected,
     videoSettings,
+    // A render reads the stored shot: it goes out after the prompt edit just made has saved.
+    beforeRender: (sceneId) => fieldSaves.current.settled(sceneId),
     applyScenePatch: patchScene,
     // Renders that finished while the socket was down missed their attach events.
     onReconciled: (projectId) => getMusicVideoProject(projectId, { silent: true }).then(replaceProject).catch(() => {}),
@@ -138,9 +143,9 @@ export default function useProduceStageWiring({
     }
   };
 
-  const saveScene = (sceneId, patch) => isClipTimingPatch(patch)
+  const saveScene = (sceneId, patch) => fieldSaves.current.track(sceneId, isClipTimingPatch(patch)
     ? timingWrites.current.enqueue(sceneId, patch, persistScene)
-    : persistScene(sceneId, patch);
+    : persistScene(sceneId, patch));
 
   const setSceneDone = (sceneId, checked) => {
     const scene = selected.scenes?.find((entry) => entry.sceneId === sceneId);
