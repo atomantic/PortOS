@@ -34,23 +34,23 @@ describe('VideoGen gallery', () => {
 
   it('shows the empty favorites state and restores the render when the filter is cleared', async () => {
     await renderVideoGenPage();
-    await screen.findByRole('button', { name: record.prompt });
+    await screen.findByRole('button', { name: new RegExp(record.prompt) });
 
     fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
 
     expect(screen.getByText('No favorited videos yet.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: record.prompt })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: new RegExp(record.prompt) })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
 
-    expect(screen.getByRole('button', { name: record.prompt })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: new RegExp(record.prompt) })).toBeInTheDocument();
     expect(screen.queryByText('No favorited videos yet.')).not.toBeInTheDocument();
   });
 
   it('renders the gallery after the primary queue when the auxiliary queues are empty', async () => {
     await renderVideoGenPage();
     await screen.findByText('No video renders queued.');
-    expect(screen.getByRole('button', { name: record.prompt })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: new RegExp(record.prompt) })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Video Render Queues' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Upscale Render Queue' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Object Erase Render Queue' })).not.toBeInTheDocument();
@@ -59,14 +59,14 @@ describe('VideoGen gallery', () => {
   it('keeps a failed deletion visible and removes it only after a successful retry', async () => {
     api.deleteVideoHistoryItem.mockRejectedValueOnce(new Error('Video could not be deleted'));
     await renderVideoGenPage();
-    await screen.findByRole('button', { name: record.prompt });
+    await screen.findByRole('button', { name: new RegExp(record.prompt) });
 
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
 
     expect(toast.error).toHaveBeenCalledWith('Video could not be deleted');
-    expect(screen.getByRole('button', { name: record.prompt })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: new RegExp(record.prompt) })).toBeInTheDocument();
     expect(screen.getByText('Recent renders (1 of 1)')).toBeInTheDocument();
 
     api.deleteVideoHistoryItem.mockResolvedValueOnce({});
@@ -74,7 +74,7 @@ describe('VideoGen gallery', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
 
-    await waitFor(() => expect(screen.queryByRole('button', { name: record.prompt })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: new RegExp(record.prompt) })).not.toBeInTheDocument());
     expect(api.deleteVideoHistoryItem).toHaveBeenLastCalledWith(record.id, { silent: true, force: false });
   });
 
@@ -88,6 +88,6 @@ describe('VideoGen gallery', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel pending delete' })); });
     expect(api.cancelVideoPendingDelete).toHaveBeenCalledWith(record.id, { silent: true });
     await waitFor(() => expect(screen.queryByText(/Delete pending on/)).toBeNull());
-    expect(screen.getByRole('button', { name: record.prompt })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: new RegExp(record.prompt) })).toBeInTheDocument();
   });
 });
