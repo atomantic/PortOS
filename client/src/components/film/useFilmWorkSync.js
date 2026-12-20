@@ -100,12 +100,11 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
   const syncSlot = useCallback((slot) => request(slot, latest.current.work.activeDraftVersionId), [request]);
 
   const reload = async () => {
-    const fresh = await getWritersRoomWork(latest.current.work.id, { silent: true }).catch(() => null);
-    if (!mounted.current) return;
-    if (!fresh) {
-      toast.error('Could not load the latest saved text. Try again.');
-      return;
-    }
+    const fresh = await getWritersRoomWork(latest.current.work.id, { silent: true }).catch((err) => {
+      if (mounted.current) toast.error(`Could not load the latest saved text: ${err.message}`);
+      return null;
+    });
+    if (!mounted.current || !fresh) return;
     const { draft: editor, onChange: change, onTextApplied: textApplied } = latest.current;
     editor.setBody(editor.savedBodyRef.current);
     change(fresh);

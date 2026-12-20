@@ -918,8 +918,8 @@ describe('Film changes made elsewhere', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Reload (discard mine)' }));
     await waitFor(() => expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument());
     expect(screen.getByText(/Saved in Writers Room/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit shot pier' }));
-    expect(screen.getByLabelText('Shot pier text').value).toContain('A boat sinks.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit shot pier' }));
+    await waitFor(() => expect(screen.getByLabelText('Shot pier text').value).toContain('A boat sinks.'));
   });
 
   it('merges a soundtrack saved elsewhere while the script has unsaved text', async () => {
