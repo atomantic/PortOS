@@ -101,7 +101,7 @@ export const driveToMerge = (pr, { mergeHandoff = false, requirements = null } =
 function endStateSteps(state, actions, { prNumber, worktreePath, collisionPaths, behind, mergeHandoff = false, requirements = null, batch = false } = {}) {
   if (state === 'COMPARE_SHIPPED_CLAIM') return [['Compare only', [
     'Read the local commits against the current default branch, not just the merged issue or closed PR. Inspect staged and unstaged changes, untracked files, and any interrupted merge separately. Do not edit, resolve conflicts, push, reopen, merge or remove anything in this checkout.',
-    'If there is a worthwhile difference, report the exact delta and an isolated follow-up; leave the original intact. If all work is redundant, record a SUPERSEDED verdict including the supplied replacement merge SHA and set `comparedDefaultTip` to the supplied default-branch SHA. If the default tip changes before you finish, defer to the next scan. The scheduler handles safe cleanup; do not run cleanup commands yourself.',
+    'If there is a worthwhile difference, report the exact delta and an isolated follow-up; leave the original intact. If all work is redundant, record a SUPERSEDED verdict including the supplied replacement merge SHA and set `comparedDefaultTip` to the supplied default-branch SHA. Only record the revision you actually checked. The scheduler handles safe cleanup; do not run cleanup commands yourself.',
     recordVerdictInstruction(ledgerPath()),
   ].join(' ')]];
   const canMerge = actionOn(actions, 'autoMerge');
@@ -185,7 +185,7 @@ export function desiredEndState(state, actions, ctx) {
  */
 export function actionableSignature(actionable) {
   return actionable
-    .map((b) => `${b.branch}:${b.state}:${b.openPr?.number ?? 'none'}${b.tip ? `:${b.tip}` : ''}${b.closedClaimReplacement ? `:${b.closedClaimReplacement.baseTip}` : ''}`)
+    .map((b) => `${b.branch}:${b.state}:${b.openPr?.number ?? 'none'}${b.tip ? `:${b.tip}` : ''}${b.closedClaimReplacement ? `:${b.closedClaimReplacement.mergeCommit}` : ''}`)
     .sort()
     .join('|');
 }

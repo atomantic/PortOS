@@ -12,6 +12,8 @@ import { githubApiHost, githubRepoSpec } from '../../lib/workTracker.js';
 import { execGit } from '../../lib/execGit.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 
+const isCommit = value => /^[a-f0-9]{40,64}$/.test(value || '');
+
 /**
  * Whether the forge shows `branch` never shipped: no open PR, and none closed
  * unmerged (a deliberate decision, e.g. superseded, that a second PR must not
@@ -54,7 +56,7 @@ export async function readClosedClaimReplacement(repoPath, branch, { origin, for
     if (delivery.status !== 'verified' || delivery.disposition !== 'delivered' || delivery.defaultBranch !== defaultBranch
       || closed.some(row => row.number === delivery.changeRequest)) return null;
     const baseTip = delivery.defaultCommit;
-    if (!/^[a-f0-9]{40,64}$/.test(baseTip || '')) return null;
+    if (!isCommit(baseTip)) return null;
     const checkCommit = () => execGit(['cat-file', '-e', `${baseTip}^{commit}`], repoPath, { ignoreExitCode: true });
     if ((await checkCommit())?.exitCode !== 0) {
       // Acquire comparison objects without switching a worktree or moving refs.
@@ -66,5 +68,30 @@ export async function readClosedClaimReplacement(repoPath, branch, { origin, for
     return { issue: number, closedPrs: closed.map(row => row.number), mergedPr: delivery.changeRequest, mergeCommit: delivery.mergeCommit, baseTip };
   } catch {
     return null;
+  }
+}
+
+/** A cached comparison can survive unrelated default-branch work, but not a
+ * rewrite or a changed file that the local branch or its working copy touches. */
+export async function isClosedClaimComparisonCurrent(repoPath, branch, verdict, replacement) {
+  const { comparedDefaultTip } = verdict;
+  const { baseTip, mergeCommit } = replacement;
+  if (!isCommit(comparedDefaultTip) || !isCommit(baseTip) || !isCommit(branch.tip) || branch.tip !== verdict.tip
+    || !Array.isArray(verdict.replacedBy) || !verdict.replacedBy.includes(mergeCommit)) return false;
+  if (comparedDefaultTip === baseTip) return true;
+  try {
+    const ancestor = await execGit(['merge-base', '--is-ancestor', comparedDefaultTip, baseTip], repoPath, { ignoreExitCode: true });
+    if (ancestor?.exitCode !== 0) return false;
+    const common = (await execGit(['merge-base', comparedDefaultTip, branch.tip], repoPath))?.stdout?.trim();
+    if (!isCommit(common)) return false;
+    const diff = await execGit(['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', common, branch.tip, '--'], repoPath);
+    if (typeof diff?.stdout !== 'string') return false;
+    const paths = [...new Set([...diff.stdout.split('\0').filter(Boolean), ...(branch.dirtyPaths || [])])];
+    if (!paths.length) return true;
+    const unchanged = await execGit(['--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff',
+      comparedDefaultTip, baseTip, '--', ...paths], repoPath, { ignoreExitCode: true });
+    return unchanged?.exitCode === 0;
+  } catch {
+    return false;
   }
 }

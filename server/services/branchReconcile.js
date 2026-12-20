@@ -41,7 +41,7 @@ import { claimCheckoutOwnerReason } from '../lib/claimContinuation.js';
 import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { gatheredHoldReason, resolveLiveOwnerReason } from './branchRetirementDecision.js';
-import { readBranchUnshipped, readClosedClaimReplacement } from './branchReconcile/forgeShipment.js';
+import { isClosedClaimComparisonCurrent, readBranchUnshipped, readClosedClaimReplacement } from './branchReconcile/forgeShipment.js';
 import {
   classifyBranches, gitLines, isAbandonedAgentWorktree, isAbandonedClaimWorktree, parseRemoteHeads,
   partitionRemoteOrphans, prioritizeBranches, RECONCILED_REMOTE, upstreamBranchName,
@@ -833,9 +833,14 @@ async function applySupersededLedger(repoPath, inFlight, defaultBranch, entries 
   // the local default ref may lag it. Unrelated verdicts keep their normal base.
   const relevant = new Map(inFlight.map(row => [row.branch, row]));
   const proofs = new Map();
+  const comparisonProofs = new Set();
   const baseFor = branch => relevant.get(branch)?.closedClaimReplacement?.baseTip || defaultBranch;
-  for (const entry of entries) {
-    if (entry.repoPath !== repoPath || !relevant.has(entry.branch) || !Array.isArray(entry.replacedBy)) continue;
+  const latest = new Map(entries.filter(entry => entry.repoPath === repoPath && relevant.has(entry.branch)).map(entry => [entry.branch, entry]));
+  for (const entry of latest.values()) {
+    if (!Array.isArray(entry.replacedBy)) continue;
+    const branch = relevant.get(entry.branch);
+    if (branch.closedClaimReplacement
+      && await isClosedClaimComparisonCurrent(repoPath, branch, entry, branch.closedClaimReplacement)) comparisonProofs.add(entry.branch);
     const base = baseFor(entry.branch);
     for (const sha of entry.replacedBy) {
       const key = JSON.stringify([base, sha]);
@@ -845,21 +850,22 @@ async function applySupersededLedger(repoPath, inFlight, defaultBranch, entries 
       proofs.set(key, ok);
     }
   }
-  return partitionSuperseded(inFlight, entries, entry =>
+  const compared = inFlight.map(branch => comparisonProofs.has(branch.branch) ? { ...branch, comparedDefaultStillValid: true } : branch);
+  return partitionSuperseded(compared, entries, entry =>
     Array.isArray(entry.replacedBy) && entry.replacedBy.every(sha => proofs.get(JSON.stringify([baseFor(entry.branch), sha])) === true), { repoPath });
 }
 
 /** Recheck a supersession hold for the exact checkout assigned to an audit.
  * The ledger describes delivery, while the live dirty-path evidence requires
  * retention. Neither is authority to remove the checkout. */
-export async function hasDirtySupersededCheckout(repoPath, defaultBranch, { branch, path, head }) {
+export async function hasDirtySupersededCheckout(repoPath, defaultBranch, { branch, path, head }, { forgeAccount = null } = {}) {
   if (!defaultBranch || branch === defaultBranch || !path) return false;
   const entries = (await readVerdictLedger()).filter(entry => entry.repoPath === repoPath
     && entry.branch === branch);
   const verdict = entries.at(-1);
   if (verdict?.tip !== head) return false;
   const closedClaimReplacement = verdict.comparedDefaultTip
-    ? await readClosedClaimReplacement(repoPath, branch, { defaultBranch }) : null;
+    ? await readClosedClaimReplacement(repoPath, branch, { defaultBranch, forgeAccount }) : null;
   if (verdict.comparedDefaultTip && !closedClaimReplacement) return false;
   const dirtyPaths = await worktreeDirtyPaths(path);
   if (!dirtyPaths?.length) return false;

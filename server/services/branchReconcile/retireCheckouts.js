@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { execGit } from '../../lib/execGit.js';
-import { readClosedClaimReplacement } from './forgeShipment.js';
+import { isClosedClaimComparisonCurrent, readClosedClaimReplacement } from './forgeShipment.js';
 import { checkoutIdleMs } from './checkoutIdle.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
@@ -240,8 +240,7 @@ export async function reapSupersededBranches(repoPath, defaultBranch, superseded
     if (b.closedClaimReplacement) {
       verifiedReplacement = await readClosedClaimReplacement(repoPath, b.branch, { defaultBranch, forgeAccount });
       if (!verifiedReplacement || verifiedReplacement.mergeCommit !== b.closedClaimReplacement.mergeCommit
-        || verifiedReplacement.baseTip !== verdict.comparedDefaultTip
-        || !Array.isArray(verdict.replacedBy) || !verdict.replacedBy.includes(verifiedReplacement.mergeCommit)) {
+        || !await isClosedClaimComparisonCurrent(repoPath, b, verdict, verifiedReplacement)) {
         hold(b, { reason: 'superseded-delivery-unverified' });
         continue;
       }

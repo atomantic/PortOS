@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { readClosedClaimReplacement } from './forgeShipment.js';
+import { isClosedClaimComparisonCurrent, readClosedClaimReplacement } from './forgeShipment.js';
 import { execGh } from '../github/github.js';
 import { execGit } from '../../lib/execGit.js';
 import { readGithubClaimDisposition } from '../claimDisposition.js';
@@ -57,4 +57,16 @@ describe('closed claim replacement', () => {
     execGh.mockRejectedValueOnce(new Error('offline'));
     expect(await read()).toBeNull();
   });
+});
+
+it.each([0, 1, 128])('compares only local touched paths after a default fast-forward (git exit %i)', async (exitCode) => {
+  const prior = 'c'.repeat(40), tip = 'd'.repeat(40), common = 'e'.repeat(40);
+  execGit.mockResolvedValueOnce({ exitCode: 0 })
+    .mockResolvedValueOnce({ stdout: common })
+    .mockResolvedValueOnce({ stdout: 'src/a.js\0src/b.js\0' })
+    .mockResolvedValueOnce({ exitCode });
+  expect(await isClosedClaimComparisonCurrent('/repo', { tip, dirtyPaths: ['untracked.note', 'src/a.js'] },
+    { tip, comparedDefaultTip: prior, replacedBy: [mergeCommit] }, { baseTip, mergeCommit })).toBe(exitCode === 0);
+  expect(execGit.mock.calls.at(-1)[0]).toEqual(['--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff',
+    prior, baseTip, '--', 'src/a.js', 'src/b.js', 'untracked.note']);
 });
