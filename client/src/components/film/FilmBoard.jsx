@@ -41,7 +41,7 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
-import { shotChoices, shotPosters } from './filmTakes.js';
+import { failedStillShots, shotChoices, shotPosters } from './filmTakes.js';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import useFilmStillJobs from './useFilmStillJobs.js';
 import { FILM_SHOT_STATUSES, filmDefaultTake, filmScript, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
@@ -64,6 +64,7 @@ const EMPTY_FINISHING = Object.freeze({
 });
 const NO_SCENES = Object.freeze([]);
 const NO_SHOTS = Object.freeze(new Set());
+const NO_FAILED_STILLS = Object.freeze(new Map());
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
@@ -328,6 +329,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
   // Status counts saved takes only, so the filter, the chip and the library bar agree. Local auditions never count.
   const statuses = useMemo(() => new Map(scenes.map(item => [item.sceneId, filmShotStatus(item)])), [scenes]);
   const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
+  const failedStills = useMemo(() => failedStillShots(scenes, rendering, stills?.failed ?? NO_FAILED_STILLS), [scenes, rendering, stills?.failed]);
   const matches = scenes.filter(item => {
     const status = statuses.get(item.sceneId);
     if (filter === 'picture') return status !== 'none';
@@ -357,7 +359,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
       )}
 
       <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
-      {stills && <FilmStillsBatch {...stills} scenes={scenes} onOpenShot={select} />}
+      {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
         <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="all">All shots ({scenes.length})</option>
@@ -393,6 +395,11 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
                 <span className="flex shrink-0 items-center gap-1">
                   {rendering.has(item.sceneId) && (
                     <Loader2 size={11} className="animate-spin text-port-accent" title="Rendering a still" aria-label="Rendering a still" />
+                  )}
+                  {failedStills.has(item.sceneId) && (
+                    <span className="rounded bg-port-error/15 px-1 text-[10px] text-port-error" title={failedStills.get(item.sceneId).error || 'The still failed'}>
+                      Still failed
+                    </span>
                   )}
                   {fxCount > 0 && (
                     <span className="inline-flex items-center gap-0.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent" title={`${plural(fxCount, 'effect')}`}>
@@ -776,7 +783,7 @@ export default function FilmWorkspace({
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
           stills={{
-            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add,
+            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
           }}
         />
