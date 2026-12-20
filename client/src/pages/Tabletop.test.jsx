@@ -859,3 +859,96 @@ describe('Tabletop delete with unsaved changes', () => {
     expect(await screen.findByRole('button', { name: 'Discard' })).toBeInTheDocument();
   });
 });
+
+describe('Tabletop inline add forms guard duplicate submits', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    socket.removeAllListeners();
+    api.addTabletopComponents.mockImplementation(async (_id, components) => ({
+      ...baseGame,
+      components: [...baseGame.components, ...components.map((c, i) => ({ ...baseGame.components[0], id: `cmp-new-${i}`, name: c.name, kind: c.kind }))],
+    }));
+    api.addTabletopSections.mockImplementation(async (_id, sections) => ({
+      ...baseGame,
+      rulebook: [...baseGame.rulebook, ...sections.map((s, i) => ({ id: `sec-new-${i}`, title: s.title, body: '', status: 'draft' }))],
+    }));
+  });
+
+  // Unmount inside act: teardown after a submit otherwise reports state updates outside act.
+  const unmountInAct = (view) => act(async () => view.unmount());
+
+  it('sends one component request for double-click and double-Enter, disabling Add while in flight', async () => {
+    let resolveAdd;
+    api.addTabletopComponents.mockImplementationOnce(() => new Promise((resolve) => { resolveAdd = resolve; }));
+    const view = renderAt('/tabletop/tabletop-1/components');
+    const form = (await screen.findByText('Add a component')).closest('form');
+    fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'Tide Chart' } });
+
+    const add = within(form).getByRole('button', { name: /^add$/i });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    fireEvent.submit(form);
+    expect(api.addTabletopComponents).toHaveBeenCalledTimes(1);
+    expect(within(form).getByRole('button', { name: 'Adding…' })).toBeDisabled();
+
+    await act(async () => resolveAdd({
+      ...baseGame,
+      components: [...baseGame.components, { ...baseGame.components[0], id: 'cmp-new', name: 'Tide Chart' }],
+    }));
+    expect(api.addTabletopComponents).toHaveBeenCalledTimes(1);
+    await unmountInAct(view);
+  });
+
+  it('sends one section request for double-click and double-Enter, disabling Add section while in flight', async () => {
+    let resolveAdd;
+    api.addTabletopSections.mockImplementationOnce(() => new Promise((resolve) => { resolveAdd = resolve; }));
+    const view = renderAt('/tabletop/tabletop-1/rulebook');
+    const form = (await screen.findByLabelText('New section title')).closest('form');
+    fireEvent.change(within(form).getByLabelText('New section title'), { target: { value: 'Scoring' } });
+
+    const add = within(form).getByRole('button', { name: /^add section$/i });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    fireEvent.submit(form);
+    expect(api.addTabletopSections).toHaveBeenCalledTimes(1);
+    expect(within(form).getByRole('button', { name: 'Adding…' })).toBeDisabled();
+
+    await act(async () => resolveAdd({
+      ...baseGame,
+      rulebook: [...baseGame.rulebook, { id: 'sec-new', title: 'Scoring', body: '', status: 'draft' }],
+    }));
+    expect(api.addTabletopSections).toHaveBeenCalledTimes(1);
+    await unmountInAct(view);
+  });
+
+  it('releases the component lock after a failed add and keeps the typed name', async () => {
+    api.addTabletopComponents.mockRejectedValueOnce(new Error('save failed'));
+    const view = renderAt('/tabletop/tabletop-1/components');
+    const form = (await screen.findByText('Add a component')).closest('form');
+    const input = within(form).getByLabelText('Name');
+    fireEvent.change(input, { target: { value: 'Tide Chart' } });
+    await act(async () => fireEvent.click(within(form).getByRole('button', { name: /^add$/i })));
+
+    expect(within(form).getByRole('button', { name: /^add$/i })).toBeEnabled();
+    expect(input).toHaveValue('Tide Chart');
+    fireEvent.click(within(form).getByRole('button', { name: /^add$/i }));
+    expect(api.addTabletopComponents).toHaveBeenCalledTimes(2);
+    await unmountInAct(view);
+  });
+
+  it('releases the section lock after a failed add and keeps the typed title', async () => {
+    api.addTabletopSections.mockRejectedValueOnce(new Error('save failed'));
+    const view = renderAt('/tabletop/tabletop-1/rulebook');
+    const form = (await screen.findByLabelText('New section title')).closest('form');
+    const input = within(form).getByLabelText('New section title');
+    fireEvent.change(input, { target: { value: 'Scoring' } });
+    await act(async () => fireEvent.click(within(form).getByRole('button', { name: /^add section$/i })));
+
+    expect(within(form).getByRole('button', { name: /^add section$/i })).toBeEnabled();
+    expect(input).toHaveValue('Scoring');
+    fireEvent.click(within(form).getByRole('button', { name: /^add section$/i }));
+    expect(api.addTabletopSections).toHaveBeenCalledTimes(2);
+    await unmountInAct(view);
+  });
+});

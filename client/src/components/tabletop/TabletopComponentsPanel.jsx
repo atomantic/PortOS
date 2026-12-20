@@ -9,7 +9,7 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, LayoutGrid, PencilLine, Plus, Trash2, X } from '../icons';
 import EntryThumbSlot from '../universe/EntryThumbSlot';
 import MediaPreview from '../media/MediaPreview';
@@ -24,6 +24,7 @@ import TabletopWriterPanel from './TabletopWriterPanel.jsx';
 import TabletopDeckImport from './TabletopDeckImport.jsx';
 import useBaselineDraft from '../../hooks/useBaselineDraft';
 import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute';
+import useMounted from '../../hooks/useMounted';
 import useUrlParams from '../../hooks/useUrlParams';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import {
@@ -58,6 +59,9 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
   const density = TABLETOP_GALLERY_DENSITIES.find((d) => d.id === densityId) || TABLETOP_GALLERY_DENSITIES[1];
   const [newKind, setNewKind] = useState('card');
   const [newName, setNewName] = useState('');
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
+  const mounted = useMounted();
   const [rendering, setRendering] = useState(false);
 
   const setGalleryMode = useCallback((next) => {
@@ -155,11 +159,18 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
 
   const addOne = async (event) => {
     event.preventDefault();
-    if (!newName.trim()) return;
-    const next = await mutate(() => addTabletopComponents(game.id, [{ kind: newKind, name: newName.trim() }], silent));
-    if (next) {
-      setNewName('');
-      updateParams({ component: next.components.at(-1).id });
+    if (addingRef.current || !newName.trim()) return;
+    addingRef.current = true;
+    setAdding(true);
+    try {
+      const next = await mutate(() => addTabletopComponents(game.id, [{ kind: newKind, name: newName.trim() }], silent));
+      if (next) {
+        setNewName('');
+        updateParams({ component: next.components.at(-1).id });
+      }
+    } finally {
+      addingRef.current = false;
+      if (mounted.current) setAdding(false);
     }
   };
 
@@ -254,10 +265,10 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
                 />
                 <button
                   type="submit"
-                  disabled={!newName.trim()}
+                  disabled={!newName.trim() || adding}
                   className="port-btn port-btn-primary min-h-[44px] gap-2"
                 >
-                  <Plus className="h-4 w-4" aria-hidden="true" /> Add
+                  <Plus className="h-4 w-4" aria-hidden="true" /> {adding ? 'Adding…' : 'Add'}
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-2 border-t border-port-border pt-3">
