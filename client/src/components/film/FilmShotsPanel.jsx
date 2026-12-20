@@ -17,7 +17,7 @@ const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -134,6 +134,12 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
         {lines && (
           <button type="button" className="port-studio-btn" onClick={() => downloadBlob(lines, 'Read-through.txt', 'text/plain')}>
             Voice cues
+          </button>
+        )}
+        {subtitles && (
+          <button type="button" className="port-studio-btn" disabled={Boolean(subtitles.blocked)} title={subtitles.blocked || undefined}
+            onClick={() => downloadBlob(subtitles.text, 'Subtitles.srt', 'application/x-subrip')}>
+            Subtitles (.srt)
           </button>
         )}
         <FilePickerButton

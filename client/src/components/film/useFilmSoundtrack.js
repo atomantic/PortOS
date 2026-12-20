@@ -82,6 +82,10 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     setVoiceReport({ lineCount, overruns });
   });
 
+  // An overrun is settled once its shot is lengthened; drop it from the report.
+  const clearOverrun = (sceneId) => setVoiceReport((report) => (report?.overruns
+    ? { ...report, overruns: report.overruns.filter((overrun) => overrun.sceneId !== sceneId) } : report));
+
   return {
     tracks: pending?.tracks ?? serverTracks,
     voices: pending?.voices ?? serverVoices,
@@ -96,6 +100,7 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     upload,
     setVoice,
     renderVoices,
+    clearOverrun,
     patch: (role, fields) => update((tracks) => tracks.map((track) => (track.role === role ? { ...track, ...fields } : track))),
     remove: (role) => update((tracks) => tracks.filter((track) => track.role !== role)),
   };
