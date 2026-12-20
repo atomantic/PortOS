@@ -8,12 +8,18 @@ const state = vi.hoisted(() => ({
   rows: [],
   get result() { return this.job.result; },
   set result(result) { this.job.result = result; }, key: 'test-key', phase: null, fetches: [], audio: true, invalid: false, failPreparedProbe: false, invalidOutput: false, pixelAspect: { numerator: 1, denominator: 1 } }));
+vi.mock('../../lib/maintenanceAdmission.js', async original => {
+  const mod = await original();
+  const unsettled = ['markCurrentUnsettled', 'markResourceUnsettled'];
+  return { ...mod, maintenance: new Proxy({}, { get: (_target, property) => unsettled.includes(property) ? (...args) => { state.unsettled.push([property, ...args]); } : mod.maintenance[property] }) };
+});
 vi.mock('../settings.js', () => ({ getSettings: async () => ({ videoGen: { topaz: { apiKey: state.key } } }) }));
 vi.mock('./history.js', () => ({
   HISTORY_UNCHANGED: Symbol('unchanged'),
   loadHistory: async () => state.rows,
   getHistoryItem: async id => state.rows.find(row => row.id === id) ?? null,
   mutateVideoHistory: async fn => {
+    state.onHistory?.();
     const next = await fn([...state.rows]);
     if (state.failHistoryOnce) { state.failHistoryOnce = false; throw new Error('synthetic history failure'); }
     if (Array.isArray(next)) state.rows = next;
@@ -28,7 +34,7 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   getJob: () => state.job,
   listJobs: () => state.related || [],
   updateJobResult: async (id, patch) => {
-    if (state.failResultPersistence) throw new Error('synthetic result persistence failure');
+    if (state.failResultPersistence || state.failResultFor === id) throw new Error('synthetic result persistence failure');
     state.updates.push({ id, patch }); Object.assign(state.result, patch); return true;
   },
 }));
@@ -63,6 +69,7 @@ beforeEach(async () => {
   state.key = 'test-key'; state.rows = [{ id: sourceId, filename: 'source.mp4' }]; state.job = { result: {} }; state.related = []; state.updates = []; state.fetches = []; state.audio = true; state.invalid = false; state.failPreparedProbe = false; state.invalidOutput = false; state.failHistoryOnce = false; state.pixelAspect = { numerator: 1, denominator: 1 };
   Object.assign(state, { finalInfo: null, finalDuration: null, finalAudio: undefined, squarePixels: true });
   state.failResultPersistence = false;
+  Object.assign(state, { failResultFor: null, onHistory: null, unsettled: [] });
   await mkdir(PATHS.videos, { recursive: true });
   await unlink(join(PATHS.videos, `${jobId}.mp4`)).catch(() => {});
   await writeFile(join(PATHS.videos, 'source.mp4'), 'source');
@@ -606,6 +613,56 @@ describe('Topaz job boundary', () => {
     }
     expect(await work).toMatchObject({ id: jobId, upscaleMethod: 'topaz' });
     expect(await readFile(join(PATHS.videos, `${jobId}.mp4`), 'utf8')).toBe('final');
+  });
+
+  it('honors a cancel acknowledged while the publication waits on a backup cut', async () => {
+    const { params } = await queued();
+    const completed = vi.fn(); const failed = vi.fn();
+    videoGenEvents.on('completed', completed); videoGenEvents.once('failed', failed);
+    const release = await acquireBackupSnapshotCut();
+    const work = runVideoUpscale(params);
+    try {
+      await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBe(1));
+      expect(cancel(jobId)).toBe(true);
+    } finally {
+      release();
+      videoGenEvents.off('completed', completed);
+    }
+    expect(await work).toBeNull();
+    expect(completed).not.toHaveBeenCalled();
+    expect(failed).toHaveBeenCalledOnce();
+    expect(failed.mock.calls[0][0].error).toBe('Topaz completed before cancellation; retrieve the result from the queue.');
+    expect(state.rows).toHaveLength(1);
+    await expect(stat(join(PATHS.videos, `${jobId}.mp4`))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(state.result.topazRecoveryAvailable).toBe(true);
+  });
+
+  it('reports the job terminal once the history commit begins', async () => {
+    const { params } = await queued();
+    const cancelResults = [];
+    state.onHistory = () => { cancelResults.push(cancel(jobId)); state.onHistory = null; };
+    await expect(runVideoUpscale(params)).resolves.toMatchObject({ id: jobId, upscaleMethod: 'topaz' });
+    expect(cancelResults).toEqual([false]);
+    expect(state.rows[0].id).toBe(jobId);
+  });
+
+  describe('when retiring a prior recovery offer fails after delivery', () => {
+    const priorId = '44444444-4444-4444-8444-444444444444';
+    it.each([['a fresh publication', false], ['a restart that finds the published row', true]])('still completes %s', async (_label, existing) => {
+      const { params } = await queued();
+      if (existing) state.rows.unshift({ id: jobId, filename: `${jobId}.mp4`, upscaledFrom: sourceId, upscaleMethod: 'topaz' });
+      state.related = [{ id: priorId, params, result: { topazRecoveryAvailable: true } }];
+      state.failResultFor = priorId;
+      const completed = vi.fn(); const failed = vi.fn();
+      videoGenEvents.on('completed', completed); videoGenEvents.on('failed', failed);
+      try {
+        await expect(runVideoUpscale(params)).resolves.toMatchObject({ id: jobId, upscaleMethod: 'topaz' });
+      } finally { videoGenEvents.off('failed', failed); videoGenEvents.off('completed', completed); }
+      expect(completed).toHaveBeenCalledOnce();
+      expect(failed).not.toHaveBeenCalled();
+      expect(state.unsettled).toEqual([['markCurrentUnsettled'], ['markResourceUnsettled', 'media', jobId]]);
+      expect(state.result.topazRecoveryAvailable).not.toBe(true);
+    });
   });
 
   it('retires the parent recovery offer when restart finds a published result', async () => {
