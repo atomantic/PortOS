@@ -37,4 +37,13 @@ describe('useFilmPlayback', () => {
     expect(result.current.read().t).toBeGreaterThanOrEqual(4);
     expect(result.current.read().t).toBeLessThan(5);
   });
+
+  it('seeks a shot\'s clip to its start offset plus the time into the shot', () => {
+    const { result, rerender } = renderHook(({ starts }) => useFilmPlayback(plan, 'cabin', undefined, false, starts), { initialProps: { starts: { cabin: 1.5 } } });
+    const media = { readyState: 4, duration: 20, currentTime: 0, paused: true, pause() {}, play: () => Promise.resolve() };
+    result.current.video.current = media;
+    act(() => { result.current.preview(5); });
+    rerender({ starts: { cabin: 1.5 } });
+    expect(media.currentTime).toBeCloseTo(2.5);
+  });
 });

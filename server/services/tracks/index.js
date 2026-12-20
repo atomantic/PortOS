@@ -95,6 +95,11 @@ export async function listTrackSummaries() {
   return (await selectBackend()).listTrackSummaries();
 }
 
+/** Search-only rows (summary fields plus bounded lyrics); lyrics stay out of the picker summary. */
+export async function listTrackSearchRows() {
+  return (await selectBackend()).listTrackSearchRows();
+}
+
 export async function listTrackIds(options = {}) {
   return (await selectBackend()).listTrackIds(options);
 }

@@ -58,4 +58,19 @@ describe('Cast & Sets inspection card', () => {
     view.rerender(<CastAndSetsReferenceProgress stage={stage} onReinspectImage={onReinspectImage} onAcknowledgeImage={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Retry vision' })).toBeNull();
   });
+
+  it('names a look-alike, accepts it through the existing path, and shows the exact sent prompt with a copy action', () => {
+    const lookalike = { ...stage, lookalikeCheck: { prompt: 'Find look-alike faces', comparedKeys: ['a', 'b'], notCompared: 2, maxFaces: 12 },
+      images: { 'set:lab': { ...image, inspection: { id: 'inspection-4', inputs, verdict: 'mismatch', lookalikes: [{ key: 'face:mum', name: 'Mum', imageId: 'mum.png' }],
+        discrepancy: 'Looks like Mum. Re-render one of them or acknowledge.' } } } };
+    const onAcknowledgeImage = vi.fn();
+    render(<CastAndSetsReferenceProgress stage={lookalike} onAcknowledgeImage={onAcknowledgeImage} />);
+    expect(screen.getByText('Vision: looks like another cast member')).toBeTruthy();
+    expect(screen.getByText('Looks like Mum. Re-render one of them or acknowledge.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept anyway' }));
+    expect(onAcknowledgeImage).toHaveBeenCalledWith({ inputs, inspectionId: 'inspection-4' });
+    expect(screen.getByText('Find look-alike faces')).toBeTruthy();
+    expect(screen.getByText(/2 were not compared \(limit 12\)/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy sent prompt' })).toBeTruthy();
+  });
 });

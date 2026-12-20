@@ -41,7 +41,7 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
-import { shotChoices, shotPosters } from './filmTakes.js';
+import { failedStillShots, shotChoices, shotPosters } from './filmTakes.js';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import { FILM_SHOT_STATUSES, filmDefaultTake, filmScript, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
@@ -63,6 +63,7 @@ const EMPTY_FINISHING = Object.freeze({
 });
 const NO_SCENES = Object.freeze([]);
 const NO_SHOTS = Object.freeze(new Set());
+const NO_FAILED_STILLS = Object.freeze(new Map());
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
 // The Film page owns the still jobs (#24684) so its version controls can see them.
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
@@ -186,11 +187,12 @@ function FilmGuidePanel() {
 function FilmStagePanel({
   shot, take, src, scenes, duration, posters, position, read, onOpenEditor,
   activeLook, lookEnabled, onToggleLook,
-  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d,
+  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d, clipVolume = 0, clipStartSec = 0,
 }) {
   const figureRef = useRef(null);
   const [videoReady, setVideoReady] = useState(false);
   useEffect(() => { setVideoReady(false); }, [src]);
+  useEffect(() => { if (videoRef?.current) videoRef.current.volume = clipVolume; }, [videoRef, clipVolume, src]);
   const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
   const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
   const hasAnyLook = Boolean(activeLook);
@@ -262,10 +264,10 @@ function FilmStagePanel({
                     src={src}
                     data-ready={videoReady ? 'true' : undefined}
                     playsInline
-                    muted
+                    muted={!(clipVolume > 0)}
                     className="h-full w-full object-contain"
                     aria-label={take.name}
-                    onLoadedMetadata={(e) => sync(e.currentTarget, shot.startSec)}
+                    onLoadedMetadata={(e) => { e.currentTarget.volume = clipVolume; sync(e.currentTarget, shot.startSec - clipStartSec); }}
                     onLoadedData={() => setVideoReady(true)}
                     onCanPlay={() => setVideoReady(true)}
                     onSeeked={() => setVideoReady(true)}
@@ -329,6 +331,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
   // Status counts saved takes only, so the filter, the chip and the library bar agree. Local auditions never count.
   const statuses = useMemo(() => new Map(scenes.map(item => [item.sceneId, filmShotStatus(item)])), [scenes]);
   const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
+  const failedStills = useMemo(() => failedStillShots(scenes, rendering, stills?.failed ?? NO_FAILED_STILLS), [scenes, rendering, stills?.failed]);
   const matches = scenes.filter(item => {
     const status = statuses.get(item.sceneId);
     if (filter === 'picture') return status !== 'none';
@@ -358,7 +361,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
       )}
 
       <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
-      {stills && <FilmStillsBatch {...stills} scenes={scenes} onOpenShot={select} />}
+      {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
         <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="all">All shots ({scenes.length})</option>
@@ -394,6 +397,11 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
                 <span className="flex shrink-0 items-center gap-1">
                   {rendering.has(item.sceneId) && (
                     <Loader2 size={11} className="animate-spin text-port-accent" title="Rendering a still" aria-label="Rendering a still" />
+                  )}
+                  {failedStills.has(item.sceneId) && (
+                    <span className="rounded bg-port-error/15 px-1 text-[10px] text-port-error" title={failedStills.get(item.sceneId).error || 'The still failed'}>
+                      Still failed
+                    </span>
                   )}
                   {fxCount > 0 && (
                     <span className="inline-flex items-center gap-0.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent" title={`${plural(fxCount, 'effect')}`}>
@@ -454,7 +462,41 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
   );
 }
 
-function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
+// Per-shot clip sound and start for the default video take; rehearsal and Prepare cut both follow them.
+function ClipFinishing({ shotId, saved, onPatch }) {
+  const volume = saved?.clipVolume ?? 0;
+  const start = saved?.clipStartSec ?? 0;
+  const [startText, setStartText] = useState(String(start));
+  useEffect(() => { setStartText(String(start)); }, [shotId, start]);
+  const field = 'min-h-7 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11';
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5" role="group" aria-label="Clip finishing">
+      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-volume">
+        Clip sound
+        <input
+          id="film-clip-volume" type="range" min="0" max="100" step="5" value={Math.round(volume * 100)}
+          onChange={(event) => onPatch(shotId, { clipVolume: Number(event.target.value) / 100 })}
+        />
+        <span className="w-9 tabular-nums">{Math.round(volume * 100)}%</span>
+      </label>
+      <label className="flex items-center gap-1.5 text-xs text-port-text-muted" htmlFor="film-clip-start">
+        Start clip at
+        <input
+          id="film-clip-start" type="number" min="0" step="0.1" className={`${field} w-20`} value={startText}
+          onChange={(event) => setStartText(event.target.value)}
+          onBlur={() => {
+            const next = Number(startText);
+            if (Number.isFinite(next) && next >= 0 && next !== start) onPatch(shotId, { clipStartSec: next });
+            else setStartText(String(start));
+          }}
+        />
+        s
+      </label>
+    </div>
+  );
+}
+
+function FilmTakesPromptPanel({ shot, take, choices, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -515,6 +557,9 @@ function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, on
             ))}
             {take.review && <span className="text-[11px] text-port-text-muted">Marked {take.review} in the script.</span>}
           </div>
+        )}
+        {take?.video && onPatchFinishing && (
+          <ClipFinishing shotId={shot.sceneId} saved={savedFinishing} onPatch={onPatchFinishing} />
         )}
         <p className="text-[11px] text-port-text-subtle">
           Local files stay for this visit unless you keep them; short clips hold their final frame.
@@ -619,7 +664,9 @@ export default function FilmWorkspace({
   }, [castTabActive, castLoaded, onLoadCast]);
 
   const audioUrl = useFileObjectUrl(recording);
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks, loopShot);
+  const clipStarts = useMemo(() => Object.fromEntries(Object.entries(finishing.shots ?? {})
+    .filter(([, entry]) => entry?.clipStartSec > 0).map(([id, entry]) => [id, entry.clipStartSec])), [finishing.shots]);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks, loopShot, clipStarts);
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [track.role, !!playback.trackErrors[track.filename]]));
   const rawShot = ready && !staleShot ? playback.shot : null;
   const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
@@ -776,7 +823,7 @@ export default function FilmWorkspace({
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
           stills={{
-            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add,
+            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
           }}
         />
@@ -815,6 +862,8 @@ export default function FilmWorkspace({
           lookEnabled={stageLookOn}
           onToggleLook={() => setStageLookOn((on) => !on)}
           videoRef={playback.video}
+          clipVolume={finishing.shots[shot.sceneId]?.clipVolume ?? 0}
+          clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
           stageMediaRef={stageMediaRef}
           sync={playback.sync}
           error={playback.error}
@@ -915,6 +964,8 @@ export default function FilmWorkspace({
           shot={shot}
           take={take}
           choices={choices}
+          savedFinishing={finishing.shots[shot.sceneId]}
+          onPatchFinishing={finishing.available ? finishing.patchShot : null}
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
           onUseDefault={disabled ? null : setDefaultTake}

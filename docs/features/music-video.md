@@ -101,6 +101,12 @@ Render placement and peer eligibility follow the
 
 ## Setup and production review
 
+The open project (`GET /api/music-video/:id`) leaves out the review's archived
+evidence: `productionReview.reviewedRevisions`, `approvalHistory` and the `inputs` and
+`values` each approval keeps for the staleness report and revert. Read the first two
+from `GET /api/music-video/:id/review-history`; the stored record keeps all of them,
+and no write accepts `productionReview` from the client.
+
 Analyze the exact master to get the beat and downbeat grids, sections and feature
 track. Check lyric placement against the song. Vocal projects require positive,
 bounded lyric word times and verification for the current audio and timing
@@ -160,6 +166,17 @@ instruction as a key note, so later direction edits leave the slot alone. A
 Regenerate with no target skips pinned slots; naming the slot in `keys` or
 aiming a note at it re-renders it and clears the pin. The sheet-level
 Regenerate confirms how many images it re-renders and keeps.
+
+A check-in with two or more supporting cast members also runs one extra vision
+call over their face images (the face sheet, else the cast sheet; at most 12, in
+cast order, with the count of any left out reported). Pairs the reviewer says
+could be mistaken for the same person get a `lookalike` mismatch on both
+images, "Looks like <name>. Re-render one of them or acknowledge.", handled by
+the usual Accept anyway and Regenerate. Unknown keys, self-pairs and duplicates
+in the reply are dropped. The call runs only in the check-in you start, under
+the same reviewer choice, and its exact prompt shows under "Look-alike check"
+with a copy button. An acknowledged pair is not raised again until either image
+changes; re-rendering one clears the flag on the other.
 
 Creative approvals and feedback resolution use existing authenticated operator
 sessions, including delegated agent sessions. Decisions bind the server-derived
@@ -283,6 +300,20 @@ Phones start in **A/B toggle** mode, and wider screens start side by side.
 Press **Space** to play or pause, **←** or **→** to step one frame on the song
 timeline while paused, **A** or **B** (or **1** or **2**) to focus a take, and
 **Esc** to close. **Use this take** changes the shot's active take.
+
+## People in frame
+
+Image-to-video models add people a shot never asked for. A clip prompt that
+PortOS composes (a shot with no typed prompt, or an autonomous run) carries a
+labeled **People in frame** addition: "No people appear at any point in the
+shot." when the shot has no cast or cameo, otherwise "Only the people in the
+opening frame appear. No one new enters the frame." The addition is left out
+when the shot's own text or action contract names someone entering, for an
+audio-reactive shot, and when the prompt is sent as typed. On the shot card,
+untick **People in frame** under **Sent to the model** to leave it out of one
+render. A sequence take carries the addition once for the whole take. This
+changes the composer only; no shipped prompt template or integrity snapshot
+changes.
 
 ## Refine a clip
 

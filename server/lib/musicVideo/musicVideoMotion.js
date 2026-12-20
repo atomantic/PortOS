@@ -25,6 +25,9 @@ export const AUDIO_REACTIVE_PERFORMANCE_GUARD = 'The music drives only environme
 export const CONTINUATION_HOLD_BREAK_CLAUSE = 'Continue motion unbroken from the opening handoff frame with no unintended static hold or reset; unless the shot explicitly directs stillness or a sustained pose, break the held pose within the first quarter second';
 export const MULTI_PERFORMER_INDIVIDUALITY_CLAUSE = 'Each person keeps their own micro-timing, posture, and blink cadence; avoid accidental synchronized or mirrored silhouettes while preserving explicitly directed coordinated action';
 export const NON_VOCAL_MOUTH_LOCK_CLAUSE = 'Except for explicitly directed speech or singing, mouths stay closed or naturally parted for breathing only; no unprompted speaking, singing, or mouthing words';
+// Who may be in frame (#24712): image-to-video models invent people the shot never asked for.
+export const CAST_LOCK_EMPTY_CLAUSE = 'No people appear at any point in the shot.';
+export const CAST_LOCK_CLAUSE = 'Only the people in the opening frame appear. No one new enters the frame.';
 
 /** Recognize the selected continuation frame, including a previous shot's still. */
 export function isContinuationHandoffScene(scene) {

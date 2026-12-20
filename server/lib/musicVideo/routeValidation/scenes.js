@@ -156,6 +156,7 @@ const musicVideoClipCardSchema = z.object({
   songAudio: z.boolean().optional(),
   wholeLine: z.boolean().optional(),
   takeNote: z.boolean().optional(),
+  castLock: z.boolean().optional(),
   ltxReferences: z.boolean().optional(),
   ltxVideoDecoder: z.enum(LTX_VIDEO_DECODERS).optional(),
   startFrameLayout: z.boolean().optional(),

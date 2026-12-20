@@ -9,7 +9,8 @@ const CLIP_FIELDS = ['ratio', 'duration', 'resolution', 'audio', 'startFrame', '
 const button = 'rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
 
 // One Runway task with its own status line and actions; `onChange(task | null)` replaces or clears only this card.
-export default function RunwayCreativeTaskCard({ task, busy, act, onChange }) {
+// `onRemix` refills the form from the saved result.
+export default function RunwayCreativeTaskCard({ task, busy, act, onChange, onRemix }) {
   const [confirmingClear, setConfirmingClear] = useState(false);
   const clear = () => (task.status === 'ready' && isUnsaved(task) ? setConfirmingClear(true) : onChange(null));
   return (
@@ -48,6 +49,7 @@ export default function RunwayCreativeTaskCard({ task, busy, act, onChange }) {
       })}>Save to Media History</button>}
       {task.status === 'imported' && task.width && <p>Saved at {task.width} × {task.height} pixels.</p>}
       {task.status === 'imported' && <Link className="underline" to={`/media/history?preview=${encodeURIComponent(task.key)}`}>Open result</Link>}
+      {task.status === 'imported' && task.key && <button type="button" className={button} disabled={busy} onClick={onRemix}>Remix</button>}
       {task.status === 'running' && <a className="underline" href="https://app.runwayml.com/" target="_blank" rel="noreferrer">Open Runway</a>}
       {task.status !== 'running' && (confirmingClear
         ? <ConfirmButtonPair prompt="Discard this unsaved result?" confirmText="Yes, discard" ariaLabel="Confirm discard unsaved result" onConfirm={() => onChange(null)} onCancel={() => setConfirmingClear(false)} />

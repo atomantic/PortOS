@@ -71,6 +71,8 @@ function formatProjectPickerLabel(project, versioned) {
 const loadTracks = () => listTrackSummaries({ silent: true });
 const loadUniverses = () => listUniverseNames({ silent: true });
 const MUSIC_VIDEO_STATUS_FILTERS = [['all', 'All'], ['completed', 'Completed'], ['in-progress', 'In Progress'], ['archived', 'Archive']];
+// Values match the server's summary `sort`; 'created' is its default order and is never written to the URL.
+const MUSIC_VIDEO_SORTS = [['updated', 'Last updated'], ['name', 'Name'], ['created', 'Created']];
 
 export default function MusicVideo() {
   // Deep-linkable project selection: the selected project lives in the URL
@@ -161,6 +163,14 @@ export default function MusicVideo() {
     if (value === 'in-progress') next.delete('status'); else next.set('status', value);
     return next;
   }, { replace: true });
+  // The sort lives in the URL (?sort=) too; absent means created-first, the order before the control existed.
+  const requestedSort = searchParams.get('sort');
+  const sort = MUSIC_VIDEO_SORTS.some(([value]) => value === requestedSort) ? requestedSort : 'created';
+  const setSort = (value) => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (value === 'created') next.delete('sort'); else next.set('sort', value);
+    return next;
+  }, { replace: true });
   // The name query is searched server-side before paging; typing debounces so each keystroke is not a request.
   const nameQuery = searchParams.get('q') || '';
   const trimmedQuery = nameQuery.trim();
@@ -175,8 +185,8 @@ export default function MusicVideo() {
   );
   const summaries = usePagedCollection(fetchSummariesPage, { enabled: summariesWanted || !!stageOnlyParam });
   const fetchIndexPage = useCallback(
-    ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30, statusFilter, q: serverQuery || undefined }, { signal, silent: true }),
-    [statusFilter, serverQuery],
+    ({ cursor, signal }) => listMusicVideoProjectSummaries({ cursor, limit: 30, statusFilter, q: serverQuery || undefined, sort: sort === 'created' ? undefined : sort }, { signal, silent: true }),
+    [statusFilter, serverQuery, sort],
   );
   const indexSummaries = usePagedCollection(fetchIndexPage, { enabled: !selectedId && !stageOnlyParam });
   // Same stickiness for the list: the banner outlives the retry that clears `summaries.error`.
@@ -730,13 +740,22 @@ export default function MusicVideo() {
         )}
         {!selected && (loading || !routeProjectId || !!stageOnlyParam) && (
           <div className="space-y-6">
-            <div role="group" aria-label="Filter projects by status" className="flex flex-wrap gap-2">
-              {MUSIC_VIDEO_STATUS_FILTERS.map(([value, label]) => (
-                <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}
-                  className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent text-port-on-accent' : 'border-port-border hover:bg-port-card'}`}>
-                  {label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Filter projects by status" className="flex flex-wrap gap-2">
+                {MUSIC_VIDEO_STATUS_FILTERS.map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}
+                    className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent text-port-on-accent' : 'border-port-border hover:bg-port-card'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label className="ml-auto flex items-center gap-2 text-sm text-port-text-muted" htmlFor="mv-project-sort">
+                Sort
+                <select id="mv-project-sort" value={sort} onChange={(e) => setSort(e.target.value)}
+                  className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
+                  {MUSIC_VIDEO_SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
             </div>
 
             {loading && (stageOnlyParam || !indexShown.current) ? (

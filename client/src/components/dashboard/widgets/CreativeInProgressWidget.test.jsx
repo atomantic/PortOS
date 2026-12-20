@@ -72,7 +72,38 @@ describe('CreativeInProgressWidget', () => {
     expect(within(links[1]).getByText('· Paused')).toBeTruthy();
     expect(within(links[2]).getByText(/Drafting/)).toBeTruthy();
     expect(within(links[2]).queryByText('Waiting on you')).toBeNull();
-    expect(api.listMusicVideoProjectSummaries).toHaveBeenCalledWith({ limit: 8, statusFilter: 'in-progress' }, { silent: true });
+    expect(api.listMusicVideoProjectSummaries).toHaveBeenCalledWith({ limit: 8, statusFilter: 'in-progress', sort: 'updated' }, { silent: true });
+    expect(api.listWritersRoomWorks).toHaveBeenCalledWith({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true });
+  });
+
+  it('lists a long-lived project edited a minute ago and counts the server total in "+N more"', async () => {
+    // The server already cut the Music Video page to the 8 most recently updated of 10.
+    const page = Array.from({ length: 8 }, (_, i) => ({
+      id: `mv-${i}`, name: i === 0 ? 'Old But Hot' : `Take ${i}`, stage: 'board', updatedAt: iso(-(i === 0 ? 1 / 60 : 10 + i) * HOUR),
+    }));
+    api.listMusicVideoProjectSummaries.mockResolvedValue({ items: page, total: 10 });
+    api.listWritersRoomWorks.mockResolvedValue({ items: [], total: 0 });
+    api.listCreativeDirectorProjects.mockResolvedValue([]);
+    renderWidget();
+    expect(await screen.findByText('Old But Hot')).toBeTruthy();
+    expect(rowNames()[0]).toMatch(/Old But Hot/);
+    // 8 rows came back of the server's 10, so two are not listed.
+    expect(screen.getByText('+2 more in the suites')).toBeTruthy();
+
+    api.listMusicVideoProjectSummaries.mockResolvedValue({ items: page, total: 14 });
+    await act(async () => { socket.receive('music-video:project:changed', { id: 'mv-0' }); });
+    expect(await screen.findByText('+6 more in the suites')).toBeTruthy();
+  });
+
+  it('shows an interrupted Music Video run as waiting on you with its stage', async () => {
+    api.listMusicVideoProjectSummaries.mockResolvedValue({
+      items: [{ id: 'mv-int', name: 'Stalled Song', stage: 'cast-sets', runInterrupted: true, runAwaiting: false, updatedAt: iso(-HOUR) }],
+      total: 1,
+    });
+    renderWidget();
+    const link = (await screen.findByText('Stalled Song')).closest('a');
+    expect(within(link).getByText('Waiting on you')).toBeTruthy();
+    expect(within(link).getByText('· Run interrupted · Look')).toBeTruthy();
   });
 
   it('omits complete and archived work', async () => {

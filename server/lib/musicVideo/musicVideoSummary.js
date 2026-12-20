@@ -120,6 +120,12 @@ function shotSummary(project) {
   return `${count} ${document ? 'document shot' : 'scene'}${count === 1 ? '' : 's'}`;
 }
 
+/** Searchable text of a project for ⌘K; a legacy string concept reads as the prompt. */
+export function toProjectSearchRow({ id, name, conceptPrompt, conceptStyle, legacyConcept, description, updatedAt }) {
+  const text = (value) => (typeof value === 'string' ? value : '');
+  return { id, name: text(name), conceptPrompt: text(conceptPrompt) || text(legacyConcept), conceptStyle: text(conceptStyle), description: text(description), updatedAt };
+}
+
 /** The identity and song fields shared by cards and the header-only pickers. */
 export function projectPickerHeader(project) {
   return {
@@ -141,6 +147,23 @@ export function projectPickerHeader(project) {
 export function compareMusicVideoProjectsNewestFirst(a, b) {
   const created = (Date.parse(b?.createdAt || b?.updatedAt) || 0) - (Date.parse(a?.createdAt || a?.updatedAt) || 0);
   return created || (Date.parse(b?.updatedAt) || 0) - (Date.parse(a?.updatedAt) || 0);
+}
+
+const byUpdatedAt = (a, b) => (Date.parse(b?.updatedAt) || 0) - (Date.parse(a?.updatedAt) || 0);
+
+export const MUSIC_VIDEO_LIBRARY_SORTS = Object.freeze(['created', 'updated', 'name']);
+
+/**
+ * Comparator for the library sort (`created` is the default order). Ties fall
+ * back to newest-first so a page boundary never reorders between reads.
+ */
+export function compareMusicVideoProjectsBy(sort) {
+  if (sort === 'updated') return (a, b) => byUpdatedAt(a, b) || compareMusicVideoProjectsNewestFirst(a, b);
+  if (sort === 'name') {
+    return (a, b) => String(a?.name || '').localeCompare(String(b?.name || ''), undefined, { sensitivity: 'base', numeric: true })
+      || compareMusicVideoProjectsNewestFirst(a, b);
+  }
+  return compareMusicVideoProjectsNewestFirst;
 }
 
 /**

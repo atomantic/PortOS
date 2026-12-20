@@ -123,6 +123,22 @@ describe('SceneRenderInputs', () => {
     expect(onChange).toHaveBeenCalledWith({ takeNote: false });
   });
 
+  // Catches a "People in frame" chip the director cannot switch off for one render (#24712).
+  it('lists the cast lock on a shot with no typed prompt and switches it off for one render', () => {
+    const empty = scene({ prompt: '' });
+    const settings = { backend: 'local', modelId: 'wan_example' };
+    const on = shotCardRenderRequest({ scene: empty, settings, models });
+    expect(on.castLock).toEqual({ state: 'on', note: null });
+    expect(shotCardRenderRequest({ scene: empty, settings, models, inputs: { castLock: false } }).castLock.state).toBe('off');
+    // A typed prompt is sent as written, so the server adds nothing and the chip is not offered.
+    expect(shotCardRenderRequest({ scene: scene(), settings, models }).castLock).toBeNull();
+
+    const onChange = vi.fn();
+    render(<SceneRenderInputs id="card" request={on} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText('People in frame'));
+    expect(onChange).toHaveBeenCalledWith({ castLock: false });
+  });
+
   it('shows the server preview of Grok cast instructions beside the shot prompt', async () => {
     previewVideoPrompt.mockResolvedValueOnce({
       backend: 'grok',

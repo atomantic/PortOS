@@ -8,6 +8,7 @@ import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
+import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import {
   writersRoomFolderCreateSchema, writersRoomWorkCreateSchema, writersRoomWorkUpdateSchema,
   writersRoomDraftSaveSchema, writersRoomSnapshotSchema, writersRoomExerciseCreateSchema,
@@ -137,7 +138,20 @@ router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
 router.get('/works/:id/film/stills', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { listFilmStillJobs } = await import('../services/writersRoom/filmStills.js');
-  res.json({ jobs: await listFilmStillJobs(req.params.id) });
+  res.json(await listFilmStillJobs(req.params.id));
+}));
+
+// Only this work's queued stills are canceled (running ones finish); a failed still is re-queued as it ran.
+router.post('/works/:id/film/stills/cancel-queued', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { cancelQueuedFilmStills } = await import('../services/writersRoom/filmStills.js');
+  res.json(await cancelQueuedFilmStills(req.params.id));
+}));
+
+router.post('/works/:id/film/stills/retry-failed', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { retryFailedFilmStills } = await import('../services/writersRoom/filmStills.js');
+  res.json(await retryFailedFilmStills(req.params.id, { operatorHostControl: requestHasOperatorHostControl(req) }));
 }));
 
 router.post('/works/:id/film/stills/preview', asyncHandler(async (req, res) => {

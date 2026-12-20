@@ -95,6 +95,11 @@ export async function listProjectNames(options) {
   return (await selectBackend()).listProjectNames(options);
 }
 
+/** Name, concept and description text only, for ⌘K; never the full records. */
+export async function listProjectSearchRows() {
+  return (await selectBackend()).listProjectSearchRows();
+}
+
 export async function listProjectVersionPage(rootId, options) {
   return (await selectBackend()).listProjectVersionPage(rootId, options);
 }
