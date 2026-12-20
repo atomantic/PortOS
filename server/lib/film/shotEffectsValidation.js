@@ -65,4 +65,7 @@ export const shotFinishingSchema = z.object({
   ...shotFinishingFields,
   // null clears it (Reset to script).
   prompt: filmShotPromptSchema.nullable().optional(),
+  // The default video take's own sound (0 to 1) and where the clip starts, in seconds. Film-only; null clears.
+  clipVolume: z.number().min(0).max(1).nullable().optional(),
+  clipStartSec: z.number().min(0).max(3600).nullable().optional(),
 }).strict();
