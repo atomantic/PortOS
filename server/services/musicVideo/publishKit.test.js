@@ -265,6 +265,39 @@ describe('publishing kit build (#9281)', () => {
       expect(final.frameSources[final.frames[1]]).toMatchObject({ kind: 'shot' });
     });
 
+    it.skipIf(!ffmpeg)('flips a mirrored shot clip and still as the render does, and leaves an unmirrored shot as drawn', { timeout: 60000 }, async () => {
+      // Red on the left half, blue on the right: a flipped frame reads blue at its left edge.
+      const id = (await projects.createProject({ name: 'Mirror Song' })).id;
+      await mkdir(PATHS.videos, { recursive: true });
+      await mkdir(PATHS.images, { recursive: true });
+      const sharp = (await import('sharp')).default;
+      const halves = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#ff0000' } })
+        .composite([{ input: await sharp({ create: { width: 32, height: 48, channels: 3, background: '#0000ff' } }).png().toBuffer(), left: 32, top: 0 }]).png().toBuffer();
+      const stillName = `split-still-${id.slice(3, 11)}.png`;
+      await writeFile(join(PATHS.images, stillName), halves);
+      const splitPng = join(PATHS.images, stillName);
+      const clipName = `split-clip-${id.slice(3, 11)}.mp4`;
+      const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', '-loop', '1', '-i', splitPng, '-t', '2', '-r', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(PATHS.videos, clipName)] });
+      expect(made.ok).toBe(true);
+      await saveHistory([{ id: `split-${id}`, filename: clipName, durationSec: 2 }]);
+      await projects.mutateProjectRecord(id, current => ({ project: { ...current, scenes: [
+        { ...scene(0, 2, 'Verse 1'), sceneId: 'mirrored-clip', videoHistoryId: `split-${id}`, mirror: true },
+        { ...scene(2, 4, 'Chorus 1'), sceneId: 'straight-clip', videoHistoryId: `split-${id}` },
+        { ...scene(4, 6, 'Bridge'), sceneId: 'mirrored-still', referenceImageId: stillName, mirror: true },
+        { ...scene(6, 8, 'Outro'), sceneId: 'straight-still', referenceImageId: stillName },
+      ] } }));
+      const leftEdge = async (name) => {
+        const { data } = await sharp(join(PATHS.videoThumbnails, name)).extract({ left: 0, top: 0, width: 1, height: 1 }).raw().toBuffer({ resolveWithObject: true });
+        return data[2] > data[0] ? 'blue' : 'red';
+      };
+      for (const [sceneId, atSec, expected] of [['mirrored-clip', 0.5, 'blue'], ['straight-clip', 0.5, 'red'], ['mirrored-still', 0, 'blue'], ['straight-still', 0, 'red']]) {
+        const saved = (await kit.capturePublishKitFrame(id, atSec, { sceneId })).project.publishKit;
+        expect(await leftEdge(saved.frames[0]), sceneId).toBe(expected);
+      }
+      expect(await kit.describePublishFrameSource(id, 'mirrored-clip')).toMatchObject({ kind: 'clip', mirrored: true });
+      expect(await kit.describePublishFrameSource(id, 'straight-clip')).toMatchObject({ kind: 'clip', mirrored: false });
+    });
+
     it.skipIf(!ffmpeg)('refuses a shot with neither a clip nor a still, naming the shot, and an unknown shot', { timeout: 60000 }, async () => {
       const id = await shotProject();
       await expect(kit.capturePublishKitFrame(id, 0, { sceneId: 'shot-empty' })).rejects.toMatchObject({ status: 422, code: 'NO_SHOT_MEDIA', message: expect.stringContaining('Shot 3 · Bridge') });

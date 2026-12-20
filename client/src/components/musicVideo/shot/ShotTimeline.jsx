@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import useKeyCapture from '../../../hooks/useKeyCapture.js';
 import { imageThumbnailSrc } from '../../../lib/imageThumbnailSrc.js';
 import { scenePosterSrc } from '../../../lib/musicVideoPreview.js';
+import { sceneMirrorStyle } from '../scene/SceneFrameFit.jsx';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { buildBeatGridPoints } from '../../../lib/beatGrid.js';
 import { TIMELINE_MAX_PX_PER_SEC, clampPxPerSec, fitPxPerSec, lyricSpans, rulerStepSec, rulerTicks, shotsWithCutAt, timelineCuts, timelineDurationSec, timelineShots, waveformPath } from '../../../lib/musicVideoTimeline.js';
@@ -37,10 +38,10 @@ const tickLabel = (t, stepSec) => {
 const round2 = (n) => Math.round(n * 100) / 100;
 const roundMs = (t) => Math.round(t * 1000) / 1000;
 // A filmstrip tile loads the shot's 512px WebP derivative lazily and falls back to the original if that fails.
-function ShotTileImage({ src }) {
+function ShotTileImage({ src, style }) {
   const thumb = imageThumbnailSrc(src);
   return (
-    <img src={thumb || src} alt="" loading="lazy" decoding="async" draggable={false}
+    <img src={thumb || src} alt="" loading="lazy" decoding="async" draggable={false} style={style}
       onError={thumb ? (event) => { if (event.currentTarget.getAttribute('src') !== src) event.currentTarget.src = src; } : undefined}
       className="pointer-events-none absolute inset-0 h-full w-full object-cover object-left" />
   );
@@ -333,6 +334,8 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
               const moving = reorder?.from === index;
               const target = reorder && reorder.to === index && !moving;
               const poster = posters?.get(shot.sceneId) ?? scenePosterSrc(shot.scene, project.scenes);
+              // A shot's own picture is flipped when mirrored; an override (a Blender poster) is already the film's frame.
+              const mirror = posters?.get(shot.sceneId) ? undefined : sceneMirrorStyle(shot.scene);
               const active = shot.sceneId === activeSceneId;
               return (
                 <button key={shot.sceneId} type="button" data-scene-id={shot.sceneId}
@@ -344,7 +347,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
                   title={`${shotName ? shotName(shot.scene) : `Shot ${shot.number}`} · ${(shot.endSec - shot.startSec).toFixed(2)}s`}
                   className={`absolute inset-y-1 overflow-hidden rounded-sm border bg-port-card text-left ${moving ? 'z-30 opacity-70' : ''} ${target ? 'ring-2 ring-port-warning' : ''} ${active ? 'z-10 border-port-accent ring-2 ring-port-accent' : shot.sceneId === onScreenId ? 'border-port-text' : shot.scene.shotSheet?.checked ? 'border-port-success' : 'border-port-border'}`}
                   style={{ left: shot.startSec * pxPerSec, width, transform: moving ? `translateX(${reorder.dx}px)` : undefined }}>
-                  {poster && <ShotTileImage key={poster} src={poster} />}
+                  {poster && <ShotTileImage key={poster} src={poster} style={mirror} />}
                   {width >= NUMBER_MIN_PX && (
                     <span className="port-media-overlay-strong absolute left-0.5 top-0.5 rounded px-1 text-[10px] font-medium leading-4 tabular-nums">{shot.number}</span>
                   )}
