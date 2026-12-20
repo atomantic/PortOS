@@ -515,6 +515,10 @@ export const writersRoomWorkSummarySchema = z.object({
   id: z.string(), folderId: z.string().nullable().optional(), title: z.string(),
   kind: z.string(), status: z.string(), activeDraftVersionId: z.string().nullable().optional(),
   wordCount: z.number(), draftCount: z.number(),
+  film: z.object({
+    shots: z.number(), runtimeSec: z.number(), poster: z.string().nullable(),
+    byStatus: z.record(z.string(), z.number()),
+  }).optional(),
   pipelineSeriesId: z.string().nullable(), pipelineIssueId: z.string().nullable(),
   createdAt: z.string(), updatedAt: z.string(),
 });
