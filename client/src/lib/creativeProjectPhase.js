@@ -1,9 +1,8 @@
 /**
- * One phase vocabulary over the three creative suites, so the dashboard can
- * answer "what is waiting on me" without learning each suite's status words.
- * Music Video, Film (a Writers Room screenplay) and Creative Director each
- * keep their own statuses; this maps them to `waiting-on-you | active | done |
- * parked`.
+ * One phase vocabulary over Music Video, Film and Creative Director.
+ *
+ * Each suite keeps its own statuses; this maps them to `waiting-on-you |
+ * active | done | parked` for the dashboard.
  */
 
 import { MUSIC_VIDEO_STAGES } from './musicVideoStageProgress.js';
