@@ -31,7 +31,7 @@ export default function PerAppOverrideList({ taskType, config, apps, providers, 
     <div>
       <div className="flex items-start justify-between gap-3 mb-2">
         <div className="min-w-0">
-          <h4 className="text-sm font-medium text-gray-400">Per-App Options</h4>
+          <h3 className="text-sm font-medium text-gray-400">Per-App Options</h3>
           <p className="text-xs text-gray-500 mt-0.5">
             Each app&apos;s toggle turns <span className="font-mono text-gray-400">{taskType}</span> on or off for that app —
             an app stays off until you switch it on here, whatever the rest of the row says. The other controls are
