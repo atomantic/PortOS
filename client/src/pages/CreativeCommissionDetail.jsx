@@ -41,6 +41,7 @@ import {
   removeCommissionRun,
 } from '../services/apiCreativeCommission.js';
 import { getCreativeDirectorProjectsByIds } from '../services/apiCreativeDirector.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const PROJECT_EVENTS = ['creative-director:project:changed'];
 const COMMISSION_EVENTS = ['commission:changed'];
@@ -67,6 +68,7 @@ function CommissionDetail({ id }) {
     { events: COMMISSION_EVENTS, resourceKey: `${id}:${location.key}`, matchesEvent: event => !event?.id || event.id === id },
   );
   const notFound = loadError?.status === 404;
+  useRecordTitle(commission && commission.id === id ? commission.name : null);
   const [form, setForm] = useState(() => toForm({}));
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);

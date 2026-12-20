@@ -16,6 +16,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import PageLoader from '../components/PageLoader';
 import { lazyWithReload } from '../lib/lazyWithReload';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const WorkEditor = lazyWithReload(() => import('../components/writers-room/WorkEditor'));
 const ExercisePanel = lazyWithReload(() => import('../components/writers-room/ExercisePanel'));
@@ -32,6 +33,8 @@ export default function WritersRoom() {
   const worksPage = useWritingLibrary();
   const { items: works, setItems: setWorks, replaceFirst: refreshWorks } = worksPage;
   const [activeWork, setActiveWork] = useState(null);
+  // Hold the title back until the loaded work is the one in the URL so a switch never labels the new path with the old name.
+  useRecordTitle(activeWork && activeWork.id === workId ? activeWork.title : null);
   const [creatingWork, setCreatingWork] = useState(null);
   const [loadingWork, setLoadingWork] = useState(false);
   const [workError, setWorkError] = useState(null);

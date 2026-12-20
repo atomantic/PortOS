@@ -158,6 +158,7 @@ import { getPipelineSeries } from '../services/apiPipeline.js';
 import { listStoryboards, makeStoryboardFromFableLoom } from '../services/apiStoryboards.js';
 
 import FableLoomStory from './FableLoomStory';
+import { getRecordTitles } from '../lib/recordTitles.js';
 
 const loom = (fields = {}) => ({
   id: 'loom-1',
@@ -286,6 +287,12 @@ describe('FableLoomStory navigation and series backlink', () => {
     expect(await screen.findByRole('tab', { name: '1. The First Door' }))
       .toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByText('Series planning workspace')).toBeNull();
+  });
+
+  it('puts the loom name in Recent once it loads', async () => {
+    localStorage.clear();
+    renderEditor();
+    await waitFor(() => expect(getRecordTitles()['/fableloom/loom-1']).toBe('Example Loom'));
   });
 
   it('links back to the series a loom is soft-linked to', async () => {

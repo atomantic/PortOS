@@ -43,6 +43,7 @@ import CatalogCastPanel from '../components/CatalogCastPanel';
 import { VisualGenSettingsPanel } from '../components/pipeline/stages/VisualGenSettings';
 import { MANUSCRIPT_STAGE_IDS } from '../../../server/lib/pipeline/pipelineStages.js';
 import { describePipelineIssueStatus } from '../lib/pipelineIssueStatus';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const IdeaStage = lazyWithReload(() => import('../components/pipeline/stages/IdeaStage'));
 const ProseStage = lazyWithReload(() => import('../components/pipeline/stages/ProseStage'));
@@ -114,6 +115,7 @@ export default function PipelineIssue() {
   const stageId = requested === 'comicPages' ? 'comicScript' : requested;
 
   const [issue, setIssue] = useState(null);
+  useRecordTitle(issue && issue.id === issueId ? issue.title : null);
   const [series, setSeries] = useState(null);
   const [arcRoles, setArcRoles] = useState([]);
   const [loading, setLoading] = useState(true);

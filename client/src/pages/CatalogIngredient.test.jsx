@@ -18,6 +18,7 @@ import {
   abortCatalogIdentity,
 } from '../services/apiCatalog';
 import toast from '../components/ui/Toast';
+import { getRecordTitles } from '../lib/recordTitles.js';
 
 installCatalogIngredientHooks();
 
@@ -29,6 +30,13 @@ describe('CatalogIngredient — character sheet', () => {
     expect(within(header).getByRole('button', { name: 'Redesign with a creative assistant' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getAllByRole('button', { name: 'Redesign with a creative assistant' })).toHaveLength(1);
     expect(document.getElementById('catalog-redesign')).not.toBeVisible();
+  });
+
+  it('puts the ingredient name in Recent once it loads', async () => {
+    localStorage.clear();
+    getCatalogIngredientDetails.mockImplementation(async () => detailsOf(CHAR_FIXTURE));
+    await renderPage('/catalog/character/cat-chr-1');
+    await waitFor(() => expect(getRecordTitles()['/catalog/character/cat-chr-1']).toBe(CHAR_FIXTURE.name));
   });
 
   it('aborts an uncommitted agreement without saving or discarding the existing creative draft', async () => {
