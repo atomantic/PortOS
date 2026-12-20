@@ -16,7 +16,7 @@ import { coldOpenScenes, songScenes } from '../../lib/musicVideo/musicVideoColdO
 import { CHARACTER_REFERENCE_CHANGED, musicVideoSceneCharacterReferenceTakes } from '../../lib/musicVideo/musicVideoCharacterReferenceAge.js';
 
 import {
-  alignmentBasisMatches, ALIGNMENT_UNVERIFIED_PROBLEM, artifact, castAndSetsApprovalInputs, changedInputs,
+  alignmentBasisMatches, ALIGNMENT_UNVERIFIED_PROBLEM, artifact, castAndSetsApprovalInputs, castAndSetsChangedInputs, changedInputs,
   documentStoryboardBasis, overlayTextBasis, pickReviewFields, productionAlignmentBasis, productionApprovalInputs,
   productionReviewBasis, reviewInputHash, staleApproval, storyboardApprovalCurrent, withRevertible,
 } from './production/productionReviewBasis.js';
@@ -311,7 +311,7 @@ function castAndSetsApproval(project) {
   const approved = stage?.status === 'approved';
   const storyStale = castAndSetsStoryStale(project);
   if (!approved || !stage.approvedInputs) return { approved, stale: null, storyStale };
-  const changedFields = changedInputs(stage.approvedInputs, castAndSetsApprovalInputs(project));
+  const changedFields = castAndSetsChangedInputs(stage.approvedInputs, castAndSetsApprovalInputs(project));
   return { approved, stale: changedFields.length ? withRevertible({ approvedAt: stage.approvedAt || null, changedFields }, stage.approvedValues) : null, storyStale };
 }
 
@@ -668,7 +668,8 @@ export function revertApprovedInput(project, { stage, field }) {
     record = project.productionReview?.approvals?.[stage];
     now = readiness.inputs[stage];
   }
-  if (!record?.inputs || changedInputs(record.inputs, now).includes(field) === false) throw unavailableRevert('That input has not changed since the approval.');
+  const moved = cast ? castAndSetsChangedInputs(record?.inputs || {}, now) : changedInputs(record?.inputs || {}, now);
+  if (!record?.inputs || moved.includes(field) === false) throw unavailableRevert('That input has not changed since the approval.');
   const value = record.values?.[field];
   if (value === undefined) throw unavailableRevert('The approved value of that input was not kept, so it cannot be restored.');
   return restoreApprovedInput(project, field, value, cast);

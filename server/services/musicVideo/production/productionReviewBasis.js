@@ -196,11 +196,12 @@ export function staleApproval(project, stage, current, inputs) {
 }
 
 /**
- * The labeled inputs a Cast & Sets approval rests on — the concept, its style,
- * the subjects (with the cast references the approval wrote) and the song —
- * hashed per label. Stored on the stage at approval as `approvedInputs`.
- * References hash by image only, so re-normalizing a reference's optional
- * fields is not mistaken for a new subject.
+ * The labeled inputs a Cast & Sets approval rests on — the concept, its style
+ * and the subjects (with the cast references the approval wrote) — hashed per
+ * label. Stored on the stage at approval as `approvedInputs`. The song is not
+ * an input: the art does not depend on the audio, so a track change leaves the
+ * sheet current (#24591). References hash by image only, so re-normalizing a
+ * reference's optional fields is not mistaken for a new subject.
  */
 export function castAndSetsApprovalInputs(project) {
   const { subjects, style, universeStyle, moodBoardStyle, ...concept } = project.concept || {};
@@ -210,6 +211,13 @@ export function castAndSetsApprovalInputs(project) {
     style: reviewInputHash([style || '', universeStyle || '', moodBoardStyle || '', spec.palette || [], spec.typography || '',
       spec.cameraRules || '', spec.moodBoardId || null, project.styleReferences ?? null]),
     subjects: reviewInputHash([withoutCatalogFields(subjects), (spec.references || []).map(r => r?.imageId || null)]),
-    song: reviewInputHash([project.trackId || null, project.uploadedAudioFilename || null]),
   };
+}
+
+/**
+ * Labels that moved between a stored Cast & Sets approval and the current inputs.
+ * A stored `song` input predates the removal above; it is ignored, not reported as changed.
+ */
+export function castAndSetsChangedInputs(stored, now) {
+  return changedInputs(Object.fromEntries(Object.entries(stored).filter(([label]) => label !== 'song')), now);
 }
