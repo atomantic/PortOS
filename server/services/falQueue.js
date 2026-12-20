@@ -16,12 +16,12 @@
 
 import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { readFile } from 'fs/promises';
-import { setTimeout as delay } from 'node:timers/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
-import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob, waitWithAbort } from '../lib/provider/remoteMediaJobPoll.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { describeFetchError } from '../lib/fetchErrorChain.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { retryWithBackoff } from '../lib/retryWithBackoff.js';
 import { stripImageMetadataPreservingOrientation } from '../lib/image/imageClean.js';
 import { detectImageFormat } from '../lib/mimeTypes.js';
 
@@ -90,73 +90,61 @@ export async function hostFalDataUri({ apiKey, dataUri, fileName, signal, maxRet
   const ext = FILE_EXTENSIONS[contentType] || contentType.split('/')[1] || 'bin';
   const resolvedFileName = `${fileName}.${ext}`;
 
-  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    if (signal?.aborted) signal.throwIfAborted();
-    try {
-      const initiated = await fetchWithTimeout(FAL_STORAGE_INITIATE_URL, {
-        method: 'POST',
-        headers: {
-          Authorization: `Key ${assertHeaderSafeKey(apiKey, 'fal.ai')}`,
-          'Content-Type': 'application/json',
-          'X-Fal-Object-Lifecycle': JSON.stringify({ expiration_duration_seconds: FAL_HOSTED_INPUT_TTL_SEC }),
-        },
-        body: JSON.stringify({ content_type: contentType, file_name: resolvedFileName }),
-        ...(signal ? { signal } : {}),
-      }, FAL_SUBMIT_TIMEOUT_MS);
+  // A non-OK status carries its own verdict (`falTransient`); anything else falls back to the error text.
+  const uploadHttpError = (message, status) => Object.assign(
+    new ServerError(message, { status: 502, code: 'FAL_UPLOAD_FAILED' }),
+    { falTransient: isTransientUploadError(null, status) },
+  );
 
-      if (!initiated.ok) {
-        // Release the unread error body so its pooled connection and body-deadline timer close now.
-        await initiated.body?.cancel?.().catch(() => {});
-        const transient = isTransientUploadError(null, initiated.status);
-        if (transient && attempt < maxRetries && !signal?.aborted) {
-          await delay(500 * (2 ** attempt), undefined, signal ? { signal } : undefined);
-          continue;
-        }
-        throw new ServerError(`fal.ai upload could not start: HTTP ${initiated.status}`, { status: 502, code: 'FAL_UPLOAD_FAILED' });
-      }
+  return retryWithBackoff(async () => {
+    const initiated = await fetchWithTimeout(FAL_STORAGE_INITIATE_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Key ${assertHeaderSafeKey(apiKey, 'fal.ai')}`,
+        'Content-Type': 'application/json',
+        'X-Fal-Object-Lifecycle': JSON.stringify({ expiration_duration_seconds: FAL_HOSTED_INPUT_TTL_SEC }),
+      },
+      body: JSON.stringify({ content_type: contentType, file_name: resolvedFileName }),
+      ...(signal ? { signal } : {}),
+    }, FAL_SUBMIT_TIMEOUT_MS);
 
-      let target;
-      try {
-        target = await initiated.json();
-      } catch (readErr) {
-        if (readErr instanceof SyntaxError) {
-          throw new ServerError(`fal.ai upload could not start: malformed JSON response (HTTP ${initiated.status})`, { status: 502, code: 'FAL_UPLOAD_FAILED' });
-        }
-        throw readErr;
-      }
-      if (typeof target?.upload_url !== 'string' || typeof target?.file_url !== 'string') {
-        throw new ServerError(`fal.ai upload could not start: invalid response (HTTP ${initiated.status})`, { status: 502, code: 'FAL_UPLOAD_FAILED' });
-      }
-
-      const put = await fetchWithTimeout(target.upload_url, {
-        method: 'PUT',
-        headers: { 'Content-Type': contentType },
-        body: Buffer.from(base64, 'base64'),
-        ...(signal ? { signal } : {}),
-      }, FAL_UPLOAD_TIMEOUT_MS);
-      // The PUT body is never read; cancel it on both branches so the body-deadline timer is released.
-      await put.body?.cancel?.().catch(() => {});
-
-      if (!put.ok) {
-        const transient = isTransientUploadError(null, put.status);
-        if (transient && attempt < maxRetries && !signal?.aborted) {
-          await delay(500 * (2 ** attempt), undefined, signal ? { signal } : undefined);
-          continue;
-        }
-        throw new ServerError(`fal.ai upload failed: HTTP ${put.status}`, { status: 502, code: 'FAL_UPLOAD_FAILED' });
-      }
-
-      return target.file_url;
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      const transient = isTransientUploadError(err);
-      if (transient && attempt < maxRetries) {
-        await delay(500 * (2 ** attempt), undefined, signal ? { signal } : undefined);
-        continue;
-      }
-      throw err;
+    if (!initiated.ok) {
+      // Release the unread error body so its pooled connection and body-deadline timer close now.
+      await initiated.body?.cancel?.().catch(() => {});
+      throw uploadHttpError(`fal.ai upload could not start: HTTP ${initiated.status}`, initiated.status);
     }
-  }
+
+    let target;
+    try {
+      target = await initiated.json();
+    } catch (readErr) {
+      if (readErr instanceof SyntaxError) {
+        throw new ServerError(`fal.ai upload could not start: malformed JSON response (HTTP ${initiated.status})`, { status: 502, code: 'FAL_UPLOAD_FAILED' });
+      }
+      throw readErr;
+    }
+    if (typeof target?.upload_url !== 'string' || typeof target?.file_url !== 'string') {
+      throw new ServerError(`fal.ai upload could not start: invalid response (HTTP ${initiated.status})`, { status: 502, code: 'FAL_UPLOAD_FAILED' });
+    }
+
+    const put = await fetchWithTimeout(target.upload_url, {
+      method: 'PUT',
+      headers: { 'Content-Type': contentType },
+      body: Buffer.from(base64, 'base64'),
+      ...(signal ? { signal } : {}),
+    }, FAL_UPLOAD_TIMEOUT_MS);
+    // The PUT body is never read; cancel it on both branches so the body-deadline timer is released.
+    await put.body?.cancel?.().catch(() => {});
+
+    if (!put.ok) throw uploadHttpError(`fal.ai upload failed: HTTP ${put.status}`, put.status);
+
+    return target.file_url;
+  }, {
+    attempts: maxRetries + 1,
+    baseMs: 500,
+    signal,
+    retryIf: (err) => err?.falTransient ?? isTransientUploadError(err),
+  });
 }
 
 export const createFalRequestEntry = (apiKey, signal) => createRemoteJobEntry({ apiKey, cancelUrl: null, canceledRemote: false }, signal);
@@ -312,6 +300,9 @@ async function falErrorDetail(response) {
   return reason.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
+const isTransientFalReadError = (err) => err.transientRead ?? (err.name === 'AbortError' || err.name === 'TimeoutError' ||
+  /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)|fetch failed|network error|socket hang up/i.test(describeFetchError(err)));
+
 /**
  * Read the result of an already-paid render — the `response_url` JSON, or
  * (with `binary: true`) an output file's bytes. Retries only transient reads,
@@ -321,8 +312,7 @@ async function falErrorDetail(response) {
  */
 export async function readCompletedFalResult(url, { apiKey, signal, deadline, binary = false, binaryTimeoutMs, label }) {
   const what = label || (binary ? 'download' : 'result retrieval');
-  for (let attempt = 0; ; attempt += 1) {
-    signal.throwIfAborted();
+  return retryWithBackoff(async () => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new Error('fal.ai retrieval deadline exceeded');
     let response;
@@ -350,11 +340,14 @@ export async function readCompletedFalResult(url, { apiKey, signal, deadline, bi
       if (response?.body && !response.bodyUsed) void response.body.cancel().catch(() => {});
       signal.throwIfAborted();
       if (err instanceof SyntaxError) throw new Error('fal.ai did not return valid result JSON');
-      const transient = err.transientRead ?? (err.name === 'AbortError' || err.name === 'TimeoutError' ||
-        /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)|fetch failed|network error|socket hang up/i.test(describeFetchError(err)));
-      if (!transient || attempt >= FAL_MAX_READ_RETRIES) throw err;
-      // Resolves early on abort; the loop's throwIfAborted() rejects with the abort reason.
-      await waitWithAbort(Math.min(500 * (2 ** attempt), Math.max(0, deadline - Date.now())), signal);
+      throw err;
     }
-  }
+  }, {
+    attempts: FAL_MAX_READ_RETRIES + 1,
+    baseMs: 500,
+    signal,
+    retryIf: isTransientFalReadError,
+    // Never sleep past the retrieval deadline; the next attempt then reports it.
+    delayFn: (attempt) => Math.min(500 * (2 ** attempt), Math.max(0, deadline - Date.now())),
+  });
 }
