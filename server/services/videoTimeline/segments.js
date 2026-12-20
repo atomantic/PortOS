@@ -35,23 +35,41 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/video/videoTimelineFades.js';
 import { normalizeFilmLook, isFilmLookNeutral } from '../../lib/film/filmLook.js';
+import { shotGlitchSchema } from '../../lib/film/shotEffectsValidation.js';
+import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
+import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/video/videoTimelineConstraints.js';
 export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
 
-// Additive fields (a segment's `filmLook`) do not bump this: the version only
+// Additive fields (a segment's `filmLook`, cut effect and glitches) do not bump this: the version only
 // changes when an older reader would misread the file. An older build ignores
 // the field and renders the cut ungraded per shot; a v1 `clips`-only save that
 // would drop a segment look is refused with SCHEMA_TOO_NEW (see updateProject).
 export const TIMELINE_SCHEMA_VERSION = 2;
 
-// A segment's own Film Look, normalized. An explicit Clean look is kept (it
-// opts that shot out of the film-wide look); absent/invalid is omitted.
-const segmentLook = (raw) => {
+// A segment's own finishing, normalized: its Film Look (an explicit Clean look is
+// kept so it opts that shot out of the film-wide look), the effect across its cut
+// out, the glitches over its cuts and the glitches inside it (`atSec` from the
+// segment's start, so they move with it). Absent or invalid fields are omitted.
+// Wipes are not carried: they stay preview-only (Film shots keep them).
+const segmentFinish = (raw) => {
   const filmLook = normalizeFilmLook(raw?.filmLook);
-  return filmLook ? { filmLook } : {};
+  return { ...(filmLook ? { filmLook } : {}), ...segmentEffects(raw) };
+};
+
+/** A segment's cut effect, cut glitches and in-shot glitches alone, valid ones only (the render's input). */
+export const segmentEffects = (raw) => {
+  const out = {};
+  const cutEffect = raw?.cutEffect ? sceneCutEffect({ cutEffect: raw.cutEffect }) : null;
+  if (cutEffect) out.cutEffect = cutEffect;
+  for (const side of ['transitionIn', 'transitionOut']) if (MUSIC_VIDEO_TRANSITIONS.includes(raw?.[side])) out[side] = raw[side];
+  const glitches = (Array.isArray(raw?.glitches) ? raw.glitches : [])
+    .filter((glitch) => shotGlitchSchema.safeParse(glitch).success).slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT);
+  if (glitches.length) out.glitches = glitches;
+  return out;
 };
 
 // Allowlisted `data/` subdirectories a timeline asset may come from. Anything
@@ -168,7 +186,7 @@ const validateClipSegment = (raw, label) => {
     fadeInSec,
     fadeOutSec,
     volume: clamp(num(raw.volume, 1), 0, MAX_VOLUME),
-    ...segmentLook(raw),
+    ...segmentFinish(raw),
   };
 };
 
@@ -179,7 +197,7 @@ const validateStillSegment = (raw, label) => {
     throw bad(`${label}: durationSec must be in (0, ${MAX_STILL_SEC}]`);
   }
   const { fadeInSec, fadeOutSec } = clampFades(raw.fadeInSec, raw.fadeOutSec, durationSec, label);
-  return { type: 'still', assetKind, assetFile, durationSec, fadeInSec, fadeOutSec, ...segmentLook(raw) };
+  return { type: 'still', assetKind, assetFile, durationSec, fadeInSec, fadeOutSec, ...segmentFinish(raw) };
 };
 
 /**
@@ -302,7 +320,7 @@ const reconcileLegacyMirror = (segments, storedClips) => {
   const effectsById = new Map();
   for (const s of segments) {
     if (!effectsById.has(s.clipId)) effectsById.set(s.clipId, []);
-    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume, filmLook: s.filmLook });
+    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume, ...segmentFinish(s) });
   }
   return mirror.map((c) => {
     const effects = effectsById.get(c.clipId)?.shift();
@@ -311,7 +329,7 @@ const reconcileLegacyMirror = (segments, storedClips) => {
     // refuses — leaving the layered editor unable to save until the user
     // repaired it by hand.
     const fades = fitFades(effects?.fadeInSec, effects?.fadeOutSec, c.outSec - c.inSec);
-    return { type: 'clip', ...c, volume: effects?.volume ?? 1, ...fades, ...segmentLook(effects) };
+    return { type: 'clip', ...c, volume: effects?.volume ?? 1, ...fades, ...segmentFinish(effects) };
   });
 };
 
@@ -347,7 +365,7 @@ export function normalizeProject(project) {
         fadeInSec: clamp(num(entry.fadeInSec, 0), 0, MAX_FADE_SEC),
         fadeOutSec: clamp(num(entry.fadeOutSec, 0), 0, MAX_FADE_SEC),
         volume: clamp(num(entry.volume, 1), 0, MAX_VOLUME),
-        ...segmentLook(entry),
+        ...segmentFinish(entry),
       }];
     }
     if (type === 'still') {
@@ -360,7 +378,7 @@ export function normalizeProject(project) {
         durationSec,
         fadeInSec: clamp(num(entry.fadeInSec, 0), 0, MAX_FADE_SEC),
         fadeOutSec: clamp(num(entry.fadeOutSec, 0), 0, MAX_FADE_SEC),
-        ...segmentLook(entry),
+        ...segmentFinish(entry),
       }];
     }
     return [];
