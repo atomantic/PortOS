@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { matchesMusicVideoAspect } from '../../../../server/lib/musicVideo/musicVideoAspect.js';
-import { sequenceTakeSelectionPatch } from '../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
-import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
-import { clipLoops, clipNeedsMoreFootage, clipPlaybackWindow } from '../../lib/musicVideoLayers.js';
-import { selectedPerformanceInstruction } from '../../lib/musicVideoShotTiming.js';
-import { takeClipUrl } from '../../lib/musicVideoTakes.js';
-import { isLowResVideo } from '../../lib/videoResolution.js';
-import { clipTimeAt, releaseVideo, useSongFrames } from './animaticTiming.js';
-import { sceneFrameFit } from './scene/SceneFrameFit.jsx';
-import { SECONDARY_BUTTON } from './scene/sceneCardProps.js';
+import { matchesMusicVideoAspect } from '../../../../../server/lib/musicVideo/musicVideoAspect.js';
+import { sequenceTakeSelectionPatch } from '../../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
+import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
+import { clipLoops, clipNeedsMoreFootage, clipPlaybackWindow } from '../../../lib/musicVideoLayers.js';
+import { selectedPerformanceInstruction } from '../../../lib/musicVideoShotTiming.js';
+import { takeClipUrl } from '../../../lib/musicVideoTakes.js';
+import { isLowResVideo } from '../../../lib/videoResolution.js';
+import { clipTimeAt, releaseVideo, useSongFrames } from '../animaticTiming.js';
+import { sceneFrameFit } from './SceneFrameFit.jsx';
+import { SECONDARY_BUTTON } from './sceneCardProps.js';
 
 function TakeFrames({ scene, src, fps, audioRef, time, label, onMeasure, onError }) {
   const videoRef = useRef(null);

@@ -62,8 +62,8 @@ function buildVideoGenParams(item) {
   if (item.prompt && item.prompt !== '(no prompt)') params.set('prompt', item.prompt);
   const neg = item.negativePrompt || item.raw?.negativePrompt || item.raw?.negative_prompt;
   if (neg) params.set('negativePrompt', neg);
-  if (item.width) params.set('w', String(item.width));
-  if (item.height) params.set('h', String(item.height));
+  if (item.width) params.set('width', String(item.width));
+  if (item.height) params.set('height', String(item.height));
   return params;
 }
 
@@ -128,8 +128,8 @@ export default function useMediaPreviewActions({ onCleanComplete = null } = {}) 
       if (item.prompt && item.prompt !== '(no prompt)') params.set('prompt', item.prompt);
       if (item.negativePrompt) params.set('negativePrompt', item.negativePrompt);
       if (item.modelId) params.set('modelId', item.modelId);
-      if (item.width) params.set('w', String(item.width));
-      if (item.height) params.set('h', String(item.height));
+      if (item.width) params.set('width', String(item.width));
+      if (item.height) params.set('height', String(item.height));
       if (item.numFrames) params.set('numFrames', String(item.numFrames));
       if (item.fps) params.set('fps', String(item.fps));
       const raw = item.raw || {};

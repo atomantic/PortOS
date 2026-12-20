@@ -23,7 +23,7 @@ vi.mock('../services/socket', () => ({
 const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
 
 vi.mock('../services/apiWritersRoom.js', () => ({
-  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), listFilmCuts: vi.fn(async () => []), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
+  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), listFilmCuts: vi.fn(async () => []), importFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
   listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
@@ -519,7 +519,7 @@ describe('Film', () => {
     fireEvent.change(input, { target: { value: 'Slow push in.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open Video Gen' }));
     // The shot has no still, so Video Gen gets only the shot to file the clip under.
-    expect(await screen.findByText(/^\/media\/video\?w=1920&h=1080&shotSec=[\d.]+&film=example&filmDraft=one&filmShot=cabin • A Journey\. Slow push in\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/^\/media\/video\?width=1920&height=1080&shotSec=[\d.]+&film=example&filmDraft=one&filmShot=cabin • A Journey\. Slow push in\.$/)).toBeInTheDocument();
   });
 
   it('opens a bookmarked shot and steps back to a frame prompt without narration', async () => {
@@ -535,7 +535,7 @@ describe('Film', () => {
 
   it.each([
     ['Open Image Gen', '/media/image?width=1920&height=1080&film=example&filmDraft=one&filmShot=pier'],
-    ['Open Video Gen', '/media/video?w=1920&h=1080&shotSec=N&film=example&filmDraft=one&filmShot=pier&sourceImageFile=pier.png'],
+    ['Open Video Gen', '/media/video?width=1920&height=1080&shotSec=N&film=example&filmDraft=one&filmShot=pier&sourceImageFile=pier.png'],
   ])('%s hands over the shot to file the render under, and Video Gen starts from its still', async (button, path) => {
     const body = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]', '[[TAKE gone.png | Old | rejected]]\n[[TAKE pier.png | Frame]]');
     getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody: body, activeDraftVersionId: 'one', drafts: [{ id: 'one', label: 'Draft 1' }] });

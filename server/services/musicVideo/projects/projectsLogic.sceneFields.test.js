@@ -2,9 +2,9 @@
 // and a split, and the result is snapshotted. Rewriting how carryOver and the split
 // seed pick fields must leave this snapshot unchanged.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { buildProjectRecord, replaceScenes, applySceneSplit } from './projects/projectsLogic.js';
-import { SCENE_FIELD_RULES } from '../../lib/musicVideo/sceneFieldRules.js';
-import { musicVideoProjectCreateSchema } from '../../lib/musicVideo/routeValidation/project.js';
+import { buildProjectRecord, replaceScenes, applySceneSplit } from './projectsLogic.js';
+import { SCENE_FIELD_RULES } from '../../../lib/musicVideo/sceneFieldRules.js';
+import { musicVideoProjectCreateSchema } from '../../../lib/musicVideo/routeValidation/project.js';
 
 const FIXED_NOW = new Date('2026-01-02T03:04:05.000Z');
 

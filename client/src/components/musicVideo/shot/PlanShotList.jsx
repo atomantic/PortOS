@@ -1,13 +1,13 @@
 import { useId } from 'react';
-import ScoreLink from '../music/studio/ScoreLink';
-import { shotCues } from '../music/studio/scoreStarters';
-import { useSearchParams } from '../../lib/router/index.js';
-import { AlertTriangle, ChevronRight } from '../icons';
-import ScenePoster from './scene/ScenePoster.jsx';
-import { planShotRows } from '../../lib/musicVideoStages.js';
-import { musicVideoImageSrc, scenePosterSrc } from '../../lib/musicVideoPreview.js';
-import { formatTimecode } from '../../lib/formatters.js';
-import { preMusicSoundSummary } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
+import ScoreLink from '../../music/studio/ScoreLink';
+import { shotCues } from '../../music/studio/scoreStarters';
+import { useSearchParams } from '../../../lib/router/index.js';
+import { AlertTriangle, ChevronRight } from '../../icons';
+import ScenePoster from '../scene/ScenePoster.jsx';
+import { planShotRows } from '../../../lib/musicVideoStages.js';
+import { musicVideoImageSrc, scenePosterSrc } from '../../../lib/musicVideoPreview.js';
+import { formatTimecode } from '../../../lib/formatters.js';
+import { preMusicSoundSummary } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 
 const FILTERS = [['all', 'All'], ['fix', 'Needs a fix']];
 

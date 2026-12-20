@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event';
 
 const getVideoHistoryItem = vi.fn();
 const extendVideoHistoryItem = vi.fn();
-vi.mock('../../services/apiImageVideo.js', () => ({
+vi.mock('../../../services/apiImageVideo.js', () => ({
   getVideoHistoryItem,
   extendVideoHistoryItem,
 }));
-vi.mock('../ui/Toast');
+vi.mock('../../ui/Toast');
 
 const { default: TakeExtend } = await import('./TakeExtend.jsx');
 

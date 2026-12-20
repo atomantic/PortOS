@@ -1,11 +1,11 @@
-import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Clapperboard, Loader2 } from '../icons';
-import toast from '../ui/Toast';
-import SentPromptPanel from '../media/SentPromptPanel';
-import { extendVideoHistoryItem, getVideoHistoryItem } from '../../services/apiImageVideo.js';
-import { falExtendModel } from '../../lib/falVideoModels.js';
-import { formatUsd } from '../../lib/formatters.js';
+import { Clapperboard, Loader2 } from '../../icons';
+import toast from '../../ui/Toast';
+import SentPromptPanel from '../../media/SentPromptPanel';
+import { extendVideoHistoryItem, getVideoHistoryItem } from '../../../services/apiImageVideo.js';
+import { falExtendModel } from '../../../lib/falVideoModels.js';
+import { formatUsd } from '../../../lib/formatters.js';
 
 const EXTEND_PROMPT_LIMIT = 20000;
 

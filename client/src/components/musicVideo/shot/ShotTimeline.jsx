@@ -10,10 +10,10 @@ import { TIMELINE_MAX_PX_PER_SEC, clampPxPerSec, fitPxPerSec, lyricSpans, rulerS
 import { AUDIO_LAYER_ROW_H, TimelineAudioLayerPanel, TimelineAudioLayerRow, TimelineClipSoundRow, clipSoundShots } from './ShotTimelineAudioLayers.jsx';
 import { TimelineEffectLibrary, TimelineEffectSpans, TimelineEffectsPanel, TimelineInShotEffects } from './ShotTimelineEffects.jsx';
 import { TimelineRangeControls, TimelineRangeMarks } from './ShotTimelineRange.jsx';
-import useTimelinePlayheadLoop from '../useTimelinePlayheadLoop.js';
-import useTimelinePointerInteractions from '../useTimelinePointerInteractions.js';
+import useTimelinePlayheadLoop from './useTimelinePlayheadLoop.js';
+import useTimelinePointerInteractions from './useTimelinePointerInteractions.js';
 import ShotTimelineToolbar from './ShotTimelineToolbar.jsx';
-import useTimelineEffectSelection from '../useTimelineEffectSelection.js';
+import useTimelineEffectSelection from './useTimelineEffectSelection.js';
 
 // About the width of a ruler label ("12:30") at its 10px size.
 const TICK_LABEL_PX = 30;

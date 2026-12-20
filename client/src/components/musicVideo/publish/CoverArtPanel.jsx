@@ -1,13 +1,13 @@
-import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import PublishFramePicker from './publish/PublishFramePicker.jsx';
+import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
+import PublishFramePicker from './PublishFramePicker.jsx';
 import { useEffect, useState } from 'react';
-import { Download, Image as ImageIcon, Images, Sparkles } from '../icons';
-import GalleryImagePicker from '../imageGen/GalleryImagePicker';
-import useMusicVideoCoverLettering from '../../hooks/useMusicVideoCoverLettering.js';
-import CoverLetteringPanel from './CoverLetteringPanel.jsx';
-import PublishCard from './publish/PublishCard.jsx';
-import { groupSources } from './publish/sourceGroups.js';
-import MediaImage from '../MediaImage';
+import { Download, Image as ImageIcon, Images, Sparkles } from '../../icons';
+import GalleryImagePicker from '../../imageGen/GalleryImagePicker';
+import useMusicVideoCoverLettering from '../../../hooks/useMusicVideoCoverLettering.js';
+import CoverLetteringPanel from '../CoverLetteringPanel.jsx';
+import PublishCard from './PublishCard.jsx';
+import { groupSources } from './sourceGroups.js';
+import MediaImage from '../../MediaImage';
 
 const DIRECTION_LIMIT = 1500;
 
