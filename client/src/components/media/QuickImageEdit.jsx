@@ -8,9 +8,7 @@ import { formatCount } from '../../lib/formatters';
 import ModelInputPreview from './ModelInputPreview';
 import { FAL_FEATURED_EDIT_MODEL_IDS, FAL_IMAGE_MODEL_OPTIONS, IMAGE_GEN_MODE } from '../../lib/imageGenBackends';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
-import IngredientPicker from '../IngredientPicker';
 import MediaImage from '../MediaImage';
-import CatalogReferenceImagePicker from './CatalogReferenceImagePicker';
 
 // Extra pictures to draw from (a place, a prop, a face) beside the edited image.
 export const QUICK_EDIT_MAX_REFERENCES = 3;
@@ -25,7 +23,7 @@ const QUICK_EDIT_MODELS = FAL_FEATURED_EDIT_MODEL_IDS
  * One-step "change this about the image" action: sends the image as the
  * reference plus a short instruction through the default image render, no
  * prompt rewriting or form detour. The wrapper text is shown beside the input.
- * Further catalog or gallery images can ride along as visual references;
+ * Further gallery, catalog or mood board images can ride along as visual references;
  * `referenceChoices` are the viewer's other items, offered first.
  */
 export default function QuickImageEdit({ item, onDone, generateParams, referenceChoices = [] }) {
@@ -33,9 +31,7 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
   const [editModel, setEditModel] = useState('');
   const [references, setReferences] = useState([]);
   const [choosing, setChoosing] = useState(false);
-  const [galleryOpen, setGalleryOpen] = useState(false);
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const [catalogItem, setCatalogItem] = useState(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const atMax = references.length >= QUICK_EDIT_MAX_REFERENCES;
   const pageChoices = [...new Set(referenceChoices
     .filter((choice) => choice?.kind === 'image' && choice.filename && choice.filename !== item.filename)
@@ -150,24 +146,14 @@ export default function QuickImageEdit({ item, onDone, generateParams, reference
               );
             })}
           </div>}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setCatalogOpen(true)} disabled={busy}
-              className="min-h-[44px] inline-flex items-center gap-1 rounded border border-port-border px-2 text-xs text-port-accent hover:border-port-accent hover:bg-port-border/30">
-              <Plus className="w-3.5 h-3.5" /> Pick from catalog
-            </button>
-            <button type="button" onClick={() => setGalleryOpen(true)} disabled={busy}
-              className="min-h-[44px] inline-flex items-center gap-1 rounded border border-port-border px-2 text-xs text-port-accent hover:border-port-accent hover:bg-port-border/30">
-              <Images className="w-3.5 h-3.5" /> Pick from gallery
-            </button>
-          </div>
+          <button type="button" onClick={() => setPickerOpen(true)} disabled={busy}
+            className="min-h-[44px] inline-flex items-center gap-1 rounded border border-port-border px-2 text-xs text-port-accent hover:border-port-accent hover:bg-port-border/30">
+            <Images className="w-3.5 h-3.5" /> Pick image
+          </button>
         </div>
       )}
-      <IngredientPicker open={catalogOpen} onClose={() => setCatalogOpen(false)} onSelect={setCatalogItem} />
-      <CatalogReferenceImagePicker ingredient={catalogItem} excluded={[item.filename, ...references]}
-        onClose={() => setCatalogItem(null)}
-        onBack={() => { setCatalogItem(null); setCatalogOpen(true); }}
-        onSelect={(filename) => { addReference(filename); setCatalogItem(null); }} />
-      <GalleryImagePicker open={galleryOpen} onClose={() => setGalleryOpen(false)} onSelect={(picked) => addReference(picked?.filename)} />
+      <GalleryImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} excluded={[item.filename, ...references]}
+        onSelect={(picked) => addReference(picked?.filename)} />
       <p className="text-[10px] text-port-text-muted">Instruction: {formatCount(instruction.length)} characters{preview?.sentPrompt ? ` · Full prompt: ${formatCount(preview.sentPrompt.length)} characters` : ''}</p>
       <ModelInputPreview preview={modelInputPreview} prompt={instruction} />
       <p className="text-[10px] leading-snug text-port-text-muted">

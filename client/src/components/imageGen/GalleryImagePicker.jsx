@@ -13,10 +13,17 @@
 // "reuse an image" and "upload a new one" instead of a separate file `<input>`
 // beside the picker. Uploads have no default file-size limit.
 //
-// Local gallery only — no external/web search (deliberate, see plan).
+// Source tabs: Gallery (above), Catalog (ingredient portraits, references and sheets) and Mood
+// Boards (a board's still pins and poster). Every source emits the same normalized item through
+// `onSelect`, so hosts need no source awareness. `excluded` lists filenames the host already holds;
+// the Catalog and Mood Boards panes show them as "Already added" and refuse them. Upload belongs to
+// the Gallery tab. No external/web search (deliberate, see plan).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GalleryPickerShell from '../media/GalleryPickerShell';
+import CatalogPickerPane from '../media/CatalogPickerPane';
+import MoodBoardPickerPane from '../media/MoodBoardPickerPane';
+import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
 import { normalizeImage } from '../media/normalize';
 import { listImageGalleryFacets, uploadGalleryImage } from '../../services/apiImageVideo';
 import { listUniverseNames } from '../../services/apiUniverseBuilder';
@@ -27,6 +34,18 @@ import {
 import { useGalleryPage } from '../../hooks/useGalleryPage';
 import { humanizeCategory } from '../../lib/universeBuilderShared';
 import toast from '../ui/Toast';
+
+const SOURCE_TABS = [
+  { id: 'gallery', label: 'Gallery' },
+  { id: 'catalog', label: 'Catalog' },
+  { id: 'mood-boards', label: 'Mood Boards' },
+];
+const SOURCE_TAB_PREFIX = 'gallery-picker-source';
+const SOURCE_COPY = {
+  gallery: { title: 'Pick from gallery', ariaLabel: 'Pick an image from your gallery' },
+  catalog: { title: 'Pick from catalog', ariaLabel: 'Pick an image from your catalog' },
+  'mood-boards': { title: 'Pick from mood boards', ariaLabel: 'Pick an image from a mood board' },
+};
 
 // Scope-select values are prefixed so one <select> can carry both option kinds.
 const UNI_PREFIX = 'uni:';
@@ -49,8 +68,9 @@ const byLabel = (a, b) => a.label.localeCompare(b.label);
 const asText = (value) => (typeof value === 'string' && value.trim() ? value : null);
 
 export default function GalleryImagePicker({
-  open, onClose, onSelect, allowUpload = false, maxBytes = Infinity,
+  open, onClose, onSelect, allowUpload = false, maxBytes = Infinity, excluded = [],
 }) {
+  const [source, setSource] = useState('gallery');
   const [facets, setFacets] = useState({ universes: [], categories: [], kinds: [], collections: [] });
   const [uploading, setUploading] = useState(false);
   const [query, setQuery] = useState('');
@@ -76,10 +96,10 @@ export default function GalleryImagePicker({
     collectionId: scope.startsWith(COL_PREFIX) ? scope.slice(COL_PREFIX.length) : undefined,
     entryCategory: type.startsWith(CAT_PREFIX) ? type.slice(CAT_PREFIX.length) : undefined,
     entryKind: type.startsWith(KIND_PREFIX) ? type.slice(KIND_PREFIX.length) : undefined,
-  }, { enabled: open });
+  }, { enabled: open && source === 'gallery' });
   const items = useMemo(() => page.items.map(normalizeImage), [page.items]);
   useEffect(() => {
-    if (!open) { setQuery(''); setScope(''); setType(''); setFacets({ universes: [], categories: [], kinds: [], collections: [] }); setUniverses([]); return; }
+    if (!open) { setSource('gallery'); setQuery(''); setScope(''); setType(''); setFacets({ universes: [], categories: [], kinds: [], collections: [] }); setUniverses([]); return; }
     let cancelled = false;
     listImageGalleryFacets({ silent: true }).then(value => { if (!cancelled) setFacets(value); })
       .catch(() => { if (!cancelled) toast.error('Could not load gallery filters'); });
@@ -118,6 +138,9 @@ export default function GalleryImagePicker({
     if (sessionRef.current !== session) return;
     handleSelectCard(normalizeImage({ filename: saved.filename, path: saved.path }));
   };
+
+  // A catalog or mood-board pick has no gallery record; normalize it to the same item shape.
+  const handleSourcePick = ({ filename, label }) => handleSelectCard(normalizeImage({ filename, prompt: label }));
 
   const filters = (
     <>
@@ -174,14 +197,18 @@ export default function GalleryImagePicker({
     <GalleryPickerShell
       open={open}
       onClose={onClose}
-      title="Pick from gallery"
-      ariaLabel="Pick an image from your gallery"
+      title={SOURCE_COPY[source].title}
+      ariaLabel={SOURCE_COPY[source].ariaLabel}
+      sourceTabs={<TabPills tabs={SOURCE_TABS} activeTab={source} onChange={setSource} size="sm" ariaLabel="Image source" controlsIdPrefix={SOURCE_TAB_PREFIX} />}
+      panelProps={{ role: 'tabpanel', id: tabPanelId(SOURCE_TAB_PREFIX, source), 'aria-labelledby': tabButtonId(SOURCE_TAB_PREFIX, source) }}
+      body={source === 'catalog' ? <CatalogPickerPane excluded={excluded} onPick={handleSourcePick} />
+        : source === 'mood-boards' ? <MoodBoardPickerPane excluded={excluded} onPick={handleSourcePick} /> : null}
       searchId="gallery-picker-search"
       searchLabel="Search gallery"
       searchPlaceholder="Search prompt, model, seed, LoRA…"
       query={query}
       onQueryChange={setQuery}
-      upload={allowUpload ? {
+      upload={allowUpload && source === 'gallery' ? {
         accept: UPLOAD_IMAGE_ACCEPT, onChange: handleUpload, uploading,
         label: 'Upload to gallery', title: 'Upload an image to your gallery and select it',
       } : null}

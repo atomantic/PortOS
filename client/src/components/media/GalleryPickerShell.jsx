@@ -8,8 +8,11 @@ import MediaCard from './MediaCard';
 export default function GalleryPickerShell({
   open, onClose, title, ariaLabel, searchId, searchLabel, searchPlaceholder, query, onQueryChange,
   upload, filters, items, loading, loadingText, error, errorSubject, onRetry, hasMore, remaining,
-  onLoadMore, emptyText, onSelect,
+  onLoadMore, emptyText, onSelect, sourceTabs = null, body = null, panelProps,
 }) {
+  // `sourceTabs` is a source switcher rendered under the title row. A non-null `body` replaces the
+  // search row and the paginated grid, for sources that bring their own browser (Catalog, Mood Boards).
+  // `panelProps` lands on the scroll region so it can be the tabpanel of `sourceTabs`.
   return (
     <Modal
       open={open}
@@ -47,7 +50,8 @@ export default function GalleryPickerShell({
             </button>
           </div>
         </div>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+        {sourceTabs}
+        {!body && <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <div className="relative flex-1 min-w-0">
             <label htmlFor={searchId} className="sr-only">{searchLabel}</label>
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" />
@@ -72,11 +76,12 @@ export default function GalleryPickerShell({
             )}
           </div>
           {filters}
-        </div>
+        </div>}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
-        {items.length > 0 && (
+      <div className="flex-1 overflow-y-auto p-3" {...panelProps}>
+        {body}
+        {!body && items.length > 0 && (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
             {items.map((item) => (
               <MediaCard
@@ -89,16 +94,16 @@ export default function GalleryPickerShell({
             ))}
           </div>
         )}
-        {items.length === 0 && loading && (
+        {!body && items.length === 0 && loading && (
           <div className="flex items-center justify-center gap-2 text-xs text-gray-400 py-10">
             <RefreshCw className="w-4 h-4 animate-spin" /> {loadingText}
           </div>
         )}
-        {items.length === 0 && !loading && !error && (
+        {!body && items.length === 0 && !loading && !error && (
           <div className="text-xs text-gray-500 py-10 text-center">{emptyText}</div>
         )}
-        {error && <ListLoadError what={errorSubject} error={{ message: error }} onRetry={onRetry} />}
-        {hasMore && !error && (
+        {!body && error && <ListLoadError what={errorSubject} error={{ message: error }} onRetry={onRetry} />}
+        {!body && hasMore && !error && (
           <button
             type="button"
             disabled={loading}
