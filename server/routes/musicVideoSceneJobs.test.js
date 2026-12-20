@@ -188,7 +188,8 @@ describe('retrying a Music Video render re-checks its shot (#24694)', () => {
   const clip = (over = {}, params = {}) => seed('clip', {
     kind: 'video',
     musicVideo: { expectedShot: 'cutaway', ...over },
-    params: { shotInstruction: { version: 1, songInterval: { startSec: 0, endSec: 4 } }, ...params },
+    params: { mode: 'fal', videoMode: 'text', modelId: 'fal-ai/provider-model', aspectRatio: '16:9', width: 1280, height: 720, duration: 5,
+      shotInstruction: { version: 1, songInterval: { startSec: 0, endSec: 4 } }, ...params },
   });
   const retryFailed = () => request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
   const retryOne = (id) => request(app).post(`/api/media-jobs/${id}/retry`);
