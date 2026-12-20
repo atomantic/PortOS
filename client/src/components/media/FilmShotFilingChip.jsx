@@ -1,5 +1,6 @@
-import { Link, useSearchParams } from '../../lib/router/index.js';
+import { useSearchParams } from '../../lib/router/index.js';
 import { FILM_FILING_PARAMS, filmShotOf, filmShotPath } from '../../lib/filmFiling.js';
+import ShotFilingChipShell from './ShotFilingChipShell';
 
 /**
  * "Rendering for Film shot <id>" on the Image Gen and Video Gen forms while the URL
@@ -16,10 +17,8 @@ export default function FilmShotFilingChip({ disabled = false }) {
     return next;
   }, { replace: true });
   return (
-    <div role="status" className="flex min-w-0 flex-wrap items-center gap-2 rounded border border-port-border bg-port-bg/60 px-2 py-1 text-xs text-port-text-muted">
-      <span className="min-w-0 break-words">Rendering for Film shot <span className="font-mono text-port-text">{shot.shotId}</span>; it is added to the shot as a take.</span>
-      <Link to={filmShotPath(shot)} className="text-port-accent hover:underline">Open shot</Link>
-      <button type="button" className="port-btn port-btn-secondary rounded min-h-[44px] px-2 pointer-fine:sm:min-h-0" disabled={disabled} onClick={detach}>Don't add</button>
-    </div>
+    <ShotFilingChipShell openTo={filmShotPath(shot)} clearLabel="Don't add" onClear={detach} disabled={disabled}>
+      Rendering for Film shot <span className="font-mono text-port-text">{shot.shotId}</span>; it is added to the shot as a take.
+    </ShotFilingChipShell>
   );
 }

@@ -223,6 +223,27 @@ describe('useMediaPreviewActions.handleContinue', () => {
     result.current.handleRemix(clip);
     expect(parseNav().params.get('remix')).toBe('vid-3');
     expect(parseNav().params.get('musicVideo')).toBe('mv-example');
+    expect(parseNav().params.get('musicVideoShot')).toBeNull();
+  });
+
+  // Uniquely catches a Remix, Continue or Send to Video on a shot's take dropping the shot (#24722).
+  it('hands on the shot a take belongs to, on Remix, Continue and Send to Video', async () => {
+    extractLastFrame.mockResolvedValue({ filename: 'last.png' });
+    const clip = { kind: 'video', id: 'vid-4', prompt: 'a neon alley', raw: { musicVideo: { projectId: 'mv-example', sceneId: 'shot-2' } } };
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix(clip);
+    expect(parseNav().params.get('remix')).toBe('vid-4');
+    expect(parseNav().params.get('musicVideo')).toBe('mv-example');
+    expect(parseNav().params.get('musicVideoShot')).toBe('shot-2');
+    await result.current.handleContinue(clip);
+    expect(parseNav().params.get('musicVideoShot')).toBe('shot-2');
+    expect(parseNav().params.get('musicVideoSlot')).toBeNull();
+    // A still made as the shot's end frame remixes back into that slot; a clip never carries a slot.
+    result.current.handleRemix({ kind: 'image', filename: 'end.png', raw: { musicVideo: { projectId: 'mv-example', sceneId: 'shot-2', slot: 'end' } } });
+    expect(parseNav().params.get('musicVideoSlot')).toBe('end');
+    await result.current.handleSendToVideo({ kind: 'image', filename: 'end.png', prompt: 'p', raw: { musicVideo: { projectId: 'mv-example', sceneId: 'shot-2', slot: 'end' } } });
+    expect(parseNav().params.get('musicVideoShot')).toBe('shot-2');
+    expect(parseNav().params.get('musicVideoSlot')).toBeNull();
   });
 });
 
