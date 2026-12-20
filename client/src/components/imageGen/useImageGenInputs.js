@@ -212,6 +212,11 @@ export function useImageGenInputs({ mountedRef, onApplyDimensions, onRequestI2iM
     onRequestI2iMode();
   }, [onRequestI2iMode]);
 
+  // Preload gallery images into the reference slots, in order (a Film shot hands over its cast's sheets).
+  const restoreReferenceImages = (filenames) => {
+    filenames.slice(0, REFERENCE_SLOT_COUNT).forEach((filename, slot) => handlePickGalleryReferenceImage(slot, { filename }));
+  };
+
   const previewUrlsRef = useRef({ init: null, refs: [] });
   useEffect(() => {
     previewUrlsRef.current = {
@@ -242,5 +247,6 @@ export function useImageGenInputs({ mountedRef, onApplyDimensions, onRequestI2iM
     restoreRemixInputs,
     setGalleryInitImage,
     restoreUrlInitImage,
+    restoreReferenceImages,
   };
 }

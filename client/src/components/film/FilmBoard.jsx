@@ -33,6 +33,9 @@ import FilmPrevizPanel from './FilmPrevizPanel.jsx';
 import FilmDevelopmentPanel from './FilmDevelopmentPanel.jsx';
 import FilmPrevizView from './FilmPrevizView.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
+import useFilmPromptCast from './useFilmPromptCast.js';
+import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
+import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
@@ -58,26 +61,90 @@ const NO_SHOTS = Object.freeze(new Set());
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
-function ShotPrompt({ shot, onGenerate }) {
-  const [prompt, setPrompt] = useState([shot.heading, shot.direction, shot.action].filter(Boolean).join('\n'));
+function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
+  const scriptPrompt = scriptShotPrompt(shot);
+  // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
+  const [typed, setTyped] = useState(null);
+  const text = typed ?? savedPrompt ?? scriptPrompt;
+  const [dropped, setDropped] = useState([]);
+  const { prompt, chips, referenceFiles } = useMemo(
+    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped }),
+    [title, shot, text, worldStyle, cast.characters, cast.places, dropped],
+  );
+  const over = text.length > FILM_SHOT_PROMPT_MAX;
+  const saveText = () => {
+    if (over || typed == null || text === (savedPrompt ?? scriptPrompt)) { if (!over) setTyped(null); return; }
+    onSavePrompt(!text.trim() || text === scriptPrompt ? null : text);
+  };
+  const toggleChip = (id) => setDropped((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  const open = (kind) => onGenerate(kind, prompt, shot, kind === 'image' ? referenceFiles : []);
   return (
-    <details className="rounded border border-port-border/80 bg-port-bg/40 p-2">
+    <details className="rounded border border-port-border/80 bg-port-bg/40 p-2" onToggle={(event) => { if (event.currentTarget.open) onOpen(); }}>
       <summary className="cursor-pointer text-xs font-medium text-port-text">Prepare a frame or clip</summary>
       <label className="mt-2 block text-[11px] text-port-text-muted" htmlFor="film-prompt">Visual prompt for this shot</label>
       <textarea
         className="my-1.5 w-full rounded border border-port-border bg-port-bg p-2 text-xs leading-relaxed"
         rows={4}
         id="film-prompt"
-        value={prompt}
-        onChange={(event) => setPrompt(event.target.value)}
+        value={text}
+        aria-invalid={over}
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={saveText}
       />
-      <div className="flex flex-wrap gap-1.5">
-        <button type="button" disabled={!prompt.trim()} className="port-studio-btn" onClick={() => onGenerate('image', prompt, shot)}>
+      {over && (
+        <p role="alert" className="text-[11px] text-port-error">
+          This prompt is {text.length} characters; the limit is {FILM_SHOT_PROMPT_MAX}. It is not saved until it is shorter.
+        </p>
+      )}
+      {chips.length > 0 && (
+        <div className="mb-1.5 space-y-1">
+          <p className="text-[11px] text-port-text-muted">Added to the prompt from your work. Click to leave one out.</p>
+          <ul className="flex flex-wrap gap-1" aria-label="Prompt additions">
+            {chips.map((chip) => (
+              <li key={chip.id}>
+                <button
+                  type="button"
+                  aria-pressed={!chip.dropped}
+                  title={chip.text}
+                  className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'opacity-60 line-through' : ''}`}
+                  onClick={() => toggleChip(chip.id)}
+                >
+                  {chip.label}: {chip.text.length > 40 ? `${chip.text.slice(0, 40)}…` : chip.text}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <label className="block text-[11px] text-port-text-muted" htmlFor="film-prompt-sent">Sent to the generator</label>
+      <textarea
+        id="film-prompt-sent"
+        readOnly
+        className="my-1.5 w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted"
+        rows={3}
+        value={prompt}
+      />
+      {referenceFiles.length > 0 && (
+        <p className="mb-1.5 text-[11px] text-port-text-muted">
+          Image Gen opens with {plural(referenceFiles.length, 'reference sheet')} loaded.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" disabled={generateBlocked || !prompt.trim()} className="port-studio-btn" onClick={() => open('image')}>
           Open Image Gen
         </button>
-        <button type="button" disabled={!prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => onGenerate('video', prompt, shot)}>
+        <button type="button" disabled={generateBlocked || !prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => open('video')}>
           Open Video Gen
         </button>
+        <button
+          type="button"
+          className="port-studio-btn"
+          disabled={savedPrompt == null && text === scriptPrompt}
+          onClick={() => { setTyped(null); onSavePrompt(null); }}
+        >
+          Reset to script
+        </button>
+        {generateBlocked && <span className="text-[11px] text-port-text-subtle">Save the script first to open a generator.</span>}
       </div>
     </details>
   );
@@ -379,7 +446,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
   );
 }
 
-function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, onReview }) {
+function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -440,7 +507,7 @@ function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, on
         </p>
       </div>
 
-      {onGenerate && <ShotPrompt key={shot.sceneId} shot={shot} onGenerate={onGenerate} />}
+      {onGenerate && <ShotPrompt key={shot.sceneId} shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />}
     </div>
   );
 }
@@ -462,7 +529,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 }
 
 export default function FilmWorkspace({
-  workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate,
+  workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
@@ -627,6 +694,9 @@ export default function FilmWorkspace({
   });
 
   // 3D blocking: the linked Catalog cast is read only once the 3D view or the Blocking panel opens.
+  // The work's cast is read the first time a shot's prompt panel is opened, not on every visit.
+  const [promptOpened, setPromptOpened] = useState(false);
+  const promptCast = useFilmPromptCast(workId, ready && promptOpened);
   const catalog = useFilmPrevizCatalog(workId, ready && (stage3d || blockingVisible));
   const previzScenes = ready ? plan.scenes : NO_SCENES;
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
@@ -815,6 +885,13 @@ export default function FilmWorkspace({
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
           onGenerate={onGenerate}
+          generateBlocked={generateBlocked}
+          promptContext={{
+            title, worldStyle, cast: promptCast,
+            savedPrompt: finishing.shots[shot.sceneId]?.prompt,
+            onOpen: () => setPromptOpened(true),
+            onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
+          }}
           onReview={disabled ? null : reviewTake}
         />
       ) : (

@@ -143,7 +143,7 @@ export function useImageGenPageRuntime() {
     return next;
   });
   const backend = useImageGenBackendRuntime();
-  const form = useImageGenForm({ searchParams, setSearchParams, backend, initialPrompt: location.state?.mediaPrompt, handoffStylePreset: location.state?.imageStylePreset });
+  const form = useImageGenForm({ searchParams, setSearchParams, backend, initialPrompt: location.state?.mediaPrompt, handoffStylePreset: location.state?.imageStylePreset, handoffReferenceFiles: location.state?.mediaReferenceFiles });
   const gallery = useImageGenGallery({ previewParam: searchParams.get('preview') });
   const [flux2Status, setFlux2Status] = useState(null);
   const flux2StatusRequestRef = useRef(0);

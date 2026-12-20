@@ -22,6 +22,7 @@ export function useImageGenHandoffs({
   searchParams,
   setSearchParams,
   handoffStylePreset,
+  handoffReferenceFiles,
   mountedRef,
   isLocalMode,
   remoteTargetActive,
@@ -37,6 +38,7 @@ export function useImageGenHandoffs({
   switchMode,
   handleRemix,
   restoreUrlInitImage,
+  restoreReferenceImages,
   setters,
 }) {
   const {
@@ -175,6 +177,11 @@ export function useImageGenHandoffs({
       IMAGE_GEN_HANDOFF_PARAM_KEYS.forEach((key) => next.delete(key));
       return next;
     }, { replace: true });
+  }, []);
+
+  // Reference images a caller preloads through router state (Film hands over the shot's cast sheets).
+  useEffect(() => {
+    if (Array.isArray(handoffReferenceFiles) && handoffReferenceFiles.length > 0) restoreReferenceImages(handoffReferenceFiles);
   }, []);
 
   const consumeRemixHandoff = useCallback(() => {
