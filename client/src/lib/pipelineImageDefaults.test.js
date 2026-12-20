@@ -5,7 +5,7 @@ import {
   PIPELINE_IMAGE_DEFAULTS, readPipelineImageSettings, pipelineImageCfgToRenderOpts, resolveRenderCfg,
 } from './pipelineImageDefaults';
 import {
-  IMAGE_GEN_MODE, RENDER_TARGET, imageModeCandidates, pickUsableMode, resolveDefaultImageMode, resolveRenderTargetPins,
+  CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, RENDER_TARGET, imageModeCandidates, pickUsableMode, resolveDefaultImageMode, resolveRenderTargetPins,
 } from './imageGenModes';
 
 describe('readPipelineImageSettings', () => {
@@ -21,6 +21,26 @@ describe('readPipelineImageSettings', () => {
     expect(readPipelineImageSettings({
       imageGen: { codex: { enabled: true } },
       pipeline: { imageGen: { mode: 'local' } },
+    }).mode).toBe(IMAGE_GEN_MODE.LOCAL);
+  });
+
+  it('falls through a stored mode whose backend was disabled', () => {
+    expect(readPipelineImageSettings({
+      imageGen: { codex: { enabled: false }, grok: { enabled: true } },
+      pipeline: { imageGen: { mode: 'codex' } },
+    }).mode).toBe(IMAGE_GEN_MODE.GROK);
+    expect(readPipelineImageSettings({ pipeline: { imageGen: { mode: 'codex' } } }).mode)
+      .toBe(IMAGE_GEN_MODE.LOCAL);
+  });
+
+  it.each(CLOUD_IMAGE_GEN_MODES)('defaults to an enabled %s backend', (mode) => {
+    expect(readPipelineImageSettings({ imageGen: { [mode]: { enabled: true } } }).mode).toBe(mode);
+    expect(readPipelineImageSettings({ imageGen: { mode, [mode]: { enabled: true } } }).mode).toBe(mode);
+  });
+
+  it('honours the saved install mode before the hosted tail', () => {
+    expect(readPipelineImageSettings({
+      imageGen: { mode: 'local', codex: { enabled: true } },
     }).mode).toBe(IMAGE_GEN_MODE.LOCAL);
   });
 

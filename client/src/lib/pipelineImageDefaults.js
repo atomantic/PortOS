@@ -7,7 +7,7 @@
 
 import {
   assertInputImagesFact, installLocalModelId, isCloudCliMode, IMAGE_GEN_MODE, LOCAL_IMAGEGEN_DEFAULT_MODEL,
-  resolveRenderTargetPins, supportsCloudModelOverride,
+  resolveRenderTargetPins, resolveStoredImageMode, supportsCloudModelOverride,
 } from './imageGenModes.js';
 
 // The geometry + prompt knobs of a render config, with no backend or model —
@@ -76,23 +76,13 @@ export function resolveRenderCfg(settings, { record = null, target = null, needs
   };
 }
 
-// Resolve the per-render config. Codex-enabled systems default to codex
-// mode unless the user explicitly stored a different mode on
-// `settings.pipeline.imageGen` — that override always wins so the form
-// stays sticky.
+// Resolve the per-render config. A mode stored on `settings.pipeline.imageGen`
+// stays sticky while its backend is usable; otherwise the shared ladder
+// (`resolveStoredImageMode`) picks the install's saved mode or first usable backend.
 export function readPipelineImageSettings(settings) {
   const stored = settings?.pipeline?.imageGen || {};
-  const codexEnabled = settings?.imageGen?.codex?.enabled === true;
-  const grokEnabled = settings?.imageGen?.grok?.enabled === true;
-  const agyEnabled = settings?.imageGen?.agy?.enabled === true;
-  // Prefer an enabled cloud backend (codex first, then grok — the same order
-  // as the server's visual-stage resolver) so a cloud-only install doesn't
-  // default pipeline renders to an unconfigured local diffusion.
-  const defaultMode = codexEnabled ? IMAGE_GEN_MODE.CODEX
-    : grokEnabled ? IMAGE_GEN_MODE.GROK
-      : agyEnabled ? IMAGE_GEN_MODE.AGY : PIPELINE_IMAGE_DEFAULTS.mode;
   return {
-    mode: stored.mode || defaultMode,
+    mode: resolveStoredImageMode(stored.mode, settings),
     modelId: stored.modelId || installLocalModelId(settings),
     width: Number.isFinite(stored.width) ? stored.width : PIPELINE_IMAGE_DEFAULTS.width,
     height: Number.isFinite(stored.height) ? stored.height : PIPELINE_IMAGE_DEFAULTS.height,

@@ -241,6 +241,17 @@ export const renderTargetPin = (settings, target) => ({
 });
 
 /**
+ * The mode a Pipeline / Writers Room form should show: the surface's stored mode, else the
+ * install's saved `imageGen.mode`, else `pickUsableMode`'s hosted-then-local tail, so a stored
+ * mode whose backend was since disabled falls through instead of being submitted. A stored
+ * External stays exact (dispatch reports a missing endpoint).
+ */
+export function resolveStoredImageMode(storedMode, settings) {
+  if (storedMode === IMAGE_GEN_MODE.EXTERNAL) return storedMode;
+  return pickUsableMode(settings, [storedMode, settings?.imageGen?.mode]);
+}
+
+/**
  * The local model a render resolves to when nothing else names one — the
  * client mirror of the tail of the server's `selectLocalImageModel`
  * (`settings.imageGen.local.modelId`, then `LOCAL_IMAGEGEN_DEFAULT_MODEL`).
