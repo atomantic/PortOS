@@ -33,12 +33,17 @@ const readLastSeen = () => {
   return Number.isFinite(time) ? time : null;
 };
 
-const fetchMusicVideo = async () => (await listMusicVideoProjectSummaries({ limit: MV_LIMIT, statusFilter: 'in-progress' }, { silent: true })).items;
-const fetchFilm = async () => {
-  const works = await listWritersRoomWorks({ kind: 'screenplay', sort: 'recent', limit: 50 }, { silent: true });
-  return Array.isArray(works) ? works : works.items;
+// Each source resolves to `{ items, total }`: `total` is the server's count of
+// the filtered set, so "+N more" counts rows beyond the page too. An envelope
+// without a numeric total counts only the rows it carried.
+const asPage = (page) => {
+  const items = Array.isArray(page) ? page : page.items;
+  return { items, total: Number.isFinite(page?.total) ? page.total : items.length };
 };
-const fetchCreativeDirector = () => listCreativeDirectorProjects({ view: 'summary', silent: true });
+
+const fetchMusicVideo = async () => asPage(await listMusicVideoProjectSummaries({ limit: MV_LIMIT, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
+const fetchFilm = async () => asPage(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true }));
+const fetchCreativeDirector = async () => asPage(await listCreativeDirectorProjects({ view: 'summary', silent: true }));
 
 function rowIdentity(suite, project) {
   if (suite === 'film') return { name: project.title, poster: null };
@@ -96,7 +101,9 @@ export default function CreativeInProgressWidget() {
 
   const failed = sources.filter((s) => !s.data && s.error);
   const pending = sources.some((s) => !s.data && !s.error);
-  const rows = buildCreativeRows(Object.fromEntries(sources.filter((s) => s.data).map((s) => [s.suite, s.data])));
+  const rows = buildCreativeRows(Object.fromEntries(sources.filter((s) => s.data).map((s) => [s.suite, s.data.items])));
+  // Rows the suites hold beyond the page each one returned.
+  const unfetched = sources.reduce((sum, s) => sum + (s.data ? Math.max(0, s.data.total - s.data.items.length) : 0), 0);
   const shown = rows.slice(0, MAX_ROWS);
   const hasDot = lastSeen != null && shown.some(({ project }) => Date.parse(project.updatedAt) > lastSeen);
 
@@ -137,7 +144,7 @@ export default function CreativeInProgressWidget() {
           {shown.map((row) => <Row key={`${row.suite}:${row.project.id}`} row={row} lastSeen={lastSeen} />)}
         </ul>
       )}
-      {rows.length > shown.length && <p className="mt-2 text-xs text-gray-500">+{rows.length - shown.length} more in the suites</p>}
+      {rows.length + unfetched > shown.length && <p className="mt-2 text-xs text-gray-500">+{rows.length + unfetched - shown.length} more in the suites</p>}
 
       {shown.length === 0 && pending && (
         <div className="flex items-center justify-center min-h-[80px]"><Loader2 className="w-5 h-5 text-gray-500 animate-spin" /></div>

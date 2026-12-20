@@ -24,7 +24,8 @@ export function creativeProjectPhase(suite, project) {
   if (suite === 'music-video') {
     if (project?.libraryArchived === true) return 'parked';
     if (project?.isCompleted === true) return 'done';
-    return project?.runAwaiting === true ? 'waiting-on-you' : 'active';
+    // An interrupted run is stalled until the user resumes it, so it is theirs to act on.
+    return project?.runAwaiting === true || project?.runInterrupted === true ? 'waiting-on-you' : 'active';
   }
   const status = project?.status;
   if (status === 'archived') return 'parked';
@@ -36,8 +37,9 @@ export function creativeProjectPhase(suite, project) {
 /** The stage (Music Video) or status (Film, Creative Director) word a row shows. */
 export function creativeProjectStatusLabel(suite, project) {
   if (suite === 'music-video') {
-    const stage = MUSIC_VIDEO_STAGES.find((s) => s.id === project?.stage);
-    return stage?.label || null;
+    const stage = MUSIC_VIDEO_STAGES.find((s) => s.id === project?.stage)?.label || null;
+    if (project?.runInterrupted !== true) return stage;
+    return stage ? `Run interrupted · ${stage}` : 'Run interrupted';
   }
   return STATUS_LABELS[project?.status] || project?.status || null;
 }

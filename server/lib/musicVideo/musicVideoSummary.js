@@ -143,6 +143,23 @@ export function compareMusicVideoProjectsNewestFirst(a, b) {
   return created || (Date.parse(b?.updatedAt) || 0) - (Date.parse(a?.updatedAt) || 0);
 }
 
+const byUpdatedAt = (a, b) => (Date.parse(b?.updatedAt) || 0) - (Date.parse(a?.updatedAt) || 0);
+
+export const MUSIC_VIDEO_LIBRARY_SORTS = Object.freeze(['created', 'updated', 'name']);
+
+/**
+ * Comparator for the library sort (`created` is the default order). Ties fall
+ * back to newest-first so a page boundary never reorders between reads.
+ */
+export function compareMusicVideoProjectsBy(sort) {
+  if (sort === 'updated') return (a, b) => byUpdatedAt(a, b) || compareMusicVideoProjectsNewestFirst(a, b);
+  if (sort === 'name') {
+    return (a, b) => String(a?.name || '').localeCompare(String(b?.name || ''), undefined, { sensitivity: 'base', numeric: true })
+      || compareMusicVideoProjectsNewestFirst(a, b);
+  }
+  return compareMusicVideoProjectsNewestFirst;
+}
+
 /**
  * Bounded projection of one project. `readiness` is the server's
  * `productionReadiness(project)` (approvals decide the stage, and only the

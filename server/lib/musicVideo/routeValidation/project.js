@@ -8,6 +8,7 @@ import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greybox/grey
 import { MUSCRIPTOR_MODELS } from '../../muscriptorModels.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { STORYBOARD_ID_PATTERN } from '../../storyboard/storyboardVocabulary.js';
+import { MUSIC_VIDEO_LIBRARY_SORTS } from '../musicVideoSummary.js';
 import { shotActionContractProblem } from '../musicVideoActionContract.js';
 import {
   MUSIC_VIDEO_AUTOMATION_BUDGET_MAX_USD,
@@ -805,6 +806,8 @@ export const musicVideoSongSceneActionSchema = musicVideoCastAndSetsStartSchema.
 export const musicVideoProjectListQuerySchema = z.object({
   summary: z.enum(['1', 'true', '0', 'false']).optional(),
   statusFilter: z.enum(['all', 'completed', 'in-progress', 'archived']).optional(),
+  // Summary page order; absent keeps newest-created first.
+  sort: z.enum(MUSIC_VIDEO_LIBRARY_SORTS).optional(),
   // Case-insensitive name substring, applied before paging so a match on a later page is found.
   q: z.string().max(200).optional(),
   versionRoot: z.string().min(1).max(128).optional(),
