@@ -11,6 +11,7 @@ import { isAbsolute, join, relative, resolve } from 'path';
 import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
@@ -91,11 +92,11 @@ export function createHostedVideoJobRunner({
       }
     })());
 
-    const finishFailure = async (reason, code) => {
+    const finishFailure = async (reason, code, evidence) => {
       await stage?.cleanup();
       await settleInputs();
       if (entry.aborted) return finalizeCanceled(job, jobId);
-      return finalizeJobFailure(job, jobId, null, reason, { force: true, code });
+      return finalizeJobFailure(job, jobId, null, reason, { force: true, code, evidence });
     };
 
     /**
@@ -135,7 +136,7 @@ export function createHostedVideoJobRunner({
     const fail = async (err) => {
       if (abandonRemote) await abandonRemote(entry);
       const { reason, code } = failureReason(err);
-      return finishFailure(reason, code);
+      return finishFailure(reason, code, providerFailureEvidence(err));
     };
 
     return { entry, stageOutput, finishFailure, publish, fail };

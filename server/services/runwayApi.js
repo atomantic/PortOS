@@ -18,6 +18,7 @@ import { assertRunwayCatalogModel } from './runwayModelCatalog.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { markUnbilledSubmitRejection } from '../lib/provider/providerFailureEvidence.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { stripMediaContainerMetadata } from '../lib/ffmpeg.js';
 import { openAsBlob } from 'node:fs';
@@ -147,7 +148,7 @@ export async function submitRunwayTask({ apiKey, endpoint, body, signal }) {
   if (!res.ok || typeof payload?.id !== 'string') {
     if (res.ok || res.status >= 500) maintenance.markCurrentUnsettled();
     const detail = runwayErrorDetail(payload);
-    throw new ServerError(`Runway rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'RUNWAY_SUBMIT_FAILED' });
+    throw markUnbilledSubmitRejection(new ServerError(`Runway rejected the request: HTTP ${res.status}${detail ? ` — ${detail}` : ''}`, { status: 502, code: 'RUNWAY_SUBMIT_FAILED' }), res.status);
   }
   return payload.id;
 }

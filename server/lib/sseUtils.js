@@ -147,7 +147,8 @@ export const createJobFailureFinalizer = ({
     if (slotOwner == null || activeSlots.get(jobId) === slotOwner) activeSlots.delete(jobId);
     activeJobs.delete(jobId);
   };
-  const finalize = (job, jobId, slotOwner, reason, { force = false, code } = {}) => {
+  // `evidence` (providerFailureEvidence) rides only on the queue-facing event.
+  const finalize = (job, jobId, slotOwner, reason, { force = false, code, evidence } = {}) => {
     // Idempotent except under `force` — spawn failures fire 'error' AND a
     // follow-up 'close', so both paths reach this finalizer, and a caller
     // whose success path can throw AFTER stamping 'complete' passes `force`
@@ -159,7 +160,7 @@ export const createJobFailureFinalizer = ({
     dispatchTerminalEvent(
       jobId,
       () => broadcastSse(job, { type: 'error', error: reason, ...details }),
-      () => events.emit('failed', { ...failedPayload(jobId, reason, slotOwner), ...details }),
+      () => events.emit('failed', { ...failedPayload(jobId, reason, slotOwner), ...evidence, ...details }),
     );
     closeJobAfterDelay(jobs, jobId);
   };

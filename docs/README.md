@@ -57,7 +57,7 @@ Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settin
 - [Decision classifiers](JEV_SETUP.md) covers local decision scoring setup and recovery for Jev and Laya-MLX.
 - [Prompt Guard setup and recovery](PROMPT_GUARD_SETUP.md) covers Abuse Guard runtime checks. [SuperCollider](SUPERCOLLIDER.md) covers the Music Designer render runtime.
 - [Codex usage preview](CODEX_USAGE_PREVIEW.md) explains how to check subscription accounting without changing the usage ledger. [Harness backup usage preview](DATA_MAINTENANCE.md#preview-usage-in-a-harness-backup) compares extracted Claude Code or Codex backups with active logs and saved usage.
-- [Media operation controls](features/media-operation-control.md) covers status and cancellation for active media jobs.
+- [Media operation controls](features/media-operation-control.md) covers status and cancellation for active media jobs, and retries after a busy hosted provider.
 
 ## Contributor and agent specs
 

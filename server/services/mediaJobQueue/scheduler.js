@@ -21,6 +21,7 @@ import {
 import { ensureSseEntry, broadcastTerminalSse, replaceSseEntry, recomputeQueuePositions } from './sse.js';
 import { decideOwnershipRelease, OWNERSHIP_RELEASE } from './recoverySettlement.js';
 import { runJob } from './execution.js';
+import { TRANSIENT_WAIT_PATTERN, transientRetryHoldUntil, transientRetryLimit, transientRetryMessage } from './transientRetry.js';
 import { gpuReservationActive, gpuReservationEvents } from '../gpuReservation.js';
 import { heavyJobClaimEvents, readHeavyLocalJobHolder } from '../../lib/heavyJobClaim.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
@@ -162,12 +163,11 @@ function requeueRetainedReservation(entry) {
 const heldForGpuReservation = (job, lane) => lane === 'gpu'
   && job.params?.bypassGpuQuietHours !== true && gpuReservationActive();
 
-// The kickoff refused because another workload took the accelerator after
-// this job was promoted. Nothing ran, so the job returns to the front of its
-// lane instead of failing. Throws when the job must settle instead.
-// `releasesAtDispatch` is the release count when the job was promoted.
-async function requeueRefusedJob(job, releasesAtDispatch) {
-  // No provider process started; the settlement below may treat it so.
+// Return a promoted job that never rendered to the front of its lane: the
+// provider either refused before starting or turned it away for a moment.
+// Throws when the job must settle instead (a cancel that landed meanwhile).
+async function returnToLaneFront(job, statusMsg = '') {
+  // No provider render happened; the settlement below may treat it so.
   job.providerInvoked = false;
   if (job.params?.reviewedReferenceSnapshot) {
     // Dispatch claimed the snapshot (reserved → invoked) for a render that
@@ -185,18 +185,51 @@ async function requeueRefusedJob(job, releasesAtDispatch) {
     await releaseStagedUploads(job.params);
     throw new ServerError(PRE_START_CANCEL);
   }
-  setRunningJob(null);
+  const lane = jobLane(job);
+  if (lane === 'cloud') {
+    const idx = cloudRunning.indexOf(job);
+    if (idx >= 0) cloudRunning.splice(idx, 1);
+  } else if (lane === 'gpu') setRunningJob(null);
+  // The outcome claim held off cancels and late events while the job was
+  // running; queued, it is cancelable again.
+  delete job.terminating;
   job.status = 'queued';
   job.startedAt = undefined;
-  job.statusMsg = '';
+  job.statusMsg = statusMsg;
   queue.unshift(job);
-  // A release since dispatch already freed the accelerator; the next pass re-reads the holder.
-  if (heavyClaimBackoff.releases === releasesAtDispatch) heavyClaimBackoff.until = Date.now() + HEAVY_CLAIM_RECHECK_MS;
+}
+
+function announceRequeue(job, message) {
   recomputeQueuePositions();
-  broadcastSse(ensureSseEntry(job.id), { type: 'queued', position: job.position });
-  console.log(`🔁 media-job [${job.id.slice(0, 8)}] ${job.kind} refused by a busy accelerator — requeued at the front of its lane`);
+  const sseEntry = ensureSseEntry(job.id);
+  broadcastSse(sseEntry, { type: 'queued', position: job.position });
+  if (job.statusMsg) broadcastSse(sseEntry, { type: 'status', message: job.statusMsg });
+  console.log(`🔁 media-job [${job.id.slice(0, 8)}] ${message}`);
   persist().catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] mediaJobQueue persist on requeue failed: ${e.message}`));
   wakeWorker();
+}
+
+// The kickoff refused because another workload took the accelerator after
+// this job was promoted. Nothing ran, so the job returns to the front of its
+// lane instead of failing. `releasesAtDispatch` is the release count when the
+// job was promoted.
+async function requeueRefusedJob(job, releasesAtDispatch) {
+  await returnToLaneFront(job);
+  // A release since dispatch already freed the accelerator; the next pass re-reads the holder.
+  if (heavyClaimBackoff.releases === releasesAtDispatch) heavyClaimBackoff.until = Date.now() + HEAVY_CLAIM_RECHECK_MS;
+  announceRequeue(job, `${job.kind} refused by a busy accelerator — requeued at the front of its lane`);
+}
+
+// The provider was busy and rendered nothing (transientRetry.js). The job
+// waits at the front of its lane, and holds that lane, until `retryAt`.
+async function requeueTransientJob(job, { attempt, retryAt }) {
+  const timeZone = await getUserTimezone().catch(() => 'UTC');
+  // Set before the job re-enters the queue, so no drain pass sees it unheld.
+  job.transientAttempts = attempt;
+  job.transientRetryAt = retryAt;
+  job.progress = 0;
+  await returnToLaneFront(job, transientRetryMessage(attempt, retryAt, timeZone));
+  announceRequeue(job, `${job.params?.mode || job.kind} ${job.kind} provider busy — retry ${attempt} of ${transientRetryLimit()} in ${Math.round((retryAt - Date.now()) / 1000)}s, holding its lane`);
 }
 
 // Starting a job leaves the worker free to fill other lanes.
@@ -264,7 +297,9 @@ function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = lane === 'gpu' ?
   // A quota wait describes the queued state only; a persisted one also
   // survives a restart that outlasts the cooldown.
   if (QUOTA_WAIT_PATTERN.test(job.statusMsg || '') || SCHEDULED_WAIT_PATTERN.test(job.statusMsg || '')
-    || /^Rate-limited \(429\)/.test(job.statusMsg || '')) job.statusMsg = '';
+    || TRANSIENT_WAIT_PATTERN.test(job.statusMsg || '') || /^Rate-limited \(429\)/.test(job.statusMsg || '')) job.statusMsg = '';
+  // A retry that runs (on time, or by "Run now") ends its lane hold.
+  delete job.transientRetryAt;
   job.statusMsg = job.statusMsg || 'Starting';
   if (lane === 'cloud') {
     cloudRunning.push(job);
@@ -327,6 +362,9 @@ function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = lane === 'gpu' ?
       if (workerState.resettingForTests) return;
       if (lifecycleEvidence?.heavyClaimRefused) {
         await requeueRefusedJob(job, releasesAtDispatch);
+        requeued = true;
+      } else if (lifecycleEvidence?.transientRetry) {
+        await requeueTransientJob(job, lifecycleEvidence.transientRetry);
         requeued = true;
       }
     } catch (err) {
@@ -496,6 +534,14 @@ async function drainLoop(enqueueJob) {
     // Worded after the scan, so reading the user's zone never delays dispatch.
     const waits = [];
     const expired = [];
+    // A job waiting out a busy provider holds its whole swim lane until its
+    // retry time, so the jobs behind it do not dispatch into the same outage.
+    const transientHolds = new Map();
+    for (const job of candidates) {
+      const holdUntil = transientRetryHoldUntil(job);
+      const key = holdUntil && jobSwimlane(job);
+      if (key) transientHolds.set(key, Math.max(transientHolds.get(key) || 0, holdUntil));
+    }
     let nextWakeAt = Infinity;
     const planWakeAt = (deadline) => {
       if (Number.isFinite(deadline)) nextWakeAt = Math.min(nextWakeAt, deadline);
@@ -508,6 +554,16 @@ async function drainLoop(enqueueJob) {
         planWakeAt(jobStopBy(job));
         planWakeAt(scheduled.startAt);
         waits.push({ job, compose: (timeZone) => scheduledWaitMessage(scheduled.startAt, timeZone) });
+        continue;
+      }
+      const laneHeldUntil = transientHolds.get(jobSwimlane(job));
+      if (laneHeldUntil) {
+        planWakeAt(jobStopBy(job));
+        planWakeAt(laneHeldUntil);
+        if (transientRetryHoldUntil(job)) {
+          const { transientAttempts, transientRetryAt } = job;
+          waits.push({ job, compose: (timeZone) => transientRetryMessage(transientAttempts, transientRetryAt, timeZone) });
+        }
         continue;
       }
       // The provider told us when it recovers; dispatching before then just

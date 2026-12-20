@@ -9,6 +9,15 @@ describe('isTransientProviderError', () => {
     'Error 429: Too Many Requests',
     'You are being rate limited',
     'The service is temporarily unavailable',
+    'Codex generation failed: Exit code 1\nERROR: stream error: resource_exhausted',
+    'RESOURCE_EXHAUSTED: the model is busy',
+    'fal.ai rejected the request: HTTP 500',
+    'HTTP 502 Bad Gateway',
+    'upstream answered 504 Gateway Timeout',
+    'Grok video generation failed: Exit code 1\nerror: session open timed out',
+    'connection timed out while contacting the provider',
+    'Error: timed out waiting for the session',
+    'connect ETIMEDOUT 192.0.2.1:443',
   ])('treats a busy provider as transient: %s', (text) => {
     expect(isTransientProviderError(text)).toBe(true);
     expect(isTransientProviderError(new Error(text))).toBe(true);
@@ -21,6 +30,9 @@ describe('isTransientProviderError', () => {
     'Upgrade to Pro for more videos, then try again later',
     'Something went wrong',
     'Content blocked by safety filters',
+    'watchdog timeout: no runner output for 300s (limit 300s)',
+    'Codex reported success but no generated image file was found',
+    'HTTP 400 Bad Request',
     '',
   ])('does not resend a hard limit or an unrelated failure: %s', (text) => {
     expect(isTransientProviderError(text)).toBe(false);

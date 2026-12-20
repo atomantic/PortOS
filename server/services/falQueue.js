@@ -20,6 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob, waitWithAbort } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { markUnbilledSubmitRejection } from '../lib/provider/providerFailureEvidence.js';
 import { describeFetchError } from '../lib/fetchErrorChain.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { stripImageMetadataPreservingOrientation } from '../lib/image/imageClean.js';
@@ -224,7 +225,7 @@ export async function submitFalRequest({ apiKey, modelId, body, signal }) {
     const detail = payload?.detail ? JSON.stringify(payload.detail) : '';
     // Keep the throttle status visible to the media queue even when fal sends a detail.
     const reason = res.status === 429 && detail ? `HTTP 429 — ${detail}` : detail || `HTTP ${res.status}`;
-    throw new ServerError(`fal.ai rejected the request: ${reason}`, { status: 502, code: 'FAL_SUBMIT_FAILED' });
+    throw markUnbilledSubmitRejection(new ServerError(`fal.ai rejected the request: ${reason}`, { status: 502, code: 'FAL_SUBMIT_FAILED' }), res.status);
   }
   const requestBase = `${FAL_QUEUE_BASE}/${modelId}/requests/${payload.request_id}`;
   return {

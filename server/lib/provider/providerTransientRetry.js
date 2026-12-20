@@ -1,6 +1,7 @@
 /**
- * `isTransientProviderError(errOrText)` — a provider at capacity, overloaded, rate limited or briefly
- * unavailable (by its words, or an explicit `err.transient`), never a hard usage limit.
+ * `isTransientProviderError(errOrText)` — a provider at capacity, overloaded, rate limited, briefly
+ * unavailable (HTTP 429/500/502/503/504/529, `resource_exhausted`) or unreachable in time (a CLI
+ * session or connection timeout), by its words or an explicit `err.transient`; never a hard usage limit.
  *
  * `runWithTransientRetry(attempt, { isTransient, delaysMs, signal, onRetryWait })` resends after
  * `TRANSIENT_RETRY_DELAYS_MS` (~15 min in all) with a countdown callback and stamps
@@ -37,7 +38,17 @@ const TRANSIENT_TEXT = new RegExp([
   String.raw`\bservice (?:is )?(?:temporarily )?unavailable\b`,
   String.raw`\b(?:servers? (?:is |are )?|currently |too )busy\b`,
   String.raw`\btry again (?:later|shortly|soon|in a (?:few|moment|bit|minute|while))\b`,
-  String.raw`\b(?:HTTP|status|error|code)[ :]*(?:429|503|529)\b`,
+  String.raw`\b(?:HTTP|status|error|code)[ :]*(?:429|500|502|503|504|529)\b`,
+  String.raw`\bbad gateway\b`,
+  String.raw`\bgateway time-?out\b`,
+  // gRPC-style exhaustion (Gemini, Codex streams), in any case. A stated quota
+  // reset is still held by the queue's quota cooldown; a hard plan cap is
+  // excluded below.
+  String.raw`\bresource[_ ]exhausted\b`,
+  // A CLI that could not open its session or reach the provider in time.
+  String.raw`\b(?:session|connection|connect|socket|handshake)(?: (?:open|opening|setup|establishment))? (?:timed out|timeout)\b`,
+  String.raw`\btimed out (?:opening|starting|connecting|establishing|waiting for) (?:a |the )?(?:session|connection|server|provider)\b`,
+  String.raw`\bETIMEDOUT\b`,
 ].join('|'), 'i');
 
 const errorText = (errorOrText) => (typeof errorOrText === 'string' ? errorOrText : String(errorOrText?.message || ''));

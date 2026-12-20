@@ -179,6 +179,6 @@ async function runHiggsfield(job, jobId, {
     });
     if (job.status === 'complete') void autoDeleteHostedCopy('higgsfield', 'image', meta.filename, { apiKey });
   } catch (err) {
-    await runner.failRun(job, entry, `Higgsfield image generation failed: ${err?.message || err}`);
+    await runner.failRun(job, entry, `Higgsfield image generation failed: ${err?.message || err}`, err);
   }
 }

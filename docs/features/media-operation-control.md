@@ -19,3 +19,11 @@ Peers see current availability and the expected eligible time. The scheduling se
 ## Waiting for the local accelerator
 
 Image-to-3D, local-model assessments, the agent benchmark, coding trials and HTML Pages benches take the machine-wide accelerator claim outside the media queue. While one of them holds it, queued local GPU jobs stay queued. The Render Queue shows the reason, for example "Waiting for image-to-3D generation to finish". Cloud and peer jobs keep running. A release in this server starts the next job at once. A claim held by another process, such as a worktree server or a CLI, is checked again every 30 seconds. If another workload takes the accelerator just as a job starts, that job goes back to the front of the queue instead of failing. Its staged uploads are kept.
+
+## Busy hosted providers
+
+A hosted render can fail because its provider is busy for a moment: a rate limit (429), a 500, 502, 503 or 504, `resource_exhausted`, or a CLI session or connection that timed out. When the provider rendered nothing, the job goes back to the front of its provider's lane instead of failing. The Render Queue shows "Provider busy: retry 1 of 4 at 9:41 PM PST". The jobs queued behind it on that lane wait as well, and other lanes keep running.
+
+A job is resent this way for the Codex, Grok and Antigravity lanes when the run produced no image or clip, and for fal.ai, Runway and Higgsfield when they refused the submit with a 429. The waits are 1, 2, 4 and 8 minutes. After the fourth retry the job fails with an error that says how many retries it used. A wait and its attempt count survive a restart. Cancel a waiting job like any queued job.
+
+Some failures still fail at once: a content refusal, a missing output file, a validation error, or an exhausted quota that states its reset time. An exhausted quota holds the provider's queued jobs until that time instead. A fal.ai, Runway or Higgsfield submit whose answer was lost or was a 5xx is never resent, because it may already be billed. A 5xx still narrows that lane for a minute, as a 429 does. A clip whose staged upload was already removed, a multi-part clip and a peer render fail as before.
