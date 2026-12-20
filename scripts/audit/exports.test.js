@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -47,18 +48,25 @@ describe('collectUnusedExports', () => {
   const OLD = '2026-06-01T00:00:00Z';
   const RECENT = '2026-06-12T00:00:00Z';
 
-  it('classifies own-test-only and unused-in-own-file exports, counts string/lazy mentions, and skips recent changes', () =>
+  it('classifies dead, internal-only and own-test exports, counts string/lazy mentions, and skips recent changes', () =>
     withFixtureTree({
       'server/lib/math.js': [
         'export function usedByCaller() { return 1; }',
         'export function usedByStringMention() { return 2; }',
         'export function testedOnly() { return 3; }',
         'export function completelyUnused() { return 4; }',
+        'export function internalHelper() { return 5; }',
+        'export function testedAndInternal() { return 6; }',
+        '// completelyUnused is only mentioned in a comment',
+        'export const run = () => internalHelper() + testedAndInternal();',
+        'function localThing() { return 7; }',
+        'function localOther() { return localThing(); }',
+        'export { localThing, localOther as renamedOther };',
       ].join('\n'),
-      'server/lib/math.test.js': "import { testedOnly } from './math.js';\ntestedOnly();\n",
+      'server/lib/math.test.js': "import { testedOnly, testedAndInternal } from './math.js';\ntestedOnly();\ntestedAndInternal();\n",
       'server/services/consumer.js': [
-        "import { usedByCaller } from '../lib/math.js';",
-        'usedByCaller();',
+        "import { usedByCaller, run } from '../lib/math.js';",
+        'usedByCaller(); run();',
         "const lazy = 'usedByStringMention';",
       ].join('\n'),
       'server/lib/recent.js': 'export function freshHelper() { return 5; }\n',
@@ -71,30 +79,106 @@ describe('collectUnusedExports', () => {
         getLastChanged: (file) => (file === 'server/lib/recent.js' ? RECENT : OLD),
       });
 
-      expect(report.total).toBe(2);
-      expect(report.ownTestOnly).toBe(1);
-      expect(report.unusedInOwnFile).toBe(1);
+      const reasons = Object.fromEntries(report.findings.map((f) => [f.name, f.reason]));
+      expect(reasons).toEqual({
+        testedOnly: 'own test only (dead in source)',
+        completelyUnused: 'dead',
+        internalHelper: 'internal only',
+        testedAndInternal: 'own test only',
+        localThing: 'internal only',
+        renamedOther: 'dead',
+      });
       expect(report.skippedRecent).toBe(1);
-      expect(report.findings).toEqual([
-        {
-          file: 'server/lib/math.js',
-          line: 3,
-          name: 'testedOnly',
-          reason: 'own test only',
-          lastChanged: '2026-06-01',
-        },
-        {
-          file: 'server/lib/math.js',
-          line: 4,
-          name: 'completelyUnused',
-          reason: 'unused in own file',
-          lastChanged: '2026-06-01',
-        },
-      ]);
+      expect(report.counts).toEqual({
+        'own test only (dead in source)': 1,
+        dead: 2,
+        'internal only': 2,
+        'own test only': 1,
+      });
+      expect(report.findings.find((f) => f.name === 'testedOnly')).toEqual({
+        file: 'server/lib/math.js',
+        line: 3,
+        name: 'testedOnly',
+        reason: 'own test only (dead in source)',
+        lastChanged: '2026-06-01',
+      });
 
       const text = formatUnusedExports(report);
-      expect(text).toContain('server/lib/math.js:3 testedOnly — own test only — last changed 2026-06-01');
-      expect(text).toContain('server/lib/math.js:4 completelyUnused — unused in own file — last changed 2026-06-01');
-      expect(text).toContain('Total: 2 unused exports (1 own test only, 1 unused in own file; 1 skipped within 7 days)');
+      expect(text).toContain('server/lib/math.js:4 completelyUnused — dead — last changed 2026-06-01');
+      expect(text).toContain('Total: 6 unused exports (');
+      expect(text).toContain('1 skipped within 7 days)');
     }));
+
+  const HOOK_TREE = {
+    'server/lib/hooks.js': [
+      'export const _fooTestHooks = {};',
+      'export const __resetForTests = () => {};',
+      'export function reallyDead() {}',
+      'export function internalOnly() {}',
+      'internalOnly();',
+    ].join('\n'),
+    'server/services/other.js': 'export function elsewhere() {}\n',
+  };
+
+  it('--dead-only keeps only dead exports and drops test hooks unless included', () =>
+    withFixtureTree(HOOK_TREE, (root, files) => {
+      const opts = { root, files, now: NOW, skipDays: 0, deadOnly: true };
+      expect(collectUnusedExports(opts).findings.map((f) => f.name)).toEqual(['reallyDead', 'elsewhere']);
+      const withHooks = collectUnusedExports({ ...opts, includeTestHooks: true }).findings.map((f) => f.name);
+      expect(withHooks).toEqual(expect.arrayContaining(['_fooTestHooks', '__resetForTests', 'reallyDead']));
+      expect(withHooks).not.toContain('internalOnly');
+    }));
+
+  it('--path restricts findings to a repo-relative prefix', () =>
+    withFixtureTree(HOOK_TREE, (root, files) => {
+      const report = collectUnusedExports({ root, files, now: NOW, skipDays: 0, pathPrefix: 'server/services/' });
+      expect(report.findings.map((f) => f.file)).toEqual(['server/services/other.js']);
+    }));
+
+  it('--area keeps only files owned by that feature area', () =>
+    withFixtureTree({
+      'server/lib/musicVideoThing.js': 'export function Orphan() {}\n',
+      'server/lib/unownedShared.js': 'export function sharedOrphan() {}\n',
+    }, (root, files) => {
+      const names = (area) => collectUnusedExports({ root, files, now: NOW, skipDays: 0, area }).findings.map((f) => f.name);
+      expect(names('music-video')).toEqual(['Orphan']);
+      expect(names('no-such-area')).toEqual([]);
+      expect(names(null)).toEqual(['Orphan', 'sharedOrphan']);
+    }));
+
+  it('uses one bounded git log for the skip window and none when skip-days is 0', () => {
+    const root = mkdtempSync(join(tmpdir(), 'audit-exports-git-'));
+    try {
+      const env = {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@example.invalid',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_COMMITTER_EMAIL: 'test@example.invalid',
+      };
+      const git = (args, date) => execFileSync('git', args, { cwd: root, env: { ...env, ...(date ? { GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date } : {}) }, stdio: 'ignore' });
+      git(['init', '-q']);
+      mkdirSync(join(root, 'server/lib'), { recursive: true });
+      writeFileSync(join(root, 'server/lib/old.js'), 'export function oldOrphan() {}\n');
+      git(['add', '.']);
+      git(['commit', '-q', '-m', 'old'], '2026-05-01T00:00:00Z');
+      writeFileSync(join(root, 'server/lib/fresh.js'), 'export function freshOrphan() {}\n');
+      git(['add', '.']);
+      git(['commit', '-q', '-m', 'fresh'], '2026-06-14T00:00:00Z');
+      const files = ['server/lib/old.js', 'server/lib/fresh.js'];
+
+      const windowed = collectUnusedExports({ root, files, now: NOW, skipDays: 7 });
+      expect(windowed.findings.map((f) => f.name)).toEqual(['oldOrphan']);
+      expect(windowed.findings[0].lastChanged).toBe('unknown');
+      expect(windowed.skippedRecent).toBe(1);
+
+      const noSkip = collectUnusedExports({ root, files, now: NOW, skipDays: 0 });
+      expect(noSkip.findings.map((f) => [f.name, f.lastChanged])).toEqual([['freshOrphan', 'unknown'], ['oldOrphan', 'unknown']]);
+
+      const withDates = collectUnusedExports({ root, files, now: NOW, skipDays: 0, dates: true });
+      expect(withDates.findings.map((f) => [f.name, f.lastChanged])).toEqual([['freshOrphan', '2026-06-14'], ['oldOrphan', '2026-05-01']]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
