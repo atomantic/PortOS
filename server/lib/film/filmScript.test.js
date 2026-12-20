@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmTake, moveFilmShotCut, splitFilmShot } from './filmScript.js';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmTake, moveFilmShotCut, removeFilmTake, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -112,5 +112,25 @@ describe('splitFilmShot', () => {
   it('keeps CRLF scripts consistent', () => {
     const next = splitFilmShot('[[SHOT a 4s]]\r\nHi.', 'a', 1);
     expect(next).toBe('[[SHOT a 1s]]\r\nHi.\r\n\r\n[[SHOT a-2 3s]]');
+  });
+});
+
+describe('removeFilmTake', () => {
+  it.each(['\n', '\r\n'])('removes only the selected line with %j endings', eol => {
+    const lines = ['EXT. PIER', '[[SHOT pier 4s]]', '  [[TAKE pier.png | Frame]]  ', 'Rain.',
+      '[[SOUND Wind]]', '\t[[TAKE clip.mp4 | Motion | rejected]]  ', '', '[[SHOT cabin 2s]]',
+      '[[TAKE clip.mp4 | Other shot]]', 'A door.'];
+    const script = lines.join(eol);
+    const [first, second] = filmScript(script).scenes[0].takes;
+    expect(removeFilmTake(script, first)).toBe(lines.filter((_, i) => i !== 2).join(eol));
+    expect(removeFilmTake(script, second)).toBe(lines.filter((_, i) => i !== 5).join(eol));
+    expect(removeFilmTake('\n' + script, second)).toBeNull();
+    expect(removeFilmTake(script.replace('Motion', 'Camera'), second)).toBeNull();
+  });
+
+  it('removes a final take without a newline and preserves the preceding line', () => {
+    const prefix = '[[SHOT pier 4s]]\nRain.\n';
+    const script = prefix + '  [[TAKE pier.png]]';
+    expect(removeFilmTake(script, filmScript(script).scenes[0].takes[0])).toBe(prefix);
   });
 });

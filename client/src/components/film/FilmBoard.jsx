@@ -33,7 +33,7 @@ import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
+import { filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmTake, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -253,6 +253,17 @@ export default function FilmWorkspace({
     const next = setFilmTakeReview(body, saved, review);
     if (next !== null && next !== body) onChange(next);
   };
+  const removeTake = (saved) => {
+    const next = removeFilmTake(body, saved);
+    if (next === null) {
+      toast.error('The take note changed. Select the take again to remove it.');
+      return;
+    }
+    onChange(next);
+    setTakes(prev => ({
+      ...prev, [shot.sceneId]: (prev[shot.sceneId] ?? []).filter(item => item.src !== saved.src),
+    }));
+  };
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
   const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);
   const voiceSource = useMemo(() => (ready ? filmVoiceSource(plan.scenes, soundtrack.voices) : null), [ready, plan, soundtrack.voices]);
@@ -355,6 +366,7 @@ export default function FilmWorkspace({
           scenes={filmProject.scenes}
           shot={shot}
           position={playback.position}
+          keys={!reviewing && !reading}
           select={select}
           lines={lines}
           subtitles={subtitles}
@@ -536,6 +548,7 @@ export default function FilmWorkspace({
             onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
           }}
           onReview={disabled ? null : reviewTake}
+          onRemove={disabled || saving ? null : removeTake}
         />
       ) : (
         <p className="text-xs text-port-text-muted">Select a shot to audition takes or craft a visual prompt.</p>
@@ -626,6 +639,7 @@ export default function FilmWorkspace({
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
+          onRemove={disabled || saving ? null : removeTake}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled} />
       )}

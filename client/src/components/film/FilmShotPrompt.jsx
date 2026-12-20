@@ -135,7 +135,7 @@ function ClipFinishing({ shotId, saved, onPatch }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep, onStoryboardTake }) {
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, onUseDefault, onKeep, onStoryboardTake }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -179,6 +179,9 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
         {take?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
         {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
           <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
+        )}
+        {take && !take.file && onRemove && (
+          <button type="button" className="port-studio-btn" onClick={() => onRemove(take)}>Remove from shot</button>
         )}
         {take?.file && onKeep && (
           <button type="button" className="port-studio-btn" onClick={() => onKeep(take)}>Keep this take</button>

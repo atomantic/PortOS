@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { ChevronFirst, Pencil, SkipBack, SkipForward } from '../../icons';
+import { FocusTrapParent } from '../../../hooks/useFocusTrap.js';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 
@@ -84,23 +85,29 @@ export default function ShotStepper({ scenes, time, onSeek, onEditShot = null, r
   const { back, next, index, count } = shotSteps(scenes, time, range);
   const onScreen = shotOnScreen(scenes, time);
   const start = range?.startSec ?? 0;
+  const dialogRef = useContext(FocusTrapParent);
   const latest = useRef({ back, next, onSeek, disabled });
   latest.current = { back, next, onSeek, disabled };
   useEffect(() => {
     if (!keys) return undefined;
+    // Modal swallows keydown before it reaches the window. Listen inside its focus scope.
+    const dialog = dialogRef?.current?.matches('[aria-modal="true"]') ? dialogRef.current : null;
+    const surface = dialog || window;
     const onKey = (event) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       // A focused player or slider already moves by itself on the arrows.
-      if (shouldIgnoreGlobalKey(event) || event.target?.closest?.('audio, video, input')) return;
+      if (dialog && event.target?.closest?.('[aria-modal="true"]') !== dialog) return;
+      if (event.defaultPrevented || shouldIgnoreGlobalKey(event, { enabledInDialog: Boolean(dialog) })
+        || event.target?.closest?.('audio, video, input')) return;
       const { back: to, next: forward, onSeek: seek, disabled: off } = latest.current;
       const target = event.key === 'ArrowLeft' ? to : forward;
       if (off || target == null) return;
       event.preventDefault();
       seek(target);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [keys]);
+    surface.addEventListener('keydown', onKey);
+    return () => surface.removeEventListener('keydown', onKey);
+  }, [keys, dialogRef]);
   if (!count) return null;
   return (
     <div className={`flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-port-text-muted ${className}`}>
