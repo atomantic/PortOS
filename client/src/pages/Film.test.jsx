@@ -141,7 +141,7 @@ describe('Film', () => {
     listWritersRoomWorks.mockResolvedValue({ items: [row], nextCursor: null, total: 1 });
     getWritersRoomWork.mockResolvedValue(row);
     open('/film');
-    expect(await screen.findByText('1 shot with takes')).toBeInTheDocument();
+    expect(await screen.findByText('1 shot with picture · 0 stills approved · 0 clips approved')).toBeInTheDocument();
     expect(listWritersRoomWorks).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'screenplay', sort: 'recent' }), expect.anything());
     fireEvent.change(screen.getByLabelText('Project type'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Sort projects'), { target: { value: 'title' } });
@@ -186,11 +186,32 @@ describe('Film', () => {
     listWritersRoomWorks.mockResolvedValueOnce({ items: [work], nextCursor: null, total: 1 });
     getWritersRoomWork.mockResolvedValue(work);
     open('/film/example/shot/cabin');
-    fireEvent.change(await screen.findByLabelText('Filter shots'), { target: { value: 'missing' } });
+    fireEvent.change(await screen.findByLabelText('Filter shots'), { target: { value: 'none' } });
     expect(within(screen.getByRole('list', { name: 'Shot list' })).getByRole('button', { name: /cabin/ })).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Shot list' })).queryByRole('button', { name: /pier/ })).toBeNull();
     fireEvent.click(screen.getByText('All drafts'));
     expect(await screen.findByRole('link', { name: 'Resume shot cabin' })).toHaveAttribute('href', '/film/example/shot/cabin');
+  });
+
+  it('approves a saved take in the script, shows per-shot status and keeps filter counts equal to chips', async () => {
+    const work = { ...draft, kind: 'screenplay', activeDraftVersionId: 'review-v1', drafts: [{ id: 'review-v1', label: 'First' }] };
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example/shot/pier');
+    const list = await screen.findByRole('list', { name: 'Shot list' });
+    const filter = screen.getByLabelText('Filter shots');
+    expect(within(list).getByRole('button', { name: /pier.*Clip/ })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /cabin.*No picture/ })).toBeInTheDocument();
+    expect(within(filter).getByRole('option', { name: 'Clip (1)' })).toBeInTheDocument();
+    expect(within(filter).getByRole('option', { name: 'Clip approved (0)' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(within(filter).getByRole('option', { name: 'Still approved (1)' })).toBeInTheDocument();
+    expect(within(filter).getByRole('option', { name: 'Clip (0)' })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: /pier.*Still approved/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(filter, { target: { value: 'still-approved' } });
+    expect(within(list).getAllByRole('button', { name: /Still approved/ })).toHaveLength(1);
+    expect(within(list).queryByRole('button', { name: /cabin/ })).not.toBeInTheDocument();
+    await act(async () => {});
   });
 
   it('changes project metadata without losing the screenplay and switches to another saved version', async () => {

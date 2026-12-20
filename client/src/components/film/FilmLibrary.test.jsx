@@ -16,7 +16,8 @@ vi.mock('../../hooks/useWritingLibrary', () => ({
 vi.mock('../../hooks/useSocketResource', () => ({
   useSocketResource: () => ({ data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
 }));
-vi.mock('../../lib/filmScript.js', () => ({
+vi.mock('../../lib/filmScript.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   filmScript: () => ({ scenes: [scene('door', 0), scene('table', 4)], sections: [], duration: 8, issues: [] }),
 }));
 
