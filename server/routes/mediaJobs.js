@@ -8,6 +8,7 @@
 import { requestHasHostControl, requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import { Router } from '../lib/http/index.js';
 import { buildRetryJob } from '../services/mediaJobRetry/retryJob.js';
+import { retryMediaJob } from '../services/mediaJobRetry/retryMediaJob.js';
 import {
   promptFromMediaSchema,
   nativeVideoPromptFromMediaSchema,
@@ -22,13 +23,12 @@ import {
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, enqueueJob, removeArchivedJob, removeFailedCanceledJobs, runJobNow, bypassGpuQuietHours, listVideoHolds, resumeVideoHold, JOB_KINDS, JOB_STATUSES, MEDIA_QUEUE_SHUTTING_DOWN } from '../services/mediaJobQueue/index.js';
+import { listJobs, listQueueJobs, getJob, cancelJob, cancelQueuedJobs, removeArchivedJob, removeFailedCanceledJobs, runJobNow, bypassGpuQuietHours, listVideoHolds, resumeVideoHold, JOB_KINDS, JOB_STATUSES, MEDIA_QUEUE_SHUTTING_DOWN } from '../services/mediaJobQueue/index.js';
 import { refineMediaPrompt } from '../services/mediaPromptRefiner.js';
 import { saveMediaPromptExamination, listMediaPromptExaminations, getMediaPromptExamination } from '../services/mediaPromptHistory.js';
 import { promptFromMedia, promptFromNativeVideo } from '../services/mediaPromptFromMedia.js';
 import { sanitizeJob } from '../services/mediaJobQueue/sanitizeJob.js';
 import { isRemoteMediaJob } from '../services/mediaJobQueue/remoteMediaJob.js';
-import { IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 
 const { listQuerySchema, refinePromptSchema, queueQuerySchema, cancelQueuedSchema } = createMediaJobQueueSchemas(JOB_KINDS, JOB_STATUSES);
 
@@ -158,27 +158,7 @@ router.post('/:id/retry/preview', asyncHandler(async (req, res) => {
 router.post('/:id/retry', asyncHandler(async (req, res) => {
   const job = getJob(req.params.id);
   const body = validateRequest(retryBodySchema, req.body ?? {});
-  const { keepArchived, ...retry } = await buildRetryJob(job, body);
-  const hasInputEdit = body.params?.prompt !== undefined || body.params?.negativePrompt !== undefined
-    || body.params?.model !== undefined || body.params?.modelId !== undefined;
-  const mode = retry.params.mode;
-  const providerPromptCap = mode === IMAGE_GEN_MODE.RUNWAY
-    || (retry.kind === 'video' && [VIDEO_GEN_MODE.FAL, VIDEO_GEN_MODE.HIGGSFIELD, VIDEO_GEN_MODE.REACTOR].includes(mode));
-  const higgsfieldImage = retry.kind === 'image' && mode === IMAGE_GEN_MODE.HIGGSFIELD;
-  if ((higgsfieldImage || (hasInputEdit && (providerPromptCap || retry.params.quickEdit))) && !isRemoteMediaJob(retry)) {
-    const { previewRetryModelInput } = await import('../services/mediaJobRetryPreview.js');
-    await previewRetryModelInput(retry.kind, retry.params);
-  }
-  const result = mode === IMAGE_GEN_MODE.GROK && job.params.grokOperatorRender === true && !retry.params.mindResearch
-    && requestHasOperatorHostControl(req) && !isRemoteMediaJob(retry)
-    ? await enqueueJob(retry, { grokOperatorRender: true })
-    : await enqueueJob(retry);
-  // Prior chain attempts keep their only execution evidence under the existing
-  // archive retention policy. The new job carries one snapshot, not a ledger.
-  if (!keepArchived && !removeArchivedJob(job.id)) {
-    console.log(`⚠️ media-job [${job.id.slice(0, 8)}] retry: archive prune found nothing to drop — old row may persist in /api/media-jobs`);
-  }
-  res.json({ ...result, retriedFrom: job.id });
+  res.json(await retryMediaJob(job, body, { operatorHostControl: requestHasOperatorHostControl(req) }));
 }));
 
 router.delete('/failed-canceled', asyncHandler(async (req, res) => {

@@ -54,6 +54,8 @@ export {
   reviewMusicVideoSceneTake,
   checkMusicVideoSceneTake,
   getMusicVideoSceneJobs,
+  cancelQueuedMusicVideoSceneJobs,
+  retryFailedMusicVideoSceneJobs,
   repairMusicVideoPerformance,
 } from './apiMusicVideoScenes.js';
 export {

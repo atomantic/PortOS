@@ -3,14 +3,15 @@ import { useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
 import { formatCount } from '../../lib/formatters.js';
 import LlmRouteNote from './LlmRouteNote.jsx';
+import RendersStrip from './RendersStrip.jsx';
 import { Link } from '../../lib/router/index.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
-import { Film, Music, Activity, Image as ImageIcon, Video, Wand2, X } from '../icons';
+import { Film, Music, Activity, Image as ImageIcon, Video, Wand2 } from '../icons';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
 import { isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { compositionDraft, RENDER_STYLES } from './compositionDraft.js';
 import { isFinalRenderCurrent, projectServicesSummary } from '../../lib/musicVideoStages.js';
-import { batchActive, batchSummary, scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
+import { scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
 
 /**
  * The board-level actions the old single toolbar carried, split by the step
@@ -135,25 +136,6 @@ export function PlanActions({ project, busy, onPlan, onAutoArrange }) {
   );
 }
 
-// One batch's running summary: "Videos: 6 of 14 done · 2 failed" with its
-// Cancel remaining / Dismiss control. Counts arrive from socket events only.
-function BatchStatus({ noun, batch }) {
-  const { state } = batch;
-  if (!state) return null;
-  const active = batchActive(state);
-  return (
-    <div role="status" className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
-      <span className="min-w-0 break-words">{batchSummary(noun, state)}{active && state.cancelRequested ? ' · canceling…' : ''}</span>
-      {active && !state.cancelRequested && (
-        <button type="button" onClick={batch.cancel} className={`${buttonCls} !py-1 text-port-warning`}>Cancel remaining</button>
-      )}
-      {!active && (
-        <button type="button" onClick={batch.dismiss} aria-label={`Dismiss ${noun.toLowerCase()} summary`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0"><X size={13} /></button>
-      )}
-    </div>
-  );
-}
-
 /**
  * The batch generators, with the image and video services they render on (a
  * project option, edited in Project settings › Project; `onEditServices` goes there).
@@ -238,8 +220,7 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
           <button type="button" onClick={() => setConfirming(null)} className={buttonCls}>Cancel</button>
         </div>
       )}
-      <BatchStatus noun="Frames" batch={sceneMedia.frameBatch} />
-      <BatchStatus noun="Videos" batch={sceneMedia.videoBatch} />
+      <RendersStrip project={project} renders={sceneMedia.renders} submitting={sceneMedia.submittingRenders} onRenders={sceneMedia.setRenders} />
       {(uniqueReferenceFrameCount < referenceFrameCount || uniqueVideoCount < renderableSceneCount) && (
         <span
           className="text-[10px] px-2 py-1.5 rounded border border-port-warning/40 bg-port-warning/10 text-port-warning"

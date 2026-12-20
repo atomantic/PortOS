@@ -8,6 +8,9 @@
  * so a reloaded board can restore the spinners and not re-submit duplicates
  * (paid ones on fal). Only `queued`/`running` jobs qualify; cast-and-sets jobs
  * carry the same tag key but no `sceneId`, so they are excluded.
+ *
+ * `listFailedSceneJobs` reads the same tags off the archive's failed/canceled
+ * rows (24 h retention) so the board's Renders strip survives a reload (#24583).
  */
 
 import { listJobs } from '../mediaJobQueue/index.js';
@@ -40,4 +43,38 @@ export function listInFlightSceneJobs(projectId) {
     out.push({ jobId: job.id, lane: lane === 'image' && tag.slot === 'end' ? 'endImage' : lane, sceneId: tag.sceneId, status: job.status, ...label });
   }
   return out;
+}
+
+// The scene a job renders for: its own, or the first shot a sequence clip covers.
+const jobSceneId = (tag) => tag.sceneId || tag.sequence?.spans?.[0]?.sceneId || null;
+
+/** Whether `job` is one of this project's scene frame/clip renders (the rows the Renders strip counts). */
+export function isProjectSceneJob(job, projectId) {
+  const tag = job.params?.musicVideo;
+  return !!LANE_BY_KIND[job.kind] && tag?.projectId === projectId && !!jobSceneId(tag);
+}
+
+// The take kind a lane's render lands as, for "is there a newer take in this slot".
+export function sceneJobSlot(job) {
+  if (job.kind === 'image') return job.params?.musicVideo?.slot === 'end' ? 'end' : 'start';
+  return job.kind === 'video-upscale' ? 'upscale' : 'clip';
+}
+
+/** The project's failed and canceled scene renders still in the media queue's archive, newest first. */
+export function listFailedSceneJobs(projectId) {
+  const out = [];
+  for (const job of listJobs()) {
+    if (job.status !== 'failed' && job.status !== 'canceled') continue;
+    if (!isProjectSceneJob(job, projectId)) continue;
+    out.push({
+      jobId: job.id,
+      lane: LANE_BY_KIND[job.kind],
+      sceneId: jobSceneId(job.params.musicVideo),
+      slot: sceneJobSlot(job),
+      status: job.status,
+      error: typeof job.error === 'string' ? job.error : null,
+      at: job.completedAt || job.queuedAt || null,
+    });
+  }
+  return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }

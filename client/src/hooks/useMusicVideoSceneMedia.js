@@ -20,6 +20,7 @@ import useSingleFlight from './useSingleFlight.js';
 import { useVisibilityEvent } from './useVisibilityEvent.js';
 import { isLtx2FamilyRuntime } from '../lib/runnerFamilies';
 import { isLayeredComposition, isSelfDrawnLayer, sceneVisualLayer } from '../lib/musicVideoLayers.js';
+import { summarizeSceneRenders } from '../lib/musicVideoBatchPlan.js';
 import { buildSceneClipRequest } from '../lib/musicVideoSceneClipRequest.js';
 import { isPerformanceScene, performanceBlockedReason } from '../lib/musicVideoShotTiming.js';
 
@@ -72,6 +73,9 @@ const CAST_RELOAD_MIN_MS = 30_000;
 export default function useMusicVideoSceneMedia({ project, videoSettings, applyScenePatch, onReconciled } = {}) {
   const frameBatch = useSceneBatch();
   const videoBatch = useSceneBatch();
+  // The project's render list from the server (#24583): `{ queued, running, failed }` once read, null until then
+  // (an unread list is not an empty one). Failed rows are the archive's failed and canceled scene renders.
+  const [renders, setRenders] = useState(null);
   // Latest scenes for the failure toasts' scene names, read lazily (a lane
   // callback fires long after the render that created it).
   const projectRef = useRef(project);
@@ -87,7 +91,6 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     canceledEvent: 'image-gen:canceled',
     startedEvent: 'image-gen:started',
     progressEvent: 'image-gen:progress',
-    onSettled: frameBatch.settled,
     // The same event lands start and end frames (#11173), so it folds in both slots.
     apply: ({ projectId, sceneId, referenceImageId, endImageId, takes, lastFailure }) =>
       applyScenePatch?.(projectId, sceneId, { referenceImageId, ...(endImageId !== undefined ? { endImageId } : {}), ...(Array.isArray(takes) ? { takes } : {}), ...(lastFailure !== undefined ? { lastFailure } : {}) }),
@@ -113,7 +116,6 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     canceledEvent: 'video-gen:canceled',
     startedEvent: 'video-gen:started',
     progressEvent: 'video-gen:progress',
-    onSettled: videoBatch.settled,
     apply: ({ projectId, sceneId, videoHistoryId, takes, lastFailure, offsetFrames }) =>
       applyScenePatch?.(projectId, sceneId, {
         videoHistoryId, ...(Array.isArray(takes) ? { takes } : {}), ...(lastFailure !== undefined ? { lastFailure } : {}),
@@ -156,19 +158,21 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
   onReconciledRef.current = onReconciled;
   useEffect(() => {
     if (!projectId) return undefined;
+    setRenders(null);
     let live = true;
     // Only the newest listing counts: an older response landing last would re-light a spinner for a job the newer one shows finished.
     let latest = 0;
     const load = (reconnected) => {
       latest += 1;
       const requestId = latest;
-      return getMusicVideoSceneJobs(projectId, { silent: true })
-        .then(async ({ jobs }) => {
+      return getMusicVideoSceneJobs(projectId, { silent: true, includeFailed: true })
+        .then(async ({ jobs, failed }) => {
           if (!live || !Array.isArray(jobs) || requestId !== latest) return;
           restoreFrameJobs(jobs.filter((j) => j.lane === 'image'));
           restoreVideoJobs(jobs.filter((j) => j.lane === 'video'));
           restoreUpscaleJobs(jobs.filter((j) => j.lane === 'upscale'));
           restoreEndFrameJobs(jobs.filter((j) => j.lane === 'endImage'));
+          if (Array.isArray(failed)) setRenders(summarizeSceneRenders(jobs, failed));
           if (!reconnected) return;
           // Terminal events fired while the socket was down are never replayed: settle the
           // tracked jobs the server no longer lists, then reload so their finished takes land.
@@ -252,9 +256,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
    * hook (#9011) passes `revisionId` and awaits this to release a claimed
    * section whose kickoff never made it to the queue, and to count only
    * confirmed submissions rather than every call it fired. A queued job also
-   * returns its `jobId`, and `onJob(jobId)` is told of it before the lane starts
-   * tracking it (a batch registers the job there, so a terminal event that raced
-   * ahead of the kickoff is still attributed to it).
+   * returns its `jobId`.
    *
    * `refine` (with `referenceImageId`) edits that frame by a short instruction
    * instead: the prompt is the instruction, and the frame leads the shot's references.
@@ -282,7 +284,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
   };
 
   const submitSceneFrame = (scene, slot, {
-    revisionId, onJob, referenceImageId = null, refine = null, includeReferences = true,
+    revisionId, referenceImageId = null, refine = null, includeReferences = true,
     replaceSelection = false, thenClip = null, imageTarget = null, lane,
   } = {}) => {
     const spec = FRAME_SLOT[slot];
@@ -304,7 +306,6 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
           // trackJob reconciles a terminal event that raced ahead of this .then.
           const jobId = res?.jobId || res?.generationId;
           if (!jobId) { lane.clearScene(scene.sceneId, renderKey); return { ok: false }; }
-          onJob?.(jobId);
           lane.trackJob(jobId, scene.sceneId, renderKey);
           return { ok: true, jobId };
         }
@@ -361,10 +362,9 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
   // that raced ahead of this .then. Resolves `{ ok }` — see generateFrame's
   // doc comment for why the caller never sees a rejection.
   // `key` is the render startScene lit, so a shot rendering on two providers settles each on its own.
-  const trackVideoJob = (res, sceneId, key, onJob) => {
+  const trackVideoJob = (res, sceneId, key) => {
     const jobId = res?.jobId || res?.generationId;
     if (!jobId) { videoLane.clearScene(sceneId, key); return { ok: false }; }
-    onJob?.(jobId);
     videoLane.trackJob(jobId, sceneId, key);
     return { ok: true, jobId };
   };
@@ -386,14 +386,14 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
    * Returns a promise that always resolves to `{ ok }` — see generateFrame's
    * doc comment. `revisionId` (optional) is the revision hook's kickoff tag (#9011).
    */
-  const generateSceneVideo = (scene, { revisionId, onJob, target = null, card = null, tier = null } = {}) => {
+  const generateSceneVideo = (scene, { revisionId, target = null, card = null, tier = null } = {}) => {
     // `card` is the shot card's Render text and toggles. `target` renders this
     // shot elsewhere without changing the saved pin. `tier` is draft or final.
     const built = buildSceneClipRequest({ scene, project, card, target, tier, revisionId, videoSettings, castMedia });
     if (built.error) { toast.error(built.error); return Promise.resolve({ ok: false }); }
     const renderKey = videoLane.startScene(scene.sceneId, { label: built.label });
     return renderMusicVideoSceneClip(project.id, scene.sceneId, built.body, { silent: true })
-      .then((res) => trackVideoJob(res, scene.sceneId, renderKey, onJob))
+      .then((res) => trackVideoJob(res, scene.sceneId, renderKey))
       .catch((err) => handleVideoError(err, scene.sceneId, renderKey, 'Scene video generation failed'));
   };
 
@@ -449,14 +449,11 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     return { pending, skipped: candidates.length - pending.length, lipSyncBlocked };
   };
 
-  // Fire every scene at once, counting the batch so the board can show
-  // "N of M done", and cancel what is left on request (useSceneBatch).
+  // Fire every scene at once. The batch only counts the requests still on their way
+  // to the queue (useSceneBatch); the queue's own list is the Renders strip's source.
   const runBatch = (batch, pending, generate) => {
     batch.begin(pending.length);
-    return Promise.all(pending.map((scene) => generate(scene, { onJob: batch.register }).then((res) => {
-      if (!res.ok) batch.kickoffFailed();
-      else if (!res.jobId) batch.completedWithoutJob();
-    })));
+    return Promise.all(pending.map((scene) => generate(scene).then(batch.submitted)));
   };
 
   const generateMissingFrames = useSingleFlight(() => {
@@ -480,7 +477,7 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     }
     // #16136: a batch renders drafts on a model with resolution tiers; an untiered lane renders as before.
     const draftTier = (scene) => (sceneRenderTierPlan(videoSettings.settings.backend, { scene, scenes: project?.scenes, videoSettings: videoSettings.settings }) ? { tier: 'draft' } : {});
-    return runBatch(videoBatch, pending, (scene, options) => generateSceneVideo(scene, { ...options, ...draftTier(scene) }));
+    return runBatch(videoBatch, pending, (scene) => generateSceneVideo(scene, draftTier(scene)));
   });
 
   return {
@@ -493,8 +490,9 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     videoSceneJobs: videoLane.sceneJobs,
     upscaleSceneJobs: upscaleLane.sceneJobs,
     trackShotUpscale: upscaleLane.trackJob,
-    frameBatch,
-    videoBatch,
+    submittingRenders: frameBatch.pending + videoBatch.pending,
+    renders,
+    setRenders,
     conditioning,
     castMedia,
     reloadCastMedia,

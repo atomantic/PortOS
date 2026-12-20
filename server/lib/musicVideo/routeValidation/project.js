@@ -135,6 +135,9 @@ const MUSIC_VIDEO_MODES = ['director', 'autonomous'];
 // Explicit cleanup keeps comparison looks unless the director opts to purge them.
 export const musicVideoRenderCleanupSchema = z.object({ unusedLooks: z.boolean().optional(), previousFinal: z.boolean().optional() }).strict();
 
+// `?include=failed` adds the archive's failed and canceled scene renders to the live list (#24583).
+export const musicVideoSceneJobsQuerySchema = z.object({ include: z.enum(['failed']).optional() });
+
 // The rendered-so-far player: `light` asks for the lighter phone copy.
 export const musicVideoRenderPreviewSchema = z.object({ light: z.boolean().optional() }).strict();
 

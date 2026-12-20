@@ -196,8 +196,18 @@ export const checkMusicVideoSceneTake = (id, sceneId, takeId, options = {}) =>
 // Read-only: resolves { jobs: [{ jobId, lane: 'image'|'video', sceneId, status }] }
 // — the project's in-flight scene frame/clip renders on this install — so a
 // reloaded board restores its spinners instead of allowing duplicate submits (#10154).
-export const getMusicVideoSceneJobs = (id, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/scene-jobs`, options);
+// `includeFailed` adds `failed: [{ jobId, lane, sceneId, slot, status, error, at }]`,
+// the archive's failed and canceled renders, for the board's Renders strip (#24583).
+export const getMusicVideoSceneJobs = (id, { includeFailed = false, ...options } = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/scene-jobs${includeFailed ? '?include=failed' : ''}`, options);
+
+// Cancel only this project's queued renders; resolves { canceled }.
+export const cancelQueuedMusicVideoSceneJobs = (id, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/scene-jobs/cancel-queued`, { method: 'POST', ...options });
+
+// Re-queue this project's failed renders exactly as they ran; resolves { retried, skipped, failed }.
+export const retryFailedMusicVideoSceneJobs = (id, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/scene-jobs/retry-failed`, { method: 'POST', ...options });
 
 export const repairMusicVideoPerformance = (id, sceneId, input, options = {}) =>
   request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/performance-repair`, {
