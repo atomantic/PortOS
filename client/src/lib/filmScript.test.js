@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { filmScript, filmShotStatus, setFilmTakeReview } from './filmScript.js';
+import { filmScript, filmShotStatus, moveFilmTakeFirst, setFilmTakeReview } from './filmScript.js';
 
 it('separates dialogue and direction, preserving scenes without explicit shots', () => {
   const plan = filmScript('EXT. SHORE - DAY\r\n\r\nWaves.\r\n\r\nLEE (V.O.)\r\nOne\r\ntwo\r\n\r\nINT. BUS\nA seat.');
@@ -83,4 +83,20 @@ it('ranks a shot by its best unrejected saved take', () => {
   expect(status('[[TAKE a.png | x | approved]]\n[[TAKE a.mp4]]')).toBe('still-approved');
   expect(status('[[TAKE a.png | x | approved]]\n[[TAKE a.mp4 | y | approved]]')).toBe('clip-approved');
   expect(status('[[TAKE a.png | x | rejected]]')).toBe('none');
+});
+
+const twoShots = [
+  'EXT. BAY', '[[SHOT a 2s]]', '[[TAKE one.png | First]]', 'Rain.', '[[TAKE two.mp4 | Motion | approved]]', '[[TAKE three.png]]',
+  '[[SHOT b 2s]]', '[[TAKE two.mp4 | Other shot]]', 'Wind.',
+].join('\n');
+
+it('moves one saved take first without touching other shots, labels, reviews or the order of the rest', () => {
+  const moved = moveFilmTakeFirst(twoShots, 'a', 'two.mp4');
+  expect(moved).toBe(twoShots.replace('[[TAKE one.png | First]]', '[[TAKE two.mp4 | Motion | approved]]')
+    .replace('[[TAKE two.mp4 | Motion | approved]]\n[[TAKE three', '[[TAKE one.png | First]]\n[[TAKE three'));
+  expect(filmScript(moved).scenes.map(shot => shot.takes.map(item => item.filename))).toEqual([['two.mp4', 'one.png', 'three.png'], ['two.mp4']]);
+  expect(moveFilmTakeFirst(twoShots, 'a', 'one.png')).toBe(twoShots);
+  expect(moveFilmTakeFirst(twoShots, 'a', 'missing.png')).toBe(twoShots);
+  expect(moveFilmTakeFirst(twoShots, 'nope', 'two.mp4')).toBe(twoShots);
+  expect(moveFilmTakeFirst(`${twoShots}\n[[SHOT a 1s]]`, 'a', 'two.mp4')).toBe(`${twoShots}\n[[SHOT a 1s]]`);
 });
