@@ -626,9 +626,9 @@ describe('videoGen/grok — harvest and finalize', () => {
     expect(entry.promptAdditions.map((a) => a.id)).toEqual(['storyboard-guidance', 'agent-instructions']);
   });
 
-  it('records the delivered length and warns when a 15 s request comes back short', async () => {
+  it('records the delivered length and logs, not warns, when a 15 s request comes back short', async () => {
     probeVideoDuration.mockResolvedValueOnce(10.04);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'log').mockImplementation(() => {});
     const completed = vi.fn();
     videoGenEvents.on('completed', completed);
 
@@ -645,14 +645,17 @@ describe('videoGen/grok — harvest and finalize', () => {
     expect(completed).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('grok delivered 10.04s for a 15s request'));
     const history = await loadHistory();
-    expect(history.find((h) => h.id === job.jobId)).toEqual(expect.objectContaining({ duration: 15, deliveredSec: 10.04 }));
+    expect(history.find((h) => h.id === job.jobId)).toEqual(expect.objectContaining({
+      duration: 15, deliveredSec: 10.04, requested: expect.objectContaining({ seconds: 15 }),
+      deliveryShortfall: { seconds: { asked: 15, delivered: 10.04 } },
+    }));
     warn.mockRestore();
   });
 
-  it('records the delivered size and frame rate, and warns when a 720p request arrives under 720p', async () => {
+  it('records the delivered size and frame rate, and logs, not warns, when a 720p request arrives under 720p', async () => {
     probeVideoDuration.mockResolvedValueOnce(6.04);
     probeVideoStreamInfo.mockResolvedValueOnce({ width: 720, height: 416, fps: 24, frameCount: 145 });
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'log').mockImplementation(() => {});
     const completed = vi.fn();
     videoGenEvents.on('completed', completed);
 
@@ -670,6 +673,8 @@ describe('videoGen/grok — harvest and finalize', () => {
     const history = await loadHistory();
     expect(history.find((h) => h.id === job.jobId)).toEqual(expect.objectContaining({
       resolution: '720p', width: 720, height: 416, fps: 24, numFrames: 145, deliveredSec: 6.04,
+      requested: { seconds: expect.any(Number), resolution: '720p' },
+      deliveryShortfall: { resolution: { asked: '720p', width: 720, height: 416 } },
     }));
     warn.mockRestore();
   });

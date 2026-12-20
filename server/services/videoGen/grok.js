@@ -41,6 +41,7 @@ import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { grokVideoBillableUnits, grokVideoResolution, resolveGrokDuration } from '../../lib/grokVideoClip.js';
 import { cancelAllGrokChains, cancelGrokChain, runGrokDurationChain } from './grokChain.js';
 import { isLowResVideo } from '../../lib/video/videoResolution.js';
+import { requestedVideoSpec, SHORT_CLIP_TOLERANCE_SEC } from '../../lib/video/deliveryShortfall.js';
 import { probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { finishedImageAdmission } from '../../lib/backupPublicationWait.js';
@@ -427,11 +428,15 @@ async function runGrokVideo(job, jobId, bin, {
     ]);
     if (Number.isFinite(deliveredSec)) {
       meta.deliveredSec = Math.round(deliveredSec * 100) / 100;
-      if (deliveredSec < meta.duration - 1) console.warn(`⚠️ grok delivered ${meta.deliveredSec}s for a ${meta.duration}s request [${jobId.slice(0, 8)}]`);
+      // Shown on the take (deliveryShortfall, set by finalizeGeneratedVideo), so this is handled, not a fault.
+      if (deliveredSec < meta.duration - SHORT_CLIP_TOLERANCE_SEC) console.log(`📏 grok delivered ${meta.deliveredSec}s for a ${meta.duration}s request [${jobId.slice(0, 8)}]`);
     }
+    // The measured size overwrites width/height below; keep what was asked beside it.
+    const requested = requestedVideoSpec(meta);
+    if (requested) meta.requested = requested;
     if (stream.width && stream.height) {
       Object.assign(meta, { width: stream.width, height: stream.height });
-      if (meta.resolution === '720p' && isLowResVideo(stream)) console.warn(`⚠️ grok delivered ${stream.width}x${stream.height} for a 720p request [${jobId.slice(0, 8)}]`);
+      if (meta.resolution === '720p' && isLowResVideo(stream)) console.log(`📏 grok delivered ${stream.width}x${stream.height} for a 720p request [${jobId.slice(0, 8)}]`);
     }
     if (stream.fps) meta.fps = stream.fps;
     const numFrames = stream.frameCount || (stream.fps && Number.isFinite(deliveredSec) ? Math.round(deliveredSec * stream.fps) : null);
@@ -456,7 +461,7 @@ async function runGrokVideo(job, jobId, bin, {
     // SSE complete + videoGenEvents 'completed' — identical to local
     // renders so every downstream consumer (history grid, media index,
     // completion hooks) sees the same contract.
-    await finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath: stage.path, filename, meta, actualSeed: null, mutateHistory: mutateVideoHistory });
+    await finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath: stage.path, filename, meta, measured: { width: stream.width, height: stream.height, durationSec: deliveredSec }, actualSeed: null, mutateHistory: mutateVideoHistory });
     await stage.cleanup();
     closeJobAfterDelay(jobs, jobId);
   } catch (err) {

@@ -16,6 +16,7 @@ import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { videoGenEvents } from './events.js';
+import { requestedVideoSpec } from '../../lib/video/deliveryShortfall.js';
 import { CLOUD_RENDER_PHASE, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
 import { createVideoOutputStage } from './videoOutputStage.js';
 import { mutateVideoHistory } from './history.js';
@@ -115,13 +116,15 @@ export function createHostedVideoJobRunner({
       const stagedPath = await stageOutput();
       if (buffer) await writeFile(stagedPath, buffer);
       if (await discardIfCanceled()) return false;
+      // The measured size overwrites width/height in the history entry; keep what was asked beside it.
+      const requested = requestedVideoSpec(meta);
       const measured = (await probeVideoGeometry(stagedPath)) || {};
       onMeasured?.(measured);
       await settleInputs();
       if (await discardIfCanceled()) return false;
       activeRequests.delete(jobId);
       activeJobs.delete(jobId);
-      await finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath, filename: meta.filename, meta: { ...meta, ...measured }, actualSeed, mutateHistory: mutateVideoHistory });
+      await finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath, filename: meta.filename, meta: { ...meta, ...measured, ...(requested ? { requested } : {}) }, measured, actualSeed, mutateHistory: mutateVideoHistory });
       await stage.cleanup();
       closeJobAfterDelay(jobs, jobId);
       return true;

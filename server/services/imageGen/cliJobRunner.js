@@ -17,6 +17,7 @@ import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../l
 import { imageGenEvents } from '../imageGenEvents.js';
 import { checkFabrication } from './fabricationGuard.js';
 import { rejectDegenerateFrame } from './frameGuard.js';
+import { imageDeliveryShortfall } from '../../lib/video/deliveryShortfall.js';
 
 const VERSION_RE = /(\d+\.\d+\.\d+)/;
 
@@ -104,8 +105,11 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
 
       const aspectConformed = await conformAspect?.(outputPath, meta.width, meta.height);
       if (aspectConformed) console.log(`✂️ Conformed ${mode} frame [${jobId.slice(0, 8)}] ${aspectConformed.from} → ${aspectConformed.to}`);
+      const cropShortfall = imageDeliveryShortfall(aspectConformed);
       const renderMeta = {
         ...meta, ...image.sidecarFields, ...(aspectConformed ? { aspectConformed } : {}),
+        // What was asked beside what the crop left (#24585); the take card shows the crop.
+        ...(cropShortfall ? { requested: { width: meta.width, height: meta.height }, deliveryShortfall: cropShortfall } : {}),
         ...renderTimingFields(job.renderStartedAtMs),
       };
       await atomicWrite(sidecar, renderMeta);

@@ -22,6 +22,7 @@ import { isAppleSilicon } from '../../lib/platform.js';
 import { videoGenEvents } from './events.js';
 import { installStagedVideo } from './videoOutputStage.js';
 import { extendMasterPath } from './extendMaster.js';
+import { videoDeliveryShortfall } from '../../lib/video/deliveryShortfall.js';
 
 /**
  * Parse byte size values from strings, returning bytes as a number.
@@ -783,7 +784,9 @@ export async function discardUnpublishedVideo({ jobId, outputPath }) {
  * @param {number} [ctx.startedAtMs] - Date.now() captured just before the child
  *   spawned. Defaults to `job.renderStartedAtMs`, which generateVideo stamps.
  */
-export async function finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath, filename, meta, actualSeed, mutateHistory, startedAtMs = job?.renderStartedAtMs, terminal = true, publication = {} }) {
+export async function finalizeGeneratedVideo({ job, jobId, outputPath, stagedPath, filename, meta, measured = null, actualSeed, mutateHistory, startedAtMs = job?.renderStartedAtMs, terminal = true, publication = {} }) {
+  // #24585: set only for a hosted clip that was measured; an unmeasured axis is unknown, never a shortfall.
+  const deliveryShortfall = measured ? videoDeliveryShortfall({ requested: meta?.requested, ...measured }) : null;
   // The render already exists, so a backup cut holding admission is a pause, not a failure; heartbeat
   // so the queue watchdog never reaps a finished clip as idle.
   const waitForBackup = () => {
@@ -818,6 +821,7 @@ export async function finalizeGeneratedVideo({ job, jobId, outputPath, stagedPat
           ...meta,
           thumbnail,
           ...timing,
+          ...(deliveryShortfall ? { deliveryShortfall } : {}),
           ...(job.runtime ? { runtime: job.runtime } : {}),
           ...(job.metalBufferPolicy ? { metalBufferPolicy: job.metalBufferPolicy } : {}),
           // What the speed profile actually resolved to at render time (#4875).
