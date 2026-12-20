@@ -29,6 +29,7 @@ import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
 import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
+import { FILM_CLIP_LANES } from './film/filmClipLanes.js';
 import { httpUrlSchema, nullishString } from './sharedSchemas.js';
 
 export const writersRoomWorkKindSchema = z.enum(WORK_KINDS);
@@ -252,6 +253,20 @@ export const writersRoomFilmStillsSchema = z.object({
   shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
   mode: z.enum(IMAGE_GEN_MODES).nullable().optional(),
   model: z.string().trim().min(1).max(128).nullable().optional(),
+}).strict();
+
+// Film clips batch (#24730): the saved draft the dialog read, the renderer lane and model the director
+// chose (no default), which shots count (a still that is approved, an inclusive shot range) and, when the
+// lane has no price, the tick that accepts an unpriced batch (queueing only).
+export const writersRoomFilmClipsSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  lane: z.enum(FILM_CLIP_LANES),
+  model: z.string().trim().min(1).max(128).nullable().optional(),
+  onlyApproved: z.boolean().default(true),
+  fromShot: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
+  toShot: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
+  acceptUnpriced: z.boolean().default(false),
 }).strict();
 
 export const writersRoomExerciseCreateSchema = z.object({

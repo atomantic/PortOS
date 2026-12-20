@@ -33,6 +33,14 @@ it('refuses an empty timeline and aborts submission when the save fails', async 
   expect(MockEventSource.instances).toHaveLength(0);
 });
 
+it('names an effect the render played as a plain cut when it completes', async () => {
+  renderTimelineProject.mockResolvedValueOnce({ jobId: 'job-n' });
+  const { result } = mountRenderJob();
+  await act(() => result.current.handleRender());
+  act(() => lastEventSource().emit({ type: 'complete', result: { id: 'clip', notes: ['Segment 1: the dissolve into segment 2 plays as a cut.'] } }));
+  expect(toast).toHaveBeenCalledWith('Segment 1: the dissolve into segment 2 plays as a cut.', { duration: 10000 });
+});
+
 it('tracks progress, navigates on completion, and accepts a second render after a terminal frame', async () => {
   renderTimelineProject.mockResolvedValueOnce({ jobId: 'job-1' }).mockResolvedValueOnce({ jobId: 'job-2' });
   const { result, navigate } = mountRenderJob();

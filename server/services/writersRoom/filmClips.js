@@ -1,0 +1,278 @@
+/**
+ * Film clips batch (#24730): one queued Video Gen clip per Film shot that has a still and no clip.
+ *
+ * The sibling of the stills batch (filmStills.js). A shot is eligible when its default take is a still
+ * (not rejected), it has no clip take and no clip job for it is queued or rendering; by default only a
+ * still marked approved counts. Each job is the request the shot's **Open Video Gen** link builds: the
+ * still as the start frame, the prompt the shot panel composes, the film's frame size and a length that
+ * covers the shot, tagged `filmShot` so the film take hook files the clip as a take.
+ *
+ * The director chooses the renderer lane and model (no default is picked for them). The dialog previews
+ * first and nothing is queued until it is confirmed; a lane with no price needs `acceptUnpriced`.
+ * Both refuse a draft that changed since the dialog read it. One batch is capped at FILM_CLIPS_MAX_BATCH
+ * shots; the rest are listed as skipped for a second batch.
+ */
+import { ServerError, failValidation } from '../../lib/errorHandler.js';
+import { frameSize } from '../../lib/film/filmFrame.js';
+import { FILM_CLIPS_MAX_BATCH, FILM_CLIP_LANES } from '../../lib/film/filmClipLanes.js';
+import { filmDefaultTake } from '../../lib/film/filmScript.js';
+import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel } from '../../lib/falVideoModels.js';
+import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, googleShotRequestFields } from '../../lib/googleVideoModels.js';
+import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields } from '../../lib/higgsfieldVideoModels.js';
+import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
+import { VIDEO_GEN_MODE } from '../../lib/generationModes.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import {
+  falSceneTake, falTakeRequestFields, googleSceneTake, grokCoverage, higgsfieldSceneTake, runwaySceneTake, runwayTakeRequestFields,
+} from '../../lib/musicVideo/musicVideoShotTiming.js';
+import { resolveGalleryImage } from '../../lib/pathSafety.js';
+import { framesCoveringShot, fpsOptionsForModel, nearestOption } from '../../lib/video/videoFrameOptions.js';
+import { generateBodySchema } from '../../lib/video/videoGenValidation.js';
+import { checkedFilmScript, composeFilmShot } from './filmStills.js';
+import { cancelQueuedFilmShotJobs, inFlightFilmShots, listFilmShotJobs, retryFailedFilmShotJobs } from './filmShotJobs.js';
+
+const fail = (message, status = 422, code = 'FILM_CLIPS') => new ServerError(message, { status, code });
+
+const LOCAL_CLIP_FPS = 24;
+const LANE_LABELS = Object.freeze({
+  local: 'Local', grok: 'Grok', fal: 'fal.ai', runway: 'Runway', higgsfield: 'Higgsfield', google: 'Google Veo',
+});
+const round4 = value => Math.round(value * 1e4) / 1e4;
+const span = shot => Math.round((shot.endSec - shot.startSec) * 1000) / 1000;
+// Video Gen takes at most this many pixels on an edge; a larger film frame keeps its aspect at the limit.
+const MAX_CLIP_EDGE = 2048;
+function clipSize({ width, height }) {
+  const scale = Math.min(1, MAX_CLIP_EDGE / Math.max(width, height));
+  return scale === 1 ? { width, height } : { width: Math.round(width * scale / 2) * 2, height: Math.round(height * scale / 2) * 2 };
+}
+
+// A clip starts from the still, so the cast's reference sheets (a still's inputs) are not carried.
+const omitReferences = ({ referenceFiles, references, ...shot }) => shot;
+
+const hasClip = shot => shot.takes.some(take => take.video && take.review !== 'rejected');
+
+/** Why a shot is not queued, or null when it is. `stillOf` is its default still take. */
+function skipReason(shot, { stable, rendering, onlyApproved }) {
+  if (!stable.has(shot.sceneId)) return 'needs its own [[SHOT]] note before a clip can be filed under it';
+  if (rendering.has(shot.sceneId)) return 'a clip is already rendering';
+  if (hasClip(shot)) return 'already has a clip';
+  const still = filmDefaultTake(shot, { kind: 'still' });
+  if (!still) return shot.takes.some(take => !take.video) ? 'its still is rejected' : 'no still yet';
+  if (onlyApproved && still.review !== 'approved') return 'its still is not approved';
+  if (!resolveGalleryImage(still.filename)) return 'its still is not in the gallery';
+  return null;
+}
+
+/**
+ * The shots a batch queues and the ones it leaves out with the reason, in script order, checked against the
+ * saved draft the dialog read. `fromShot`/`toShot` bound an inclusive range of the script's shots (shots outside
+ * it are not mentioned); past FILM_CLIPS_MAX_BATCH eligible shots the rest are skipped for a second batch.
+ */
+export function filmClipsPlan(work, body, input, { characters = [], places = [], inFlight = new Set() } = {}) {
+  const { active, plan, stable } = checkedFilmScript(work, body, input);
+  const order = plan.scenes.map(shot => shot.sceneId);
+  const bound = (id, fallback) => {
+    if (id === undefined) return fallback;
+    const at = order.indexOf(id);
+    if (at < 0) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
+    return at;
+  };
+  const from = bound(input.fromShot, 0);
+  const to = bound(input.toShot, order.length - 1);
+  const eligible = [];
+  const skipped = [];
+  for (const [index, shot] of plan.scenes.entries()) {
+    if (index < from || index > to) continue;
+    const reason = skipReason(shot, { stable, rendering: inFlight, onlyApproved: input.onlyApproved !== false });
+    if (reason) skipped.push({ shotId: shot.sceneId, reason });
+    else eligible.push(shot);
+  }
+  const over = eligible.slice(FILM_CLIPS_MAX_BATCH);
+  skipped.push(...over.map(shot => ({ shotId: shot.sceneId, reason: `beyond the ${FILM_CLIPS_MAX_BATCH}-clip batch limit; queue another batch` })));
+  return {
+    draftId: active.id,
+    frame: frameSize(active.finishing?.frame),
+    skipped,
+    shots: eligible.slice(0, FILM_CLIPS_MAX_BATCH).map(shot => ({
+      ...omitReferences(composeFilmShot(work, active, shot, { characters, places })),
+      seconds: span(shot),
+      still: filmDefaultTake(shot, { kind: 'still' }).filename,
+    })),
+  };
+}
+
+// The catalog row a lane renders on and why a model cannot start a clip from a still.
+function resolveLaneModel(lane, model, installModels) {
+  const missing = label => fail(`${label} is not a ${LANE_LABELS[lane]} image-to-video model`, 422, 'FILM_CLIPS_MODEL');
+  switch (lane) {
+    case VIDEO_GEN_MODE.FAL: {
+      const row = getFalVideoModel(model || FAL_DEFAULT_IMAGE_VIDEO_MODEL);
+      if (!row || !FAL_IMAGE_VIDEO_MODELS.some(candidate => candidate.id === row.id)) throw missing(model);
+      return row.id;
+    }
+    case VIDEO_GEN_MODE.RUNWAY: {
+      const row = getRunwayVideoModel(model || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL);
+      if (!row) throw missing(model);
+      return row.id;
+    }
+    case VIDEO_GEN_MODE.HIGGSFIELD: {
+      const row = getHiggsfieldVideoModel(model || HIGGSFIELD_DEFAULT_VIDEO_MODEL);
+      if (!row?.endpoints.image) throw missing(model);
+      return row.id;
+    }
+    case VIDEO_GEN_MODE.GOOGLE: {
+      const row = getGoogleVideoModel(model || GOOGLE_DEFAULT_VIDEO_MODEL);
+      if (!row) throw missing(model);
+      return row.id;
+    }
+    case VIDEO_GEN_MODE.LOCAL: {
+      if (!model) throw fail('Choose a local video model for Film clips', 400, 'FILM_CLIPS_MODEL');
+      const row = installModels.find(candidate => candidate.id === model);
+      if (!row?.supportedModes?.includes('image')) throw fail(`${model} is not a local image-to-video model on this install`, 422, 'FILM_CLIPS_MODEL');
+      return row.id;
+    }
+    default: return null;
+  }
+}
+
+/** The renderer the director chose, refused when its lane is unusable on this install or its model cannot start from a still. */
+async function resolveClipTarget(settings, { lane, model = null }) {
+  if (!FILM_CLIP_LANES.includes(lane)) throw fail('Choose a video renderer for Film clips', 400, 'FILM_CLIPS_LANE');
+  const [{ isVideoModeUsable }, { getVideoModels }] = await Promise.all([import('../videoGen/modes.js'), import('../../lib/mediaModels.js')]);
+  if (!isVideoModeUsable(settings, lane)) throw fail(`${LANE_LABELS[lane]} video is not enabled on this install`, 409, 'FILM_CLIPS_LANE');
+  const localModel = lane === VIDEO_GEN_MODE.LOCAL ? getVideoModels().find(candidate => candidate.id === model) : null;
+  return { lane, modelId: resolveLaneModel(lane, model, getVideoModels()), localModel };
+}
+
+/**
+ * What one clip of `seconds` costs and sends on the chosen lane: the provider-named request fields, the
+ * length it renders (`clipSec`), whether that covers the shot and its list price (null when the lane has none).
+ * The hosted lanes size and price a shot with the same takes the Music Video shot card uses.
+ */
+function laneTake(target, seconds) {
+  const scene = { startSec: 0, endSec: seconds };
+  switch (target.lane) {
+    case VIDEO_GEN_MODE.FAL: {
+      const take = falSceneTake({ scene, videoSettings: { falModelId: target.modelId } });
+      return { fields: falTakeRequestFields(take), clipSec: take.seconds, costUsd: take.costUsd };
+    }
+    case VIDEO_GEN_MODE.RUNWAY: {
+      const take = runwaySceneTake({ scene, videoSettings: { runwayModelId: target.modelId } });
+      return { fields: runwayTakeRequestFields(take), clipSec: take.seconds, costUsd: take.costUsd };
+    }
+    case VIDEO_GEN_MODE.GOOGLE: {
+      const take = googleSceneTake({ scene, videoSettings: { googleModelId: target.modelId } });
+      return { fields: googleShotRequestFields({ googleModelId: target.modelId }, seconds), clipSec: take.seconds, costUsd: take.costUsd };
+    }
+    case VIDEO_GEN_MODE.HIGGSFIELD: {
+      const settings = { higgsfieldModelId: target.modelId };
+      const take = higgsfieldSceneTake({ scene, videoSettings: settings });
+      // Over the family's longest clip: no length covers it, and the take above is unpriced.
+      if (take.seconds === null) {
+        throw fail(`${getHiggsfieldVideoModel(target.modelId).label} takes at most ${getHiggsfieldVideoModel(target.modelId).duration.max} seconds`, 422, 'FILM_CLIPS_TOO_LONG');
+      }
+      return { fields: higgsfieldShotRequestFields(settings, seconds), clipSec: take.seconds, costUsd: take.costUsd };
+    }
+    case VIDEO_GEN_MODE.GROK: {
+      const { requestSec, needsSplit } = grokCoverage(seconds);
+      return { fields: { grokDuration: requestSec }, clipSec: needsSplit ? null : requestSec, costUsd: null };
+    }
+    default: {
+      const fps = nearestOption(LOCAL_CLIP_FPS, fpsOptionsForModel(target.localModel));
+      const fit = framesCoveringShot(target.localModel, fps, seconds);
+      return { fields: { modelId: target.modelId, numFrames: fit?.frames, fps }, clipSec: fit?.covers ? fit.frames / fps : null, costUsd: 0 };
+    }
+  }
+}
+
+/** The request one clip is rendered from, shaped like the Video Gen form's, plus its price and length. */
+function clipRequest(plan, shot, target, workId) {
+  let take;
+  try {
+    take = laneTake(target, shot.seconds);
+  } catch (err) {
+    return { refused: err.message };
+  }
+  if (take.clipSec === null || take.clipSec < shot.seconds - 1e-6) {
+    return { refused: `longer than one ${LANE_LABELS[target.lane]} clip can cover (${shot.seconds} s)` };
+  }
+  const body = {
+    backend: target.lane, mode: 'image', sourceImageFile: shot.still,
+    prompt: shot.prompt, ...(shot.promptAdditions.length ? { promptAdditions: shot.promptAdditions } : {}),
+    ...clipSize(plan.frame),
+    ...take.fields,
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId },
+  };
+  const parsed = generateBodySchema.safeParse(body);
+  if (!parsed.success) failValidation(parsed);
+  return { body: parsed.data, costUsd: take.costUsd, clipSec: take.clipSec };
+}
+
+async function loadClipsInput(workId, input) {
+  const [{ getWorkWithBody }, { listCharacters }, { listPlaces }, { getSettings }] = await Promise.all([
+    import('./local.js'), import('./characters.js'), import('./places.js'), import('../settings.js'),
+  ]);
+  const { manifest, body } = await getWorkWithBody(workId);
+  const [characters, places, settings] = await Promise.all([listCharacters(workId), listPlaces(workId), getSettings()]);
+  const plan = filmClipsPlan(manifest, body, input, { characters, places, inFlight: await inFlightFilmShots(workId, 'video') });
+  const target = await resolveClipTarget(settings, input);
+  // A shot this lane cannot cover moves from the queue list to the skipped list, so the count the director confirms is the count queued.
+  const shots = [];
+  for (const shot of plan.shots) {
+    const request = clipRequest(plan, shot, target, workId);
+    if (request.refused) plan.skipped.push({ shotId: shot.shotId, reason: request.refused });
+    else shots.push({ ...shot, ...request });
+  }
+  return { plan: { ...plan, shots }, target };
+}
+
+const totalUsd = shots => (shots.some(shot => shot.costUsd === null) ? null : round4(shots.reduce((sum, shot) => sum + shot.costUsd, 0)));
+
+/** What the batch would send, per shot, with its price and the shots it leaves out; nothing is queued. */
+export async function previewFilmClips(workId, input) {
+  const { plan, target } = await loadClipsInput(workId, input);
+  const { previewVideoPrompt } = await import('../videoGen/promptPreview.js');
+  const shots = await mapWithConcurrency(plan.shots, 4, async ({ body, ...shot }) => ({ ...shot, ...(await previewVideoPrompt(body)) }));
+  const unpriced = shots.filter(shot => shot.costUsd === null).length;
+  return {
+    draftId: plan.draftId, lane: target.lane, model: target.modelId, count: shots.length, skipped: plan.skipped,
+    maxBatch: FILM_CLIPS_MAX_BATCH, unpriced, estimateUsd: shots.length ? totalUsd(shots) : 0, shots,
+  };
+}
+
+/** Queue one tagged clip per shot. A batch the queue cannot hold, or an unpriced one nobody accepted, is refused before any clip is queued. */
+export async function queueFilmClips(workId, input) {
+  const { plan, target } = await loadClipsInput(workId, input);
+  if (!plan.shots.length) throw fail('No shot has an approved still waiting for a clip.', 409, 'FILM_CLIPS_EMPTY');
+  if (totalUsd(plan.shots) === null && input.acceptUnpriced !== true) {
+    throw fail(`${LANE_LABELS[target.lane]} has no price for these clips. Confirm that you accept an unpriced batch.`, 409, 'FILM_CLIPS_PRICE_UNKNOWN');
+  }
+  const [{ submitVideoGenJob }, { assertMediaQueueRoom }, { partialBatchAdmissionError }] = await Promise.all([
+    import('../videoGen/submitJob.js'), import('../mediaJobQueue/index.js'), import('../mediaJobQueue/admission.js'),
+  ]);
+  assertMediaQueueRoom(plan.shots.length);
+  const jobs = [];
+  for (const shot of plan.shots) {
+    try {
+      const job = await submitVideoGenJob(shot.body, {});
+      jobs.push({ jobId: job.jobId, shotId: shot.shotId });
+    } catch (err) {
+      if (!jobs.length) throw err;
+      // Clips already queued keep rendering; tell the caller which ones landed.
+      const partial = partialBatchAdmissionError(err, { admitted: jobs.length, total: plan.shots.length, noun: 'clips' });
+      throw new ServerError(partial === err ? `Queued ${jobs.length} of ${plan.shots.length} clips — ${err.message}` : partial.message, {
+        status: err.status || 503, code: err.code, context: { ...(err.context || {}), jobs },
+      });
+    }
+  }
+  console.log(`🎬 Film clips ${workId}: ${jobs.length} queued lane=${target.lane}`);
+  return { draftId: plan.draftId, lane: target.lane, model: target.modelId, jobs };
+}
+
+/** This work's clips: see `listFilmShotJobs`. */
+export const listFilmClipJobs = workId => listFilmShotJobs(workId, 'video');
+
+export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 'video');
+
+/** Re-queue each shot's newest failed clip; a shot that has a clip take now is skipped (see `retryFailedFilmShotJobs`). */
+export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(workId, 'video', shot => shot.takes.some(take => take.video), options);

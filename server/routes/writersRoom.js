@@ -3,7 +3,7 @@
  * exercise sessions. AI analysis + Creative Director handoff land in Phase 2/3.
  */
 
-import { promoteSchema, writersRoomFilmStillsSchema } from '../lib/writersRoomValidation.js';
+import { promoteSchema, writersRoomFilmClipsSchema, writersRoomFilmStillsSchema } from '../lib/writersRoomValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -185,6 +185,39 @@ router.post('/works/:id/film/stills', asyncHandler(async (req, res) => {
   const input = validateRequest(writersRoomFilmStillsSchema, req.body ?? {});
   const { queueFilmStills } = await import('../services/writersRoom/filmStills.js');
   res.status(202).json(await queueFilmStills(req.params.id, input));
+}));
+
+// Film clips batch (#24730): the same list / cancel / retry / preview / queue shape for clips made from stills.
+router.get('/works/:id/film/clips', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listFilmClipJobs } = await import('../services/writersRoom/filmClips.js');
+  res.json(await listFilmClipJobs(req.params.id));
+}));
+
+router.post('/works/:id/film/clips/cancel-queued', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { cancelQueuedFilmClips } = await import('../services/writersRoom/filmClips.js');
+  res.json(await cancelQueuedFilmClips(req.params.id));
+}));
+
+router.post('/works/:id/film/clips/retry-failed', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { retryFailedFilmClips } = await import('../services/writersRoom/filmClips.js');
+  res.json(await retryFailedFilmClips(req.params.id, { operatorHostControl: requestHasOperatorHostControl(req) }));
+}));
+
+router.post('/works/:id/film/clips/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(writersRoomFilmClipsSchema, req.body ?? {});
+  const { previewFilmClips } = await import('../services/writersRoom/filmClips.js');
+  res.json(await previewFilmClips(req.params.id, input));
+}));
+
+router.post('/works/:id/film/clips', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(writersRoomFilmClipsSchema, req.body ?? {});
+  const { queueFilmClips } = await import('../services/writersRoom/filmClips.js');
+  res.status(202).json(await queueFilmClips(req.params.id, input));
 }));
 
 router.put('/works/:id/draft', asyncHandler(async (req, res) => {

@@ -12,7 +12,7 @@ import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
-import useFilmStillJobs from '../components/film/useFilmStillJobs.js';
+import useFilmShotJobs from '../components/film/useFilmShotJobs.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
@@ -193,7 +193,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
   const replaceBody = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
   const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
-  const stillJobs = useFilmStillJobs(workId, data.drafts, data.activeDraftVersionId);
+  const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
+  const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const [pendingSwitch, setPendingSwitch] = useState(null);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
   const { trackWrite, syncSlot, request } = sync;
@@ -301,7 +302,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                   {revision && <label className="flex flex-col gap-1 text-xs">Active version
                     <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={event => {
                       const target = event.target.value;
-                      const stranded = stillJobs.strandedBy(target);
+                      const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
                       if (stranded) setPendingSwitch({ id: target, stranded });
                       else switchVersion(target);
                     }}>
@@ -457,6 +458,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         drafts={data.drafts || []}
         activeDraftId={data.activeDraftVersionId || null}
         stillJobs={stillJobs}
+        clipJobs={clipJobs}
         plan={plan}
         title={data.title}
         body={draft.body}
