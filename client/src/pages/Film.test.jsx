@@ -140,7 +140,7 @@ describe('Film', () => {
     expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
     expect(dialog.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
-    fireEvent.click(dialog.getByRole('button', { name: 'Use in draft' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Use as default' }));
     const changed = body.replace('[[TAKE pier.png | Frame]]', '[[TAKE test.mp4 | Motion]]')
       .replace(' [[TAKE old.jpg | Rejected frame]]', ' [[TAKE pier.png | Frame]]')
       .replace('  [[TAKE test.mp4 | Motion]]', '  [[TAKE old.jpg | Rejected frame]]');
@@ -153,6 +153,33 @@ describe('Film', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review takes for shot 2' }));
     expect(await screen.findByText('Shot editor · cabin')).toBeVisible();
     expect(within(screen.getByRole('dialog')).getByLabelText('Other shot')).toBeInTheDocument();
+  });
+
+  it('rejects a saved take from the shot editor through the same script edit as the Takes panel', async () => {
+    const work = { ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'a'.repeat(64) }] };
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example/shot/pier');
+    fireEvent.click(await screen.findByRole('button', { name: 'Shot editor' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Shot editor' }));
+    fireEvent.click(dialog.getByRole('button', { name: /Motion/ }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Reject' }));
+    expect(dialog.getByRole('button', { name: 'Reject' })).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog.getByRole('button', { name: /Motion/ })).toHaveTextContent('Rejected');
+    expect(dialog.getByRole('button', { name: 'Save draft' })).toBeEnabled();
+    const changed = work.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion | rejected]]');
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: changed });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save draft' }));
+    expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', changed, expect.anything());
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled());
+  });
+
+  it('returns "All drafts" to the library view the film was opened from', async () => {
+    const row = { ...draft, kind: 'screenplay', status: 'revision', draftCount: 1, wordCount: 20 };
+    listWritersRoomWorks.mockResolvedValue({ items: [row], nextCursor: null, total: 1 });
+    getWritersRoomWork.mockResolvedValue(row);
+    open('/film?status=archived&sort=title');
+    fireEvent.click(await screen.findByRole('link', { name: 'Open editor for A Journey' }));
+    expect(await screen.findByRole('link', { name: /All drafts/ })).toHaveAttribute('href', '/film?status=archived&sort=title');
   });
 
   it('keeps a previewed take only when it is made the default and saved, and says what the cut uses until then', async () => {
@@ -236,12 +263,12 @@ describe('Film', () => {
       expect(await savedBody()).toBe(typed(kept));
     });
 
-    it('keeps "Use in draft" from the takes dialog when the next keystroke lands in the open editor', async () => {
+    it('keeps "Use as default" (dialog) from the takes dialog when the next keystroke lands in the open editor', async () => {
       const field = await openShotEditor();
       fireEvent.click(screen.getByRole('button', { name: 'Shot editor' }));
       const dialog = within(screen.getByRole('dialog', { name: 'Shot editor' }));
       fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
-      fireEvent.click(dialog.getByRole('button', { name: 'Use in draft' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Use as default' }));
       fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
       expect(screen.getByLabelText('Shot pier text')).toBe(field);
       typeOne(field);

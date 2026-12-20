@@ -17,8 +17,9 @@ vi.mock('../../hooks/useWritingLibrary', () => ({
     total: 1, loaded: true, error: null,
   }),
 }));
+const resourceOptions = [];
 vi.mock('../../hooks/useSocketResource', () => ({
-  useSocketResource: () => ({ data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
+  useSocketResource: (_fetch, options) => (resourceOptions.push(options), { data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
 }));
 vi.mock('../../lib/filmScript.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -45,6 +46,16 @@ function SearchProbe() {
 }
 const renderAt = (entry) => render(<MemoryRouter initialEntries={[entry]}><SearchProbe /><FilmLibrary /></MemoryRouter>);
 const lastQuery = () => libraryQueries.at(-1);
+
+describe('FilmLibrary featured film', () => {
+  it('re-reads when the film\'s own work changes and ignores other works', () => {
+    render(<MemoryRouter><FilmLibrary /></MemoryRouter>);
+    const { events, matchesEvent } = resourceOptions.at(-1);
+    expect(events).toContain('writers-room:work-changed');
+    expect(matchesEvent({ workId: 'work-1', part: 'body' })).toBe(true);
+    expect(matchesEvent({ workId: 'work-2', part: 'body' })).toBe(false);
+  });
+});
 
 describe('FilmLibrary URL filters', () => {
   it('opens on in-progress screenplays and asks the server for active works', () => {
