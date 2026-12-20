@@ -30,6 +30,10 @@ vi.mock('../services/sprites/localAnimationRender.js', () => ({
   ]),
 }));
 
+vi.mock('../services/sprites/spriteThumbnail.js', () => ({
+  ensureSpriteThumbnail: vi.fn(async () => null),
+}));
+
 vi.mock('../services/sprites/assetPrompt.js', () => ({
   resolveSpriteAssetPrompt: vi.fn(async () => ({ prompt: 'the built prompt', designPrompt: 'a knight', source: 'candidate' })),
 }));
@@ -383,6 +387,31 @@ describe('sprites routes', () => {
     const bad = await request(app).get('/api/sprites/pioneer/asset-prompt');
     expect(bad.status).toBe(400);
     expect(assetPrompt.resolveSpriteAssetPrompt).not.toHaveBeenCalled();
+  });
+
+  it('GET /:id/thumbnail serves the derivative, 404s when none can be made, and validates the query', async () => {
+    const { ensureSpriteThumbnail } = await import('../services/sprites/spriteThumbnail.js');
+    const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'portos-sprite-route-'));
+    try {
+      writeFileSync(join(dir, 'sprite-a.webp'), 'RIFFfake');
+      ensureSpriteThumbnail.mockResolvedValueOnce(join(dir, 'sprite-a.webp'));
+      const ok = await request(app).get('/api/sprites/pioneer/thumbnail?path=reference%2Fmain.png');
+      expect(ok.status).toBe(200);
+      expect(ok.headers['content-type']).toMatch(/image\/webp/);
+      expect(ensureSpriteThumbnail).toHaveBeenCalledWith('pioneer', 'reference/main.png');
+
+      ensureSpriteThumbnail.mockResolvedValueOnce(null);
+      const none = await request(app).get('/api/sprites/pioneer/thumbnail?path=walk%2Fa.gif');
+      expect(none.status).toBe(404);
+
+      const bad = await request(app).get('/api/sprites/pioneer/thumbnail');
+      expect(bad.status).toBe(400);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('POST /:id/fork validates and delegates to forkSprite', async () => {

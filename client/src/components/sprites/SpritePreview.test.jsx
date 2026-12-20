@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 // The lightbox's best-effort provenance lookup has a separate API contract.
 vi.mock('../../services/apiSprites.js', async (importOriginal) => ({
@@ -19,6 +19,23 @@ describe('SpritePreview', () => {
     render(<SpritePreview recordId="field-medic" path="reference/main.png" />);
     expect(screen.getByRole('img')).toHaveAttribute('src', '/data/sprites/field-medic/reference/main.png');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('requests the bounded derivative for tiles, falls back to the original on error, and keeps the lightbox full-res', async () => {
+    render(<SpritePreview recordId="field-medic" path="reference/main.png" version="v7" thumbnail zoomable />);
+    const img = screen.getByRole('img');
+    expect(img).toHaveAttribute('src', '/api/sprites/field-medic/thumbnail?path=reference%2Fmain.png&v=v7');
+
+    fireEvent.error(img);
+    expect(screen.getByRole('img')).toHaveAttribute('src', '/data/sprites/field-medic/reference/main.png?v=v7');
+  });
+
+  it('opens the full-resolution original in the lightbox from a thumbnail tile', async () => {
+    render(<SpritePreview recordId="field-medic" path="reference/main.png" thumbnail zoomable />);
+    await userEvent.click(screen.getByRole('button', { name: /Enlarge/ }));
+    const srcs = screen.getAllByRole('img').map((el) => el.getAttribute('src'));
+    expect(srcs).toContain('/data/sprites/field-medic/reference/main.png');
+    expect(srcs.some((src) => src.includes('/thumbnail'))).toBe(false);
   });
 
   it('opens an enlarged lightbox when zoomable and clicked', async () => {

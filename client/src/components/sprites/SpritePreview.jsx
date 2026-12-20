@@ -12,7 +12,7 @@
  */
 
 import { useState } from 'react';
-import { checkerboardStyle, spriteAssetUrl, PIXELATED } from './spriteAssets.js';
+import { checkerboardStyle, spriteAssetUrl, spriteThumbnailUrl, PIXELATED } from './spriteAssets.js';
 import SpriteLightbox from './SpriteLightbox.jsx';
 
 export default function SpritePreview({
@@ -32,11 +32,17 @@ export default function SpritePreview({
   // interactive element (e.g. a catalog card that's itself a button) stays a
   // plain <span> and never nests buttons.
   zoomable = false,
+  // Tile surfaces request the server's bounded WebP derivative (#24846) instead of the full-resolution
+  // original; the lightbox always opens the original. A derivative the server can't make falls back to it.
+  thumbnail = false,
 }) {
   const [zoomed, setZoomed] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const useThumb = thumbnail && !thumbFailed;
   const img = (
     <img
-      src={spriteAssetUrl(recordId, path, version)}
+      src={useThumb ? spriteThumbnailUrl(recordId, path, version) : spriteAssetUrl(recordId, path, version)}
+      onError={useThumb ? () => setThumbFailed(true) : undefined}
       alt={alt ?? path}
       loading={loading}
       className={imgClassName}

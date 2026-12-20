@@ -52,6 +52,13 @@ describe('SpriteCatalog', () => {
     expect(onOpen).toHaveBeenCalledWith('trail-hand');
   });
 
+  it('renders tile previews from the bounded thumbnail derivative, not the original', () => {
+    renderCatalog();
+    const card = screen.getByRole('button', { name: /^Trail Hand/ });
+    const src = card.querySelector('img').getAttribute('src');
+    expect(src).toBe('/api/sprites/trail-hand/thumbnail?path=reference%2Fmain.png');
+  });
+
   it('filters the grid by the search box', async () => {
     renderCatalog();
     await userEvent.type(screen.getByLabelText('Filter sprites'), 'saloon');
