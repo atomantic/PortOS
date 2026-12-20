@@ -205,7 +205,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const developmentCount = development.artifacts.length;
   const busy = draft.saving || draft.switchingDraft;
   // Reads of changes made elsewhere wait for every write in flight.
-  const writing = busy || soundtrack.busy || finishing.busy || previz.busy;
+  // Only requests in flight make a read unsafe; a failed slot save waits for Retry without freezing incoming updates.
+  const writing = busy || soundtrack.inFlight || finishing.inFlight || previz.inFlight;
   sync.busyRef.current = writing;
   const { flush } = sync;
   useEffect(() => { if (!writing) flush(); }, [writing, flush]);

@@ -12,7 +12,7 @@ export default function useFilmPreviz({ work, onChange, onConflict }) {
   // Bind each edit to the screenplay it was authored against, including queued saves.
   const contentHash = useRef(null);
   contentHash.current = draft?.contentHash ?? null;
-  const { pending, commit: commitSlot } = useDraftSlotSave({
+  const { pending, inFlight, commit: commitSlot, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'previz', baseRevision: stored?.revision, label: 'Blocking', onChange, onConflict,
     save: ({ draftId: id, body, meta, baseRevision }) => saveWritersRoomPreviz(
       work.id, id, { previz: body, baseRevision, baseContentHash: meta.baseContentHash }, { silent: true },
@@ -35,6 +35,9 @@ export default function useFilmPreviz({ work, onChange, onConflict }) {
     previz: current,
     available: Boolean(draftId && draft?.contentHash),
     busy: pending !== null,
+    inFlight,
+    error,
+    retry,
     commit,
   };
 }

@@ -9,12 +9,15 @@ import toast from '../ui/Toast';
  * coalesce into the next one, sent with the revision the previous save returned. A 409 drops the
  * edit, toasts the server's explanation and calls `onConflict` so the caller can adopt the slot
  * revision that won; any other failure keeps the edit on screen (`pending`, `error`) until
- * `retry()` or a newer edit. `commit(transform, { base, meta })` applies `transform` to the latest
+ * `retry()` or a newer edit. `inFlight` is true only while a request runs, so a failed edit never
+ * blocks callers that merely wait for writes to settle. `commit(transform, { base, meta })` applies `transform` to the latest
  * desired body (or `base`); a null/identical result is ignored.
  */
 export default function useDraftSlotSave({ work, draftId, slot, baseRevision, save, onChange, onConflict, onSettled, label }) {
   const [pending, setPending] = useState(null);
   const [error, setError] = useState(null);
+  // True only while a save request runs; a failed edit stays `pending` but is not in flight.
+  const [inFlight, setInFlight] = useState(false);
   const desired = useRef(null);
   const queued = useRef(null);
   const kept = useRef(null);
@@ -33,6 +36,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
 
   const flush = async () => {
     running.current = true;
+    if (mounted.current) setInFlight(true);
     // Revisions this run produced, ahead of the next render's stored value.
     const savedRevisions = new Map();
     let outcome = 'saved';
@@ -80,6 +84,7 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
       }));
     }
     running.current = false;
+    if (mounted.current) setInFlight(false);
     if (outcome === 'failed') return;
     desired.current = null;
     if (mounted.current) setPending(null);
@@ -113,5 +118,5 @@ export default function useDraftSlotSave({ work, draftId, slot, baseRevision, sa
   const retryRef = useRef(retry);
   retryRef.current = retry;
 
-  return { pending, commit, retry, error };
+  return { pending, inFlight, commit, retry, error };
 }

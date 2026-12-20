@@ -26,7 +26,7 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
 
   // `liveLook` updates on every slider drag; `pending` holds the latest committed payload in flight.
   const [liveLook, setLiveLook] = useState(undefined);
-  const { pending, commit: commitSlot } = useDraftSlotSave({
+  const { pending, inFlight, commit: commitSlot, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'finishing', baseRevision: stored?.revision, label: 'Finishing', onChange, onConflict,
     onSettled: () => setLiveLook(undefined),
     save: ({ draftId: id, body, baseRevision }) => saveWritersRoomFinishing(
@@ -68,6 +68,9 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
     frame: normalizeFrame(pending ? pending.frame : serverFrame),
     available: Boolean(draftId),
     busy: pending !== null,
+    inFlight,
+    error,
+    retry,
     setFilmLookLocal,
     saveFilmLook,
     saveFrame,
