@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, exportFilmOtio, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills } from '../services/apiWritersRoom.js';
+import { downloadBlob } from '../lib/downloadBlob.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
@@ -23,7 +24,7 @@ vi.mock('../services/socket', () => ({
 const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
 
 vi.mock('../services/apiWritersRoom.js', () => ({
-  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
+  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
   listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
@@ -433,6 +434,32 @@ describe('Film', () => {
     expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
       target: 'chapter', chapterId: 'inside', draftId: 'wr-draft-1', contentHash: 'hash-after', soundtrackRevision: null,
     }, { silent: true });
+  });
+
+  it('exports the timeline for a chapter and the full film from a saved revision, disabled like Prepare cut', async () => {
+    const active = { ...draft, activeDraftVersionId: 'wr-draft-1', drafts: [{ id: 'wr-draft-1', contentHash: 'hash-1' }] };
+    getWritersRoomWork.mockResolvedValueOnce(active);
+    const zip = new Blob(['zip']);
+    exportFilmOtio.mockResolvedValue(zip);
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    fireEvent.change(screen.getByLabelText('Chapter title'), { target: { value: 'Inside' } });
+    fireEvent.change(screen.getByLabelText('Position'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add chapter' }));
+    // Unsaved script edits disable the export exactly as they disable Prepare cut.
+    expect(screen.getAllByRole('button', { name: 'Export timeline (.otio)' })[0]).toBeDisabled();
+    saveWritersRoomDraft.mockImplementationOnce(async (_id, body) => ({ ...active, activeDraftBody: body, drafts: [{ id: 'wr-draft-1', contentHash: 'hash-2' }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Export timeline (.otio)' })[0]).toBeEnabled());
+    expect(screen.getByText(/looks, fades and effects are not included/i)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Export timeline (.otio)' })[0]);
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(zip, expect.stringMatching(/Full film timeline\.zip$/), 'application/zip'));
+    expect(exportFilmOtio).toHaveBeenCalledWith('example', expect.objectContaining({ target: 'film', draftId: 'wr-draft-1' }), { silent: true });
+    exportFilmOtio.mockRejectedValueOnce(new Error('Shot a has no saved take.'));
+    const inside = screen.getByText('Inside', { selector: 'p' }).closest('li');
+    fireEvent.click(within(inside).getByRole('button', { name: 'Export timeline (.otio)' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Shot a has no saved take.');
+    expect(exportFilmOtio).toHaveBeenLastCalledWith('example', expect.objectContaining({ target: 'chapter', chapterId: 'inside' }), { silent: true });
   });
 
   it('opens a paged Writers Room draft, follows shots on the shared timeline and hands only the edited visual prompt to Video Gen', async () => {

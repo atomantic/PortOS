@@ -1,8 +1,8 @@
-// Add named screenplay chapters and prepare chapter or full-film timeline cuts.
+// Add named screenplay chapters and prepare or export chapter or full-film timeline cuts.
 import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
-import { createFilmChapterCut } from '../../services/apiWritersRoom.js';
+import { createFilmChapterCut, exportFilmOtio } from '../../services/apiWritersRoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { formatDurationSec } from '../../lib/formatters.js';
 
@@ -11,20 +11,32 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
   const mounted = useMounted();
   const [cut, setCut] = useState({ pending: false });
   const cutBlocked = !revision?.contentHash || cutDisabled || cut.pending || !!plan.issues.length;
+  const cutInput = chapter => ({
+    target: chapter ? 'chapter' : 'film',
+    ...(chapter ? { chapterId: chapter.id } : {}),
+    draftId: revision.id,
+    contentHash: revision.contentHash,
+    soundtrackRevision: revision.soundtrack?.revision ?? null,
+  });
   async function prepareCut(chapter) {
     if (cutBlocked) return;
     setCut({ pending: true });
     try {
-      const result = await createFilmChapterCut(workId, {
-        target: chapter ? 'chapter' : 'film',
-        ...(chapter ? { chapterId: chapter.id } : {}),
-        draftId: revision.id,
-        contentHash: revision.contentHash,
-        soundtrackRevision: revision.soundtrack?.revision ?? null,
-      }, { silent: true });
+      const result = await createFilmChapterCut(workId, cutInput(chapter), { silent: true });
       if (mounted.current) setCut({ projectId: result.id });
     } catch (error) {
       if (mounted.current) setCut({ error: error.message || 'Could not prepare this cut.' });
+    }
+  }
+  async function exportTimeline(chapter) {
+    if (cutBlocked) return;
+    setCut({ pending: true });
+    try {
+      const zip = await exportFilmOtio(workId, cutInput(chapter), { silent: true });
+      downloadBlob(zip, `${workTitle} - ${chapter ? chapter.title : 'Full film'} timeline.zip`, 'application/zip');
+      if (mounted.current) setCut({});
+    } catch (error) {
+      if (mounted.current) setCut({ error: error.message || 'Could not export this timeline.' });
     }
   }
   const [title, setTitle] = useState('');
@@ -56,7 +68,8 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
       <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1rem)] max-sm:fixed max-sm:inset-x-2 max-sm:top-24 max-sm:w-auto space-y-3 rounded border border-port-border bg-port-card p-3 shadow-lg">
         <div className="space-y-1">
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
-          <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes, soundtrack, Film Look and shot looks. Transitions, wipes and glitches stay preview-only.</p>
+          <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => exportTimeline(null)}>Export timeline (.otio)</button>
+          <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes, soundtrack, Film Look and shot looks. Transitions, wipes and glitches stay preview-only. Export timeline (.otio) downloads a zip with an OpenTimelineIO file and its media for another editor; looks, fades and effects are not included.</p>
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
           {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
@@ -78,6 +91,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                       <button type="button" className="port-studio-btn" onClick={() => onJump(first.sceneId)}>Go to</button>
                       <button type="button" className="port-studio-btn" onClick={() => downloadBlob(body.slice(chapter.sourceStart, chapter.sourceEnd), `${workTitle} - ${chapter.title}.fountain`, 'text/plain')}>Export script</button>
                       <button type="button" className="port-studio-btn" disabled={cutBlocked} onClick={() => prepareCut(chapter)}>Prepare cut</button>
+                      <button type="button" className="port-studio-btn" disabled={cutBlocked} onClick={() => exportTimeline(chapter)}>Export timeline (.otio)</button>
                     </div>
                   )}
                 </li>

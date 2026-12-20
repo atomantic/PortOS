@@ -134,6 +134,19 @@ router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
   res.status(201).json(await createFilmChapterCut(req.params.id, input));
 }));
 
+// Editable timeline for another editor: the same plan and refusals as the cut above, streamed as a zip.
+router.post('/works/:id/film-otio-export', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmChapterCutSchema, req.body);
+  const abort = new AbortController();
+  const onClose = () => { if (!res.writableFinished) abort.abort(); };
+  res.once('close', onClose);
+  try {
+    const { streamFilmOtioExport } = await import('../services/writersRoom/filmOtioExport.js');
+    await streamFilmOtioExport(req.params.id, input, res, { signal: abort.signal });
+  } finally { res.off('close', onClose); }
+}));
+
 // Film stills batch (#24606): stills in flight, a no-queue preview for the confirm panel, then the queue.
 router.get('/works/:id/film/stills', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);

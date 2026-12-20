@@ -19,3 +19,5 @@ services and workflows that span multiple production stages.
 | `render/` | Film, excerpt and final renders, shot segment and film-look caches, render pool and spend. |
 | `shots/` | Shot plans and sheet proposals, references, clip edits, and cached render segments. |
 | `titleCardFonts/` | Fonts bundled for title card rendering. |
+
+The OpenTimelineIO builder (`buildOtioTimeline`) lives in `server/lib/video/otioExport.js` and is shared with the Film editable-timeline export. `otioPackage.js` supplies the Music Video name and song-master audio track.
