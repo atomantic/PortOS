@@ -13,6 +13,8 @@ import {
 } from './videoTimelineConstraints.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
 import { filmLookSchema } from '../film/filmLookValidation.js';
+import { shotCutEffectSchema, shotGlitchSchema } from '../film/shotEffectsValidation.js';
+import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../musicVideo/musicVideoTransitions.js';
 
 // Lane schemas mirror server/services/videoTimeline/segments.js. Zod is the
 // coarse shape/bounds gate at the edge; the service validators re-check the
@@ -50,6 +52,14 @@ const assetFields = (kinds) => ({
   assetFile: z.string().min(1).max(255),
 });
 
+// A Film cut's per-shot effects on its segment (the shared segment normalizer re-checks them).
+const segmentEffectFields = {
+  cutEffect: shotCutEffectSchema.optional(),
+  transitionIn: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
+  transitionOut: z.enum(MUSIC_VIDEO_TRANSITIONS).optional(),
+  glitches: z.array(shotGlitchSchema).max(MUSIC_VIDEO_SHOT_GLITCH_LIMIT).optional(),
+};
+
 const clipSchema = z.object(clipTrimFields).refine(...outAfterIn);
 
 const clipSegmentSchema = z.object({
@@ -58,6 +68,7 @@ const clipSegmentSchema = z.object({
   volume: z.number().min(0).max(MAX_VOLUME).optional(),
   ...fadeFields,
   filmLook: filmLookSchema.optional(),
+  ...segmentEffectFields,
 }).refine(...outAfterIn);
 
 const stillSegmentSchema = z.object({
@@ -66,6 +77,7 @@ const stillSegmentSchema = z.object({
   durationSec: z.number().gt(0).max(MAX_STILL_SEC),
   ...fadeFields,
   filmLook: filmLookSchema.optional(),
+  ...segmentEffectFields,
 });
 
 const segmentSchema = z.discriminatedUnion('type', [clipSegmentSchema, stillSegmentSchema]);

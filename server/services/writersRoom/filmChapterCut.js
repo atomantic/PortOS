@@ -15,19 +15,24 @@ const rounded = value => Math.round(value * 1e3) / 1e3;
 
 /**
  * The film-wide Film Look as the cut's finishing, or null when it changes no
- * frame. Each shot's own look rides on its segment (`shotLook`), so trims,
+ * frame. Each shot's own look rides on its segment (`shotFinish`), so trims,
  * reorders and deletes in Video Timeline move it with the picture. A shot's
  * explicit Clean look is kept so it still opts out of the film's look.
- * Transitions, wipes and glitches stay preview-only.
+ * The shot's cut effect, cut glitches and in-shot glitches ride on its segment
+ * too, so the render paints them where the segment lands. Wipes stay preview-only.
  */
 function cutFinishing(finishing) {
   const filmLook = normalizeFilmLook(finishing?.filmLook);
   return isFilmLookNeutral(filmLook) ? null : { filmLook };
 }
 
-const shotLook = (finishing, shot) => {
-  const filmLook = normalizeFilmLook(finishing?.shots?.[shot.sceneId]?.filmLook);
-  return filmLook ? { filmLook } : {};
+const shotFinish = (finishing, shot) => {
+  const { filmLook, cutEffect, transitionIn, transitionOut, glitches } = cleanShotFinishing(finishing?.shots?.[shot.sceneId]) ?? {};
+  return {
+    ...(filmLook ? { filmLook } : {}),
+    ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
+    ...(transitionOut ? { transitionOut } : {}), ...(glitches ? { glitches } : {}),
+  };
 };
 
 /** Translate the saved Film rehearsal clock into a standalone editable Video Timeline. */
@@ -51,7 +56,7 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
     const filename = take.src.split('/').at(-1);
     const durationSec = rounded(shot.endSec - shot.startSec);
-    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...shotLook(active.finishing, shot) };
+    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...shotFinish(active.finishing, shot) };
     const entry = byFilename.get(filename);
     if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
     const { clipStartSec: inSec = 0, clipVolume: volume = 0 } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
@@ -59,7 +64,7 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (available !== null && available + 0.001 < inSec + durationSec) {
       throw invalid(`Shot ${shot.sceneId} is longer than its video take. Shorten the shot or choose a longer saved take first.`);
     }
-    return { type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + durationSec), volume, ...shotLook(active.finishing, shot) };
+    return { type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + durationSec), volume, ...shotFinish(active.finishing, shot) };
   });
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
