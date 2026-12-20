@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../../lib/router/index.js';
+import useRecordTitle from '../../../hooks/useRecordTitle.js';
 import { FileMusic, Library, Loader2, Music2, Plus, Save, Sparkles, Trash2, Upload } from '../../icons';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -70,6 +71,7 @@ export default function DawTrackDetailsPanel({
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [track, setTrack] = useState(null);
+  useRecordTitle(track && track.id === trackId ? track.title : undefined);
   const [albums, setAlbums] = useState([]);
   const [mvProjects, setMvProjects] = useState([]);
   // `{ musicVideos, games }` the open track feeds; null until read (or if the read failed).

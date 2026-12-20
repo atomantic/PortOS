@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, MV_ROUTES, renderMV, selectProject, LocationProbe, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../lib/router/index.js';
+import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, cloneMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, getMusicVideoProject, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();
@@ -471,6 +472,7 @@ describe('MusicVideo index follows projects changed elsewhere (#15724)', () => {
 
 describe('MusicVideo main page project cards', () => {
   it('renders richly detailed cards for each project below the new project card', async () => {
+    listUniverseNames.mockResolvedValue([{ id: 'cyber-tokyo', name: 'Cyber Tokyo' }]);
     const projectWithRender = {
       ...PROJECT_WITH_CLIP,
       id: 'mv-render-1',
@@ -511,7 +513,7 @@ describe('MusicVideo main page project cards', () => {
     expect(within(card).getByText('Reactive')).toBeInTheDocument();
     expect(within(card).getByText('Vocal Stem')).toBeInTheDocument();
     expect(within(card).getByText('MIDI')).toBeInTheDocument();
-    expect(within(card).getByText('cyber-tokyo')).toBeInTheDocument();
+    expect(within(card).getByText('Cyber Tokyo').closest('a')).toHaveAttribute('href', '/universes/cyber-tokyo');
     expect(within(card).getByText(/hyper-detailed synthwave/i)).toBeInTheDocument();
     expect(within(card).getByText('Final video')).toBeInTheDocument();
   });

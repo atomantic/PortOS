@@ -26,6 +26,20 @@ describe('diffLyricLines', () => {
   });
 });
 
+describe('remapSongTimeline hand-set words', () => {
+  const word = (w, startSec, endSec, conf) => ({ w, startSec, endSec, conf });
+  it('moves hand-set words with their kept line by the line map', () => {
+    const old = [{ id: 'A', text: 'one two', startSec: 10, endSec: 14,
+      words: [word('one', 10, 11, 'matched'), word('two', 12, 13, 'manual')] }];
+    const baseline = songBaseline({ audioAnalysis: { durationSec: 30 }, lyricCues: old, scenes: [] });
+    const project = { audioAnalysis: { durationSec: 40 }, scenes: [], lyricCues: [{ id: 'A', text: 'one two', startSec: 20, endSec: 24,
+      words: [word('one', 20, 21, 'matched'), word('two', 22, 23, 'matched')] }] };
+    const { cues } = remapSongTimeline(project, { baseline, cueStatus: { A: 'kept' } });
+    expect(cues[0].words[0]).toMatchObject({ startSec: 20, conf: 'matched' });
+    expect(cues[0].words[1]).toEqual(word('two', 22, 23, 'manual'));
+  });
+});
+
 describe('remapSongTimeline', () => {
   // Old song: intro 0-10, line A 10-14, line B 14-18, instrumental 18-24, line C 24-28, cut line X 28-32, line D 32-36, end 40.
   const oldProject = {

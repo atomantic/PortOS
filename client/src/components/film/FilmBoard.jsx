@@ -541,6 +541,8 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
   );
 }
 
+// onChange applies a script edit the open shot editor follows (it folds any outside body change into its frozen excerpt);
+// onReplaceBody is for a rewrite it cannot follow and remounts the editor.
 export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,

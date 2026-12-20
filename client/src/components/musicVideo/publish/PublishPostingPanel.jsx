@@ -1,3 +1,6 @@
+import { activeTrackSunoUrl } from '../../../../../server/lib/sunoSong.js';
+import { releaseLinkUrl } from '../../../../../server/lib/musicVideo/musicVideoCrossLinks.js';
+import useTrackRecord from '../../../hooks/useTrackRecord.js';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { ACCOUNT_OPTION } from '../../../../../server/lib/musicVideo/musicVideoPublishAccount.js';
 import { inputXsFullClass as inputCls } from '../controlClasses.js';
@@ -181,15 +184,15 @@ function StoryImagePicker({ idFor, thumbnails, frame, galleryFile, onFrame, onGa
   );
 }
 
-function TargetOptions({ target, kit, project, options, setOption, commitOption, flairs, idFor, account, excerpts }) {
+function TargetOptions({ target, kit, project, options, setOption, commitOption, flairs, idFor, account, excerpts, defaultSongUrl }) {
   const field = (key, label, input) => (
     <div key={key} className="space-y-0.5 min-w-0">
       <label htmlFor={idFor(key)} className="block text-[11px] text-port-text-muted">{label}</label>
       {input}
     </div>
   );
-  const text = (key, label, placeholder) => field(key, label,
-    <input id={idFor(key)} value={options[key] || ''} placeholder={placeholder} onChange={(e) => setOption(key, e.target.value)}
+  const text = (key, label, placeholder, fallback = '') => field(key, label,
+    <input id={idFor(key)} value={options[key] ?? fallback} placeholder={placeholder} onChange={(e) => setOption(key, e.target.value)}
       onBlur={(e) => commitOption(key, e.target.value)} className={inputCls} />);
   const area = (key, label) => field(key, label,
     <textarea id={idFor(key)} value={options[key] || ''} rows={3} onChange={(e) => setOption(key, e.target.value)} className={inputCls} />);
@@ -239,7 +242,7 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
   if (target === 'sunoHook') {
     return (
       <div className="grid sm:grid-cols-2 gap-2 items-end">
-        {text('songUrl', 'Song URL (the take the Hook plays)', kit.links?.song || 'https://suno.com/song/…')}
+        {text('songUrl', 'Song URL (the take the Hook plays)', 'https://suno.com/song/…', defaultSongUrl)}
         {cutPicker()}
         <label className="flex items-center gap-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <input type="checkbox" checked={options.showLyrics === true} onChange={(e) => setOption('showLyrics', e.target.checked)} /> Show Suno's lyrics (off when the cut has its own)
@@ -296,11 +299,9 @@ function TargetOptions({ target, kit, project, options, setOption, commitOption,
     return text('publication', 'Publication', account || 'name.substack.com');
   }
   if (target === 'suno') {
-    // Prefill from kit links or run output if available
-    const defaultSongUrl = kit.links?.song || (options.songUrl ? null : 'https://suno.com/song/…');
     return (
       <div className="grid sm:grid-cols-2 gap-2 items-end">
-        {text('songUrl', 'Song URL (the take to publish)', defaultSongUrl)}
+        {text('songUrl', 'Song URL (the take to publish)', 'https://suno.com/song/…', defaultSongUrl)}
         <label className="flex items-center gap-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
           <input type="checkbox" checked={options.pin !== false} onChange={(e) => setOption('pin', e.target.checked)} /> Pin to profile
         </label>
@@ -464,7 +465,7 @@ const kitStamp = (project) => {
 };
 
 /** What Fill draft would post for this row, re-read (briefly debounced) when its options or the kit change. */
-function usePostPreview({ open, target, options, project, publishing }) {
+function usePostPreview({ open, target, options, project, publishing, defaultSongUrl }) {
   const [preview, setPreview] = useState(null);
   const optionsKey = JSON.stringify(options);
   const stamp = kitStamp(project);
@@ -478,7 +479,7 @@ function usePostPreview({ open, target, options, project, publishing }) {
     return () => { active = false; clearTimeout(timer); };
     // `options` is keyed by its JSON; the hook's functions are stable enough per project.
     // Dependency list is intentionally partial.
-  }, [open, target, optionsKey, stamp, project?.id, fillMandatoryChecks]);
+  }, [open, target, optionsKey, stamp, project?.id, fillMandatoryChecks, defaultSongUrl]);
   return preview;
 }
 
@@ -505,17 +506,12 @@ function PostPreview({ label, preview }) {
 
 const STATUS = { posted: ['Done', 'bg-port-success/15 text-port-success border-port-success/60 font-medium'], draft: ['Draft open', 'text-port-warning border-port-warning/40'], none: ['To do', 'text-port-text-muted border-port-border'] };
 
-function TargetRow({ project, kit, entry, publishing, excerpts }) {
+function TargetRow({ project, kit, entry, publishing, excerpts, sourceSongUrl }) {
   const { target, label, note, linkPlaceholder } = entry;
   const idFor = (key) => `mv-post-${project.id}-${target}-${key}`;
   const [options, setOptions] = useState(() => {
     // What the director saved on this row wins over every prefill below.
     const saved = kit.postOptions?.[target] || {};
-    // Prefill Suno URL from autonomous run if available
-    if ((target === 'suno' || target === 'sunoHook') && project?.autonomousRun?.output?.sunoSongIds?.length > 0) {
-      const songId = project.autonomousRun.output.sunoSongIds[0];
-      return { songUrl: `https://suno.com/song/${encodeURIComponent(songId)}`, ...saved };
-    }
     if (target === 'distrokid') {
       // A song whose lyrics an LLM wrote in the autonomous run discloses AI lyrics by default.
       return { songwriterFirst: '', songwriterLast: '', ...rememberedDistrokid(publishing.platforms?.distrokid), aiLyrics: !!project?.autonomousRun?.output?.lyrics, ...saved };
@@ -556,6 +552,10 @@ function TargetRow({ project, kit, entry, publishing, excerpts }) {
   const commitOption = (key, raw) => {
     if (dirty.current) setFlushTick((n) => n + 1);
     const value = typeof raw === 'string' ? raw.trim() : raw;
+    if (key === 'songUrl' && !value) {
+      setOptions(({ songUrl: _songUrl, ...rest }) => rest);
+      return;
+    }
     const platform = publishing.platforms?.[target] || {};
     if (ACCOUNT_OPTION[target] === key) {
       if (value && value !== (platform.account || '')) publishing.setPlatform(target, { account: value });
@@ -609,7 +609,11 @@ function TargetRow({ project, kit, entry, publishing, excerpts }) {
   const Chevron = open ? ChevronDown : ChevronRight;
   const clean = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== '' && v != null));
   const fill = (extra) => publishing.prepare(target, { ...clean, ...extra });
-  const preview = usePostPreview({ open, target, options: clean, project, publishing });
+  // A linked take is a live fallback, not a saved answer. Only send explicit edits;
+  // preview and fill both resolve the current master again on the server.
+  const defaultSongUrl = target === 'suno' || target === 'sunoHook'
+    ? releaseLinkUrl(kit, 'suno') || sourceSongUrl : undefined;
+  const preview = usePostPreview({ open, target, options: clean, project, publishing, defaultSongUrl });
 
   return (
     <li id={publishRowAnchor(target)} data-fold className="rounded border border-port-border p-2 space-y-2 scroll-mt-4">
@@ -673,7 +677,7 @@ function TargetRow({ project, kit, entry, publishing, excerpts }) {
           <UndoDone label={label} onUndo={() => publishing.removePost?.(target)} />
         </>
       )}
-      <TargetOptions target={target} kit={kit} project={project} options={options} setOption={setOption} commitOption={commitOption} flairs={flairs} idFor={idFor} account={account} excerpts={excerpts} />
+      <TargetOptions target={target} kit={kit} project={project} options={options} setOption={setOption} commitOption={commitOption} flairs={flairs} idFor={idFor} account={account} excerpts={excerpts} defaultSongUrl={defaultSongUrl} />
       {target === 'distrokid' && (
         <div className="rounded border border-port-border p-2">
           <label htmlFor={idFor('fillMandatoryChecks')} className="flex min-h-11 items-center gap-2 text-xs">
@@ -742,9 +746,12 @@ function TargetRow({ project, kit, entry, publishing, excerpts }) {
  */
 export default function PublishPostingPanel({ project, publishing, excerpts = null }) {
   const kit = project?.publishKit || {};
-  if (!kit.builtAt) return null;
   // Only the platforms the director turned on (#9287), in posting order.
   const targets = PUBLISH_TARGETS.filter((entry) => publishing.enabledTargets?.includes(entry.target));
+  const needsSong = kit.builtAt && targets.some(({ target }) => target === 'suno' || target === 'sunoHook');
+  const { track } = useTrackRecord(needsSong ? project.trackId : null);
+  const sourceSongUrl = activeTrackSunoUrl(track);
+  if (!kit.builtAt) return null;
   const done = targets.filter(({ target }) => kit.posts?.[target]).length;
   return (
     <PublishCard projectId={project.id} cardId="posting" label="Publish manually" icon={ExternalLink}
@@ -753,7 +760,7 @@ export default function PublishPostingPanel({ project, publishing, excerpts = nu
       {publishing.draftsError && <ListLoadError what="the drafts already filled" error={publishing.draftsError} onRetry={publishing.retryDrafts} />}
       {!targets.length && publishing.enabledTargets && <p className="text-port-text-muted">Turn on the platforms you use under Where you post to prepare drafts. Final publication happens on each platform.</p>}
       <ul className="space-y-2">
-        {targets.map((entry) => <TargetRow key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing} excerpts={excerpts} />)}
+        {targets.map((entry) => <TargetRow key={`${project.id}-${entry.target}`} project={project} kit={kit} entry={entry} publishing={publishing} excerpts={excerpts} sourceSongUrl={sourceSongUrl} />)}
       </ul>
       {(() => {
         const skippedSet = new Set(publishing.skippedTargets || kit.skippedTargets || []);

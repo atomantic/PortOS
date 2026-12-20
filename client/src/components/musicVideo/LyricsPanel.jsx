@@ -4,6 +4,7 @@ import { ListMusic, Plus, Trash2, Upload } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import { lyricSetupState } from '../../lib/musicVideoStages.js';
 import { round3 } from '../../../../server/lib/primitives/roundNumber.js';
+import { playPreviewTrackAudio } from '../../lib/previewTrackAudio.js';
 
 // Client-minted ids keep a freshly added row addressable across saves without
 // waiting for the server (crypto.randomUUID is unavailable on the plain-HTTP
@@ -11,6 +12,13 @@ import { round3 } from '../../../../server/lib/primitives/roundNumber.js';
 const mintId = (prefix) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const toSec = (value) => (value === '' ? null : Number(value));
 const MIN_WORD_SEC = 0.02;
+const WORD_PLAY_LEAD_SEC = 0.5;
+const WORD_PLAY_TAIL_SEC = 0.3;
+
+/** A word whose time a person changed is theirs: alignment and song re-times keep it. */
+const markHandSet = (before, after) => after.map((word, index) => (
+  word.startSec !== before[index]?.startSec || word.endSec !== before[index]?.endSec ? { ...word, conf: 'manual' } : word));
+const handSetCount = (cue) => (cue.words || []).filter((word) => word.conf === 'manual').length;
 
 /** Move the boundary after `index` by deltaSec. The next word's start follows. */
 function nudgeWordBoundary(words, index, deltaSec) {
@@ -22,7 +30,7 @@ function nudgeWordBoundary(words, index, deltaSec) {
   const boundary = round3(Math.min(ceiling, Math.max(word.startSec + MIN_WORD_SEC, word.endSec + deltaSec)));
   word.endSec = boundary;
   if (following) following.startSec = boundary;
-  return next;
+  return markHandSet(words, next);
 }
 
 function WordTimingEditor({ cue, lineNumber, onCommit, disabled }) {
@@ -30,11 +38,12 @@ function WordTimingEditor({ cue, lineNumber, onCommit, disabled }) {
   const submit = (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const words = cue.words.map((word, index) => ({
+    const edited = cue.words.map((word, index) => ({
       ...word,
       startSec: round3(Number(data.get(`start-${index}`))),
       endSec: round3(Number(data.get(`end-${index}`))),
     }));
+    const words = markHandSet(cue.words, edited);
     if (words.some((word) => !Number.isFinite(word.startSec) || !Number.isFinite(word.endSec)
       || word.startSec < 0 || word.endSec > 36000 || word.endSec < word.startSec + MIN_WORD_SEC)) {
       setError('Each word must end at least 0.02 seconds after it starts.');
@@ -52,6 +61,9 @@ function WordTimingEditor({ cue, lineNumber, onCommit, disabled }) {
           {cue.words.map((word, index) => (
             <div key={`${index}-${word.startSec}-${word.endSec}`} className="flex flex-wrap items-center gap-2">
               <span className="w-24 break-words">{index + 1}. {word.w}</span>
+              <button type="button" className="min-h-[44px] pointer-fine:sm:min-h-0 text-port-accent"
+                aria-label={`Play word ${index + 1} (${word.w}), line ${lineNumber}`}
+                onClick={() => playPreviewTrackAudio(word.startSec - WORD_PLAY_LEAD_SEC, word.endSec + WORD_PLAY_TAIL_SEC)}>Play</button>
               {['start', 'end'].map((edge) => {
                 const id = `mv-word-${cue.id}-${index}-${edge}`;
                 return <div key={edge} className="flex items-center gap-1">
@@ -70,6 +82,12 @@ function WordTimingEditor({ cue, lineNumber, onCommit, disabled }) {
   );
 }
 
+const WORD_TITLES = {
+  manual: 'Set by hand',
+  interpolated: 'Interpolated — the vocal did not match this word',
+  matched: 'Matched to the vocal',
+};
+
 function WordTimingRow({ cue, lineNumber, disabled, onPreview, onCommit }) {
   const words = cue.words || [];
   const drag = useRef(null);
@@ -85,7 +103,7 @@ function WordTimingRow({ cue, lineNumber, disabled, onPreview, onCommit }) {
         <span key={`${word.w}-${index}`} className="inline-flex items-center gap-0.5">
           <span
             className={word.conf === 'interpolated' ? 'text-port-warning' : 'text-port-accent'}
-            title={word.conf === 'interpolated' ? 'Interpolated — the vocal did not match this word' : 'Matched to the vocal'}
+            title={WORD_TITLES[word.conf] || WORD_TITLES.matched}
           >{word.w}</span>
           <button type="button" aria-label={`Nudge the end of ${word.w} earlier`}
             onClick={() => onCommit(nudgeWordBoundary(words, index, -0.05))}
@@ -118,6 +136,7 @@ function WordTimingRow({ cue, lineNumber, disabled, onPreview, onCommit }) {
             className="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 px-1 text-port-text-muted">+</button>
         </span>
       ))}
+      {handSetCount(cue) > 0 && <span className="text-port-text-muted">{handSetCount(cue)} set by hand</span>}
       <WordTimingEditor cue={cue} lineNumber={lineNumber} disabled={disabled} onCommit={onCommit} />
     </div>
   );
@@ -129,8 +148,8 @@ function WordTimingRow({ cue, lineNumber, disabled, onPreview, onCommit }) {
  * board immediately (`onEditLocal`) and persist on blur (`onSave`, a project
  * PATCH that replaces the list whole). Import parses pasted LRC, SRT/WebVTT or
  * plain lines server-side; plain lines arrive untimed and are timed here.
- * Align words runs only from its button: matched words use the accent colour
- * and interpolated words use the warning colour. Drag or nudge a boundary to
+ * Align words runs only from its button: matched and hand-set words use the accent colour
+ * and interpolated words use the warning colour; a whole-song run keeps hand-set words. Drag or nudge a boundary to
  * correct it. Changing a line's text drops its word timings. Changing the
  * project's audio clears every timing (the text stays).
  */
@@ -165,6 +184,7 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
   const [importMode, setImportMode] = useState('replace');
   const [alignError, setAlignError] = useState('');
   const [separationConsent, setSeparationConsent] = useState(null);
+  const [realignConfirm, setRealignConfirm] = useState(null);
   const timedCount = cues.filter((c) => typeof c.startSec === 'number').length;
   const hasAudio = Boolean(project.trackId || project.uploadedAudioFilename);
 
@@ -196,6 +216,7 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
       return;
     }
     setSeparationConsent(null);
+    setRealignConfirm(null);
     setAlignError('');
     Promise.resolve(separateVocals ? onAlign(cueId, { separateVocals: true }) : onAlign(cueId)).catch((err) => {
       setAlignError(err?.message || 'Could not align the words to the vocal. Try Align words again.');
@@ -328,7 +349,7 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
                     }}
                     onBlur={() => saveCues()} className={`${inputCls} min-w-0 flex-1 basis-40`} />
                   {onAlign && (
-                    <button type="button" onClick={() => runAlign(cue.id)} disabled={aligning || !hasAudio}
+                    <button type="button" onClick={() => (handSetCount(cue) > 0 ? setRealignConfirm(cue.id) : runAlign(cue.id))} disabled={aligning || !hasAudio}
                       title={hasAudio ? undefined : 'Attach a song before aligning words'}
                       aria-label={`Re-align line ${i + 1}`}
                       className="min-h-[44px] pointer-fine:sm:min-h-0 text-port-accent disabled:opacity-50">Re-align</button>
@@ -340,6 +361,13 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
                   <span className="inline-block rounded bg-port-warning/10 px-1.5 py-0.5 text-port-warning">
                     Low confidence — check by ear
                   </span>
+                )}
+                {realignConfirm === cue.id && (
+                  <p role="alert" className="flex flex-wrap items-center gap-2 text-port-warning">
+                    Re-aligning line {i + 1} replaces {handSetCount(cue)} hand-set word time{handSetCount(cue) === 1 ? '' : 's'}.
+                    <button type="button" className="min-h-[44px] pointer-fine:sm:min-h-0 text-port-accent" onClick={() => runAlign(cue.id)}>Replace and re-align</button>
+                    <button type="button" className="min-h-[44px] pointer-fine:sm:min-h-0 text-port-text-muted" onClick={() => setRealignConfirm(null)}>Keep them</button>
+                  </p>
                 )}
                 <WordTimingRow cue={cue} lineNumber={i + 1} disabled={aligning}
                   onPreview={(words) => editWords(cue.id, words, false)}

@@ -83,6 +83,13 @@ describe('RendersStrip (#24583)', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Retrying 0 renders · 2 could not be queued'));
   });
 
+  it('Retry failed names the first refusal', async () => {
+    retryFailedMusicVideoSceneJobs.mockResolvedValue({ retried: 0, skipped: 0, failed: 2, reason: 'This shot changed since the render failed. Render it again from its card.' });
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry failed' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Retrying 0 renders · 2 could not be queued (This shot changed since the render failed. Render it again from its card.)'));
+  });
+
   it('Clear failed asks first, deletes each row and drops the cleared ones from the list', async () => {
     deleteMediaJob.mockImplementation(async (id) => {
       if (id === 'f2') throw Object.assign(new Error('Job is still running'), { status: 409 });

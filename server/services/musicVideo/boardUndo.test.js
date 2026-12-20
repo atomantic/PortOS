@@ -56,3 +56,56 @@ describe('Music Video board undo three-way merge', () => {
     expect(() => applyBoardUndoEntry(worked, entry)).toThrow(expect.objectContaining({ code: 'BOARD_CHANGED_SINCE_EDIT', status: 409 }));
   });
 });
+
+describe('Music Video board undo keeps approvals given since the edit', () => {
+  const shot = (sceneId, extra = {}) => ({ sceneId, label: sceneId, startSec: 0, endSec: 4, prompt: '', takes: [], ...extra });
+  const lock = (basis) => ({ basis, approvedAt: '2026-01-01T00:00:00.000Z' });
+  const undoOf = (before, after) => {
+    recordBoardUndo(projectId, { label: 'edit', before, after });
+    return popBoardUndo(projectId);
+  };
+
+  it('delete shot A, approve shots B and C, undo: A is back and B and C stay approved', () => {
+    const before = { scenes: [shot('a'), shot('b'), shot('c')], productionReview: { shotApprovals: { a: lock('a1') } } };
+    const after = { scenes: [shot('b'), shot('c')], productionReview: { shotApprovals: { a: lock('a1') } } };
+    const entry = undoOf(before, after);
+    const current = { scenes: [shot('b'), shot('c')], productionReview: { shotApprovals: { a: lock('a1'), b: lock('b1'), c: lock('c1') } } };
+    const restored = applyBoardUndoEntry(current, entry);
+    expect(restored.scenes.map((s) => s.sceneId)).toEqual(['a', 'b', 'c']);
+    expect(restored.productionReview.shotApprovals).toEqual({ a: lock('a1'), b: lock('b1'), c: lock('c1') });
+  });
+
+  it('puts back an approval the edit itself cleared and drops one it created, keeping the rest', () => {
+    const before = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { a: lock('a1') } } };
+    const after = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { b: lock('b-edit') } } };
+    const entry = undoOf(before, after);
+    const current = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { b: lock('b-edit'), c: lock('c-later') } } };
+    expect(applyBoardUndoEntry(current, entry).productionReview.shotApprovals).toEqual({ a: lock('a1'), c: lock('c-later') });
+  });
+
+  it('keeps whole-board approvals and the song revision the edit left alone, restores the ones it changed', () => {
+    const board = (songRevision, approvals) => ({ scenes: [shot('a')], songRevision, productionReview: { approvals } });
+    const untouched = undoOf(board(1, { storyboard: lock('s1') }), board(1, { storyboard: lock('s1') }));
+    const current = board(2, { storyboard: lock('s2'), art: lock('art') });
+    const kept = applyBoardUndoEntry(current, untouched);
+    expect(kept.songRevision).toBe(2);
+    expect(kept.productionReview.approvals).toEqual({ storyboard: lock('s2'), art: lock('art') });
+
+    const changed = undoOf(board(1, { storyboard: lock('s1') }), board(3, {}));
+    const reverted = applyBoardUndoEntry(board(3, { art: lock('art') }), changed);
+    expect(reverted.songRevision).toBe(1);
+    expect(reverted.productionReview.approvals).toEqual({ storyboard: lock('s1') });
+  });
+
+  it('restores an old-format entry (no after board) wholesale, as before', () => {
+    const before = { scenes: [shot('a')], songRevision: 1, productionReview: { approvals: { storyboard: lock('s1') }, shotApprovals: { a: lock('a1') } } };
+    recordBoardUndo(projectId, { label: 'recut to pacing', before });
+    const entry = popBoardUndo(projectId);
+    const current = { scenes: [shot('a'), shot('n', { takes: [{ takeId: 't' }] })], songRevision: 2,
+      productionReview: { approvals: { storyboard: lock('s2') }, shotApprovals: { a: lock('a2'), n: lock('n1') } } };
+    const restored = applyBoardUndoEntry(current, entry);
+    expect(restored.scenes).toEqual(before.scenes);
+    expect(restored.songRevision).toBe(1);
+    expect(restored.productionReview).toEqual(before.productionReview);
+  });
+});

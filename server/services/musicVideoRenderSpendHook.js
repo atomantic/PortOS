@@ -4,6 +4,10 @@
  * ledger, whether a shot card, the generic Video Gen / Image Gen routes, an agent test or a
  * plate rendered it, and whether or not it ever becomes a take (#16506).
  *
+ * A render that fails or is canceled after a billed-on-submit lane (Higgsfield, Google) accepted
+ * the request was still charged: it is recorded with its `outcome` and the job's stored estimate
+ * (#24697).
+ *
  * Best-effort bookkeeping: a failure is logged, never thrown. Mounted once at server boot; it
  * only listens.
  */
@@ -12,25 +16,26 @@ import { mediaJobEvents } from './mediaJobQueue/index.js';
 import { isMeteredProjectRender, recordCompletedRender } from './musicVideo/render/renderSpend.js';
 
 const inFlight = new Set();
-let completedHandler = null;
+const TERMINAL_EVENTS = ['completed', 'failed', 'canceled'];
+let handler = null;
 
 export function initMusicVideoRenderSpendHook() {
-  if (completedHandler) return;
-  completedHandler = (job) => {
+  if (handler) return;
+  handler = (job) => {
     if (!isMeteredProjectRender(job)) return;
     const handled = recordCompletedRender(job)
       .catch((err) => console.error(`❌ music-video spend hook failed for job ${String(job.id).slice(0, 8)}: ${err?.message || err}`));
     inFlight.add(handled);
     handled.finally(() => inFlight.delete(handled));
   };
-  mediaJobEvents.on('completed', completedHandler);
+  for (const event of TERMINAL_EVENTS) mediaJobEvents.on(event, handler);
   console.log('💵 Music Video render spend hook initialized');
 }
 
 export const __testing = {
   reset() {
-    if (completedHandler) mediaJobEvents.off('completed', completedHandler);
-    completedHandler = null;
+    if (handler) for (const event of TERMINAL_EVENTS) mediaJobEvents.off(event, handler);
+    handler = null;
   },
   async drain() {
     while (inFlight.size > 0) await Promise.allSettled([...inFlight]);

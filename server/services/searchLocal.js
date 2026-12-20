@@ -174,6 +174,16 @@ const SOURCES = [
     url: (r) => `/code-animation/production/films/${encodeURIComponent(r.id)}/shots`
   },
   {
+    id: 'storyBuilder', label: 'Story Builder', icon: 'Wand2', type: 'story-builder',
+    load: async () => {
+      const { listStorySessions } = await import('./storyBuilder/crud.js');
+      return { records: await listStorySessions() };
+    },
+    title: (r) => r.title,
+    fields: () => [],
+    url: (r) => `/story-builder/${encodeURIComponent(r.id)}/idea`
+  },
+  {
     id: 'goals', label: 'Goals', icon: 'Target', type: 'goal',
     load: async () => {
       const { DEFAULT_GOALS, GOALS_FILE, loadJSON } = await import('./identity/store.js');

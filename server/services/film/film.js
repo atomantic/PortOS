@@ -212,9 +212,13 @@ export function planBlenderFinal(film) {
   }
   const problems = film.problems.length ? film.problems : missingHandles;
   if (plan.missing.length || plan.stale.length || problems.length || !film.shots.length) {
+    const shadowless = plan.stale.filter((id) => film.renders[id]?.final?.staleReasons?.length === 1 && film.renders[id].final.staleReasons[0] === 'shadows');
+    const changed = plan.stale.filter((id) => !shadowless.includes(id));
+    const list = (ids) => `${ids.slice(0, 8).join(', ')}${ids.length > 8 ? ', ...' : ''}`;
     const parts = [
-      plan.missing.length ? `${plan.missing.length} without a final render (${plan.missing.slice(0, 8).join(', ')}${plan.missing.length > 8 ? ', ...' : ''})` : null,
-      plan.stale.length ? `${plan.stale.length} changed since their final render (${plan.stale.slice(0, 8).join(', ')}${plan.stale.length > 8 ? ', ...' : ''})` : null,
+      plan.missing.length ? `${plan.missing.length} without a final render (${list(plan.missing)})` : null,
+      changed.length ? `${changed.length} changed since their final render (${list(changed)})` : null,
+      shadowless.length ? `${shadowless.length} dropped shadows (shadow pool overflow), re-render them (${list(shadowless)})` : null,
       ...problems,
     ].filter(Boolean);
     throw blenderRefusal(`The Blender film is not ready for its final render: ${parts.join('; ') || 'no shots'}`,

@@ -310,14 +310,18 @@ export const installVideoExecutionRecorder = () => setVideoExecutionRecorder({
 
 export async function assertMusicVideoJobPolicy(kind, params) {
   // Release cover art is not footage in the video, so the media mode (what the
-  // video itself may contain) does not govern it. This gate checks the media mode only; the
-  // generated-video allowance (policy and brief tools) is enforced by the submitters that
-  // enqueue the job: Board dispatch (submissionGuards.js) and Refine clip (clipRefinement.js).
+  // video itself may contain) does not govern it. Every enqueuer (Board dispatch, Refine clip,
+  // Retry, Extend take) passes this gate, so it holds the media mode and the generated-video allowance.
   if (params?.musicVideo?.projectId && !params.musicVideo.coverArt && ['image', 'video'].includes(kind)) {
     const { getProject } = await loadMediaRuntimeModule('musicVideoProjects');
     const project = await getProject(params.musicVideo.projectId);
     if (!project) throw new Error('Music Video project not found');
     assertMusicVideoMedia(project, kind, 'generation');
+    if (kind === 'video') {
+      const { musicVideoGenerationAllowance, musicVideoNoVideoMessage } = await import('../../lib/musicVideo/musicVideoMediumPlan.js');
+      const allowance = musicVideoGenerationAllowance(project);
+      if (!allowance.video) throw new ServerError(musicVideoNoVideoMessage(allowance, { remedy: true }), { status: 409, code: 'MUSIC_VIDEO_NO_VIDEO_TOOL' });
+    }
     if (project.castAndSets?.source === 'catalog') {
       const { assertCatalogRenderParams } = await loadMediaRuntimeModule('musicVideoClipCastReferences');
       await assertCatalogRenderParams(params, project);

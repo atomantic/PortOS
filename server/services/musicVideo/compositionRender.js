@@ -154,7 +154,7 @@ export function musicVideoSongDocument(project) {
           w: typeof word.w === 'string' ? word.w : '',
           startSec: Number.isFinite(word.startSec) ? word.startSec : null,
           endSec: Number.isFinite(word.endSec) ? word.endSec : null,
-          conf: word.conf === 'matched' || word.conf === 'interpolated' ? word.conf : null,
+          conf: ['matched', 'interpolated', 'manual'].includes(word.conf) ? word.conf : null,
         });
       }
     }

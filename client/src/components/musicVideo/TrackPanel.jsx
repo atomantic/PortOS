@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import { Music, Download } from '../icons';
 import toast from '../ui/Toast';
 import { useEscLayer } from '../ui/Modal';
@@ -93,7 +94,7 @@ export default function TrackPanel({
   return (
     <>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <span className={`flex min-w-0 max-w-full items-center gap-1 break-words ${trackGone ? 'text-port-warning' : 'text-port-text-muted'}`}><Music size={12} className="shrink-0" /> {trackName(project.trackId)}</span>
+        <span className={`flex min-w-0 max-w-full items-center gap-1 break-words ${trackGone ? 'text-port-warning' : 'text-port-text-muted'}`}><Music size={12} className="shrink-0" /> {project.trackId && !trackGone ? <Link to={`/music/tracks/${encodeURIComponent(project.trackId)}`} className="hover:underline text-port-accent">{trackName(project.trackId)}</Link> : trackName(project.trackId)}</span>
         {trackGone && (
           <button type="button" onClick={chooseAnother} disabled={youtube.editJob.active || renderBound || midiBound}
             title={blockedMessage || 'This project\'s song was deleted from the music library'}

@@ -14,7 +14,25 @@
  */
 
 /** Render backends billed per render. Subscription and browser lanes (Grok, Codex, Agy, Gemini) are not. */
-export const METERED_RENDER_LANES = Object.freeze(['fal', 'runway', 'higgsfield', 'google', 'reactor', 'topaz']);
+const RENDER_LANE_METERING = Object.freeze({
+  fal: {},
+  runway: {},
+  // The adapter bills every submit and cannot (Google) or often cannot (Higgsfield) cancel it, so a
+  // render that fails or is canceled after the provider accepted it was still charged (#24697).
+  higgsfield: { billedOnSubmit: true },
+  google: { billedOnSubmit: true },
+  reactor: {},
+  topaz: {},
+});
+export const METERED_RENDER_LANES = Object.freeze(Object.keys(RENDER_LANE_METERING));
+
+/** The terminal states of a billed-on-submit render that still cost money. */
+export const BILLED_FAILURE_OUTCOMES = Object.freeze(['failed', 'canceled']);
+
+/** True when a job that ended `failed` or `canceled` was billed: its lane bills on submit and the provider accepted the request. */
+export const isBilledFailure = (job) => BILLED_FAILURE_OUTCOMES.includes(job?.status)
+  && RENDER_LANE_METERING[job?.params?.mode]?.billedOnSubmit === true
+  && typeof job.remoteSubmittedAt === 'string' && job.remoteSubmittedAt !== '';
 
 /** Lanes a manual adjustment can name: the metered lanes and `other`. */
 export const SPEND_ADJUSTMENT_LANES = Object.freeze([...METERED_RENDER_LANES, 'other']);
@@ -24,10 +42,21 @@ export const SPEND_LANE_LABELS = Object.freeze({
   earlier: 'Earlier estimates',
 });
 
+/** "3 failed renders billed ($1.05)" for the renders a provider charged and then lost, or null when there are none. */
+export function failedBilledLabel(failedBilled, formatUsd) {
+  const count = num(failedBilled?.count);
+  if (count <= 0) return null;
+  const usd = num(failedBilled.usd);
+  const unpriced = num(failedBilled.unpriced);
+  const amount = usd > 0 || unpriced === 0 ? formatUsd(usd) : 'no listed price';
+  return `${count} failed render${count === 1 ? '' : 's'} billed (${amount}${usd > 0 && unpriced > 0 ? ' +' : ''})`;
+}
+
 export const spendLaneLabel = (lane) => SPEND_LANE_LABELS[lane] || lane;
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const round = (v) => Math.round(v * 1e4) / 1e4;
+const NO_FAILED_BILLED = Object.freeze({ count: 0, usd: 0, unpriced: 0 });
 const finiteCost = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 
 /** The music video a media job was rendered for, from either tag the submit paths set. */
@@ -42,7 +71,7 @@ export function mediaJobProjectId(job) {
  * history entry or image sidecar); null means the lane has no price for it and the entry counts
  * as an unpriced render.
  */
-export function renderSpendEntry({ job, estimatedUsd = null, modelId = null, assetId = null, at }) {
+export function renderSpendEntry({ job, estimatedUsd = null, modelId = null, assetId = null, outcome = null, at }) {
   const projectId = mediaJobProjectId(job);
   const lane = job?.params?.mode;
   if (!projectId || !METERED_RENDER_LANES.includes(lane) || (job.kind !== 'image' && job.kind !== 'video' && job.kind !== 'video-upscale' && job.kind !== 'video-erase')) return null;
@@ -57,6 +86,7 @@ export function renderSpendEntry({ job, estimatedUsd = null, modelId = null, ass
     lane,
     modelId: typeof modelId === 'string' && modelId ? modelId : null,
     usd: finiteCost(estimatedUsd),
+    ...(BILLED_FAILURE_OUTCOMES.includes(outcome) ? { outcome } : {}),
     // A production-run step is the run's spend; a revision-tagged one an auto-review take.
     source: tag.productionRunId ? 'autopilot' : tag.revisionId ? 'autoReview' : 'manual',
     ...(tag.productionRunId ? { productionRunId: tag.productionRunId } : {}),
@@ -71,10 +101,11 @@ export function renderSpendEntry({ job, estimatedUsd = null, modelId = null, ass
 export function summarizeRenderSpend(entries, project) {
   const lanes = new Map();
   const laneRow = (lane) => {
-    if (!lanes.has(lane)) lanes.set(lane, { lane, usd: 0, count: 0, unpriced: 0, adjustmentUsd: 0 });
+    if (!lanes.has(lane)) lanes.set(lane, { lane, usd: 0, count: 0, unpriced: 0, adjustmentUsd: 0, failedCount: 0, failedUsd: 0 });
     return lanes.get(lane);
   };
   const bySource = { manual: 0, autoReview: 0 };
+  const failedBilled = { count: 0, usd: 0, unpriced: 0 };
   const byRun = {};
   const adjustments = [];
   const ledgerJobs = new Set();
@@ -88,6 +119,16 @@ export function summarizeRenderSpend(entries, project) {
     if (entry?.entryKind !== 'render') continue;
     ledgerJobs.add(entry.jobId);
     const row = laneRow(entry.lane);
+    if (BILLED_FAILURE_OUTCOMES.includes(entry.outcome)) {
+      // Billed but unusable: totalled apart from the completed spend so neither number hides the other.
+      const failedUsd = finiteCost(entry.usd);
+      failedBilled.count += 1;
+      failedBilled.usd += failedUsd ?? 0;
+      if (failedUsd == null) failedBilled.unpriced += 1;
+      row.failedCount += 1;
+      row.failedUsd += failedUsd ?? 0;
+      continue;
+    }
     row.count += 1;
     const usd = finiteCost(entry.usd);
     if (usd == null) { row.unpriced += 1; unpriced += 1; }
@@ -104,7 +145,8 @@ export function summarizeRenderSpend(entries, project) {
   }
   const roundAll = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, round(v)]));
   return {
-    lanes: [...lanes.values()].map((row) => ({ ...row, usd: round(row.usd), adjustmentUsd: round(row.adjustmentUsd) })),
+    lanes: [...lanes.values()].map((row) => ({ ...row, usd: round(row.usd), adjustmentUsd: round(row.adjustmentUsd), failedUsd: round(row.failedUsd) })),
+    failedBilled: { ...failedBilled, usd: round(failedBilled.usd) },
     bySource: roundAll(bySource),
     byRun: roundAll(byRun),
     legacy: roundAll(legacy),
@@ -134,7 +176,7 @@ export function projectSpend(project, run = null) {
       }
     }
     const spentUsd = autopilot + manual + autoReview;
-    return { spentUsd, capUsd, autopilot, manual, autoReview, adjustmentsUsd: 0, unpriced: 0, lanes: [], total: spentUsd };
+    return { spentUsd, capUsd, autopilot, manual, autoReview, adjustmentsUsd: 0, unpriced: 0, failedBilled: NO_FAILED_BILLED, lanes: [], total: spentUsd };
   }
   // A run's own usage and its ledger renders price the same steps: count the larger, once.
   const byRun = ledger.byRun || {};
@@ -161,5 +203,6 @@ export function projectSpend(project, run = null) {
   return {
     spentUsd, capUsd, autopilot: round(autopilot), manual: round(manual), autoReview: round(autoReview),
     adjustmentsUsd: round(adjustmentsUsd), unpriced: num(ledger.unpriced), lanes, total: spentUsd,
+    failedBilled: ledger.failedBilled ? { count: num(ledger.failedBilled.count), usd: round(num(ledger.failedBilled.usd)), unpriced: num(ledger.failedBilled.unpriced) } : NO_FAILED_BILLED,
   };
 }

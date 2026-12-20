@@ -109,7 +109,11 @@ export function diffLyricLines(oldCues, newCues) {
 
 /** The old timeline's lines and shots, captured before the new song replaces them. */
 export function songBaseline(project) {
-  const cues = (project.lyricCues || []).map(({ id, text, startSec, endSec }) => ({ id, text, startSec: startSec ?? null, endSec: endSec ?? null }));
+  const cues = (project.lyricCues || []).map(({ id, text, startSec, endSec, words }) => {
+    // Hand-set word times (`conf: 'manual'`) ride along so the re-time can carry them to the new song.
+    const manualWords = (words || []).flatMap((word, index) => (word.conf === 'manual' ? [{ index, w: word.w, startSec: word.startSec, endSec: word.endSec }] : []));
+    return { id, text, startSec: startSec ?? null, endSec: endSec ?? null, ...(manualWords.length ? { manualWords, wordCount: words.length } : {}) };
+  });
   const scenes = (project.scenes || []).map(({ sceneId, startSec, endSec, lyricText }) => ({ sceneId, startSec: startSec ?? null, endSec: endSec ?? null, lyricText: lyricText ?? null }));
   const ends = [...cues, ...scenes].map((e) => e.endSec).filter(isTime);
   const durationSec = isTime(project.audioAnalysis?.durationSec) ? project.audioAnalysis.durationSec : (ends.length ? Math.max(...ends) : null);
@@ -223,6 +227,20 @@ export function remapSongTimeline(project, revision) {
   const oldTimed = baseline.cues.filter((c) => isTime(c.startSec) && isTime(c.endSec));
   const oldScene = new Map(baseline.scenes.map((s) => [s.sceneId, s]));
 
+  // A kept line keeps the words its director set by hand, moved by the same map as the line.
+  const oldCue = new Map(baseline.cues.map((c) => [c.id, c]));
+  const cues = (project.lyricCues || []).map((cue) => {
+    const old = oldCue.get(cue.id);
+    if (cueStatus[cue.id] !== 'kept' || !old?.manualWords || cue.words?.length !== old.wordCount) return cue;
+    if (old.manualWords.some((m) => cue.words[m.index]?.w !== m.w)) return cue;
+    const words = cue.words.map((word) => ({ ...word }));
+    for (const m of old.manualWords) {
+      const startSec = map(m.startSec);
+      words[m.index] = { w: m.w, startSec, endSec: Math.max(startSec, map(m.endSec)), conf: 'manual' };
+    }
+    return { ...cue, words };
+  });
+
   const sceneReview = {};
   const touched = new Set();
   const scenes = (project.scenes || []).map((scene) => {
@@ -285,7 +303,7 @@ export function remapSongTimeline(project, revision) {
 
   const counts = { kept: 0, changed: 0, new: newScenes.length, removed: 0 };
   for (const entry of Object.values(sceneReview)) counts[entry.status] += 1;
-  return { scenes, newScenes, sceneReview, counts, map };
+  return { scenes, newScenes, sceneReview, counts, map, cues };
 }
 
 /**

@@ -24,6 +24,7 @@ import {
   extendVoicedWordEnds,
 } from '../musicVideo/lyrics/lyricAlignCore.js';
 import { spreadVocableCues } from '../musicVideo/lyrics/lyricVocables.js';
+import { lyricTokens } from '../musicVideo/timedText.js';
 
 export async function decodeSourceToWav(sourcePath) {
   const ffmpeg = await findFfmpeg();
@@ -183,6 +184,33 @@ export async function runLyricAlignment({ audioPath, source, cues, cue = null, o
   return { forcedWords, recognized, stemPcm, kind, source, windowed, durationSec: wavDurationSec(wav) };
 }
 
+const trusted = (word) => word.conf === 'matched' || word.conf === 'manual';
+
+/**
+ * Carry word times a director set by hand (`conf: 'manual'`) from `old` into a
+ * fresh whole-song line. Returns `fresh` when nothing can be kept: the text
+ * changed (the words no longer spell it) or the word count moved.
+ */
+function keepManualWords(old, fresh) {
+  const kept = old?.words;
+  if (!Array.isArray(kept) || !kept.some((word) => word.conf === 'manual')) return fresh;
+  const tokens = lyricTokens(old.text);
+  if (kept.length !== tokens.length || kept.some((word, index) => word.w !== tokens[index].w)) return fresh;
+  if (kept.every((word) => word.conf === 'manual')) return { ...fresh, ...old };
+  if (!fresh.words || fresh.words.length !== kept.length) return fresh;
+  const words = fresh.words.map((word, index) => (kept[index].conf === 'manual' ? kept[index] : { ...word }));
+  // Neighbours of a hand-set word give way to it: no overlap, never inverted.
+  for (let i = 1; i < words.length; i++) {
+    if (words[i].conf !== 'manual') words[i].startSec = Math.max(words[i].startSec, words[i - 1].endSec);
+  }
+  for (let i = words.length - 2; i >= 0; i--) {
+    if (words[i].conf !== 'manual') words[i].endSec = Math.min(words[i].endSec, words[i + 1].startSec);
+  }
+  for (const word of words) if (word.conf !== 'manual') word.endSec = Math.max(word.endSec, word.startSec);
+  return { ...fresh, words, matched: words.filter(trusted).length / words.length,
+    suspect: compressedWords(words) || words.some((word) => !trusted(word)) };
+}
+
 /**
  * Apply a `runLyricAlignment` result to `cues` (the list current when the run
  * ended). `cueId` re-aligns that line only. Returns `{ cues, silentWords }`.
@@ -193,7 +221,7 @@ export function applyLyricAlignment(raw, cues, { cueId = null } = {}) {
     if (!forcedWords) return alignDirectorWords(entries, recognized).map((entry) => ({ ...entry, suspect: false }));
     return entries.map((entry, index) => {
       const words = forcedWords[index];
-      return { ...entry, words, matched: words.length ? words.filter(word => word.conf === 'matched').length / words.length : 0, suspect: compressedWords(words) || words.some(word => word.conf !== 'matched'),
+      return { ...entry, words, matched: words.length ? words.filter(word => word.conf === 'matched').length / words.length : 0, suspect: compressedWords(words) || words.some(word => !trusted(word)),
         startSec: entry.startSec ?? words[0]?.startSec ?? null,
         endSec: entry.endSec ?? words.at(-1)?.endSec ?? null };
     });
@@ -211,6 +239,11 @@ export function applyLyricAlignment(raw, cues, { cueId = null } = {}) {
   if (stemPcm) {
     const extended = extendVoicedWordEnds(nextCues, stemPcm);
     nextCues = nextCues.map((entry, index) => !cueId || entry.id === cueId ? extended[index] : entry);
+  }
+  // A whole-song pass keeps hand-set words; a line asked for by id is replaced outright.
+  if (!cueId) {
+    const oldById = new Map(cues.map((entry) => [entry.id, entry]));
+    nextCues = nextCues.map((entry) => keepManualWords(oldById.get(entry.id), entry));
   }
   // Words placed where the vocal stem is silent are flagged on their line, not
   // refused: the caller needs the timings saved to hear and fix them.

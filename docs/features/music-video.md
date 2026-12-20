@@ -70,6 +70,14 @@ song is submitted. The **Orchestrator** option
 delegates checkpoints to the selected model and records its decisions and issues
 with the run, within configured revision and spend limits.
 
+**Project settings > Spend** lists each paid lane's renders, estimated from list
+prices. Higgsfield and Google bill every submit and cannot always cancel it, so a
+render that fails or is canceled after the provider accepted it is still charged.
+Those are totalled apart from completed spend ("$4.20 spent · 3 failed renders
+billed ($1.05)") at the job's stored estimate. A render that failed before
+submit, or a busy-provider attempt that was requeued, is not counted. Past jobs
+are not backfilled.
+
 Use **Reviewer** in the Autonomous drawer to give production review its own
 tool-free API or CLI provider and optional model. Without a
 review pin, production uses the orchestrator's pin when configured, then the
@@ -100,6 +108,13 @@ revision. Changing words, times or audio invalidates that basis. Instrumentals
 use the explicit instrumental setting. Turning **Show automatic lyric overlays**
 off preserves lyric timing for planning and leaves independently authored text
 and title cards in place.
+Word times a director sets by hand (exact times, nudge or drag) are stored as
+`conf: 'manual'`, shown as "Set by hand", and counted as matched. A whole-song
+**Align words** keeps them when the line's text and word count are unchanged and
+re-times the other words around them; a song revision carries them with their
+kept line. Re-aligning one line replaces it, after an inline confirm. Each word
+row in the exact-time editor has a Play button that previews the word on the
+Setup preview audio.
 MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.
@@ -292,6 +307,14 @@ Use current final shots for delivery. Full coverage, creative approvals and
 current final renders are required for the final join. Re-rendering a shot or
 making it stale invalidates the existing final's basis. Review excerpts can
 use current finals or fitted previews.
+
+A final, or a preview at 1080p or above, gets a 1024 MB EEVEE shadow pool unless
+the film already set its own. When Blender logs `Shadow buffer full` anyway, the
+frames keep rendering without shadows. PortOS records `shadow-pool-overflow` on
+that render, which is then out of date: the shot shows **shadows dropped**,
+"Render finals (out of date only)" takes it and the final join refuses it until
+it is rendered again. If a render at the larger pool still overflows, reduce the
+shadow-casting lights or raise the pool in the film's setup.
 
 Blender typography is authored in the film using `song.json` timings. Finishing
 applies the grade, supported cut and timed effects, project/camera/shot film
