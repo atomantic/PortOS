@@ -1,5 +1,6 @@
 /**
  * Runs creative direction, dispatches dependent images, and assembles the check-in sheet.
+ *
  * All work starts from a director or production request, or from settlement of its queued jobs.
  * A stage pinned to a previous process dispatches nothing until it is resumed.
  */

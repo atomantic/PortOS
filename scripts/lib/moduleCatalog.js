@@ -6,6 +6,15 @@ export const CATALOG_ROOTS = Object.freeze([
   'lib', 'server/lib', 'scripts/lib', 'client/src/lib', 'client/src/hooks', 'client/src/services', ...COMPONENT_CATALOG_DIRS,
 ]);
 
+// Feature component trees that `--dir` can search but the default search leaves out (they would swamp shared-module results).
+export const OPT_IN_SEARCH_ROOTS = Object.freeze(['client/src/components/musicVideo', 'client/src/components/film']);
+
+// Service areas whose modules are summary-guarded too: whole trees, plus the Writers Room film files by filename prefix.
+export const SERVICE_SUMMARY_DIRS = Object.freeze(['server/services/musicVideo']);
+// Browser-side document templates are served byte for byte and digest-pinned, so a header edit would change their identity.
+export const SERVICE_SUMMARY_EXCLUDED_DIRS = Object.freeze(['server/services/musicVideo/documentTemplates']);
+export const SERVICE_SUMMARY_FILE_GUARDS = Object.freeze([{ dir: 'server/services/writersRoom', prefix: 'film' }]);
+
 export const isCatalogModuleFile = (name) => /\.jsx?$/.test(name) && !/\.(?:test|spec|fixture)\.jsx?$/.test(name);
 
 export const SUMMARY_MAX = 200;

@@ -1,4 +1,6 @@
 /**
+ * Research and seed (#14822): a research agent finds real photos of a shot's subject, which PortOS downloads as the shot's research references.
+ *
  * Research and seed (#14822): a research agent the director picks (provider,
  * model, effort) searches the web for real photos of a shot's subject; PortOS
  * downloads the image files itself and puts them on the shot as research

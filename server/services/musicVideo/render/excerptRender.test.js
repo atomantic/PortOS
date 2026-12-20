@@ -592,8 +592,7 @@ describe('footage excerpt frame grid (#24254)', () => {
     lastProc().emit('close', 0, null);
     await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
     expect(buildMusicVideoFfmpegArgs).toHaveBeenCalledTimes(2);
-    expect(buildMusicVideoFfmpegArgs.mock.calls[0][3]).toMatchObject({ frameGrid: true });
-    expect(buildMusicVideoFfmpegArgs.mock.calls[1][3]).toMatchObject({ frameGrid: true, excerpt: { startSec: 1, endSec: 3 } });
+    expect(buildMusicVideoFfmpegArgs.mock.calls[1][3]).toMatchObject({ excerpt: { startSec: 1, endSec: 3 } });
   });
 });
 

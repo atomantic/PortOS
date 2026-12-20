@@ -1,7 +1,8 @@
 // The Casting / Environments images that condition a Cast & Sets sheet or
-// plate for a subject linked to a catalog record. Without them the check-in
-// only saw a visual-spec reference labeled with the subject's exact name, so
-// a cast member linked from Casting rendered as a stranger.
+// plate for a subject linked to a catalog record.
+//
+// Without them the check-in only saw a visual-spec reference labeled with the subject's exact name,
+// so a cast member linked from Casting rendered as a stranger.
 
 import { MUSIC_VIDEO_MAX_REFERENCE_CHOICES } from '../../../lib/musicVideo/musicVideoConditioning.js';
 import { characterSheetReferenceCandidates } from '../../../lib/characterSheetReferences.js';

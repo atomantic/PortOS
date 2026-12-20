@@ -1,3 +1,4 @@
+// A project's Blender film state, with whether its final video is stale.
 import * as film from '../../film/state.js';
 import { requireProject } from '../requireProject.js';
 import { blenderFinalStale } from './renderIndex.js';

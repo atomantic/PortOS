@@ -117,7 +117,7 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
 
     // The whole film through the one-graph path, then compared frame by frame.
     const whole = join(ROOT(), 'whole.mp4');
-    const { args } = buildMusicVideoFfmpegArgs(fixture.clips, fixture.audioPath, whole, { audioDurationSec: 3, frameGrid: true });
+    const { args } = buildMusicVideoFfmpegArgs(fixture.clips, fixture.audioPath, whole, { audioDurationSec: 3 });
     // Encoded at the segments' preset, and both sides given the segments' BT.709
     // tags: ffmpeg 7 converts between differently tagged inputs before
     // comparing, which scores matching pixels around 27 dB.

@@ -1,4 +1,3 @@
-import { assertShotActionContract } from '../../lib/musicVideo/musicVideoActionContract.js';
 /**
  * Music Video performance shots (#8977) — the submission-boundary half.
  *
@@ -31,6 +30,7 @@ import { assertShotActionContract } from '../../lib/musicVideo/musicVideoActionC
  * deletes it on every terminal path (completion, failure, cancel, restart).
  * The master stays untouched and remains the only audio in the final render.
  */
+import { assertShotActionContract } from '../../lib/musicVideo/musicVideoActionContract.js';
 
 import { createHash, randomUUID } from 'crypto';
 import { createReadStream } from 'fs';

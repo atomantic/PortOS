@@ -384,6 +384,29 @@ describe('board edit undo restores prior shots and keeps reload parity', () => {
     expect(board.scenes.map((s) => s.label)).toEqual(['Shot 1', 'Shot 2', 'Shot 3']);
   });
 
+  // Catches the route dropping its undo entry, or restoring a board that still carries the cut shots.
+  it('cuts shot B on its sung phrases, answers with the edit, and Undo restores the board it replaced', async () => {
+    const words = (texts, at) => texts.map((w, i) => ({ w, startSec: at + i, endSec: at + i + 0.5, conf: 'matched' }));
+    const lyricCues = [{ id: 'l1', text: 'Red sky, blue sea', startSec: 5.5, endSec: 9, words: words(['Red', 'sky,', 'blue', 'sea'], 5.5) }];
+    await projects.updateProject(project.id, { lyricCues });
+    const initial = await read();
+
+    const cut = await expectReloadParity(() => request(app).post(`${base()}/scenes/cut-on-lyrics`).send({ cueIds: ['l1'], mode: 'phrase' }));
+    expect(cut.reply.scenes.map((scene) => scene.lyricText)).toEqual(['Red sky,', 'blue sea']);
+    expect(cut.reply.skipped).toBe(0);
+    expect(cut.reply.scenes[0].lyricAnchor).toEqual({ cueId: 'l1', wordIndex: 0, wordCount: 2 });
+    expect(cut.after.scenes.length).toBeGreaterThan(initial.scenes.length);
+    expect(cut.after.boardUndo).toEqual({ count: 1, label: 'cut on lyrics' });
+
+    const undone = await expectReloadParity(() => request(app).post(`${base()}/scenes/undo`).send());
+    expect(undone.reply.undone).toBe('cut on lyrics');
+    expect(undone.after.scenes.map((scene) => [scene.sceneId, scene.startSec, scene.endSec]))
+      .toEqual(initial.scenes.map((scene) => [scene.sceneId, scene.startSec, scene.endSec]));
+    expect(undone.after.boardUndo).toBeUndefined();
+
+    expect((await request(app).post(`${base()}/scenes/cut-on-lyrics`).send({ cueIds: ['l1'], mode: 'sentence' })).status).toBe(400);
+  });
+
   it('retime shot A, edit its prompt, undo: the times return and the prompt edit stays', async () => {
     const retimed = await request(app).post(`${base()}/scenes/a/end`).send({ endSec: 4 });
     expect(retimed.status).toBe(200);

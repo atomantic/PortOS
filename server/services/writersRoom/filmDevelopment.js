@@ -1,4 +1,6 @@
 /**
+ * Film Development library workflow: list, import, restore, relink, notes, review and soft delete over the shared dev-artifact model.
+ *
  * Film Development library workflow: list, import (new file or new version),
  * restore an earlier version, relink, notes, per-version review and soft
  * delete, over the shared dev-artifact model (lib/devArtifactModel.js) and the

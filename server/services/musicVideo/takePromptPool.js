@@ -1,4 +1,6 @@
 /**
+ * Music Video take prompts at rest (#16210): each distinct prompt line is stored once in a record-level pool and takes keep pool positions.
+ *
  * Music Video take prompts at rest (#16210): each take keeps the exact prompt
  * its render was sent, about 4 KB of composed text, and most of it repeats
  * across a shot's re-renders and across shots (the project style, production

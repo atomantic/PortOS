@@ -18,7 +18,9 @@ import { formatCount } from '../../../lib/formatters.js';
  * the PortOS Browser with a review before every post (#9282), only to the
  * platforms the director turned on (#9287), cross-links between those posts,
  * a printable QR flyer to the video, then a promotion plan of dated steps
- * for the director with reminders.
+ * for the director with reminders. The delivery cards a release does not
+ * always need (editable cut, DCP, festival packet and variants, promotion
+ * plan) start folded and load only once opened.
  */
 export default function PublishStage({ board }) {
   const { project, locked, publishKit, publishing, excerpts, goToStage } = board;
@@ -43,11 +45,11 @@ export default function PublishStage({ board }) {
         </PublishCard>
       )}
       <FlyerPanel key={`flyer-${project?.id}`} project={project} publishKit={publishKit} />
-      {project && <OtioExportPanel key={`otio-${project.id}`} projectId={project.id} />}
-      <DcpPanel project={project} dcp={publishKit.dcp} />
-      <FestivalPacketPanel project={project} />
-      {project && <FestivalVariantsPanel project={project} />}
-      <PromotionPlanPanel project={project} />
+      {project && <OtioExportPanel key={`otio-${project.id}`} projectId={project.id} defaultOpen={false} />}
+      <DcpPanel project={project} dcp={publishKit.dcp} defaultOpen={false} />
+      <FestivalPacketPanel project={project} defaultOpen={false} />
+      {project && <FestivalVariantsPanel project={project} defaultOpen={false} />}
+      <PromotionPlanPanel project={project} defaultOpen={false} />
     </fieldset>
   );
 }

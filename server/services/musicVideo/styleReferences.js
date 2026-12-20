@@ -1,3 +1,4 @@
+// Resolves a project's style reference images into generation inputs within each backend's capacity.
 import { basename } from 'node:path';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { promptAddition } from '../../lib/modelInput.js';

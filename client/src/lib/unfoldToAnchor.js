@@ -30,12 +30,20 @@ export function unfoldToAnchor(el) {
 }
 
 /**
- * The folded `<details>` that declares `anchor` in `data-anchors` (a section whose body renders on
- * first open, so the anchor's element is not in the DOM yet), or null.
+ * The `<details>` or fold section (`[data-fold]`, a Publish card) that declares `anchor` in
+ * `data-anchors` (a section whose body renders on first open, so the anchor's element is not in
+ * the DOM yet), or null.
  */
 export function findFoldedAnchorHost(anchor) {
-  for (const host of document.querySelectorAll('details[data-anchors]')) {
+  for (const host of document.querySelectorAll('details[data-anchors], [data-fold][data-anchors]')) {
     if (host.dataset.anchors.split(' ').includes(anchor)) return host;
   }
   return null;
+}
+
+/** Open a host `findFoldedAnchorHost` returned: a `<details>` opens directly, a fold section by its header toggle. */
+export function openAnchorHost(host) {
+  if (host.matches('details')) { host.open = true; return; }
+  const toggle = host.querySelector('[data-fold-toggle]');
+  if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();
 }

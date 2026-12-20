@@ -1,3 +1,4 @@
+// Loads a place's greybox reference image from the live catalog just before a shot's generation.
 import { isMusicVideoSetOmitted, musicVideoGreyboxReference } from '../../lib/musicVideo/musicVideoGreybox.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';

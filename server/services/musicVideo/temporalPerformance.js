@@ -1,10 +1,11 @@
 /**
- * Optional LOCAL temporal analyzer protocol. Never installs, downloads or calls
- * a paid provider. The operator installs portos-temporal-analyzer on PATH.
- * Capability and result validation fail closed; stills and duration parity
- * cannot supply this evidence. An analyzer that is absent or fails its
- * capability probe reports 'unavailable' (not measured); one that ran and could
- * not verify reports 'unverified'. Times are on the encoded excerpt's timeline.
+ * Optional LOCAL temporal analyzer protocol.
+ *
+ * Never installs, downloads or calls a paid provider. The operator installs
+ * portos-temporal-analyzer on PATH. Capability and result validation fail closed; stills and
+ * duration parity cannot supply this evidence. An analyzer that is absent or fails its capability
+ * probe reports 'unavailable' (not measured); one that ran and could not verify reports
+ * 'unverified'. Times are on the encoded excerpt's timeline.
  */
 import { promisify } from 'util';
 import { z } from '../../lib/schema/index.js';

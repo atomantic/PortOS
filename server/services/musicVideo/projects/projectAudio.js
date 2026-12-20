@@ -1,8 +1,8 @@
 /**
  * A Music Video project's source audio: resolve it to an absolute path under
- * data/music/ and run the offline beat/tempo/section analysis on it. Shared by
- * the `/analyze` routes and the autonomous run so both read the same file the
- * same way.
+ * data/music/ and run the offline beat/tempo/section analysis on it.
+ *
+ * Shared by the `/analyze` routes and the autonomous run so both read the same file the same way.
  */
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveMasterAudioPath } from '../masterAudioPath.js';

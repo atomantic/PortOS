@@ -1,4 +1,6 @@
 /**
+ * AI in both directions for the shot sheet, always as a proposal: read prompts into the sheet, write prompts from it, tighten or split them.
+ *
  * AI in both directions for the shot sheet, always as a proposal: read a shot's
  * existing prompts into its sheet, write its prompts from the sheet the
  * director edited (frame prompt and clip prompt apart), tighten them, or split a long frame prompt into sheet columns and a short

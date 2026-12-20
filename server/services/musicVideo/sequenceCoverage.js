@@ -1,4 +1,6 @@
 /**
+ * Music Video sequence coverage (#14241, #15588): a run of cutaway shots generated in one timed request, then cut back onto each scene's points.
+ *
  * Music Video sequence coverage (#14241, #15588): a run of cutaway shots that
  * share a set and protagonist generated in ONE timed request on fal.ai, Grok,
  * or a local model, then cut back onto each scene's existing in/out points

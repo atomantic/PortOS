@@ -1,5 +1,3 @@
-import { ServerError } from '../../../lib/errorHandler.js';
-import { assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 /**
  * Music Video — project store backend dispatcher (#1760, Phase 1).
  *
@@ -22,6 +20,8 @@ import { assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVi
  * (`pruneTombstonedProjects`); both are re-exported here for peerSync + the GC
  * sweep. The soft-delete fields were already on the record, so this was additive.
  */
+import { ServerError } from '../../../lib/errorHandler.js';
+import { assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 
 import { droppedTakeAssets, fileMusicVideoMedia, fileAppendedTakes, assertNewMediaSelections } from '../mediaPool.js';
 import { presentMusicVideoDependencies, retainMusicVideoDependencies } from '../../../lib/musicVideo/musicVideoDependencies.js';

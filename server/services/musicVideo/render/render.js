@@ -217,7 +217,7 @@ const runFootageEncode = ({ job, ffmpeg, graph, totalDuration, onProgress }) => 
 // per-shot truncation cannot drift late cuts or shorten the master audio.
 async function footagePipeline(project, { jobId, outputPath }) {
   const { ffmpeg, audioPath, clips, coldOpen, audioDurationSec, soundBed, aspect } = await planMusicVideoRender(project);
-  const { args, totalDuration, canonW, canonH, fps, sections } = buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec, frameGrid: true, soundBed, beats: project.audioAnalysis?.beats, aspect });
+  const { args, totalDuration, canonW, canonH, fps, sections } = buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec, soundBed, beats: project.audioAnalysis?.beats, aspect });
   // A footage render with a film look re-encodes its finished cut through the look after ffmpeg.
   const finishing = filmLookFinishNeeded(project);
   const encodeTop = finishing ? 0.5 : 1;

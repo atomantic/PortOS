@@ -1,4 +1,3 @@
-import { assertProductionApproval, productionReviewBasis, productionFeedbackContext } from './productionReview.js';
 /**
  * User-triggered code-video generation (#9076).
  *
@@ -7,6 +6,7 @@ import { assertProductionApproval, productionReviewBasis, productionFeedbackCont
  * log line, and store section functions. The render path never calls them
  * and never asks a footage model for pixels.
  */
+import { assertProductionApproval, productionReviewBasis, productionFeedbackContext } from './productionReview.js';
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';

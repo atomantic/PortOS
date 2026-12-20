@@ -1,4 +1,6 @@
 /**
+ * Server encoder for framed 9:16 vertical videos (1080x1920): the 16:9 master over a blurred backdrop with a synced-lyrics footer.
+ *
  * Server encoder for framed 9:16 vertical videos (1080x1920):
  * composites the full uncropped 16:9 master inside TikTok's safe-render window over
  * a live blurred ambient backdrop, a vector-crisp static header/border PNG, and a

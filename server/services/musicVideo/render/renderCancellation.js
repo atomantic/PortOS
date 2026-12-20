@@ -1,3 +1,4 @@
+// Cancels a Music Video render's capture or encoding without releasing ownership before settlement.
 import { CANCEL_ALREADY_TERMINAL } from '../../../lib/cancelResponse.js';
 import { killWithEscalation } from '../../../lib/killWithEscalation.js';
 

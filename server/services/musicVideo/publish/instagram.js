@@ -1,10 +1,11 @@
 /**
  * Instagram Reels adapter (#9282), driving instagram.com's create flow (a
- * video post is shared as a reel). Hard-won rules: keep the Original crop (the
- * default square crop cuts a 9:16 cut in half), type the caption into the
- * focused box (it ignores synthetic paste) with no "@" (the mention picker
- * swallows the next word — payloads strip it), turn on "Add AI label" under
- * Advanced settings, and NEVER press Escape: it opens "Discard post?".
+ * video post is shared as a reel).
+ *
+ * Hard-won rules: keep the Original crop (the default square crop cuts a 9:16 cut in half), type
+ * the caption into the focused box (it ignores synthetic paste) with no "@" (the mention picker
+ * swallows the next word — payloads strip it), turn on "Add AI label" under Advanced settings, and
+ * NEVER press Escape: it opens "Discard post?".
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, clickVisibleText, ensureToggleBeside, loginRequired, step } from './browser.js';
 

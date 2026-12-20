@@ -1,3 +1,4 @@
+// Types text into X's Draft.js composer one grapheme at a time and verifies the result.
 import { ServerError } from '../../../lib/errorHandler.js';
 
 const interrupted = () => new ServerError('X typing stopped before the draft was verified. Review the open tab before continuing.', {

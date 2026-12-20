@@ -1,3 +1,4 @@
+// Runs and tracks the lyric check job for a project, refusing while alignment is running.
 import { ServerError } from '../../../lib/errorHandler.js';
 import { requireProject } from '../requireProject.js';
 import { activeLyricVerify as active, getActiveLyricVerifyJobId, getReservedLyricAlignJobId } from './lyricJobRegistry.js';

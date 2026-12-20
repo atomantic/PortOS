@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { catalogModuleNames, discoverSearchDirs, summaryProblems, SUMMARY_MAX } from '../../../../scripts/lib-catalog.js';
+import { catalogModuleNames, discoverSearchDirs, serviceSummaryProblems, summaryProblems, SUMMARY_MAX } from '../../../../scripts/lib-catalog.js';
 
 // The module catalog (`node scripts/lib-catalog.js <term>`) is derived from each module's header, so a
 // module without a short summary is invisible to discovery. The directories come from disk: adding or
@@ -14,6 +14,27 @@ const problemsFor = (root) => discoverSearchDirs(root)
 describe('module summaries', () => {
   it(`opens every catalog module with a summary paragraph of at most ${SUMMARY_MAX} characters`, () => {
     expect(problemsFor(undefined)).toEqual([]);
+  });
+
+  it('opens every Music Video and Writers Room film service with a summary paragraph too', () => {
+    expect(serviceSummaryProblems()).toEqual([]);
+  });
+
+  it('fails a new Music Video service or film module with no header, and leaves other services alone', () => {
+    const root = mkdtempSync(join(tmpdir(), 'service-summaries-'));
+    try {
+      mkdirSync(join(root, 'server/services/musicVideo/sub'), { recursive: true });
+      mkdirSync(join(root, 'server/services/writersRoom'), { recursive: true });
+      writeFileSync(join(root, 'server/services/musicVideo/ok.js'), '// Fine.\nexport const ok = 1;\n');
+      writeFileSync(join(root, 'server/services/musicVideo/sub/bare.js'), 'export const bare = 1;\n');
+      writeFileSync(join(root, 'server/services/writersRoom/filmBare.js'), 'export const filmBare = 1;\n');
+      writeFileSync(join(root, 'server/services/writersRoom/draftBare.js'), 'export const draftBare = 1;\n');
+      expect(serviceSummaryProblems(root).map((line) => line.split(':')[0])).toEqual([
+        'server/services/musicVideo/sub/bare.js', 'server/services/writersRoom/filmBare.js',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('checks a new directory without registration and stops checking a removed one', () => {

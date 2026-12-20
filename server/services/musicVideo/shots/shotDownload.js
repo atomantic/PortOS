@@ -1,3 +1,4 @@
+// Renders one shot's downloadable video: its clip cut to the shot's song window over the master audio.
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';

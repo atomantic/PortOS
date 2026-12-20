@@ -1,4 +1,6 @@
 /**
+ * The project's title card on a Blender film, captured as alpha clips and laid over the joined picture.
+ *
  * The project's title card (lib/musicVideo/musicVideoTitleCard.js) on a Blender film: no page
  * carries the card's runtime, so it is captured as in compositionRender.js (alpha
  * clip per window) and laid over the joined picture after the grade and timed

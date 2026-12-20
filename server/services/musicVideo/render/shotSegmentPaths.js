@@ -1,7 +1,8 @@
-// Where a project's shot segments live, and their removal with the project. A
-// leaf so coldOpen.js can place its audio there, the project store can drop a
-// deleted project's cache and render.js's boot recovery can sweep partials
-// without importing shotSegment*.js, which imports all of them.
+// Where a project's shot segments live, and their removal with the project.
+//
+// A leaf so coldOpen.js can place its audio there, the project store can drop a deleted project's
+// cache and render.js's boot recovery can sweep partials without importing shotSegment*.js, which
+// imports all of them.
 import { readdir, rm } from 'fs/promises';
 import { join } from 'path';
 import { PATHS } from '../../../lib/fileUtils.js';

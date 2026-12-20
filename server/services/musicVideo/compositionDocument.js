@@ -1,8 +1,3 @@
-import { readLayeredEngine } from './layeredEngineSource.js';
-import { createRequire } from 'node:module';
-import { generatedCanvasPlaybackEngine, matchesGeneratedCanvasPlaybackEngine } from './generatedCanvasPlayback.js';
-import { generatedThreePlaybackEngine } from './generatedThreePlayback.js';
-import { createHash } from 'node:crypto';
 /**
  * Music Video — project composition documents (files on disk).
  *
@@ -27,6 +22,11 @@ import { createHash } from 'node:crypto';
  * Imports refuse symlinks, special files, traversal names and oversized trees
  * rather than rewriting them, so a document can never reach outside its folder.
  */
+import { readLayeredEngine } from './layeredEngineSource.js';
+import { createRequire } from 'node:module';
+import { generatedCanvasPlaybackEngine, matchesGeneratedCanvasPlaybackEngine } from './generatedCanvasPlayback.js';
+import { generatedThreePlaybackEngine } from './generatedThreePlayback.js';
+import { createHash } from 'node:crypto';
 
 import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'fs/promises';
 import { dirname, join, relative, resolve, sep } from 'path';

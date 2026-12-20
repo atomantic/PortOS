@@ -1,4 +1,6 @@
 /**
+ * Suno adapter (#9282): publish one of the director's songs with the release cover and a caption linking the video.
+ *
  * Suno adapter (#9282): publish one of the director's songs with the release
  * cover and a caption linking the video, pinned to their profile. prepare()
  * opens the song's own Publish dialog and fills it; submit() presses Publish.

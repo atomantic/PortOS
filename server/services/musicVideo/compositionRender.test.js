@@ -191,14 +191,14 @@ describe.skipIf(!canRun)('music-video typography overlay with real Chrome and ff
     const clips = beatSnapClips(await resolveSceneClips({ scenes, composition }, { layered: true }), null, { scenes });
     const song = join(dir, 'song.wav');
     const output = join(dir, 'out.mp4');
-    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 30, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 30 });
     // Every section starts where the previous one ends, on the frame grid.
     expect(plan.sections.map((s) => [s.layer, Math.round(s.startSec * FPS), Math.round(s.endSec * FPS)])).toEqual([
       ['footage', 0, 192], ['still', 192, 369], ['card', 369, 456], ['footage', 456, 720],
     ]);
     const cues = [...renderableCues(composition, plan.totalDuration), ...sectionCardCues(clips, plan.sections, plan.totalDuration)];
     const overlays = await renderTypographyOverlays({ jobId: 'job-layers', cues, style: composition.style, width: w, height: h, fps: FPS, durationSec: plan.totalDuration });
-    const { args } = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 30, overlays, frameGrid: true });
+    const { args } = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 30, overlays });
     run(args.filter((arg, i) => !(arg === '-progress' || args[i - 1] === '-progress')));
 
     expect(Math.abs(await probeVideoDuration(output) - 30)).toBeLessThanOrEqual(1 / FPS);
@@ -251,7 +251,7 @@ describe.skipIf(!canRun)('music-video typography overlay with real Chrome and ff
     const scenes = [{ sceneId: 'quiet', order: 0, visualLayer: 'card', cardText: '', lyricText: 'Example spoken line / Then the answer', startSec: 0, endSec: 2 }];
     const clips = await resolveSceneClips({ scenes }, { layered: true });
     expect(clips[0].cardText).toBe('Example spoken line / Then the answer');
-    const plan = buildMusicVideoFfmpegArgs(clips, null, join(PATHS.data, 'unused.mp4'), { audioDurationSec: 2, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs(clips, null, join(PATHS.data, 'unused.mp4'), { audioDurationSec: 2 });
     const cues = sectionCardCues(clips, plan.sections, 2);
     expect(cues).toMatchObject([{ text: 'Example spoken line\nThen the answer', card: true }]);
     const overlays = await renderTypographyOverlays({ jobId: 'job-card', cues, style: {}, width: w, height: h, fps: 12, durationSec: 2 });

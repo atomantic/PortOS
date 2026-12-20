@@ -1,4 +1,6 @@
 /**
+ * TikTok adapter (#9282), driving TikTok Studio's web upload.
+ *
  * TikTok adapter (#9282), driving TikTok Studio's web upload. prepare()
  * uploads the vertical cut, writes the caption, sets a chosen cover (the
  * default is frame 0, often a title card) and turns on the AI-generated label

@@ -83,7 +83,7 @@ describe('overlapping transition filter lanes', () => {
     const plan = (shotGlitches) => buildMusicVideoFfmpegArgs([{
       videoPath: 'shot.mp4', ...size, fps, duration: 3, sourceSec: 3, loop: false, inSec: 0, outSec: 3,
       sceneId: scene.sceneId, frameFit: 'fill', shotGlitches,
-    }], 'song.wav', 'out.mp4', { audioDurationSec: 3, frameGrid: true });
+    }], 'song.wav', 'out.mp4', { audioDurationSec: 3 });
     const { shotGlitches } = sceneTransitions(scene);
     const expected = plan(shotGlitches).args;
     expect(expected.join(' ')).toContain('[gl0s]');
@@ -234,7 +234,7 @@ describe.skipIf(!ffmpeg)('a VHS glitch on a cut in the final render', () => {
     run(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-y', song]);
     clips[0].transitionOut = style;
     const output = join(dir, `${style}.mp4`);
-    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2 });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     expect(plan.totalDuration).toBe(2);
     expect(plan.sections.map((s) => [s.startSec, s.endSec])).toEqual([[0, 1], [1, 2]]);
@@ -308,7 +308,7 @@ describe.skipIf(!ffmpeg)('a wipe on a cut in the final render', () => {
     Object.assign(clips[0], sceneTransitions({ wipeOut: { style: 'iris', lengthSec: 0.5 } }));
     Object.assign(clips[1], sceneTransitions({ transitionIn: 'vhs-glitch' }));
     const output = join(dir, 'wipe.mp4');
-    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2 });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     expect(plan.sections.map((s) => [s.startSec, s.endSec])).toEqual([[0, 1], [1, 2]]);
     // The centre turns at the cut's first frame; the corner only once the iris has covered the frame.
@@ -323,7 +323,7 @@ describe.skipIf(!ffmpeg)('a wipe on a cut in the final render', () => {
     expect(raw[FPS * 2 * size - 3]).toBeLessThan(80);
 
     const segmentPath = join(dir, 'wipe-segment.mp4');
-    const segment = buildMusicVideoFfmpegArgs(clips, song, segmentPath, { audioDurationSec: 2, frameGrid: true, segment: { index: 1 } });
+    const segment = buildMusicVideoFfmpegArgs(clips, song, segmentPath, { audioDurationSec: 2, segment: { index: 1 } });
     run(segment.args.filter((arg, i) => !(arg === '-progress' || segment.args[i - 1] === '-progress')));
     expect(edge(segmentPath)).toBe(corner.slice(FPS));
   });
@@ -359,7 +359,7 @@ describe.skipIf(!ffmpeg)('a wipe between differently graded shots', () => {
       return Array.from({ length: raw.length / size }, (_, f) => (raw[f * size + at + 2] > raw[f * size + at] + 60 ? 'b' : 'x')).join('');
     };
     const output = join(dir, 'wipe-grade.mp4');
-    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2, frameGrid: true, grade });
+    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2, grade });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     // Every grade's labels are its own: each opens once and closes once.
     const labels = plan.args[plan.args.indexOf('-filter_complex') + 1].match(/\[grade\w*\]/g) ?? [];
@@ -370,7 +370,7 @@ describe.skipIf(!ffmpeg)('a wipe between differently graded shots', () => {
     // The incoming shot keeps its own grade from its first frame.
     expect(centre(output).slice(FPS)).toBe('b'.repeat(FPS));
     const segmentPath = join(dir, 'wipe-grade-segment.mp4');
-    const segment = buildMusicVideoFfmpegArgs(clips, song, segmentPath, { audioDurationSec: 2, frameGrid: true, grade, segment: { index: 1 } });
+    const segment = buildMusicVideoFfmpegArgs(clips, song, segmentPath, { audioDurationSec: 2, grade, segment: { index: 1 } });
     run(segment.args.filter((arg, i) => !(arg === '-progress' || segment.args[i - 1] === '-progress')));
     expect(corners(segmentPath)).toBe(film.slice(FPS));
   });
@@ -382,7 +382,7 @@ describe('the render pins the output frame rate', () => {
   const clipsAt = (fps, videoPath = 'c.mp4') => [0, 1].map((i) => ({ sceneId: `s${i}`, videoPath, width: W, height: H, fps, duration: 1, sourceSec: 1, loop: false, inSec: 0, outSec: 1, frameFit: 'fill' }));
 
   it('passes the plan fps as an explicit output rate', () => {
-    const { args, fps } = buildMusicVideoFfmpegArgs(clipsAt(FPS), 's.wav', 'o.mp4', { audioDurationSec: 2, frameGrid: true });
+    const { args, fps } = buildMusicVideoFfmpegArgs(clipsAt(FPS), 's.wav', 'o.mp4', { audioDurationSec: 2 });
     expect(fps).toBe(FPS);
     expect(args[args.indexOf('-r') + 1]).toBe(String(FPS));
     expect(args.indexOf('-r')).toBeGreaterThan(args.indexOf('-filter_complex'));
@@ -398,7 +398,7 @@ describe('the render pins the output frame rate', () => {
     });
     run(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-y', song]);
     const output = join(dir, 'fps.mp4');
-    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2 });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     const probe = execFileSync(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-count_frames',
       '-show_entries', 'stream=r_frame_rate,nb_read_frames', '-of', 'json', output],
@@ -422,7 +422,7 @@ describe.skipIf(!ffmpeg)('film and camera effects on a cut in the final render',
     });
     if (transitionOut) clips[0].transitionOut = transitionOut;
     const output = join(dir, `${name}.mp4`);
-    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2 });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     expect(plan.totalDuration).toBe(2);
     return run(['-i', output, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
@@ -489,7 +489,7 @@ describe.skipIf(!ffmpeg)('effects on every cut of a long edit', () => {
         sceneId: `s${i}`,
       }));
       const output = join(dir, 'long-edit.mp4');
-      const plan = await measured('graph-plan', () => buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 30, frameGrid: true }));
+      const plan = await measured('graph-plan', () => buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 30 }));
       const graph = plan.args[plan.args.indexOf('-filter_complex') + 1];
       expect(Buffer.byteLength(graph)).toBeGreaterThan(FILTER_GRAPH_ARG_LIMIT);
       graphBytes = Buffer.byteLength(graph);
@@ -518,7 +518,7 @@ describe.skipIf(!ffmpeg)('a color block glitch inside a shot in the final render
       return { sceneId: `s${i}`, videoPath, width: W, height: H, fps: FPS, duration: 1, sourceSec: 1, loop: false, inSec: 0, outSec: 1, frameFit: 'fill', ...sceneTransitions(scenes[i]) };
     });
     const output = join(dir, 'color-block.mp4');
-    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 2 });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     expect(plan.totalDuration).toBe(2);
     const spreads = frameSpreads(output);
@@ -538,7 +538,7 @@ describe.skipIf(!ffmpeg)('a light leak inside a shot in the final render', () =>
     const scene = { sceneId: 's0', startSec: 0, endSec: 1, glitches: [{ atSec: 0.1, style: 'light-leak', ...glitch }] };
     const clips = [{ sceneId: 's0', videoPath, width: W, height: H, fps: FPS, duration: 1, sourceSec: 1, loop: false, inSec: 0, outSec: 1, frameFit: 'fill', ...sceneTransitions(scene) }];
     const output = join(dir, `${name}.mp4`);
-    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 1, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs(clips, song, output, { audioDurationSec: 1 });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     const raw = run(['-i', output, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
     // The wash peaks on the style's fifth frame (0.1 s in at 12 fps is frame 1).
@@ -569,7 +569,7 @@ describe.skipIf(!ffmpeg)('a light leak inside a shot in the final render', () =>
       const plan = buildMusicVideoFfmpegArgs([{
         sceneId: 's0', videoPath: clip, width: W, height: H, fps: FPS, duration: 2, sourceSec: 2, loop: false, inSec: 0, outSec: 2, frameFit: 'fill',
         ...sceneTransitions(scene),
-      }], song, output, { audioDurationSec: 2, frameGrid: true });
+      }], song, output, { audioDurationSec: 2 });
       run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
       const raw = run(['-i', output, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       const frameBytes = W * H * 3;

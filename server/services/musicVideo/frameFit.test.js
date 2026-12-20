@@ -30,7 +30,7 @@ describe.skipIf(!ffmpeg)('a 3:2 clip in a 16:9 music video', () => {
     const output = join(dir, `${frameFit}.mp4`);
     const clip = { sceneId: 's1', videoPath: clipPath, width: 96, height: 64, fps: FPS, duration: 1, sourceSec: 1,
       loop: false, inSec: 0, outSec: 1, frameFit, ...(frameFit === 'still' ? { stillPath } : {}) };
-    const plan = buildMusicVideoFfmpegArgs([clip], song, output, { audioDurationSec: 1, frameGrid: true, aspect: '16:9' });
+    const plan = buildMusicVideoFfmpegArgs([clip], song, output, { audioDurationSec: 1, aspect: '16:9' });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     return { output, plan };
   };

@@ -1,3 +1,4 @@
+// Loads the live storyboard panel a shot was fitted from, whose picks direct the shot's still.
 import { storyboardShotPanel } from '../../lib/storyboard/storyboardFit.js';
 import { getStoryboard } from '../storyboards/index.js';
 

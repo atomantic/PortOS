@@ -1,7 +1,9 @@
 /**
- * User-triggered lyric alignment. Vocal stems use known-text MMS_FA CTC;
- * legacy master-only callers retain Whisper until they consent to separation.
- * No models load at boot. Director cue boundaries and concurrent edits survive.
+ * User-triggered lyric alignment.
+ *
+ * Vocal stems use known-text MMS_FA CTC; legacy master-only callers retain Whisper until they
+ * consent to separation. No models load at boot. Director cue boundaries and concurrent edits
+ * survive.
  */
 
 import { ServerError } from '../../../lib/errorHandler.js';

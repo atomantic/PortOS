@@ -1,3 +1,4 @@
+// A project's Blender film render index: frame directories and the read-time state of its shots and final.
 import { blenderFinalsSignature, blenderFramesDir as filmFramesDir, readBlenderRenders as readFilmRenders } from '../../film/renderIndex.js';
 import { normalizeBlenderRecord, summarizeBlenderShots } from '../../../lib/musicVideo/musicVideoBlender.js';
 import { readBlenderManifest } from './manifest.js';

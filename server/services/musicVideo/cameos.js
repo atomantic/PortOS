@@ -1,8 +1,10 @@
 /**
  * Music Video cameo roster (#14821) — record transforms behind the
- * `/api/music-video/:id/cameos` routes. The pure rules (which shots inherit a
- * still, coverage, document data) live in lib/musicVideo/musicVideoCameos.js; each edit
- * that changes a still refills the linked shots in the same write.
+ * `/api/music-video/:id/cameos` routes.
+ *
+ * The pure rules (which shots inherit a still, coverage, document data) live in
+ * lib/musicVideo/musicVideoCameos.js; each edit that changes a still refills the linked shots in
+ * the same write.
  */
 
 import { randomUUID } from 'node:crypto';

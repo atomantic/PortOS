@@ -1,4 +1,5 @@
 // Shared project store, provider doubles and run fixtures for autonomous Music Video tests.
+//
 // Existing engine cases isolate the creative review boundary; explicit approval-flow
 // cases below switch to the real model and verify pause/resume without providers.
 const creativeReview = vi.hoisted(() => ({ real: false, readiness: {} }));

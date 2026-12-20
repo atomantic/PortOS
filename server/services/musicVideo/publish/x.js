@@ -1,4 +1,6 @@
 /**
+ * X thread adapter (#9282): composes the whole thread in one composer, and submit() presses Post all.
+ *
  * X thread adapter (#9282). prepare() composes the whole thread in one
  * composer: text is entered at a paced cadence, media attaches through the
  * focused post's file input, and the thread waits until every upload reports Ready. X builds a post's

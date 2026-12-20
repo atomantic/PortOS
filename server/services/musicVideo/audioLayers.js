@@ -1,4 +1,6 @@
 /**
+ * Music Video audio layers: extra audio files placed on the editor timeline over the song and mixed into the preview and renders.
+ *
  * Music Video audio layers: extra audio files (a spoken line, a sound effect,
  * a riser) placed on the editor timeline over the song and mixed into the
  * preview and every render that mixes the song's sound bed.

@@ -22,7 +22,7 @@ const onCamera = { sceneId: 's1', startSec: 0, endSec: 2, framePrompt: 'harbor a
 
 const graphOf = (clips) => {
   const plan = buildMusicVideoFfmpegArgs(clips, null, 'out.mp4', {
-    canvas: { width: 1920, height: 1080, fps: 24 }, frameGrid: true,
+    canvas: { width: 1920, height: 1080, fps: 24 },
   });
   return plan.args[plan.args.indexOf('-filter_complex') + 1];
 };

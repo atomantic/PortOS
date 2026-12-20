@@ -1,4 +1,6 @@
 /**
+ * Suno Hook adapter (#10375): a Hook is Suno's short 9:16 video set to a window of one of the director's songs.
+ *
  * Suno Hook adapter (#10375): a Hook is Suno's short 9:16 video set to a window
  * of one of the director's songs (suno.com/hooks/create). prepare() uploads the
  * vertical cut, picks the song, sets the audio window to the cut's start and

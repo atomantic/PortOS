@@ -412,7 +412,7 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
   // A probe pass (no `excerpt` option) gets the full-song plan's canonical
   // dims/fps/sections in ABSOLUTE song time — the coordinate space
   // `startSec`/`endSec` and `excerptBoundaryTimes` are given in.
-  const probe = buildMusicVideoFfmpegArgs(clips, audioPath, join(PATHS.videos, 'probe.mp4'), { audioDurationSec, frameGrid: true, aspect: canvasAspect });
+  const probe = buildMusicVideoFfmpegArgs(clips, audioPath, join(PATHS.videos, 'probe.mp4'), { audioDurationSec, aspect: canvasAspect });
   // A range ending on the song's analysed length may overrun the frame-rounded render by under a frame.
   if (!excerptRangeFits(startSec, endSec, probe.totalDuration, probe.fps)) {
     throw new ServerError(
@@ -435,7 +435,7 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
   const graphPath = join(tmpdir(), `portos-music-video-${jobId}.filtergraph`);
   let encode;
   try {
-    encode = await filterGraphViaFile(ffmpeg, buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec, frameGrid: true, excerpt: { startSec, endSec: endClamped }, soundBed, beats: project.audioAnalysis?.beats, aspect: canvasAspect }).args, graphPath);
+    encode = await filterGraphViaFile(ffmpeg, buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec, excerpt: { startSec, endSec: endClamped }, soundBed, beats: project.audioAnalysis?.beats, aspect: canvasAspect }).args, graphPath);
   } catch (err) {
     await settleExcerptRecord(projectId, excerptId, { status: 'error', error: err.message, filename: null, jobId: null }).catch((settleErr) => {
       projectExcerptRenders.markUnsettled(projectId);

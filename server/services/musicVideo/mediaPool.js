@@ -1,4 +1,6 @@
 /**
+ * A music video's media pool: every still and clip generated for the project, filed in its own collection and listed for the swap picker.
+ *
  * A music video's media pool: every still and clip generated for the project,
  * kept in the project's own media collection (`mvc-<projectId>`) so nothing a
  * shot drops is lost, and listed for the shot card's "Swap from unused" picker.

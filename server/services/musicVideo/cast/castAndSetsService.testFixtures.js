@@ -1,4 +1,6 @@
 /**
+ * Music Video Cast & Sets check-in test fixtures: the whole stage through the real router and file-backed store, with only providers doubled.
+ *
  * Music Video Cast & Sets check-in — the whole stage through the real router,
  * castAndSetsService.js and the real file-backed project store, with only the
  * provider call, the image queue and the mood-board store doubled: direction →

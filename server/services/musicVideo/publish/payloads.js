@@ -1,10 +1,10 @@
-import { publishExportLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 /**
- * Music Video publishing (#9282) — what each platform posts, built from the
- * project's publishing kit (#9281). Pure: project + kit + the director's
- * per-platform options in, a payload of text and file NAMES out (the service
- * resolves names to paths), or a 422 naming what is missing.
+ * Music Video publishing (#9282) — what each platform posts, built from the project's publishing kit (#9281).
+ *
+ * Pure: project + kit + the director's per-platform options in, a payload of text and file NAMES
+ * out (the service resolves names to paths), or a 422 naming what is missing.
  */
+import { publishExportLabel } from '../../../lib/musicVideo/musicVideoPublishExports.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { chaptersText } from '../publishKitText.js';
 import { musicVideoDependencyChanges } from '../../../lib/musicVideo/musicVideoDependencies.js';

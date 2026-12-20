@@ -1,6 +1,7 @@
 /**
- * Project-scoped bulk actions on the Music Video board's scene renders (#24583):
- * cancel this project's queued jobs, and re-queue its failed ones with their
+ * Project-scoped bulk actions on the Music Video board's scene renders (#24583).
+ *
+ * Cancel this project's queued jobs, and re-queue its failed ones with their
  * exact params. Both stay inside one project; the Render Queue's own bulk cancel
  * is per kind across every project.
  */

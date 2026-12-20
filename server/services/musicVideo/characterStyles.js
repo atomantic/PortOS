@@ -1,7 +1,9 @@
 // Per-install state for the built-in Music Video character styles
 // (server/lib/musicVideo/musicVideoCharacterStyles.js): which gallery image is each
-// style's character sheet on this install. Stored in settings because gallery
-// images are local to an install and the catalog itself is static code.
+// style's character sheet on this install.
+//
+// Stored in settings because gallery images are local to an install and the catalog itself is
+// static code.
 
 import { getSettings, updateSettingsWith } from '../settings.js';
 import {

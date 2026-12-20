@@ -1,7 +1,8 @@
 /**
  * Music Video — publishing kit text (#9281): YouTube chapters, an SRT of the
- * timed lyrics, and the per-platform copy prompt + parser. Pure: project in,
- * text out, so the kit build and the copy draft share one tested shape.
+ * timed lyrics, and the per-platform copy prompt + parser.
+ *
+ * Pure: project in, text out, so the kit build and the copy draft share one tested shape.
  */
 import { extractJson } from '../../lib/jsonExtract.js';
 import { fenceBlock } from '../../lib/promptFencing.js';

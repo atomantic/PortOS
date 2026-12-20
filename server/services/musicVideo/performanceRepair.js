@@ -1,4 +1,6 @@
-/** Explicit, one-generation suffix repair over the existing revision workflow.
+/**
+ * Explicit, one-generation suffix repair over the existing revision workflow.
+ *
  * The accepted picture stays in its original file; two authored scene edit
  * points compose it with the continuation without baking or replacing it.
  */

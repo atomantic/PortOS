@@ -102,7 +102,7 @@ describe.skipIf(!ffmpeg)('a beat toggle across a cut in the final render', () =>
     const clip = (videoPath, i, extra = {}) => ({ sceneId: `s${i}`, videoPath, width: W, height: H, fps: FPS, duration: 1, sourceSec: 1, loop: false, inSec: 0, outSec: 1, frameFit: 'fill', ...extra });
     const output = join(dir, 'toggle.mp4');
     const plan = buildMusicVideoFfmpegArgs([clip(outgoing, 0, { cutEffect: toggle() }), clip(incoming, 1, incomingTiming)], song, output,
-      { audioDurationSec: 2, frameGrid: true, beats: [0.5, 0.75, 1, 1.25] });
+      { audioDurationSec: 2, beats: [0.5, 0.75, 1, 1.25] });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     expect(plan.totalDuration).toBe(2);
     const means = frameMeans(output);
@@ -160,7 +160,7 @@ describe.skipIf(!ffmpeg)('a dissolve and a fade through black across a cut in th
     const clip = (videoPath, i, extra = {}) => ({ sceneId: `s${i}`, videoPath, width: W, height: H, fps: FPS, duration: 1, sourceSec: 1, loop: false, inSec: 0, outSec: 1, frameFit: 'fill', ...extra });
     const output = join(dir, `${style}.mp4`);
     const cutEffect = sceneCutEffect({ cutEffect: { style, overlapSec: 0.5 } });
-    const plan = buildMusicVideoFfmpegArgs([clip(outgoing, 0, { cutEffect }), clip(incoming, 1)], song, output, { audioDurationSec: 2, frameGrid: true });
+    const plan = buildMusicVideoFfmpegArgs([clip(outgoing, 0, { cutEffect }), clip(incoming, 1)], song, output, { audioDurationSec: 2 });
     run(plan.args.filter((arg, i) => !(arg === '-progress' || plan.args[i - 1] === '-progress')));
     expect(plan.totalDuration).toBe(2);
     const means = frameMeans(output);

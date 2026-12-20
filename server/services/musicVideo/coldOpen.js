@@ -1,10 +1,10 @@
 /**
- * Music Video — the cold open's sound (lib/musicVideo/musicVideoColdOpen.js). Each
- * cold-open shot gets a mix of exactly its length: silence, the clip's own
- * audio at the director's level, and any sound layers placed in it (an effect
- * ffmpeg synthesizes, or a music-library track). The shots' mixes play back to
- * back as one WAV, which the final render lays in front of the song and the
- * animatic plays before it, so both hear the same thing.
+ * Music Video — the cold open's sound (lib/musicVideo/musicVideoColdOpen.js).
+ *
+ * Each cold-open shot gets a mix of exactly its length: silence, the clip's own audio at the
+ * director's level, and any sound layers placed in it (an effect ffmpeg synthesizes, or a
+ * music-library track). The shots' mixes play back to back as one WAV, which the final render lays
+ * in front of the song and the animatic plays before it, so both hear the same thing.
  */
 
 import { createHash, randomUUID } from 'crypto';
@@ -191,7 +191,7 @@ export async function prependColdOpen({ project, coldOpen, path, ffmpeg, jobId, 
   const geometry = await probeVideoGeometry(path);
   if (!geometry) throw new ServerError('The rendered video could not be measured for its cold open', { status: 500, code: 'PRE_MUSIC_PROBE' });
   const { width, height, fps } = geometry;
-  const options = { frameGrid: true, canvas: { width, height, fps }, aspect: null };
+  const options = { canvas: { width, height, fps }, aspect: null };
   const { sections } = buildMusicVideoFfmpegArgs(coldOpen.clips, null, '@plan', options);
   const leadSec = sections.at(-1).endSec;
   const shots = await coldOpenAudioShots(project, cutEntries(coldOpen.clips, sections));

@@ -1,4 +1,6 @@
 /**
+ * Music Video — Cast & Sets image plan (pure): the reference images the check-in needs, their prompts and conditioning, and what approval writes.
+ *
  * Music Video — Cast & Sets image plan (pure): which reference images the
  * check-in needs, the prompt for each, what each one is conditioned on, which
  * ones a revision has to redo, and what the approved result becomes on the

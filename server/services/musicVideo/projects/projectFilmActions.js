@@ -1,4 +1,6 @@
 /**
+ * Music Video project workflows above the store: importing a film, cloning with its Blender film, refreshing song style, catalog completion.
+ *
  * Music Video project workflows that reach past the project store: importing a
  * standalone film, cloning a project with its Blender film, refreshing the song
  * style from Suno, and listing completion for the catalog.

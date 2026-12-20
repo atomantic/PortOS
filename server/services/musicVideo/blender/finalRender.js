@@ -1,4 +1,6 @@
 /**
+ * A Blender film in the Music Video render pipeline: the prepare and encode steps for the final video and excerpts.
+ *
  * A Blender film in the Music Video render pipeline: the final video
  * (`POST /:id/render`) and song-window excerpts and proofs (`POST /:id/excerpt`).
  * render.js and excerptRender.js own the job, SSE, history and settling; these

@@ -1,5 +1,6 @@
 // Loads the Casting media a scene's saved references need, in the
 // `{ [ingredientId]: media[] }` shape musicVideoConditioningReferences takes.
+//
 // The catalog lives in Postgres and is imported only for a scene that asks for
 // a cast member, so a project without variants never touches it.
 

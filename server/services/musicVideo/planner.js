@@ -1,4 +1,3 @@
-import { musicVideoCreativeContext, musicVideoDirectionContext, musicVideoSongStyleContext } from '../../lib/musicVideo/musicVideoCreativeContext.js';
 /**
  * Music Video — autonomous shot planner (#1855; multi-shot + lyrics #8964).
  *
@@ -37,6 +36,7 @@ import { musicVideoCreativeContext, musicVideoDirectionContext, musicVideoSongSt
  * rather than failing the plan request — the director can always fill in
  * prompts by hand afterward.
  */
+import { musicVideoCreativeContext, musicVideoDirectionContext, musicVideoSongStyleContext } from '../../lib/musicVideo/musicVideoCreativeContext.js';
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';

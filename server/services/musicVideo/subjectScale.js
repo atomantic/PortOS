@@ -1,3 +1,5 @@
+// The real-world sizes of a music video's subjects, read live from their catalog records.
+//
 // The real-world sizes of a music video's subjects, read live from their
 // catalog records (a person's height, a place's or object's `size`), in the
 // `{ [subjectId]: text }` shape musicVideoSubjectScaleText takes. A subject not

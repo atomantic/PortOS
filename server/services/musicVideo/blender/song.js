@@ -1,7 +1,8 @@
 /**
- * song.json: what a Blender film knows about the song it is cut to. Written to
- * the workspace for authors and staged into every job, so a film reads beats,
- * sections, loudness envelopes and timed lyrics without ever calling PortOS.
+ * song.json: what a Blender film knows about the song it is cut to.
+ *
+ * Written to the workspace for authors and staged into every job, so a film reads beats, sections,
+ * loudness envelopes and timed lyrics without ever calling PortOS.
  */
 
 const numbers = (list) => (Array.isArray(list) ? list.filter((value) => Number.isFinite(value)) : []);

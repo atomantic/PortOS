@@ -1,7 +1,8 @@
 /**
  * Music Video — draft excerpt CRUD (#8986): review-note edits and excerpt
- * deletion over the pure transforms in `excerpt.js`. Kickoff/cancel of the
- * ffmpeg render itself lives in `excerptRender.js` — this file only touches
+ * deletion over the pure transforms in `excerpt.js`.
+ *
+ * Kickoff/cancel of the ffmpeg render itself lives in `excerptRender.js` — this file only touches
  * the persisted record plus the render's output files.
  *
  * Every write goes through `mutateProjectRecord`, so it runs against the

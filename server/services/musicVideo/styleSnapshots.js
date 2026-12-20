@@ -1,4 +1,5 @@
 // Server-derived style snapshots for a Music Video project's concept (#9105).
+//
 // `concept.universeStyle` / `concept.moodBoardStyle` are authored copies of the
 // linked universe / mood board (bounded by the concept schema's 4000-char cap),
 // so later edits to the source never silently restyle a video. The client sends

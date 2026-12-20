@@ -324,7 +324,7 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
     await encodeDocumentComposition({ project, plan, jobId: 'grade-document', audioPath: master, outputPath: document });
     const clips = scenes.map((scene) => ({ sceneId: scene.sceneId, videoPath: source, inSec: 0, outSec: scene.endSec - scene.startSec, width, height, fps }));
     const composed = join(PATHS.videos, 'grade-composed.mp4');
-    const composedArgs = buildMusicVideoFfmpegArgs(clips, master, composed, { grade, frameGrid: true }).args;
+    const composedArgs = buildMusicVideoFfmpegArgs(clips, master, composed, { grade }).args;
     execFileSync(ffmpeg, ['-v', 'error', ...composedArgs], { stdio: 'pipe' });
     const decode = (path, filters = []) => execFileSync(ffmpeg, ['-v', 'error', '-i', path, ...filters, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });
     const frameSize = width * height * 3;
@@ -350,7 +350,7 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
     expect(decode(repeat).equals(excerptRgb)).toBe(true);
     const composedExcerpt = join(PATHS.videos, 'grade-composed-excerpt.mp4');
     execFileSync(ffmpeg, ['-v', 'error', ...buildMusicVideoFfmpegArgs(clips, master, composedExcerpt, {
-      grade, frameGrid: true, excerpt: { startSec: 0.25, endSec: 0.75 },
+      grade, excerpt: { startSec: 0.25, endSec: 0.75 },
     }).args], { stdio: 'pipe' });
     const composedExcerptError = mae(decode(composedExcerpt), composedRgb.subarray(3 * frameSize, 9 * frameSize));
     expect(composedExcerptError).toBeLessThan(excerptTolerance);

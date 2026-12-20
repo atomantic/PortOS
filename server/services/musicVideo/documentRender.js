@@ -1,19 +1,3 @@
-import { compileVectorMark } from '../../lib/musicVideo/vectorMarkSvg.js';
-import { assertMusicVideoMediaSelections, musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
-import { shotImageTreatmentAspect } from '../../lib/musicVideo/musicVideoImageTreatments.js';
-import { isEndFrameImageEffect, MUSIC_VIDEO_IMAGE_EFFECTS, sceneImageEffect, scenePhotoSequence } from '../../lib/musicVideo/musicVideoImageEffects.js';
-import { musicVideoGlitchRuntime } from '../../lib/musicVideo/musicVideoGlitchCanvas.js';
-import { applyCameraCutDefaults, groupedEffectFrames, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, sceneWipeCuts, transitionGlitchFrames } from '../../lib/musicVideo/musicVideoTransitions.js';
-import { musicVideoWipeRuntime } from '../../lib/musicVideo/musicVideoWipes.js';
-import { plannedTransitions } from '../../lib/musicVideo/musicVideoCutEffects.js';
-import { musicVideoGradeFilter } from '../../lib/musicVideo/musicVideoGrade.js';
-import { documentFilmLookRuntime, hasMusicVideoFilmLook } from '../../lib/musicVideo/musicVideoFilmLook.js';
-import { activeShotColorMatch, colorMatchSvgParts, documentShotColorMatchRuntime, hasMusicVideoColorMatch } from '../../lib/shotColorMatch.js';
-import { titleCardVisible, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
-import { titleCardRuntime } from './titleCardFonts.js';
-import { normalizeTemplateEffects, templateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
-import { documentHandheld } from '../../lib/handheldCamera.js';
-import { documentSceneCameo, documentCameos } from '../../lib/musicVideo/musicVideoCameos.js';
 /**
  * Music Video — render a project's composition document over the song.
  *
@@ -39,6 +23,22 @@ import { documentSceneCameo, documentCameos } from '../../lib/musicVideo/musicVi
  * frame, and a different aspect must be listed in `portosComposition.formats`
  * (the page's optional `layout({ width, height })` hook reframes it).
  */
+import { compileVectorMark } from '../../lib/musicVideo/vectorMarkSvg.js';
+import { assertMusicVideoMediaSelections, musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
+import { shotImageTreatmentAspect } from '../../lib/musicVideo/musicVideoImageTreatments.js';
+import { isEndFrameImageEffect, MUSIC_VIDEO_IMAGE_EFFECTS, sceneImageEffect, scenePhotoSequence } from '../../lib/musicVideo/musicVideoImageEffects.js';
+import { musicVideoGlitchRuntime } from '../../lib/musicVideo/musicVideoGlitchCanvas.js';
+import { applyCameraCutDefaults, groupedEffectFrames, mergeGlitchFrames, sceneImageEffectGlitchFrames, sceneShotGlitchFrames, sceneTransitionSections, sceneWipeCuts, transitionGlitchFrames } from '../../lib/musicVideo/musicVideoTransitions.js';
+import { musicVideoWipeRuntime } from '../../lib/musicVideo/musicVideoWipes.js';
+import { plannedTransitions } from '../../lib/musicVideo/musicVideoCutEffects.js';
+import { musicVideoGradeFilter } from '../../lib/musicVideo/musicVideoGrade.js';
+import { documentFilmLookRuntime, hasMusicVideoFilmLook } from '../../lib/musicVideo/musicVideoFilmLook.js';
+import { activeShotColorMatch, colorMatchSvgParts, documentShotColorMatchRuntime, hasMusicVideoColorMatch } from '../../lib/shotColorMatch.js';
+import { titleCardVisible, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
+import { titleCardRuntime } from './titleCardFonts.js';
+import { normalizeTemplateEffects, templateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
+import { documentHandheld } from '../../lib/handheldCamera.js';
+import { documentSceneCameo, documentCameos } from '../../lib/musicVideo/musicVideoCameos.js';
 
 import { constants as fsConstants } from 'fs';
 import { copyFile, mkdir, rm, writeFile } from 'fs/promises';

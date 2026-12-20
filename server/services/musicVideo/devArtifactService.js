@@ -1,5 +1,3 @@
-import { assertDocumentMediaPolicy } from './documentMediaPolicy.js';
-import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 /**
  * Music Video — development artifact workflow: import/upload, generated saves,
  * notes, review and soft delete over the pure transforms in devArtifacts.js
@@ -12,6 +10,8 @@ import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.
  * pass under the lock. A stage-owned sheet writes and attaches its version only
  * after its stage guard passes under the lock.
  */
+import { assertDocumentMediaPolicy } from './documentMediaPolicy.js';
+import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 
 import { extname } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';

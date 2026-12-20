@@ -1,6 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
-import { ServerError } from '../../lib/errorHandler.js';
-
 /**
  * Ephemeral, machine-local undo stack for Music Video board edits (merge, split,
  * delete, reorder, retime, cut-on-lyrics, vary-wipes, add, AI Plan re-plan).
@@ -15,6 +12,8 @@ import { ServerError } from '../../lib/errorHandler.js';
  * the edit changed go back, everything else (takes that landed, prompt edits
  * on other fields or shots) is kept.
  */
+import { isDeepStrictEqual } from 'node:util';
+import { ServerError } from '../../lib/errorHandler.js';
 
 const MAX_ENTRIES_PER_PROJECT = 20;
 

@@ -2,7 +2,7 @@ import { latestMusicVideoReviewDraft } from '../../../../../server/lib/musicVide
 import { resolveStageParam } from '../../../lib/musicVideoStages.js';
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from '../../../lib/router/index.js';
-import { findFoldedAnchorHost, unfoldToAnchor } from '../../../lib/unfoldToAnchor.js';
+import { findFoldedAnchorHost, openAnchorHost, unfoldToAnchor } from '../../../lib/unfoldToAnchor.js';
 import { SETTINGS_TAB_IDS } from '../projectSettingsTabs.js';
 
 // Frames to wait for a folded section's body to render after its host opens.
@@ -83,7 +83,7 @@ export default function useMusicVideoWorkspaceNavigation({
     if (el) { landOn(el); return undefined; }
     const host = findFoldedAnchorHost(anchor);
     if (!host) return undefined;
-    host.open = true;
+    openAnchorHost(host);
     let frames = 0;
     let handle = 0;
     const waitForBody = () => {

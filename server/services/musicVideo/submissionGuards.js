@@ -1,4 +1,6 @@
 /**
+ * Music Video's last checks before a video submission is queued: gates, prompt, timing and action guards, dependency capture and cost stamp.
+ *
  * Music Video checks a video submission runs as its last steps before the queue
  * write: the production and brief gates, the shot prompt, timing and action
  * contract guards, dependency capture and the board cost stamp. Staging and

@@ -1,3 +1,4 @@
+// Builds the ffmpeg arguments and layout for a footage Music Video render: clips, transitions, effects, grade and audio.
 import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -112,17 +113,15 @@ function stackedPhotoChain(c, inputRefs, sequence, { coverW, coverH, fps, frames
 // One section's video chain (without its output label). A footage clip is
 // fitted, letterboxed and trimmed; a still (#8985) is cover-cropped and moved
 // deterministically (every frame is a pure function of its frame number); a
-// card is a solid colour the typography layer writes its text over. On the
-// frame grid every section is cut to an exact frame count. `inputRefs` names
+// card is a solid colour the typography layer writes its text over. Every
+// section is cut to an exact frame count. `inputRefs` names
 // the allocated ffmpeg inputs: clip (null for a card), optional end or still.
-function sectionChain(c, inputRefs, { canonW, canonH, fps, frames, frameGrid, beats = [] }) {
-  // On the frame grid a footage in-point (a performance edit, an intercut
+function sectionChain(c, inputRefs, { canonW, canonH, fps, frames, beats = [] }) {
+  // A footage in-point (a performance edit, an intercut
   // piece #9290) is a start frame; stills and cards always start at 0.
   const startFrame = !c.layer && c.inSec > 0 ? Math.round(c.inSec * fps) : 0;
-  const trim = frameGrid
-    ? (startFrame > 0 ? `trim=start_frame=${startFrame}:end_frame=${startFrame + frames}` : `trim=end_frame=${frames}`)
-    : `trim=start=${c.inSec}:end=${c.outSec}`;
-  const options = { canonW, canonH, fps, frames, frameGrid, beats, trim };
+  const trim = startFrame > 0 ? `trim=start_frame=${startFrame}:end_frame=${startFrame + frames}` : `trim=end_frame=${frames}`;
+  const options = { canonW, canonH, fps, frames, beats, trim };
   if (c.layer === 'card') return cardSectionChain(c, options);
   if (c.layer === 'still') return stillSectionChain(c, inputRefs, options);
   return footageSectionChain(c, inputRefs, options);
@@ -167,12 +166,12 @@ function stillSectionChain(c, inputRefs, { canonW, canonH, fps, frames, beats, t
   return end + picture + effect + (finish ? `,${finish}` : '');
 }
 
-function footageSectionChain(c, inputRefs, { canonW, canonH, fps, frameGrid, trim }) {
+function footageSectionChain(c, inputRefs, { canonW, canonH, fps, trim }) {
   // A non-looping shot a hair longer than its source holds the last frame for
-  // the remainder instead of ending early and drifting every later cut. On the
-  // frame grid it also pads the rounding frame, so it always fills its count.
+  // the remainder instead of ending early and drifting every later cut. It also
+  // pads the rounding frame, so it always fills its frame count.
   const holdSec = c.loop === false ? (c.outSec - c.inSec) - (c.sourceSec ?? c.duration) : 0;
-  const padSec = c.loop === false && frameGrid ? Math.max(0, holdSec) + 2 / fps : holdSec;
+  const padSec = c.loop === false ? Math.max(0, holdSec) + 2 / fps : holdSec;
   const hold = padSec > 0 ? `tpad=stop_mode=clone:stop_duration=${round3(padSec)},` : '';
   // A hand-set speed retimes the clip and a negative offset holds its first frame, both before the trim.
   const speed = c.rate && c.rate !== 1 ? `setpts=(PTS-STARTPTS)/${Number(c.rate.toFixed(6))},` : '';
@@ -209,21 +208,18 @@ function footageSectionChain(c, inputRefs, { canonW, canonH, fps, frameGrid, tri
   return `[${id}:v]${flip}${fit},pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2${osd ? `,${osd}` : ''},${timed}`;
 }
 
-function planSections(clips, { fps, frameGrid }) {
+function planSections(clips, { fps }) {
   let cursorSec = 0;
   let cursorFrame = 0;
   const plan = [];
   for (const c of clips) {
-    const startSec = cursorSec;
     cursorSec += c.outSec - c.inSec;
     const endFrame = Math.round(cursorSec * fps);
     const frames = endFrame - cursorFrame;
-    const section = frameGrid
-      ? { c, frames, startSec: cursorFrame / fps, endSec: endFrame / fps }
-      : { c, frames, startSec, endSec: cursorSec };
+    const section = { c, frames, startSec: cursorFrame / fps, endSec: endFrame / fps };
     cursorFrame = endFrame;
     // A section shorter than half a frame has no frame of its own on the grid.
-    if (!frameGrid || frames > 0) plan.push(section);
+    if (frames > 0) plan.push(section);
   }
   if (plan.length === 0) throw new Error('buildMusicVideoFfmpegArgs: no section spans a frame');
 
@@ -259,7 +255,7 @@ function buildGraphInputs(fps) {
 }
 
 function buildSectionGraph(plan, layout, grade) {
-  const { canonW, canonH, fps, frameGrid, beats } = layout;
+  const { canonW, canonH, fps, beats } = layout;
   const inputs = buildGraphInputs(fps);
   // A beat toggle or dissolve (musicVideoCutEffects.js) shows the next shot's clip over
   // the end of a shot: flipping to it on the beats, or fading it in. That clip runs on the
@@ -312,7 +308,7 @@ function buildSectionGraph(plan, layout, grade) {
     const preroll = prerolls.find((p) => p.index === i);
     const postroll = postrolls.find((p) => p.into === i);
     const { c, frames, startSec } = plan[i];
-    let head = `${sectionChain(c, input, { canonW, canonH, fps, frames, frameGrid, beats })}${fadeChain(i, frames)}`;
+    let head = `${sectionChain(c, input, { canonW, canonH, fps, frames, beats })}${fadeChain(i, frames)}`;
     const wiped = [];
     if (postroll) {
       const from = plan[postroll.index];
@@ -324,7 +320,7 @@ function buildSectionGraph(plan, layout, grade) {
       const baseGrade = gradeOver(c.sceneId, `Base${i}`);
       // Older tpad builds can start the clones a tick late after trim. Rebuild the
       // held frame's clock so each clone lines up with its mask and grade.
-      const held = `${sectionChain(from.c, postroll.input, { canonW, canonH, fps, frames: from.frames, frameGrid, beats })},`
+      const held = `${sectionChain(from.c, postroll.input, { canonW, canonH, fps, frames: from.frames, beats })},`
         + `trim=start_frame=${Math.max(0, from.frames - 1)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=${postroll.frames},setpts=round(N/(${fps}*TB))${heldGrade ? `,${heldGrade}` : ''}`;
       const filter = musicVideoWipeFilter(postroll, { width: canonW, height: canonH, fps, outgoing: `wpost${i}`, incoming: `wbase${i}`, out: `wiped${i}`, key: i });
       if (filter) {
@@ -341,7 +337,7 @@ function buildSectionGraph(plan, layout, grade) {
     return [
       ...wiped,
       `${head}[vraw${i}]`,
-      `${sectionChain(preroll.clip, preroll.input, { canonW, canonH, fps, frames: preroll.windowFrames, frameGrid, beats })}[pre${i}]`,
+      `${sectionChain(preroll.clip, preroll.input, { canonW, canonH, fps, frames: preroll.windowFrames, beats })}[pre${i}]`,
       `[pre${i}]${fadeIn}tpad=start=${pad}:color=black,setpts=N/(${fps}*TB)[prepad${i}]`,
       `[vraw${i}][prepad${i}]overlay=eof_action=pass:enable='${shown}'[${out}]`,
     ];
@@ -440,8 +436,7 @@ function buildSegmentArgs(segment, plan, graph, { layout, overlays, outputPath }
 // offset to its song time and laid over the cut footage — the footage passes
 // through untouched outside them, and the master audio is never re-cut.
 //
-// `frameGrid` (a composed render, #8985 — implied by any still/card section)
-// cuts every section to a whole number of frames derived from its cumulative
+// Every section is cut to a whole number of frames derived from its cumulative
 // song-time boundary, so the edit never drifts more than half a frame from the
 // authored timeline however many sections it has. Returns `sections`, each
 // section's `[startSec, endSec)` on the output timebase.
@@ -461,12 +456,11 @@ export function musicVideoRenderLayout(clips, aspect) {
   return { width, height, fps: lead.fps || DEFAULT_CANVAS.fps };
 }
 
-export function buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec = null, audioStartSec = 0, overlays = [], frameGrid: gridOption = false, excerpt = null, soundBed = null, grade = null, aspect = null, beats = [], segment = null, canvas = null } = {}) {
+export function buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec = null, audioStartSec = 0, overlays = [], excerpt = null, soundBed = null, grade = null, aspect = null, beats = [], segment = null, canvas = null } = {}) {
   if (!Array.isArray(clips) || clips.length === 0) throw new Error('buildMusicVideoFfmpegArgs: empty clips');
-  const frameGrid = gridOption || clips.some((c) => c.layer);
   const { width: canonW, height: canonH, fps } = canvas || musicVideoRenderLayout(clips, aspect);
-  const layout = { canonW, canonH, fps, frameGrid, beats };
-  const plan = planSections(clips, { fps, frameGrid });
+  const layout = { canonW, canonH, fps, beats };
+  const plan = planSections(clips, { fps });
   const graph = buildSectionGraph(plan, layout, grade);
   if (segment) return buildSegmentArgs(segment, plan, graph, { layout, overlays, outputPath });
   return buildSongArgs(plan, graph, { layout, audioPath, outputPath, audioDurationSec, audioStartSec, overlays, excerpt, soundBed });

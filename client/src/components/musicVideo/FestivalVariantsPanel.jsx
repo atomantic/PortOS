@@ -6,7 +6,7 @@ import {
 } from '../../services/apiMusicVideo.js';
 import useCurrentSseRun from '../../hooks/useCurrentSseRun.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
-import { formatCount, formatTime } from '../../lib/formatters.js';
+import { formatTime } from '../../lib/formatters.js';
 import { reviewButtonClass as buttonClass, reviewFieldClass as fieldClass } from './controlClasses.js';
 import PublishCard from './publish/PublishCard.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
@@ -98,7 +98,7 @@ function VariantRow({ projectId, variant, destinations, blocker, busy, run, onRe
  * title card and in the credits, rendered beside the master final and
  * published (YouTube Unlisted first) for the festival's submission form.
  */
-export default function FestivalVariantsPanel({ project }) {
+function FestivalVariantsBody({ project }) {
   const [data, setData] = useState(null);
   const [festival, setFestival] = useState('');
   const [busy, setBusy] = useState(false);
@@ -127,10 +127,8 @@ export default function FestivalVariantsPanel({ project }) {
     return result;
   });
   const variants = data?.variants || [];
-  const published = variants.filter((variant) => Object.values(variant.publications).some((entry) => entry.state === 'current')).length;
 
-  return <PublishCard projectId={project.id} cardId="festival-variants" label="Festival variants" icon={Trophy}
-    summary={variants.length ? `${formatCount(published, { fallback: '0' })} of ${formatCount(variants.length)} published` : ''}>
+  return <>
     <p>Make a copy of the film for each festival, with the festival&apos;s name on the opening title card and in the credits. Each renders from the approved edit and never replaces the final. Publishing to YouTube uploads it as Unlisted: only people with the link can watch it. It uses this project’s YouTube AI disclosure setting.</p>
     {error && <p role="alert" className="text-port-error">{error}</p>}
     {data?.blocker && <p role="status" className="text-port-warning">{data.blocker}</p>}
@@ -153,5 +151,12 @@ export default function FestivalVariantsPanel({ project }) {
         <button type="button" className={buttonClass} disabled={busy || !festival.trim()} onClick={add}>Add festival</button>
       </div>
     </>}
+  </>;
+}
+
+/** Loads the variants only once the card has been opened, so a folded card makes no request. */
+export default function FestivalVariantsPanel({ project, defaultOpen = true }) {
+  return <PublishCard projectId={project.id} cardId="festival-variants" label="Festival variants" icon={Trophy} defaultOpen={defaultOpen} lazy>
+    <FestivalVariantsBody project={project} />
   </PublishCard>;
 }

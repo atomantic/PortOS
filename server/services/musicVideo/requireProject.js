@@ -1,6 +1,7 @@
 /**
- * The one "load this music-video project or answer 404" guard for services and
- * routes. A leaf beside projects.js rather than an export of it: ~30 suites
+ * The one "load this music-video project or answer 404" guard for services and routes.
+ *
+ * A leaf beside projects.js rather than an export of it: ~30 suites
  * `vi.mock('./projects/projects.js')` with a getProject-only factory, and those mocks
  * keep reaching this guard through its import of getProject.
  */

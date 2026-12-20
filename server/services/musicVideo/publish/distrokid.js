@@ -1,14 +1,14 @@
 /**
  * DistroKid adapter: the song goes to Spotify (and the other stores DistroKid
- * delivers to) as a single. Spotify has no upload for independent artists, so
- * a distributor is the only route. prepare() fills DistroKid's upload form
- * with the song's audio, a square cover, title, artist, songwriter and role,
- * explicit and instrumental flags, the AI disclosure, genre, language, store
- * profiles, Apple Music credits, the preview start and the release date, and
- * unticks every paid extra. The saved DistroKid setting can also fill the
- * five standard acknowledgments. Only the director presses Upload.
- * Per-track fields carry a random suffix per page load, so they are
- * matched by name prefix.
+ * delivers to) as a single.
+ *
+ * Spotify has no upload for independent artists, so a distributor is the only route. prepare()
+ * fills DistroKid's upload form with the song's audio, a square cover, title, artist, songwriter
+ * and role, explicit and instrumental flags, the AI disclosure, genre, language, store profiles,
+ * Apple Music credits, the preview start and the release date, and unticks every paid extra. The
+ * saved DistroKid setting can also fill the five standard acknowledgments. Only the director
+ * presses Upload. Per-track fields carry a random suffix per page load, so they are matched by name
+ * prefix.
  *
  * DistroKid restyles this form often, so every field is found by its id or
  * name (the in-page steps live in lib/distrokidForm.js), and a field that is

@@ -1,8 +1,8 @@
 /**
- * Music Video — transcribe a project's source audio to MIDI (MuScriptor,
- * audioMidiTranscription.js) and land the `midiTranscription` pointer on the
- * project. Shared by the `/transcribe-midi` route (the director's MIDI button)
- * and the autonomous run's optional "transcribe for planning" step, which
+ * Music Video — transcribe a project's source audio to MIDI and land the `midiTranscription` pointer on the project.
+ *
+ * Uses MuScriptor (audioMidiTranscription.js). Shared by the `/transcribe-midi` route (the
+ * director's MIDI button) and the autonomous run's optional "transcribe for planning" step, which
  * waits for the result.
  */
 

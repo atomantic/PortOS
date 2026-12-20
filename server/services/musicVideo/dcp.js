@@ -1,3 +1,4 @@
+// Builds a Digital Cinema Package from the final render: job tracking, cancellation, SSE attach and artifact paths.
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';

@@ -1,3 +1,4 @@
+// Digests of stock generated Canvas wrappers and the shipped layered reference each legacy one upgrades to.
 import { createHash } from 'node:crypto';
 
 export const generatedCanvasDigest = bytes => createHash('sha256').update(bytes.toString('utf8').replace(/\r\n?/g, '\n')).digest('hex');

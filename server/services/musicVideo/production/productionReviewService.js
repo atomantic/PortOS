@@ -1,3 +1,4 @@
+// Music Video production review service: readiness, drafts, approvals, feedback and shot binding on the review record.
 import { currentPlateEvidence, selectedPlateTake, renderQualityAcknowledged } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
