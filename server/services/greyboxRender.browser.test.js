@@ -27,7 +27,7 @@ const chrome = resolveTestChrome();
 const canRun = browserSuiteCanRun('Greybox capture parity', { Chrome: chrome, clientBundler });
 // As with previewIsolation.egress.test.js, the real OS-jail proof runs only on
 // hosts providing its mechanism. Other hosts still run browser pixel parity.
-// test-memo: never — OS-jail availability also changes the pixel parity path.
+// The memo keys this host's OS jail (`osJail`), which these probes reach.
 const isolatedHost = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
   || process.platform === 'linux' && existsSync('/usr/bin/bwrap');
 const { getGreyboxCapturePage } = await import('./greyboxCapturePage.js');

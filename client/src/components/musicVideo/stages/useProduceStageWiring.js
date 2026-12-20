@@ -23,6 +23,7 @@ import useMusicVideoTakes from './useMusicVideoTakes.js';
 import useMusicVideoRevisions from './useMusicVideoRevisions.js';
 import useMusicVideoProduction from './useMusicVideoProduction.js';
 import { createClipTimingWrites, isClipTimingPatch } from './clipTimingWrites.js';
+import { createSceneFieldSaves } from './sceneFieldSaves.js';
 import { compositionDraft } from '../compositionDraft.js';
 import { isLtx2FamilyRuntime } from '../../../lib/runnerFamilies';
 import { mergeCameoScenes } from '../../../lib/musicVideoCameos.js';
@@ -42,9 +43,13 @@ export default function useProduceStageWiring({
   applyEdit, reloadOpenProject,
   replaceProject, patchProject, patchScene, editProjectLocal, saveProjectFields, seekToScene, routeSceneId, navigate, sceneStage = 'produce',
 }) {
+  const fieldSaves = useRef(null);
+  fieldSaves.current ??= createSceneFieldSaves();
   const sceneMedia = useMusicVideoSceneMedia({
     project: selected,
     videoSettings,
+    // A render reads the stored shot: it goes out after the prompt edit just made has saved.
+    beforeRender: (sceneId) => fieldSaves.current.settled(sceneId),
     applyScenePatch: patchScene,
     // Renders that finished while the socket was down missed their attach events.
     onReconciled: (projectId) => getMusicVideoProject(projectId, { silent: true }).then(replaceProject).catch(() => {}),
@@ -138,9 +143,9 @@ export default function useProduceStageWiring({
     }
   };
 
-  const saveScene = (sceneId, patch) => isClipTimingPatch(patch)
+  const saveScene = (sceneId, patch) => fieldSaves.current.track(sceneId, isClipTimingPatch(patch)
     ? timingWrites.current.enqueue(sceneId, patch, persistScene)
-    : persistScene(sceneId, patch);
+    : persistScene(sceneId, patch));
 
   const setSceneDone = (sceneId, checked) => {
     const scene = selected.scenes?.find((entry) => entry.sceneId === sceneId);
@@ -202,6 +207,12 @@ export default function useProduceStageWiring({
       })
       .catch((err) => toast.error(err?.message || 'Failed to split scene'));
   };
+
+  // An audio layer split, duplicate or use-original: sent with this tab's origin, its reply's edit
+  // result folded in through the board's edit path, and Board Undo offered for it.
+  const handleAudioLayerEdit = (send, label, failure) => boardEdit(send)
+    .then((reply) => showBoardUndoToast(label, handleUndoBoardEdit, canUndoReply(reply)))
+    .catch((err) => toast.error(err?.message || failure));
 
   // Cut the board on sung words over a run of lyric lines (#14820).
   const handleCutOnLyrics = ({ cueIds, mode }) => boardEdit((projectId, options) => cutMusicVideoScenesOnLyrics(projectId, { cueIds, mode }, options))
@@ -301,6 +312,7 @@ export default function useProduceStageWiring({
       boardUndo: selected.boardUndo || null,
       undoingBoard: undoing,
       onUndoBoardEdit: handleUndoBoardEdit,
+      onAudioLayerEdit: handleAudioLayerEdit,
       onAddScene: handleAddScene,
       onDeleteScene: handleDeleteScene,
       onSplitScene: handleSplitScene,

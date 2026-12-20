@@ -805,11 +805,11 @@ describe('cross-workspace browser suites (#10312)', () => {
   });
 
   it('omits empty browser shards while preserving browser_shard_count partition identity and full suite coverage', () => {
-    // Seven suites that leave shards 3, 4, and 6 empty under smoke (and 3, 4 under full).
+    // Seven suites that leave shards 3, 4, and 6 empty under smoke (and shard 1 under full).
     const seven = BROWSER_SUITES.slice(0, 7);
     for (const [browserProfile, expectedShards] of [
       ['smoke', [1, 2, 5, 7]],
-      ['full', [1, 2, 5, 6, 7]],
+      ['full', [2, 3, 4, 5, 6, 7]],
     ]) {
       const plan = buildCiTestPlan(seven, { trackedFiles: BROWSER_SUITES, browserProfile });
       expect(plan.browserShardCount, browserProfile).toBe(7);
@@ -1528,7 +1528,7 @@ describe('browser shard pre-filter (#24522)', () => {
     const tools = (versions) => (tool) => versions[tool] ?? null;
     const input = (extra) => ({
       shards: [1, 2], shardCount: 2, browserFiles: [FILM_LOOK, GREYBOX], profile: 'full', repoRoot, env: { CI: 'true' },
-      toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9' }), ...extra,
+      toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9', osJail: 'none' }), ...extra,
     });
     const memoWith = () => {
       const dir = scratchDir('portos-prune-memo-');
@@ -1580,7 +1580,7 @@ describe('browser shard pre-filter (#24522)', () => {
       // Record a verdict under the key the planner computes for the first suite, then ask again.
       const planned = planTestMemo({
         scope: 'server', mode: 'files', repoFiles: [FILM_LOOK], repoRoot, memoDir, env: { CI: 'true' },
-        toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9' }), requireToolVersions: true,
+        toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9', osJail: 'none' }), requireToolVersions: true,
         planBeforeClientSetup: true, planBeforeServerSetup: true, caseFilter: ['--testNamePattern=^(?!.*\\[local-performance\\]).*$'],
         shard: { index: 1, count: 2 }, shardSlice: (files, slice) => browserShardSlice(files, slice, 'full'),
       });

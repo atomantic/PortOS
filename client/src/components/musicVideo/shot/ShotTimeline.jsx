@@ -131,7 +131,7 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false }) {
   const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
   const durationSec = timelineDurationSec(project, savedShots);
   const { validRange, rangeLimit, rangeMessage } = timelineRange(project, savedShots, range);
@@ -266,6 +266,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
     ['Time', RULER_ROW_H], ...(sections.length ? [[sectionLabel, 'h-4']] : []), ['Shots', 'h-14'],
     ...effectRows.map((row) => [row.label, FX_ROW_H]), ...textRows.map(row => [row.label, 'h-5']), ...(wave ? [['Song', 'h-8']] : []),
     ...audioLayers.map((layer) => [layer.label || 'Audio', AUDIO_LAYER_ROW_H, `audio:${layer.id}`]),
+    ...(clipSoundRow.length ? [['Clip sound', AUDIO_LAYER_ROW_H]] : []),
   ];
 
   const stepSec = rulerStepSec(pxPerSec);
@@ -278,6 +279,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       <ShotTimelineToolbar fitLabel={fitLabel} playhead={playhead} effects={effects} durationSec={durationSec} cutDrag={cutDrag} draggedCut={draggedCut}
         onTogglePlay={onPreview && togglePlay} onReorder={onReorder} activeIndex={activeIndex} savedShots={savedShots}
         onSplitShot={onSplitShot} effectOptions={effectOptions} onEditShot={onEditShot} onAddAudioLayer={onAddAudioLayer}
+        boardUndo={boardUndo} onUndoBoardEdit={onUndoBoardEdit} undoingBoard={undoingBoard}
         addingLayer={addingLayer} addLayer={addLayer} zoomBy={zoomBy} zoomTo={zoomTo} atFit={atFit} atMax={atMax} />
       {onRangeChange && <TimelineRangeControls range={range} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
         previewMessage={previewMessage} pointMessage={pointMessage}

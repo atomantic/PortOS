@@ -63,11 +63,15 @@ export const TEST_MEMO_ENV = Object.freeze([
 /**
  * External programs whose version is part of a key when a member reaches
  * them: the Python sidecars, ffmpeg/ffprobe, Chrome for the browser suites,
- * and git for a suite that declares its repositories fixtures
- * (`GIT_FIXTURE_MARKER`). The runner resolves the versions; the analyzer
- * only names them.
+ * git for a suite that declares its repositories fixtures
+ * (`GIT_FIXTURE_MARKER`), and the OS jail (`osJail`: Seatbelt on macOS,
+ * bubblewrap on Linux) a suite probes before it runs jailed. The runner
+ * resolves the versions; the analyzer only names them.
  */
-export const TEST_MEMO_TOOLS = Object.freeze(['chrome', 'ffmpeg', 'git', 'python']);
+export const TEST_MEMO_TOOLS = Object.freeze(['chrome', 'ffmpeg', 'git', 'osJail', 'python']);
+
+/** The executables whose presence is the `osJail` tool: a member naming one reaches the jail. */
+export const OS_JAIL_EXECUTABLES = Object.freeze(['/usr/bin/sandbox-exec', '/usr/bin/bwrap']);
 
 /**
  * Tools a suite that reaches them cannot pass without. An unresolved version

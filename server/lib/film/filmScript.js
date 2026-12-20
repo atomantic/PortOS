@@ -256,3 +256,62 @@ export function setFilmTakeReview(body, saved, review) {
   const note = `[[TAKE ${saved.filename}${label ? ` | ${label}` : ''}${review ? ` | ${review}` : ''}]]`;
   return body.slice(0, saved.start) + note + body.slice(saved.end);
 }
+
+const FILM_MIN_SHOT_SEC = 0.1;
+const FILM_MAX_SHOT_SEC = 3600;
+const roundMs = (value) => Math.round(value * 1000) / 1000;
+const validFilmShotLength = (sec) => Number.isFinite(sec) && sec >= FILM_MIN_SHOT_SEC && sec <= FILM_MAX_SHOT_SEC;
+
+// Rewrite the length in a shot's own SHOT note. Callers apply edits last-to-first so earlier offsets stay valid.
+const withShotLength = (shot, seconds) => shot.markerText.replace(/(\[\[SHOT\s+[\w-]+\s+)\d+(?:\.\d{1,3})?s/i, `$1${seconds}s`);
+
+/**
+ * Roll-edit the cut at `edge` ('start' | 'end') of shot `sceneId` to script time `t`: the shot on one side grows
+ * by what the other shrinks, so total runtime and everything after the pair stay put. The final shot's end is
+ * simply resized. Returns null when a shot involved is provisional or not exactly one shot, the first shot's
+ * start is moved, or either length would leave 0.1..3600 s.
+ */
+export function moveFilmShotCut(body, sceneId, edge, t) {
+  if (!Number.isFinite(t) || (edge !== 'start' && edge !== 'end')) return null;
+  const { scenes } = filmScript(body);
+  const index = scenes.findIndex(shot => shot.sceneId === sceneId);
+  if (index < 0 || scenes.some((shot, other) => other !== index && shot.sceneId === sceneId)) return null;
+  const before = edge === 'start' ? scenes[index - 1] : scenes[index];
+  const after = edge === 'start' ? scenes[index] : scenes[index + 1];
+  if (!before) return null;
+  const length = roundMs(t - before.startSec);
+  const edits = [{ shot: before, seconds: length }];
+  if (after) edits.push({ shot: after, seconds: roundMs(after.endSec - t) });
+  if (edits.some(({ shot, seconds }) => shot.estimated || !validFilmShotLength(seconds))) return null;
+  return edits.sort((a, b) => b.shot.markerStart - a.shot.markerStart)
+    .reduce((text, { shot, seconds }) => text.slice(0, shot.markerStart) + withShotLength(shot, seconds) + text.slice(shot.markerStart + shot.markerText.length), body);
+}
+
+/**
+ * Split explicit shot `sceneId` at script time `atSec` into itself (keeping its notes and takes) and an empty
+ * `<id>-2` (next free suffix) that runs to the old end, so total runtime and later shots keep their times.
+ * Returns null when the shot is provisional or not exactly one shot, or either half would leave 0.1..3600 s.
+ */
+export function splitFilmShot(body, sceneId, atSec) {
+  const { scenes } = filmScript(body);
+  const matches = scenes.filter(shot => shot.sceneId === sceneId);
+  if (matches.length !== 1 || matches[0].estimated || !Number.isFinite(atSec)) return null;
+  const [shot] = matches;
+  const first = roundMs(atSec - shot.startSec);
+  const second = roundMs(shot.endSec - atSec);
+  if (!validFilmShotLength(first) || !validFilmShotLength(second)) return null;
+  const taken = new Set(scenes.map(item => item.sceneId));
+  let suffix = 2;
+  while (taken.has(`${sceneId}-${suffix}`)) suffix += 1;
+  const newId = `${sceneId}-${suffix}`;
+  if (!FILM_SHOT_ID_PATTERN.test(newId)) return null;
+  // Insert after the shot's last line (its note, takes and text), not after the blank gap before the next shot.
+  let at = Math.max(shot.sourceEnd, shot.markerStart + shot.markerText.length, ...shot.takes.map(item => item.end));
+  while (at > 0 && /[\r\n]/.test(body[at - 1])) at -= 1;
+  const lineStart = body.lastIndexOf('\n', shot.markerStart - 1) + 1;
+  const indent = body.slice(lineStart, shot.markerStart).match(/^[ \t]*/)[0];
+  const eol = body.includes('\r\n') ? '\r\n' : '\n';
+  const marked = body.slice(0, shot.markerStart) + withShotLength(shot, first) + body.slice(shot.markerStart + shot.markerText.length);
+  const shift = marked.length - body.length;
+  return `${marked.slice(0, at + shift)}${eol}${eol}${indent}[[SHOT ${newId} ${second}s]]${marked.slice(at + shift)}`;
+}

@@ -1,4 +1,5 @@
 import { Suspense, useEffect, useRef } from 'react';
+import useBoardUndoShortcut, { isTypingTarget } from '../hooks/useBoardUndoShortcut.js';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { Plus, Image as ImageIcon, Film, Code2, Type, FlagTriangleRight, CheckCircle2, Undo2, X } from '../../icons';
 import Drawer from '../../Drawer';
@@ -31,7 +32,6 @@ const ShotCardHost = lazyWithReload(() => import('../shot/ShotCardHost.jsx'));
 
 const FILTER_LABELS = [['all', 'All'], ['attention', 'Needs attention'], ['missing', 'Missing footage'], ['stale-frame', 'Frame out of date'], ['older-character', 'Older character reference'], ['bad-take', 'Selected take marked bad']];
 const MEDIA_ICONS = { clip: Film, image: ImageIcon, code: Code2, card: Type };
-const isTypingTarget = (el) => !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
 
 /** Corner chips on a Board thumbnail: what the shot's selected media is, plus an end-frame mark. */
 function SceneMediaBadges({ scene, layered, scenes }) {
@@ -168,16 +168,7 @@ export default function BoardStage({ board }) {
   }, [visibleIds, activeSceneId, onToggleSceneExpand]);
   // Cmd/Ctrl+Z undoes the last structural/timing board edit when focus is not inside a text field.
   const boardUndo = board.boardUndo ?? project.boardUndo ?? null;
-  useEffect(() => {
-    if (locked || !boardUndo?.count || !board.onUndoBoardEdit) return undefined;
-    const onKey = (e) => {
-      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || isTypingTarget(e.target)) return;
-      e.preventDefault();
-      if (!board.undoingBoard) void board.onUndoBoardEdit();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [locked, boardUndo?.count, board.undoingBoard, board.onUndoBoardEdit]);
+  useBoardUndoShortcut({ locked, boardUndo, undoing: board.undoingBoard, onUndo: board.onUndoBoardEdit });
   return (
     <fieldset disabled={locked} className="min-w-0 space-y-3">
       <div id="mv-scene-board" className="flex flex-wrap items-center justify-between gap-2">

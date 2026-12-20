@@ -9,7 +9,7 @@ import { posix } from 'node:path';
 import { staticEdges } from '../sourceTokens.js';
 import {
   CALL_SITE_CHECKED_READERS, DIR_READ_CALLEES, GIT_FIXTURE_MARKER, GIT_SPAWN, JS_EXT, MOCK_CALLEES, MOCK_REGISTER_CALLEES, NEVER_MARKER,
-  NON_READ_CALLEES, PATH_JOIN, PATH_LIKE_LITERAL, READ_CALLEES, SOURCE_READERS, SPAWN_CALLEES,
+  NON_READ_CALLEES, OS_JAIL_EXECUTABLES, PATH_JOIN, PATH_LIKE_LITERAL, READ_CALLEES, SOURCE_READERS, SPAWN_CALLEES,
 } from './constants.js';
 import {
   bindingValue, collectBindings, evaluate, evaluateArgs, importsNamed, mockedSpecifiers, namedImports, namedInImportList, replacedSources, widestPathExpression,
@@ -118,6 +118,8 @@ function scanCodeText({ tokens, facts }) {
   if (/\bCHROME_PATH\b/.test(code) || facts.edges.some((edge) => packageNameOf(edge.spec) === 'playwright-core')) facts.tools.add('chrome');
   // The suites pass a resolved path to execFile, so there may be no literal command.
   if (/\bawait findFfmpeg \(/.test(code)) facts.tools.add('ffmpeg');
+  // A suite or product module that names the jail executables probes them to choose its path.
+  if (tokens.some((t) => t.t === 's' && OS_JAIL_EXECUTABLES.includes(t.v))) facts.tools.add('osJail');
 }
 
 /**

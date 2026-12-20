@@ -86,7 +86,7 @@ export const imageFacts = async () => {
   return facts;
 };
 
-async function visitOnce({ context, origin, path, redact, tailMs, blocked }) {
+async function visitOnce({ context, origin, path, redact, tailMs, blocked, collectDom, disableCache }) {
   const traffic = createTrafficAccumulator({ label: redact });
   const timings = createTimingTracker({ label: redact });
   const blockedIds = new Set();
@@ -111,7 +111,7 @@ async function visitOnce({ context, origin, path, redact, tailMs, blocked }) {
       });
     }
     await cdp.send('Network.enable');
-    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
+    if (disableCache) await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
     const started = performance.now();
     await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
     if (new URL(page.url()).pathname === '/login') return { loginRedirect: true };
@@ -122,11 +122,14 @@ async function visitOnce({ context, origin, path, redact, tailMs, blocked }) {
       settleMs = Math.round(performance.now() - started);
     } catch { status = 'unsettled'; }
     await delay(tailMs);
-    const dom = await page.evaluate(domFacts);
-    dom.unnamedControls = countUnnamedControls(await page.locator('body').ariaSnapshot());
+    // Endpoint discovery needs only the GET URLs, so it skips the DOM, ARIA and image probes.
+    const dom = collectDom
+      ? await page.evaluate(domFacts)
+      : { elements: 0, headings: 0, scrollWidth: 0, clientWidth: 0, scrolledX: 0, unnamedControls: 0 };
+    if (collectDom) dom.unnamedControls = countUnnamedControls(await page.locator('body').ariaSnapshot());
     // Traffic is read before the image pass: decoding a poster issues one more request that must not count.
     const measured = { rows: traffic.snapshot().cold ?? {}, timings: timings.endpoints(), byKind: timings.byKind(), assets: timings.assets() };
-    const images = await page.evaluate(imageFacts);
+    const images = collectDom ? await page.evaluate(imageFacts) : undefined;
     const result = summarizePage({
       path, status, settleMs, ...measured, dom, consoleErrors, images, blocked: blocked.byEndpoint, blockedWrites: blocked.writes,
     });
@@ -142,10 +145,13 @@ async function visitOnce({ context, origin, path, redact, tailMs, blocked }) {
  * check and retries; a page still refused afterwards is left out of `visited`
  * (the caller reports it as never reached).
  *
+ * `collectDom: false` and `disableCache: false` are for discovery-only walks (no DOM/ARIA/image
+ * probes, warm static bundles); their page records carry no usable DOM facts.
+ *
  * Returns `{ visited, blocked, readUrls, unverified }`; `unverified` is the
  * NEXT_STEPS reason when the browser lands on /login.
  */
-export async function walkPages({ browser, origin, token, pages, width, signal, request = requestApi, onPage = () => {}, tailMs = DEFAULT_TAIL_MS }) {
+export async function walkPages({ browser, origin, token, pages, width, signal, request = requestApi, onPage = () => {}, tailMs = DEFAULT_TAIL_MS, collectDom = true, disableCache = true }) {
   const redact = createEndpointRedactor({ origin, pages: pages.map(path => path.split('?')[0]) });
   const blocked = new Map();
   let pageBlocked = { byEndpoint: new Map(), writes: new Map() };
@@ -170,7 +176,7 @@ export async function walkPages({ browser, origin, token, pages, width, signal, 
       for (let attempt = 1; attempt <= VISIT_ATTEMPTS && !signal?.aborted; attempt++) {
         pageBlocked = { byEndpoint: new Map(), writes: new Map() };
         try {
-          const visit = await visitOnce({ context, origin, path, redact, tailMs, blocked: pageBlocked });
+          const visit = await visitOnce({ context, origin, path, redact, tailMs, blocked: pageBlocked, collectDom, disableCache });
           if (visit.loginRedirect) return { visited, blocked, readUrls, unverified: 'login-redirect' };
           visited.push(visit.result);
           for (const url of visit.readUrls) readUrls.add(url);

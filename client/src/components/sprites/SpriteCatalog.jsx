@@ -107,6 +107,7 @@ function CatalogCard({ record, thumbPath, onOpen, onRenamed, onDeleted }) {
             path={thumbPath}
             alt=""
             cell={7}
+            thumbnail
             className="aspect-square w-full"
             imgClassName="w-full h-full object-contain"
           />

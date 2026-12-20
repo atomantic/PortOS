@@ -552,3 +552,97 @@ describe('large responses', () => {
     expect(text).toContain('| /api/small |');
   });
 });
+
+describe('endpoint discovery and --with-endpoints', () => {
+  const env = { PORTOS_URL: ORIGIN };
+  const reads = ['/api/brain/threads/aaa', '/api/brain/threads/bbb', '/api/system/health'];
+  const apiCalls = [];
+  // Password-free whoami, then JSON bodies for the solo and repeated reads.
+  const request = async url => {
+    const path = url.slice(ORIGIN.length);
+    if (path === '/api/auth/whoami') return { status: 200, text: JSON.stringify({ required: false }) };
+    apiCalls.push(path);
+    return { status: 200, text: '{"ok":true}', bytes: Buffer.from('{"ok":true}') };
+  };
+  // A browser whose pages answer every configured read through the CDP events the tracker listens to.
+  const recordingBrowser = () => {
+    const seen = { cacheDisabled: 0, evaluate: 0, aria: 0 };
+    const newPage = async () => {
+      let handlers = {};
+      return {
+        on: () => {}, setDefaultTimeout: () => {}, url: () => ORIGIN + '/p', close: async () => {},
+        goto: async () => {
+          reads.forEach((read, index) => {
+            const base = { requestId: String(index), timestamp: 1 };
+            handlers.requestWillBeSent?.({ ...base, request: { url: ORIGIN + read, method: 'GET' }, type: 'Fetch' });
+            handlers.responseReceived?.({ ...base, response: { status: 200 }, type: 'Fetch' });
+            handlers.loadingFinished?.({ ...base, timestamp: 2, encodedDataLength: 10 });
+          });
+        },
+        evaluate: async fn => {
+          if (String(fn).includes('getElementById') || String(fn).includes('requestAnimationFrame')) return true;
+          seen.evaluate++;
+          return String(fn).includes('getEntriesByType') ? [] : { elements: 1, headings: 1, scrollWidth: 1, clientWidth: 1, scrolledX: 0 };
+        },
+        locator: () => ({ ariaSnapshot: async () => { seen.aria++; return ''; } }),
+        _bind: next => { handlers = next; },
+      };
+    };
+    const context = {
+      route: async () => {}, routeWebSocket: async () => {}, addCookies: async () => {}, close: async () => {},
+      newPage: async () => { const created = await newPage(); context.last = created; return created; },
+      newCDPSession: async target => {
+        const handlers = {};
+        target._bind(handlers);
+        return {
+          on: (name, handler) => { handlers[name.replace('Network.', '')] = handler; },
+          send: async (method, params) => { if (method === 'Network.setCacheDisabled' && params.cacheDisabled) seen.cacheDisabled++; },
+        };
+      },
+    };
+    return { chromium: { launch: async () => ({ newContext: async () => context, close: async () => {} }) }, seen };
+  };
+  const commands = [{ path: '/p' }];
+
+  it('rejects --runs outside 1..10 and defaults to four', () => {
+    expect(parseAuditCliArgs([]).runs).toBe(4);
+    expect(parseAuditCliArgs(['--runs', '2'], { positionals: true }).runs).toBe(2);
+    expect(() => parseAuditCliArgs(['--runs', '0'])).toThrow('--runs');
+    expect(() => parseAuditCliArgs(['--runs', '11'])).toThrow('--runs');
+    expect(() => parseAuditCliArgs(['--runs', 'x'])).toThrow('--runs');
+    expect(parseAuditCliArgs(['--with-endpoints']).withEndpoints).toBe(true);
+    expect(parseAuditCliArgs([]).withEndpoints).toBe(false);
+  });
+
+  it('skips DOM probes, keeps the cache and reads each route shape once, --runs times', async () => {
+    apiCalls.length = 0;
+    const { chromium, seen } = recordingBrowser();
+    const report = await runEndpointsAudit({ options: parseAuditCliArgs(['--runs', '2'], { positionals: true }), chromium, env, commands, request });
+    expect(seen).toEqual({ cacheDisabled: 0, evaluate: 0, aria: 0 });
+    expect(report.runs).toBe(2);
+    expect(report.endpoints).toHaveLength(2);
+    expect(apiCalls).toHaveLength(4);
+    expect(apiCalls.filter(path => path.startsWith('/api/brain/threads/'))).toHaveLength(2);
+  });
+
+  it('keeps explicit endpoint arguments undeduplicated', async () => {
+    apiCalls.length = 0;
+    const explicit = ['/api/brain/threads/aaa', '/api/brain/threads/bbb'];
+    const report = await runEndpointsAudit({ options: parseAuditCliArgs(['--runs', '1', ...explicit], { positionals: true }), chromium: {}, env, commands, request });
+    expect(report.planned).toBe(2);
+    expect(apiCalls).toEqual(explicit);
+  });
+
+  it('adds the endpoint audit to the page audit from one walk without concrete ids', async () => {
+    apiCalls.length = 0;
+    const { chromium, seen } = recordingBrowser();
+    const report = await runPagesAudit({ options: parseAuditCliArgs(['--with-endpoints', '--runs', '1']), chromium, env, commands, request });
+    expect(seen.cacheDisabled).toBe(1);
+    expect(seen.evaluate).toBeGreaterThan(0);
+    expect(report.endpointAudit).toMatchObject({ kind: 'live-endpoint-audit', runs: 1, planned: 2 });
+    expect(JSON.stringify(report)).not.toMatch(/aaa|bbb/);
+    expect(renderEndpointsReport(report.endpointAudit)).toContain('1 times each');
+    const without = await runPagesAudit({ options: parseAuditCliArgs([]), chromium: recordingBrowser().chromium, env, commands, request });
+    expect(without.endpointAudit).toBeUndefined();
+  });
+});

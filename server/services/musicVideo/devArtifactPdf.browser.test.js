@@ -17,7 +17,7 @@ const chrome = resolveTestChrome();
 const canRun = browserSuiteCanRun('Sheet PDF export', { Chrome: chrome }, { onUnavailable: cleanupTempDataRoots });
 // The export runs only in the OS-jailed preview browser, as generated previews do,
 // so (like the greybox OS-jail proof) it runs on hosts providing that mechanism.
-// test-memo: never — OS-jail availability decides whether the print can run.
+// The memo keys this host's OS jail (`osJail`), which these probes reach.
 const isolatedHost = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')
   || process.platform === 'linux' && existsSync('/usr/bin/bwrap');
 const projects = await import('./projects/projects.js');

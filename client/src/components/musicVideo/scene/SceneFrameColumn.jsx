@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import MediaImage from '../../MediaImage.jsx';
 import { Activity, Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipBack, SkipForward, Wand2, X } from '../../icons';
 import { slotTakeNote } from '../../../../../server/lib/musicVideo/musicVideoTakeNote.js';
@@ -185,13 +185,21 @@ function FrameSourceActions({ start, scene, index, id, takes, onEditLocal, onSav
   );
 }
 
-function FrameColumnPrompt({ id, start, fromSheet, endFrames, scene, onEditLocal, onSave }) {
+function FrameColumnPrompt({ id, start, fromSheet, endFrames, scene, onEditLocal, onSave, onDraftChange }) {
   const field = start ? 'framePrompt' : 'endFramePrompt';
+  // Only text typed here is saved: focusing a box and leaving it must not overwrite a newer stored prompt.
+  const dirty = useRef(false);
+  const save = (text) => {
+    if (!dirty.current) return;
+    dirty.current = false;
+    Promise.resolve(onSave(scene.sceneId, { [field]: text || null })).then((saved) => { if (saved === false) dirty.current = true; }, () => { dirty.current = true; });
+  };
   return (
     <FramePrompt id={id} label={start ? (fromSheet ? 'General frame prompt' : endFrames ? 'Start frame prompt' : 'Frame prompt') : 'End frame prompt'} value={scene[field] || ''}
       help={start && fromSheet ? GENERAL_PROMPT_HELP : FRAME_PROMPT_HELP}
-      onCommit={(text) => onEditLocal(scene.sceneId, { [field]: text })}
-      onBlur={(e) => onSave(scene.sceneId, { [field]: e.target.value || null })}
+      onCommit={(text) => { dirty.current = true; onEditLocal(scene.sceneId, { [field]: text }); }}
+      onDraftChange={onDraftChange} flushOnUnmount onFlush={save}
+      onBlur={(e) => save(e.target.value)}
       placeholder={start ? (fromSheet ? 'Anything the shot details don\'t cover' : 'What the frame shows (empty: uses the clip prompt)') : 'Where the shot ends, e.g. her head thrown back, eyes white'} />
   );
 }
@@ -216,7 +224,9 @@ export default function SceneFrameColumn({
   const reference = frames[refs[which]] ? refs[which] : '';
   const referenceImageId = frames[reference] ?? null;
   const refChoices = ['', ...['start', 'end'].filter((key) => frames[key])];
-  const needsPrompt = !start && !scene.endFramePrompt?.trim();
+  // What is typed in the end prompt before it is committed on blur: null when nothing is pending.
+  const [endTyped, setEndTyped] = useState(null);
+  const needsPrompt = !start && !(endTyped ?? Boolean(scene.endFramePrompt?.trim()));
   const sharedTake = Boolean(sourceWindow);
   const blocked = sharedTake || greyboxBlocked || generating || needsPrompt;
   const refineBlocked = sharedTake || Boolean(generating) || takeBusy;
@@ -245,7 +255,8 @@ export default function SceneFrameColumn({
     <div className="min-w-0 space-y-1.5">
       <SelectedFrameTile project={project} scene={scene} index={index} start={start} endFrames={endFrames} imageId={imageId} onOpenPreview={onOpenPreview} />
       <FrameColumnPrompt id={id(`${which}-prompt`)} start={start} fromSheet={fromSheet} endFrames={endFrames}
-        scene={scene} onEditLocal={onEditLocal} onSave={onSave} />
+        scene={scene} onEditLocal={onEditLocal} onSave={onSave}
+        onDraftChange={start ? undefined : (text) => setEndTyped(text === null ? null : text.trim() !== '')} />
       {/* What the frame sends: its prompt plus every addition, as chips. */}
       {project && <SceneFramePromptPreview project={project} scene={scene} castMedia={castMedia} greybox={greybox} slot={which} referenceImageId={referenceImageId} takeNote={noteOn} enabled={shown} imageTarget={renderTarget} />}
       {project && <SceneFrameReferenceLimitNotice project={project} scene={scene} castMedia={castMedia} greybox={greybox} sourceImageId={referenceImageId} />}
