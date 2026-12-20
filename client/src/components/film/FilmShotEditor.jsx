@@ -44,6 +44,8 @@ export default function FilmShotEditor({
   const preview = visible.find(item => keyOf(item) === candidate) ?? visible[0];
   const current = filmDefaultTake(shot);
   const selected = preview && !preview.file && preview.src === current?.src;
+  // A rejected saved take is skipped by filmDefaultTake, so it cannot become the default until the rejection is cleared.
+  const rejected = Boolean(preview && !preview.file && preview.review === 'rejected');
   const skip = t => {
     const next = scenes.findLast(scene => scene.startSec <= t);
     if (next) onSelect(next);
@@ -122,7 +124,8 @@ export default function FilmShotEditor({
             ))}
           </div>
         )}
-        <button type="button" className="port-btn port-btn-secondary" disabled={!preview || busy || (selected && preview === choices[0])}
+        <button type="button" className="port-btn port-btn-secondary" disabled={!preview || busy || rejected || (selected && preview === choices[0])}
+          title={rejected ? 'Clear the rejection first to use this take as default.' : undefined}
           onClick={() => onChoose(preview)}>{preview?.file ? 'Try on stage' : 'Use as default'}</button>
         {preview?.file && onKeep && (
           <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(preview)}>Keep this take</button>
