@@ -3,7 +3,8 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import useBaselineDraft from '../../hooks/useBaselineDraft';
 import { Check, ChevronDown, ChevronUp, Plus, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
@@ -81,11 +82,12 @@ export default function TabletopRulebookPanel({ game, mutate, onDirtyChange }) {
 }
 
 function SectionEditor({ game, section, index, count, mutate, onDirtyChange }) {
-  const [title, setTitle] = useState(section.title);
-  const [body, setBody] = useState(section.body);
+  const baseline = useMemo(() => ({ title: section.title, body: section.body }), [section.title, section.body]);
+  const [draft, setDraft] = useBaselineDraft(baseline);
+  const { title, body } = draft;
   const [saving, setSaving] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const dirty = title !== section.title || body !== section.body;
+  const dirty = title !== baseline.title || body !== baseline.body;
   useEffect(() => {
     onDirtyChange?.(`section:${section.id}`, dirty);
     return () => onDirtyChange?.(`section:${section.id}`, false);
@@ -99,14 +101,12 @@ function SectionEditor({ game, section, index, count, mutate, onDirtyChange }) {
     event.preventDefault();
     if (!title.trim() || overLimit) return;
     setSaving(true);
+    const submitted = draft;
     const next = await patch({ title: title.trim(), body }, 'Section saved');
     setSaving(false);
-    // The server trims. Adopt that text so a saved section does not stay dirty.
+    // The server trims. Adopt that text so a saved section does not stay dirty, unless the user kept typing mid-save.
     const saved = next?.rulebook?.find((s) => s.id === section.id);
-    if (saved) {
-      setTitle(saved.title);
-      setBody(saved.body);
-    }
+    if (saved) setDraft((d) => (d === submitted ? { title: saved.title, body: saved.body } : d));
   };
 
   return (
@@ -117,7 +117,7 @@ function SectionEditor({ game, section, index, count, mutate, onDirtyChange }) {
           <input
             id={`${idp}-title`}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
             maxLength={TABLETOP_LIMITS.SECTION_TITLE_MAX}
             className={`${INPUT} min-w-0 flex-1 font-medium`}
           />
@@ -132,7 +132,7 @@ function SectionEditor({ game, section, index, count, mutate, onDirtyChange }) {
         <LimitedTextarea
           id={`${idp}-body`}
           value={body}
-          onChange={(e) => setBody(e.target.value)}
+          onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))}
           limit={TABLETOP_LIMITS.SECTION_BODY_MAX}
           rows={Math.min(16, Math.max(4, body.split('\n').length + 1))}
           className={INPUT}
