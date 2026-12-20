@@ -150,6 +150,11 @@ export const repairHomebrewFallout = ({ acknowledgeBusy = false, ...options } = 
   body: JSON.stringify(acknowledgeBusy ? { acknowledgeBusy } : {}),
   ...options,
 });
+export const setHomebrewIgnored = ({ name, kind, ignored }, options = {}) => request('/update/software/homebrew/ignore', {
+  method: 'POST',
+  body: JSON.stringify({ name, kind, ignored }),
+  ...options,
+});
 export const holdHomebrewPackages = (names, hold, options = {}) => request('/update/software/homebrew/hold', {
   method: 'POST',
   body: JSON.stringify({ names, hold }),

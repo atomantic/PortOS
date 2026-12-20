@@ -67,6 +67,7 @@ vi.mock('../services/blenderInstaller.js', () => ({ startBlenderInstall: vi.fn()
 vi.mock('../services/homebrewUpgrades.js', () => ({
   startHomebrewJob: vi.fn(),
   setHomebrewHold: vi.fn(),
+  setHomebrewIgnored: vi.fn(),
 }));
 vi.mock('../services/software/softwareAutoMaintenance.js', () => ({
   getSoftwareAutoMaintenanceStatus: vi.fn(),
@@ -84,7 +85,7 @@ import { repairPm2BootPrivacy, repairStartup, startNodeUpdate, startPm2Update } 
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { getBrowserUpdateSnapshot } from '../services/runtimeUpdateReview.js';
 import { startBlenderInstall } from '../services/blenderInstaller.js';
-import { startHomebrewJob, setHomebrewHold } from '../services/homebrewUpgrades.js';
+import { startHomebrewJob, setHomebrewHold, setHomebrewIgnored } from '../services/homebrewUpgrades.js';
 import { getSoftwareAutoMaintenanceStatus } from '../services/software/softwareAutoMaintenance.js';
 import updateRoutes from './update.js';
 
@@ -748,6 +749,12 @@ describe.each([
     input: {},
     invalid: { acknowledgeBusy: 1 },
     expected: { kind: 'repair', acknowledgeBusy: undefined },
+  },
+  {
+    path: '/software/homebrew/ignore', operation: setHomebrewIgnored, status: 200,
+    input: { name: 'little-snitch', kind: 'cask', ignored: true },
+    invalid: { name: 'little-snitch', kind: 'application', ignored: true },
+    expected: { name: 'little-snitch', kind: 'cask', ignored: true },
   },
   {
     path: '/software/homebrew/hold', operation: setHomebrewHold, status: 200,

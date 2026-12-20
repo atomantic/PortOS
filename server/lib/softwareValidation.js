@@ -22,6 +22,12 @@ export const homebrewUpgradeSchema = z.object({
 
 export const homebrewRepairSchema = z.object({ acknowledgeBusy: z.boolean().optional() });
 
+export const homebrewIgnoreSchema = z.object({
+  name: homebrewName,
+  kind: z.enum(['formula', 'cask']),
+  ignored: z.boolean(),
+}).strict();
+
 export const homebrewHoldSchema = z.object({
   names: z.array(homebrewName).min(1).max(100),
   hold: z.boolean(),

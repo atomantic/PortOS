@@ -25,6 +25,7 @@ import { createSoftwareJobRunner } from '../lib/softwareJobLog.js';
 import { recordSoftwareMaintenance } from './softwareHistory.js';
 import { homebrewPackageFor } from '../lib/homebrewPackage.js';
 import { classifyHomebrewOutdated, postgresFormulaFor } from '../lib/homebrewUpgradeRisk.js';
+import { createSettingsStore } from '../lib/settingsStore.js';
 import { PATHS } from '../lib/paths.js';
 import { findCommandOnPath, safeChildProcessOptions, softwareInstallerEnv } from '../lib/processEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
@@ -47,6 +48,13 @@ const BREW_CANDIDATES = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
 const VECTOR_PROBE_SQL = "SELECT '[1]'::vector AS v";
 // Modules whose extension libraries Homebrew supplies (OpenSSL, libffi, SQLite).
 const PYTHON_PROBE = 'import ssl, ctypes, sqlite3';
+
+const ignoredStore = createSettingsStore(() => join(PATHS.data, 'homebrew-ignored.json'), {});
+const packageKey = ({ kind, name }) => `${kind}:${name}`;
+const withIgnored = (value, ignored) => ({
+  ...value,
+  packages: value.packages.map(pkg => ignored[packageKey(pkg)] === true ? { ...pkg, ignored: true } : pkg),
+});
 
 let statusCache = null; // { at, value }
 const homebrewJob = { label: 'A Homebrew job', usesHomebrew: true };
@@ -204,12 +212,12 @@ async function readProblems({ query, pythons, postgres }) {
 export async function getHomebrewStatus({ fresh = false, deps = {} } = {}) {
   const {
     platform = process.platform, now = Date.now, query = defaultQuery, readPostgres = readPostgresStatus,
-    listPythons = portosPythons, read = readJson, stream = runStreamingCommand,
+    listPythons = portosPythons, read = readJson, stream = runStreamingCommand, readIgnored = ignoredStore.get,
   } = deps;
   const brew = deps.brew === undefined ? findBrew({ platform }) : deps.brew;
   if (platform !== 'darwin') return { supported: false, reason: 'The Homebrew upgrade manager runs on macOS.', job: null, lastRun: null };
   if (!brew) return { supported: false, reason: 'Homebrew is not installed.', job: null, lastRun: null };
-  if (!fresh && statusCache && now() - statusCache.at < STATUS_TTL_MS) return { ...statusCache.value, ...getJobs() };
+  if (!fresh && statusCache && now() - statusCache.at < STATUS_TTL_MS) return { ...withIgnored(statusCache.value, await readIgnored()), ...getJobs() };
 
   if (fresh) {
     const { release } = acquireSoftwareJob('homebrew', homebrewJob);
@@ -231,7 +239,7 @@ export async function getHomebrewStatus({ fresh = false, deps = {} } = {}) {
   const problems = await readProblems({ query, pythons, postgres });
   const value = { supported: true, packages, problems, postgresFormula: uses.postgresFormula, checkedAt: new Date(now()).toISOString() };
   statusCache = { at: now(), value };
-  return { ...value, ...getJobs() };
+  return { ...withIgnored(value, await readIgnored()), ...getJobs() };
 }
 
 /** Wait until the database answers again after a restart. */
@@ -384,6 +392,8 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
     if (unknown.length) throw new ServerError(`Not outdated: ${unknown.join(', ')}. Check again and retry.`, { status: 400, code: 'HOMEBREW_NOT_OUTDATED' });
     selected = [...new Set(names)].map((name) => byName.get(name));
     orderUpgrades(selected, postgresFormula);
+    const ignored = selected.filter(pkg => pkg.ignored);
+    if (ignored.length) throw new ServerError(`Ignored: ${ignored.map(pkg => pkg.name).join(', ')}. Stop ignoring the package before upgrading it in PortOS.`, { status: 409, code: 'HOMEBREW_IGNORED' });
     const pinned = selected.filter((pkg) => pkg.risk === 'pinned');
     if (pinned.length) throw new ServerError(`Held: ${pinned.map((pkg) => pkg.name).join(', ')}. Release them first.`, { status: 409, code: 'HOMEBREW_PINNED' });
     const breaking = selected.filter((pkg) => pkg.risk === 'breaking');
@@ -538,6 +548,14 @@ export async function setHomebrewHold({ names, hold, io, deps = {} }) {
   emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
   runtimeUpdateEvents.emit('changed');
   return { names, held: hold };
+}
+
+// PortOS preference only, separate from Homebrew's formula-only pin command.
+export async function setHomebrewIgnored({ name, kind, ignored, io, deps = {} }) {
+  const { saveIgnored = ignoredStore.update } = deps;
+  await saveIgnored({ [packageKey({ name, kind })]: ignored });
+  emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
+  return { name, kind, ignored };
 }
 
 export const __testing = {

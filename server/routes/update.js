@@ -25,6 +25,7 @@ import {
 } from '../lib/sharedSchemas.js';
 import {
   homebrewHoldSchema,
+  homebrewIgnoreSchema,
   homebrewRepairSchema,
   homebrewStatusQuerySchema,
   homebrewUpgradeSchema,
@@ -304,6 +305,13 @@ router.post('/software/homebrew/repair', asyncHandler(async (req, res) => {
   const { acknowledgeBusy } = validateRequest(homebrewRepairSchema, req.body || {});
   const { startHomebrewJob } = await import('../services/homebrewUpgrades.js');
   res.status(202).json(await startHomebrewJob({ kind: 'repair', acknowledgeBusy, io: req.app.get('io') }));
+}));
+
+// POST /api/update/software/homebrew/ignore — PortOS-only upgrade preference.
+router.post('/software/homebrew/ignore', asyncHandler(async (req, res) => {
+  const preference = validateRequest(homebrewIgnoreSchema, req.body || {});
+  const { setHomebrewIgnored } = await import('../services/homebrewUpgrades.js');
+  res.json(await setHomebrewIgnored({ ...preference, io: req.app.get('io') }));
 }));
 
 // POST /api/update/software/homebrew/hold — `brew pin` / `brew unpin` formulae.

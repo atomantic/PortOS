@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listActiveRenders } from './renderActivity.js';
-import { __testing, getHomebrewStatus, setHomebrewHold, startHomebrewJob } from './homebrewUpgrades.js';
+import { __testing, getHomebrewStatus, setHomebrewHold, setHomebrewIgnored, startHomebrewJob } from './homebrewUpgrades.js';
 import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 
 const BREW = '/opt/homebrew/bin/brew';
@@ -59,6 +59,28 @@ describe('getHomebrewStatus', () => {
   });
 });
 
+describe('PortOS-only Homebrew ignores', () => {
+  it('applies an ignore and its reversal to cached inventory without calling brew', async () => {
+    const { frames, io } = makeIo();
+    const saved = {};
+    const saveIgnored = vi.fn(async patch => Object.assign(saved, patch));
+    const inventory = { ...outdated, casks: [{ name: 'little-snitch', installed_versions: ['6.0'], current_version: '7.0' }] };
+    const readInventory = vi.fn(async (_brew, args) => (args[0] === 'outdated' ? inventory : infos));
+    const deps = { platform: 'darwin', brew: BREW, read: readInventory, query: async () => ({}),
+      readPostgres: nativePostgres, listPythons: async () => [], readIgnored: async () => saved };
+    await getHomebrewStatus({ deps });
+    const baseReads = readInventory.mock.calls.length;
+    const choice = { name: 'little-snitch', kind: 'cask' };
+    expect(await setHomebrewIgnored({ ...choice, ignored: true, io, deps: { saveIgnored } })).toEqual({ ...choice, ignored: true });
+    expect((await getHomebrewStatus({ deps })).packages.find(pkg => pkg.name === choice.name)).toMatchObject({ ignored: true });
+    expect(saveIgnored).toHaveBeenCalledWith({ 'cask:little-snitch': true });
+    expect(frames).toContainEqual(['software:changed', { reason: 'homebrew' }]);
+    await setHomebrewIgnored({ ...choice, ignored: false, io, deps: { saveIgnored } });
+    expect((await getHomebrewStatus({ deps })).packages.find(pkg => pkg.name === choice.name)).not.toHaveProperty('ignored');
+    expect(readInventory).toHaveBeenCalledTimes(baseReads);
+  });
+});
+
 describe('startHomebrewJob', () => {
   const baseDeps = (overrides = {}) => ({
     platform: 'darwin', brew: BREW, read, stream: okStream, readPostgres: nativePostgres, listPythons: async () => [],
@@ -69,6 +91,14 @@ describe('startHomebrewJob', () => {
     ...overrides,
   });
   const readStatus = (deps) => () => getHomebrewStatus({ deps });
+
+  it('refuses a stale direct request for an ignored package before launching brew', async () => {
+    const deps = baseDeps({ readIgnored: async () => ({ 'formula:wget': true }) });
+    deps.readStatus = readStatus(deps);
+    await expect(startHomebrewJob({ kind: 'upgrade', names: ['wget'], acknowledgeRisk: true, deps }))
+      .rejects.toMatchObject({ code: 'HOMEBREW_IGNORED', status: 409 });
+    expect(okStream).not.toHaveBeenCalled();
+  });
 
   it('warns before a breaking upgrade and goes ahead when the owner acknowledges it', async () => {
     const deps = baseDeps();
