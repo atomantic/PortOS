@@ -214,3 +214,35 @@ describe('POST /:id/scenes/:sceneId/split', () => {
     expect(saved.approvals.storyboard.values).toEqual(board.values);
   });
 });
+
+describe('timing patches against the cut moves', () => {
+  const patch = (sceneId, body) => request(app).patch(`/api/music-video/${project.id}/scenes/${sceneId}`).send(body);
+  const follow = () => projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current, storyboardId: 'board-example', storyboardSync: true } }));
+
+  // Uniquely catches a bare end patch on a storyboard-following video, which leaves a gap and that the next board edit undoes.
+  it('refuses a bare start or end on a video whose shots follow its storyboard and leaves the shots as they were', async () => {
+    const { scenes: [first, second] } = await projects.addProjectScenes(project.id, [{ startSec: 0, endSec: 5 }, { startSec: 5, endSec: 10 }]);
+    await follow();
+    const before = await projects.getProject(project.id);
+    for (const body of [{ endSec: 4 }, { startSec: 1 }, { startSec: 0, endSec: 4 }]) {
+      const refused = await patch(first.sceneId, body);
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('MUSIC_VIDEO_TIMING_VIA_CUT');
+      expect(refused.body.error).toContain('Start/End fields');
+    }
+    expect(await projects.getProject(project.id)).toEqual(before);
+    // Fields that are not timing still save, and the cut-move write is the way to change the cut.
+    expect((await patch(second.sceneId, { label: 'Renamed' })).status).toBe(200);
+  });
+
+  // Catches the guard reaching video that does not follow a storyboard, where Auto-arrange and the beat timeline send timing.
+  it('still takes a bare end on a plain video, and the cut move keeps the next shot joined', async () => {
+    const { scenes: [first, second] } = await projects.addProjectScenes(project.id, [{ startSec: 0, endSec: 5 }, { startSec: 5, endSec: 10 }]);
+    expect((await patch(first.sceneId, { endSec: 4 })).status).toBe(200);
+    await patch(first.sceneId, { endSec: 5 });
+    const moved = await request(app).post(`/api/music-video/${project.id}/scenes/${first.sceneId}/end`).send({ endSec: 4 });
+    expect(moved.status).toBe(200);
+    const [a, b] = (await projects.getProject(project.id)).scenes;
+    expect([a.sceneId, a.endSec, b.sceneId, b.startSec, b.endSec]).toEqual([first.sceneId, 4, second.sceneId, 4, 10]);
+  });
+});

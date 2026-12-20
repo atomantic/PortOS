@@ -16,6 +16,8 @@ import LyricWordCutPanel from '../LyricWordCutPanel.jsx';
 export default function ShotTimingTools({ board }) {
   const { project, locked, busy, treatment } = board;
   const scenes = project.scenes || [];
+  // The storyboard times synced shots, so a dragged cut would be refused; the shot's Start/End fields move it with the board.
+  const followsBoard = project.storyboardSync === true;
   return (
     <StageSection id="mv-board-plan" title="Shot timing" defaultOpen={scenes.length === 0}
       summary="Shot list, AI Plan, pacing, beat timeline, treatment">
@@ -32,9 +34,11 @@ export default function ShotTimingTools({ board }) {
         {project.audioAnalysis && scenes.length > 0 && (
           <fieldset disabled={locked} className="min-w-0 space-y-1">
             <h4 className="text-sm font-medium">Beat timeline</h4>
-            <p className="text-xs text-port-text-muted">Drag a cut to move it.</p>
+            <p className="text-xs text-port-text-muted">
+              {followsBoard ? "Shots follow the storyboard, so cuts move from each shot's Start and End fields." : 'Drag a cut to move it.'}
+            </p>
             <BeatTimeline audioAnalysis={project.audioAnalysis} scenes={scenes} lyricCues={project.lyricCues} narrativeEvents={project.composition?.narrativeEvents}
-              onCommit={board.commitSceneTiming} />
+              onCommit={followsBoard ? undefined : board.commitSceneTiming} />
           </fieldset>
         )}
         {/* The brief feeds the shot planner; the direction is applied per shot once they exist. */}

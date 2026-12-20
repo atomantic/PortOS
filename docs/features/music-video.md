@@ -136,6 +136,15 @@ they are. **Undo** restores the board as it was before the re-plan. Through the
 API, `POST /api/music-video/:id/plan` with `mode: "replace"` takes optional
 `sectionIndexes`; without them the whole song is re-planned.
 
+**Trim to clip** on a shot whose clip is shorter than its span moves the shot's
+cut like the End field does: the next shot starts at the new end, so no gap is
+left, and a linked storyboard is updated. On a video whose shots follow its
+storyboard, a bare `startSec` or `endSec` in `PATCH /api/music-video/:id/scenes/:sceneId`
+is refused with 409 `MUSIC_VIDEO_TIMING_VIA_CUT`; use the shot's Start and End
+fields (`POST .../scenes/:sceneId/start` and `/end`). **Re-cut to pacing** is
+likewise refused on such a video, because its new pieces would share one
+storyboard panel; split a shot from the shot editor instead.
+
 Save the visual guide and art direction before approving the storyboard. Include
 the timed choreography and energy plan in motion language, then record action,
 staging, camera, transitions and lyric anchors on the corresponding shots. Bind
