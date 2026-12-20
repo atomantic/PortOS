@@ -360,3 +360,33 @@ describe('tabletop bots and simulator', () => {
     expect(sim.result().flags.some((f) => f.startsWith('Seat 1 wins'))).toBe(true);
   });
 });
+
+describe('tabletop move.count references', () => {
+  const moveWithCount = (count) => spec((r) => {
+    r.setup = [{ op: 'move', from: 'deck', to: 'hand', count }];
+    return r;
+  });
+
+  it('reports an unknown zone in move.count and the engine refuses the spec', () => {
+    const rules = moveWithCount({ count: 'unknown_zone' });
+    expect(checkTabletopRules(rules, game)).toEqual([
+      expect.objectContaining({ path: 'setup[0].count.count', severity: 'error', message: 'Unknown zone "unknown_zone"' }),
+    ]);
+    expect(() => createTabletopEngine(rules, game)).toThrow(expect.objectContaining({ code: 'TABLETOP_RULES_INVALID' }));
+  });
+
+  it('reports an unknown resource in move.count and the engine refuses the spec', () => {
+    const rules = moveWithCount({ resource: 'unknown_resource' });
+    expect(checkTabletopRules(rules, game)).toEqual([
+      expect.objectContaining({ path: 'setup[0].count.resource', severity: 'error', message: 'Unknown resource "unknown_resource"' }),
+    ]);
+    expect(() => createTabletopEngine(rules, game)).toThrow(expect.objectContaining({ code: 'TABLETOP_RULES_INVALID' }));
+  });
+
+  it('accepts valid numeric, var, resource and count values on move.count', () => {
+    expect(checkTabletopRules(moveWithCount(1), game)).toEqual([]);
+    expect(checkTabletopRules(moveWithCount({ var: 'roll' }), game)).toEqual([]);
+    expect(checkTabletopRules(moveWithCount({ resource: 'vp' }), game)).toEqual([]);
+    expect(checkTabletopRules(moveWithCount({ count: 'deck' }), game)).toEqual([]);
+  });
+});
