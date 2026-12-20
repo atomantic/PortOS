@@ -13,6 +13,7 @@ import { getWritersRoomWork } from '../../services/apiWritersRoom';
 import { filmDefaultTake, filmScript, filmShotStatus } from '../../lib/filmScript.js';
 import { formatDateShort, formatDurationSec, plural, formatCount } from '../../lib/formatters';
 import { safeReadJsonStorage } from '../../lib/safeStorage.js';
+import { FILM_COVERAGE_SEGMENTS, filmLibrarySummary } from '../../lib/filmLibrarySummary.js';
 
 const events = [];
 
@@ -54,7 +55,7 @@ function FeaturedFilm({ work, resume }) {
   const script = path + '/script' + suffix;
   const version = data?.drafts?.find(item => item.id === data.activeDraftVersionId);
   return <section className="film-feature" aria-label="Featured film">
-    {poster && <img className="film-cover" key={poster.src} alt="" src={poster.src} onError={() => setFailed(prev => [...prev, poster.src])} />}
+    {poster && <MediaImage cover className="film-cover" key={poster.src} alt="" src={poster.src} onError={() => setFailed(prev => [...prev, poster.src])} />}
     <div className="film-feature-copy">
       <div className="film-eyebrow flex flex-wrap items-center gap-2"><Clapperboard size={16} />{resumeShot ? 'Continue working' : 'Recently updated'}
         {version && <span className="film-edition">{version.label}</span>}
@@ -94,11 +95,22 @@ function FeaturedFilm({ work, resume }) {
 function ProjectRow({ work }) {
   const path = filmPath(work);
   const Icon = work.kind === 'screenplay' ? Film : BookOpen;
+  const film = filmLibrarySummary(work.film);
   return <li className="film-project">
     <Link className="film-project-name" to={path}>
-      <span className="film-project-icon"><Icon size={20} /></span>
+      <span className="film-project-icon">{film?.poster
+        ? <MediaImage thumbnail alt="" src={film.poster} loading="lazy" className="h-full w-full rounded-[inherit] object-cover" />
+        : <Icon size={20} />}</span>
       <span className="min-w-0"><strong className="block break-words font-semibold">{work.title}</strong>
-        <span className="text-xs text-port-text-muted">{KIND_LABELS[work.kind]} · {plural(work.wordCount, 'word')}</span>
+        <span className="text-xs text-port-text-muted">{KIND_LABELS[work.kind]} · {plural(work.wordCount, 'word')}
+          {film && <> · <span className="tabular-nums">{formatDurationSec(film.runtimeSec)}</span></>}</span>
+        {film && <span className="mt-1 block max-w-xs">
+          <span className="flex h-1 gap-px overflow-hidden rounded bg-port-border" aria-hidden="true" data-testid="film-row-coverage">
+            {FILM_COVERAGE_SEGMENTS.map(({ id }) => film.byStatus[id] > 0 && <span key={id} data-status={id} style={{ flex: film.byStatus[id] }}
+              className={id === 'none' ? '' : id.endsWith('approved') ? 'bg-port-success' : 'bg-port-accent'} />)}
+          </span>
+          <span className="text-xs text-port-text-muted">{film.text}</span>
+        </span>}
       </span>
     </Link>
     <span className="film-status" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>

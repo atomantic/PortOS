@@ -68,6 +68,31 @@ export function markSunoSongMenu({ songId, menuSelector, readiness = false }) {
   return readiness ? 'ready' : true;
 }
 
+const SUNO_SONG_MENU_OPEN_MS = 2000;
+const SUNO_SONG_MENU_CLICKS = 15;
+
+/**
+ * Suno renders the button before it handles clicks. Retry only the marked
+ * song's toggle while it reports closed, never a menu action. Older buttons
+ * omit aria-expanded, so leave confirmation to the caller's item locator.
+ */
+export async function openMarkedSunoSongMenu(page, { timeoutMs = 60_000, remaining, signal } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  const budget = remaining ?? (() => Math.max(1, deadline - Date.now()));
+  const menu = page.locator('[data-portos-song-menu]');
+  const reportsOpen = page.locator('[data-portos-song-menu]:not([aria-expanded="false"])');
+  for (let click = 0; click < SUNO_SONG_MENU_CLICKS && !signal?.aborted; click += 1) {
+    await menu.click({ timeout: budget() });
+    try {
+      await reportsOpen.waitFor({ state: 'attached', timeout: Math.min(budget(), SUNO_SONG_MENU_OPEN_MS) });
+      return true;
+    } catch (err) {
+      if (err?.name !== 'TimeoutError' || budget() <= 1) throw err;
+    }
+  }
+  return false;
+}
+
 /**
  * Which song the open Download dialog is for, judged by the title its heading
  * quotes ("Download '<title>'"): `page` when that is the page's `h1` title,

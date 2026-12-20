@@ -16,6 +16,7 @@ function cacheCandidates({ installRoot, home, env }) {
   const specs = [
     [installRoot, 'data/cache', 'PortOS cache'],
     [installRoot, 'data/image-thumbnails', 'Image thumbnails'],
+    [installRoot, 'data/image-covers', 'Image covers'],
     [installRoot, 'data/video-thumbnails', 'Video thumbnails'],
     [installRoot, 'data/video-poster-thumbnails', 'Video poster thumbnails'],
     [installRoot, 'node_modules', 'PortOS dependencies'],

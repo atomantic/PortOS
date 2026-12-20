@@ -17,6 +17,7 @@ const effects = vi.hoisted(() => ({
   startMidiTranscription: vi.fn(async () => ({ jobId: 'midi-1', model: 'medium' })),
   startTrackMidiTranscription: vi.fn(async () => ({ jobId: 'midi-2', model: 'medium' })),
   startVocalSeparation: vi.fn(async () => ({ jobId: 'vocal-1' })),
+  startLayerVoiceIsolation: vi.fn(async () => ({ jobId: 'layer-voice-1' })),
   startLyricAlign: vi.fn(async () => ({ jobId: 'align-1' })),
   startLyricVerify: vi.fn(async () => ({ jobId: 'verify-1' })),
   probeLoraEffect: vi.fn(async () => ({ status: 'active' })),
@@ -99,6 +100,11 @@ vi.mock('../services/musicVideo/projects/projectAudio.js', () => ({
   analyzeProjectSong: vi.fn(async () => ({})),
 }));
 
+vi.mock('../services/musicVideo/audioLayerEdits/audioLayerIsolation.js', () => ({
+  startLayerVoiceIsolation: effects.startLayerVoiceIsolation,
+  cancelLayerIsolation: vi.fn(() => true),
+  attachLayerIsolationSseClient: vi.fn(() => true),
+}));
 vi.mock('../services/musicVideo/vocalSeparation.js', () => ({
   startVocalSeparation: effects.startVocalSeparation,
   cancelVocalSeparation: vi.fn(() => true),
@@ -162,6 +168,7 @@ const routes = [
   ['/api/music-video/proj-1/transcribe-midi', {}, effects.startMidiTranscription],
   ['/api/tracks/track-1/transcribe-midi', {}, effects.startTrackMidiTranscription],
   ['/api/music-video/proj-1/vocal-stem/separate', {}, effects.startVocalSeparation],
+  ['/api/music-video/proj-1/audio-layers/layer-1/isolate-voice', {}, effects.startLayerVoiceIsolation],
   ['/api/music-video/proj-1/lyrics/align', {}, effects.startLyricAlign],
   ['/api/music-video/proj-1/lyrics/verify', {}, effects.startLyricVerify],
   ['/api/loras/test-lora.safetensors/effect', {}, effects.probeLoraEffect],

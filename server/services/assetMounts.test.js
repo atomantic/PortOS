@@ -240,6 +240,23 @@ describe('the server-owned namespace terminators', () => {
     }
   });
 
+  it('serves a cached cover no larger than 1920 px, keeps a small source at its size, and 404s a bad name', async () => {
+    const big = await sharp({ create: { width: 2400, height: 1200, channels: 3, background: '#345678' } }).png().toBuffer();
+    writeFileSync(join(tempRoot, 'images/cover-big.png'), big);
+    const res = await request(app).get('/data/image-covers/cover-big.webp');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('image/webp');
+    expect(res.headers['cache-control']).toContain('max-age=86400');
+    expect(await sharp(join(tempRoot, 'image-covers/cover-big.webp')).metadata())
+      .toMatchObject({ format: 'webp', width: 1920, height: 960 });
+    expect((await request(app).get('/data/image-covers/tile.webp')).status).toBe(200);
+    expect(await sharp(join(tempRoot, 'image-covers/tile.webp')).metadata())
+      .toMatchObject({ width: 1024, height: 1024 });
+    for (const path of ['missing.webp', 'tile.png', 'nested/tile.webp', '..%2Ftile.webp']) {
+      expect((await request(app).get(`/data/image-covers/${path}`)).status).toBe(404);
+    }
+  });
+
   it('serves a small WebP of a video poster, regenerates it when the poster is replaced, and 404s without a source', async () => {
     const target = join(tempRoot, 'video-poster-thumbnails/poster.webp');
     const res = await request(app).get('/data/video-poster-thumbnails/poster.webp');
@@ -537,7 +554,7 @@ describe('the writers-room draft-body gate', () => {
 });
 
 describe('the paired-peer pull gate on /data/* mounts', () => {
-  const PEER_MOUNTS = ['images', 'image-thumbnails', 'image-refs', 'videos', 'video-thumbnails',
+  const PEER_MOUNTS = ['images', 'image-thumbnails', 'image-covers', 'image-refs', 'videos', 'video-thumbnails',
     'video-poster-thumbnails', 'music', 'audio', 'models', 'writers-room/works'];
   const asPeer = (peerId) => request(remoteRequestHandler((req, res) => {
     req.portosAuthContext = { enabled: true, authenticated: true, method: 'peer', peerId };
@@ -548,7 +565,7 @@ describe('the paired-peer pull gate on /data/* mounts', () => {
     app(req, res);
   }));
   const paths = {
-    images: 'probe.png', 'image-thumbnails': 'missing.webp', 'image-refs': 'r.png', videos: 'v.mp4',
+    images: 'probe.png', 'image-thumbnails': 'missing.webp', 'image-covers': 'missing.webp', 'image-refs': 'r.png', videos: 'v.mp4',
     'video-thumbnails': 'poster.jpg', 'video-poster-thumbnails': 'p.webp', music: 'm.mp3', audio: 'a.mp3',
     models: 'm.glb', 'writers-room/works': 'wr-work-1/drafts/d1.md',
   };

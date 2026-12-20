@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { imageThumbnailSrc } from './imageThumbnailSrc.js';
+import { imageCoverSrc, imageThumbnailSrc } from './imageThumbnailSrc.js';
 
 describe('imageThumbnailSrc', () => {
   it('maps gallery PNGs to image thumbnails', () => {
@@ -15,6 +15,15 @@ describe('imageThumbnailSrc', () => {
   it('leaves other sources, nested paths and queries unmapped', () => {
     for (const src of ['/data/video-thumbnails/a.png', '/data/video-thumbnails/a.jpg?x=1', '/data/video-thumbnails/n/a.jpg', '/data/videos/a.mp4', null, undefined]) {
       expect(imageThumbnailSrc(src)).toBeNull();
+    }
+  });
+});
+
+describe('imageCoverSrc', () => {
+  it('maps gallery PNGs to image covers and leaves everything else unmapped', () => {
+    expect(imageCoverSrc('/data/images/a.png')).toBe('/data/image-covers/a.webp');
+    for (const src of ['/data/video-thumbnails/a.jpg', '/data/images/a.png?x=1', '/data/images/n/a.png', null, undefined]) {
+      expect(imageCoverSrc(src)).toBeNull();
     }
   });
 });

@@ -420,6 +420,8 @@ export const generateBodySchema = z.object({
       wholeLine: z.boolean().optional(),
       // The shot card's "Note on the last take" chip: false leaves the last clip take's note out of this render.
       takeNote: z.boolean().optional(),
+      // The shot card's "People in frame" chip: false leaves the cast-lock addition out of this render.
+      castLock: z.boolean().optional(),
       // The shot card's "Start frame for layout only" (Grok): the frame is sent as a
       // scene reference instead of the locked first frame, so its people can take the references' likeness.
       startFrameLayout: z.boolean().optional(),

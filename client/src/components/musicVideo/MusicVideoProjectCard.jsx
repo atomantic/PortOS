@@ -232,6 +232,7 @@ function MusicVideoCardPreview({ name, preview, importedDraft, onDraftMediaChang
               className="w-full h-full object-cover"
               onLoadedData={() => onDraftMediaChange({ src: preview.src, available: true })}
               onError={() => onDraftMediaChange({ src: preview.src, available: false })} /> : <MediaImage
+              thumbnail
               src={preview.poster}
               alt={`${name} preview`}
               loading="lazy"
@@ -255,6 +256,7 @@ function MusicVideoCardPreview({ name, preview, importedDraft, onDraftMediaChang
         <>
           <div className="block w-full h-full">
             <MediaImage
+              thumbnail
               src={preview.src}
               fallbackSrc={preview.fallbackSrc}
               alt={`${name} frame`}

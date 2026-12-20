@@ -1,5 +1,6 @@
 /** Expose video generation, runtime setup and gallery operations under a shared API prefix. */
 
+import { grokRestrictedVideoStatus } from '../services/imageGen/grokCapability.js';
 import { checkHiggsfieldNewModels } from '../services/higgsfieldCatalogCheck.js';
 import { Router } from '../lib/http/index.js';
 import os from 'os';
@@ -102,6 +103,10 @@ const videoModelContext = async (loadedSettings = null) => {
     // wakes the display, re-introducing the exact GPU-watchdog contention the
     // sleep is there to avoid.
     displaySleepOnRender: isDisplaySleepEnabled(settings?.videoGen),
+    // What unattended Grok clip renders can do on this Mac (#24727); null while Grok is off.
+    grokRestrictedVideo: isVideoModeUsable(settings, 'grok')
+      ? await grokRestrictedVideoStatus({ bin: settings?.imageGen?.grok?.grokPath })
+      : null,
   };
 };
 

@@ -40,6 +40,15 @@ export function devArtifactStatus(artifact, stage) {
  * filter), `toolbar` adds controls under the header, `renderCardExtra(artifact)`
  * adds a line to each card, and `gridClassName` fits a narrow dock pane.
  */
+// MP4 tiles show the server's poster JPEG; when none could be made the route serves the video itself,
+// which an <img> rejects, so fall back to the paused-video thumbnail.
+function VideoTile({ src, fallbackSrc }) {
+  const [failed, setFailed] = useState(false);
+  return failed
+    ? <VideoArtifactThumbnail src={fallbackSrc} className="h-full w-full" />
+    : <img loading="lazy" src={src} alt="" onError={() => setFailed(true)} className="h-full w-full object-cover" />;
+}
+
 export default function DevArtifactsPanel({
   id = undefined, project, busy, onOpen, onUpload = null, onUseAsGuide = null, guideId = null, kinds = null, title = 'Development',
   emptyText = 'Check-in sheets, animatics and other working files', adapter = null, artifacts: shownArtifacts = null,
@@ -84,7 +93,7 @@ export default function DevArtifactsPanel({
         <ul className={gridClassName}>
           {artifacts.map((artifact) => {
             const Icon = owner.kindIcons[artifact.kind] || ImageIcon;
-            const thumbUrl = owner.fileUrl(artifact.id, artifact.version);
+            const thumbUrl = owner.fileUrl(artifact.id, artifact.version, { size: 'thumb' });
             const status = devArtifactStatus(artifact, project.castAndSets);
             const open = (artifact.notes || []).filter((n) => !n.resolvedAt).length;
             return (
@@ -94,7 +103,7 @@ export default function DevArtifactsPanel({
                   <span className="flex aspect-video items-center justify-center overflow-hidden rounded bg-port-bg">
                     {artifact.missing ? <span className="px-1 text-center text-[11px] text-port-warning">File missing on this machine</span>
                       : artifact.mimeType?.startsWith('image/') ? <img loading="lazy" src={thumbUrl} alt="" className="h-full w-full object-cover" />
-                      : artifact.mimeType === 'video/mp4' ? <VideoArtifactThumbnail src={thumbUrl} className="h-full w-full" />
+                      : artifact.mimeType === 'video/mp4' ? <VideoTile src={thumbUrl} fallbackSrc={owner.fileUrl(artifact.id, artifact.version)} />
                         : <Icon size={28} className="text-port-text-muted" aria-hidden="true" />}
                   </span>
                   <span className="block text-sm min-w-0 truncate" title={artifact.title}><span className="sr-only">Open </span>{artifact.title}</span>

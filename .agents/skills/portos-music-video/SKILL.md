@@ -23,8 +23,8 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 ## Known traps
 
 - **Codex stills run one at a time** by default (`imageGen.codex.parallelLimit` is 1). Queue them all and wait; raising the limit is the operator's choice.
-- **Pace Grok clips.** They share one quota and the queue cools down for a minute after a rate-limit signal. Send a few, check `GET /api/media-jobs`, then send more.
-- **Regenerate re-renders every image** of the Cast & Sets sheet (`POST /api/music-video/:id/cast-and-sets/regenerate`). To fix one image, send a note with `.../cast-and-sets/feedback` and use `.../feedback/render`.
+- **Grok clips share one quota.** Queue the batch and watch `GET /api/media-jobs`; the queue waits out a rate limit and retries a busy provider.
+- **Regenerate keeps edited and chosen images** (`POST /api/music-video/:id/cast-and-sets/regenerate`). With no `keys` it skips pinned (edited or chosen) images; naming a slot in `keys` re-renders it. To fix one image from a note, use `.../cast-and-sets/feedback` and `.../feedback/render`.
 - **`POST /api/video-gen` accepts JSON** with `sourceImageFile`; do not upload a file for a still already in the gallery.
 - A `422 MUSIC_VIDEO_MEDIA_POLICY` means the project's media mode forbids that asset kind. Change the mode on purpose, not to get past the error.
 

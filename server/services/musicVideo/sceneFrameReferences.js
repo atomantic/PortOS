@@ -98,6 +98,7 @@ export async function buildSceneFrameGenerateBody(project, scene, input = {}) {
       castInputs: resolved.castInputs,
       ...(resolved.refine && input.includeReferences === false ? { includeReferences: false } : {}),
       ...(slot === 'end' ? { slot: 'end' } : {}),
+      ...(input.takeNote === false ? { takeNote: false } : {}),
       ...(input.revisionId ? { revisionId: input.revisionId } : {}),
       ...(input.select ? { replaceSelection: true, expectedSelection: selected || null } : {}),
       ...(input.thenClip ? { thenClip: input.thenClip } : {}),

@@ -56,6 +56,14 @@ export default function useMusicVideoWorkspaceNavigation({
     if (version && version !== openArtifactRecord?.version) next.set('v', String(version)); else next.delete('v');
     return next;
   });
+  const compareVersion = Number(searchParams.get('vs')) || null;
+  // `version` omitted keeps the shown version; "Compare with previous" sets both at once.
+  const setCompareVersion = (vs, version) => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (vs) next.set('vs', String(vs)); else next.delete('vs');
+    if (version) { if (version !== openArtifactRecord?.version) next.set('v', String(version)); else next.delete('v'); }
+    return next;
+  });
   // ---- stage plumbing -------------------------------------------------------
   // A header action that lands on a control (Attach a track, Set up production)
   // scrolls to and focuses it once its stage has rendered.
@@ -127,6 +135,6 @@ export default function useMusicVideoWorkspaceNavigation({
   };
   return { routeSceneId, sceneStage, activeStage, contactSheetOpen, setContactSheetOpen, contactSheetPendingOnly,
     setContactSheetPendingOnly, openArtifact, closeArtifact, openArtifactRecord,
-    artifactVersion, setArtifactVersion, location, setReadyStage, editShot, goToStage,
+    artifactVersion, setArtifactVersion, compareVersion, setCompareVersion, location, setReadyStage, editShot, goToStage,
     settingsTab, setSettingsTab, openHeaderSettings, routeArtifactId, navigate };
 }

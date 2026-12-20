@@ -6,6 +6,8 @@
 
 import { assertCancelResult } from '../../lib/cancelResponse.js';
 import {
+  musicVideoAudioLayerDuplicateSchema,
+  musicVideoAudioLayerSplitSchema,
   musicVideoAudioLayerUploadQuerySchema,
   musicVideoAudioTimingApplySchema,
   musicVideoAudioTimingPreviewSchema,
@@ -119,6 +121,38 @@ router.post('/:id/audio-layers', (req, res, next) => {
     tempPath: req.file.path, originalName: req.file.originalname, startSec: res.locals.audioLayerQuery.startSec ?? 0,
   });
   res.json({ project: await presentProjectForRead(project), layer });
+}));
+
+// Layer edits answer with the board edit result (undoable with Undo). Split shares the stored file between
+// the halves; the file goes only when no layer of any project still names it (see the PATCH route).
+router.post('/:id/audio-layers/:layerId/split', asyncHandler(async (req, res) => {
+  const { atSec } = validateRequest(musicVideoAudioLayerSplitSchema, req.body ?? {});
+  const { splitProjectAudioLayer } = await import('../../services/musicVideo/audioLayerEdits/audioLayerEdits.js');
+  res.json(await splitProjectAudioLayer(req.params.id, req.params.layerId, atSec));
+}));
+router.post('/:id/audio-layers/:layerId/duplicate', asyncHandler(async (req, res) => {
+  const { atSec } = validateRequest(musicVideoAudioLayerDuplicateSchema, req.body ?? {});
+  const { duplicateProjectAudioLayer } = await import('../../services/musicVideo/audioLayerEdits/audioLayerEdits.js');
+  res.status(201).json(await duplicateProjectAudioLayer(req.params.id, req.params.layerId, atSec ?? null));
+}));
+router.post('/:id/audio-layers/:layerId/use-original', asyncHandler(async (req, res) => {
+  const { useOriginalProjectAudioLayer } = await import('../../services/musicVideo/audioLayerEdits/audioLayerEdits.js');
+  res.json(await useOriginalProjectAudioLayer(req.params.id, req.params.layerId));
+}));
+// User-started voice isolation of one layer (Demucs, provisioned on demand like the song's): a tracked job with progress and cancel.
+router.post('/:id/audio-layers/:layerId/isolate-voice', asyncHandler(async (req, res) => {
+  const { startLayerVoiceIsolation } = await import('../../services/musicVideo/audioLayerEdits/audioLayerIsolation.js');
+  res.status(202).json(await startLayerVoiceIsolation(req.params.id, req.params.layerId));
+}));
+router.get('/audio-layer-isolation/:jobId/events', asyncHandler(async (req, res) => {
+  const { attachLayerIsolationSseClient } = await import('../../services/musicVideo/audioLayerEdits/audioLayerIsolation.js');
+  if (!attachLayerIsolationSseClient(req.params.jobId, res)) {
+    throw new ServerError('Voice isolation job not found or expired', { status: 404, code: 'NOT_FOUND' });
+  }
+}));
+router.post('/audio-layer-isolation/:jobId/cancel', asyncHandler(async (req, res) => {
+  const { cancelLayerIsolation } = await import('../../services/musicVideo/audioLayerEdits/audioLayerIsolation.js');
+  res.json(assertCancelResult(cancelLayerIsolation(req.params.jobId), { notFoundMessage: 'Voice isolation job not found' }));
 }));
 
 // Lazy import: the demucs runner pulls spawn/venv helpers only this endpoint needs.

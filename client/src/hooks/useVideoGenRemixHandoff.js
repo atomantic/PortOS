@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getVideoHistoryItem } from '../services/apiImageVideo.js';
 import { finishTargetForRecord } from '../lib/videoFinish.js';
-import { MUSIC_VIDEO_FILING_PARAM, musicVideoOf } from '../lib/musicVideoFiling';
+import { musicVideoShotParamsOf } from '../lib/musicVideoFiling';
 import useMediaPreviewActions from './useMediaPreviewActions';
 
 /**
@@ -32,9 +32,10 @@ export function useVideoGenRemixHandoff({
     const raw = item?.raw || item;
     if (!raw) return;
     applyRemix(raw);
-    // A clip made for a music video keeps its remix in that video's collection.
-    const projectId = musicVideoOf(raw);
-    if (projectId) setSearchParams((prev) => { const n = new URLSearchParams(prev); n.set(MUSIC_VIDEO_FILING_PARAM, projectId); return n; }, { replace: true });
+    // A clip made for a music video keeps its remix in that video's collection, and for its shot
+    // the remix returns as a candidate take (#24722).
+    const filing = musicVideoShotParamsOf(raw);
+    if (filing.musicVideo) setSearchParams((prev) => { const n = new URLSearchParams(prev); for (const [param, value] of Object.entries(filing)) n.set(param, value); return n; }, { replace: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [applyRemix, setSearchParams]);
 

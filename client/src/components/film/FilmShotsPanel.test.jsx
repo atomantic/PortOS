@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { filmSrt } from '../../lib/filmScript.js';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { FilmShotsPanel } from './FilmBoard.jsx';
+import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 
 const scene = (sceneId, startSec) => ({
   sceneId, startSec, endSec: startSec + 4, estimated: false, direction: '', heading: sceneId,

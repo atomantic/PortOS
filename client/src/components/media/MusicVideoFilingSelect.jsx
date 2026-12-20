@@ -1,7 +1,7 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useSearchParams } from '../../lib/router/index.js';
 import { listMusicVideoProjectPicker } from '../../services/apiMusicVideo.js';
-import { MUSIC_VIDEO_FILING_PARAM } from '../../lib/musicVideoFiling.js';
+import { MUSIC_VIDEO_FILING_PARAM, withoutMusicVideoShot } from '../../lib/musicVideoFiling.js';
 import useListResource from '../../hooks/useListResource.js';
 import ListLoadError from '../ui/ListLoadError.jsx';
 
@@ -19,9 +19,9 @@ export default function MusicVideoFilingSelect({ id = 'media-gen-music-video', d
   const value = searchParams.get(MUSIC_VIDEO_FILING_PARAM) || '';
   const { items: projects, state, error, retry } = useListResource(fetchProjects);
   const pick = (projectId) => setSearchParams((previous) => {
-    const next = new URLSearchParams(previous);
+    // A shot belongs to the video it was named under, so a new pick drops it.
+    const next = withoutMusicVideoShot(previous);
     if (projectId) next.set(MUSIC_VIDEO_FILING_PARAM, projectId);
-    else next.delete(MUSIC_VIDEO_FILING_PARAM);
     return next;
   }, { replace: true });
   if (state === 'error') return <ListLoadError what="music videos" error={error} onRetry={retry} />;

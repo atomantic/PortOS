@@ -120,6 +120,24 @@ export const uploadMusicVideoAudioLayer = (id, file, { startSec = 0, ...options 
   return request(`/music-video/${encodeURIComponent(id)}/audio-layers?${new URLSearchParams({ startSec: at })}`, { method: 'POST', body, ...options });
 };
 
+// Split a layer at song time `atSec` → { layers: [first, second], edit }; duplicate it at `atSec` → { layer, edit }.
+// Both answer a board edit result (apply it with applyMusicVideoEdit) and are undone by the board's Undo.
+export const splitMusicVideoAudioLayer = (id, layerId, atSec, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/audio-layers/${encodeURIComponent(layerId)}/split`, { method: 'POST', body: JSON.stringify({ atSec }), ...options });
+export const duplicateMusicVideoAudioLayer = (id, layerId, atSec, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/audio-layers/${encodeURIComponent(layerId)}/duplicate`, { method: 'POST', body: JSON.stringify({ atSec }), ...options });
+// Switch a voice-isolated layer back to the file it was isolated from → { layer, edit }.
+export const restoreMusicVideoAudioLayerOriginal = (id, layerId, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/audio-layers/${encodeURIComponent(layerId)}/use-original`, { method: 'POST', body: '{}', ...options });
+// Isolate the voice in a layer's file with demucs (first run installs it). Kickoff resolves to { jobId };
+// the terminal `complete` frame carries the updated project and the layer.
+export const isolateMusicVideoAudioLayerVoice = (id, layerId, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/audio-layers/${encodeURIComponent(layerId)}/isolate-voice`, { method: 'POST', body: '{}', ...options });
+export const musicVideoLayerIsolationEventsUrl = (jobId) =>
+  `/api/music-video/audio-layer-isolation/${encodeURIComponent(jobId)}/events`;
+export const cancelMusicVideoLayerIsolation = (jobId, options = {}) =>
+  request(`/music-video/audio-layer-isolation/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', ...options });
+
 // ---- Audio → MIDI transcription (MuScriptor) ----
 // Transcribe the project's source audio into a .mid via the local MuScriptor
 // sidecar. Kickoff resolves to { jobId, model } (503 with an install hint when

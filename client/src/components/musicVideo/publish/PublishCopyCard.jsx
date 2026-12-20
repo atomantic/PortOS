@@ -65,6 +65,35 @@ function CopyField({ id, field, platformLabel, initial, onSave }) {
   );
 }
 
+// The main post field of each platform that "Use my notes as the posts" fills (Suno reuses YouTube's).
+const NOTES_TARGETS = [
+  { platform: 'youtube', key: 'description' }, { platform: 'shorts', key: 'description' },
+  { platform: 'x', key: 'hook' }, { platform: 'linkedin', key: 'post' }, { platform: 'facebook', key: 'post' },
+  { platform: 'tiktok', key: 'caption' }, { platform: 'instagram', key: 'caption' },
+];
+
+// Copies the notes verbatim into empty main post fields; returns the patch and the words for what happened.
+export function planNotesAsPosts(notes, copy, platforms) {
+  const patch = {};
+  const skipped = [];
+  let filled = 0;
+  let kept = 0;
+  for (const { platform, key } of NOTES_TARGETS) {
+    if (!platforms.includes(platform)) continue;
+    const field = PUBLISH_FIELDS.find((f) => f.platform === platform).fields.find((f) => f.key === key);
+    if (fieldValue(copy, platform, field).trim()) { kept += 1; continue; }
+    if (field.max && notes.length > field.max) {
+      skipped.push(`${PUBLISH_FIELDS.find((f) => f.platform === platform).label} skipped: ${notes.length} characters, limit ${field.max}.`);
+      continue;
+    }
+    patch[platform] = { [key]: notes };
+    filled += 1;
+  }
+  const parts = [`Filled ${filled} ${filled === 1 ? 'post' : 'posts'}.`];
+  if (kept) parts.push(`Left ${kept} that already had text.`);
+  return { patch, filled, message: [...parts, ...skipped].join(' ') };
+}
+
 function copyIncludeRows(project, kit) {
   // Same filter as the server's timedLines: only cues with text and a start time reach the writer.
   const lyricLines = (project?.lyricCues || [])
@@ -143,6 +172,13 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
     length,
     ...(replaceEdited ? { replaceEdited: true } : {}),
   }, showReplaceConfirmation);
+  const [notesMessage, setNotesMessage] = useState('');
+  const useNotesAsPosts = () => {
+    const shown = copyFields.map(({ platform }) => platform);
+    const plan = planNotesAsPosts(notes, kit.copy, shown);
+    setNotesMessage(plan.message);
+    if (plan.filled) save(plan.patch);
+  };
   const onDraft = () => (editedSinceDraft ? showReplaceConfirmation() : draft());
 
   return (
@@ -159,6 +195,11 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
         <LimitedTextarea id={idFor('notes')} value={notes} limit={COPY_NOTE_LIMIT} rows={4} onChange={(e) => fields.update('notes', e.target.value)}
           onBlur={() => fields.commit('notes', value => save({ notes: value }))}
           className="w-full bg-port-bg border border-port-border rounded px-1.5 py-1 text-xs" />
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={useNotesAsPosts} disabled={!notes.trim() || publishKit.saving || platformsUnknown || noPlatforms || isTextOverLimit(notes, COPY_NOTE_LIMIT)}
+            className="bg-port-card border border-port-border disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">Use my notes as the posts</button>
+          {notesMessage && <p role="status" className="text-[11px] text-port-text-muted">{notesMessage}</p>}
+        </div>
       </div>
       <div className="grid sm:grid-cols-2 gap-2">
         <div>

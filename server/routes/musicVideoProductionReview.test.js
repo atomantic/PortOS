@@ -109,8 +109,13 @@ describe('human-reviewed Music Video workflow', () => {
     const full = await request(app).get(base);
     expect(full.body.renderDependencyState.status).toBe('current');
     expect(full.body.productionReadiness).toMatchObject({ art: { approved: true }, storyboard: { approved: true } });
-    expect(full.body.productionReview.approvalHistory).toHaveLength(2);
-    expect(Object.keys(full.body.productionReview.reviewedRevisions)).toHaveLength(2);
+    expect(full.body.productionReview).not.toHaveProperty('approvalHistory');
+    expect(full.body.productionReview).not.toHaveProperty('reviewedRevisions');
+    for (const approval of Object.values(full.body.productionReview.approvals)) expect(approval).not.toHaveProperty('inputs');
+    const archive = await request(app).get(`${base}/review-history`);
+    expect(archive.status).toBe(200);
+    expect(archive.body.approvalHistory).toHaveLength(2);
+    expect(Object.keys(archive.body.reviewedRevisions)).toHaveLength(2);
     const summary = async () => {
       const response = await request(app).get('/api/music-video?summary=1&limit=500');
       expect(response.status).toBe(200);
@@ -124,6 +129,32 @@ describe('human-reviewed Music Video workflow', () => {
       revisions: [{ id: 'synthetic-revision', status: 'open', sections: [] }],
     } }));
     expect(await summary()).toMatchObject({ runAwaiting: true });
+  });
+
+  it('keeps the archived review history when the open project is saved from and commented on', async () => {
+    expect((await approve('art')).status).toBe(200);
+    const before = (await store.getProject(project.id)).productionReview;
+    expect(Object.keys(before.reviewedRevisions).length).toBeGreaterThan(0);
+    expect(before.approvalHistory).toHaveLength(1);
+
+    const open = await request(app).get(base);
+    expect(open.body.productionReview).not.toHaveProperty('reviewedRevisions');
+    // An unrelated edit written from the slim open project, then a review comment.
+    expect((await request(app).patch(base).send({ name: 'Renamed from the open project' })).status).toBe(200);
+    const basis = open.body.productionReadiness.basis.storyboard;
+    const comment = await request(app).post(`${base}/production-review/feedback`)
+      .send({ stage: 'storyboard', target: 'Shot 1', text: 'Hold longer', decision: 'comment', basis });
+    expect(comment.status).toBe(200);
+
+    const after = await store.getProject(project.id);
+    expect(after.name).toBe('Renamed from the open project');
+    expect(after.productionReview.feedback).toHaveLength(1);
+    expect(after.productionReview.approvalHistory).toEqual(before.approvalHistory);
+    expect(Object.keys(after.productionReview.reviewedRevisions)).toEqual(expect.arrayContaining(Object.keys(before.reviewedRevisions)));
+    expect(after.productionReview.approvals.art.inputs ?? after.productionReview.approvals.art).toEqual(before.approvals.art.inputs ?? before.approvals.art);
+    const archive = await request(app).get(`${base}/review-history`);
+    expect(archive.body.approvalHistory).toEqual(before.approvalHistory);
+    expect((await request(app).get(`${base}/review-history`.replace(project.id, 'missing'))).status).toBe(404);
   });
 
   it('drafts storyboard shots for planned scenes, taking camera and transition from the Cast & Sets world', async () => {
@@ -607,7 +638,7 @@ describe('human-reviewed Music Video workflow', () => {
     expect(feedback.body.readiness.proof.problems.join(' ')).toContain('Keep the figure');
     await save({ ...draft, storyboard: draft.storyboard.map(shot => ({ ...shot, staging: 'Figure behind doorway' })) });
     const revised = await read();
-    expect(revised.body.project.productionReview.reviewedRevisions[entry.basis].draft.storyboard[0].staging).toBe('Figure foreground, doorway behind');
+    expect((await store.getProject(project.id)).productionReview.reviewedRevisions[entry.basis].draft.storyboard[0].staging).toBe('Figure foreground, doorway behind');
     expect(revised.body.project.productionReview.feedback.at(-1).resolvedAt).toBeUndefined();
     expect(revised.body.readiness.art.approved).toBe(true);
     // The approved board stays approved for shot wording edits; the proof must still be reviewed again.
@@ -621,7 +652,7 @@ describe('human-reviewed Music Video workflow', () => {
     const imported = await read();
     expect(imported.body.project.productionReview.feedback).toHaveLength(2);
     expect(imported.body.project.productionReview.feedback.at(-1).resolution).toBe(resolution.resolution);
-    expect(imported.body.project.productionReview.reviewedRevisions[entry.basis]).toBeTruthy();
+    expect((await store.getProject(project.id)).productionReview.reviewedRevisions[entry.basis]).toBeTruthy();
   });
 
   it('exposes no submit route for an external post, including forged approval and agent credentials', async () => {
