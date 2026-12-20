@@ -155,6 +155,7 @@ export default function Apps() {
           steps={op.steps}
           error={op.error}
           completed={op.completed}
+          cancelled={op.cancelled}
           restarting={restarting && op.appId === PORTOS_APP_ID}
           onDismiss={op.error || op.completed ? () => dismiss(op.appId) : null}
         />

@@ -341,3 +341,66 @@ describe('useAppOperation — scoped onComplete callback', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('useAppOperation — deploy lifecycle', () => {
+  beforeEach(() => {
+    socketHandlers.clear();
+    emitted.length = 0;
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  const fire = (event, payload) => act(() => socketHandlers.get(event)(payload));
+  const op = (result) => result.current.operations[0];
+
+  it('tracks live deploy status as a deploy, even before the active snapshot arrives', () => {
+    const { result } = renderHook(() => useAppOperation());
+    fire('app:deploy:status', { appId: 'app-a', phase: 'build', message: 'Building' });
+    expect(op(result)).toMatchObject({ type: 'deploy', steps: [expect.objectContaining({ step: 'build', status: 'running' })] });
+    fire('app:deploy:status', { appId: 'app-a', phase: 'complete', message: 'Done' });
+    expect(op(result).steps).toEqual([
+      expect.objectContaining({ step: 'build', status: 'running' }),
+      expect.objectContaining({ step: 'complete', status: 'done' }),
+    ]);
+  });
+
+  it('keeps a successful deploy across the empty active snapshot, fires onComplete, then clears it', () => {
+    vi.useFakeTimers();
+    const onComplete = vi.fn();
+    const { result } = renderHook(() => useAppOperation({ onComplete }));
+    fire('app:operations:active', { operations: [{ appId: 'app-a', appName: 'A', type: 'deploy', steps: [] }] });
+    fire('app:deploy:complete', { appId: 'app-a', success: true, code: 0, cancelled: false, timedOut: false });
+    fire('app:operations:active', { operations: [] });
+    expect(op(result)).toMatchObject({ type: 'deploy', completed: true, error: null });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(result.current.operations).toEqual([]);
+  });
+
+  it.each([
+    ['failure', { success: false, code: 1, error: 'exit 1' }, 'exit 1', false],
+    ['timeout', { success: false, timedOut: true }, 'Deploy timed out', false],
+    ['cancellation', { success: false, cancelled: true }, 'Deploy cancelled', true],
+  ])('preserves a deploy %s across the empty active snapshot', (_n, payload, error, cancelled) => {
+    const onComplete = vi.fn();
+    const { result } = renderHook(() => useAppOperation({ onComplete }));
+    fire('app:operations:active', { operations: [{ appId: 'app-a', appName: 'A', type: 'deploy', steps: [] }] });
+    fire('app:deploy:complete', { appId: 'app-a', ...payload });
+    fire('app:operations:active', { operations: [] });
+    expect(op(result)).toMatchObject({ type: 'deploy', completed: false, error, cancelled });
+    expect(result.current.isOperating).toBe(false);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a deploy error frame and re-syncs on a duplicate dispatch without failing the run', () => {
+    const { result } = renderHook(() => useAppOperation());
+    fire('app:operations:active', { operations: [{ appId: 'app-a', appName: 'A', type: 'deploy', steps: [] }] });
+    fire('app:deploy:error', { appId: 'app-a', duplicate: true, message: 'already deploying' });
+    expect(mockToast.error).toHaveBeenCalledWith('already deploying');
+    expect(emitted.some(e => e.event === 'app:operations:list')).toBe(true);
+    expect(op(result).error).toBeNull();
+    fire('app:deploy:error', { appId: 'app-a', message: 'boom' });
+    expect(op(result)).toMatchObject({ type: 'deploy', error: 'boom' });
+  });
+});

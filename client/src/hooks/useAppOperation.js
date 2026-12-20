@@ -86,10 +86,10 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
       return live.length === 1 ? live[0].appId : null;
     };
 
-    const patch = (data, updater) => setOperations(prev => {
+    const patch = (data, updater, fallbackType = 'update') => setOperations(prev => {
       const appId = resolveAppId(data, prev);
       if (!appId || !inScope(appId)) return prev;
-      const current = prev[appId] || { appId, appName: null, type: 'update', steps: [] };
+      const current = prev[appId] || { appId, appName: null, type: fallbackType, steps: [] };
       return { ...prev, [appId]: updater(current) };
     });
 
@@ -174,6 +174,40 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
       }
     };
 
+    // Deploy frames carry `phase` rather than `step`, and a failed deploy ends in
+    // `app:deploy:error` or a `success: false` completion instead of the update
+    // frames' shapes, so they get their own handlers.
+    const onDeployStatus = (data) => {
+      const complete = data?.phase === 'complete';
+      patch(data, current => ({
+        ...current,
+        steps: mergeStep(current.steps, { step: data?.phase ?? 'deploy', status: complete ? 'done' : 'running', message: data?.message, timestamp: data?.timestamp })
+      }), 'deploy');
+    };
+
+    const onDeployError = (data) => {
+      if (data?.duplicate) {
+        toast.error(data.message || 'That operation is already running');
+        socket.emit('app:operations:list');
+        return;
+      }
+      patch(data, current => ({ ...current, error: data?.message || 'Deploy failed' }), 'deploy');
+    };
+
+    const onDeployComplete = (data) => {
+      patch(data, current => {
+        if (data?.success === true) return { ...current, completed: true, error: null, cancelled: false };
+        const reason = data?.cancelled ? 'Deploy cancelled' : data?.timedOut ? 'Deploy timed out' : 'Deploy failed';
+        return { ...current, cancelled: Boolean(data?.cancelled), error: data?.error || current.error || reason };
+      }, 'deploy');
+      const appId = data?.appId || scopeAppId;
+      if (appId && inScope(appId)) {
+        clearTimeout(clearTimersRef.current[appId]);
+        clearTimersRef.current[appId] = setTimeout(() => drop(appId), CLEAR_DELAY_MS);
+        onCompleteRef.current?.();
+      }
+    };
+
     const requestActive = () => socket.emit('app:operations:list');
 
     const stopOperationsActive = subscribeSocketEvent('app:operations:active', onActive);
@@ -183,6 +217,9 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
     const stopStandardizeStep = subscribeSocketEvent('app:standardize:step', onStep);
     const stopStandardizeError = subscribeSocketEvent('app:standardize:error', onError);
     const stopStandardizeComplete = subscribeSocketEvent('app:standardize:complete', onDone);
+    const stopDeployStatus = subscribeSocketEvent('app:deploy:status', onDeployStatus);
+    const stopDeployError = subscribeSocketEvent('app:deploy:error', onDeployError);
+    const stopDeployComplete = subscribeSocketEvent('app:deploy:complete', onDeployComplete);
     const stopConnect = subscribeSocketEvent('connect', requestActive);
     // The socket is normally connected long before this page mounts, so the
     // server's connect-time push already fired — ask for the set again.
@@ -196,6 +233,9 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
       stopStandardizeStep();
       stopStandardizeError();
       stopStandardizeComplete();
+      stopDeployStatus();
+      stopDeployError();
+      stopDeployComplete();
       stopConnect();
     };
   }, [arm, watchable, scopeAppId, drop]);
@@ -233,6 +273,7 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
     errorCode: primary?.errorCode ?? null,
     errorContext: primary?.errorContext ?? null,
     completed: primary?.completed ?? false,
+    cancelled: primary?.cancelled ?? false,
     operatingAppId: primary?.appId ?? null,
     operatingAppName: primary?.appName ?? null,
     operationType: primary?.type ?? null,
