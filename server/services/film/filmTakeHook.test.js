@@ -116,8 +116,8 @@ describe('filmTakeHook', () => {
     watch.stop();
     const after = await getWorkWithBody(workId);
     expect(after.manifest.activeDraftVersionId).toBe(descendantId);
-    expect(after.body).toContain('[[SHOT cabin 2s]]\n[[TAKE late-still.png | Image Gen still]]');
-    expect(after.body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE late-clip.mp4 | Video Gen clip]]');
+    expect(after.body).toContain('[[SHOT cabin 2s]]\n[[TAKE late-still.png | Still 1]]');
+    expect(after.body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE late-clip.mp4 | Clip 1]]');
     expect(watch.events).toEqual([]);
   });
 
@@ -126,7 +126,7 @@ describe('filmTakeHook', () => {
     await snapshotDraft(workId);
     await snapshotDraft(workId);
     await completed('image', { workId, draftId, shotId: 'cabin' }, { id: 'chain-still' });
-    expect(await savedBody(workId)).toContain('[[TAKE chain-still.png | Image Gen still]]');
+    expect(await savedBody(workId)).toContain('[[TAKE chain-still.png | Still 1]]');
   });
 
   it('files nothing and announces one skip when the active version is not a descendant', async () => {
