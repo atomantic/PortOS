@@ -73,6 +73,14 @@ export const EXCLUSIVE_CAPTURE_TESTS = [
   'routes/musicVideoRichAuthoring.browser.test.js',
 ];
 
+// Whole-tree guard runners, relative to server/. pregateStages shares these on
+// one macOS slot; keep them here as the single list.
+export const GUARD_AGGREGATE_RUNNERS = Object.freeze([
+  'test/guards/modules.guard.test.js',
+  'test/guards/repo.guard.test.js',
+  'test/guards/runtime.guard.test.js',
+]);
+
 // Cutover's real subprocess proof has a four-second test budget. A retained
 // concurrent-run failure spent 3.746 seconds on startup/module import alone
 // (#9368). Isolate that resource-sensitive contract without changing its
@@ -99,9 +107,7 @@ export const EXCLUSIVE_TESTS = [
   '../scripts/ci-test-plan.test.js',
   // Whole-tree scans compete for filesystem and CPU time with ordinary suites.
   // Let each aggregate guard keep its existing deadlines on the quiet worker.
-  'test/guards/modules.guard.test.js',
-  'test/guards/repo.guard.test.js',
-  'test/guards/runtime.guard.test.js',
+  ...GUARD_AGGREGATE_RUNNERS,
   // The real dependency walk and nested launcher lifecycle keep their deadlines
   // after parallel work has drained (#22730).
   '../scripts/lib/testMemo.disk.test.js',

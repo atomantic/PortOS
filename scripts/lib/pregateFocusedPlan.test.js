@@ -478,13 +478,12 @@ describe('focused CLI selection', () => {
     write('scripts/ensure-deps.js', 'export {};\n');
     write('scripts/ensure-deps.js', `${readFileSync(join(fixture.root, 'scripts/ensure-deps.js'), 'utf8')} `);
     write('server/lib/expensive.test.js', 'export const serverFixture = true;\n');
-    const slotGuards = ['server/test/guards/repo.guard.test.js', 'server/test/guards/runtime.guard.test.js'];
+    const slotGuards = ['server/test/guards/modules.guard.test.js', 'server/test/guards/repo.guard.test.js', 'server/test/guards/runtime.guard.test.js'];
     const serverFiles = [
       'scripts/ensure-deps.test.js',
       'scripts/generate-prompt-stage-call-sites.test.js',
       'server/lib/expensive.test.js',
       'server/lib/socketEventInventory.test.js',
-      'server/test/guards/modules.guard.test.js',
     ];
     const clientFiles = [clientTest, clientGuard];
     const sharedSlot = process.platform === 'darwin' && !process.env.CI;

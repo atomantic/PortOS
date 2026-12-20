@@ -1555,20 +1555,20 @@ describe('browser shard pre-filter (#24522)', () => {
     });
 
     it('plans each shard the way the browser job does, before either workspace is installed', () => {
-      const plan = vi.fn(({ shard }) => ({ run: shard.index === 1 ? [] : [GREYBOX] }));
+      const plan = vi.fn(() => ({ run: [GREYBOX] }));
       const memoDir = memoWith();
       const remaining = browserShardsRemaining(input({ memoDir, plan, profile: 'smoke' }));
       expect([...remaining]).toEqual([[1, 0], [2, 1]]);
-      expect(plan).toHaveBeenCalledTimes(2);
-      const call = plan.mock.calls[1][0];
+      expect(plan).toHaveBeenCalledTimes(1);
+      const call = plan.mock.calls[0][0];
       expect(call).toMatchObject({
-        scope: 'server', mode: 'files', memoDir, shard: { index: 2, count: 2 }, requireToolVersions: true,
+        scope: 'server', mode: 'files', memoDir, requireToolVersions: true,
         planBeforeClientSetup: true, planBeforeServerSetup: true,
       });
+      expect(call.shard).toBeUndefined();
       expect(call.repoFiles).toEqual([FILM_LOOK, GREYBOX]);
       expect(call.caseFilter).toEqual(['--testNamePattern=^(?!.*\\[fidelity\\]).*$']);
       expect(call.acceptVerdictsFrom.map(({ label }) => label)).toEqual(['full profile']);
-      expect(call.shardSlice([FILM_LOOK, GREYBOX], { index: 1, count: 2 })).toEqual(browserShardSlice([FILM_LOOK, GREYBOX], { index: 1, count: 2 }, 'smoke'));
     });
 
     it('prunes the shard whose suite has a recorded green verdict and keeps the one that does not', () => {
