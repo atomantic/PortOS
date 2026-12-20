@@ -453,6 +453,44 @@ describe('Cast & Sets check-in', () => {
     expect(jobs).toHaveLength(before);
   });
 
+  it('resumes a failed stage with every image done straight to review, and a chosen image is accepted without a plan', async () => {
+    const project = await seed();
+    await request(app).post(`/api/music-video/${project.id}/cast-and-sets`).send({});
+    await runTo(project.id, 'review');
+    await projects.mutateProjectRecord(project.id, (record) => ({ project: { ...record, castAndSets: { ...record.castAndSets,
+      status: 'failed', processId: 'old-process' } } }));
+    expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/resume`).send({})).status).toBe(202);
+    const resumed = (await current(project.id)).castAndSets;
+    expect(resumed.status).toBe('review');
+    expect(resumed.feedbackRenderPlan).toBeFalsy();
+    onDisk('chosen-gallery.png');
+    const selected = await request(app).post(`/api/music-video/${project.id}/cast-and-sets/use-image`).send({ key: 'character', imageId: 'chosen-gallery.png' });
+    expect(selected.status).toBe(202);
+    await service.__settleCastAndSetsForTests();
+    expect((await current(project.id)).castAndSets.images.character.imageId).toBe('chosen-gallery.png');
+  });
+
+  it('renders a resume plan of failed images without turning on manual image review', async () => {
+    const project = await seed();
+    await request(app).post(`/api/music-video/${project.id}/cast-and-sets`).send({});
+    await runTo(project.id, 'review');
+    const before = jobs.length;
+    await projects.mutateProjectRecord(project.id, (record) => {
+      const stage = record.castAndSets;
+      return { project: { ...record, castAndSets: { ...stage, status: 'failed', processId: 'old-process',
+        images: { ...stage.images, 'set:harbor': { ...stage.images['set:harbor'], status: 'failed', error: 'Example failure' },
+          'test:2': { ...stage.images['test:2'], status: 'failed', error: 'Example failure' } } } } };
+    });
+    expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/resume`).send({})).status).toBe(202);
+    const held = (await current(project.id)).castAndSets;
+    expect(held.feedbackRenderPlan).toMatchObject({ phase: 'ready', kind: 'resume' });
+    expect(held.feedbackRenderPlan.keys.sort()).toEqual(['set:harbor', 'test:2']);
+    expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/feedback/render`).send({ revision: held.revision, count: 2 })).status).toBe(202);
+    await runTo(project.id, 'review');
+    expect((await current(project.id)).castAndSets.manualImageEditReview).not.toBe(true);
+    expect(new Set(jobs.slice(before).map(keyOf))).toEqual(new Set(['set:harbor', 'test:2']));
+  });
+
   it('holds a legacy failed revision on resume and waits for earlier queued jobs before rendering', async () => {
     const project = await seed();
     await request(app).post(`/api/music-video/${project.id}/cast-and-sets`).send({});
@@ -602,7 +640,8 @@ describe('Cast & Sets check-in', () => {
     expect((await request(app).post(resume).send({})).status).toBe(202);
     const held = (await current(project.id)).castAndSets;
     expect(held.images['set:lab']).toMatchObject({ status: 'done', imageId: 'recovered-unlinked.png' });
-    expect(held.feedbackRenderPlan.keys).toEqual([]);
+    // Nothing is left to gather, so the resume holds no feedback plan.
+    expect(held.feedbackRenderPlan).toBeFalsy();
     expect(jobs).toHaveLength(before);
   });
 
@@ -677,7 +716,7 @@ describe('Cast & Sets check-in', () => {
       feedback: [{ id: 'fb-old', text: 'Use indigo lamps', revision: 2 }], notesApplied: [{ id: null, target: 'sheet', text: 'Use indigo lamps' }] } } }));
     expect((await request(app).delete(`/api/music-video/${project.id}/cast-and-sets/feedback/fb-old`)).status).toBe(200);
     expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/resume`).send({})).status).toBe(202);
-    expect((await current(project.id)).castAndSets).toMatchObject({ status: 'review', notesApplied: [], feedbackRenderPlan: { phase: 'ready' } });
+    expect((await current(project.id)).castAndSets).toMatchObject({ status: 'review', notesApplied: [], feedbackRenderPlan: null });
     expect(runPrompt).toHaveBeenCalledTimes(1);
     expect(jobs).toHaveLength(before);
   });

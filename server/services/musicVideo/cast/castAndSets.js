@@ -245,7 +245,10 @@ export function resumeCastAndSetsOnProject(project, { processId, resolveNoteKeys
       .flatMap((note) => (resolveNoteKeys(note.target, stage.plan || {}) || [])
         .filter((key) => !stage.plan[key].prompt?.includes(note.text))) : [];
     const kind = pendingDirection ? 'legacy-direction' : unplanned.length ? 'image' : 'resume';
-    const feedbackRenderPlan = { phase: pendingDirection || unplanned.length ? 'planning' : 'ready', kind, keys: pending, forceKeys: unplanned };
+    // A plain resume with no images left to gather is a restart, not feedback:
+    // an empty plan would block review actions and only clear by rendering it.
+    const holdsPlan = kind !== 'resume' || pending.length > 0;
+    const feedbackRenderPlan = holdsPlan ? { phase: pendingDirection || unplanned.length ? 'planning' : 'ready', kind, keys: pending, forceKeys: unplanned } : null;
     return write(project, { ...stage, status: pendingDirection ? 'directing' : unplanned.length ? 'imaging' : 'review', feedbackRenderPlan,
       images, processId, stopReason: null, error: null }, now);
   }
