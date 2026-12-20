@@ -1,6 +1,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted.js';
+import useTrackRecord from '../../hooks/useTrackRecord.js';
 import { Link } from '../../lib/router/index.js';
 import { saveMusicVideoSongRevision, actOnMusicVideoSongRevision, getMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
@@ -15,11 +16,18 @@ const actionClass = 'min-h-[44px] rounded-md border border-port-border px-3 py-2
 export default function SongRevisionPanel({ project, tracks = [], onUpdated, onFork, disabled }) {
   const track = tracks.find((t) => t.id === project.trackId);
   const seed = project.songRevision?.fields || project.songRevisionHistory?.at(-1)?.fields;
-  const [fields, setFields] = useState(() => seed || {
-    title: (track?.title || project.name || '').slice(0, 80), style: track?.prompt || '',
-    lyrics: track?.lyrics || (project.lyricCues || []).map((cue) => cue.text).join('\n'), instrumental: false,
+  // A fork with no saved draft starts from the track's style prompt and lyrics, which the library's
+  // summary rows omit — read that one record (only then) instead of the whole library.
+  const { track: sourceTrack } = useTrackRecord(project.parentProjectId && !seed ? project.trackId || null : null);
+  const draftFrom = (record) => ({
+    title: (track?.title || project.name || '').slice(0, 80), style: record?.prompt || '',
+    lyrics: record?.lyrics || (project.lyricCues || []).map((cue) => cue.text).join('\n'), instrumental: false,
   });
+  const [fields, setFields] = useState(() => seed || draftFrom(null));
   const localEdited = useRef(false);
+  useEffect(() => {
+    if (sourceTrack && !localEdited.current) setFields(draftFrom(sourceTrack));
+  }, [sourceTrack]);
   const editFields = (next) => { localEdited.current = true; setFields(next); };
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -75,7 +83,7 @@ export default function SongRevisionPanel({ project, tracks = [], onUpdated, onF
   const overLimit = isTextOverLimit(fields.style, STYLE_LIMIT) || isTextOverLimit(fields.lyrics, LYRICS_LIMIT);
   const canDraft = !revision || ['draft', 'canceled', 'failed'].includes(revision.status);
   const hasSong = !!(project.trackId || project.uploadedAudioFilename || track?.audioFilename);
-  const hasLyrics = !!(track?.lyrics || (project.lyricCues || []).length > 0 || project.songRevision?.fields?.lyrics);
+  const hasLyrics = !!(sourceTrack?.lyrics || (project.lyricCues || []).length > 0 || project.songRevision?.fields?.lyrics);
   const hasRevision = !!(project.songRevision || (project.songRevisionHistory || []).length > 0);
   const canFork = hasSong || hasLyrics;
   if (!project.parentProjectId && !hasRevision && !canFork) {

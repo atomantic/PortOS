@@ -26,7 +26,7 @@ import {
 import useListResource from '../hooks/useListResource.js';
 import MidiInstallModal from '../components/install/MidiInstallModal.jsx';
 import MidiGatedModal from '../components/install/MidiGatedModal.jsx';
-import { listTracks } from '../services/apiTracks.js';
+import { listTrackSummaries } from '../services/apiTracks.js';
 import CreateProjectDrawer from '../components/musicVideo/CreateProjectDrawer.jsx';
 import AutonomousStartDrawer from '../components/musicVideo/AutonomousStartDrawer.jsx';
 import { automationDraftFrom, automationFromDraft } from '../lib/musicVideoAutomation.js';
@@ -64,8 +64,10 @@ function formatProjectPickerLabel(project, versioned) {
   return `${title} (${version})`;
 }
 
-// Stable fetcher for useListResource — the hook re-runs on identity change.
-const loadTracks = () => listTracks({ silent: true });
+// Stable fetcher for useListResource — the hook re-runs on identity change. Summary rows: the pickers
+// and song names read only id/title/artist/duration/audio pointer, while full records (takes, lyrics,
+// sketches) run ~12 KB each. A surface that needs more reads one track with useTrackRecord.
+const loadTracks = () => listTrackSummaries({ silent: true });
 const loadUniverses = () => listUniverseNames({ silent: true });
 
 export default function MusicVideo() {
