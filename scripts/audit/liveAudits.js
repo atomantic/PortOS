@@ -10,12 +10,32 @@ import { walkPages } from '../perf/livePageVisit.js';
 import { createEndpointRedactor } from '../perf/liveTraffic.js';
 import { requestApi } from '../portos-api.js';
 import {
-  ENDPOINT_RUNS, buildPagesReport, largestFields, planPages, rankEndpoints, timeSummary,
+  ENDPOINT_RUNS, applySoloReads, buildPagesReport, largestFields, planPages, rankEndpoints, slowWalkReads, timeSummary,
 } from './pageAuditCore.js';
 
 export const PAGES_USAGE = 'Usage: npm run audit:pages -- [--width 1280|390] [--only <regex over nav paths>] [--json]';
 export const ENDPOINTS_USAGE = 'Usage: npm run audit:endpoints -- [/api/path ...] [--width 1280] [--only <regex over nav paths>] [--json]';
 const READ_TIMEOUT_MS = 30000;
+
+/**
+ * One solo GET per endpoint, outside the walk's load: `endpoint -> ms` for the
+ * reads that answered 200. An endpoint with no GET URL, or a failed read, gets
+ * no entry, so the walk's time keeps counting against it.
+ */
+export async function readSoloTimes({ endpoints, urlsByLabel, origin, token, request = requestApi }) {
+  const headers = { Accept: 'application/json', ...(token && { Authorization: `Bearer ${token}` }) };
+  const soloMs = new Map();
+  for (const endpoint of endpoints) {
+    const url = urlsByLabel.get(endpoint);
+    if (!url) continue;
+    const started = performance.now();
+    try {
+      const response = await request(origin + url, { method: 'GET', headers, body: null, timeoutMs: READ_TIMEOUT_MS });
+      if (response.status === 200) soloMs.set(endpoint, Math.round(performance.now() - started));
+    } catch { /* no solo read: the walk's time stays flagged */ }
+  }
+  return soloMs;
+}
 
 /** Run the walk; returns the report, or `{ unverified, nextStep }` when the install cannot be audited. */
 export async function runPagesAudit({ options, chromium, env = process.env, signal, commands = NAV_COMMANDS, request }) {
@@ -27,7 +47,16 @@ export async function runPagesAudit({ options, chromium, env = process.env, sign
   try {
     const walked = await walkPages({ browser, origin, token, pages, width: options.width, signal, request, onPage: page => visited.push(page) });
     if (walked.unverified) return { unverified: walked.unverified, nextStep: nextStepFor(walked.unverified) };
-    return buildPagesReport({ width: options.width, planned: pages, skipped, visited, blocked: walked.blocked, interrupted: Boolean(signal?.aborted) });
+    // A slow walk read counts only if a solo re-read is slow too (the walk shares its load with other pages).
+    const redact = createEndpointRedactor({ origin, pages: [] });
+    const urlsByLabel = new Map();
+    for (const url of [...walked.readUrls].sort()) {
+      const label = redact(origin + url);
+      if (!urlsByLabel.has(label)) urlsByLabel.set(label, url);
+    }
+    const endpoints = slowWalkReads(visited).map(({ endpoint }) => endpoint);
+    const soloMs = signal?.aborted ? new Map() : await readSoloTimes({ endpoints, urlsByLabel, origin, token, request });
+    return buildPagesReport({ width: options.width, planned: pages, skipped, visited: applySoloReads(visited, soloMs), blocked: walked.blocked, interrupted: Boolean(signal?.aborted) });
   } finally {
     await browser.close().catch(() => {});
   }

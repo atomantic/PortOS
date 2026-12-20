@@ -36,9 +36,11 @@ Run the steps in order. Each one narrows the work for the next.
 - Redacted URLs read as duplicates. Compare the real route or value.
 - "Never called" routes added recently. Check the caller allowlist in `server/lib/apiRouteCallerAllowlist.js` and the client wrappers first.
 - A timeout seen only under local load. Re-run the test alone before filing, as [portos-file-issue](../portos-file-issue/SKILL.md) describes.
+- A slow read seen only during the page walk. `audit:pages` re-reads it alone; it counts only when that solo read is slow too (`slow in walk, fast alone` rows are not defects).
 
 ## Before publishing
 
 - Browser findings need reproduction on macOS, the primary target, or shared-code, server, security or data impact ([AGENTS.md](../../../AGENTS.md)).
 - Security findings are assessed against the Security Model in [AGENTS.md](../../../AGENTS.md) and [the risk assessment](../../../docs/SECURITY_RISK_ASSESSMENT.md).
 - Keep live data, machine identifiers and home paths out of issue bodies and ledger rows. Cite issues, SHAs and repo-relative paths.
+- Live records a lane reads stay on the live install, read-only. Keep counts only, and delete any scratch copy of a live record before reporting.

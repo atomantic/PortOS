@@ -10,6 +10,7 @@ Start with the [quick start](../README.md) and [product surface map](features/pr
 - [Digital Twin](features/digital-twin.md), [Brain](features/brain-system.md), [Privacy Center](features/privacy-center.md), and [operational goals](GOALS_OPERATIONAL.md) cover personal context, capture, privacy, and briefings.
 - [Voice Mode](features/voice.md) covers voice setup, the call console, realtime calls, and FaceTime Audio.
 - [Messages security](features/messages-security.md) and [Stacker News](features/stacker-news.md) cover comms channels and community moderation.
+- [Film implementation](internal/film-implementation.md) maps where a film's state, saves and cut handoff live.
 - [Writers Room](features/writers-room.md), [Film](features/film.md), [Blender Models](features/blender-models.md), and [HTML compositions](HTML_COMPOSITIONS.md) cover drafting and reusable assets.
 - [HTML Pages and Code Animation benchmarks](features/html-pages.md) covers model comparisons, the task library, and creative provider policy.
 - [Catalog primitives](features/catalog-primitives.md) and [catalog ingest](features/catalog-ingest.md) cover shared creative entities.
@@ -57,7 +58,7 @@ Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settin
 - [Decision classifiers](JEV_SETUP.md) covers local decision scoring setup and recovery for Jev and Laya-MLX.
 - [Prompt Guard setup and recovery](PROMPT_GUARD_SETUP.md) covers Abuse Guard runtime checks. [SuperCollider](SUPERCOLLIDER.md) covers the Music Designer render runtime.
 - [Codex usage preview](CODEX_USAGE_PREVIEW.md) explains how to check subscription accounting without changing the usage ledger. [Harness backup usage preview](DATA_MAINTENANCE.md#preview-usage-in-a-harness-backup) compares extracted Claude Code or Codex backups with active logs and saved usage.
-- [Media operation controls](features/media-operation-control.md) covers status and cancellation for active media jobs.
+- [Media operation controls](features/media-operation-control.md) covers status and cancellation for active media jobs, and retries after a busy hosted provider.
 
 ## Contributor and agent specs
 

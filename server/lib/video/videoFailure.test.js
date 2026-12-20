@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createVideoDiagnosticTail, normalizeVideoFailure } from './videoFailure.js';
+import { createVideoDiagnosticTail, normalizeHostedFailure, normalizeVideoFailure } from './videoFailure.js';
 
 describe('local video diagnostic privacy boundary', () => {
   it('rejects generic exits and progress, retaining only a bounded useful final cause', () => {
@@ -44,4 +44,44 @@ it('keeps redacted identifiers distinct and removes entire paths containing spac
     expect(failure.cause).toBe('Substituted text encoder is missing: [path]');
     expect(failure.signature).toMatch(/^[a-f0-9]{64}$/);
   }
+});
+
+describe('hosted provider failure signatures', () => {
+  it.each([
+    ['not logged in: run the login command', 'auth-required'],
+    ['HTTP 401 Unauthorized', 'auth-required'],
+    ['image_edit tool is not available', 'tool-unavailable'],
+    ['Codex output format may have changed', 'cli-version'],
+    ['unrecognized option --example-flag', 'cli-version'],
+    ['Restricted Grok render could not save the image', 'save-denied'],
+    ['Native save refused', 'save-denied'],
+    ['example provider exploded oddly', 'other'],
+  ])('classifies %j as %s', (error, classification) => {
+    expect(normalizeHostedFailure(error)).toMatchObject({ classification });
+  });
+
+  it.each([
+    'HTTP 429 Too Many Requests',
+    'Your quota will reset after 2h26m1s',
+    'image generation timed out',
+    'connect ECONNRESET 203.0.113.9:443',
+    'safety filter triggered',
+    'Grok returned no image: the model declined',
+    'Canceled while running',
+    '',
+  ])('never counts %j toward a hold', (error) => {
+    expect(normalizeHostedFailure(error)).toBeNull();
+  });
+
+  it('matches one fault across ids, numbers, paths and prompt text but separates different faults', () => {
+    const make = (n, id) => normalizeHostedFailure(
+      `image_edit tool is not available for job ${id} (attempt ${n}) while drawing invented prompt words at /mock/out/${n}.png`,
+      { prompts: ['invented prompt words'] });
+    const a = make(1, '3f2b8c1e-aaaa-4bbb-8ccc-1234567890ab');
+    const b = make(2, '9d1e7a22-bbbb-4ccc-9ddd-ba0987654321');
+    expect(a.signature).toBe(b.signature);
+    expect(a.cause).not.toMatch(/invented|\/mock|3f2b8c1e/);
+    expect(a.cause.length).toBeLessThanOrEqual(240);
+    expect(normalizeHostedFailure('image_gen tool is not available').signature).not.toBe(a.signature);
+  });
 });

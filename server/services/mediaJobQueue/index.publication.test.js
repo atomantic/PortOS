@@ -854,6 +854,9 @@ describe('provider quota cooldowns', () => {
 
     it('holds a one-slot lane after a bare 429, preserves other lanes and resumes after the cooldown', async () => {
       vi.useFakeTimers({ now: new Date('2026-12-01T20:00:00Z') });
+      // No busy-provider retries left, so the 429 fails its job and this pins
+      // the lane cooldown alone (the requeue is index.transientRetry.test.js).
+      mediaJobQueue.setTransientRetryDelaysForTests([]);
       try {
         const { updateSettings } = await import('../settings.js');
         await updateSettings({ timezone: 'America/Los_Angeles' });

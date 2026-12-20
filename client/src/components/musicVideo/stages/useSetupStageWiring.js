@@ -6,7 +6,7 @@ import {
   importMusicVideoTrackLyrics,
   updateMusicVideoProject,
 } from '../../../services/apiMusicVideo.js';
-import { trackAudioUrl } from '../../../services/apiTracks.js';
+import { getTrack, trackAudioUrl } from '../../../services/apiTracks.js';
 import useMusicVideoManualTempo from './useMusicVideoManualTempo.js';
 
 /**
@@ -35,19 +35,24 @@ export default function useSetupStageWiring({
       toast.error('Wait for the current render to finish before changing the track');
       return;
     }
-    const selectedTrack = tracks.find((t) => t.id === trackId);
-    const patch = { trackId };
-    if (selectedTrack?.concept && !selected.concept?.prompt) {
-      patch.concept = { ...(selected.concept || {}), prompt: selectedTrack.concept };
-    }
+    // The track's concept is not in the library's summary rows, so read the chosen record. A failed
+    // read leaves the concept uncopied (said so) and never blocks relinking.
+    const conceptRead = getTrack(trackId, { silent: true }).then((record) => record?.concept || '', () => {
+      toast.error("Could not read the new track's concept, so it was not copied");
+      return '';
+    });
     // The track's Suno style becomes the project's song style on the server.
     // Fork first so the original keeps its analysis/alignment; the new track is
     // applied to the fork only.
     const base = fork
       ? cloneMusicVideoProject(selected.id, {}, { silent: true })
       : Promise.resolve(selected);
-    base
-      .then((target) => updateMusicVideoProject(target.id, patch, { silent: true }).then((proj) => ({ proj, forked: target !== selected })))
+    Promise.all([base, conceptRead])
+      .then(([target, concept]) => {
+        const patch = { trackId };
+        if (concept && !selected.concept?.prompt) patch.concept = { ...(selected.concept || {}), prompt: concept };
+        return updateMusicVideoProject(target.id, patch, { silent: true }).then((proj) => ({ proj, forked: target !== selected }));
+      })
       .then(({ proj, forked }) => {
         if (forked) {
           openProject(proj);

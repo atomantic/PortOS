@@ -1,0 +1,36 @@
+# Film implementation
+
+Maintainer map for the Film editor. The user-facing behavior is in [features/film.md](../features/film.md); this page says where a film's state lives, how it is saved, and where each seam is. Music Video has its own map in [music-video-implementation.md](music-video-implementation.md).
+
+## Where a film's state lives
+
+- **Script and shots.** A film is a Writers Room draft. The screenplay text is the draft body at `works/<workId>/drafts/<draftVersionId>.md`. Shot, chapter, sound and take markers are read from that text by `server/lib/film/filmScript.js`: `[[SHOT <id> <seconds>s | note]]`, `[[CHAPTER <id> | title]]`, `[[SOUND …]]`, and `[[TAKE <file> | label | approved|rejected]]`. A take may only name a gallery media file. No second script is stored.
+- **Draft slots.** Soundtrack, finishing (the Film Look and each shot's own look) and previz (3D blocking) are per-draft slots kept on the draft version in the work manifest. Each slot has its own `revision`. Previz also records the draft's `contentHash`, so blocking saved against an older body is rejected.
+- **Client slot saves.** `client/src/components/film/useDraftSlotSave.js` is the one save loop for all three slots. Edits made during a save coalesce into the next save, which is sent with the revision the previous save returned. The hooks `useFilmSoundtrack.js` (`soundtrack`), `useFilmFinishing.js` (`finishing`) and `useFilmPreviz.js` (`previz`) wrap it.
+
+## Save and conflict rules
+
+`server/services/writersRoom/local.js` owns every write. All writes to one work run through `queueWorkWrite`, so overlapping saves are serialized.
+
+- **Body saves** check the active draft id and `contentHash` against the base the client edited. A mismatch throws `DRAFT_CONFLICT` (HTTP 409).
+- **Slot saves** (`saveDraftSoundtrack`, `saveDraftFinishing`, `saveDraftPreviz`) compare `baseRevision` with the stored slot revision and throw a 409 when they differ. Previz also compares `baseContentHash`. A 409 drops the edit and calls the hook's `onConflict`, so the caller can adopt the revision that won.
+- Routes: `PUT /api/writers-room/works/:id/versions/:draftId/{soundtrack,finishing,previz}` in `server/routes/writersRoom.js`.
+
+## Change events
+
+- `announceWorkChanged` in `local.js` emits `work-changed` with `{ workId, draftId, part }`, where `part` is `body`, `soundtrack`, `finishing`, `previz` or `meta`. It is emitted only after the manifest is durable.
+- `server/services/writersRoomEvents.js` is the bus. `server/services/socket/simpleBridges.js` forwards `work-changed` as `writers-room:work-changed`.
+- `film-development` (`{ workId, artifactId }`) is emitted by `server/services/writersRoom/filmDevelopment.js` when a development library changes.
+- `client/src/components/film/useFilmWorkSync.js` merges the event into the open film. A slot the user is editing is not overwritten.
+
+## Cut handoff to the Video Timeline
+
+- Route: `POST /api/writers-room/works/:id/film-chapter-cut`, handled by `createFilmChapterCut` in `server/services/writersRoom/filmChapterCut.js`.
+- `filmChapterCutPlan` turns the saved screenplay (or one chapter) into timeline lanes. The Film Look and each shot's look are re-timed to cut time by `cutFinishing`. Transitions, wipes and glitches stay preview-only.
+- The lanes are resolved with `resolveTimeline` and probed for take length. Then `createProject` in `server/services/videoTimeline/local.js` creates the editable Video Timeline. Nothing is uploaded or published.
+
+## Client entry points
+
+- `client/src/pages/Film.jsx` is the route. It hosts the library and the editor.
+- `client/src/components/film/` holds the editor parts: `FilmBoard.jsx`, `FilmScriptEditor.jsx`, `FilmShotEditor.jsx`, `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx`, `FilmChapters.jsx`, and the development panel.
+- Playback clock: `useFilmPlayback.js`. Shared dock layout: `filmDockLayout.js`.

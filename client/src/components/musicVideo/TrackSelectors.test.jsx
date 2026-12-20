@@ -6,6 +6,7 @@ import TrackPanel from './TrackPanel.jsx';
 import AudioTimingPanel from './AudioTimingPanel.jsx';
 import SoundBedControl from './SoundBedControl.jsx';
 import * as api from '../../services/apiMusicVideo.js';
+import { trackLabel } from '../../lib/trackReference.js';
 
 vi.mock('../../services/apiMusicVideo.js', () => ({
   previewMusicVideoAudioTiming: vi.fn(),
@@ -13,6 +14,11 @@ vi.mock('../../services/apiMusicVideo.js', () => ({
   updateMusicVideoProject: vi.fn(),
   listMusicVideoCharacterStyles: vi.fn(() => Promise.resolve([])),
   getMusicVideoMidiPlanning: vi.fn(() => Promise.resolve({ facts: null })),
+}));
+// The picker rows are summaries; lyrics and take provenance come from the chosen track's own record.
+vi.mock('../../services/apiTracks.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getTrack: vi.fn(async (id) => tracks.find((track) => track.id === id)),
 }));
 vi.mock('../../services/apiUniverseBuilder.js', () => ({
   getUniverse: vi.fn(() => Promise.resolve(null)),
@@ -59,8 +65,8 @@ describe('Music Video track choices', () => {
     fireEvent.change(select, { target: { value: second.value } });
     expect(select).toHaveFocus();
     expect(select).toHaveValue(tracks[1].id);
+    expect(await screen.findByText('2 lyric lines loaded')).toBeInTheDocument();
     expect(screen.getByText('YouTube')).toBeInTheDocument();
-    expect(screen.getByText('2 lyric lines loaded')).toBeInTheDocument();
     expect(screen.queryByText('Suno')).not.toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
     expect(youtube.startCreate).not.toHaveBeenCalled();
@@ -88,10 +94,11 @@ describe('Music Video track choices', () => {
     expect(screen.getByText(/No character sheet on this install yet/)).toBeInTheDocument();
   });
 
-  it('uses the same stable labels after reordering and relinks the exact ID while preserving render locks', () => {
+  it('uses the same stable labels after reordering and relinks the exact ID while preserving render locks', async () => {
     const onChangeTrack = vi.fn();
     const props = { project, tracks, trackName, youtube, onChangeTrack, onProjectUpdated: vi.fn() };
     const { rerender } = render(<TrackPanel {...props} />);
+    await act(async () => {});
     const select = screen.getByRole('combobox', { name: 'Change track' });
     const labels = Array.from(select.options, (option) => [option.value, option.textContent]);
     expect(within(select).getByRole('option', { name: /\[b-123456\]$/ })).toHaveValue(tracks[1].id);
@@ -107,12 +114,13 @@ describe('Music Video track choices', () => {
   });
 
   // Uniquely catches a track pick silently wiping analysis/alignment/MIDI/stem.
-  it('confirms before a track change that would clear timed data, and lets the user fork or cancel', () => {
+  it('confirms before a track change that would clear timed data, and lets the user fork or cancel', async () => {
     const onChangeTrack = vi.fn();
     const rich = { ...project, midiTranscription: { filename: 'x.mid' }, vocalStemFilename: 's.wav',
       lyricCues: [{ text: 'a', startSec: 1, endSec: 2 }] };
     const props = { project: rich, tracks, trackName, youtube, onChangeTrack, onProjectUpdated: vi.fn() };
     const { rerender } = render(<TrackPanel {...props} />);
+    await act(async () => {});
     const select = screen.getByRole('combobox', { name: 'Change track' });
     fireEvent.change(select, { target: { value: tracks[1].id } });
     expect(onChangeTrack).not.toHaveBeenCalled();
@@ -132,11 +140,12 @@ describe('Music Video track choices', () => {
   });
 
   // Uniquely catches the confirm omitting the approvals and cue times a track change resets (#24591).
-  it('lists the approvals and cue times a track change resets, and omits them when absent', () => {
+  it('lists the approvals and cue times a track change resets, and omits them when absent', async () => {
     const timed = { ...project, composition: { textCues: [{ text: 'a', startSec: 1, endSec: 2 }], posterSec: 3 },
       productionReview: { approvals: { storyboard: { basis: 'x' }, proof: { basis: 'y' } } } };
     const props = { tracks, trackName, youtube, onChangeTrack: vi.fn(), onProjectUpdated: vi.fn() };
     const { rerender } = render(<TrackPanel {...props} project={timed} />);
+    await act(async () => {});
     fireEvent.change(screen.getByRole('combobox', { name: 'Change track' }), { target: { value: tracks[1].id } });
     const text = screen.getByRole('alertdialog').textContent;
     expect(text).toContain('composition cue times and poster frame');
@@ -147,10 +156,41 @@ describe('Music Video track choices', () => {
     expect(props.onChangeTrack).toHaveBeenLastCalledWith(tracks[1].id, { cleared: [] });
   });
 
+  // Uniquely catches a deleted song surfacing as its raw id, or flashing as deleted while the library loads.
+  it('names a deleted track instead of showing its id, and only once the library has loaded', async () => {
+    const gone = { id: 'example-project', trackId: 'track-deleted-id' };
+    const panel = (state, list) => (
+      <TrackPanel project={gone} tracks={list} trackLibrary={{ state, items: list }}
+        trackName={(id) => trackLabel(list, state, id)} youtube={youtube} onChangeTrack={vi.fn()} onProjectUpdated={vi.fn()} />
+    );
+    const { rerender } = render(panel('loading', []));
+    await act(async () => {});
+    expect(screen.queryByText('Deleted track')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose another track' })).toBeNull();
+    expect(screen.queryByText(/track-deleted-id/)).toBeNull();
+
+    rerender(panel('ready', tracks));
+    await act(async () => {});
+    expect(screen.getByText('Deleted track')).toBeInTheDocument();
+    expect(screen.queryByText(/track-deleted-id/)).toBeNull();
+    const select = screen.getByRole('combobox', { name: 'Change track' });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another track' }));
+    expect(select).toHaveFocus();
+  });
+
+  it('offers no replacement action for a project whose track still exists', async () => {
+    render(<TrackPanel project={project} tracks={tracks} trackLibrary={{ state: 'ready', items: tracks }}
+      trackName={(id) => trackLabel(tracks, 'ready', id)} youtube={youtube} onChangeTrack={vi.fn()} onProjectUpdated={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.getByText('Example Song')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Choose another track' })).toBeNull();
+  });
+
   // Uniquely catches the destructive alertdialog opening silently with focus stranded on the trigger.
-  it('moves focus to Cancel in the track-change alertdialog, traps Tab, and restores focus on Escape', () => {
+  it('moves focus to Cancel in the track-change alertdialog, traps Tab, and restores focus on Escape', async () => {
     const rich = { ...project, midiTranscription: { filename: 'x.mid' } };
     render(<TrackPanel project={rich} tracks={tracks} trackName={trackName} youtube={youtube} onChangeTrack={vi.fn()} onProjectUpdated={vi.fn()} />);
+    await act(async () => {});
     const select = screen.getByRole('combobox', { name: 'Change track' });
     select.focus();
     fireEvent.change(select, { target: { value: tracks[1].id } });

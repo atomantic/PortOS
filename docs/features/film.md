@@ -4,7 +4,7 @@ Open **Create → Film** or **Open in Film** on a Writers Room draft. Both edito
 
 ## Find a project
 
-The library opens on screenplays. Search titles across the library, sort by title or last update, or choose **All writing** to start from a story. The featured screenplay shows running time, scene and shot counts, how many shots have a picture and how many stills and clips are approved. Select a thumbnail to preview a still without changing the draft. Film remembers the last shot rehearsed in this browser and offers **Resume** when that screenplay and version are featured again.
+The library opens on in-progress screenplays. Search titles across the library, sort by title or last update, choose **All writing** to start from a story, or switch the status filter to **Completed**, **Archived** or **All statuses** (`GET /api/writers-room/works?status=` takes `active`, meaning neither complete nor archived, or a comma list of work statuses). Search, type, sort and status are kept in the page address, so Back from a film restores them. The featured screenplay shows running time, scene and shot counts, how many shots have a picture and how many stills and clips are approved. Select a thumbnail to preview a still without changing the draft. Film remembers the last shot rehearsed in this browser and offers **Resume** when that screenplay and version are featured again.
 
 ## Write and rehearse
 
@@ -133,3 +133,5 @@ A file from another work, an invalid ID or path and a file whose bytes are missi
 Writers Room owns the text, versions and story links. Film derives a seconds-based shot list without writing a second script. The Music Video shot timeline, ruler, zoom, transport and text tracks accept that projection. Music Video continues to own beats, lyrics and master-track analysis. Neither path needs to pretend a timed screenplay is a song.
 
 This view is a script rehearsal and take comparison workspace. The separate [Video Timeline](./video-generation.md) handles persistent clip assembly, overlays and audio beds. A production cut should reference the work, draft version, content hash and shot ID so editing a draft cannot silently replace the basis for an accepted take. Keep review decisions tied to the chosen assets. Public posting remains a separate action.
+
+Maintainers: the [Film implementation map](../internal/film-implementation.md) lists where a film's state, saves and cut handoff live.

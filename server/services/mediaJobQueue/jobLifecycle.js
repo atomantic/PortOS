@@ -2,6 +2,7 @@ import { broadcastSse } from '../../lib/sseUtils.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { recordQuotaCooldown, recordRateLimitCooldown } from './limits.js';
 import { persist } from './persistence.js';
+import { exhaustedTransientError, isTransientFailure, planTransientRetry } from './transientRetry.js';
 import { mediaJobEvents, isTopazUpscale, trackTerminalOperation, videoHolds } from './state.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 
@@ -90,7 +91,7 @@ async function verifyCompletedImage(job, result, enqueueJob, signal) {
   }
 }
 
-export function createJobHandlers(job, { sseEntry, permit, terminate, enqueueJob, stopWatchdog }) {
+export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, enqueueJob, stopWatchdog }) {
   const handlers = {
     progress: (payload) => {
       if (!canReceiveProgress(job)) return;
@@ -211,15 +212,19 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, enqueueJob
         );
         return;
       }
+      // A busy provider that rendered nothing: back to the front of the lane,
+      // which holds until the retry time (see transientRetry.js).
+      const retry = planTransientRetry(job, payload);
+      if (retry && requeue(retry)) return;
       trackTerminalOperation(
         terminate('failed', (j) => {
           recordPartialOutputs(j);
-          j.error = payload.error || 'unknown error';
+          j.error = exhaustedTransientError(j, payload, payload.error || 'unknown error');
           // Evidence only — this job still fails through the normal terminal
           // path. What it buys is every job queued BEHIND it: they hold for the
           // provider's stated reset instead of dispatching into the same 429.
           recordQuotaCooldown(j, j.error);
-          recordRateLimitCooldown(j, j.error, payload);
+          recordRateLimitCooldown(j, j.error, { ...payload, transientFailure: isTransientFailure(payload) });
           videoHolds.captureFailure(j, j.error, payload);
         }, payload.remoteInputsDisposable === true)
           .catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] terminal handler failed: ${e.message}`)),

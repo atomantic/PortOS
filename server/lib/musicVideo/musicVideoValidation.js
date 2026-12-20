@@ -893,9 +893,11 @@ export const musicVideoSceneCreateSchema = z.object({
 );
 
 // The last render failure persisted on a scene by the scene image/video hooks
-// (#10154): which lane failed, why (one bounded line), and when.
+// (#10154): which lane failed, why (one bounded line), and when. `slot` says
+// which image frame an image failure is for; absent reads as the start frame.
 const musicVideoSceneLastFailureSchema = z.object({
   lane: z.enum(['image', 'video']),
+  slot: z.enum(['start', 'end']).optional(),
   error: z.string().max(300),
   at: z.string().max(64),
   // #16178: the tier a failed clip render ran at, so the card's Retry repeats it.

@@ -44,6 +44,7 @@ import {
 } from './syncLogic.js';
 import { queueWorkWrite, queueFolderWrite, queueExerciseWrite, summarizeWork, WORK_SUMMARY_FIELDS } from './_shared.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { parseWorkStatusFilter } from '../../lib/writersRoomPresets.js';
 import { toPgJson } from '../../lib/pgJson.js';
 
 /**
@@ -318,10 +319,13 @@ export async function listWorkIds({ includeDeleted = false } = {}) {
 }
 
 /** Snapshot membership only: no work bodies or draft history are hydrated. */
-export async function listOrderedWorkIds({ kind, q, sort } = {}) {
+export async function listOrderedWorkIds({ kind, q, sort, status } = {}) {
   const values = [];
   const filters = ['deleted = FALSE'];
   if (kind) filters.push(`kind = $${values.push(kind)}`);
+  const statuses = status ? parseWorkStatusFilter(status) : null;
+  if (statuses?.include) filters.push(`status = ANY($${values.push(statuses.include)}::text[])`);
+  else if (statuses) filters.push(`COALESCE(status, '') <> ALL($${values.push(statuses.exclude)}::text[])`);
   if (q) filters.push(`strpos(lower(title), lower($${values.push(q)}::text)) > 0`);
   const order = sort === 'title' ? 'lower(title) ASC' : 'updated_at DESC';
   const { rows } = await query(

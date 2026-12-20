@@ -85,6 +85,16 @@ describe('awaitFalCompletion', () => {
       .rejects.toThrow('HTTP 429 — "Try again later"');
   });
 
+  it.each([
+    [429, { upstreamStatus: 429, notRendered: true }],
+    [502, { upstreamStatus: 502 }],
+  ])('marks only a submit %i as known unbilled for the media queue (#24580)', async (status, evidence) => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status, json: async () => null })));
+    const err = await submitFalRequest({ apiKey: 'test-key', modelId: 'example', body: {} }).catch(e => e);
+    expect(err).toMatchObject({ code: 'FAL_SUBMIT_FAILED', ...evidence });
+    if (status !== 429) expect(err.notRendered).toBeUndefined();
+  });
+
   it('joins an in-flight cancel and retains uncertain remote ownership', async () => {
     const { maintenance } = await import('../lib/maintenanceAdmission.js');
     let completeCancel;

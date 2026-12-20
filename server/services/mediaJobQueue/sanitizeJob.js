@@ -3,6 +3,7 @@ import { videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
 import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenance.js';
 import { effectiveJobPrompt } from '../../lib/federatedMediaWire.js';
 import { videoHoldSchema } from './videoHolds.js';
+import { laneHoldSchema } from './laneHolds.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { jobLane } from './jobLane.js';
 import { videoExecutionSchema, videoSegmentExecutionsSchema, videoSegmentReplayReceiptSchema } from './videoExecution.js';
@@ -119,7 +120,8 @@ export function sanitizeJob(job) {
   const executionLane = jobLane(job);
   const canvas = !routed && job.kind === 'video' && executionLane === 'gpu'
     ? videoCanvasSchema.safeParse(job.params?.localVideoCanvas) : null;
-  const hold = !routed && job.status === 'queued' ? videoHoldSchema.safeParse(job.hold) : null;
+  const hold = !routed && job.status === 'queued'
+    ? (job.hold?.scope === 'lane' ? laneHoldSchema : videoHoldSchema).safeParse(job.hold) : null;
   const remoteModelId = job.params?.remoteMedia?.request?.modelId;
   if (safeParams && !routed && job.params?.reviewedReferenceRequest) {
     safeParams.prompt = remotePrompt;
@@ -175,6 +177,8 @@ export function sanitizeJob(job) {
         // Transient: a GPU-lane job waiting on another workload's accelerator claim.
         : job.heavyClaimHold?.message ?? job.statusMsg,
     etaMs: job.etaMs,
+    // Busy-provider requeues this job has used (transientRetry.js).
+    ...(Number.isSafeInteger(job.transientAttempts) && job.transientAttempts > 0 ? { transientAttempts: job.transientAttempts } : {}),
     error: job.error,
     result: safeResult,
     ...(videoExecution.success ? { videoExecution: videoExecution.data } : {}),
