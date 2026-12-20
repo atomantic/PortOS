@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Film, Image as ImageIcon, Music } from '../icons';
 import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
 import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
@@ -24,6 +24,13 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
   const audioRef = useRef(null);
   const playRequestRef = useRef(null);
   const [playingFilename, setPlayingFilename] = useState(null);
+  const [audioQuery, setAudioQuery] = useState('');
+  const visibleTracks = useMemo(() => {
+    const needle = audioQuery.trim().toLowerCase();
+    if (!needle) return musicTracks;
+    return musicTracks.filter((track) => [track.title, track.label, track.filename, track.artist]
+      .some((field) => typeof field === 'string' && field.toLowerCase().includes(needle)));
+  }, [musicTracks, audioQuery]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -145,28 +152,40 @@ export default function VideoTimelineLibrary({ library, playheadRef, total }) {
               <input id="timeline-image-search" value={imageQuery} onChange={event => setImageQuery(event.target.value)} placeholder="Search images…" className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded" />
               {stills.error && <ListLoadError what="images" error={stills.error} onRetry={stills.retry} />}
             </div>
-            {stills.items.length === 0 ? (
-              <div className="text-xs text-gray-500 px-1 py-4">No images. Generate some on the Image page.</div>
-            ) : (
+            {stills.items.length > 0 ? (
               <div className="grid grid-cols-1 gap-2">
                 {stills.items.map((image) => (
                   <StillTile key={image.filename} image={image} onAddStill={addStill} onAddOverlay={addOverlayAtPlayhead} />
                 ))}
               </div>
+            ) : !stills.error && (
+              <div className="text-xs text-gray-500 px-1 py-4">
+                {stills.loading ? 'Loading images…' : imageQuery.trim() ? 'No images match your search.' : 'No images. Generate some on the Image page.'}
+              </div>
             )}
-            {stills.hasMore && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}
+            {stills.hasMore && !stills.error && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}
           </>
         )}
 
         {libraryTab === 'audio' && (
           <>
             <audio ref={audioRef} preload="none" onEnded={stopAudition} />
+            <label htmlFor="timeline-audio-search" className="sr-only">Search audio</label>
+            <input
+              id="timeline-audio-search"
+              value={audioQuery}
+              onChange={event => setAudioQuery(event.target.value)}
+              placeholder="Search audio…"
+              className="w-full p-2 mb-2 bg-port-bg border border-port-border rounded"
+            />
             {catalogNotice({ ...musicStatus, retry: retryMusic })}
             {musicTracks.length === 0 ? (
               !musicStatus.loadFailure && <div className="text-xs text-gray-500 px-1 py-4">No audio in the shared music library.</div>
+            ) : visibleTracks.length === 0 ? (
+              <div className="text-xs text-gray-500 px-1 py-4">No audio matches your search.</div>
             ) : (
               <div className="grid grid-cols-1 gap-1.5">
-                {musicTracks.map((track) => (
+                {visibleTracks.map((track) => (
                   <AudioRow
                     key={track.filename}
                     track={track}

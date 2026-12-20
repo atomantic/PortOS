@@ -109,4 +109,35 @@ describe('Timeline audio library', () => {
     unmount();
     expect(pause.mock.instances).toContain(reopenedAudio);
   });
+
+  it('filters audio tracks by title, filename, or artist', () => {
+    renderLibrary();
+    fireEvent.change(screen.getByLabelText('Search audio'), { target: { value: 'studio' } });
+    expect(screen.getByText('Morning Walk')).toBeVisible();
+    expect(screen.queryByText('Second file')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Search audio'), { target: { value: 'nothing-here' } });
+    expect(screen.getByText('No audio matches your search.')).toBeVisible();
+  });
+
+  it('never shows the empty-gallery copy while stills load or fail', () => {
+    const renderStills = (stills) => render(
+      <VideoTimelineLibrary
+        library={{
+          libraryTab: 'stills', setLibraryTab: vi.fn(), addBed: vi.fn(), musicTracks: [],
+          clipQuery: '', clips: { items: [] }, imageQuery: '', stills, musicStatus: { loadFailure: null, pending: false },
+        }}
+        playheadRef={{ current: 0 }}
+        total={10}
+      />,
+    );
+    const { unmount } = renderStills({ items: [], loading: true });
+    expect(screen.getByText('Loading images…')).toBeVisible();
+    expect(screen.queryByText('No images. Generate some on the Image page.')).toBeNull();
+    unmount();
+
+    renderStills({ items: [], loading: false, error: new Error('down'), retry: vi.fn() });
+    expect(screen.queryByText('No images. Generate some on the Image page.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Show more/ })).toBeNull();
+  });
 });

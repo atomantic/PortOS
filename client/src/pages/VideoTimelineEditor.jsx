@@ -11,6 +11,7 @@ import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 import { useTimelineProjectData } from './useTimelineProjectData';
 import { useTimelineRenderJob } from './useTimelineRenderJob';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const desktopTimelineLayout = () => (
   typeof window === 'undefined' || window.matchMedia('(min-width: 64rem)').matches
@@ -28,6 +29,7 @@ function TimelineProjectEditor({ projectId }) {
     setSelection, updateLanes, patchLane, removeFromLane, nameDraft, setNameDraft, renameProject, removeFinishing,
     isSegmentMissing, isOverlayMissing, isBedMissing, save,
   } = useTimelineProjectData(projectId);
+  useRecordTitle(project && project.id === projectId ? project.name : undefined);
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
   const [filmTitle, setFilmTitle] = useState('');
   useEffect(() => {

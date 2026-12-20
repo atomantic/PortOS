@@ -32,15 +32,18 @@ describe('MoodBoards index', () => {
     deleteMoodBoard.mockResolvedValue({ success: true });
   });
 
-  it('lists boards alphabetically regardless of API order and name case', async () => {
+  it('keeps the server recency order by default and sorts by name on request', async () => {
     listMoodBoards.mockResolvedValue(Object.freeze([
       summary({ id: 'z', name: 'Zebra' }),
       summary({ id: 'b', name: 'birch' }),
       summary({ id: 'a', name: 'Amber' }),
     ]));
     await renderPage();
-    expect(screen.getAllByRole('button', { name: /^Delete / }).map(button => button.getAttribute('aria-label')))
-      .toEqual(['Delete Amber', 'Delete birch', 'Delete Zebra']);
+    const deleteOrder = () => screen.getAllByRole('button', { name: /^Delete / }).map(button => button.getAttribute('aria-label'));
+    expect(deleteOrder()).toEqual(['Delete Zebra', 'Delete birch', 'Delete Amber']);
+
+    await userEvent.selectOptions(screen.getByLabelText('Sort'), 'name');
+    expect(deleteOrder()).toEqual(['Delete Amber', 'Delete birch', 'Delete Zebra']);
   });
 
   it('shows analysis coverage and design-reference status on each card', async () => {
