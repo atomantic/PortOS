@@ -56,6 +56,20 @@ describe('resolveThreadRefs — hydration', () => {
     });
   });
 
+  it('routes a screenplay work to Film using the row kind', async () => {
+    query.mockResolvedValue({ rows: [{ title: 'Salt Run', context: 'screenplay' }] });
+    const [ref] = await resolveThreadRefs([{ kind: 'work', id: 'w1' }]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('kind AS context FROM writers_room_works'), ['w1']);
+    expect(ref).toMatchObject({ label: 'Salt Run', url: '/film/w1', resolved: true });
+  });
+
+  it('resolves a Creative Director project by its stored name', async () => {
+    query.mockResolvedValue({ rows: [{ title: 'Cut One' }] });
+    const [ref] = await resolveThreadRefs([{ kind: 'creative-director', id: 'cd1' }]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("NULLIF(data->>'name', '')"), ['cd1']);
+    expect(ref).toMatchObject({ label: 'Cut One', resolved: true });
+  });
+
   it.each([
     ['code-animation-film', 'code_animation_projects', "COALESCE(data->>'kind', 'package') = 'film'", '/code-animation/production/films/p1/shots'],
     ['story-builder', 'story_builder_sessions', 'deleted = FALSE', '/story-builder/p1'],

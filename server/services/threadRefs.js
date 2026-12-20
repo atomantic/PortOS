@@ -61,14 +61,14 @@ const DB_REF_TABLES = Object.freeze({
   series: { table: 'pipeline_series', titleExpr: 'name', liveClause: 'deleted = FALSE' },
   issue: { table: 'pipeline_issues', titleExpr: "COALESCE(NULLIF(data->>'title', ''), 'Issue ' || COALESCE(number::text, id))", liveClause: 'deleted = FALSE' },
   'writers-room': { table: 'writers_room_works', titleExpr: 'title', liveClause: 'deleted = FALSE' },
-  work: { table: 'writers_room_works', titleExpr: 'title', liveClause: 'deleted = FALSE' },
+  work: { table: 'writers_room_works', titleExpr: 'title', liveClause: 'deleted = FALSE', contextExpr: 'kind' },
   fableloom: { table: 'fableloom_stories', titleExpr: 'name', liveClause: 'deleted = FALSE' },
   storyboard: { table: 'storyboards', titleExpr: 'name', liveClause: 'deleted = FALSE' },
   // Code Animation keeps films and source-package projects in one table; only a film is a creative project here, and the table hard-deletes.
   'code-animation-film': { table: 'code_animation_projects', titleExpr: "NULLIF(title, '')", liveClause: "COALESCE(data->>'kind', 'package') = 'film'" },
   'story-builder': { table: 'story_builder_sessions', titleExpr: "NULLIF(data->>'title', '')", liveClause: 'deleted = FALSE' },
   'voice-profile': { table: 'voice_profiles', titleExpr: "data->>'name'", liveClause: "approval_status <> 'retired'" },
-  'creative-director': { table: 'creative_director_projects', titleExpr: "NULLIF(data->>'title', '')", liveClause: 'deleted = FALSE' },
+  'creative-director': { table: 'creative_director_projects', titleExpr: "COALESCE(NULLIF(data->>'name', ''), NULLIF(data->>'title', ''))", liveClause: 'deleted = FALSE' },
   'music-video': { table: 'music_video_projects', titleExpr: "NULLIF(data->>'name', '')", liveClause: 'deleted = FALSE' },
   'catalog.ingredient': { table: 'catalog_ingredients', identityExpr: 'catalog_canonical_ingredient_id($1)', titleExpr: 'name', liveClause: 'deleted = FALSE', contextExpr: 'type' },
   'catalog.scrap': { table: 'catalog_scraps', titleExpr: "NULLIF(title, '')", liveClause: 'deleted = FALSE' },
@@ -197,7 +197,7 @@ export async function resolveThreadRefs(refs) {
       } else {
         const target = await lookupTarget(kind, id);
         cache.set(key, target
-          ? { resolved: true, state: 'live', url: threadRefUrl(kind, id, { catalogType: target.context }), title: target.title }
+          ? { resolved: true, state: 'live', url: threadRefUrl(kind, id, { catalogType: target.context, workKind: target.context }), title: target.title }
           : { resolved: false, reason: 'missing-target', url: null });
       }
     }

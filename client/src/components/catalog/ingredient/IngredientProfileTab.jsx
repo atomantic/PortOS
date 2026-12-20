@@ -126,7 +126,7 @@ export default function IngredientProfileTab({ hidden, record, draft, owner, gat
           <div className="flex flex-wrap items-center gap-2">
             {record.refs.map((ref, index) => <ThreadRefChip key={`${ref.refKind}:${ref.refId}:${ref.role}:${index}`} kind={ref.refKind} id={ref.refId}
               label={ref.refName || ref.refId} resolved={ref.resolved} reason={ref.reason}
-              url={ref.resolved === false ? null : threadRefUrl(ref.refKind, ref.refId)} />)}
+              url={ref.resolved === false ? null : threadRefUrl(ref.refKind, ref.refId, { workKind: ref.refContext })} />)}
           </div>
         </section>
       )}

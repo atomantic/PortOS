@@ -1,7 +1,7 @@
 /**
  * Thread ref VOCABULARY: the one `(kind, id)` → label/route table (#7664).
  *
- * A Brain *thread* is a tracked topic or commitment (an open loop), NOT a message thread (`messageSync.js` / `messageGmailSync.js`). It carries `refs: [{ kind, id, label? }]` pointing at PortOS records and external items; this is the single source of truth for WHICH kinds exist and WHERE each deep-links (add a row and `server/services/threadRefs.js` must gain a resolver: a drift guard fails CI). Deliberately PURE (no db, services or zod: `server/lib` may not import upward, see lib/taskTargetScope.js); the client re-exports it (`client/src/lib/threadRefKinds.js`) so the catalog ingredient page's inbound-ref chips use the SAME table. Existence/title lookups live in the service. Row shape: `label` (chip/group heading); `external` (id IS an off-PortOS URL, nothing to probe); `navPath` (the guard-checked NAV_COMMANDS page); `basePath` (per-record deep-link prefix, defaults to navPath and must start with it); `segment` (append `/<id>`); `suffix` (after the id segment, e.g. an issue's default stage); `param` (append `?<param>=<id>`); `contextSegment` (context key inserted BEFORE the id: catalog ingredients live at /catalog/:type/:id, type known only once resolved). A kind with none of segment/param/contextSegment deep-links to its page only (no per-record route yet; the catalog page's `writers-room` arm behavior, kept).
+ * A Brain *thread* is a tracked topic or commitment (an open loop), NOT a message thread (`messageSync.js` / `messageGmailSync.js`). It carries `refs: [{ kind, id, label? }]` pointing at PortOS records and external items; this is the single source of truth for WHICH kinds exist and WHERE each deep-links (add a row and `server/services/threadRefs.js` must gain a resolver: a drift guard fails CI). Deliberately PURE (no db, services or zod: `server/lib` may not import upward, see lib/taskTargetScope.js); the client re-exports it (`client/src/lib/threadRefKinds.js`) so the catalog ingredient page's inbound-ref chips use the SAME table. Existence/title lookups live in the service. Row shape: `label` (chip/group heading); `external` (id IS an off-PortOS URL, nothing to probe); `navPath` (the guard-checked NAV_COMMANDS page); `basePath` (per-record deep-link prefix, defaults to navPath and must start with it); `segment` (append `/<id>`); `suffix` (after the id segment, e.g. an issue's default stage); `param` (append `?<param>=<id>`); `contextRoutes` ({ key, paths }: a context value that re-roots the deep link, e.g. a `work` of kind `screenplay` opens in /film rather than the Writers' Room); `contextSegment` (context key inserted BEFORE the id: catalog ingredients live at /catalog/:type/:id, type known only once resolved). A kind with none of segment/param/contextSegment deep-links to its page only (no per-record route yet; the catalog page's `writers-room` arm behavior, kept).
  */
 
 export const THREAD_REF_KINDS = Object.freeze({
@@ -32,7 +32,7 @@ export const THREAD_REF_KINDS = Object.freeze({
   'creative-director': { label: 'Creative Director', external: false, navPath: '/creative-director', segment: true, suffix: '/overview' },
   'music-video': { label: 'Music Videos', external: false, navPath: '/music-video', segment: true },
   'writers-room': { label: "Writers' Room", external: false, navPath: '/writers-room' },
-  work: { label: 'Works', external: false, navPath: '/writers-room', basePath: '/writers-room/works', segment: true },
+  work: { label: 'Works', external: false, navPath: '/writers-room', basePath: '/writers-room/works', segment: true, contextRoutes: { key: 'workKind', paths: { screenplay: '/film' } } },
   fableloom: { label: 'FableLoom', external: false, navPath: '/fableloom', segment: true },
   storyboard: { label: 'Storyboards', external: false, navPath: '/storyboards', segment: true },
   'code-animation-film': { label: 'Code Animation films', external: false, navPath: '/code-animation/production', basePath: '/code-animation/production/films', segment: true, suffix: '/shots' },
@@ -103,7 +103,8 @@ export function threadRefUrl(kind, id, context = {}) {
 
   if (spec.external) return isSafeExternalUrl(id) ? id : null;
 
-  const basePath = spec.basePath || spec.navPath;
+  const contextBase = spec.contextRoutes?.paths[context?.[spec.contextRoutes.key]];
+  const basePath = contextBase || spec.basePath || spec.navPath;
   if (spec.param) return `${basePath}?${spec.param}=${encodeURIComponent(id)}`;
   if (!spec.segment) return basePath;
 

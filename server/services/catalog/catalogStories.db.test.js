@@ -21,6 +21,8 @@ const ids = {
   board: `sb-${key}`,
   video: `mv-${key}`,
   series: `${key}-series`,
+  screenplay: `wr-sp-${key}`,
+  essay: `wr-es-${key}`,
 };
 const board = {
   id: ids.board, name: 'Example Story', universeId: null, logline: 'Two skaters chase one last night.',
@@ -38,13 +40,16 @@ beforeAll(async () => {
   await query('INSERT INTO storyboards (id, name, universe_id, data) VALUES ($1, $2, NULL, $3::jsonb)', [ids.board, board.name, toPgJson(board)]);
   await query('INSERT INTO music_video_projects (id, data) VALUES ($1, $2::jsonb)', [ids.video, toPgJson({ name: 'Example Video', concept: { universeId: ids.universe } })]);
   await query('INSERT INTO pipeline_series (id, name, universe_id) VALUES ($1, $2, $3)', [ids.series, 'Example Series', ids.universe]);
+  // A Film screenplay has no universe of its own; a non-screenplay work is never a story.
+  await query(`INSERT INTO writers_room_works (id, title, kind) VALUES ($1, 'Example Screenplay', 'screenplay'), ($2, 'Example Essay', 'essay')`, [ids.screenplay, ids.essay]);
+  await query(`INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role) VALUES ($1, 'work', $2, 'cast')`, [ids.lead, ids.screenplay]);
 });
 
 afterAll(async () => {
   if (!ready) return;
   await query('DELETE FROM catalog_ingredient_refs WHERE ingredient_id = ANY($1)', [[ids.lead, ids.friend, ids.rink]]);
   await query('DELETE FROM catalog_ingredients WHERE id = ANY($1)', [[ids.lead, ids.friend, ids.rink]]);
-  for (const [table, id] of [['storyboards', ids.board], ['music_video_projects', ids.video], ['pipeline_series', ids.series], ['universes', ids.universe]])
+  for (const [table, id] of [['storyboards', ids.board], ['music_video_projects', ids.video], ['pipeline_series', ids.series], ['writers_room_works', ids.screenplay], ['writers_room_works', ids.essay], ['universes', ids.universe]])
     await query(`DELETE FROM ${table} WHERE id = $1`, [id]);
   await close();
 });
@@ -57,6 +62,7 @@ describe.skipIf(!ready)('catalog stories', () => {
     expect(stories.map((s) => [s.kind, s.name, s.count, s.universeIds, s.joinable]).sort()).toEqual([
       ['music-video', 'Example Video', 0, [ids.universe], true],
       ['series', 'Example Series', 0, [ids.universe], true],
+      ['work', 'Example Screenplay', 1, [ids.universe], true],
       ['storyboard', 'Example Story', 1, [ids.universe], true],
     ].sort());
     const places = await ours('place');
@@ -68,6 +74,12 @@ describe.skipIf(!ready)('catalog stories', () => {
     const { items } = await listIngredients({ type: 'character', refKind: 'storyboard', refId: ids.board });
     expect(items.map((item) => item.name).sort()).toEqual(['Example Friend', 'Example Lead']);
     expect((await ours('character')).find((s) => s.kind === 'storyboard').count).toBe(2);
+  });
+
+  it('joins a record to a Film screenplay', async () => {
+    await expect(joinStory('work', ids.screenplay, ids.friend)).resolves.toMatchObject({ refKind: 'work', refId: ids.screenplay });
+    expect((await ours('character')).find((s) => s.kind === 'work').count).toBe(2);
+    await expect(joinStory('work', ids.essay, ids.friend)).rejects.toMatchObject({ status: 404 });
   });
 
   it('refuses a missing story', async () => {

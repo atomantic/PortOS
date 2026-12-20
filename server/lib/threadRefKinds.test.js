@@ -40,6 +40,12 @@ describe('threadRefKinds — registry shape', () => {
     }
   });
 
+  it('opens a screenplay work in Film and any other work in the Writers Room', () => {
+    expect(threadRefUrl('work', 'w1', { workKind: 'screenplay' })).toBe('/film/w1');
+    expect(threadRefUrl('work', 'w1', { workKind: 'essay' })).toBe('/writers-room/works/w1');
+    expect(threadRefUrl('work', 'w1')).toBe('/writers-room/works/w1');
+  });
+
   it('external kinds declare no route — their id IS the URL', () => {
     for (const kind of EXTERNAL_THREAD_REF_KINDS) {
       expect(THREAD_REF_KINDS[kind].navPath, kind).toBeUndefined();
