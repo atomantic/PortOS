@@ -47,7 +47,7 @@ function readInitialDensity() {
   return TABLETOP_GALLERY_DENSITIES.some((d) => d.id === saved) ? saved : 'medium';
 }
 
-export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt }) {
+export default function TabletopComponentsPanel({ game, setGame, mutate, onDirtyChange, discardPrompt, guardBlocked = false }) {
   const [params, updateParams] = useUrlParams();
   const kindParam = params.get('kind');
   const filter = FILTERS.includes(kindParam) ? kindParam : 'all';
@@ -64,11 +64,36 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
   const mounted = useMounted();
   const [rendering, setRendering] = useState(false);
 
+  // Entering gallery from an open editor first has to close it, which the unsaved-changes guard may park behind
+  // a discard prompt. Commit the mode (and its storage write) only once the editor actually closed.
+  const [pendingGallery, setPendingGallery] = useState(false);
+  const sawGuardBlockRef = useRef(false);
+
   const setGalleryMode = useCallback((next) => {
+    if (next && openId) {
+      sawGuardBlockRef.current = false;
+      setPendingGallery(true);
+      updateParams({ component: null });
+      return;
+    }
+    setPendingGallery(false);
     setGalleryView(next);
     safeWriteStorage(GALLERY_VIEW_KEY, next ? '1' : '0');
-    if (next && openId) updateParams({ component: null });
   }, [openId, updateParams]);
+
+  useEffect(() => {
+    if (!pendingGallery) return;
+    if (!openId) {
+      setPendingGallery(false);
+      setGalleryView(true);
+      safeWriteStorage(GALLERY_VIEW_KEY, '1');
+    } else if (guardBlocked) {
+      sawGuardBlockRef.current = true;
+    } else if (sawGuardBlockRef.current) {
+      // "Keep editing": the parked navigation was cancelled and the editor is still open.
+      setPendingGallery(false);
+    }
+  }, [pendingGallery, openId, guardBlocked]);
 
   const handleDensityChange = useCallback((id) => {
     setDensityId(id);
@@ -221,11 +246,11 @@ export default function TabletopComponentsPanel({ game, setGame, mutate, onDirty
           ) : null}
           <button
             type="button"
-            aria-pressed={galleryView}
-            onClick={() => setGalleryMode(!galleryView)}
-            title={galleryView ? 'Show component forms and metadata' : 'Hide metadata and show full-bleed art gallery'}
+            aria-pressed={showingGallery}
+            onClick={() => setGalleryMode(!showingGallery)}
+            title={showingGallery ? 'Show component forms and metadata' : 'Hide metadata and show full-bleed art gallery'}
             className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-sm ${
-              galleryView
+              showingGallery
                 ? 'border-port-accent bg-port-accent/20 text-port-accent'
                 : 'border-port-border text-gray-300 hover:border-port-accent hover:text-white'
             }`}

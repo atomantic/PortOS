@@ -391,7 +391,7 @@ function TabletopEditor({ id }) {
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div key={pathname} id={`tabletop-panel-${tab}`} role="tabpanel" aria-labelledby={tabButtonId('tabletop-panel', tab)}>
           {tab === 'overview' && <TabletopOverview game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
-          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} />}
+          {tab === 'components' && <TabletopComponentsPanel game={game} setGame={setGame} mutate={mutate} onDirtyChange={onDirtyChange} discardPrompt={discardPrompt} guardBlocked={routeGuard.blocked} />}
           {tab === 'rulebook' && <TabletopRulebookPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
           {tab === 'rules' && <TabletopRulesPanel game={game} mutate={mutate} onDirtyChange={onDirtyChange} />}
           {tab === 'play' && <TabletopPlayPanel game={game} />}
