@@ -12,6 +12,7 @@ import TabPills, { TabPanel } from '../ui/TabPills';
 import ProviderModelPicker from './ProviderModelPicker';
 import StepPanel from './StoryStepPanels';
 import useStorySessionDetail, { RUN_OP_LABEL } from './useStorySessionDetail';
+import useRecordTitle from '../../hooks/useRecordTitle.js';
 
 const STEP_ICONS = {
   idea: Lightbulb,
@@ -42,6 +43,7 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
     nextBlocked, nextReason, firstUnmetUpstream, lock, goToStep, saveLlm,
     toggleSync, reconcile,
   } = useStorySessionDetail({ storyId, stepParam });
+  useRecordTitle(session && session.id === storyId ? session.title : undefined);
 
   const readError = manifestError || sessionError;
   const readNotice = readError && (

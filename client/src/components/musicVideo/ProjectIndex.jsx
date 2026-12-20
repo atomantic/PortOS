@@ -12,7 +12,7 @@ import { latestMusicVideoReviewDraft } from '../../../../server/lib/musicVideo/m
  * root is held by the page so it survives opening a project and coming back.
  */
 export default function ProjectIndex({
-  projects, statusFilter, nameQuery, onNameQueryChange, summaries, catalogSync, pickedVersion, onPickVersion, trackName,
+  projects, statusFilter, nameQuery, onNameQueryChange, summaries, catalogSync, pickedVersion, onPickVersion, trackName, trackExists, universeNames,
   onSelect, onClone, deletion, cloningId, onRename,
 }) {
   const projectGroups = useMemo(() => groupMusicVideoProjects(projects, nameQuery), [projects, nameQuery]);
@@ -62,6 +62,8 @@ export default function ProjectIndex({
             <MusicVideoProjectCard
               project={project}
               trackLabel={trackName(project.trackId)}
+              trackLinkable={Boolean(project.trackId) && trackExists(project.trackId)}
+              universeNames={universeNames}
               onSelect={() => onSelect(project.id)}
               onReview={project.preview?.source === 'final' || project.preview?.source === 'animatic' || project.renderHistoryId || latestMusicVideoReviewDraft(project)
                 ? () => onSelect(project.id, 'review') : null}

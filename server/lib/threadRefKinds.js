@@ -6,7 +6,7 @@
 
 export const THREAD_REF_KINDS = Object.freeze({
   // ─── Brain records ─── Most Brain tabs keep selection in local state, not the URL, so those land on the tab; the Daily Log is date-addressed (`?date=`) and a journal record's id IS its date key (brainJournal).
-  'brain.idea': { label: 'Idea', external: false, navPath: '/brain/ideas' },
+  'brain.idea': { label: 'Idea', external: false, navPath: '/brain/ideas', basePath: '/brain/ideas/ideas', segment: true },
   'brain.project': { label: 'Project', external: false, navPath: '/brain/memory' },
   'brain.person': { label: 'Person', external: false, navPath: '/brain/memory' },
   'brain.admin': { label: 'Admin', external: false, navPath: '/brain/memory' },
