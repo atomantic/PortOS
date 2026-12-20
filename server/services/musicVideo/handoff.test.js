@@ -180,6 +180,34 @@ describe('sceneShotPrompt camera block (#10589)', () => {
   });
 });
 
+describe('sceneShotPrompt camera picture style', () => {
+  const project = {
+    concept: { style: 'grainy 16mm' },
+    cameras: [{ id: 'old', name: 'Flashback', kind: 'in-world', style: 'sepia, soft focus' }, { id: 'now', name: 'Present', kind: 'observer' }],
+  };
+  const onCamera = (cameraId) => ({ sceneId: 's1', prompt: 'a lantern swings', shotSheet: { cameraId } });
+
+  it("exports the shot's camera style in place of the project style, in the shot and the frame prompt", async () => {
+    const { sceneShotPrompt, sceneFramePrompt } = await import('./handoff.js');
+    for (const prompt of [sceneShotPrompt(project, onCamera('old')), sceneFramePrompt(project, onCamera('old'))]) {
+      expect(prompt).toContain('sepia, soft focus');
+      expect(prompt).not.toContain('grainy 16mm');
+    }
+    const manifest = buildHandoffManifest({ ...project, id: 'p1', scenes: [onCamera('old')] });
+    expect(manifest.scenes[0].shotPrompt).toContain('sepia, soft focus');
+    expect(manifest.scenes[0].shotPrompt).not.toContain('grainy 16mm');
+  });
+
+  it('keeps the project style for shots on an unstyled camera or no camera', async () => {
+    const { sceneShotPrompt } = await import('./handoff.js');
+    for (const cameraId of ['now', undefined]) {
+      const prompt = sceneShotPrompt(project, onCamera(cameraId));
+      expect(prompt).toContain('grainy 16mm');
+      expect(prompt).not.toContain('sepia');
+    }
+  });
+});
+
 describe('authoredFramePrompt camera style', () => {
   it("returns the director's words for a prompt that carried a camera style", async () => {
     const { authoredFramePrompt } = await import('./handoff.js');

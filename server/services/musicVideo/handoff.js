@@ -15,12 +15,9 @@
  * The manifest is built from an explicit field allowlist, so machine-local
  * render pins, renderer settings and server paths never leave the install.
  */
-import { shotActionPrompt } from '../../lib/musicVideo/musicVideoActionContract.js';
-import { shotCameraPrompt } from '../../lib/cameraMovements.js';
 import { musicVideoCreativeContext, musicVideoDirectorLook } from '../../lib/musicVideo/musicVideoCreativeContext.js';
-import { MOTION_CONTINUITY_CLAUSE } from '../../lib/musicVideo/musicVideoMotion.js';
 import { isOutsideMusicVideoReference } from '../../lib/musicVideo/musicVideoConditioning.js';
-import { musicVideoFrameModelInput, visualDirection } from '../../lib/musicVideo/musicVideoShotPrompt.js';
+import { musicVideoFrameModelInput, musicVideoShotModelInput, visualDirection } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { isQuickEditPrompt } from '../../lib/quickEditPrompt.js';
 
 import { readFile } from 'fs/promises';
@@ -69,23 +66,6 @@ export function matchSceneByFileTag(scenes, originalName) {
 /** The project-wide palette and camera rules (shared with the board and the video submit). */
 export { visualDirection };
 
-// `clause` is the scene's applied treatment direction (#8980) — the composition
-// constraints for a frame or a motion prompt. Same order as the client's
-// buildFramePrompt/buildShotPrompt.
-// A motion prompt (`motion: true`) omits the mood-board look (the i2v model
-// starts from the reference frame, which already carries it) and pins the
-// frame's lighting for the length of the take.
-function composePrompt(primary, fallback, project, clause, { motion = false } = {}) {
-  return [
-    primary?.trim() || fallback?.trim() || '',
-    project.concept?.style?.trim() || '',
-    musicVideoCreativeContext(project.concept, { moodBoard: !motion, look: musicVideoDirectorLook(project) }),
-    visualDirection(project.visualSpec),
-    clause?.trim() || '',
-    motion ? MOTION_CONTINUITY_CLAUSE : '',
-  ].filter(Boolean).join(', ');
-}
-
 /**
  * The authored frame prompt inside a still's rendered prompt: its first line,
  * cut where the project-wide look (concept style, mood-board context, visual
@@ -113,11 +93,11 @@ export function authoredFramePrompt(project, prompt) {
 export const sceneFramePrompt = (project, scene) => musicVideoFrameModelInput(project, scene).prompt;
 
 /**
- * A scene's composed shot (motion) prompt. A planned shot (#10589) carries its
- * camera as the four-part Movement / Speed / Framing / End block, kept apart
- * from the scene description so the i2v model reads it as its own instruction.
+ * A scene's composed shot (motion) prompt: the same input the shot card and the
+ * video submit send for a take that hears the song, so the exported prompt names
+ * the shot's camera style, picture style, camera move and shot actions the same way.
  */
-export const sceneShotPrompt = (project, scene, options = {}) => [composePrompt(scene.prompt, scene.framePrompt, project, scene.direction?.motionClause, { motion: true }), shotCameraPrompt(scene.camera), shotActionPrompt(project, scene, options)].filter(Boolean).join('\n');
+export const sceneShotPrompt = (project, scene) => musicVideoShotModelInput(project, scene, { hears: true }).prompt;
 
 /** Build the export manifest for a project. */
 export function buildHandoffManifest(project, { now = new Date().toISOString() } = {}) {
