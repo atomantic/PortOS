@@ -23,6 +23,9 @@ import { isLayeredComposition, isSelfDrawnLayer, sceneVisualLayer } from '../lib
 import { buildSceneClipRequest } from '../lib/musicVideoSceneClipRequest.js';
 import { isPerformanceScene, performanceBlockedReason } from '../lib/musicVideoShotTiming.js';
 
+// Trailing debounce for re-reading the in-flight list after a queue-change broadcast.
+const QUEUE_CHANGED_DEBOUNCE_MS = 500;
+
 // Refusals the image route returns when the resolved backend can't consume
 // reference images — surfaced as explicit capability feedback, never retried
 // silently without the references.
@@ -178,8 +181,17 @@ export default function useMusicVideoSceneMedia({ project, videoSettings, applyS
     load(false);
     const onConnect = () => load(true);
     const stopReconcile = subscribeSocketReconcile(onConnect);
+    // Renders queued elsewhere (a production run, an agent, another device) emit no lane event this tab
+    // listens for; re-read the queue on its change signal so the batches skip them. Trailing debounce: a burst is one read.
+    let queueTimer = null;
+    const stopQueueChanged = subscribeSocketEvent('media-jobs:changed', () => {
+      clearTimeout(queueTimer);
+      queueTimer = setTimeout(() => load(false), QUEUE_CHANGED_DEBOUNCE_MS);
+    });
     return () => {
       live = false;
+      clearTimeout(queueTimer);
+      stopQueueChanged();
       stopReconcile();
     };
   }, [projectId, restoreFrameJobs, restoreVideoJobs, restoreEndFrameJobs, reconcileFrameJobs, reconcileVideoJobs, reconcileEndFrameJobs, restoreUpscaleJobs, reconcileUpscaleJobs]);
