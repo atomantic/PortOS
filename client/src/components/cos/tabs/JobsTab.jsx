@@ -151,8 +151,8 @@ export default function JobsTab() {
         <div className="space-y-2">
           {jobs.map(job => (
             <JobCard
-              fixedAppId={job.portosOnly ? job.appId : undefined}
-              fixedType={job.portosOnly ? 'agent' : undefined}
+              fixedAppId={job.portosOnly || job.lockedFields?.includes('appId') ? job.appId : undefined}
+              fixedType={job.portosOnly ? 'agent' : job.lockedFields?.includes('type') ? job.type : undefined}
               key={job.id}
               job={job}
               recordLabel={jobLabels.get(job.id)}

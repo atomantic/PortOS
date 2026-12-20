@@ -149,7 +149,7 @@ export default function JobEditForm({
       </FormField>
       <div className="flex flex-wrap gap-3">
         {typeLocked ? (
-          <span className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-gray-400 text-sm">AI Agent</span>
+          <span className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-gray-400 text-sm" data-testid="locked-job-type">{JOB_TYPE_OPTIONS.find(opt => opt.value === editData.type)?.label ?? editData.type}</span>
         ) : (
           <select
             aria-label="Job type"

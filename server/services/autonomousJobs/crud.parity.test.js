@@ -10,6 +10,7 @@ vi.mock('../cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn() } }));
 vi.mock('../userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
 
 const { createJob, updateJob, JOB_UPDATABLE_FIELDS } = await import('./crud.js');
+const { getBuiltInJob } = await import('./defaults.js');
 
 const sampleValues = {
   name: 'Parity job',
@@ -103,4 +104,43 @@ describe('autonomous job schema and CRUD parity', () => {
       appId: null,
     });
   });
+
+  describe('built-in structural fields', () => {
+    it('refuses a type change on a built-in shell job and leaves it untouched', async () => {
+      const shipped = getBuiltInJob('job-system-health-check')
+      data = { jobs: [{ ...shipped }] }
+      await expect(updateJob(shipped.id, { type: 'agent', promptTemplate: 'Do it', command: '' }))
+        .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' })
+      expect(data.jobs[0]).toMatchObject({ type: 'shell', command: 'pm2 jlist' })
+    })
+
+    it('accepts a request that restates the shipped type and still edits user fields', async () => {
+      const shipped = getBuiltInJob('job-system-health-check')
+      data = { jobs: [{ ...shipped }] }
+      const saved = await updateJob(shipped.id, { type: 'shell', name: 'Renamed health check' })
+      expect(saved).toMatchObject({ type: 'shell', name: 'Renamed health check', command: 'pm2 jlist' })
+    })
+
+    it('re-pins maintenance and whenDisabled so the response matches the next load', async () => {
+      const shipped = getBuiltInJob('job-system-health-check')
+      data = { jobs: [{ ...shipped }] }
+      const saved = await updateJob(shipped.id, { maintenance: false, whenDisabled: 'edited' })
+      expect(saved).toMatchObject({ maintenance: shipped.maintenance, whenDisabled: shipped.whenDisabled })
+      expect(data.jobs[0]).toMatchObject({ maintenance: shipped.maintenance, whenDisabled: shipped.whenDisabled })
+    })
+
+    it('re-pins appId, taskMetadata and formFields on a portosOnly built-in', async () => {
+      const shipped = getBuiltInJob('job-portos-claim-workflow-audit')
+      data = { jobs: [{ ...shipped }] }
+      const saved = await updateJob(shipped.id, { appId: 'example-app', taskMetadata: { useWorktree: false }, formFields: [] })
+      expect(saved).toMatchObject({ appId: shipped.appId, type: 'agent', taskMetadata: shipped.taskMetadata, formFields: shipped.formFields })
+      await expect(updateJob(shipped.id, { type: 'shell' })).rejects.toMatchObject({ status: 400 })
+    })
+
+    it('still lets a custom job change its type', async () => {
+      const created = await createJob(createCosJobSchema.parse(sampleValues))
+      const saved = await updateJob(created.id, { type: 'shell', command: 'pm2 jlist' })
+      expect(saved.type).toBe('shell')
+    })
+  })
 });

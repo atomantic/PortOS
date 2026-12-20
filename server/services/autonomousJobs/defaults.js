@@ -523,6 +523,32 @@ function applyAdditiveFields(existing, defaultJob) {
 }
 
 /**
+ * Overwrite `job`'s code-contract fields from its shipped definition: every
+ * `JOB_STRUCTURAL_FIELDS` entry the built-in declares, plus `taskMetadata` and
+ * `formFields` for `portosOnly` jobs. Shared by the load-time merge and
+ * `updateJob`, so a PUT response always matches what the next load would
+ * persist. Returns true when anything changed.
+ */
+function pinStructuralFields(job, builtIn) {
+  let changed = false
+  for (const field of JOB_STRUCTURAL_FIELDS) {
+    if (Object.hasOwn(builtIn, field) && job[field] !== builtIn[field]) {
+      job[field] = builtIn[field]
+      changed = true
+    }
+  }
+  if (builtIn.portosOnly) {
+    for (const field of ['taskMetadata', 'formFields']) {
+      if (JSON.stringify(job[field]) !== JSON.stringify(builtIn[field])) {
+        job[field] = builtIn[field]
+        changed = true
+      }
+    }
+  }
+  return changed
+}
+
+/**
  * Merge loaded data with defaults (add any missing default jobs).
  * Returns { data, dirty } where dirty is true if any structural or additive change
  * was made that requires the caller to persist the result.
@@ -561,20 +587,7 @@ function mergeWithDefaults(loaded) {
     }
     let changed = false
     // Structural fields: always sync — these are code contracts, not user prefs
-    for (const field of JOB_STRUCTURAL_FIELDS) {
-      if (Object.hasOwn(defaultJob, field) && existing[field] !== defaultJob[field]) {
-        existing[field] = defaultJob[field]
-        changed = true
-      }
-    }
-    if (defaultJob.portosOnly) {
-      for (const field of ['taskMetadata', 'formFields']) {
-        if (JSON.stringify(existing[field]) !== JSON.stringify(defaultJob[field])) {
-          existing[field] = defaultJob[field]
-          changed = true
-        }
-      }
-    }
+    if (pinStructuralFields(existing, defaultJob)) changed = true
     // Additive fields: snapshot-aware merge — propagates updates to untouched fields,
     // preserves user customizations
     if (upgradeRetiredPromptTemplate(existing, defaultJob)) changed = true
@@ -588,8 +601,20 @@ function mergeWithDefaults(loaded) {
   return { data: loaded, dirty }
 }
 
-export function isBuiltInJob(jobId) {
-  return DEFAULT_JOBS.some(job => job.id === jobId)
+export function getBuiltInJob(jobId) {
+  return DEFAULT_JOBS.find(job => job.id === jobId)
 }
+
+export function isBuiltInJob(jobId) {
+  return getBuiltInJob(jobId) !== undefined
+}
+
+/** Structural field names the shipped definition owns (what the UI must not offer to edit). */
+export function builtInLockedFields(jobId) {
+  const builtIn = getBuiltInJob(jobId)
+  return builtIn ? JOB_STRUCTURAL_FIELDS.filter(field => Object.hasOwn(builtIn, field)) : []
+}
+
+export { pinStructuralFields }
 
 export { DEFAULT_JOBS, createDefaultJobsData, applyAdditiveFields, mergeWithDefaults }

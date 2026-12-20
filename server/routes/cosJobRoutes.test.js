@@ -241,6 +241,18 @@ describe('CoS Job Routes', () => {
       expect(autonomousJobs.getJob.mock.calls[0][0]).toBe('j1');
     });
 
+    it('reports the structural fields a built-in job locks, and none for a custom job', async () => {
+      autonomousJobs.getJob.mockResolvedValueOnce({ id: 'job-system-health-check', type: 'shell' });
+      const builtIn = await request(app).get('/api/cos/jobs/job-system-health-check');
+      expect(builtIn.body.builtIn).toBe(true);
+      expect(builtIn.body.lockedFields).toEqual(expect.arrayContaining(['type', 'maintenance', 'whenDisabled']));
+      expect(builtIn.body.lockedFields).not.toContain('appId');
+
+      autonomousJobs.getJob.mockResolvedValueOnce({ id: 'j1', type: 'agent' });
+      const custom = await request(app).get('/api/cos/jobs/j1');
+      expect(custom.body.lockedFields).toEqual([]);
+    });
+
     it('should return 404 if job not found', async () => {
       autonomousJobs.getJob.mockResolvedValue(null);
 
