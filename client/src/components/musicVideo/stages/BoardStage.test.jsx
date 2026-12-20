@@ -101,7 +101,7 @@ describe('BoardStage scene filter', () => {
     expect(screen.getByTestId('search').textContent).toBe('');
   });
 
-  it('j and k step through the listed scenes', () => {
+  it('j and k step through the listed scenes', async () => {
     const b = board(scenes);
     renderBoard(b);
     fireEvent.keyDown(window, { key: 'j' });
@@ -110,6 +110,8 @@ describe('BoardStage scene filter', () => {
     renderBoard(second);
     fireEvent.keyDown(window, { key: 'k' });
     expect(second.onToggleSceneExpand).toHaveBeenLastCalledWith('s1', true);
+    // The open shot drawer mounts the lazy shot card; settle it so its resolution lands inside act.
+    await act(async () => {});
   });
 
   it('the open card steps to the neighboring shots in song order, past the filter', async () => {
