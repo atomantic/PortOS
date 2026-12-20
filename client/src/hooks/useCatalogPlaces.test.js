@@ -5,7 +5,7 @@ import useCatalogPlaces from './useCatalogPlaces.js';
 vi.mock('../services/apiCatalog.js', () => ({
   // Like the server, one call answers at most 50 ids; "gone" was deleted.
   listCatalogIngredientsByIds: vi.fn(async (ids) => ids.slice(0, 50).filter((id) => id !== 'gone').map((id) => ({ id, type: 'place' }))),
-  listCatalogIngredientMedia: vi.fn(async (id) => { if (id === 'gone') throw new Error('Not found'); return []; }),
+  listCatalogIngredientsMedia: vi.fn(async (ids) => Object.fromEntries(ids.map(id => [id, []]))),
 }));
 
 // Catches one deleted place (or a world past the 50-id batch cap) turning every set into "missing".

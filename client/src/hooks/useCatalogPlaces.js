@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { listCatalogIngredientsByIds, listCatalogIngredientMedia } from '../services/apiCatalog.js';
+import { listCatalogIngredientsByIds, listCatalogIngredientsMedia } from '../services/apiCatalog.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
 const BATCH = 50;
@@ -54,11 +54,10 @@ export default function useCatalogPlaces(ingredientIds = []) {
       // The batch read caps each call at BATCH ids; a world can place more sets than that.
       Promise.all(Array.from({ length: Math.ceil(selected.length / BATCH) }, (_, i) => listCatalogIngredientsByIds(selected.slice(i * BATCH, (i + 1) * BATCH), { silent: true })))
         .then((pages) => pages.flat()),
-      // A removed place 404s its media read; only that id should read as missing.
-      Promise.all(selected.map((id) => listCatalogIngredientMedia(id, { silent: true }).then((media) => [id, media]).catch(() => [id, []]))),
+      listCatalogIngredientsMedia(selected, { silent: true }),
     ]).then(([ingredients, media]) => {
       if (!active) return;
-      const found = Object.fromEntries(ingredients.map((ingredient) => [ingredient.id, { ingredient, media: media.find(([id]) => id === ingredient.id)?.[1] || [] }]));
+      const found = Object.fromEntries(ingredients.map((ingredient) => [ingredient.id, { ingredient, media: media[ingredient.id] || [] }]));
       setPlaces(Object.fromEntries(selected.map((id) => [id, found[id] || null])));
     }).catch(() => { if (active) setPlaces(Object.fromEntries(selected.map((id) => [id, null]))); });
     return () => { active = false; };

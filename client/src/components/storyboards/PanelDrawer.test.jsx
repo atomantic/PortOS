@@ -10,7 +10,7 @@ vi.mock('../../services/apiCatalog.js', async (importOriginal) => {
   return {
     ...actual,
     listCatalogIngredientsByIds: (...args) => listCatalogIngredientsByIds(...args),
-    listCatalogIngredientMedia: (...args) => listCatalogIngredientMedia(...args),
+    listCatalogIngredientsMedia: async (ids, options) => Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await listCatalogIngredientMedia(id, options).catch(() => null)]))),
   };
 });
 

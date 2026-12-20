@@ -4,7 +4,7 @@ import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useS
 import { VideoCastLinksDisclosure } from './cast/VideoCastLinks.jsx';
 import { isUsableReference, rejectedReferenceKeys } from '../../../../server/lib/catalog/catalogMediaLibrary.js';
 import { musicVideoAllowsMedia } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
-import { detachCatalogIngredientMedia, listCatalogIngredientMedia } from '../../services/apiCatalog.js';
+import { detachCatalogIngredientMedia, listCatalogIngredientsMedia } from '../../services/apiCatalog.js';
 import useMounted from '../../hooks/useMounted.js';
 import MediaImage from '../MediaImage.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
@@ -63,9 +63,8 @@ export default function CatalogLookReferences({ project, onLinked, checkin = nul
     const list = JSON.parse(ids);
     if (!list.length) return undefined;
     let active = true;
-    Promise.all(list.map((id) => listCatalogIngredientMedia(id, { silent: true })
-      .then((media) => [id, Array.isArray(media) ? media : null], () => [id, null])))
-      .then((entries) => { if (active) setLoaded({ key, media: Object.fromEntries(entries) }); });
+    listCatalogIngredientsMedia(list, { silent: true })
+      .then((entries) => { if (active) setLoaded({ key, media: entries }); });
     return () => { active = false; };
   }, [ids, key, refresh]);
   useEffect(() => {

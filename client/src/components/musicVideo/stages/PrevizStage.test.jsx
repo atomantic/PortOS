@@ -41,7 +41,7 @@ vi.mock('../../../services/apiCatalog.js', () => ({
     { id: 'cat-world', type: 'place', name: 'Example world', payload: { world: { version: 1, seed: 1, sets: [{ id: 'w-street', ingredientId: 'cat-street', position: [0, 0], rotationDegrees: 0 }], paths: [] } } },
     { id: 'cat-street', type: 'place', name: 'Example Street', payload: {} },
   ].filter((row) => ids.includes(row.id))),
-  listCatalogIngredientMedia: vi.fn(async () => []),
+  listCatalogIngredientsMedia: vi.fn(async ids => Object.fromEntries(ids.map(id => [id, []]))),
   startCatalogPrevizBuildJob: vi.fn(async () => ({ id: 'job-1' })),
   finishCatalogPrevizBuildJob: vi.fn(async () => ({ finished: true })),
 }));
