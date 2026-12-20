@@ -68,8 +68,10 @@ it('copies the Film Look onto the prepared cut and Remove clears it from that ti
   const input = { draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null };
   const cut = await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'chapter', chapterId: 'second' });
   expect(cut.status).toBe(201);
-  const expected = { filmLook: look, scenes: [{ startSec: 0, endSec: 3, filmLook: shotLook }] };
-  expect((await request(app).get(`/api/video-timeline/projects/${cut.body.id}`)).body.finishing).toEqual(expected);
+  const expected = { filmLook: look };
+  const prepared = (await request(app).get(`/api/video-timeline/projects/${cut.body.id}`)).body;
+  expect(prepared.finishing).toEqual(expected);
+  expect(prepared.segments.map(segment => segment.filmLook)).toEqual([shotLook]);
   const other = (await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film' })).body;
 
   const removed = await request(app).patch(`/api/video-timeline/projects/${cut.body.id}`)
