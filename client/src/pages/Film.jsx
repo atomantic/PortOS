@@ -259,7 +259,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                 <summary className="port-studio-btn cursor-pointer">Project</summary>
                 <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] space-y-2 rounded border border-port-border bg-port-card p-3 shadow-lg">
                   {/* A screenplay is a Writers Room work, so this is the same thread the Writers Room shows. */}
-                  <RecordThreadsStrip kind="work" id={workId} label={data.title} className="flex-col items-start" />
+                  <RecordThreadsStrip kind="work" id={workId} label={data.title} className="flex-col items-start" developedFrom />
                   {rename ? <form className="flex flex-wrap items-center gap-1" onSubmit={async event => {
                     event.preventDefault();
                     if (!draft.title.trim()) return;

@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+vi.mock('../../../lib/router/index.js', async (orig) => {
+  const React = await import('react');
+  return { ...(await orig()), Link: ({ to, children, ...rest }) => React.createElement('a', { href: to, ...rest }, children) };
+});
 import SetupStage from './SetupStage.jsx';
 
 // The linked track's provenance read is out of scope here: leave it pending.

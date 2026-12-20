@@ -33,7 +33,7 @@ vi.mock('./musicVideo/projects/projects.js', () => ({
 
 const local = vi.hoisted(() => Object.fromEntries(
   ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider',
-   'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models', 'issues', 'tracks', 'directors', 'films'].map((key) => [key, vi.fn()])
+   'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models', 'issues', 'tracks', 'directors', 'films', 'stories'].map((key) => [key, vi.fn()])
 ));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkSummaries: local.works }) }));
 vi.mock('./writersRoom/analysisSnapshots.js', () => ({ loadWorkSearchLogline: local.analysis }));
@@ -48,6 +48,7 @@ vi.mock('./threejsModels/index.js', () => ({ listModels: local.models }));
 vi.mock('./pipeline/series.js', () => ({ listSeriesSummaries: local.series }));
 vi.mock('./pipeline/issueCrud.js', () => ({ listAllIssues: local.issues }));
 vi.mock('./tracks/index.js', () => ({ listTrackSummaries: local.tracks }));
+vi.mock('./storyBuilder/crud.js', () => ({ listStorySessions: local.stories }));
 vi.mock('./creativeDirector/local.js', () => ({ listProjectNames: local.directors }));
 vi.mock('./codeAnimation/projects.js', () => ({ listProductionProjects: local.films }));
 vi.mock('./identity/store.js', () => ({ DEFAULT_GOALS: { goals: [] }, GOALS_FILE: 'goals.json', loadJSON: local.goals }));
@@ -176,7 +177,8 @@ describe('search service', () => {
       ]);
     });
 
-    it('finds tracks, Creative Director projects, Pipeline issues and Code Animation films and opens their pages', async () => {
+    it('finds tracks, Creative Director projects, Pipeline issues, Code Animation films and Story Builder stories and opens their pages', async () => {
+      local.stories.mockResolvedValue([{ id: 'st-1', title: 'Lantern story', updatedAt: '2026-01-01T00:00:00.000Z' }]);
       local.tracks.mockResolvedValue([
         { id: 't #1', title: 'Lantern theme', artist: 'Anon', createdAt: '2026-01-01T00:00:00.000Z' },
         { id: 't2', title: 'Other', artist: 'Anon', createdAt: '2026-01-02T00:00:00.000Z' },
@@ -195,6 +197,7 @@ describe('search service', () => {
         ['tracks', 'Music', [['Lantern theme', '/music/tracks/t%20%231']]],
         ['creativeDirector', 'Video', [['Lantern trailer', '/creative-director/cd-1/overview']]],
         ['codeAnimationFilms', 'FileCode2', [['Lantern short', '/code-animation/production/films/f%20%231/shots']]],
+        ['storyBuilder', 'Wand2', [['Lantern story', '/story-builder/st-1/idea']]],
       ]);
     });
 

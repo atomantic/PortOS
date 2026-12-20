@@ -4,9 +4,6 @@ import { useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { listThreads } from '../../services/apiBrainThreads.js';
 import useListResource from '../../hooks/useListResource';
-import { THREAD_ACTIVE_STATUSES } from '../../lib/brainThreads';
-
-const ACTIVE = THREAD_ACTIVE_STATUSES.join(',');
 
 // Where each developed-target kind opens; other ref kinds on the thread are not developments.
 const TARGET_PATH = {
@@ -15,9 +12,9 @@ const TARGET_PATH = {
 };
 
 export default function DevelopedAsLinks({ kind, id }) {
-  // useListResource needs a stable fetcher; the refId filter keeps this to threads mentioning this one idea.
+  // Every status: a finished thread still records the development. useListResource needs a stable fetcher; the refId filter keeps this to threads mentioning this one idea.
   const fetchThreads = useCallback(
-    () => listThreads({ status: ACTIVE, refKind: kind, refId: id }, { silent: true })
+    () => listThreads({ refKind: kind, refId: id }, { silent: true })
       .then((res) => (Array.isArray(res?.threads) ? res.threads : [])),
     [kind, id],
   );

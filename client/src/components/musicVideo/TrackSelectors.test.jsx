@@ -7,6 +7,10 @@ import AudioTimingPanel from './AudioTimingPanel.jsx';
 import SoundBedControl from './SoundBedControl.jsx';
 import * as api from '../../services/apiMusicVideo.js';
 import { trackLabel } from '../../lib/trackReference.js';
+vi.mock('../../lib/router/index.js', async (orig) => {
+  const React = await import('react');
+  return { ...(await orig()), Link: ({ to, children, ...rest }) => React.createElement('a', { href: to, ...rest }, children) };
+});
 
 vi.mock('../../services/apiMusicVideo.js', () => ({
   previewMusicVideoAudioTiming: vi.fn(),

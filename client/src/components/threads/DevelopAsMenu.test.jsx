@@ -46,4 +46,11 @@ describe('DevelopedAsLinks', () => {
     expect(screen.getByRole('link', { name: 'Lighthouse MV' })).toHaveAttribute('href', '/music-video/m1/setup');
     expect(listThreads).toHaveBeenCalledWith(expect.objectContaining({ refKind: 'brain.idea', refId: 'idea-1' }), { silent: true });
   });
+
+  it('keeps the development link after its thread is done', async () => {
+    listThreads.mockResolvedValue({ threads: [{ id: 't', status: 'done', refs: [{ kind: 'work', id: 'w1', label: 'Lighthouse' }] }] });
+    wrap(<DevelopedAsLinks kind="brain.idea" id="idea-1" />);
+    expect(await screen.findByRole('link', { name: 'Lighthouse' })).toHaveAttribute('href', '/film/w1');
+    expect(listThreads.mock.calls[0][0]).not.toHaveProperty('status');
+  });
 });
