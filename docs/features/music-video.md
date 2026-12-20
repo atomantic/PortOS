@@ -113,6 +113,13 @@ Cast & Sets resolves live subject IDs, forms and images. Missing inputs are
 reported and changes to the reviewed catalog basis stale approval. Legacy
 sources stay as history on conversion.
 
+In a legacy check-in, an accepted image edit or a use-image choice pins that
+slot (`image.pinned`: `edit` or `picked`). A rebuilt plan carries the edit
+instruction as a key note, so later direction edits leave the slot alone. A
+Regenerate with no target skips pinned slots; naming the slot in `keys` or
+aiming a note at it re-renders it and clears the pin. The sheet-level
+Regenerate confirms how many images it re-renders and keeps.
+
 Creative approvals and feedback resolution use existing authenticated operator
 sessions, including delegated agent sessions. Decisions bind the server-derived
 audit identity to the exact guide, storyboard or proof revision and require
