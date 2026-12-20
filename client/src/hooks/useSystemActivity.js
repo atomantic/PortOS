@@ -7,6 +7,7 @@
  */
 
 import { subscribeSocketEvent } from './useSocketEvent';
+import { onSocketReconnect } from '../services/socket';
 import { useCallback, useSyncExternalStore } from 'react';
 import { getSystemActivity } from '../services/apiAppShell.js';
 import { sameJsonShape } from '../lib/sameJsonShape';
@@ -131,7 +132,7 @@ function subscribe(notify) {
   if (listeners.size === 1) {
     unsubscribeEvents = [
       subscribeSocketEvent('system:activity', onActivity),
-      subscribeSocketEvent('connect', onConnect),
+      onSocketReconnect(onConnect),
       subscribeSocketEvent('disconnect', onDisconnect),
     ];
     unsubscribeVisibility = subscribeVisibility(onVisibility);

@@ -7,6 +7,7 @@
 
 import { invalidateReads } from './apiCore.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
+import { onSocketReconnect } from './socket';
 
 const invalidateUniverseNames = () => invalidateReads('/universe-builder/names');
 const invalidateApps = () => invalidateReads('/apps');
@@ -14,4 +15,5 @@ const invalidateApps = () => invalidateReads('/apps');
 subscribeSocketEvent('universe:changed', invalidateUniverseNames);
 subscribeSocketEvent('apps:changed', invalidateApps);
 // Reconnect reconciliation must read fresh data, not a pre-disconnect snapshot.
-subscribeSocketEvent('connect', () => { invalidateUniverseNames(); invalidateApps(); });
+// Initial connect is excluded: it would wipe the nav reads the sidebar just fetched.
+onSocketReconnect(() => { invalidateUniverseNames(); invalidateApps(); });
