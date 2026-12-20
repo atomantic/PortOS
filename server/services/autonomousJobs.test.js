@@ -358,6 +358,39 @@ describe('autonomousJobs', () => {
       expect(updated.intervalMs).toBeNull()
     })
 
+    it('updateJob keeps the canonical intervalMs when a duration is sent without a cadence', async () => {
+      // `intervalMs` alone must not override a non-custom cadence's canonical duration.
+      const updated = await updateJob('job-test-1', { intervalMs: 60000 })
+
+      expect(updated.interval).toBe('daily')
+      expect(updated.intervalMs).toBe(24 * 60 * 60 * 1000)
+    })
+
+    it('updateJob drops a scheduledTime sent to an on-demand job without a cadence', async () => {
+      readJSONFile.mockResolvedValue({
+        ...JSON.parse(JSON.stringify(mockJobsData)),
+        jobs: [{ ...mockJobsData.jobs[0], interval: ON_DEMAND_INTERVAL, intervalMs: null, scheduledTime: null }]
+      })
+
+      const updated = await updateJob('job-test-1', { scheduledTime: '09:00' })
+
+      expect(updated.interval).toBe(ON_DEMAND_INTERVAL)
+      expect(updated.scheduledTime).toBeNull()
+    })
+
+    it('updateJob keeps a stored custom duration when only a new one is not sent', async () => {
+      readJSONFile.mockResolvedValue({
+        ...JSON.parse(JSON.stringify(mockJobsData)),
+        jobs: [{ ...mockJobsData.jobs[0], interval: 'custom', intervalMs: 90_000 }]
+      })
+
+      const updated = await updateJob('job-test-1', { name: 'Renamed' })
+      expect(updated.intervalMs).toBe(90_000)
+
+      const resized = await updateJob('job-test-1', { intervalMs: 120_000 })
+      expect(resized.intervalMs).toBe(120_000)
+    })
+
     it('every recurring cadence still round-trips to a finite interval', async () => {
       for (const opt of INTERVAL_OPTIONS.filter(o => o.value !== ON_DEMAND_INTERVAL)) {
         const job = await createJob({ name: opt.value, interval: opt.value, promptTemplate: 'x' })
