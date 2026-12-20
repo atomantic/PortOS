@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 const body = '[[SHOT A1 4s]]\nME\nHello there.\n\nME\nSecond line.\n\n[[SHOT A2 2s]]\nCAPTAIN\nReady.\n';
-const music = mkdtempSync(join(tmpdir(), 'portos-voice-lines-test-'));
+// Nothing touches disk: stat, the mix and the publish copy are mocked below.
+const music = '/nonexistent/portos-voice-lines-test';
 const saved = vi.hoisted(() => ({ call: null }));
 const draft = vi.hoisted(() => ({ value: null }));
 
