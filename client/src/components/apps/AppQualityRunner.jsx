@@ -37,7 +37,7 @@ export default function AppQualityRunner({ app, children }) {
     setBusy(false);
     setError('');
   }, [app.id]);
-  const picker = useProviderModels({ filter: enabledProcessProviderFilter, withEffort: true });
+  const picker = useProviderModels({ filter: enabledProcessProviderFilter, withEffort: true, silent: true });
   const selectedCategories = selectQualityCategories(app.quality, selection);
   const taskTypes = selectedCategories.map(category => category.id);
   const batchSelection = selection === 'missing' || selection === 'all' || selection === BELOW_COMPOSITE;
@@ -51,6 +51,7 @@ export default function AppQualityRunner({ app, children }) {
   const runDisabledReason = busy ? null
     : app.quality?.unavailable ? 'Quality data is unavailable — refresh to retry.'
     : picker.loading ? 'Loading providers and models…'
+    : picker.error ? 'Providers could not be loaded.'
     : (!picker.selectedProviderId || !picker.selectedModel) ? 'Select a provider and model to run checks.'
     : !taskTypes.length ? 'No matching checks selected.'
     : null;
@@ -123,6 +124,10 @@ export default function AppQualityRunner({ app, children }) {
       availableModels={picker.availableModels} onProviderChange={value => { picker.setSelectedProviderId(value); setEffort(''); }}
       onModelChange={picker.setSelectedModel} effort={effort} onEffortChange={setEffort} loading={picker.loading} disabled={busy}
       emptyProviderOption="Select a CLI/TUI provider" emptyModelOption="Select a model" includeDefaultModel highlightToolUse />
+    {picker.error && !picker.loading && <p role="alert" className="text-xs text-port-error flex flex-wrap items-center gap-2">
+      <span>Providers could not be loaded.</span>
+      <button type="button" className={RUNNER_ACTION} onClick={picker.retry}>Retry</button>
+    </p>}
     <p className="text-xs text-gray-400">Batch execution: selected checks run one after another. A separately launched batch can run in parallel. {mode === 'file-issues' && 'Findings become issues; no fixes.'}</p>
     <details className="text-xs"><summary className="cursor-pointer text-port-accent">Selected checks ({taskTypes.length})</summary><p className="mt-1">{selectedCategories.map(category => category.label).join(', ') || emptySelectionMessage}</p></details>
     <div className="flex flex-wrap items-center gap-3">
@@ -140,13 +145,17 @@ export default function AppQualityRunner({ app, children }) {
         {loadError ? (
           <>
             <span>Runner status is unavailable.</span>
-            <button type="button" className={RUNNER_ACTION} onClick={loadRuns}>Retry</button>
+            <button type="button" className={RUNNER_ACTION} onClick={() => { setError(''); loadRuns(); }}>Retry</button>
           </>
         ) : 'Loading runner status…'}
       </p>
     )}
-    {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
+    {error && <p role="alert" className="text-sm text-port-error flex flex-wrap items-center gap-2">
+      <span>{error}</span>
+      <button type="button" className={RUNNER_ACTION} onClick={() => setError('')}>Dismiss</button>
+    </p>}
     {showArchived && <p className="text-xs text-gray-400">Archived history retains evidence and findings. Restoring a card does not restart its run.</p>}
+    {showArchived && visibleRuns.length === 0 && !loading && !loadError && <p className="text-xs text-gray-400">No archived runs yet.</p>}
     {visibleRuns.filter((run, index) => showArchived || (run.status !== 'completed' && (run.status === 'running' || run.auditDepth === 'deep' || index === 0))).map(run => <div key={run.id} className="space-y-2">
       <MaintenanceRunStatus run={run} />
       {run.reason && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <p className="text-xs break-words">{run.reason} <Link className="text-port-accent underline" to="/cos/schedule">Open runner settings</Link></p>}
@@ -156,11 +165,11 @@ export default function AppQualityRunner({ app, children }) {
     </div>)}
   </section>;
   const status = <QualityRunStatus runs={runs} categories={categories} loadError={loadError}
-    error={error} busy={busy} onStop={stop} onRetry={loadRuns} />;
+    error={error} busy={busy} onStop={stop} onRetry={() => { setError(''); loadRuns(); }} onDismiss={() => setError('')} />;
   return children ? children(controls, status) : controls;
 }
 
-function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, onRetry }) {
+function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, onRetry, onDismiss }) {
   const batches = runs.filter(run => run.status === 'running').map(run => {
     const { done, total, step } = maintenanceRunProgress(run);
     const active = ['running', 'in_progress'].includes(run.active?.status) ? 1 : 0;
@@ -182,7 +191,10 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
       Runner status is unavailable.{' '}
       <button type="button" className="rounded border border-port-border px-2.5 py-1 min-h-[44px] text-port-accent hover:border-port-accent" onClick={onRetry}>Retry</button>
     </p>}
-    {error && <p role="alert" className="text-port-error">{error}</p>}
+    {error && <p role="alert" className="text-port-error flex flex-wrap items-center gap-2">
+      <span>{error}</span>
+      <button type="button" className="rounded border border-port-border px-2.5 py-1 pointer-coarse:min-h-11 text-port-accent hover:border-port-accent" onClick={onDismiss}>Dismiss</button>
+    </p>}
     {batches.length > 0 && <>
       <ul className="space-y-2" aria-label="Check batches">
         {batches.map(({ run, done, total, pending: remaining, state, label }) => <li key={run.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
