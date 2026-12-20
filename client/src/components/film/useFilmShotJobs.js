@@ -1,16 +1,22 @@
-// The Film shots whose stills are queued, rendering or failed (#24606, #24683). The list is read once
-// from the media queue by the work's `filmShot` tag (so a reload shows them again) and on reconnect;
-// a queue response adds jobs and the image terminal events settle them: completed and canceled drop
-// the spinner, failed keeps the shot in `failed` with its error. No timer.
+// The Film shots whose stills or clips are queued, rendering or failed (#24606, #24683, #24730). The list
+// is read once from the media queue by the work's `filmShot` tag (so a reload shows them again) and on
+// reconnect; a queue response adds jobs and the generation's terminal events settle them: completed and
+// canceled drop the spinner, failed keeps the shot in `failed` with its error. No timer.
 
 import { useCallback, useMemo } from 'react';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { listFilmStills } from '../../services/apiWritersRoom';
+import { listFilmClips, listFilmStills } from '../../services/apiWritersRoom';
 
 const NO_EVENTS = [];
 const NO_JOBS = [];
 const NO_FAILED = [];
+
+// A still is an Image Gen render, a clip a Video Gen one; each reads its own list and its own terminal events.
+const KINDS = Object.freeze({
+  still: { list: listFilmStills, event: 'image-gen' },
+  clip: { list: listFilmClips, event: 'video-gen' },
+});
 
 /** Move a live job out of `jobs`; `failure` (when given) replaces its shot's failed entry. */
 function settleJob(previous, jobId, failure) {
@@ -23,9 +29,11 @@ function settleJob(previous, jobId, failure) {
   };
 }
 
-export default function useFilmStillJobs(workId) {
+/** `kind` is `'still'` or `'clip'`. */
+export default function useFilmShotJobs(workId, kind) {
+  const { list, event } = KINDS[kind];
   const { data, error, updateData } = useSocketResource(
-    ({ signal }) => listFilmStills(workId, { signal, silent: true }),
+    ({ signal }) => list(workId, { signal, silent: true }),
     { events: NO_EVENTS, resourceKey: workId },
   );
   const jobs = data?.jobs || NO_JOBS;
@@ -42,9 +50,9 @@ export default function useFilmStillJobs(workId) {
   const onCanceled = useCallback((payload) => {
     updateData((previous) => settleJob(previous, payload?.generationId, { status: 'canceled', error: null }));
   }, [updateData]);
-  useSocketEvent('image-gen:completed', onCompleted);
-  useSocketEvent('image-gen:failed', onFailed);
-  useSocketEvent('image-gen:canceled', onCanceled);
+  useSocketEvent(`${event}:completed`, onCompleted);
+  useSocketEvent(`${event}:failed`, onFailed);
+  useSocketEvent(`${event}:canceled`, onCanceled);
   // A shot that is rendering again is no longer failed.
   const add = useCallback((queued) => {
     updateData((previous) => {

@@ -42,8 +42,10 @@ import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsVal
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import { failedStillShots, shotChoices, shotPosters } from './filmTakes.js';
+import FilmClipsBatch from './FilmClipsBatch.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
-import useFilmStillJobs from './useFilmStillJobs.js';
+import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
+import useFilmShotJobs from './useFilmShotJobs.js';
 import { FILM_SHOT_STATUSES, filmDefaultTake, filmScript, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
@@ -315,7 +317,7 @@ function FilmStagePanel({
   );
 }
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null, clips = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -361,6 +363,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
 
       <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
       {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
+      {clips && <FilmClipsBatch {...clips} scenes={scenes} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
         <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="all">All shots ({scenes.length})</option>
@@ -396,6 +399,9 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
                 <span className="flex shrink-0 items-center gap-1">
                   {rendering.has(item.sceneId) && (
                     <Loader2 size={11} className="animate-spin text-port-accent" title="Rendering a still" aria-label="Rendering a still" />
+                  )}
+                  {clips?.rendering.has(item.sceneId) && (
+                    <Loader2 size={11} className="animate-spin text-port-accent" title="Rendering a clip" aria-label="Rendering a clip" />
                   )}
                   {failedStills.has(item.sceneId) && (
                     <span className="rounded bg-port-error/15 px-1 text-[10px] text-port-error" title={failedStills.get(item.sceneId).error || 'The still failed'}>
@@ -495,7 +501,7 @@ function ClipFinishing({ shotId, saved, onPatch }) {
   );
 }
 
-function FilmTakesPromptPanel({ shot, take, choices, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
+function FilmTakesPromptPanel({ workId, shot, take, choices, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep, onStoryboardTake }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -520,6 +526,7 @@ function FilmTakesPromptPanel({ shot, take, choices, savedFinishing, onPatchFini
             </div>
           )}
         </div>
+        {onStoryboardTake && <FilmStoryboardPicks workId={workId} shotId={shot.sceneId} onPick={onStoryboardTake} />}
         {choices.length > 1 && (
           <div className="flex flex-wrap gap-1">
             {choices.map((item, i) => (
@@ -609,7 +616,8 @@ export default function FilmWorkspace({
   const stageMediaRef = useRef(null);
   const internalPlayingShot = useRef(null);
   const playingShot = playingShotRef || internalPlayingShot;
-  const stillJobs = useFilmStillJobs(workId);
+  const stillJobs = useFilmShotJobs(workId, 'still');
+  const clipJobs = useFilmShotJobs(workId, 'clip');
   const stillsRevision = drafts.find((item) => item.id === activeDraftId) || null;
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
@@ -744,6 +752,17 @@ export default function FilmWorkspace({
     )) }));
     toast.success('Take added to the script. Save script to keep it.');
   };
+  // A storyboard picture becomes a take of the open shot, an unsaved script edit like Keep this take.
+  const addStoryboardTake = (filename) => {
+    if (!shot) return;
+    const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, 'Storyboard');
+    if (next === bodyRef.current) {
+      toast.error(`Shot ${shot.sceneId} already lists ${filename}, or has no SHOT note to file it under.`);
+      return;
+    }
+    onChange(next);
+    toast.success('Take added to the script. Save script to keep it.');
+  };
   const reviewTake = (saved, review) => {
     const next = setFilmTakeReview(body, saved, review);
     if (next !== null && next !== body) onReplaceBody(next);
@@ -825,6 +844,10 @@ export default function FilmWorkspace({
           stills={{
             workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
+          }}
+          clips={{
+            workId, revision: stillsRevision, stableIds, onQueued: clipJobs.add, rendering: clipJobs.rendering, failed: clipJobs.failed, loadError: clipJobs.loadError,
+            blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before queueing clips.' : null,
           }}
         />
       ) : (
@@ -961,6 +984,7 @@ export default function FilmWorkspace({
       badge: choices.length > 0 ? choices.length : null,
       content: ready && !staleShot && shot ? (
         <FilmTakesPromptPanel
+          workId={workId}
           shot={shot}
           take={take}
           choices={choices}
@@ -970,6 +994,7 @@ export default function FilmWorkspace({
           onTryFiles={onTryFiles}
           onUseDefault={disabled ? null : setDefaultTake}
           onKeep={disabled || keeping ? null : keepTake}
+          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
           onGenerate={onGenerate}
           generateBlocked={generateBlocked}
           promptContext={{

@@ -35,13 +35,16 @@ export function shotPosters(scenes, shot, take, src) {
   return map;
 }
 
-// The failed stills the board offers to retry: a failed (not canceled) still on a shot that has no
-// picture and is not rendering another. A later still, a take or a render in flight supersedes it.
-export function failedStillShots(scenes, rendering, failed) {
+// The failed renders the board offers to retry: a failed (not canceled) render on a shot that has no
+// picture (`hasPicture`) and is not rendering another. A later render, a take or a render in flight supersedes it.
+export function failedShotRenders(scenes, rendering, failed, hasPicture) {
   const map = new Map();
   for (const shot of scenes) {
     const entry = failed.get(shot.sceneId);
-    if (entry?.status === 'failed' && !shot.takes.length && !rendering.has(shot.sceneId)) map.set(shot.sceneId, entry);
+    if (entry?.status === 'failed' && !hasPicture(shot) && !rendering.has(shot.sceneId)) map.set(shot.sceneId, entry);
   }
   return map;
 }
+
+export const failedStillShots = (scenes, rendering, failed) => failedShotRenders(scenes, rendering, failed, (shot) => shot.takes.length > 0);
+export const failedClipShots = (scenes, rendering, failed) => failedShotRenders(scenes, rendering, failed, (shot) => shot.takes.some((take) => take.video));
