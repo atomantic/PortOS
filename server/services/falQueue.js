@@ -18,7 +18,7 @@ import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { readFile } from 'fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
-import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob, waitWithAbort } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { describeFetchError } from '../lib/fetchErrorChain.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
@@ -105,6 +105,8 @@ export async function hostFalDataUri({ apiKey, dataUri, fileName, signal, maxRet
       }, FAL_SUBMIT_TIMEOUT_MS);
 
       if (!initiated.ok) {
+        // Release the unread error body so its pooled connection and body-deadline timer close now.
+        await initiated.body?.cancel?.().catch(() => {});
         const transient = isTransientUploadError(null, initiated.status);
         if (transient && attempt < maxRetries && !signal?.aborted) {
           await delay(500 * (2 ** attempt), undefined, signal ? { signal } : undefined);
@@ -132,6 +134,8 @@ export async function hostFalDataUri({ apiKey, dataUri, fileName, signal, maxRet
         body: Buffer.from(base64, 'base64'),
         ...(signal ? { signal } : {}),
       }, FAL_UPLOAD_TIMEOUT_MS);
+      // The PUT body is never read; cancel it on both branches so the body-deadline timer is released.
+      await put.body?.cancel?.().catch(() => {});
 
       if (!put.ok) {
         const transient = isTransientUploadError(null, put.status);
@@ -235,7 +239,10 @@ async function pollFalStatus({ statusUrl, apiKey }) {
   const res = await fetchWithTimeout(statusUrl, {
     headers: { Authorization: `Key ${assertHeaderSafeKey(apiKey, 'fal.ai')}` },
   }, FAL_POLL_TIMEOUT_MS);
-  if (!res.ok) throw new ServerError(`fal.ai status check failed: HTTP ${res.status}`, { status: 502, code: 'FAL_STATUS_FAILED' });
+  if (!res.ok) {
+    await res.body?.cancel?.().catch(() => {});
+    throw new ServerError(`fal.ai status check failed: HTTP ${res.status}`, { status: 502, code: 'FAL_STATUS_FAILED' });
+  }
   return res.json();
 }
 
@@ -346,7 +353,8 @@ export async function readCompletedFalResult(url, { apiKey, signal, deadline, bi
       const transient = err.transientRead ?? (err.name === 'AbortError' || err.name === 'TimeoutError' ||
         /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|UND_ERR_(SOCKET|CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT)|fetch failed|network error|socket hang up/i.test(describeFetchError(err)));
       if (!transient || attempt >= FAL_MAX_READ_RETRIES) throw err;
-      await new Promise((resolve) => setTimeout(resolve, Math.min(500 * (2 ** attempt), Math.max(0, deadline - Date.now()))));
+      // Resolves early on abort; the loop's throwIfAborted() rejects with the abort reason.
+      await waitWithAbort(Math.min(500 * (2 ** attempt), Math.max(0, deadline - Date.now())), signal);
     }
   }
 }
