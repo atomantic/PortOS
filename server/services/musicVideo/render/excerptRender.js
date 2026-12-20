@@ -22,7 +22,7 @@
  * artifacts writing different output files, so nothing stops a director
  * running both — the mutex here only rejects a duplicate excerpt render on
  * the SAME project while one is already in flight. Shot segments are shared
- * safely between them (shotSegments.js renders each cache file once).
+ * safely between them (shotSegment*.js renders each cache file once).
  */
 
 import { requireTrustedMusicVideoSource } from '../importedSourceTrust.js';
@@ -292,7 +292,7 @@ async function launchSeekedExcerpt({ projectId, project: stored, startSec, endSe
  */
 async function launchComposedExcerpt({ projectId, stored, project, startSec, endSec, revisionId, pilotEvidence, verifyCurrent, handOff }) {
   // Lazy, as render.js does: the segment planner pulls the overlay capture stack.
-  const { planShotSegments } = await import('./shotSegments.js');
+const { planShotSegments } = await import('./shotSegmentPlan.js');
   const { cutSegmentWindow, segmentWindow } = await import('../segmentWindow.js');
   // A draft draws a shot with no clip yet as its still and a stale performance
   // take as a cutaway; each lands in the cache under its own key.

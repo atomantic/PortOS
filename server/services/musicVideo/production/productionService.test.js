@@ -28,7 +28,8 @@ vi.mock('./productionReviewService.js', () => ({
   renderProductionProof: vi.fn(async () => ({ jobId: 'proof-example' })),
   attachProductionPilotProof: vi.fn(async () => {}),
 }));
-import { startProductionOnProject, markProductionPlanned, reserveProductionStep } from './production.js';
+import { startProductionOnProject, markProductionPlanned } from './productionRun.js';
+import { reserveProductionStep } from './productionSteps.js';
 import { plateReviewEvidence } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { plateRequirements } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { startAutoReviewOnProject, nextAutoReviewStep, beginAttemptReview, deferAttemptReview } from './autoReview.js';
@@ -576,7 +577,7 @@ describe('music video production run (#9066)', () => {
     expect(theRun()).toMatchObject({ status: 'running', planned: false, castAndSetsStarted: true });
 
     // Approval writes new references (a creative-setup change) and re-bases the run in the same write.
-    const { rebaseProductionAfterCheckin } = await import('./production.js');
+const { rebaseProductionAfterCheckin } = await import('./productionRun.js');
     const project = store.get('mv-example');
     project.castAndSets.status = 'approved';
     project.visualSpec = { references: [{ id: 'mvr-cs-character', imageId: 'sheet.png', role: 'character', condition: true }] };
@@ -1749,7 +1750,7 @@ describe('budgeted production pilots (#9351)', () => {
 
   // Uniquely catches an orchestrator-accepted pilot still holding the bulk wave, or an acceptance surviving new media.
   it('lets an accepted pilot release the bulk wave while its reviewed take stays selected', async () => {
-    const { acceptProductionPilot } = await import('./production.js');
+const { acceptProductionPilot } = await import('./productionRun.js');
     board(); pendingPilot(); await reachPilot();
     verdict({ verdict: 'revise', checks: { motion: 'fail' }, reason: 'Synthetic failed evidence' }); await settle();
     store.set('mv-example', acceptProductionPilot(current(), theRun().id, 'shot-0', { by: 'orchestrator', note: 'Accepted at the limit' }).project);

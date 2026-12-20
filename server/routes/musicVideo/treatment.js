@@ -21,7 +21,7 @@ import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { setProjectAnalysis, setProjectSections } from '../../services/musicVideo/projects/projects.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
-import { analyzeAudioFileManual, buildManualAnalysisFromCached } from '../../services/musicVideo/audioAnalysis.js';
+import { analyzeAudioFileManual, buildManualAnalysisFromCached } from '../../lib/audioAnalysis.js';
 import { analyzeProjectSong, resolveProjectAudioPath, setSectionsFromLyrics } from '../../services/musicVideo/projects/projectAudio.js';
 import { planProject } from '../../services/musicVideo/planner.js';
 import { updateTreatment, compileTreatment, previewTreatmentApply, applyTreatment, syncTreatmentFromShotSheet } from '../../services/musicVideo/treatmentService.js';

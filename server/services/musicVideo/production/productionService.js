@@ -29,22 +29,9 @@ import { requireProject } from '../requireProject.js';
 import { codeFirstProductionAssets } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { withAutopilotCutting } from '../composition.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID } from '../processPins.js';
-import {
-  acceptProductionPilot,
-  assertProductionPilotAcceptable,
-  reserveProductionReview,
-  quoteProductionSpend,
-  assertProductionActive,
-  assertProductionStepOpen,
-  cancelProductionOnProject,
-  findProductionRun,
-  normalizeProductionPool,
-  reconcileProductionSteps,
-  remainingProductionGenerations,
-  resumeProductionOnProject,
-  startProductionOnProject,
-  stopProductionOnProject,
-} from './production.js';
+import { acceptProductionPilot, assertProductionPilotAcceptable, reserveProductionReview, quoteProductionSpend, assertProductionActive, cancelProductionOnProject, findProductionRun, normalizeProductionPool, remainingProductionGenerations, resumeProductionOnProject, startProductionOnProject, stopProductionOnProject } from './productionRun.js';
+import { assertProductionStepOpen } from './productionPlan.js';
+import { reconcileProductionSteps } from './productionSteps.js';
 import { assertPoolEligible, poolPricing } from './productionPool.js';
 import { advanceProduction, advanceProductionSafely, AUTO_REVIEW_MAX_GENERATIONS } from './productionAdvance.js';
 import {

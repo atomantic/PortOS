@@ -9,7 +9,7 @@ import { codeFirstProductionAssets } from '../../../lib/musicVideo/musicVideoMed
 import { isSelfDrawnLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { pilotClass } from './productionPilot.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID, presentProductionRun } from '../processPins.js';
-import { findProductionRun, haltProduction } from './production.js';
+import { findProductionRun, haltProduction } from './productionRun.js';
 import { chooseProductionRoute, loadPoolEnv } from './productionPool.js';
 
 export const mutateProjectRecord = (id, transform) => mutateRecord(id, transform, { source: 'production-run' });

@@ -19,7 +19,8 @@ import {
 import { randomUUID } from 'crypto';
 import { trimTo } from '../../../lib/textUtils.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
-import { PRODUCTION_TRANSIENT_RETRIES, acceptProductionPilot, transientProductionRetry } from '../production/production.js';
+import { PRODUCTION_TRANSIENT_RETRIES, transientProductionRetry } from '../production/productionPlan.js';
+import { acceptProductionPilot } from '../production/productionRun.js';
 import { currentPilotPass, pilotInputBasis, pilotRepair } from '../production/productionPilot.js';
 import {
   AUTONOMOUS_DEFAULT_LIMITS,

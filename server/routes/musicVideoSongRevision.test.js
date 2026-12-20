@@ -9,7 +9,7 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/m
 vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('mv-song-revision-test-') }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 const analyzers = vi.hoisted(() => ({ auto: vi.fn(), manual: vi.fn() }));
-vi.mock('../services/musicVideo/audioAnalysis.js', async (original) => ({ ...(await original()), analyzeAudioFile: analyzers.auto, analyzeAudioFileManual: analyzers.manual }));
+vi.mock('../lib/audioAnalysis.js', async (original) => ({ ...(await original()), analyzeAudioFile: analyzers.auto, analyzeAudioFileManual: analyzers.manual }));
 const { default: routes } = await import('./musicVideo/index.js');
 const store = await import('../services/musicVideo/projects/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');

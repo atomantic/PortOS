@@ -62,13 +62,17 @@ vi.mock('../codeRender.js', async (load) => ({ ...await load(), writeCodeProofSh
 vi.mock('../projects/projects.js', () => ({ getProject: vi.fn(), listProjects: vi.fn(async () => []), updateProject: vi.fn(), mutateProjectRecord: vi.fn() }));
 vi.mock('./renderCleanup.js', () => ({ cleanupSupersededFinals: vi.fn(async () => ({})) }));
 // A composed render's shot work, held open until a case settles it or the render's abort signal fires.
-vi.mock('./shotSegments.js', () => ({
+vi.mock('./shotSegmentPlan.js', () => ({
   planShotSegments: vi.fn(async (project) => ({ project, songSec: 2, width: 910, height: 512, fps: 24, segments: [{ sceneId: 's1', path: '/data/seg/a.mp4', frames: 48 }], outro: null })),
+}));
+vi.mock('./shotSegmentRender.js', () => ({
   renderMissingSegments: vi.fn((plan, { signal }) => new Promise((resolve, reject) => {
     h.segments = { resolve, reject };
     signal.addEventListener('abort', () => reject(Object.assign(new Error('Render cancelled'), { code: 'CANCELED' })), { once: true });
   })),
   stitchSegments: vi.fn(async () => ({ durationSec: 2, songSec: 2, leadSec: 0 })),
+}));
+vi.mock('./shotSegmentCleanup.js', () => ({
   pruneSegments: vi.fn(async () => { h.timeline.push({ step: 'published', active: h.active() }); return 0; }),
 }));
 // A seeked mode whose encode a case settles by hand, registered under the `code` render style.
@@ -256,7 +260,7 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
 
     expect(apply).toHaveBeenCalledOnce();
     if (pipeline.name === 'composed') {
-      const { planShotSegments } = await import('./shotSegments.js');
+const { planShotSegments } = await import('./shotSegmentPlan.js');
       expect(planShotSegments).toHaveBeenCalledWith(expect.objectContaining({ applied: true }));
     }
     // No superseded-finals cleanup, collection filing or master bookkeeping for a side render.

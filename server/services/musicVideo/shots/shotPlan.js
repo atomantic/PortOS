@@ -28,7 +28,7 @@ import { performanceCapability } from '../../../lib/musicVideo/musicVideoShotTim
 import { musicVideoGenerationAllowance } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { deliveryNotesWithin } from '../../../lib/lyricMarkers.js';
 import { singerWithin } from '../../../lib/musicVideo/musicVideoLyricAnchors.js';
-import { snapSectionsToGrid } from '../audioAnalysis.js';
+import { snapSectionsToGrid } from '../../../lib/audioAnalysis.js';
 import { GROK_VIDEO_DURATIONS } from '../../../lib/grokVideoClip.js';
 import { round3 } from '../../../lib/primitives/roundNumber.js';
 

@@ -126,11 +126,13 @@ async function seekedPipeline(projectId, project, renderer, { jobId, outputPath 
   };
 }
 
-// A composed footage render (shotSegments.js): each shot section, its film
+// A composed footage render (shotSegment*.js): each shot section, its film
 // look and the outro come from the segment cache, rendering only what is
 // missing, then join by stream copy with the song laid under them once.
 async function composedPipeline(project, options, { jobId, outputPath }) {
-  const { planShotSegments, renderMissingSegments, stitchSegments, pruneSegments } = await import('./shotSegments.js');
+  const { planShotSegments } = await import('./shotSegmentPlan.js');
+  const { renderMissingSegments, stitchSegments } = await import('./shotSegmentRender.js');
+  const { pruneSegments } = await import('./shotSegmentCleanup.js');
   const startedAtMs = Date.now();
   const plan = await planShotSegments(project);
   const all = [...plan.segments, ...(plan.outro ? [plan.outro] : [])];

@@ -4,7 +4,7 @@
  *
  * Holds what services, lib validators and the project/scene record shape
  * import: the `musicVideoProject` input schemas, the cached audio-analysis
- * shape (services/musicVideo/audioAnalysis.js) and shared enums. Request
+ * shape (lib/audioAnalysis.js) and shared enums. Request
  * bodies that only a route validates live under routeValidation/. Those domain
  * modules import from here, never the reverse (#16826).
  */

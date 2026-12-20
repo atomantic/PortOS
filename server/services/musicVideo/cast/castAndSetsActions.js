@@ -40,7 +40,7 @@ import {
   plannedTests,
 } from './castAndSetsPlan.js';
 import { findDevArtifact, resolveDevArtifactNotes } from '../devArtifacts.js';
-import { PRODUCTION_RESUMABLE_STATUSES } from '../production/production.js';
+import { PRODUCTION_RESUMABLE_STATUSES } from '../production/productionRun.js';
 import {
   approveCastAndSetsCheckin,
   short,

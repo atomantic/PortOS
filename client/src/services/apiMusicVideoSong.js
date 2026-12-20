@@ -13,7 +13,7 @@ export const analyzeMusicVideoProject = (id, options = {}) => request(`/music-vi
 
 // Manual-tempo fallback: supply a known BPM + first-downbeat offset by ear
 // when auto-detect caches `audioAnalysis.bpm === null` (see
-// server/services/musicVideo/audioAnalysis.js for why). Returns the updated
+// server/lib/audioAnalysis.js for why). Returns the updated
 // project with the same audioAnalysis shape the auto path produces.
 export const setMusicVideoManualTempo = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/analyze/manual`, {
   method: 'POST', body: JSON.stringify(body), ...options,

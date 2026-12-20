@@ -25,7 +25,7 @@ vi.mock('../../settings.js', async () => ({ getSettings: vi.fn(async () => ({}))
 const { default: musicVideoRoutes } = await import('../../../routes/musicVideo/index.js');
 const projects = await import('../projects/projects.js');
 const service = await import('./castAndSetsService.js');
-const production = await import('../production/production.js');
+const production = await import('../production/productionRun.js');
 const { productionReviewBasis } = await import('../production/productionReviewBasis.js');
 const { castSetsInspectionInputs } = await import('../../../lib/musicVideo/musicVideoCastSetsInspection.js');
 const { musicVideoEvents } = await import('../events.js');

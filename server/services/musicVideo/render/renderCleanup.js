@@ -238,7 +238,7 @@ export async function getRenderCleanup(projectId, options) {
   const [project, history, pending] = await Promise.all([requireProject(projectId), loadHistory(), readPending()]);
   const observed = await inspectFinalFiles(project, history, pending);
   const finals = await finalInventory(project, history, pending, observed);
-  const { getSegmentCleanup } = await import('./shotSegments.js');
+const { getSegmentCleanup } = await import('./shotSegmentCleanup.js');
   return { finals, segments: await getSegmentCleanup(projectId, options) };
 }
 
@@ -254,7 +254,8 @@ export async function getPreviousFinal(projectId) {
 export async function cleanupRenders(projectId, { unusedLooks = false, previousFinal = false } = {}, options) {
   return withRenderCleanupReservation(projectId, async () => {
     const { isProjectRenderActive } = await import('./renderActivityState.js');
-    const { cleanupShotSegments, assertSegmentCleanupIdle } = await import('./shotSegments.js');
+const { cleanupShotSegments } = await import('./shotSegmentCleanup.js');
+    const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
     if (isProjectRenderActive(projectId)) throw new ServerError('Wait for the final render to finish before cleanup.', { status: 409, code: 'RENDER_IN_PROGRESS' });
     assertSegmentCleanupIdle(projectId);
     await cleanupSupersededFinals(projectId, { reserved: true, includePrevious: previousFinal });

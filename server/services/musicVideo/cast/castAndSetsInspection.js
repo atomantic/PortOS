@@ -4,7 +4,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { CAST_SETS_VISION_UNAVAILABLE_PREFIX, castSetsInspectionInputs, currentCastSetsInspection, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { requireProject } from '../requireProject.js';
 import { mutateProjectRecord } from '../projects/projects.js';
-import { findProductionRun, assertProductionActive, reserveProductionReview } from '../production/production.js';
+import { findProductionRun, assertProductionActive, reserveProductionReview } from '../production/productionRun.js';
 import { matchesCastAndSetsStage } from './castAndSets.js';
 
 const MAX_ATTEMPTS = 2;

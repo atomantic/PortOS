@@ -5,7 +5,7 @@
  * of its timeline span, with the final film look, color match and effects
  * applied) straight from whatever the final render already cached:
  *
- * - `composed` mode: reuses the shot's cached segment from `shotSegments.js`.
+ * - `composed` mode: reuses the shot's cached segment from `shotSegment*.js`.
  * - `document` / other modes: extracts and caches the shot's frame-accurate
  *   span from the cached final render (`project.renderHistoryId`), reporting
  *   whether this specific shot has been edited since that render.
@@ -128,7 +128,8 @@ async function loadProjectAndScene(projectId, sceneId) {
 }
 
 async function composedShotPreview(project, scene, options) {
-  const { planShotSegments, segmentRendered } = await import('../render/shotSegments.js');
+const { planShotSegments } = await import('../render/shotSegmentPlan.js');
+  const { segmentRendered } = await import('../render/shotSegmentActivity.js');
   const plan = await planShotSegments(project, { decode: false, ...options }).catch((err) => {
     if (!err?.status || err.status >= 500) throw err;
     return null;
@@ -258,7 +259,8 @@ export async function renderShotFinalPreview(projectId, sceneId, { signal } = {}
   const { project, scene } = await loadProjectAndScene(projectId, sceneId);
   const mode = project.composition?.mode || 'concat';
   if (mode === 'composed') {
-    const { planShotSegments, renderSegment } = await import('../render/shotSegments.js');
+const { planShotSegments } = await import('../render/shotSegmentPlan.js');
+    const { renderSegment } = await import('../render/shotSegmentRender.js');
     const plan = await planShotSegments(project);
     const segments = plan.segments.filter((segment) => segment.sceneId === scene.sceneId);
     if (!segments.length) {

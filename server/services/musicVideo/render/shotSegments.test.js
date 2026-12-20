@@ -33,7 +33,13 @@ vi.mock('../projects/projects.js', async original => {
   return { ...store, getProject: vi.fn(async id => id === fixture.project?.id ? fixture.project : store.getProject(id)) };
 });
 
-const { planShotSegments, renderMissingSegments, renderSegment, segmentConcurrency, stitchSegments, pruneSegments, listFilmLooks, deleteFilmLook, buildRenderPreview, segmentRendering, cleanupShotSegments, getSegmentCleanup, getShotRenderStatus, startShotRender, shotSegmentDir, assertSegmentCleanupIdle, cancelShotRender } = await import('./shotSegments.js');
+const { planShotSegments, shotSegmentDir } = await import('./shotSegmentPlan.js');
+const { renderMissingSegments, renderSegment, segmentConcurrency, stitchSegments, segmentRendering } = await import('./shotSegmentRender.js');
+const { pruneSegments, cleanupShotSegments, getSegmentCleanup } = await import('./shotSegmentCleanup.js');
+const { listFilmLooks, deleteFilmLook } = await import('./shotFilmLooks.js');
+const { buildRenderPreview } = await import('./shotRenderPreview.js');
+const { getShotRenderStatus, startShotRender, cancelShotRender } = await import('./shotRenderJobs.js');
+const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
 const { buildMusicVideoFfmpegArgs } = await import('./renderFfmpegArgs.js');
 const { assertRenderCleanupIdle } = await import('./renderCleanupActivity.js');
 const { musicVideoEvents } = await import('../events.js');

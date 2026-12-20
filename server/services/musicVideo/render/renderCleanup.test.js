@@ -42,8 +42,9 @@ vi.mock('../../moodBoard/db.js', () => {
 vi.mock('../../mediaAssetIndex/index.js', () => ({ unindexVideo: vi.fn(async () => {}) }));
 vi.mock('../../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getInstanceId: async () => 'unknown' }));
 vi.mock('./renderActivityState.js', () => ({ isProjectRenderActive: () => state.active }));
-vi.mock('./shotSegments.js', () => ({
-  assertSegmentCleanupIdle: vi.fn(), cleanupShotSegments: vi.fn(async () => {}),
+vi.mock('./shotSegmentActivity.js', async (load) => ({ ...(await load()), assertSegmentCleanupIdle: vi.fn() }));
+vi.mock('./shotSegmentCleanup.js', () => ({
+  cleanupShotSegments: vi.fn(async () => {}),
   getSegmentCleanup: async () => ({ stale: [], unusedLooks: [] }),
 }));
 
@@ -57,7 +58,7 @@ const { PATHS } = await import('../../../lib/fileUtils.js');
 const { saveHistory, loadHistory, getHistoryItem, mutateVideoHistory } = await import('../../videoGen/history.js');
 const { holdsBackupAssetPublication } = await import('../../../lib/backupSnapshotBoundary.js');
 const { unindexVideo } = await import('../../mediaAssetIndex/index.js');
-const { assertSegmentCleanupIdle } = await import('./shotSegments.js');
+const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
 const { createProject, updateProject } = await import('../projects/projects.js');
 const { listBoards } = await import('../../moodBoard/db.js');
 const loomStore = await import('../../fableLoom/store.js');

@@ -18,7 +18,7 @@ const MANUAL_BPM_MAX = 300;
 
 /**
  * Manual-tempo fallback for a music-video project: shown when the auto-detector
- * caches `bpm: null` (see server/services/musicVideo/audioAnalysis.js for why).
+ * caches `bpm: null` (see server/lib/audioAnalysis.js for why).
  * "Tap tempo" estimates BPM from the average interval between clicks (resets if
  * the gap since the last tap exceeds 2s, i.e. the director paused/restarted).
  *

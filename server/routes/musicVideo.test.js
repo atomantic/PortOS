@@ -71,7 +71,7 @@ vi.mock('../services/musicVideo/projects/projectFilmActions.js', () => ({
 
 // Keeps the real `buildManualAnalysisFromCached` (pure arithmetic, worth
 // exercising for real) and only stubs the two ffmpeg-decode-backed functions.
-vi.mock('../services/musicVideo/audioAnalysis.js', async (importOriginal) => ({
+vi.mock('../lib/audioAnalysis.js', async (importOriginal) => ({
   ...(await importOriginal()),
   analyzeAudioFile: vi.fn(),
   analyzeAudioFileManual: vi.fn(),
@@ -139,7 +139,7 @@ import * as filmActions from '../services/musicVideo/projects/projectFilmActions
 // One handle over the three doubled modules: each name lives in exactly one of them, except
 // updateProject, whose plain store form the project routes assert on (the edit form is boardEdits.updateProject).
 const svc = { ...boardEdits, ...filmActions, ...store };
-import { analyzeAudioFile, analyzeAudioFileManual } from '../services/musicVideo/audioAnalysis.js';
+import { analyzeAudioFile, analyzeAudioFileManual } from '../lib/audioAnalysis.js';
 import { getTrack } from '../services/tracks/index.js';
 import * as renderSvc from '../services/musicVideo/render/render.js';
 import * as excerptRenderSvc from '../services/musicVideo/render/excerptRender.js';

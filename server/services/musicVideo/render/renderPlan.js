@@ -3,7 +3,7 @@
  * beat snap, the cold open and the sound bed into the clip list the final
  * render and the shot segment cache both cut from.
  *
- * Split out of render.js so shotSegments.js can plan without importing the render orchestrator
+ * Split out of render.js so shotSegment*.js can plan without importing the render orchestrator
  * (#17578).
  */
 import { shotImageTreatmentAspect } from '../../../lib/musicVideo/musicVideoImageTreatments.js';
