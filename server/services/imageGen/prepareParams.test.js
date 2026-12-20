@@ -566,6 +566,13 @@ it('sends the note on the slot\'s last take with a board still, per slot', async
   const next = (await run({ prompt: 'harbor at dawn', musicVideo: tag })).data;
   expect(next.prompt).not.toContain('Change from the previous take');
   expect((next.promptAdditions || []).map((item) => item.id)).not.toContain('take-note');
+  // #24704: takeNote:false leaves the note out of either slot's render.
+  getProject.mockResolvedValue({ scenes: [scene] });
+  for (const extra of [{}, { slot: 'end' }]) {
+    const off = (await run({ prompt: 'harbor', musicVideo: { ...tag, ...extra, takeNote: false } })).data;
+    expect(off.prompt).not.toContain('Change from the previous take');
+    expect((off.promptAdditions || []).map((item) => item.id)).not.toContain('take-note');
+  }
 });
 
 // The preview and submission share this preparation path: a Casting guide must

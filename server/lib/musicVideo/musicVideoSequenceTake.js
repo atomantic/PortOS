@@ -17,7 +17,7 @@
  */
 
 import { getFalVideoModel, FAL_VIDEO_MODELS, falReferenceImageName } from '../falVideoModels.js';
-import { authoredShotPrompt, styleAddition, visualDirection } from './musicVideoShotPrompt.js';
+import { authoredShotPrompt, castLockClauseForShots, styleAddition, visualDirection } from './musicVideoShotPrompt.js';
 import { shotCameraPrompt } from '../cameraMovements.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isContinuingScene } from './musicVideoSourceTake.js';
@@ -180,6 +180,7 @@ export function composeSequenceTakePrompt({ project, members, modelId, reference
   const styleChip = styleAddition(project, members);
   const style = styleChip && add(styleChip.id, styleChip.label, styleChip.text);
   const direction = add('visual-direction', 'Palette and camera rules', visualDirection(project?.visualSpec));
+  const castLock = add('cast-lock', 'People in frame', castLockClauseForShots(project, members));
   const shots = members.map((scene, i) => {
     const window = windows[i];
     const frame = frameIndex.has(sceneKey(scene)) ? `${nameOf(frameIndex.get(sceneKey(scene)))}. ` : '';
@@ -188,7 +189,7 @@ export function composeSequenceTakePrompt({ project, members, modelId, reference
     return `Shot ${i + 1} (${fmt(window.startSec)}-${fmt(window.endSec)}s): ${frame}${[own, camera].filter(Boolean).join(' ')}`.trim();
   });
   add('shot-headers', 'Shot numbers, times and frames', 'Each shot line starts "Shot n (start-end s): Image n." and shots are joined by "Hard cut."');
-  const prompt = [structure, map, style, direction, shots.join('\nHard cut.\n')].filter(Boolean).join('\n');
+  const prompt = [structure, map, style, direction, castLock, shots.join('\nHard cut.\n')].filter(Boolean).join('\n');
   return { prompt, promptAdditions: additions, windows: planned };
 }
 

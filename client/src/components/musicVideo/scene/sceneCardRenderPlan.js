@@ -120,12 +120,13 @@ function buildSceneVideoPayload({
   referenceSheetPrefix, selectedClipReferences, referenceLabels, songAudioField,
   startFrameLayout, higgsfieldFrameOnly, renderOverrides, tier, ltxVideoDecoder,
 }) {
-  const { endFrame, wholeLine, takeNote } = cardRequest;
+  const { endFrame, wholeLine, takeNote, castLock } = cardRequest;
   const card = {
     prompt: useLtxReferences ? `${referenceSheetPrefix}${cardRequest.authored}` : cardRequest.authored,
     ...(endFrame ? { endFrame: endFrame.state === 'on' } : {}),
     ...(wholeLine?.state === 'on' ? { wholeLine: true } : {}),
     ...(takeNote?.state === 'off' ? { takeNote: false } : {}),
+    ...(castLock?.state === 'off' ? { castLock: false } : {}),
     expectedClipReferenceFiles: selectedClipReferences.map((ref) => ref.imageId),
     ...songAudioField,
     ...(ltxVideoDecoder === 'diffusion' ? { ltxVideoDecoder } : {}),

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createLwwRecordFileBackend } from '../../lib/lwwRecordStore.js';
 import { readMusicFile, writeMusicFile } from '../musicMembershipMutation.js';
-import { applyTrackPatch, buildTrackRecord, mergeTrackRecord, sanitizeTrack, summarizeTrack } from './logic.js';
+import { applyTrackPatch, buildTrackRecord, mergeTrackRecord, sanitizeTrack, summarizeTrack, trackSearchRow } from './logic.js';
 
 export const {
   list: listTracks,
@@ -32,4 +32,8 @@ export const {
 
 export async function listTrackSummaries(options = {}) {
   return (await listTracks(options)).map(summarizeTrack).filter(Boolean);
+}
+
+export async function listTrackSearchRows() {
+  return (await listTracks()).map(trackSearchRow).filter(Boolean);
 }

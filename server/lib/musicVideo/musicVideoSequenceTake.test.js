@@ -119,6 +119,24 @@ describe('composeSequenceTakePrompt', () => {
     expect(promptAdditions.some((a) => a.text.includes('action 1'))).toBe(false);
   });
 
+  describe('cast lock', () => {
+    const lockOf = (run, extra = {}) => composeSequenceTakePrompt({ project: project(run, extra), members: run, modelId: H3, references: [] })
+      .promptAdditions.filter((a) => a.id === 'cast-lock');
+
+    it('adds one "People in frame" addition for the whole take', () => {
+      expect(lockOf(members)).toEqual([{ id: 'cast-lock', label: 'People in frame', text: 'No people appear at any point in the shot.' }]);
+      const cast = members.map((m) => ({ ...m, shotSheet: { characters: ['Alice'] } }));
+      const { prompt } = composeSequenceTakePrompt({ project: project(cast), members: cast, modelId: H3, references: [] });
+      expect(lockOf(cast)).toHaveLength(1);
+      expect(lockOf(cast)[0].text).toBe('Only the people in the opening frame appear. No one new enters the frame.');
+      expect(prompt.match(/Only the people in the opening frame appear/g)).toHaveLength(1);
+    });
+
+    it('is left out when a shot brings someone in', () => {
+      expect(lockOf([members[0], { ...members[1], prompt: 'A dancer enters the frame' }, members[2]])).toEqual([]);
+    });
+  });
+
   describe('camera picture style', () => {
     const cameras = [
       { id: 'old', name: 'Flashback', kind: 'in-world', style: 'sepia, soft focus' },

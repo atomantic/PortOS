@@ -27,8 +27,9 @@ vi.mock('./history.js', () => ({
   getHistory: vi.fn().mockResolvedValue({ entries: [] })
 }))
 
+// Only the search projection is exported: a full-record read would fail as a missing export.
 vi.mock('./musicVideo/projects/projects.js', () => ({
-  listProjects: vi.fn().mockResolvedValue([])
+  listProjectSearchRows: vi.fn().mockResolvedValue([])
 }))
 
 const local = vi.hoisted(() => Object.fromEntries(
@@ -47,7 +48,7 @@ vi.mock('./mediaCollections/collectionStore.js', () => ({ listCollections: local
 vi.mock('./threejsModels/index.js', () => ({ listModels: local.models }));
 vi.mock('./pipeline/series.js', () => ({ listSeriesSummaries: local.series }));
 vi.mock('./pipeline/issueCrud.js', () => ({ listAllIssues: local.issues }));
-vi.mock('./tracks/index.js', () => ({ listTrackSummaries: local.tracks }));
+vi.mock('./tracks/index.js', () => ({ listTrackSearchRows: local.tracks }));
 vi.mock('./storyBuilder/crud.js', () => ({ listStorySessions: local.stories }));
 vi.mock('./creativeDirector/local.js', () => ({ listProjectNames: local.directors }));
 vi.mock('./codeAnimation/projects.js', () => ({ listProductionProjects: local.films }));
@@ -63,7 +64,7 @@ import { searchBM25 } from './memory/memoryBM25.js'
 import { getMemories, ensureBackend, hybridSearchMemories } from './memory/memoryBackend.js'
 import { getAllApps } from './apps.js'
 import { getHistory } from './history.js'
-import { listProjects as listMusicVideoProjects } from './musicVideo/projects/projects.js'
+import { listProjectSearchRows as listMusicVideoProjects } from './musicVideo/projects/projects.js'
 
 // Per-type record fixtures the mocked brainStorage.getAll serves.
 let brainRecords = {}
@@ -564,10 +565,12 @@ describe('search service', () => {
       })
     })
 
+    const mvRow = (id, name, extra = {}) => ({ id, name, conceptPrompt: '', conceptStyle: '', description: '', ...extra })
+
     it('should search across music-video projects', async () => {
       listMusicVideoProjects.mockResolvedValue([
-        { id: 'mv-1', name: 'Cyberpunk Odyssey', concept: 'Sci-fi cyberpunk music video' },
-        { id: 'mv-2', name: 'Acoustic Sunset', concept: 'Serene folk ballad' }
+        mvRow('mv-1', 'Cyberpunk Odyssey', { conceptPrompt: 'Sci-fi cyberpunk music video' }),
+        mvRow('mv-2', 'Acoustic Sunset', { conceptPrompt: 'Serene folk ballad' })
       ])
 
       const { sources: results } = await fanOutSearch('cyberpunk')
@@ -578,32 +581,47 @@ describe('search service', () => {
       })
     })
 
-    it('should keep music-video matches when a concept is a structured object', async () => {
+    it('finds a music-video by its concept prompt, style or description with a snippet from that field', async () => {
       listMusicVideoProjects.mockResolvedValue([
-        { id: 'mv-1', name: 'Example project', concept: { prompt: 'Synthetic concept', style: 'Synthetic style' } },
-        { id: 'mv-2', name: 'Example legacy', concept: 'Legacy concept text' },
-        { id: 'mv-3', name: 'Example empty', concept: {} },
-        { id: 'mv-4', name: 'Example null', concept: null, description: 'Fallback description' }
+        mvRow('mv-1', 'Midnight Drive', { conceptPrompt: 'Skaters circle a roller rink under neon' }),
+        mvRow('mv-2', 'Harbor Lights', { conceptStyle: 'Warm roller-disco palette' }),
+        mvRow('mv-3', 'Quiet Fields', { description: 'A roller coaster of feeling' }),
+        mvRow('mv-4', 'Unrelated', { conceptPrompt: 'Mountains' })
       ])
 
-      const { sources: results } = await fanOutSearch('example')
-      const mvSource = results.find(s => s.id === 'musicVideo')
-      expect(mvSource).toMatchObject({ label: 'Music Video', icon: 'Video' })
-      expect(mvSource.results).toHaveLength(4)
-      const snippets = Object.fromEntries(mvSource.results.map(r => [r.id, r.snippet]))
-      expect(snippets['mv-1']).toBe('Synthetic concept')
-      expect(snippets['mv-2']).toBe('Legacy concept text')
-      expect(snippets['mv-3']).toBe('Example empty')
-      expect(snippets['mv-4']).toBe('Fallback description')
+      const { sources } = await fanOutSearch('roller')
+      expect(sources.find(s => s.id === 'musicVideo').results.map(r => [r.id, r.snippet])).toEqual([
+        ['mv-1', 'Skaters circle a roller rink under neon'],
+        ['mv-2', 'Warm roller-disco palette'],
+        ['mv-3', 'A roller coaster of feeling']
+      ])
     })
 
-    it('should cap music-video results at five when concepts are structured', async () => {
+    it('ranks music-video name matches before concept matches', async () => {
+      listMusicVideoProjects.mockResolvedValue([
+        mvRow('mv-1', 'Midnight Drive', { conceptPrompt: 'A roller rink' }),
+        mvRow('mv-2', 'Roller Dreams', { conceptPrompt: 'Slow motion' })
+      ])
+
+      const { sources } = await fanOutSearch('roller')
+      expect(sources.find(s => s.id === 'musicVideo').results.map(r => r.id)).toEqual(['mv-2', 'mv-1'])
+    })
+
+    it('finds a track by a lyric word and shows that line', async () => {
+      local.tracks.mockResolvedValue([
+        { id: 't1', title: 'Harbor theme', artist: 'Anon', lyrics: '[verse]\nWalking home at dawn\nThe lanterns hum a quiet tune\nSleep now', createdAt: '2026-01-01T00:00:00.000Z' },
+        { id: 't2', title: 'Other', artist: 'Anon', lyrics: 'nothing relevant', createdAt: '2026-01-02T00:00:00.000Z' }
+      ])
+
+      const { sources } = await fanOutSearch('lanterns')
+      expect(sources.find(s => s.id === 'tracks').results).toMatchObject([
+        { id: 't1', title: 'Harbor theme', snippet: 'The lanterns hum a quiet tune' }
+      ])
+    })
+
+    it('should cap music-video results at five', async () => {
       listMusicVideoProjects.mockResolvedValue(
-        Array.from({ length: 7 }, (_, i) => ({
-          id: `mv-${i}`,
-          name: `Example ${i}`,
-          concept: { prompt: `Concept ${i}`, style: 'Style' }
-        }))
+        Array.from({ length: 7 }, (_, i) => mvRow(`mv-${i}`, `Example ${i}`, { conceptPrompt: `Concept ${i}` }))
       )
 
       const { sources: results } = await fanOutSearch('example')

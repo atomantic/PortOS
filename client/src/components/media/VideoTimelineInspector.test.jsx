@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { NumberField, FadeFields, RemoveButton } from './VideoTimelineInspector';
+import { NumberField, FadeFields, RemoveButton, SegmentLookChip } from './VideoTimelineInspector';
 
 describe('NumberField — bounds are declared once and enforced on commit', () => {
   const renderField = (props = {}) => {
@@ -95,5 +95,19 @@ describe('RemoveButton', () => {
     render(<RemoveButton label="Remove overlay" onClick={onClick} />);
     fireEvent.click(screen.getByRole('button', { name: /Remove overlay/ }));
     expect(onClick).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SegmentLookChip', () => {
+  it('names the look and clears it', () => {
+    const onClear = vi.fn();
+    render(<SegmentLookChip look={{ preset: 'polaroid' }} onClear={onClear} />);
+    expect(screen.getByText(/^Look: /)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /clear/i }));
+    expect(onClear).toHaveBeenCalled();
+  });
+  it('renders nothing without a look', () => {
+    const { container } = render(<SegmentLookChip look={null} onClear={() => {}} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });
