@@ -1,0 +1,60 @@
+// The queue strip both Film batches share (#24606, #24730): how many shots are rendering or failed, with
+// **Retry failed** and a confirmed **Cancel queued**. `noun` is `'still'` or `'clip'`; `done` names what a
+// retry skips ("a picture" for a still, "a clip" for a clip).
+
+import { useState } from 'react';
+import { formatCount, plural } from '../../lib/formatters.js';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
+import toast from '../ui/Toast';
+
+/**
+ * `cancel()` and `retry()` call the batch's endpoints; `onQueued(jobs)` receives the re-queued jobs. The request
+ * layer toasts a refusal, and the queue's push events settle what was canceled.
+ */
+export function useBatchQueueActions({ noun, done, cancel, retry, onQueued }) {
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const run = async (action, work) => {
+    setConfirmCancel(false);
+    setBusy(action);
+    await work().catch(() => {});
+    setBusy(null);
+  };
+  const cancelQueued = () => run('cancel', async () => {
+    const { canceled } = await cancel();
+    toast.success(`Canceled ${plural(canceled, `queued ${noun}`)}`);
+  });
+  const retryFailed = () => run('retry', async () => {
+    const { retried, skipped, failed, reason, jobs } = await retry();
+    onQueued(jobs);
+    const parts = [`Retrying ${plural(retried, noun)}`];
+    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (already has ${done} or left the script)`);
+    if (failed > 0) parts.push(`${formatCount(failed)} could not be queued${reason ? ` (${reason})` : ''}`);
+    (failed > 0 ? toast.error : toast.success)(parts.join(' · '));
+  });
+  return { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed };
+}
+
+/** `rendering` is the set of shots with a queued or running job, `failedCount` how many shots a retry would re-queue. */
+export function BatchQueueStrip({ noun, rendering, failedCount, queue }) {
+  if (rendering.size === 0 && failedCount === 0) return null;
+  const { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed } = queue;
+  return (
+    <div role="status" aria-label={`${noun === 'still' ? 'Stills' : 'Clips'} in the queue`} className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
+      <span className="min-w-0 break-words">
+        {[rendering.size > 0 && `${formatCount(rendering.size)} rendering`, failedCount > 0 && `${formatCount(failedCount)} failed`].filter(Boolean).join(' · ')}
+      </span>
+      {failedCount > 0 && (
+        <button type="button" className="port-studio-btn" disabled={busy !== null} onClick={retryFailed}>
+          {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
+        </button>
+      )}
+      {confirmCancel ? (
+        <ConfirmButtonPair prompt={`Cancel the queued ${noun}s (${formatCount(rendering.size)} rendering or waiting)?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
+          onConfirm={cancelQueued} onCancel={() => setConfirmCancel(false)} />
+      ) : rendering.size > 0 && (
+        <button type="button" className="port-studio-btn text-port-warning" disabled={busy !== null} onClick={() => setConfirmCancel(true)}>Cancel queued</button>
+      )}
+    </div>
+  );
+}

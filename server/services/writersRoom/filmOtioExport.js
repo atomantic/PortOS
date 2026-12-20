@@ -1,0 +1,71 @@
+/** Export a saved Film (or one chapter) as an editable OpenTimelineIO package: timeline.otio plus each referenced file once under media/. */
+import { extname } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { buildOtioTimeline } from '../../lib/video/otioExport.js';
+import { probeVideoDuration } from '../../lib/ffmpeg.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { streamStoredZip } from '../../lib/streamingZip.js';
+import { resolveFilmCut } from './filmChapterCut.js';
+
+/** Frame boundaries that accumulate seconds, so rounding never drifts the cut away from the soundtrack. */
+function frameBoundaries(durations, fps) {
+  let seconds = 0;
+  return [0, ...durations.map(duration => Math.round((seconds += duration) * fps))];
+}
+
+/**
+ * The timeline, plus the local files it references. Pure: the caller supplies the probed length of each audio file.
+ * Looks, fades and effects are not exported; OTIO has no portable form for them.
+ */
+export function filmOtioPlan({ lanes, resolved, durations, markers, audioNames }, audioDurations = new Map()) {
+  const { fps, segments } = resolved;
+  const files = new Map();
+  const stage = (path, prefix) => {
+    if (!files.has(path)) files.set(path, `media/${prefix}-${files.size + 1}${extname(path).toLowerCase()}`);
+    return files.get(path);
+  };
+  const bounds = frameBoundaries(segments.map(segment => segment.duration), fps);
+  const video = segments.map((segment, index) => {
+    const frames = Math.max(1, bounds[index + 1] - bounds[index]);
+    if (segment.type === 'still') {
+      return { label: `Shot ${index + 1}`, target: stage(segment.assetPath, 'image'), frames, availableFrames: frames };
+    }
+    const mediaFps = segment.fps || fps;
+    const sourceStart = Math.round(segment.inSec * fps);
+    return {
+      label: `Shot ${index + 1}`, target: stage(segment.videoPath, 'video'), sourceStart, frames, mediaFps,
+      availableFrames: Math.max(Math.round((durations.get(segment.videoPath) ?? segment.outSec) * mediaFps), Math.ceil((sourceStart + frames) * mediaFps / fps)),
+    };
+  });
+  const audioTracks = resolved.audioTracks.map((track, index) => {
+    const sourceStart = Math.round(track.offsetSec * fps);
+    const frames = Math.max(1, Math.round(track.durationSec * fps));
+    const available = Math.round((audioDurations.get(track.assetPath) ?? 0) * fps);
+    return {
+      name: audioNames[index] ?? `A${index + 1}`,
+      clips: [{
+        label: audioNames[index] ?? `Audio ${index + 1}`, target: stage(track.assetPath, 'audio'), sourceStart, frames,
+        availableFrames: Math.max(available, sourceStart + frames), startFrame: Math.round(track.startSec * fps),
+      }],
+    };
+  });
+  const timeline = buildOtioTimeline({
+    name: lanes.name, fps, segments: video, audioTracks,
+    markers: markers.map(({ label, shotIndex }) => ({ label, frame: bounds[shotIndex] })),
+  });
+  return { timeline, files };
+}
+
+/** Stream the package to `res` (a film export has no long render, so there is no job). Refusals throw before any byte is sent. */
+export async function streamFilmOtioExport(workId, input, res, { signal } = {}) {
+  const cut = await resolveFilmCut(workId, input);
+  const paths = [...new Set(cut.resolved.audioTracks.map(track => track.assetPath))];
+  const audioDurations = new Map(await mapWithConcurrency(paths, 4, async path => [path, await probeVideoDuration(path)]));
+  const { timeline, files } = filmOtioPlan(cut, audioDurations);
+  async function* entries() {
+    yield { name: 'timeline.otio', data: JSON.stringify(timeline, null, 2) };
+    for (const [path, target] of files) yield { name: target, path };
+  }
+  res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="film-timeline.zip"' });
+  await pipeline(streamStoredZip(entries(), { signal }), res, { signal });
+}

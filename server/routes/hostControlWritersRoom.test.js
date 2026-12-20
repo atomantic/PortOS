@@ -33,6 +33,8 @@ const effects = vi.hoisted(() => ({
   updateWork: vi.fn(async (id, patch) => ({ id, ...patch })),
   cancel: vi.fn(() => true),
   listAnalyses: vi.fn(async () => []),
+  previewClips: vi.fn(async () => ({ count: 0 })),
+  queueClips: vi.fn(async () => ({ jobs: [] })),
 }));
 vi.mock('../services/writersRoom/local.js', () => ({
   getWorkWithBody: effects.readWork, updateWork: effects.updateWork,
@@ -45,6 +47,7 @@ vi.mock('../services/writersRoom/liveDirector.js', () => ({
   suggestContinuation: effects.continuation, suggestCdBridge: effects.bridge,
 }));
 vi.mock('../services/writersRoom/castAugment.js', () => ({ proposeWorkCharacterAugmentation: effects.augment }));
+vi.mock('../services/writersRoom/filmClips.js', () => ({ previewFilmClips: effects.previewClips, queueFilmClips: effects.queueClips }));
 vi.mock('../services/writersRoom/characters.js', () => ({}));
 vi.mock('../services/writersRoom/places.js', () => ({}));
 vi.mock('../services/writersRoom/objects.js', () => ({}));
@@ -66,6 +69,9 @@ vi.mock('../services/taskSchedule.js', () => ({}));
 const mounts = [['/api/writers-room', writersRoomRoutes], ['/api/cos', cosScheduleRoutes]];
 const work = '/api/writers-room/works/wr-work-example';
 const augmentBody = { fields: ['want'], providerId: 'example-cli', model: 'example-model' };
+const clipsBody = {
+  draftVersionId: 'wr-draft-0123', expectedContentHash: 'a'.repeat(64), lane: 'local', model: 'example-model',
+};
 const stagePins = { providerId: 'example-cli', model: 'example-model', effort: 'medium' };
 const workflows = [
   ['post', `${work}/analysis`, { kind: 'evaluate' }, effects.analysis, 201],
@@ -74,6 +80,8 @@ const workflows = [
   ['post', `${work}/cd-bridge/suggest`, { before: 'Example draft' }, effects.bridge, 200],
   ['post', `${work}/characters/wr-char-example/augment`, augmentBody, effects.augment, 200],
   ['post', `${work}/polish/cancel`, {}, effects.cancel, 200],
+  ['post', `${work}/film/clips/preview`, clipsBody, effects.previewClips, 200],
+  ['post', `${work}/film/clips`, clipsBody, effects.queueClips, 202],
   ['patch', work, { title: 'Example title' }, effects.updateWork, 200],
   ['patch', '/api/cos/schedule/maintenance-runs/example-run/steps/example-stage', stagePins, maintenance.updateMaintenanceStep, 200],
 ];
@@ -82,6 +90,9 @@ beforeEach(() => { vi.clearAllMocks(); auth.enabled = false; });
 describe('Writers Room and deferred maintenance writes behind the default-deny gate (#16114)', () => {
   it('refuses a remote caller before records or provider dispatch', async () => {
     await expectRemoteRefusal(mounts, ['post', `${work}/analysis`, { kind: 'evaluate' }, effects.analysis]);
+    // Queueing paid clips is a write too: a remote caller reaches neither the preview nor the queue.
+    await expectRemoteRefusal(mounts, ['post', `${work}/film/clips`, clipsBody, effects.queueClips]);
+    await expectRemoteRefusal(mounts, ['post', `${work}/film/clips/preview`, clipsBody, effects.previewClips]);
     // A pending automatic dispatch must not change either.
     await expectRemoteRefusal(mounts, ['patch', '/api/cos/schedule/maintenance-runs/example-run/steps/example-stage', stagePins, maintenance.updateMaintenanceStep]);
   });

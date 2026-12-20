@@ -28,11 +28,12 @@ import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
+import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
 import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmScript, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
+import { filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -54,6 +55,7 @@ const NO_SCENES = Object.freeze([]);
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
 // The Film page owns the still jobs (#24684) so its version controls can see them.
 const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
+const NO_CLIP_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
 function cueSheet(plan) {
@@ -83,7 +85,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
-  development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS,
+  development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
@@ -171,6 +173,7 @@ export default function FilmWorkspace({
 
   const choices = shot ? shotChoices(shot, takes) : [];
   const take = choices[0] ?? null;
+  const shortfalls = useFilmTakeShortfalls(choices);
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
@@ -235,12 +238,41 @@ export default function FilmWorkspace({
     )) }));
     toast.success('Take added to the script. Save script to keep it.');
   };
+  // A storyboard picture becomes a take of the open shot, an unsaved script edit like Keep this take.
+  const addStoryboardTake = (filename) => {
+    if (!shot) return;
+    const next = insertFilmTake(bodyRef.current, shot.sceneId, filename, 'Storyboard');
+    if (next === bodyRef.current) {
+      toast.error(`Shot ${shot.sceneId} already lists ${filename}, or has no SHOT note to file it under.`);
+      return;
+    }
+    onChange(next);
+    toast.success('Take added to the script. Save script to keep it.');
+  };
   const reviewTake = (saved, review) => {
     const next = setFilmTakeReview(body, saved, review);
     if (next !== null && next !== body) onReplaceBody(next);
   };
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
   const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);
+  const voiceSource = useMemo(() => (ready ? filmVoiceSource(plan.scenes, soundtrack.voices) : null), [ready, plan, soundtrack.voices]);
+  const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
+  const voiceStatus = filmVoiceLinesStatus(dialogue, voiceSource);
+  const subtitles = useMemo(() => ({
+    text: dialogue?.lines?.length ? filmSrt(dialogue.lines.map((line) => ({ ...line, startSec: line.startSec + dialogue.offsetSec }))) : '',
+    blocked: !dialogue?.lines?.length ? 'Render voice lines to make subtitles.'
+      : voiceStatus === 'stale' ? 'Voice lines are out of date. Render them again.' : '',
+  }), [dialogue, voiceStatus]);
+  // Rewrites the shot's length in the script buffer through the same path as other script rewrites, so an open shot editor follows it.
+  const lengthenShot = (sceneId, addSec) => {
+    const next = lengthenFilmShot(bodyRef.current, sceneId, addSec);
+    if (next === null) {
+      toast.error(`Shot ${sceneId} has no [[SHOT]] length note to change. Add one in Script.`);
+      return;
+    }
+    onReplaceBody(next);
+    soundtrack.clearOverrun(sceneId);
+  };
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
   const stagePane = findPaneForPanel(dockLayout, 'stage');
@@ -304,6 +336,7 @@ export default function FilmWorkspace({
           position={playback.position}
           select={select}
           lines={lines}
+          subtitles={subtitles}
           recording={recording}
           setRecording={setRecording}
           preview={playback.preview}
@@ -316,6 +349,10 @@ export default function FilmWorkspace({
           stills={{
             workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
+          }}
+          clips={{
+            workId, revision: stillsRevision, stableIds, onQueued: clipJobs.add, rendering: clipJobs.rendering, failed: clipJobs.failed, loadError: clipJobs.loadError,
+            blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before queueing clips.' : null,
           }}
         />
       ) : (
@@ -452,15 +489,18 @@ export default function FilmWorkspace({
       badge: choices.length > 0 ? choices.length : null,
       content: ready && !staleShot && shot ? (
         <FilmTakesPromptPanel
+          workId={workId}
           shot={shot}
           take={take}
           choices={choices}
+          shortfalls={shortfalls}
           savedFinishing={finishing.shots[shot.sceneId]}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
           onUseDefault={disabled ? null : setDefaultTake}
           onKeep={disabled || keeping ? null : keepTake}
+          onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
           onGenerate={onGenerate}
           generateBlocked={generateBlocked}
           promptContext={{
@@ -517,7 +557,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} speakers={speakers} scriptDirty={dirty} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} speakers={speakers} scriptDirty={dirty} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
     },
     {
       id: 'guide',
@@ -556,9 +596,10 @@ export default function FilmWorkspace({
         className="flex-1 min-h-0"
       />
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices}
+        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
+          onReview={disabled ? null : reviewTake}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled} />
       )}

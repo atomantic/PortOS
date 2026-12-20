@@ -60,3 +60,6 @@ export const STEP_IDS = Object.freeze(STEPS.map((s) => s.id));
 export const isValidStepId = (id) => STEP_IDS.includes(id);
 
 export const stepIndex = (id) => STEP_IDS.indexOf(id);
+
+/** A session is finished once every step is locked; until then it is in progress. */
+export const isStorySessionComplete = (session) => STEP_IDS.every((id) => session?.steps?.[id]?.locked === true);

@@ -14,6 +14,7 @@ import { PATHS, copyFileGuarded, ensureDir } from '../../lib/fileUtils.js';
 import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
+import { filmVoiceSource } from '../../lib/film/filmVoiceLines.js';
 
 const FILM_VOICE_LINES_MAX = 600;
 // A short breath between lines stacked in one shot.
@@ -110,11 +111,14 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
 
   // Each line starts at its shot, after the lines before it in that shot. Shot lengths never change.
   const placed = [];
+  const stored = [];
   const overBy = new Map();
   let cursor = 0;
   for (const [index, { shot }] of spoken.entries()) {
     cursor = spoken[index - 1]?.shot === shot ? cursor + LINE_GAP_SEC : shot.startSec;
     placed.push({ filename: rendered[index].filename, path: join(PATHS.audio, rendered[index].filename), offsetSec: rounded(cursor) });
+    const { shot: lineShot, speaker, text } = spoken[index];
+    stored.push({ shotId: lineShot.sceneId, speaker, text, startSec: rounded(cursor), durationSec: rounded(rendered[index].durationSec) });
     cursor += rendered[index].durationSec;
     overBy.set(shot.sceneId, Math.max(overBy.get(shot.sceneId) ?? 0, cursor - shot.endSec));
   }
@@ -144,7 +148,8 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
   const soundtrack = await saveDraftSoundtrack(workId, draftId, {
     baseRevision,
     tracks: [...tracks.filter(track => track.role !== 'dialogue'),
-      { role: 'dialogue', filename, label: 'Voice lines', offsetSec: 0, gain: prior?.gain ?? 1, muted: false }],
+      { role: 'dialogue', filename, label: 'Voice lines', offsetSec: 0, gain: prior?.gain ?? 1, muted: prior?.muted ?? false,
+        source: filmVoiceSource(plan.scenes, voices), lines: stored }],
   });
   console.log(`🗣️ Film voice lines: ${spoken.length} lines for ${speakers.length} speakers bound as Dialogue on ${workId}`);
   return { soundtrack, filename, lineCount: spoken.length, overruns };

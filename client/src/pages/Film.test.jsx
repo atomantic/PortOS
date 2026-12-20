@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, listFilmCuts, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills, listFilmClips, previewFilmClips, queueFilmClips, cancelQueuedFilmClips, retryFailedFilmClips, listWritersRoomAnalyses, getWritersRoomAnalysis } from '../services/apiWritersRoom.js';
+import { downloadBlob } from '../lib/downloadBlob.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 import { filmLookPreset } from '../lib/filmLook.js';
+import { filmScript, filmVoiceSource } from '../lib/filmScript.js';
 import toast from '../components/ui/Toast';
 
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
@@ -23,11 +25,14 @@ vi.mock('../services/socket', () => ({
 const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
 
 vi.mock('../services/apiWritersRoom.js', () => ({
-  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), listFilmCuts: vi.fn(async () => []), importFilmBundle: vi.fn(),
+  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []), importFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
   listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
   cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
+  listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmClips: vi.fn(), queueFilmClips: vi.fn(),
+  cancelQueuedFilmClips: vi.fn(), retryFailedFilmClips: vi.fn(),
+  listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
 }));
 const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });
 
@@ -53,6 +58,8 @@ vi.mock('../services/apiFilmDevelopment.js', () => ({
 vi.mock('../services/apiImageVideo.js', async importOriginal => ({
   ...await importOriginal(),
   uploadGalleryVideo: vi.fn(), uploadGalleryImage: vi.fn(),
+  // Saved takes look up their delivery shortfall (#24706); none of these fixtures was delivered short.
+  getGalleryImages: vi.fn(async () => []), getVideoHistoryByIds: vi.fn(async () => []),
 }));
 
 vi.mock('../services/apiSystem.js', () => ({
@@ -140,7 +147,7 @@ describe('Film', () => {
     expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
     expect(dialog.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
-    fireEvent.click(dialog.getByRole('button', { name: 'Use in draft' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Use as default' }));
     const changed = body.replace('[[TAKE pier.png | Frame]]', '[[TAKE test.mp4 | Motion]]')
       .replace(' [[TAKE old.jpg | Rejected frame]]', ' [[TAKE pier.png | Frame]]')
       .replace('  [[TAKE test.mp4 | Motion]]', '  [[TAKE old.jpg | Rejected frame]]');
@@ -153,6 +160,33 @@ describe('Film', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review takes for shot 2' }));
     expect(await screen.findByText('Shot editor · cabin')).toBeVisible();
     expect(within(screen.getByRole('dialog')).getByLabelText('Other shot')).toBeInTheDocument();
+  });
+
+  it('rejects a saved take from the shot editor through the same script edit as the Takes panel', async () => {
+    const work = { ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'a'.repeat(64) }] };
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example/shot/pier');
+    fireEvent.click(await screen.findByRole('button', { name: 'Shot editor' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Shot editor' }));
+    fireEvent.click(dialog.getByRole('button', { name: /Motion/ }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Reject' }));
+    expect(dialog.getByRole('button', { name: 'Reject' })).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog.getByRole('button', { name: /Motion/ })).toHaveTextContent('Rejected');
+    expect(dialog.getByRole('button', { name: 'Save draft' })).toBeEnabled();
+    const changed = work.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion | rejected]]');
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: changed });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save draft' }));
+    expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', changed, expect.anything());
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Save draft' })).toBeDisabled());
+  });
+
+  it('returns "All drafts" to the library view the film was opened from', async () => {
+    const row = { ...draft, kind: 'screenplay', status: 'revision', draftCount: 1, wordCount: 20 };
+    listWritersRoomWorks.mockResolvedValue({ items: [row], nextCursor: null, total: 1 });
+    getWritersRoomWork.mockResolvedValue(row);
+    open('/film?status=archived&sort=title');
+    fireEvent.click(await screen.findByRole('link', { name: 'Open editor for A Journey' }));
+    expect(await screen.findByRole('link', { name: /All drafts/ })).toHaveAttribute('href', '/film?status=archived&sort=title');
   });
 
   it('keeps a previewed take only when it is made the default and saved, and says what the cut uses until then', async () => {
@@ -236,12 +270,12 @@ describe('Film', () => {
       expect(await savedBody()).toBe(typed(kept));
     });
 
-    it('keeps "Use in draft" from the takes dialog when the next keystroke lands in the open editor', async () => {
+    it('keeps "Use as default" (dialog) from the takes dialog when the next keystroke lands in the open editor', async () => {
       const field = await openShotEditor();
       fireEvent.click(screen.getByRole('button', { name: 'Shot editor' }));
       const dialog = within(screen.getByRole('dialog', { name: 'Shot editor' }));
       fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
-      fireEvent.click(dialog.getByRole('button', { name: 'Use in draft' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Use as default' }));
       fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
       expect(screen.getByLabelText('Shot pier text')).toBe(field);
       typeOne(field);
@@ -475,6 +509,32 @@ describe('Film', () => {
     expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
       target: 'chapter', chapterId: 'inside', draftId: 'wr-draft-1', contentHash: 'hash-after', soundtrackRevision: null,
     }, { silent: true });
+  });
+
+  it('exports the timeline for a chapter and the full film from a saved revision, disabled like Prepare cut', async () => {
+    const active = { ...draft, activeDraftVersionId: 'wr-draft-1', drafts: [{ id: 'wr-draft-1', contentHash: 'hash-1' }] };
+    getWritersRoomWork.mockResolvedValueOnce(active);
+    const zip = new Blob(['zip']);
+    exportFilmOtio.mockResolvedValue(zip);
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    fireEvent.change(screen.getByLabelText('Chapter title'), { target: { value: 'Inside' } });
+    fireEvent.change(screen.getByLabelText('Position'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add chapter' }));
+    // Unsaved script edits disable the export exactly as they disable Prepare cut.
+    expect(screen.getAllByRole('button', { name: 'Export timeline (.otio)' })[0]).toBeDisabled();
+    saveWritersRoomDraft.mockImplementationOnce(async (_id, body) => ({ ...active, activeDraftBody: body, drafts: [{ id: 'wr-draft-1', contentHash: 'hash-2' }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Export timeline (.otio)' })[0]).toBeEnabled());
+    expect(screen.getByText(/looks, fades and effects are not included/i)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Export timeline (.otio)' })[0]);
+    await waitFor(() => expect(downloadBlob).toHaveBeenCalledWith(zip, expect.stringMatching(/Full film timeline\.zip$/), 'application/zip'));
+    expect(exportFilmOtio).toHaveBeenCalledWith('example', expect.objectContaining({ target: 'film', draftId: 'wr-draft-1' }), { silent: true });
+    exportFilmOtio.mockRejectedValueOnce(new Error('Shot a has no saved take.'));
+    const inside = screen.getByText('Inside', { selector: 'p' }).closest('li');
+    fireEvent.click(within(inside).getByRole('button', { name: 'Export timeline (.otio)' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Shot a has no saved take.');
+    expect(exportFilmOtio).toHaveBeenLastCalledWith('example', expect.objectContaining({ target: 'chapter', chapterId: 'inside' }), { silent: true });
   });
 
   it('lists the cuts already prepared from the film after a reload and flags one the script has moved past', async () => {
@@ -860,6 +920,61 @@ describe('Film voice lines', () => {
     expect(screen.getByText('Shot pier: lines run 1.4 s over')).toBeInTheDocument();
     expect(screen.getByText('Voice lines', { selector: 'p' })).toBeInTheDocument();
     expect(document.querySelector('audio[data-soundtrack="dialogue"]')).toHaveAttribute('src', '/data/music/film-dialogue-1.wav');
+  });
+});
+
+describe('Film Dialogue track follow-ups', () => {
+  const voices = { ME: 'piper:alpha', CAPTAIN: 'piper:beta' };
+  const lines = [
+    { shotId: 'pier', speaker: 'ME', text: 'My return.', startSec: 0, durationSec: 1.5 },
+    { shotId: 'cabin', speaker: 'CAPTAIN', text: 'Come in.', startSec: 4, durationSec: 1 },
+  ];
+  const dialogue = (extra) => ({ role: 'dialogue', filename: 'film-dialogue-1.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: false, ...extra });
+  const openWith = async (track) => {
+    const source = filmVoiceSource(filmScript(draft.activeDraftBody).scenes, voices);
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{
+      id: 'one', contentHash: 'c'.repeat(64), soundtrack: { revision: 'r1', voices, tracks: [track(source)] },
+    }] });
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    await screen.findAllByRole('option', { name: 'alpha' });
+  };
+
+  it('warns once a spoken line changes, and shows nothing for a track without a signature', async () => {
+    await openWith((source) => dialogue({ source, lines }));
+    expect(screen.queryByText(/Voice lines are out of date/)).not.toBeInTheDocument();
+    cleanup();
+    await openWith(() => dialogue({ lines }));
+    expect(screen.queryByText(/Voice lines are out of date/)).not.toBeInTheDocument();
+    cleanup();
+    await openWith((source) => dialogue({ source: `${source.slice(1)}0`, lines }));
+    expect(screen.getByText(/Voice lines are out of date/)).toBeInTheDocument();
+  });
+
+  it('lengthens an overrunning shot in the unsaved script only', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'c'.repeat(64) }] });
+    renderFilmVoiceLines.mockResolvedValueOnce({
+      soundtrack: { revision: 'r2', voices, tracks: [dialogue({})] }, filename: 'film-dialogue-1.wav', lineCount: 2,
+      overruns: [{ sceneId: 'pier', overSec: 1.2 }],
+    });
+    saveWritersRoomSoundtrack.mockImplementation(async (_id, _draftId, { tracks, voices: saved }) => ({ revision: 'r1', tracks, voices: saved }));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    await screen.findAllByRole('option', { name: 'alpha' });
+    fireEvent.change(screen.getByLabelText('ME'), { target: { value: 'piper:alpha' } });
+    fireEvent.change(screen.getByLabelText('CAPTAIN'), { target: { value: 'piper:beta' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Render voice lines' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Render voice lines' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lengthen shot by 1.2 s' }));
+    expect(screen.queryByRole('button', { name: 'Lengthen shot by 1.2 s' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save script' })).toBeEnabled();
+    expect(saveWritersRoomDraft).not.toHaveBeenCalled();
+    const lengthened = draft.activeDraftBody.replace('[[SHOT pier 4s | Long lens.]]', '[[SHOT pier 5.2s | Long lens.]]');
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...draft, activeDraftBody: lengthened });
+    fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', lengthened, expect.anything()));
   });
 });
 
@@ -1436,6 +1551,101 @@ describe('Film changes made elsewhere', () => {
     listFilmStills.mockRejectedValueOnce(new Error('Queue unavailable'));
     open('/film/example/shot/pier');
     expect(await screen.findByText(/Could not read the stills in the render queue: Queue unavailable/)).toBeInTheDocument();
+  });
+
+  it('previews a clips batch with its price, needs a tick when the renderer has no price, and shows each clip rendering once queued', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    open('/film/example/shot/pier');
+    const list = await screen.findByRole('list', { name: 'Shot list' });
+    const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
+    const clip = { shotId: 'cabin', number: 2, heading: 'INT. CABIN - DAY', direction: 'Close.', seconds: 6, clipSec: 6, prompt: 'A door opens.', promptAdditions: [], sentPrompt: 'A door opens.' };
+    const priced = { draftId: saved.id, lane: 'fal', model: 'fal-ai/example', count: 1, skipped: [{ shotId: 'pier', reason: 'already has a clip' }], unpriced: 0, estimateUsd: 0.6, shots: [{ ...clip, costUsd: 0.6 }] };
+    const unpriced = { ...priced, lane: 'grok', model: null, unpriced: 1, estimateUsd: null, shots: [{ ...clip, costUsd: null }] };
+    previewFilmClips.mockImplementation(async (_id, input) => (input.lane === 'grok' ? unpriced : priced));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Clips for shots with a still/ }));
+    const panel = within(await screen.findByRole('region', { name: 'Queue clips' }));
+    // Nothing is previewed (or preselected) until the director chooses a renderer.
+    expect(panel.getByLabelText('Renderer')).toHaveValue('');
+    expect(previewFilmClips).not.toHaveBeenCalled();
+    fireEvent.change(panel.getByLabelText('Renderer'), { target: { value: 'fal' } });
+    fireEvent.change(panel.getByLabelText('Model'), { target: { value: panel.getByLabelText('Model').querySelectorAll('option')[1].value } });
+    expect(await panel.findByText(/Queue 1 clip on .*About \$0\.60\./)).toBeInTheDocument();
+    expect(panel.getByText('1 shot skipped')).toBeInTheDocument();
+    expect(previewFilmClips).toHaveBeenLastCalledWith('example', expect.objectContaining({ draftVersionId: saved.id, lane: 'fal', onlyApproved: true }), { silent: true });
+    expect(queueFilmClips).not.toHaveBeenCalled();
+
+    fireEvent.change(panel.getByLabelText('Renderer'), { target: { value: 'grok' } });
+    expect(await panel.findByText(/Price unknown for this renderer\./)).toBeInTheDocument();
+    const queueButton = panel.getByRole('button', { name: 'Queue 1 clip' });
+    expect(queueButton).toBeDisabled();
+    fireEvent.click(panel.getByRole('checkbox', { name: /without a price estimate/ }));
+    expect(queueButton).toBeEnabled();
+
+    queueFilmClips.mockResolvedValueOnce({ draftId: saved.id, lane: 'grok', model: null, jobs: [{ jobId: 'clip-job', shotId: 'cabin' }] });
+    fireEvent.click(queueButton);
+    await waitFor(() => expect(queueFilmClips).toHaveBeenCalledWith('example', expect.objectContaining({ lane: 'grok', acceptUnpriced: true }), { silent: true }));
+    await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a clip')).toBeInTheDocument());
+    const strip = within(screen.getByRole('status', { name: 'Clips in the queue' }));
+    expect(strip.getByText('1 rendering')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Queue clips' })).toBeNull();
+    pushSocket('video-gen:completed', { generationId: 'clip-job' });
+    expect(within(row('cabin')).queryByLabelText('Rendering a clip')).toBeNull();
+  });
+
+  it('shows a failed clip with Retry failed and queues it again', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    listFilmClips.mockResolvedValueOnce({ jobs: [{ jobId: 'cabin-clip', shotId: 'cabin', draftId: saved.id, status: 'running' }], failed: [] });
+    open('/film/example/shot/pier');
+    const list = await screen.findByRole('list', { name: 'Shot list' });
+    const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
+    await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a clip')).toBeInTheDocument());
+    pushSocket('video-gen:failed', { generationId: 'cabin-clip', error: 'Provider said no' });
+    const strip = within(screen.getByRole('status', { name: 'Clips in the queue' }));
+    expect(strip.getByText('1 failed')).toBeInTheDocument();
+    retryFailedFilmClips.mockResolvedValueOnce({ retried: 1, skipped: 0, failed: 0, jobs: [{ jobId: 'retry-clip', shotId: 'cabin', retriedFrom: 'cabin-clip' }] });
+    fireEvent.click(strip.getByRole('button', { name: 'Retry failed' }));
+    await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a clip')).toBeInTheDocument());
+    expect(retryFailedFilmClips).toHaveBeenCalledWith('example');
+    expect(retryFailedFilmStills).not.toHaveBeenCalled();
+
+    cancelQueuedFilmClips.mockResolvedValueOnce({ canceled: 1 });
+    fireEvent.click(strip.getByRole('button', { name: 'Cancel queued' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel queued' }));
+    await waitFor(() => expect(cancelQueuedFilmClips).toHaveBeenCalledWith('example'));
+    expect(cancelQueuedFilmStills).not.toHaveBeenCalled();
+  });
+
+  it('files a storyboard picture the director picks as a "Storyboard" take of the open shot', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    listWritersRoomAnalyses.mockResolvedValue([
+      { id: 'newer-failed', kind: 'script', status: 'failed' },
+      { id: 'latest', kind: 'script', status: 'succeeded' },
+    ]);
+    getWritersRoomAnalysis.mockResolvedValue({
+      id: 'latest', kind: 'script', status: 'succeeded',
+      result: { scenes: [{ id: 'sc-1', heading: 'EXT. HARBOUR - DAY' }, { id: 'sc-2', heading: 'INT. CABIN - DAY' }, { id: 'sc-3', heading: 'No picture yet' }] },
+      sceneImages: { 'sc-1': { filename: 'harbour.png' }, 'sc-2': { filename: 'cabin-board.png' } },
+    });
+    const onSave = saveWritersRoomDraft.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    open('/film/example/shot/cabin');
+    fireEvent.click(await screen.findByRole('tab', { name: /Takes & Prompt/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'From storyboard' }));
+    const pictures = within(await screen.findByRole('region', { name: 'Storyboard pictures' }));
+    expect(await pictures.findByText('EXT. HARBOUR - DAY')).toBeInTheDocument();
+    expect(listWritersRoomAnalyses).toHaveBeenCalledWith('example', { silent: true });
+    expect(getWritersRoomAnalysis).toHaveBeenCalledWith('example', 'latest', { silent: true });
+    expect(pictures.queryByText('No picture yet')).toBeNull();
+    fireEvent.click(pictures.getByRole('button', { name: 'Use INT. CABIN - DAY as a take' }));
+    // The pick is an unsaved script edit: the shot's TAKE notes now list it under the label "Storyboard".
+    fireEvent.click(await screen.findByRole('button', { name: 'Save script' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    const savedBody = onSave.mock.calls.at(-1)[1];
+    expect(savedBody).toMatch(/\[\[SHOT cabin 6s \| Close\.\]\]\s*\n\s*\[\[TAKE cabin-board\.png \| Storyboard\]\]/);
+    expect(savedBody).not.toContain('harbour.png');
   });
 
   it('asks for a saved script before rendering stills', async () => {

@@ -100,6 +100,8 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
     if (!renderStreamClosed || !isTerminalSseFrame(renderFrame)) return;
     if (renderFrame.type === 'complete') {
       toast.success('Timeline rendered');
+      // Effects the render played as a plain cut (a dissolve with no footage to spare); the page navigates away, so say it here.
+      if (renderFrame.result.notes?.length) toast(renderFrame.result.notes.join('\n'), { duration: 10000 });
       setRenderJob(null);
       navigate(`/media/history?preview=${encodeURIComponent(`video:${renderFrame.result.id}`)}`);
     } else if (renderFrame.type === 'error') {

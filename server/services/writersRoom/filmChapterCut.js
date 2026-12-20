@@ -15,19 +15,24 @@ const rounded = value => Math.round(value * 1e3) / 1e3;
 
 /**
  * The film-wide Film Look as the cut's finishing, or null when it changes no
- * frame. Each shot's own look rides on its segment (`shotLook`), so trims,
+ * frame. Each shot's own look rides on its segment (`shotFinish`), so trims,
  * reorders and deletes in Video Timeline move it with the picture. A shot's
  * explicit Clean look is kept so it still opts out of the film's look.
- * Transitions, wipes and glitches stay preview-only.
+ * The shot's cut effect, cut glitches and in-shot glitches ride on its segment
+ * too, so the render paints them where the segment lands. Wipes stay preview-only.
  */
 function cutFinishing(finishing) {
   const filmLook = normalizeFilmLook(finishing?.filmLook);
   return isFilmLookNeutral(filmLook) ? null : { filmLook };
 }
 
-const shotLook = (finishing, shot) => {
-  const filmLook = normalizeFilmLook(finishing?.shots?.[shot.sceneId]?.filmLook);
-  return filmLook ? { filmLook } : {};
+const shotFinish = (finishing, shot) => {
+  const { filmLook, cutEffect, transitionIn, transitionOut, glitches } = cleanShotFinishing(finishing?.shots?.[shot.sceneId]) ?? {};
+  return {
+    ...(filmLook ? { filmLook } : {}),
+    ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
+    ...(transitionOut ? { transitionOut } : {}), ...(glitches ? { glitches } : {}),
+  };
 };
 
 /** Translate the saved Film rehearsal clock into a standalone editable Video Timeline. */
@@ -51,7 +56,7 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
     const filename = take.src.split('/').at(-1);
     const durationSec = rounded(shot.endSec - shot.startSec);
-    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...shotLook(active.finishing, shot) };
+    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...shotFinish(active.finishing, shot) };
     const entry = byFilename.get(filename);
     if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
     const { clipStartSec: inSec = 0, clipVolume: volume = 0 } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
@@ -59,7 +64,7 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (available !== null && available + 0.001 < inSec + durationSec) {
       throw invalid(`Shot ${shot.sceneId} is longer than its video take. Shorten the shot or choose a longer saved take first.`);
     }
-    return { type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + durationSec), volume, ...shotLook(active.finishing, shot) };
+    return { type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + durationSec), volume, ...shotFinish(active.finishing, shot) };
   });
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
@@ -70,9 +75,19 @@ export function filmChapterCutPlan(work, body, input, history) {
       startSec: rounded(from - start), durationSec: rounded(end - from), volume: track.gain,
     }];
   });
+  // Timeline markers for the editable export: each chapter with shots, then each shot, by shot index.
+  const markers = shots.flatMap((shot, shotIndex) => [
+    ...(shotIndex === 0 || shot.chapterId !== shots[shotIndex - 1].chapterId
+      ? plan.chapters.filter(part => part.id === shot.chapterId).map(part => ({ label: part.title, shotIndex })) : []),
+    { label: shot.sceneId, shotIndex },
+  ]);
   const suffix = chapter ? ` · ${chapter.title}` : ' · Full film';
   const finishing = cutFinishing(active.finishing);
   return {
+    markers,
+    // One name per soundtrack track that made the cut, in lane order.
+    audioNames: (active.soundtrack?.tracks ?? []).filter(track => !(track.muted || track.gain === 0 || Math.max(start, track.offsetSec) >= end))
+      .map(track => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music')),
     name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }),
     ...(finishing ? { finishing } : {}),
     // The film's frame is the cut's canvas, so it never depends on which clip comes first.
@@ -80,12 +95,13 @@ export function filmChapterCutPlan(work, body, input, history) {
   };
 }
 
-export async function createFilmChapterCut(workId, input) {
-  const [{ getWorkWithBody }, { loadHistory }, { createProject, resolveTimeline }] = await Promise.all([
+/** Check the saved cut against the library and the takes' real lengths; both exports refuse with the same messages. */
+export async function resolveFilmCut(workId, input) {
+  const [{ getWorkWithBody }, { loadHistory }, { resolveTimeline }] = await Promise.all([
     import('./local.js'), import('../videoGen/history.js'), import('../videoTimeline/local.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const lanes = filmChapterCutPlan(manifest, body, input, await loadHistory());
+  const { markers, audioNames, ...lanes } = filmChapterCutPlan(manifest, body, input, await loadHistory());
   const resolved = await resolveTimeline(lanes);
   const sources = [...new Set(resolved.segments.filter(segment => segment.type === 'clip').map(segment => segment.videoPath))];
   const durations = new Map(await mapWithConcurrency(sources, 4, async path => [path, await probeVideoDuration(path)]));
@@ -95,6 +111,11 @@ export async function createFilmChapterCut(workId, input) {
     if (duration == null) throw invalid(`Could not read the length of video take ${segment.index + 1} in this cut.`);
     if (duration + 0.05 < segment.outSec) throw invalid(`Video take ${segment.index + 1} is shorter than its shot. Adjust the shot or take before preparing this cut.`);
   }
+  return { lanes, resolved, durations, markers, audioNames };
+}
+
+export async function createFilmChapterCut(workId, input) {
+  const [{ lanes }, { createProject }] = await Promise.all([resolveFilmCut(workId, input), import('../videoTimeline/local.js')]);
   const { draftId, contentHash } = input;
   const source = { kind: 'film', workId, draftId, contentHash, chapterId: input.target === 'chapter' ? input.chapterId : null };
   return createProject(lanes.name, { ...lanes, source });

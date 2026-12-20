@@ -3,14 +3,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const cancelQueuedMusicVideoSceneJobs = vi.fn();
 const retryFailedMusicVideoSceneJobs = vi.fn();
-const deleteMediaJob = vi.fn();
+const deleteFailedCanceledMediaJobs = vi.fn();
 const resumeMediaHold = vi.fn();
 vi.mock('../../../services/apiMusicVideo.js', () => ({
   cancelQueuedMusicVideoSceneJobs: (...a) => cancelQueuedMusicVideoSceneJobs(...a),
   retryFailedMusicVideoSceneJobs: (...a) => retryFailedMusicVideoSceneJobs(...a),
 }));
 vi.mock('../../../services/apiMediaJobs', () => ({
-  deleteMediaJob: (...a) => deleteMediaJob(...a),
+  deleteFailedCanceledMediaJobs: (...a) => deleteFailedCanceledMediaJobs(...a),
   resumeMediaHold: (...a) => resumeMediaHold(...a),
 }));
 vi.mock('../../ui/Toast');
@@ -32,7 +32,7 @@ const setup = (props = {}) => {
 beforeEach(() => {
   cancelQueuedMusicVideoSceneJobs.mockReset().mockResolvedValue({ canceled: 3 });
   retryFailedMusicVideoSceneJobs.mockReset().mockResolvedValue({ retried: 2, skipped: 0, failed: 0 });
-  deleteMediaJob.mockReset().mockResolvedValue({ ok: true });
+  deleteFailedCanceledMediaJobs.mockReset().mockResolvedValue({ deletedIds: [], skipped: 0 });
   resumeMediaHold.mockReset().mockResolvedValue({ resumed: true });
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
@@ -96,31 +96,29 @@ describe('RendersStrip (#24583)', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Retrying 0 renders · 2 could not be queued (This shot changed since the render failed. Render it again from its card.)'));
   });
 
-  it('Clear failed asks first, deletes each row and drops the cleared ones from the list', async () => {
-    deleteMediaJob.mockImplementation(async (id) => {
-      if (id === 'f2') throw Object.assign(new Error('Job is still running'), { status: 409 });
-      return { ok: true };
-    });
+  it('Clear failed asks first, then sends one project-scoped request per kind and drops the cleared rows', async () => {
+    deleteFailedCanceledMediaJobs.mockImplementation(async (kind) => (kind === 'image' ? { deletedIds: ['f1'], skipped: 0 } : { deletedIds: [], skipped: 2 }));
     const { onRenders } = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }));
-    expect(deleteMediaJob).not.toHaveBeenCalled();
+    expect(deleteFailedCanceledMediaJobs).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }));
-    await waitFor(() => expect(deleteMediaJob).toHaveBeenCalledTimes(3));
-    expect(deleteMediaJob).toHaveBeenCalledWith('f1', { silent: true });
+    await waitFor(() => expect(deleteFailedCanceledMediaJobs).toHaveBeenCalledTimes(2));
+    expect(deleteFailedCanceledMediaJobs).toHaveBeenCalledWith('image', { projectId: 'p1', silent: true });
+    expect(deleteFailedCanceledMediaJobs).toHaveBeenCalledWith('video', { projectId: 'p1', silent: true });
     const update = onRenders.mock.calls[0][0];
-    expect(update(renders).failed.map((job) => job.jobId)).toEqual(['f2']);
+    expect(update(renders).failed.map((job) => job.jobId)).toEqual(['f2', 'c1']);
     expect(update(null)).toBeNull();
-    expect(toast.error).toHaveBeenCalledWith('1 render could not be cleared');
+    expect(toast.error).toHaveBeenCalledWith('2 renders could not be cleared');
   });
 
-  it('treats a row another tab already removed as cleared', async () => {
-    deleteMediaJob.mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
+  it('keeps the failed rows and says so when a clear request is refused', async () => {
+    deleteFailedCanceledMediaJobs.mockRejectedValue(Object.assign(new Error('nope'), { status: 500 }));
     const { onRenders } = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }));
     fireEvent.click(screen.getByRole('button', { name: 'Clear failed' }));
     await waitFor(() => expect(onRenders).toHaveBeenCalled());
-    expect(onRenders.mock.calls[0][0](renders).failed).toEqual([]);
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(onRenders.mock.calls[0][0](renders).failed).toHaveLength(3);
+    expect(toast.error).toHaveBeenCalledWith('3 renders could not be cleared');
   });
 
   it('says nothing about holds or waits when the queue reports none', () => {
