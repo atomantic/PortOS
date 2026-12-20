@@ -161,6 +161,17 @@ Regenerate with no target skips pinned slots; naming the slot in `keys` or
 aiming a note at it re-renders it and clears the pin. The sheet-level
 Regenerate confirms how many images it re-renders and keeps.
 
+A check-in with two or more supporting cast members also runs one extra vision
+call over their face images (the face sheet, else the cast sheet; at most 12, in
+cast order, with the count of any left out reported). Pairs the reviewer says
+could be mistaken for the same person get a `lookalike` mismatch on both
+images, "Looks like <name>. Re-render one of them or acknowledge.", handled by
+the usual Accept anyway and Regenerate. Unknown keys, self-pairs and duplicates
+in the reply are dropped. The call runs only in the check-in you start, under
+the same reviewer choice, and its exact prompt shows under "Look-alike check"
+with a copy button. An acknowledged pair is not raised again until either image
+changes; re-rendering one clears the flag on the other.
+
 Creative approvals and feedback resolution use existing authenticated operator
 sessions, including delegated agent sessions. Decisions bind the server-derived
 audit identity to the exact guide, storyboard or proof revision and require
