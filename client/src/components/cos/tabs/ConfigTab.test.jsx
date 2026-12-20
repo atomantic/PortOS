@@ -676,3 +676,21 @@ describe('heading hierarchy and section labels', () => {
     }
   });
 });
+
+describe('active autonomy mode text contrast tokens', () => {
+  it('uses the on-warning token for the active Dry-run mode', async () => {
+    renderConfig({ config: { ...config, domainAutonomy: { cos: 'dry-run' } } });
+    const dryRun = within(await screen.findByRole('group', { name: 'CoS auto-run mode' })).getByRole('button', { name: 'Dry-run' });
+    expect(dryRun).toHaveAttribute('aria-pressed', 'true');
+    expect(dryRun).toHaveClass('text-port-on-warning');
+    expect(dryRun).not.toHaveClass('text-port-bg');
+  });
+
+  it('uses the on-success token for the active Execute mode', async () => {
+    renderConfig({ config: { ...config, domainAutonomy: { cos: 'execute' } } });
+    const execute = within(await screen.findByRole('group', { name: 'CoS auto-run mode' })).getByRole('button', { name: 'Execute' });
+    expect(execute).toHaveAttribute('aria-pressed', 'true');
+    expect(execute).toHaveClass('text-port-on-success');
+    expect(execute).not.toHaveClass('text-white');
+  });
+});

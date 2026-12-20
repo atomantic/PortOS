@@ -40,11 +40,11 @@ const DOMAIN_MODE_COLORS = {
   },
   'dry-run': {
     base: 'border-port-warning/30 text-port-warning hover:bg-port-warning/10',
-    active: 'border-port-warning bg-port-warning text-port-bg',
+    active: 'border-port-warning bg-port-warning text-port-on-warning',
   },
   execute: {
     base: 'border-port-success/30 text-port-success hover:bg-port-success/10',
-    active: 'border-port-success bg-port-success text-white',
+    active: 'border-port-success bg-port-success text-port-on-success',
   },
 };
 

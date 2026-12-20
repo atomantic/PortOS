@@ -285,10 +285,10 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
         ariaLabelledBy="blocked-modal-title"
         panelClassName="bg-port-card border border-port-border rounded-lg p-4"
       >
-        <h3 id="blocked-modal-title" className="text-white font-medium mb-3 flex items-center gap-2">
+        <h2 id="blocked-modal-title" className="text-white font-medium mb-3 flex items-center gap-2">
           <Ban size={18} className="text-port-error" aria-hidden="true" />
           Mark Task as Blocked
-        </h3>
+        </h2>
         <p className="text-sm text-gray-400 mb-3">
           What&apos;s blocking this task? This helps track dependencies and unblock work.
         </p>

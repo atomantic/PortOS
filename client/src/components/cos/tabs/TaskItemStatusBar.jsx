@@ -15,6 +15,7 @@ const statusIcons = {
 export default function TaskItemStatusBar({ task, displayStatus, statusLabel, statusProtected, protectedReason, handleStatusChange }) {
   return (
     <button
+      type="button"
       disabled={statusProtected}
       onClick={() => {
         if (task.status === 'blocked') {
@@ -26,7 +27,7 @@ export default function TaskItemStatusBar({ task, displayStatus, statusLabel, st
           handleStatusChange('completed');
         }
       }}
-      className="mt-0.5 hover:scale-110 transition-transform"
+      className="mt-0.5 inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 hover:scale-110 transition-transform"
       aria-label={`Task ${task.id}. Status: ${statusLabel}. ${statusProtected ? protectedReason : `Click to mark as ${task.status === 'completed' || task.status === 'blocked' ? 'pending' : 'completed'}`}`}
     >
       {statusIcons[displayStatus]}
