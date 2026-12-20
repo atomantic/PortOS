@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 const LIVE_FAL_MODEL = { id: 'example-models/illustration/v2', label: 'Illustration v2' };
@@ -946,12 +947,20 @@ describe('ImageGenTab — Grok CLI section (#2859)', () => {
     const videoInput = screen.getByLabelText('Parallel video render limit');
     expect(imageInput.value).toBe('3');
     expect(videoInput.value).toBe('4');
-    fireEvent.change(imageInput, { target: { value: '6' } });
-    fireEvent.blur(imageInput);
-    fireEvent.change(videoInput, { target: { value: '8' } });
-    fireEvent.blur(videoInput);
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
-    await awaitSave();
+    const user = userEvent.setup();
+    await user.clear(imageInput);
+    await user.type(imageInput, '6');
+    await user.tab();
+    await screen.findByText(/6 concurrent renders can burn credits/);
+    await user.clear(videoInput);
+    await user.type(videoInput, '8');
+    await user.tab();
+    await screen.findByText(/8 concurrent video renders/);
+    await user.click(screen.getByRole('button', { name: /^Save$/ }));
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith('Image gen settings saved');
+      expect(screen.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+    });
     expect(sentSlices()['imageGen.grok'].parallelLimit).toBe(6);
     expect(sentSlices()['videoGen.grok'].parallelLimit).toBe(8);
   });

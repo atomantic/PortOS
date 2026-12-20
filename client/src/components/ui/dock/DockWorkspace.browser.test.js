@@ -588,6 +588,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
           && response.ok() && response.request().postDataJSON().id === (to === 'Everything' ? 'default' : 'focus'));
         await page.getByRole('group', { name: 'Dashboard layout menu' }).getByRole('button', { name: to, exact: true }).click({ timeout: 5000 });
         await saved;
+        await page.getByRole('button', { name: `Dashboard layout: ${to}` }).waitFor({ timeout: 8000 });
       };
       const dockMode = page.getByRole('button', { name: 'Dock view', exact: true });
       const gridMode = page.getByRole('button', { name: 'Grid view', exact: true });
@@ -597,7 +598,13 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await selectArrangement('Everything', 'Focus');
       await dockMode.click();
       await dockMenu.click();
+      await page.getByRole('menuitemradio', { name: 'Match Focus arrangement' }).waitFor();
       await twoColumns.click();
+      // Confirm the preset was applied to Focus before switching away.
+      await expect.poll(() => page.evaluate(() => {
+        const saved = localStorage.getItem('portos.dock.dashboard-focus.v1');
+        return saved ? JSON.parse(saved).presetId : null;
+      })).toBe('cols-2');
 
       await selectArrangement('Focus', 'Everything');
       await dockMenu.click();
@@ -622,7 +629,8 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
       await page.getByRole('button', { name: 'Dashboard layout: Focus' }).waitFor({ timeout: 8000 });
       await gridMode.waitFor({ timeout: 8000 });
       await dockMenu.click();
-      expect(await twoColumns.getAttribute('aria-checked')).toBe('true');
+      await page.getByRole('menuitemradio', { name: 'Match Focus arrangement' }).waitFor();
+      await expect.poll(() => twoColumns.getAttribute('aria-checked')).toBe('true');
     } finally {
       await page.close();
     }
