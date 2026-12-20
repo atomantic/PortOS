@@ -12,7 +12,6 @@ import { isBuiltInJob } from '../services/autonomousJobs/defaults.js';
 import { computeNextJobRun } from '../services/autonomousJobs/scheduler.js';
 import { getJobNotepad, getJobNote, setJobNote, deleteJobNote, clearJobNotes } from '../services/autonomousJobs/notepad.js';
 import { noteKeySchema, putNoteBodySchema } from '../lib/autonomousJobNotepadValidation.js';
-import { isValidRecurrence } from '../services/eventScheduler.js';
 import { getUserTimezone } from '../services/userTimezone.js';
 import { asyncHandler, ServerError, failValidation } from '../lib/errorHandler.js';
 import { cosJobListQuerySchema, createCosJobSchema, updateCosJobSchema, triggerCosJobSchema } from '../lib/cos/cosValidation.js';
@@ -58,9 +57,7 @@ router.get('/jobs', asyncHandler(async (req, res) => {
   // nextRunAt is the server's own next-fire projection (user timezone, DST,
   // weekdaysOnly), so the UI renders it instead of re-deriving it in the browser.
   const jobsWithGates = await Promise.all(jobs.map(async j => {
-    const nextRun = j.cronSchedule && !isValidRecurrence(j.cronSchedule)
-      ? null
-      : computeNextJobRun(j, timezone);
+    const nextRun = computeNextJobRun(j, timezone);
     const incident = openIncidentByJob.get(j.id);
     return {
       ...(summary ? summaryJobFields(j) : { ...j, ...await promptOverrideFields(j) }),
