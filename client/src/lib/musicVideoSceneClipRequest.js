@@ -51,3 +51,19 @@ export function buildSceneClipRequest({ scene, project, card, target, tier, revi
     body: { ...body, ...(tier ? { tier } : {}), musicVideo: JSON.stringify(body.musicVideo) },
   };
 }
+
+/**
+ * The body the shot card's Render would post, for the server's "Sent to the model" preview,
+ * or null when the request cannot be built yet (the card's own refusal shows beside Render).
+ * `videoSettings` is the saved renderer, `target` the card's Render on pick.
+ */
+export function buildSceneClipPreviewBody({ scene, project, card, target, videoSettings, models, defaultModel, castMedia }) {
+  const settings = renderTierVideoSettings(target?.backend ?? videoSettings.backend, {
+    scene, scenes: project.scenes, videoSettings, override: target, tier: null,
+  });
+  const model = models?.find((entry) => entry.id === (settings.modelId || defaultModel)) ?? null;
+  // The preview shows prompt text, never queues a LoRA: a render without the detected file is refused at Render.
+  const audioReactiveLora = { filename: settings.audioReactiveLora || 'audio-reactive' };
+  const { body, error } = buildClipRequest({ scene, project, card: card || {}, target, settings, model, castMedia, audioReactiveLora });
+  return error ? null : body;
+}
