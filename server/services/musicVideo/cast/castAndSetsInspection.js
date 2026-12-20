@@ -46,7 +46,7 @@ export async function reviewCastSetsLookalikes({ faces, reviewer, beforeExecute 
  * Runs inside the user-started check-in only. A failed call is logged and recorded on the stage, never thrown,
  * and never blocks approval: the per-image verdicts stand.
  */
-async function checkLookalikes(projectId, { owned, resolveReviewer, reviewLookalikes, publish }) {
+async function checkLookalikes(projectId, { owned, resolveReviewer, reviewLookalikes, publish, chargeRun = true }) {
   const project = await requireProject(projectId);
   if (!owned(project)) return;
   const { faces, notCompared } = lookalikeFaces(project.castAndSets);
@@ -63,7 +63,8 @@ async function checkLookalikes(projectId, { owned, resolveReviewer, reviewLookal
     if (project.castAndSets.lookalikeCheck || Object.values(project.castAndSets.images || {}).some((image) => image?.inspection?.lookalikes?.length)) await settle([], null);
     return;
   }
-  const runId = project.castAndSets.productionRunId;
+  // A re-check after the production run finished is operator-started and is not billed to that run.
+  const runId = chargeRun ? project.castAndSets.productionRunId : null;
   const run = runId ? findProductionRun(project, runId) : null;
   const at = new Date().toISOString();
   const comparedKeys = faces.map((face) => face.key);
@@ -165,7 +166,7 @@ export async function inspectCastAndSetsImages(projectId, { stage, resolveReview
  * stale by an infrastructure failure. Replaces only `inspection`; status, image ids and
  * project references are untouched, so an approved stage stays approved.
  */
-export async function reinspectCastAndSetsImages(projectId, { keys, resolveReviewer, reviewImage, publish }) {
+export async function reinspectCastAndSetsImages(projectId, { keys, resolveReviewer, reviewImage, reviewLookalikes, publish }) {
   const original = await requireProject(projectId);
   const stage = original.castAndSets;
   if (!stage || !['review', 'approved'].includes(stage.status)) throw new ServerError('Wait for the check-in to finish before re-checking images', { status: 409, code: 'CAST_SETS_NOT_IN_REVIEW' });
@@ -206,6 +207,13 @@ export async function reinspectCastAndSetsImages(projectId, { keys, resolveRevie
         [key]: { ...image, inspection: { ...image.inspection, ...outcome, inspectedAt: new Date().toISOString() } } } } }, changed: true };
     });
     if (settled.changed) publish(projectId, settled.project);
+  }
+  // Re-inspecting a face replaces its inspection and drops its look-alike flags, leaving the paired card's flag
+  // stale; a previously failed look-alike check also needs its retry. Set/prop-only retries skip the extra call.
+  const touchesFace = targets.some((key) => ['cast', 'face'].includes(stage.plan[key]?.kind) && stage.plan[key].castId);
+  if (reviewLookalikes && (touchesFace || stage.lookalikeCheck?.error)) {
+    const owned = (p) => p.castAndSets?.revision === revision && ['review', 'approved'].includes(p.castAndSets.status);
+    await checkLookalikes(projectId, { owned, resolveReviewer, reviewLookalikes, publish, chargeRun: false });
   }
   const fresh = await requireProject(projectId);
   return { project: fresh, reinspected: targets };

@@ -126,7 +126,7 @@ export async function reinspectCastAndSetsImages(projectId, { keys } = {}) {
   const project = await requireProject(projectId);
   if (project.castAndSets?.feedbackRenderPlan) throw new ServerError('Finish the feedback plan before inspecting images', { status: 409, code: 'CAST_SETS_FEEDBACK_PENDING' });
   const { reinspectCastAndSetsImages: run } = await import('./castAndSetsInspection.js');
-  return run(projectId, { keys, resolveReviewer: castAndSetsDeps.resolveReviewer, reviewImage: castAndSetsDeps.reviewImage, publish });
+  return run(projectId, { keys, resolveReviewer: castAndSetsDeps.resolveReviewer, reviewImage: castAndSetsDeps.reviewImage, reviewLookalikes: castAndSetsDeps.reviewLookalikes, publish });
 }
 
 /** Adopt a gallery take without re-rendering it or approving uninspected pixels. */
