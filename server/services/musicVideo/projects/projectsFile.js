@@ -7,7 +7,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { createProjectFileStore } from '../../projectFileStore.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import * as logic from './projectsLogic.js';
-import { compareMusicVideoProjectsNewestFirst, projectPickerHeader } from '../../../lib/musicVideo/musicVideoSummary.js';
+import { compareMusicVideoProjectsNewestFirst, projectPickerHeader, toProjectSearchRow } from '../../../lib/musicVideo/musicVideoSummary.js';
 import { invalidateProjectCards } from './projectCardCache.js';
 
 const store = createProjectFileStore({
@@ -36,6 +36,15 @@ export async function listProjectCardHeaders({ completion = false, archive = fal
         ...(completion ? { completion: mark, renderHistoryId, needsCompletionCheck: needsCompletionCheck(project) } : {}),
       };
     });
+}
+
+export async function listProjectSearchRows() {
+  return (await store.loadStoredProjects()).filter(project => !project.deleted).map(({ id, name, concept, description, updatedAt }) => toProjectSearchRow({
+    id, name, description, updatedAt,
+    conceptPrompt: concept?.prompt,
+    conceptStyle: concept?.style,
+    legacyConcept: typeof concept === 'string' ? concept : null,
+  }));
 }
 
 export async function getProjectSummariesByIds(ids, options) {

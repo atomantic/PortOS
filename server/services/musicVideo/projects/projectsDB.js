@@ -17,7 +17,7 @@ import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { createProjectDbStore } from '../../projectDbStore.js';
 import * as logic from './projectsLogic.js';
-import { compareMusicVideoProjectsNewestFirst, projectPickerHeader } from '../../../lib/musicVideo/musicVideoSummary.js';
+import { compareMusicVideoProjectsNewestFirst, projectPickerHeader, toProjectSearchRow } from '../../../lib/musicVideo/musicVideoSummary.js';
 
 const store = createProjectDbStore({
   table: 'music_video_projects',
@@ -43,6 +43,16 @@ export const {
 } = store;
 
 export const listProjectCardHeaders = ({ completion = false, archive = false } = {}) => listProjectHeaders({ extra: completion || archive, withRevision: true });
+
+/** ⌘K projection: only the searchable text, read with JSONB paths so no project body leaves the database. */
+export async function listProjectSearchRows() {
+  const { rows } = await query(`
+    SELECT id, name, data#>>'{concept,prompt}' AS "conceptPrompt", data#>>'{concept,style}' AS "conceptStyle",
+           CASE WHEN jsonb_typeof(data->'concept') = 'string' THEN data->>'concept' END AS "legacyConcept",
+           data->>'description' AS description, page_updated_at AS "updatedAt"
+      FROM music_video_projects WHERE deleted = FALSE ORDER BY created_at ASC`);
+  return rows.map(toProjectSearchRow);
+}
 
 export async function listProjectPickerPage({ limit, offset }) {
   const { rows } = await query(`

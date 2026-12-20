@@ -7,6 +7,7 @@ import useMusicVideoCoverLettering from '../../hooks/useMusicVideoCoverLettering
 import CoverLetteringPanel from './CoverLetteringPanel.jsx';
 import PublishCard from './publish/PublishCard.jsx';
 import { groupSources } from './publish/sourceGroups.js';
+import MediaImage from '../MediaImage';
 
 const DIRECTION_LIMIT = 1500;
 
@@ -139,7 +140,7 @@ export default function CoverArtPanel({ project, publishKit }) {
                     <button key={`${s.kind}:${s.filename}`} type="button" onClick={() => compose(s)} disabled={busy || needsTitle}
                       aria-pressed={chosen === `${s.kind}:${s.filename}`} aria-label={`Make the cover from ${s.label}`} title={s.label}
                       className={`rounded overflow-hidden border-2 disabled:opacity-60 ${chosen === `${s.kind}:${s.filename}` ? 'border-port-accent' : 'border-transparent'}`}>
-                      <img src={s.src} alt="" loading="lazy" className="w-full aspect-square object-cover" />
+                      <MediaImage thumbnail src={s.src} alt="" loading="lazy" className="w-full aspect-square object-cover" />
                     </button>
                   ))}
                 </div>

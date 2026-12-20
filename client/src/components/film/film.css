@@ -68,7 +68,7 @@
 .film-columns { padding-block: 11px; background: rgb(var(--port-text) / .03); font-size: 11px; }
 .film-project-name { display: flex; align-items: center; min-width: 0; gap: 14px; font-size: 15px; }
 .film-project-name:hover strong { text-decoration: underline; text-underline-offset: 4px; }
-.film-project-icon { display: grid; place-items: center; flex: none; height: 45px; width: 45px; border-radius: 9px; background: var(--film-tint); color: var(--film-focus); }
+.film-project-icon { display: grid; overflow: hidden; place-items: center; flex: none; height: 45px; width: 45px; border-radius: 9px; background: var(--film-tint); color: var(--film-focus); }
 .film-status { --dot: var(--film-focus); border-radius: 6px; color: var(--film-fg); font-size: 12px; justify-self: start; }
 .film-status[data-status="complete"] { --dot: rgb(var(--port-success)); }
 .film-status:is([data-status="idea"], [data-status="archived"]) { --dot: var(--film-muted); }

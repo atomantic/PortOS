@@ -138,6 +138,14 @@ describe('MusicVideoProjectCard', () => {
     expect(screen.getByText(/2 scenes · 1 clip/i)).toBeInTheDocument();
   });
 
+  it('loads the card frame and poster as thumbnails', () => {
+    const frame = render(<MusicVideoProjectCard project={{ ...BASE_PROJECT, preview: { kind: 'image', source: 'frame', src: '/data/images/example.png', label: 'Frame' } }} onSelect={vi.fn()} />);
+    expect(screen.getByAltText('Cyber Horizon frame').getAttribute('src')).toBe('/data/image-thumbnails/example.webp');
+    frame.unmount();
+    render(<MusicVideoProjectCard project={{ ...BASE_PROJECT, preview: { kind: 'video', source: 'draft', jobId: 'job-1', poster: '/data/video-thumbnails/job-1.jpg', label: 'Draft' } }} onSelect={vi.fn()} />);
+    expect(screen.getByAltText('Cyber Horizon preview').getAttribute('src')).toBe('/data/video-poster-thumbnails/job-1.webp');
+  });
+
   it('offers the footer as the single project entry on every preview surface', () => {
     const src = '/api/music-video/example/dev-artifacts/film/file?version=2';
     const cases = {

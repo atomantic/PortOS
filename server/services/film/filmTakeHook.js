@@ -6,9 +6,10 @@
  *
  * The screenplay text stays the source of truth: the note is appended after the
  * shot's existing takes (the default first take never changes) through the
- * content-hash-checked draft save, which also announces `work-changed`. Nothing
- * changes when the tagged draft is no longer the active version or the shot left
- * the script. Every image and video render rides the media job queue (no
+ * content-hash-checked draft save, which also announces `work-changed`. A render
+ * tagged for an earlier draft files into the active version when that version was
+ * made from it (New version); otherwise, or when the shot left the script, nothing
+ * changes and a `take-skipped` event tells the open page. Every image and video render rides the media job queue (no
  * synchronous lane), so this completion listener covers them all.
  *
  * A Film stills batch (#24606) tags a shot that had no picture with
@@ -17,7 +18,7 @@
  */
 
 import { createMediaJobImageHook } from '../mediaJobImageHook.js';
-import { editActiveDraftBody } from '../writersRoom/local.js';
+import { editDescendantDraftBody, announceFilmTakeSkipped } from '../writersRoom/local.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { filmScript, insertFilmTake } from '../../lib/film/filmScript.js';
 
@@ -54,14 +55,18 @@ const hook = createMediaJobImageHook({
   attach: async ({ workId, draftId, shotId, onlyWithoutTake, filename, videoHistoryId, job }) => {
     const file = filename || (await getHistoryItem(videoHistoryId))?.filename || `${videoHistoryId}.mp4`;
     let gainedTake = false;
-    const result = await editActiveDraftBody(workId, draftId, (body) => {
-      gainedTake = onlyWithoutTake && filmScript(body).scenes.some(shot => shot.sceneId === shotId && shot.takes.length > 0);
-      return gainedTake ? body : insertFilmTake(body, shotId, file, takeLabel(job, filmScript(body).scenes.find(shot => shot.sceneId === shotId)));
+    let shotGone = false;
+    const result = await editDescendantDraftBody(workId, draftId, (body) => {
+      const shots = filmScript(body).scenes.filter(shot => shot.sceneId === shotId);
+      shotGone = shots.length === 0;
+      gainedTake = onlyWithoutTake && shots.some(shot => shot.takes.length > 0);
+      return gainedTake ? body : insertFilmTake(body, shotId, file, takeLabel(job, shots[0]));
     });
     if (result.status !== 'saved') {
-      const reason = result.status === 'inactive' ? 'draft is no longer the active version'
+      const reason = result.status === 'inactive' ? 'draft is not the active version or an ancestor of it'
         : gainedTake ? 'shot gained a take meanwhile; the still stays in the gallery' : 'shot is gone or already lists it';
       console.log(`🎬 film take ${file} not filed on ${workId}/${shotId}: ${reason}`);
+      if (result.status === 'inactive' || shotGone) announceFilmTakeSkipped(workId, shotId, result.status === 'inactive' ? 'inactive' : 'shot-gone');
       return null;
     }
     return { file };

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { parseSceneFilter, sceneAttention, sceneMatchesFilter, sceneMediaKind, selectedFrameReadiness } from './musicVideoSceneAttention.js';
+import { lastFailureStands, parseSceneFilter, sceneAttention, sceneMatchesFilter, sceneMediaKind, selectedFrameReadiness } from './musicVideoSceneAttention.js';
 
 import { isLayeredComposition, sceneRenderReady } from './musicVideoLayers.js';
 
@@ -67,6 +67,19 @@ describe('sceneAttention', () => {
     const frameFailed = { ...ready, lastFailure: { lane: 'image', error: 'boom' } };
     expect(sceneAttention(frameFailed)).toEqual(['last-failure']);
     expect(sceneAttention(frameFailed, { inFlight: { frame: { s: true } } })).toEqual([]);
+  });
+
+  // Uniquely catches a frame failure being cleared (or kept) by the other frame slot's render (#24704).
+  it('clears a frame failure only while its own slot renders', () => {
+    const endFailed = { ...ready, lastFailure: { lane: 'image', slot: 'end', error: 'boom' } };
+    const startFailed = { ...ready, lastFailure: { lane: 'image', error: 'boom' } };
+    const flight = (key) => ({ inFlight: { [key]: { s: true } } });
+    expect(sceneAttention(endFailed, flight('frame'))).toEqual(['last-failure']);
+    expect(sceneAttention(endFailed, flight('endFrame'))).toEqual([]);
+    expect(sceneAttention(startFailed, flight('endFrame'))).toEqual(['last-failure']);
+    expect(sceneAttention(startFailed, flight('frame'))).toEqual([]);
+    expect(lastFailureStands({ lane: 'image', slot: 'end' }, { frame: true })).toBe(true);
+    expect(lastFailureStands({ lane: 'image', slot: 'end' }, { endFrame: true })).toBe(false);
   });
 
   // Uniquely catches a still or image-effect shot waiting on clip takes it no longer uses.

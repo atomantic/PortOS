@@ -235,6 +235,7 @@ beforeEach(() => {
 const testDeps = (overrides = {}) => ({
   resolveReviewer: async () => ({ provider: { id: 'vision-example', type: 'api' }, model: 'vision-example', costUsd: 0 }),
   reviewImage: async ({ beforeExecute }) => { await beforeExecute(); return { verdict: 'pass', discrepancy: '', providerId: 'vision-example', model: 'vision-example' }; },
+  reviewLookalikes: async ({ beforeExecute }) => { await beforeExecute(); return { pairs: [], prompt: '', providerId: 'vision-example', model: 'vision-example' }; },
   resolveProvider: async () => ({ provider: { id: 'example-provider', enabled: true }, selectedModel: 'example-model' }),
   runPrompt,
   getSettings: async () => ({}),

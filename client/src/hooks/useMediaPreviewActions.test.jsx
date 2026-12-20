@@ -147,6 +147,30 @@ describe('useMediaPreviewActions.handleRemix', () => {
   });
 });
 
+describe('useMediaPreviewActions.handleRemix for Runway Creative results', () => {
+  beforeEach(() => navigate.mockReset());
+
+  it('sends a Runway Creative clip to Runway Creative by history id', () => {
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix({ kind: 'video', id: 'upload-ab12cd34', modelId: 'runway-creative:gen-4.5', prompt: 'dawn' });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/runway?remix=video:upload-ab12cd34');
+  });
+
+  it('sends a Runway Creative image to Runway Creative by filename', () => {
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix({ kind: 'image', filename: 'upload-ab12cd34.png', modelId: 'runway-creative:gen4_image', prompt: 'dawn' });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/runway?remix=image:upload-ab12cd34.png');
+  });
+
+  it('still sends an ordinary clip to Video Gen and an ordinary image to Image Gen', () => {
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix({ kind: 'video', id: 'vid-1', modelId: 'ltx2-dev', prompt: 'dawn' });
+    expect(navigate).toHaveBeenLastCalledWith('/media/video?remix=vid-1');
+    result.current.handleRemix({ kind: 'image', filename: 'plain.png', modelId: 'gpt-image-2', prompt: 'dawn' });
+    expect(navigate).toHaveBeenLastCalledWith('/media/image?remix=plain.png');
+  });
+});
+
 describe('useMediaPreviewActions.handleSendToImage', () => {
   beforeEach(() => navigate.mockReset());
 
@@ -223,6 +247,27 @@ describe('useMediaPreviewActions.handleContinue', () => {
     result.current.handleRemix(clip);
     expect(parseNav().params.get('remix')).toBe('vid-3');
     expect(parseNav().params.get('musicVideo')).toBe('mv-example');
+    expect(parseNav().params.get('musicVideoShot')).toBeNull();
+  });
+
+  // Uniquely catches a Remix, Continue or Send to Video on a shot's take dropping the shot (#24722).
+  it('hands on the shot a take belongs to, on Remix, Continue and Send to Video', async () => {
+    extractLastFrame.mockResolvedValue({ filename: 'last.png' });
+    const clip = { kind: 'video', id: 'vid-4', prompt: 'a neon alley', raw: { musicVideo: { projectId: 'mv-example', sceneId: 'shot-2' } } };
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix(clip);
+    expect(parseNav().params.get('remix')).toBe('vid-4');
+    expect(parseNav().params.get('musicVideo')).toBe('mv-example');
+    expect(parseNav().params.get('musicVideoShot')).toBe('shot-2');
+    await result.current.handleContinue(clip);
+    expect(parseNav().params.get('musicVideoShot')).toBe('shot-2');
+    expect(parseNav().params.get('musicVideoSlot')).toBeNull();
+    // A still made as the shot's end frame remixes back into that slot; a clip never carries a slot.
+    result.current.handleRemix({ kind: 'image', filename: 'end.png', raw: { musicVideo: { projectId: 'mv-example', sceneId: 'shot-2', slot: 'end' } } });
+    expect(parseNav().params.get('musicVideoSlot')).toBe('end');
+    await result.current.handleSendToVideo({ kind: 'image', filename: 'end.png', prompt: 'p', raw: { musicVideo: { projectId: 'mv-example', sceneId: 'shot-2', slot: 'end' } } });
+    expect(parseNav().params.get('musicVideoShot')).toBe('shot-2');
+    expect(parseNav().params.get('musicVideoSlot')).toBeNull();
   });
 });
 

@@ -10,7 +10,7 @@
  * longer present). Client side: server/lib/musicVideo/musicVideoEditResult.js.
  */
 
-import { presentProjectRecord, readPresentationInputs } from './projects/projectPresentation.js';
+import { presentProjectRecord, readPresentationInputs, withoutReviewHistory } from './projects/projectPresentation.js';
 
 // Reference equality first: avoid serializing large fields (review history).
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -30,5 +30,5 @@ function diffPresentedProjects(before, after) {
 export async function presentEditResult({ before, after, beforeBoardUndo }) {
   const inputs = await readPresentationInputs(after);
   const beforeInputs = beforeBoardUndo === undefined ? inputs : { ...inputs, boardUndo: beforeBoardUndo };
-  return diffPresentedProjects(presentProjectRecord(before, beforeInputs), presentProjectRecord(after, inputs));
+  return diffPresentedProjects(withoutReviewHistory(presentProjectRecord(before, beforeInputs)), withoutReviewHistory(presentProjectRecord(after, inputs)));
 }

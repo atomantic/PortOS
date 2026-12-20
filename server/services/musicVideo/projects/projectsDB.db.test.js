@@ -393,6 +393,9 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
         VALUES ($1, 'complete', $2::jsonb, $3, $3)`, [record.id, toPgJson(record), record.createdAt]);
     }
 
+    const open = await request(app).get('/api/music-video/mv-summary-done');
+    expect(open.body.productionReview).toEqual({ draft: review.draft, approvals: review.approvals });
+
     const full = await request(app).get('/api/music-video?limit=50');
     expect(full.status).toBe(200);
     expect(full.body.items.map(({ productionReview }) => productionReview)).toEqual([review, review]);

@@ -18,7 +18,8 @@ const getHistoryItem = vi.fn(async () => null);
 vi.mock('../videoGen/history.js', () => ({ getHistoryItem }));
 
 const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
-const { createWork, saveDraftBody, snapshotDraft, getWorkWithBody } = await import('../writersRoom/local.js');
+const { createWork, saveDraftBody, snapshotDraft, getWorkWithBody, setActiveDraft } = await import('../writersRoom/local.js');
+const { writersRoomEvents } = await import('../writersRoomEvents.js');
 const { filmChapterCutPlan } = await import('../writersRoom/filmChapterCut.js');
 const hook = await import('./filmTakeHook.js');
 
@@ -97,16 +98,61 @@ describe('filmTakeHook', () => {
     expect(cut.segments).toMatchObject([{ type: 'still', assetFile: 'pier.png' }, { type: 'still', assetFile: 'still-1.png' }]);
   });
 
-  it('changes nothing when the draft is no longer active or the shot left the script', async () => {
+  const skippedEvents = () => {
+    const events = [];
+    const listener = (payload) => { if (payload.part === 'take-skipped') events.push(payload); };
+    writersRoomEvents.on('work-changed', listener);
+    return { events, stop: () => writersRoomEvents.off('work-changed', listener) };
+  };
+
+  it('files a render requested before New version into the new version under the same shot', async () => {
+    const { workId, draftId } = await filmWork();
+    const manifest = await snapshotDraft(workId);
+    const descendantId = manifest.activeDraftVersionId;
+    expect(descendantId).not.toBe(draftId);
+    const watch = skippedEvents();
+    await completed('image', { workId, draftId, shotId: 'cabin' }, { id: 'late-still' });
+    await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'late-clip' });
+    watch.stop();
+    const after = await getWorkWithBody(workId);
+    expect(after.manifest.activeDraftVersionId).toBe(descendantId);
+    expect(after.body).toContain('[[SHOT cabin 2s]]\n[[TAKE late-still.png | Image Gen still]]');
+    expect(after.body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE late-clip.mp4 | Video Gen clip]]');
+    expect(watch.events).toEqual([]);
+  });
+
+  it('follows a chain of New versions back to the tagged draft', async () => {
     const { workId, draftId } = await filmWork();
     await snapshotDraft(workId);
+    await snapshotDraft(workId);
+    await completed('image', { workId, draftId, shotId: 'cabin' }, { id: 'chain-still' });
+    expect(await savedBody(workId)).toContain('[[TAKE chain-still.png | Image Gen still]]');
+  });
+
+  it('files nothing and announces one skip when the active version is not a descendant', async () => {
+    const { workId, draftId } = await filmWork();
+    const first = (await snapshotDraft(workId)).activeDraftVersionId;
+    // `unrelated` branches from the first version, so the render's draft is not in its lineage once it is active.
+    await setActiveDraft(workId, draftId);
+    const unrelated = (await snapshotDraft(workId, { label: 'Branch' })).activeDraftVersionId;
+    await setActiveDraft(workId, first);
     const before = await getWorkWithBody(workId);
-    expect(before.manifest.activeDraftVersionId).not.toBe(draftId);
-    await completed('image', { workId, draftId, shotId: 'pier' });
-    await completed('image', { workId, draftId: before.manifest.activeDraftVersionId, shotId: 'gone' });
+    const watch = skippedEvents();
+    await completed('image', { workId, draftId: unrelated, shotId: 'pier' }, { id: 'stray' });
+    watch.stop();
     const after = await getWorkWithBody(workId);
-    expect(after.body).toBe(SCRIPT);
+    expect(after.body).toBe(before.body);
     expect(after.manifest.drafts).toEqual(before.manifest.drafts);
+    expect(watch.events).toEqual([{ workId, draftId: null, part: 'take-skipped', shotId: 'pier', reason: 'inactive' }]);
+  });
+
+  it('announces a skip when the shot left the script', async () => {
+    const { workId, draftId } = await filmWork();
+    const watch = skippedEvents();
+    await completed('image', { workId, draftId, shotId: 'gone' });
+    watch.stop();
+    expect(await savedBody(workId)).toBe(SCRIPT);
+    expect(watch.events).toEqual([{ workId, draftId: null, part: 'take-skipped', shotId: 'gone', reason: 'shot-gone' }]);
   });
 
   it('leaves a batch still in the gallery when its shot gained a take while it rendered', async () => {

@@ -165,7 +165,7 @@ function StoryImagePicker({ idFor, thumbnails, frame, galleryFile, onFrame, onGa
             return (
               <button key={name} type="button" role="radio" aria-checked={selected} tabIndex={roving === 'frame' && selected ? 0 : -1} aria-label={`Video frame ${i + 1}`} title={name}
                 onClick={() => onFrame(name)} className={tile(selected)}>
-                <img src={`/data/video-thumbnails/${encodeURIComponent(name)}`} alt="" loading="lazy" className="w-full h-full object-cover" />
+                <MediaImage thumbnail src={`/data/video-thumbnails/${encodeURIComponent(name)}`} alt="" loading="lazy" className="w-full h-full object-cover" />
                 {selected && mark}
               </button>
             );

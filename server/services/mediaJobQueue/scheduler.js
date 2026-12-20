@@ -372,6 +372,8 @@ function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = lane === 'gpu' ?
       // runJob threw before its own terminal handlers ran (e.g. PYTHON
       // not configured). Recover so a single bad job can't freeze its lane.
       if (err.message === PRE_START_CANCEL) console.log(`🛑 media-job [${job.id.slice(0, 8)}] ${label} canceled before provider start`);
+      // A handled guard: this Grok build refuses the render before any generation is submitted (#24727).
+      else if (err.code === 'GROK_MEDIA_OUTPUT_UNAVAILABLE') console.log(`⏭️ media-job [${job.id.slice(0, 8)}] ${label} refused before submission: ${err.message}`);
       else console.error(`❌ media-job [${job.id.slice(0, 8)}] ${label} runJob threw: ${err.message}`, err.stack || '');
       if (job.status === 'running') {
         stageTerminalTransition(job, (j) => {

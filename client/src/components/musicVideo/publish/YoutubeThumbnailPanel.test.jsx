@@ -64,6 +64,13 @@ describe('YoutubeThumbnailPanel', () => {
     expect(k.paintThumbnail).toHaveBeenCalledWith({ source: { kind: 'thumbnail', filename: 'best.jpg' }, title: 'Example Song', notes: 'chrome letters' });
   });
 
+  it('shows picker tiles as small WebP derivatives', () => {
+    render(<YoutubeThumbnailPanel project={project()} publishKit={{}} />);
+    const srcs = screen.getAllByRole('button', { name: /^Make the thumbnail from / }).map((b) => b.querySelector('img').getAttribute('src'));
+    expect(srcs).toContain('/data/video-poster-thumbnails/best.webp');
+    expect(srcs.some((s) => s.endsWith('.jpg'))).toBe(false);
+  });
+
   const openPaint = async (kit, publishKit) => {
     render(<YoutubeThumbnailPanel project={project({ youtubeThumbnail: kit })} publishKit={publishKit} />);
     fireEvent.click(screen.getByRole('button', { name: /YouTube thumbnail/ }));

@@ -100,6 +100,19 @@ describe('tracks file backend — listTrackSummaries', () => {
   });
 });
 
+describe('tracks file backend — listTrackSearchRows', () => {
+  it('adds bounded lyrics to the summary fields without takes, skipping tombstones', async () => {
+    const kept = await createTrack({ title: 'Kept', artist: 'Fictional Band', lyrics: 'la la', audioFilename: 'kept.wav' });
+    const long = await createTrack({ title: 'Long', lyrics: `${'x'.repeat(4000)}tail` });
+    const gone = await createTrack({ title: 'Gone' });
+    await file.deleteTrack(gone.id);
+    const rows = await file.listTrackSearchRows();
+    expect(rows.map(r => r.id)).toEqual([kept.id, long.id]);
+    expect(rows[0]).toEqual({ id: kept.id, title: 'Kept', artist: 'Fictional Band', lyrics: 'la la', createdAt: kept.createdAt });
+    expect(rows[1].lyrics).toBe('x'.repeat(4000));
+  });
+});
+
 describe('tracks content hash', () => {
   it('excludes the render history (additive backfilled field stays base-hash compatible)', () => {
     // A pre-renders track and the same track carrying a render history must hash

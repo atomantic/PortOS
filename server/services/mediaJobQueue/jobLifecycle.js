@@ -1,3 +1,4 @@
+import { GROK_OUTPUT_UNAVAILABLE_CODE } from '../../lib/grok/restrictedVideo.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { recordQuotaCooldown, recordRateLimitCooldown } from './limits.js';
@@ -224,6 +225,8 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
         terminate('failed', (j) => {
           recordPartialOutputs(j);
           j.error = exhaustedTransientError(j, payload, payload.error || 'unknown error');
+          // The board offers a render from the board, not Retry, for a refusal a retry would repeat (#24727).
+          if (payload.code === GROK_OUTPUT_UNAVAILABLE_CODE) j.errorCode = payload.code;
           // Evidence only — this job still fails through the normal terminal
           // path. What it buys is every job queued BEHIND it: they hold for the
           // provider's stated reset instead of dispatching into the same 429.

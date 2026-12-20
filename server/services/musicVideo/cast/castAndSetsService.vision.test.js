@@ -16,6 +16,7 @@ import {
   runTo,
   seed,
   testDeps,
+  DIRECTION,
   productionCheckin,
 } from './castAndSetsService.testFixtures.js';
 import { readFileSync } from 'fs';
@@ -432,5 +433,84 @@ describe('Autonomous Cast & Sets rendering-defect retake (#14641)', () => {
       jobId: oldTake.id, filename: `${oldTake.id}.png` })).toBe(false);
     release();
     await runTo(project.id, 'approved');
+  });
+
+  describe('cross-sheet look-alike check (#24713)', () => {
+    const TWO_CAST = { ...DIRECTION, cast: [
+      { id: 'dad', name: 'Dad', role: 'father', description: 'a gentle man in his fifties', face: 'kind eyes' },
+      { id: 'mum', name: 'Mum', role: 'mother', description: 'a warm woman in her fifties', face: 'laugh lines' },
+    ] };
+    const reviewed = async (direction, pairs, review = null) => {
+      const { runPrompt } = await import('./castAndSetsService.testFixtures.js');
+      runPrompt.mockResolvedValue({ text: JSON.stringify(direction) });
+      const calls = [];
+      service.__setCastAndSetsDepsForTests(testDeps({ reviewLookalikes: review || (async ({ faces, beforeExecute }) => {
+        await beforeExecute();
+        calls.push(faces);
+        return { pairs: typeof pairs === 'function' ? pairs(faces) : pairs, prompt: 'exact sent prompt', providerId: 'vision-example', model: 'vision-example' };
+      }) }));
+      const project = await seed();
+      await service.startCastAndSets(project.id);
+      await runTo(project.id, 'review');
+      return { project, calls };
+    };
+
+    it('flags both face sheets as a look-alike mismatch naming the other person, drops unknown keys, and keeps the sent prompt', async () => {
+      const runner = await import('../../promptRunner.js');
+      const { reviewCastSetsLookalikes } = await import('./castAndSetsInspection.js');
+      const vision = vi.spyOn(runner, 'runPromptThroughProvider').mockImplementation(async (args) => {
+        await args.beforeExecute({ provider: args.provider, model: args.model });
+        return { provider: { id: 'vision-example', type: 'api' }, model: 'vision-example', runId: 'look-run', text: JSON.stringify({ pairs: [
+          { a: 'face:dad', b: 'face:mum', reason: 'Same jaw and brow.' }, { a: 'face:mum', b: 'face:dad', reason: 'duplicate' },
+          { a: 'face:dad', b: 'face:ghost', reason: 'unknown' }, { a: 'face:dad', b: 'face:dad', reason: 'self' }] }) };
+      });
+      onTestFinished(() => vision.mockRestore());
+      const calls = [];
+      const { project } = await reviewed(TWO_CAST, [], async (opts) => { calls.push(opts.faces); return reviewCastSetsLookalikes(opts); });
+      expect(calls).toHaveLength(1);
+      expect(vision.mock.calls.at(-1)[0]).toMatchObject({ toolFree: true, allowFallback: false, screenshots: expect.any(Array) });
+      expect(vision.mock.calls.at(-1)[0].screenshots).toHaveLength(2);
+      expect(calls[0].map((face) => face.key)).toEqual(['face:dad', 'face:mum']);
+      const stage = (await current(project.id)).castAndSets;
+      expect(stage.images['face:dad'].inspection).toMatchObject({ verdict: 'mismatch', discrepancy: expect.stringContaining('Looks like Mum. Re-render one of them or acknowledge.') });
+      expect(stage.images['face:mum'].inspection).toMatchObject({ verdict: 'mismatch', discrepancy: expect.stringContaining('Looks like Dad. Re-render one of them or acknowledge.') });
+      expect(stage.images['face:dad'].inspection.lookalikes).toHaveLength(1);
+      expect(stage.images['cast:dad'].inspection.verdict).toBe('pass');
+      expect(stage.lookalikeCheck).toMatchObject({ prompt: vision.mock.calls.at(-1)[0].prompt, pairs: 1, notCompared: 0, providerRunId: 'look-run' });
+      const rejected = await request(app).post(`/api/music-video/${project.id}/cast-and-sets/approve`).send({});
+      expect(rejected.status).toBe(409);
+      const { inputs, id } = stage.images['face:dad'].inspection;
+      const ack = await request(app).post(`/api/music-video/${project.id}/cast-and-sets/acknowledge-image`).send({ inputs, inspectionId: id });
+      expect(ack.status).toBe(200);
+    });
+
+    it('makes no extra call with one cast member, and none outside a check-in', async () => {
+      const { calls } = await reviewed({ ...DIRECTION, cast: [TWO_CAST.cast[0]] }, [{ a: 'face:dad', b: 'face:mum' }]);
+      expect(calls).toHaveLength(0);
+      const after = await reviewed(TWO_CAST, []);
+      expect(after.calls).toHaveLength(1);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(after.calls).toHaveLength(1);
+    });
+
+    it('does not raise an acknowledged pair again until one of its images changes', async () => {
+      const { project, calls } = await reviewed(TWO_CAST, [{ a: 'face:dad', b: 'face:mum', reason: 'Same jaw.' }]);
+      const stage = (await current(project.id)).castAndSets;
+      const { inputs, id } = stage.images['face:dad'].inspection;
+      await request(app).post(`/api/music-video/${project.id}/cast-and-sets/acknowledge-image`).send({ inputs, inspectionId: id });
+      const { applyLookalikes, lookalikeFaces } = await import('../../../lib/musicVideo/musicVideoCastLookalike.js');
+      const { faces } = lookalikeFaces(stage);
+      const pairs = [{ a: 'face:dad', b: 'face:mum', reason: 'Same jaw.' }];
+      const again = applyLookalikes((await current(project.id)).castAndSets, { faces, pairs });
+      expect(again.images['face:dad'].inspection.id).toBe(id);
+      expect(again.images['face:dad'].inspection.lookalikes).toHaveLength(1);
+      expect(calls).toHaveLength(1);
+      // Mum's face is re-rendered: Dad's flag no longer names the current image, so it is dropped and his pass restored.
+      const changed = { ...again, images: { ...again.images, 'face:mum': { ...again.images['face:mum'], imageId: 'new-mum.png' } } };
+      const cleared = applyLookalikes(changed, { faces: faces.map((face) => (face.key === 'face:mum' ? { ...face, imageId: 'new-mum.png' } : face)), pairs: [] });
+      expect(cleared.images['face:dad'].inspection).toMatchObject({ verdict: 'pass' });
+      expect(cleared.images['face:dad'].inspection.lookalikes).toBeUndefined();
+      expect(cleared.images['face:dad'].inspection.id).not.toBe(id);
+    });
   });
 });

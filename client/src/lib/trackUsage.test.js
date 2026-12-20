@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { deleteTrackPrompt } from './trackUsage.js';
 
 describe('deleteTrackPrompt', () => {
-  it('stays plain when nothing uses the track or usage is unknown', () => {
+  it('stays plain when nothing uses the track', () => {
     expect(deleteTrackPrompt(null)).toBe('Delete track?');
     expect(deleteTrackPrompt({ musicVideos: [], games: [] })).toBe('Delete track?');
   });
@@ -19,5 +19,9 @@ describe('deleteTrackPrompt', () => {
     expect(deleteTrackPrompt({ musicVideos: [], games })).toBe('Delete track? 1 game uses it: Orbit. Games will flag the missing track until you unbind it.');
     const many = Array.from({ length: 7 }, (_, i) => ({ id: `m${i}`, name: `V${i}` }));
     expect(deleteTrackPrompt({ musicVideos: many, games: [] })).toContain('V0, V1, V2, V3, V4 and 2 more.');
+  });
+
+  it('says so when the usage read failed instead of reading as empty', () => {
+    expect(deleteTrackPrompt({ unknown: true })).toBe('Delete track? PortOS could not check which Music Videos or games use it.');
   });
 });
