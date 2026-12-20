@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { findEnabledByRole } from '../test/enabledBarrier.js';
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }));
+vi.mock('../components/threads/AddToThreadButton.jsx', () => ({ default: ({ kind, id }) => <button type="button" data-testid="thread-add" data-kind={kind} data-id={id}>Add to thread</button> }));
 vi.mock('../components/ui/Toast', () => ({ default: toastMocks }));
 
 vi.mock('../services/apiStoryboards.js', () => ({
@@ -1001,5 +1002,14 @@ describe('FableLoomStory scene media lifecycle', () => {
       { prompt: 'painted ink. The door opens.\n\nAvoid: photorealism', aspectRatio: '16:9' },
       { silent: true },
     ));
+  });
+});
+
+describe('FableLoomStory threads', () => {
+  it('offers Add to thread for this story under the fableloom kind', async () => {
+    renderEditor();
+    const button = await screen.findByTestId('thread-add');
+    expect(button.dataset.kind).toBe('fableloom');
+    expect(button.dataset.id).toBe('loom-1');
   });
 });

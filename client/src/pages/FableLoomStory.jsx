@@ -18,6 +18,7 @@
  */
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AddToThreadButton from '../components/threads/AddToThreadButton.jsx';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, Download, BookOpenText, LayoutGrid, ListTree, PencilLine, Plus, Settings, Sparkles, Trash2, Waypoints, Workflow as WorkflowIcon, X } from '../components/icons';
 import toast from '../components/ui/Toast';
@@ -676,6 +677,7 @@ export default function FableLoomStory({ view = 'graph' }) {
                 </button>
               ))}
             </div>
+            <AddToThreadButton kind="fableloom" id={loom.id} label={loom.name} size="sm" />
             <OverflowMenu label="Story actions" items={headerActions} className="sm:hidden" />
             {episode && (
               <button

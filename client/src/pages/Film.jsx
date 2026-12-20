@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import RecordThreadsStrip from '../components/threads/RecordThreadsStrip.jsx';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
@@ -257,6 +258,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
               <details className="relative">
                 <summary className="port-studio-btn cursor-pointer">Project</summary>
                 <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] space-y-2 rounded border border-port-border bg-port-card p-3 shadow-lg">
+                  {/* A screenplay is a Writers Room work, so this is the same thread the Writers Room shows. */}
+                  <RecordThreadsStrip kind="work" id={workId} label={data.title} className="flex-col items-start" />
                   {rename ? <form className="flex flex-wrap items-center gap-1" onSubmit={async event => {
                     event.preventDefault();
                     if (!draft.title.trim()) return;

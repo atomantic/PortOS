@@ -12,6 +12,7 @@ import toast from '../components/ui/Toast';
 
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
 const socketListeners = vi.hoisted(() => new Map());
+vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: ({ kind, id }) => <div data-testid="thread-strip" data-kind={kind} data-id={id} /> }));
 vi.mock('../services/socket', () => ({
   default: {
     on: (event, handler) => socketListeners.set(event, [...(socketListeners.get(event) || []), handler]),
@@ -1197,5 +1198,15 @@ describe('Film changes made elsewhere', () => {
     expect(screen.getByRole('button', { name: 'Stills for shots without a picture (1)' })).toBeDisabled();
     expect(screen.getByText('Save the script before rendering stills.')).toBeInTheDocument();
     expect(previewFilmStills).not.toHaveBeenCalled();
+  });
+});
+
+describe('Film threads', () => {
+  it('shows the Writers Room work threads in the project drawer', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'a'.repeat(64) }] });
+    open('/film/example');
+    const strip = await screen.findByTestId('thread-strip');
+    expect(strip.dataset.kind).toBe('work');
+    expect(strip.dataset.id).toBe('example');
   });
 });

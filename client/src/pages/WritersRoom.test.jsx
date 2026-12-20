@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
+vi.mock('../components/threads/AddToThreadButton.jsx', () => ({ default: ({ kind, id }) => <button type="button" data-testid="thread-add" data-kind={kind} data-id={id}>Add to thread</button> }));
 vi.mock('../services/apiWritersRoom', async (importOriginal) => ({
   ...await importOriginal(),
   listWritersRoomFolders: vi.fn(async () => []),
@@ -130,5 +131,13 @@ describe('WritersRoom open work failures', () => {
     expect(await screen.findByRole('heading', { name: 'Editing Recovered' })).toBeInTheDocument();
     expect(screen.queryByText("Couldn't open this work")).toBeNull();
     expect(getWritersRoomWork).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers Add to thread for the open work under the work kind', async () => {
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'w9', title: 'Harbor draft', drafts: [], activeDraftVersionId: null });
+    renderAt('/writers-room/works/w9');
+    const button = await screen.findByTestId('thread-add');
+    expect(button.dataset.kind).toBe('work');
+    expect(button.dataset.id).toBe('w9');
   });
 });
