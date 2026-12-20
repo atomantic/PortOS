@@ -117,6 +117,13 @@ describe.skipIf(!runDb)('mood board DB round-trip', () => {
     expect(row).toEqual({ id: board.id, name: 'Named board' });
   });
 
+  it('lists live boards with their description for search, without items', async () => {
+    const board = await db.createBoard({ name: 'Search board', description: 'Foggy harbor' });
+    created.push(board.id);
+    const row = (await db.listBoardSearchRows()).find((b) => b.id === board.id);
+    expect(row).toEqual({ id: board.id, name: 'Search board', description: 'Foggy harbor' });
+  });
+
   it('creates, lists, and gets a board (lossless data)', async () => {
     const board = await db.createBoard({ name: 'Test board', description: 'd' });
     created.push(board.id);

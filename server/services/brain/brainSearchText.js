@@ -16,5 +16,7 @@ export function searchText(record, type) {
     // Preserve palette search for fields specific to links and threads.
     ...(type === 'links' ? [record.url, record.description] : []),
     ...(type === 'threads' ? [record.waitingOn] : []),
+    // A song is found by who performs it and its one-line blurb as well as its title and tags.
+    ...(type === 'songs' ? [record.artist, record.description] : []),
   ].filter(value => typeof value === 'string' && value).join(' ').toLowerCase();
 }

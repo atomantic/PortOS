@@ -114,7 +114,7 @@ const DERIVED_FIELDS = Object.freeze({
  * indexed here or its `getBrainProjections` call throws.
  */
 export const BRAIN_SEARCH_TYPES = Object.freeze([
-  'inbox', 'people', 'projects', 'ideas', 'admin', 'memories', 'links', 'threads',
+  'inbox', 'people', 'projects', 'ideas', 'admin', 'memories', 'links', 'threads', 'songs',
 ]);
 
 /** Every brain entity type this index projects (search sources + graph-only). */

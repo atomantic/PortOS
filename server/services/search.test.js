@@ -34,12 +34,18 @@ vi.mock('./musicVideo/projects/projects.js', () => ({
 
 const local = vi.hoisted(() => Object.fromEntries(
   ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider',
-   'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models', 'issues', 'tracks', 'directors', 'films', 'stories'].map((key) => [key, vi.fn()])
+   'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models', 'issues', 'tracks', 'directors', 'films', 'stories',
+   'boardRows', 'looms', 'timelines', 'blenders', 'lists', 'drafts'].map((key) => [key, vi.fn()])
 ));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkSummaries: local.works }) }));
 vi.mock('./writersRoom/analysisSnapshots.js', () => ({ loadWorkSearchLogline: local.analysis }));
 vi.mock('./universeBuilder/crud.js', () => ({ listUniverseSummaries: local.universes }));
-vi.mock('./moodBoard/db.js', () => ({ listBoardNames: local.boards }));
+vi.mock('./moodBoard/db.js', () => ({ listBoardNames: local.boards, listBoardSearchRows: local.boardRows }));
+vi.mock('./fableLoom/records.js', () => ({ listLoomSummaries: local.looms }));
+vi.mock('./videoTimeline/local.js', () => ({ listProjects: local.timelines }));
+vi.mock('./blenderModels/store.js', () => ({ listModels: local.blenders }));
+vi.mock('./idealoomLists.js', () => ({ listLists: local.lists }));
+vi.mock('./brain/ideaWorkbenchStore.js', () => ({ listDrafts: local.drafts }));
 vi.mock('./storyboards/index.js', () => ({ listStoryboards: local.storyboards }));
 vi.mock('./decks.js', () => ({ listDeckNames: local.decks }));
 vi.mock('./sprites/records.js', () => ({ listRecords: local.sprites }));
@@ -145,7 +151,7 @@ describe('search service', () => {
     });
 
     it('finds creative library records by name and opens their detail routes', async () => {
-      local.boards.mockResolvedValue([{ id: 'b #1', name: 'Quartz mood' }, { id: 'b2', name: 'Other' }]);
+      local.boardRows.mockResolvedValue([{ id: 'b #1', name: 'Quartz mood', description: '' }, { id: 'b2', name: 'Other', description: 'misc' }]);
       local.storyboards.mockResolvedValue([{ id: 'sb1', name: 'Quartz board', logline: 'x' }]);
       local.decks.mockResolvedValue([{ id: 'd1', name: 'Quartz deck', description: '' }]);
       local.sprites.mockResolvedValue([{ id: 'quartz-hero', name: 'Quartz hero' }]);
@@ -163,6 +169,38 @@ describe('search service', () => {
         ['rounds', 'ListMusic', ['/rounds/r1']],
         ['collections', 'FolderOpen', ['/media/collections/c1']],
         ['threejsModels', 'Box', ['/3d/threejs/threejs-1']],
+      ]);
+    });
+
+    it('matches a mood board by its description', async () => {
+      local.boardRows.mockResolvedValue([{ id: 'b1', name: 'Plain name', description: 'Foggy harbor at dawn' }]);
+      const { sources } = await fanOutSearch('foggy harbor');
+      expect(sources.map(({ id, results }) => [id, results.map((r) => [r.url, r.snippet])])).toEqual([
+        ['moodBoards', [['/mood-boards/b1', 'Foggy harbor at dawn']]],
+      ]);
+    });
+
+    it('finds FableLoom, Video Timeline, Blender, IdeaLoom list and Idea Workbench records and opens their pages', async () => {
+      local.looms.mockResolvedValue([{ id: 'l #1', name: 'Ember tale', logline: '' }, { id: 'l2', name: 'Other', logline: 'An ember story' }]);
+      local.timelines.mockResolvedValue([{ id: 'tl-1', name: 'Ember cut', segments: [] }]);
+      local.blenders.mockResolvedValue([{ id: 'bmodel-1', name: 'Anvil', description: 'Glowing ember anvil' }]);
+      local.lists.mockResolvedValue([
+        { id: 'li-1', title: 'Camp ideas', category: 'travel', prompt: 'p', ideas: ['tent', 'Ember lantern', 'stove'] },
+        { id: 'li-2', title: 'Ember list', category: '', prompt: '', ideas: [] },
+      ]);
+      local.drafts.mockResolvedValue([{ id: 'd #1', title: 'Ember draft', status: 'ready' }]);
+
+      const { sources, unavailableSources } = await fanOutSearch('ember');
+      expect(unavailableSources).toEqual([]);
+      expect(sources.map(({ id, icon, results }) => [id, icon, results.map((r) => [r.url, r.snippet])])).toEqual([
+        ['blenderModels', 'Box', [['/3d/blender/bmodel-1', 'Glowing ember anvil']]],
+        ['fableLoom', 'BookMarked', [['/fableloom/l%20%231', 'Ember tale'], ['/fableloom/l2', 'An ember story']]],
+        ['videoTimeline', 'Clapperboard', [['/media/timeline/tl-1', 'Ember cut']]],
+        ['ideaLoomLists', 'ListChecks', [
+          ['/brain/ideas?view=lists&list=li-1', 'Ember lantern'],
+          ['/brain/ideas?view=lists&list=li-2', 'Ember list'],
+        ]],
+        ['ideaWorkbench', 'Lightbulb', [['/brain/ideas?view=workbench&draft=d+%231', 'Ember draft']]],
       ]);
     });
 
@@ -285,6 +323,21 @@ describe('search service', () => {
         icon: 'Brain',
         results: [{ id: 'person? #1', type: 'person', title: 'John Doe', url: '/brain/memory/people/person%3F%20%231' }]
       })
+    })
+
+    it('finds SongBook songs by title, artist, tags and description and opens the viewer', async () => {
+      setBrainRecords('songs', [
+        { id: 'song #1', title: 'Harbor Lights', artist: 'Example Band', tags: ['folk'], description: 'Slow waltz' },
+        { id: 'song-2', title: 'Archived', artist: 'Example Band', archived: true },
+        { id: 'song-3', title: 'Unrelated', artist: 'Nobody' },
+      ])
+
+      for (const query of ['harbor', 'example band', 'folk', 'waltz']) {
+        const { sources } = await fanOutSearch(query)
+        expect(sources.find(s => s.id === 'brain').results).toEqual([
+          { id: 'song #1', type: 'song', title: 'Harbor Lights', snippet: 'Example Band', url: '/songbook/song%20%231' }
+        ])
+      }
     })
 
     it('should search across projects', async () => {
