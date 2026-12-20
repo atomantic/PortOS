@@ -73,6 +73,11 @@ export async function listProjects(options = {}) {
   return (await selectBackend()).listProjects(options);
 }
 
+/** Live `{ id, name }` rows without hydrating project bodies (sidebar nav, ⌘K search). */
+export async function listProjectNames(options) {
+  return (await selectBackend()).listProjectNames(options);
+}
+
 export async function listProjectSummaries(ids) {
   const projects = ids ? await getProjectsByIds(ids) : await listProjects();
   return projects.map(summarizeCreativeDirectorProject);

@@ -18,7 +18,7 @@ const store = createProjectFileStore({
 
 export const {
   loadAll, saveAll, loadAllAndIndex, listProjects, listProjectPage, getProject,
-  getProjectsByIds, listProjectIds, updateProject, deleteProject,
+  getProjectsByIds, listProjectIds, listProjectNames, updateProject, deleteProject,
   mergeProjectsFromSync, pruneTombstonedProjects,
 } = store;
 
