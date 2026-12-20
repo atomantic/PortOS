@@ -42,6 +42,16 @@ it('fails closed on stale snapshots, unknown chapters and missing or too-short t
   expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, [{ ...history[0], numFrames: 24 }])).toThrow(/longer/);
 });
 
+it('refuses a cut prepared from a finishing revision that is no longer the saved one, and checks it only when supplied', () => {
+  const finished = { ...work, drafts: [{ ...draft, finishing: { revision: 'f9', filmLook: filmLookPreset('polaroid') } }] };
+  expect(() => filmChapterCutPlan(finished, body, { ...snapshot, finishingRevision: 'f8', target: 'film' }, history)).toThrow(/finishing changed/);
+  expect(() => filmChapterCutPlan(finished, body, { ...snapshot, finishingRevision: null, target: 'film' }, history)).toThrow(/finishing changed/);
+  expect(filmChapterCutPlan(finished, body, { ...snapshot, finishingRevision: 'f9', target: 'film' }, history).finishing).toBeDefined();
+  expect(filmChapterCutPlan(finished, body, { ...snapshot, target: 'film' }, history).finishing).toBeDefined();
+  // No finishing saved yet: a null revision matches, so the first cut is not refused.
+  expect(filmChapterCutPlan(work, body, { ...snapshot, finishingRevision: null, target: 'film' }, history)).toBeDefined();
+});
+
 it('keeps the Film Look in finishing and each shot look on its own segment', () => {
   const finishing = { revision: 'f1', filmLook: filmLookPreset('kodak-double-x'), shots: {
     room: { filmLook: filmLookPreset('polaroid'), transitionOut: 'vhs-glitch' },

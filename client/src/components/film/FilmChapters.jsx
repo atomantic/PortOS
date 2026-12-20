@@ -13,6 +13,8 @@ const CUT_EVENTS = ['writers-room:film-cuts'];
 const cutRow = project => ({
   projectId: project.id, name: project.name, chapterId: project.source?.chapterId ?? null,
   draftId: project.source?.draftId, contentHash: project.source?.contentHash,
+  ...(project.source?.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
+  ...(project.source?.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
   createdAt: project.createdAt, updatedAt: project.updatedAt,
 });
 
@@ -31,6 +33,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
     draftId: revision.id,
     contentHash: revision.contentHash,
     soundtrackRevision: revision.soundtrack?.revision ?? null,
+    finishingRevision: revision.finishing?.revision ?? null,
   });
   async function prepareCut(chapter) {
     if (cutBlocked) return;
@@ -86,7 +89,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
         <div className="space-y-1">
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => exportTimeline(null)}>Export timeline (.otio)</button>
-          <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes, soundtrack, Film Look and shot looks. Transitions, wipes and glitches stay preview-only. Export timeline (.otio) downloads a zip with an OpenTimelineIO file and its media for another editor; looks, fades and effects are not included.</p>
+          <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes, soundtrack, Film Look and shot looks. Fades, transitions and glitches render into the MP4; wipes and beat toggles stay preview-only. Export timeline (.otio) downloads a zip with an OpenTimelineIO file and its media for another editor; looks, fades and effects are not included.</p>
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
           {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
@@ -96,12 +99,14 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
               <p className="text-xs font-semibold">Cuts of this film</p>
               <ul className="max-h-40 space-y-1 overflow-y-auto">
                 {cuts.map(item => {
-                  const stale = item.draftId !== revision?.id || item.contentHash !== revision?.contentHash;
+                  const stale = item.draftId !== revision?.id || item.contentHash !== revision?.contentHash
+                    || (item.soundtrackRevision !== undefined && item.soundtrackRevision !== (revision?.soundtrack?.revision ?? null))
+                    || (item.finishingRevision !== undefined && item.finishingRevision !== (revision?.finishing?.revision ?? null));
                   return (
                     <li key={item.projectId} className="flex flex-wrap items-center justify-between gap-1 text-xs">
                       <span className="min-w-0 break-words">
                         {item.name} <span className="text-port-text-muted">{formatDateShort(item.createdAt)}</span>
-                        {stale && <span className="ml-1 rounded border border-port-warning px-1 text-port-warning" title="The script changed since this cut was prepared.">Stale</span>}
+                        {stale && <span className="ml-1 rounded border border-port-warning px-1 text-port-warning" title="The script, soundtrack, or finishing changed since this cut was prepared.">Stale</span>}
                       </span>
                       <span className="flex gap-1">
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>

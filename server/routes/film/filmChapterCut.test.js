@@ -88,6 +88,37 @@ it('copies the Film Look onto the prepared cut and Remove clears it from that ti
   expect(bad.status).toBe(400);
 });
 
+it('refuses a cut or OTIO export from a finishing revision that has since been saved, and records the revisions a new cut was prepared from', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Revised Look', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const saved = await request(app).put(`${base}/draft`).send({ body: '[[CHAPTER first | First]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n' });
+  const revision = saved.body.drafts.find(draft => draft.id === saved.body.activeDraftVersionId);
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  await writeFile(join(ROOT(), 'images', 'a.png'), 'fixture');
+  const first = await request(app).put(`${base}/versions/${revision.id}/finishing`)
+    .send({ baseRevision: null, filmLook: filmLookPreset('polaroid') });
+  expect(first.status).toBe(200);
+  const finishingRevision = async () => (await request(app).get(base)).body.drafts.find(draft => draft.id === revision.id).finishing.revision;
+  const firstRevision = await finishingRevision();
+  const input = { draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null };
+  // A later finishing save moves the revision on; the stale handoff is refused on both exports.
+  await request(app).put(`${base}/versions/${revision.id}/finishing`)
+    .send({ baseRevision: firstRevision, filmLook: filmLookPreset('kodak-double-x') });
+  expect((await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film', finishingRevision: firstRevision })).status).toBe(409);
+  expect((await request(app).post(`${base}/film-otio-export`).send({ ...input, target: 'film', finishingRevision: firstRevision })).status).toBe(409);
+  expect((await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film', finishingRevision: null })).status).toBe(409);
+  const fresh = await finishingRevision();
+  const cut = await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film', finishingRevision: fresh });
+  expect(cut.status).toBe(201);
+  // A caller that omits the revision keeps the old behavior and its cut is not checked against finishing later.
+  const legacy = await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film' });
+  expect(legacy.status).toBe(201);
+  const listed = (await request(app).get(`${base}/film-cuts`)).body;
+  expect(listed.find(item => item.projectId === cut.body.id)).toMatchObject({ soundtrackRevision: null, finishingRevision: fresh });
+  expect(listed.find(item => item.projectId === legacy.body.id)).not.toHaveProperty('finishingRevision');
+  expect(listed.find(item => item.projectId === legacy.body.id)).toHaveProperty('soundtrackRevision', null);
+});
+
 it('lists the cuts prepared from one film, with their source, and never another film\'s', async () => {
   const make = async (title) => {
     const work = (await request(app).post('/api/writers-room/works').send({ title, kind: 'screenplay' })).body;
