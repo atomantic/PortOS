@@ -349,9 +349,14 @@ export async function getProviderReadiness(provider, deps = {}) {
 
   // Resolved BEFORE the checks so each unmet one can point at the button that
   // fixes it rather than at a setup doc.
-  const { describeConfiguredRuntimeSetup, runtimeSetupBlockedReason } = await loadRuntimeSetup();
-  const blockedReason = isolated ? ISOLATED_SIDECARS_REASON : result.reachable ? null : await runtimeSetupBlockedReason(runtime);
-  const setup = await describeConfiguredRuntimeSetup(runtime.kind, { installed, running: result.reachable, weights, blockedReason });
+  // A reachable runtime is installed and running, so there is no setup to describe: skip the lazy import entirely.
+  let blockedReason = null;
+  let setup = null;
+  if (isolated || !result.reachable) {
+    const { describeConfiguredRuntimeSetup, runtimeSetupBlockedReason } = await loadRuntimeSetup();
+    blockedReason = isolated ? ISOLATED_SIDECARS_REASON : await runtimeSetupBlockedReason(runtime);
+    setup = await describeConfiguredRuntimeSetup(runtime.kind, { installed, running: result.reachable, weights, blockedReason });
+  }
   const standby = runtime.standbyWhenStopped === true
     && installed
     && !result.reachable
