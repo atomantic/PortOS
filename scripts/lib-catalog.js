@@ -15,12 +15,13 @@
  *
  * Search ranks shared modules and then server services. It skips fixtures,
  * vendored code, toolkit internals and feature-specific component folders;
- * `--dir client/src/components/musicVideo` (or `.../film`) searches one of those
- * folders on request.
+ * `--dir client/src/components/cos` (any component folder, `client/src/pages`,
+ * `server/routes` or `server/sockets`) searches one of those trees on request.
  *
  *   node scripts/lib-catalog.js [term ...] [--dir <search dir>] [--all]
  *   node scripts/lib-catalog.js --routes [term ...]
  *   node scripts/lib-catalog.js --nav [term ...]
+ *   node scripts/lib-catalog.js --sockets [term ...]
  *   node scripts/lib-catalog.js --area <id|file>
  */
 
@@ -56,7 +57,7 @@ export const discoverSearchDirs = (root = ROOT) => CATALOG_ROOTS.flatMap((base) 
 
 const defaultSearchDirs = (root = ROOT) => [...discoverSearchDirs(root), ...walkDirs('server/services', root)];
 
-/** Directories only a `--dir` search reaches: feature component trees and their subfolders. */
+/** Directories only a `--dir` search reaches: feature trees and their subfolders. */
 const optInSearchDirs = (root = ROOT) => OPT_IN_SEARCH_ROOTS.flatMap((base) => walkDirs(base, root));
 
 /** Module filenames directly inside `dir` (repo-relative), without loading their source. */
@@ -219,7 +220,7 @@ export function formatEntry(
 }
 
 async function runAreaDiscovery(query, { log = console.log, error = console.error } = {}) {
-  const { FEATURE_AREAS, getFeatureArea, areasForFile } = await import('../server/lib/featureAreas.js');
+  const { FEATURE_AREAS, getFeatureArea, areasForFile, areaForNavPath } = await import('../server/lib/featureAreas.js');
   if (!query) {
     for (const { id, label } of [...FEATURE_AREAS].sort((a, b) => a.id.localeCompare(b.id))) log(`${id} — ${label}`);
     return 0;
@@ -262,8 +263,27 @@ async function runAreaDiscovery(query, { log = console.log, error = console.erro
     }
   }
   if (!areas.length) log('shared code: no feature area (server/lib/featureAreas.js)');
+  const [{ NAV_COMMANDS_WITH_SEARCH }, { getApiRouteCatalog }] = await Promise.all([
+    import('../server/lib/navSearchMetadata.js'),
+    import('../server/lib/apiRouteGraph.js'),
+  ]);
+  const routes = getApiRouteCatalog().routes;
   for (const { id, label, codeGlobs } of areas) {
-    log([`${id} — ${label}`, ...codeGlobs.map((glob) => `  ${glob}`)].join('\n'));
+    const nav = NAV_COMMANDS_WITH_SEARCH.filter(({ path }) => areaForNavPath(path)?.id === id).map(({ path, label: navLabel }) => `  ${path} — ${navLabel}`);
+    const mounts = new Map();
+    for (const { mountPath, sources } of routes) {
+      for (const source of sources) {
+        if (!areasForFile(source).some((owner) => owner.id === id)) continue;
+        mounts.set(mountPath, new Set([...(mounts.get(mountPath) ?? []), source]));
+      }
+    }
+    const mountLines = [...mounts].sort(([a], [b]) => a.localeCompare(b)).map(([mount, sources]) => `  ${mount} — ${[...sources].join(', ')}`);
+    log([
+      `${id} — ${label}`,
+      'Nav:', ...(nav.length ? nav : ['  (none)']),
+      'Routes:', ...(mountLines.length ? mountLines : ['  (none)']),
+      'Code globs:', ...codeGlobs.map((glob) => `  ${glob}`),
+    ].join('\n'));
   }
   return 0;
 }
@@ -274,6 +294,11 @@ async function discoveryRows(mode) {
     return getApiRouteCatalog().routes.map(({ method, path, sources }) => `${method} ${path} — ${sources.join(', ')}`);
   }
 
+  if (mode === '--sockets') {
+    const { getSocketEventInventory } = await import('../server/lib/socketEventInventory.js');
+    return (await getSocketEventInventory()).events.map(({ event, directions }) => `${event} — ${directions.join(', ')}`);
+  }
+
   const { NAV_COMMANDS_WITH_SEARCH } = await import('../server/lib/navSearchMetadata.js');
   return NAV_COMMANDS_WITH_SEARCH.map(({ id, path, section, label, aliases = [], keywords = [] }) => ({
     row: `${id} — ${path} — ${section} — ${label}`,
@@ -281,13 +306,13 @@ async function discoveryRows(mode) {
   }));
 }
 
-const DISCOVERY_MODES = new Set(['--routes', '--nav', '--area']);
+const DISCOVERY_MODES = new Set(['--routes', '--nav', '--sockets', '--area']);
 
 async function runDiscovery([mode, ...terms], io = {}) {
   const { log = console.log, error = console.error } = io;
   if (!DISCOVERY_MODES.has(mode) || terms.some((term) => term.startsWith('--'))
     || (mode === '--area' && terms.length > 1)) {
-    error('Usage: lib-catalog.js --routes [term ...] | --nav [term ...] | --area <id|file>');
+    error('Usage: lib-catalog.js --routes [term ...] | --nav [term ...] | --sockets [term ...] | --area <id|file>');
     return 2;
   }
 
@@ -338,7 +363,8 @@ const USAGE = `Usage:
   lib-catalog.js [term ...] [--dir <search dir>] [--all] [--exports] [--json]   search shared modules (all terms must match)
   lib-catalog.js --routes [term ...]                       list HTTP mounts
   lib-catalog.js --nav [term ...]                          list UI destinations
-  lib-catalog.js --area <id|file>                          show feature ownership
+  lib-catalog.js --sockets [term ...]                      list Socket.IO events and directions
+  lib-catalog.js --area <id|file>                          show feature nav, routes and code globs
   lib-catalog.js --help | -h                               print this usage`;
 
 /** Run the CLI argument dispatcher in-process, returning the process exit code. */
