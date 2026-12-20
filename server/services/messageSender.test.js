@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'path';
 
 const doubles = vi.hoisted(() => ({
-  withTransaction: vi.fn(), query: vi.fn(),
+  withTransaction: vi.fn(), query: vi.fn(), withSubjectConsent: vi.fn(),
   files: new Map(), failTerminal: false, getAccount: vi.fn(), listAccounts: vi.fn(), getMessage: vi.fn(), sendGmail: vi.fn(), sendPlaywright: vi.fn()
 }));
 vi.mock('../lib/db.js', () => ({ withTransaction: doubles.withTransaction }));
@@ -19,6 +19,9 @@ vi.mock('../lib/fileUtils.js', () => ({
     doubles.files.set(path, JSON.stringify(data));
   },
   safeJSONParse: JSON.parse
+}));
+vi.mock('./privacy/privacySubjects.js', async importOriginal => ({
+  ...(await importOriginal()), withSubjectConsent: doubles.withSubjectConsent
 }));
 vi.mock('./messageAccounts.js', () => ({ getAccount: doubles.getAccount, listAccounts: doubles.listAccounts }));
 vi.mock('./messageSync.js', () => ({ getMessage: doubles.getMessage }));
@@ -43,6 +46,7 @@ function seed(...drafts) {
 beforeEach(() => {
   vi.resetAllMocks();
   doubles.files.clear();
+  doubles.withSubjectConsent.mockImplementation(async (_subjectId, _purpose, run) => run({}));
   doubles.failTerminal = false;
   doubles.getAccount.mockResolvedValue({ id: 'account-1', type: 'gmail' });
   doubles.listAccounts.mockResolvedValue([{ id: 'account-1', type: 'gmail' }]);
@@ -89,9 +93,24 @@ describe('Privacy Center opt-out delivery', () => {
     expect(await getDraft(draft.id)).toMatchObject({ status: 'sent', sendAttempts: [{ outcome: 'sent' }] });
   });
 
-  it('keeps untagged opt-outs and other generators independent of scan eligibility', async () => {
+  it('fails closed on untagged opt-outs but keeps other generators independent of consent', async () => {
     seed({ id: 'legacy', generatedBy: 'privacy-optout' }, { ...draft, generatedBy: 'privacy-change' });
-    expect(await sendDraft('legacy')).toEqual({ success: true });
+    await expect(sendDraft('legacy')).rejects.toMatchObject({ status: 409, code: 'OPT_OUT_REGENERATION_REQUIRED' });
+    expect(await sendDraft(draft.id)).toEqual({ success: true });
+    expect(doubles.withSubjectConsent).not.toHaveBeenCalled();
+    expect(doubles.withTransaction).not.toHaveBeenCalled();
+  });
+
+  it('serializes the claim under the subject broker_optout consent and refuses without it', async () => {
+    seed({ ...draft, privacyMeta: { subjectId, vaultRecordIds: [] } });
+    const refusal = Object.assign(new Error('no consent'), { status: 403, code: 'SUBJECT_CONSENT_REQUIRED' });
+    doubles.withSubjectConsent.mockRejectedValueOnce(refusal);
+    const approved = await getDraft(draft.id);
+    await expect(sendDraft(draft.id)).rejects.toMatchObject({ status: 403, code: 'SUBJECT_CONSENT_REQUIRED' });
+    expect(doubles.withSubjectConsent).toHaveBeenCalledWith(subjectId, { scope: 'broker_optout', action: 'send opt-out email' }, expect.any(Function));
+    expect(await getDraft(draft.id)).toEqual(approved);
+    expect(doubles.sendGmail).not.toHaveBeenCalled();
+
     expect(await sendDraft(draft.id)).toEqual({ success: true });
     expect(doubles.withTransaction).not.toHaveBeenCalled();
   });
@@ -158,7 +177,7 @@ describe('draft send workflow', () => {
   });
 
   it.each([[true, 'sent'], [false, 'erased']])('finishes an active send after erasure (success=%s)', async (success, status) => {
-    seed({ id: 'in-flight', generatedBy: 'privacy-optout', privacyMeta: { caseId: 'case' }, to: ['broker@example.com'] });
+    seed({ id: 'in-flight', generatedBy: 'privacy-optout', privacyMeta: { subjectId: '00000000-0000-4000-8000-000000000001', vaultRecordIds: [], caseId: 'case' }, to: ['broker@example.com'] });
     const started = barrier();
     const finish = barrier();
     doubles.sendGmail.mockImplementationOnce(async (_account, claimed) => {
