@@ -310,6 +310,23 @@ describe('useAppOperation — scoped onComplete callback', () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
+  it('forwards standardize options and exposes filesPreserved from the completion frame', () => {
+    const { result } = renderHook(() => useAppOperation({ appId: 'app-a' }));
+    act(() => result.current.startStandardize('app-a', 'Example', { overwriteEcosystem: true }));
+    expect(emitted.find(e => e.event === 'app:standardize').payload).toEqual({ appId: 'app-a', overwriteEcosystem: true });
+    expect(result.current.filesPreserved).toEqual([]);
+
+    act(() => {
+      socketHandlers.get('app:standardize:complete')({
+        appId: 'app-a',
+        success: true,
+        result: { filesModified: [], filesPreserved: ['ecosystem.config.cjs'] },
+      });
+    });
+    expect(result.current.completed).toBe(true);
+    expect(result.current.filesPreserved).toEqual(['ecosystem.config.cjs']);
+  });
+
   it('does not call onComplete for out-of-scope apps on standardize completion', () => {
     const onComplete = vi.fn();
 

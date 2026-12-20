@@ -112,6 +112,7 @@ export default function CreateApp() {
   const [standardizeSteps, setStandardizeSteps] = useState({});
   const [standardizeResult, setStandardizeResult] = useState(null);
   const [standardizeError, setStandardizeError] = useState(null);
+  const [overwriteEcosystem, setOverwriteEcosystem] = useState(false);
   const [activeProvider, setActiveProvider] = useState(null);
   // The socket handlers are registered once, so they read the live flag from here.
   const standardizingRef = useRef(false);
@@ -198,7 +199,9 @@ export default function CreateApp() {
       setStandardizing(false);
       if (success && result) {
         setStandardizeResult(result);
-        toast.success(`PM2 config standardized${result.backupBranch ? ` (backup: ${result.backupBranch})` : ''}`);
+        const kept = result?.filesPreserved?.length > 0 && !(result.filesModified?.length > 0);
+        if (kept) toast(`Existing ${result.filesPreserved.join(', ')} preserved — nothing was rewritten`);
+        else toast.success(`PM2 config standardized${result.backupBranch ? ` (backup: ${result.backupBranch})` : ''}`);
       } else {
         setStandardizeError(err || 'Standardization failed');
         if (err) toast.error(`Standardization failed: ${err}`);
@@ -234,17 +237,19 @@ export default function CreateApp() {
     setStandardizeSteps({});
     setStandardizeResult(null);
     setStandardizeError(null);
+    setOverwriteEcosystem(false);
   };
 
   // Standardization is opt-in: the user asks for it here. It used to fire on its
   // own the moment detection finished, which wrote an `ecosystem.config.cjs` into
   // any imported directory — including apps PortOS won't run under PM2 at all —
   // before the app record was even saved.
-  const handleStandardize = () => {
+  const handleStandardize = (overwrite = overwriteEcosystem) => {
     if (!activeProvider) return;
     clearStandardize();
+    setOverwriteEcosystem(overwrite);
     setStandardizing(true);
-    socketRef.current?.emit('standardize:start', { repoPath, providerId: activeProvider.id });
+    socketRef.current?.emit('standardize:start', { repoPath, providerId: activeProvider.id, overwriteEcosystem: overwrite });
   };
 
   // Start streaming detection
@@ -585,6 +590,17 @@ export default function CreateApp() {
                   apps you want PortOS to run under PM2 — skip it for Docker stacks, static sites, or anything
                   you start another way. You can run it later from the Apps list.
                 </p>
+                <label htmlFor="overwrite-ecosystem" className="flex items-start gap-2 text-xs text-gray-400">
+                  <input
+                    id="overwrite-ecosystem"
+                    type="checkbox"
+                    checked={overwriteEcosystem}
+                    disabled={standardizing}
+                    onChange={(e) => setOverwriteEcosystem(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  Overwrite existing custom ecosystem.config.cjs (by default a hand-authored one is kept untouched)
+                </label>
                 {standardizing ? (
                   <div className="space-y-2">
                     <StepRows defs={STANDARDIZE_STEPS} state={standardizeSteps} />
@@ -592,7 +608,7 @@ export default function CreateApp() {
                 ) : (
                   <button
                     type="button"
-                    onClick={handleStandardize}
+                    onClick={() => handleStandardize()}
                     disabled={!activeProvider}
                     className="w-full px-4 py-2 bg-port-border hover:bg-port-border/80 text-white rounded-lg transition-colors disabled:opacity-50 text-sm"
                   >
@@ -611,23 +627,43 @@ export default function CreateApp() {
             )}
 
             {/* Standardization Result */}
-            {standardizeResult && (
-              <Banner tone="success" size="md">
-                <p className="font-medium flex items-center gap-2">
-                  <Wrench size={14} aria-hidden="true" /> PM2 Config Standardized
-                </p>
-                {standardizeResult.backupBranch && (
-                  <p className="text-xs text-gray-400 mt-1">
-                    Backup branch: <code className="bg-port-bg px-1 rounded">{standardizeResult.backupBranch}</code>
+            {standardizeResult && (() => {
+              const preserved = standardizeResult.filesPreserved || [];
+              const modified = standardizeResult.filesModified || [];
+              const nothingWritten = preserved.length > 0 && modified.length === 0;
+              return (
+                <Banner tone={nothingWritten ? 'warning' : 'success'} size="md">
+                  <p className="font-medium flex items-center gap-2">
+                    <Wrench size={14} aria-hidden="true" /> {nothingWritten ? 'PM2 Config Kept As-Is' : 'PM2 Config Standardized'}
                   </p>
-                )}
-                {standardizeResult.filesModified?.length > 0 && (
-                  <p className="text-xs text-gray-400 mt-1">
-                    Modified: {standardizeResult.filesModified.join(', ')}
-                  </p>
-                )}
-              </Banner>
-            )}
+                  {standardizeResult.backupBranch && (
+                    <p className="text-xs text-gray-400 mt-1">
+                      Backup branch: <code className="bg-port-bg px-1 rounded">{standardizeResult.backupBranch}</code>
+                    </p>
+                  )}
+                  {modified.length > 0 && (
+                    <p className="text-xs text-gray-400 mt-1">
+                      Modified: {modified.join(', ')}
+                    </p>
+                  )}
+                  {preserved.length > 0 && (
+                    <>
+                      <p className="text-xs text-gray-400 mt-1">
+                        Preserved: {preserved.join(', ')} — your existing non-PortOS config was kept untouched.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleStandardize(true)}
+                        disabled={!activeProvider}
+                        className="mt-2 px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs disabled:opacity-50"
+                      >
+                        Overwrite and regenerate
+                      </button>
+                    </>
+                  )}
+                </Banner>
+              );
+            })()}
 
             {/* Detection Log */}
             {detectionLog.length > 0 && (
