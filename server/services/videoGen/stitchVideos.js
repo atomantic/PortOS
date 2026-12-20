@@ -91,6 +91,8 @@ export async function stitchVideos(videoIds, opts = {}) {
     // Optional AbortSignal (the stitch media job's cancel): kills the ffmpeg
     // child and removes the partial output so a cancelled encode publishes no row.
     signal = null,
+    // Closes the media job's cancellation once the history write begins.
+    beginPublication = null,
     requireExactTrims = false,
     continuation = null,
   } = opts;
@@ -315,6 +317,7 @@ export async function stitchVideos(videoIds, opts = {}) {
       // this stitched entry.
       await mutateVideoHistory((history) => {
         if (signal?.aborted) throw canceled();
+        beginPublication?.();
         history.unshift(stitchedMeta);
         return history;
       });

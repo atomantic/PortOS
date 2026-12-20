@@ -191,7 +191,7 @@ async function enhanceFrames({ jobId, signal, emitProgress, ffmpeg, invocation, 
 }
 
 async function upscaleVideo({
-  jobId, signal, emitProgress, params: {
+  jobId, signal, emitProgress, beginPublication, params: {
     historyId, sourceFilename, realesrganModel = DEFAULT_REALESRGAN_MODEL, source, target, musicVideo = null,
   },
 }) {
@@ -254,6 +254,7 @@ async function upscaleVideo({
     return await publishUpscaledVideo({
       jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
       isCanceled: () => signal.aborted,
+      beginPublication,
       buildFields: measured => ({
         width: measured.width ?? target.width,
         height: measured.height ?? target.height,

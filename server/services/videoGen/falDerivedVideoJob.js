@@ -20,7 +20,7 @@ const FAL_QUEUE_TIMEOUT_MS = 30 * 60 * 1000;
 const FAL_DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
 
 export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, publication, stagedFile }, work) {
-  return async ({ jobId, params, signal, emitProgress }) => {
+  return async ({ jobId, params, signal, emitProgress, beginPublication }) => {
     const stagedPath = stagedFile?.(params);
     const entry = createFalRequestEntry(null, signal);
     const cancelRemote = () => { void cancelFalRequest(entry); };
@@ -128,7 +128,7 @@ export function createFalDerivedVideoJob({ tempPrefix, missingKeyMessage, public
         const result = await publishDerivedVideo({
           jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
           isCanceled: () => signal.aborted,
-          buildFields, formatSuccessLog,
+          buildFields, formatSuccessLog, beginPublication,
         }, publication);
         if (result) void autoDeleteHostedCopy('fal', 'video', result.id, { apiKey });
         return result;

@@ -16,7 +16,7 @@ import { resolveHistoryItem, resolveSourcePath } from './upscaleVideo.js';
  * Re-frame history item `historyId` to `ratioId` (lib/verticalReframe.js) into a
  * NEW gallery row; the source is untouched. Returns the new history entry.
  */
-export async function verticalReframeHistoryItem(historyId, ratioId, { id = randomUUID(), signal } = {}) {
+export async function verticalReframeHistoryItem(historyId, ratioId, { id = randomUUID(), signal, beginPublication } = {}) {
   const item = await resolveHistoryItem(historyId);
   const sourcePath = resolveSourcePath(item);
   const { width, height } = await probeVideoStreamInfo(sourcePath);
@@ -54,6 +54,7 @@ export async function verticalReframeHistoryItem(historyId, ratioId, { id = rand
         hidden: false,
         ...renderTimingFields(renderStartedAtMs),
       };
+      beginPublication?.();
       await mutateVideoHistory((history) => { history.unshift(newEntry); return history; });
       committed = true;
       console.log(`✅ Vertical [${id.slice(0, 8)}]: ${newFilename}`);
