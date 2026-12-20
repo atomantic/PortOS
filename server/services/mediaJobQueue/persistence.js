@@ -269,7 +269,7 @@ function captureQueueSnapshot() {
       ...(status !== 'completed' && durabilityPending?.status === 'completed' ? { durabilityPending } : {}) }),
   );
   const transitions = [...pendingTransitions].filter(([job]) => canWriteOutcome(job));
-  return { data: { jobs: serializable, videoHolds: videoHolds.snapshot(), quotaCooldowns: snapshotQuotaCooldowns() }, transitions, hasDeferredCompletion };
+  return { data: { jobs: serializable, videoHolds: videoHolds.cohortSnapshot(), laneHolds: videoHolds.laneSnapshot(), quotaCooldowns: snapshotQuotaCooldowns() }, transitions, hasDeferredCompletion };
 }
 
 async function acknowledgeWrittenTransitions(transitions) {
@@ -525,6 +525,9 @@ export async function restoreQueueSnapshot() {
     persistBlocked = true;
     console.error('❌ media-job queue: invalid video holds — snapshot preserved and local video held; repair the holds and restart');
   }
+  // A lane hold re-forms after three more identical failures, so an unreadable
+  // entry is dropped rather than latching the whole snapshot.
+  if (!videoHolds.restoreLanes(data?.laneHolds)) console.log('⚠️ media-job queue: dropped unreadable provider lane holds from the snapshot');
   const persistedJobs = Array.isArray(data?.jobs) ? data.jobs : [];
   const restartedFailedIds = [];
   const restartedCanceled = [];
