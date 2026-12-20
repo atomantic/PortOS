@@ -1641,8 +1641,8 @@ it('preserves the extended marker in split prompts, refuses unknown versions and
   const prompt = await buildAgentPrompt(makeTask({ metadata: { ...metadata, app: 'example' } }), {}, '/r', null, { providerType: 'cli', split: true, agentId: 'deep-agent' });
   expect(prompt.systemPrompt.startsWith('## Deep audit — extended regular audit')).toBe(true);
   await expect(buildAgentPrompt(makeTask({ metadata: { auditDepth: 'deep', deepAuditId: 'old' } }), {}, '/r')).rejects.toThrow('read-only');
-  expect(() => sanitizeTaskMetadata({ auditDepth: 'deep', auditWorkflow: 'future-v9' })).toThrow('Unsupported');
-  expect(() => sanitizeTaskMetadata({ auditDepth: 'deep', auditWorkflow: 'extended-v1', deepAuditId: 'old' })).toThrow('cannot reuse');
+  expect(sanitizeTaskMetadata({ auditDepth: 'deep', auditWorkflow: 'future-v9' })).toBeNull();
+  expect(sanitizeTaskMetadata({ auditDepth: 'deep', auditWorkflow: 'extended-v1', deepAuditId: 'old' })).toBeNull();
 });
 
 it.each(['api', 'cli', 'tui'])('requires a per-agent disposition checkpoint and final register on %s audits', async providerType => {

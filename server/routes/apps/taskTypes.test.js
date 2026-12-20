@@ -365,6 +365,19 @@ describe('Apps Task-Type Routes', () => {
     });
 
     it.each([
+      { auditWorkflow: 'extended-v1' },
+      { auditDepth: 'quick', auditWorkflow: 'extended-v1' },
+      { auditDepth: 'deep', deepAuditId: 'old' },
+    ])('rejects invalid audit taskMetadata %j with 400, not 500', async (taskMetadata) => {
+      const response = await request(app)
+        .put('/api/apps/app-001/task-types/layered-intelligence')
+        .send({ taskMetadata });
+
+      expect(response.status).toBe(400);
+      expect(appsService.updateAppTaskTypeOverride).not.toHaveBeenCalled();
+    });
+
+    it.each([
       { providerId: 'claude-code', intervalMs: 60_000 },
       { providerId: '', intervalMs: 120_000 },
       { providerId: null, intervalMs: null },
