@@ -83,6 +83,16 @@ describe('encodeBlenderFinal', () => {
     expect(encoded.lookPassInputs).toEqual({});
   });
 
+  it('hands the sound bed and audio layers to the join', async () => {
+    const soundBed = { path: '/music/rain.wav', volume: 0.5, layers: [] };
+    const plan = await prepareBlenderFinal(state.project);
+    await encodeBlenderFinal({ ...encodeArgs, plan, project: state.project, soundBed });
+    expect(state.joins[0].audio.mixSong({ mainLabel: '[1:a]', firstInputIdx: 2, durationSec: 4, outLabel: '[m]' }).inputs).toEqual(['-i', '/music/rain.wav']);
+    state.film = film(LEAD);
+    await encodeBlenderFinal({ ...encodeArgs, plan: await prepareBlenderFinal(state.project), project: state.project, soundBed });
+    expect(state.joins[1].audio).toMatchObject({ path: '/audio/song.wav', startSec: 0, leadSec: 2, leadPath: '/cache/lead.wav', mixSong: expect.any(Function) });
+  });
+
   it('adds the lead-in sound, shifts cut times past it and offsets the look pass', async () => {
     state.film = film(LEAD);
     state.project.titleCard = titleCard;
@@ -105,6 +115,13 @@ describe('recordBlenderFinal', () => {
 });
 
 describe('excerpts', () => {
+  it('hands the sound bed and audio layers to the excerpt join, with the window start as the song offset', async () => {
+    const soundBed = { path: '/music/rain.wav', volume: 0.5, layers: [] };
+    const prepared = await prepareBlenderExcerpt(state.project);
+    await encodeBlenderExcerpt({ ...encodeArgs, prepared, project: state.project, soundBed, startSec: 1, endSec: 3 });
+    expect(state.joins[0].audio).toMatchObject({ path: '/audio/song.wav', startSec: 1, mixSong: expect.any(Function) });
+  });
+
   it('refuses 409 to prepare an excerpt of a film with no synced shots', async () => {
     state.film = film([]);
     await expect(prepareBlenderExcerpt(state.project)).rejects.toMatchObject({ status: 409, code: 'MUSIC_VIDEO_BLENDER_NOT_SYNCED' });

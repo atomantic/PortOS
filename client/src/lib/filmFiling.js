@@ -9,7 +9,7 @@
  */
 
 import { frameSize } from '../../../server/lib/film/filmFrame.js';
-import { filmDefaultTake } from '../../../server/lib/film/filmScript.js';
+import { filmDefaultTake } from './filmScript.js';
 
 export const FILM_FILING_PARAMS = Object.freeze({ workId: 'film', draftId: 'filmDraft', shotId: 'filmShot' });
 

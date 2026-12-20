@@ -3,7 +3,7 @@
  *
  * Film Development library workflow: list, import (new file or new version),
  * restore an earlier version, relink, notes, per-version review and soft
- * delete, over the shared dev-artifact model (lib/devArtifactModel.js) and the
+ * delete, over the shared dev-artifact model (lib/devArtifacts/devArtifactModel.js) and the
  * per-work library store (filmDevelopmentStore.js).
  *
  * The library belongs to the Writers Room work, never to a draft: a file can
@@ -20,10 +20,9 @@
 import { access } from 'fs/promises';
 import { extname } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { canonicalDevArtifactExt } from '../../lib/devArtifacts/devArtifactModel.js';
 import { unlinkGuarded } from '../../lib/fileCore.js';
-import { MOVE_DEST_EXISTS } from '../../lib/noReplaceMove.js';
+import { commitDevArtifactVersion } from '../devArtifacts/commitDevArtifactVersion.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { getWork } from './local.js';
 import {
@@ -37,7 +36,6 @@ const {
 } = filmDevelopmentModel;
 
 export const UNSUPPORTED_TYPE_MESSAGE = 'Unsupported file type — accepted: PNG, JPG, SVG, Markdown, MP4, HTML';
-const conflict = () => new ServerError('Another version of this file was saved at the same time — try again', { status: 409, code: 'DEV_ARTIFACT_CONFLICT' });
 
 function publish(workId, artifactId = null) {
   writersRoomEvents.emit('film-development', { workId, artifactId });
@@ -103,35 +101,17 @@ async function storeVersion(workId, {
   if (artifactId) findDevArtifact(initial, artifactId);
   const id = artifactId || newDevArtifactId();
   const version = nextDevArtifactVersion(initial, artifactId);
-  const out = await withBackupAssetPublication(async () => {
-    let staged = await filmDevelopmentFiles.stageDevArtifactFile({ ownerId: workId, tempPath });
-    let createdFile = null;
-    let committed = false;
-    try {
-      const result = await mutateLibrary(workId, async (current) => {
-        if (artifactId) findDevArtifact(current, artifactId);
-        // A concurrent write took this version number: refuse rather than point two versions at one file.
-        if (nextDevArtifactVersion(current, artifactId) !== version) throw conflict();
-        const { bytes } = staged;
-        const { file } = await filmDevelopmentFiles.publishDevArtifactFile(staged.stagedPath, {
-          ownerId: workId, artifactId: id, version, ext: canonicalExt,
-        });
-        staged = null;
-        createdFile = file;
-        return addDevArtifactVersion(current, {
-          artifactId, id: artifactId ? null : id, kind, title, file, mimeType, bytes, source, status, notes,
-          extra: artifactId ? null : { links: { draftId: links?.draftId ?? null, shotIds: links?.shotIds ?? [] } },
-        });
-      });
-      committed = true;
-      return result;
-    } catch (err) {
-      if (createdFile && !committed && err?.code !== 'DEV_ARTIFACT_CONFLICT') await filmDevelopmentFiles.discardDevArtifactFile(createdFile);
-      if (err?.code === MOVE_DEST_EXISTS) throw conflict();
-      throw err;
-    } finally {
-      if (staged) await filmDevelopmentFiles.discardStagedDevArtifactFile(staged.stagedPath);
-    }
+  const out = await commitDevArtifactVersion({
+    files: filmDevelopmentFiles,
+    model: filmDevelopmentModel,
+    artifactId,
+    fileInput: { ownerId: workId, artifactId: id, version, ext: canonicalExt, tempPath },
+    conflictMessage: 'Another version of this file was saved at the same time — try again',
+    mutate: (transform, options) => mutateLibrary(workId, transform, options),
+    update: (current, { file, bytes }) => addDevArtifactVersion(current, {
+      artifactId, id: artifactId ? null : id, kind, title, file, mimeType, bytes, source, status, notes,
+      extra: artifactId ? null : { links: { draftId: links?.draftId ?? null, shotIds: links?.shotIds ?? [] } },
+    }),
   });
   console.log(`🗂️ Film development ${out.artifact.id.slice(4, 12)} v${version} saved for ${workId.slice(0, 16)} (${out.artifact.kind}, ${mimeType})`);
   publish(workId, out.artifact.id);

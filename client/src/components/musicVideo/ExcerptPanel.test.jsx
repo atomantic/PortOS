@@ -183,3 +183,16 @@ describe('draft problems (#24588)', () => {
     expect(screen.queryByTestId('draft-problems')).toBeNull();
   });
 });
+
+describe('ExcerptPanel contact sheet', () => {
+  const withSheet = { id: 'sheet', status: 'complete', filename: 'sheet.mp4', contactSheetFilename: 'sheet-contact.png', startSec: 0, endSec: 12 };
+
+  it('loads no image while collapsed, then mounts a bounded WebP with a full-size link once opened', async () => {
+    const { container } = render(<ExcerptPanel project={documentProject} rendering={false} progress={0} excerpts={[withSheet]} startExcerpt={vi.fn()} />);
+    expect(container.querySelector('img')).toBeNull();
+    fireEvent.click(screen.getByText('Contact sheet (cut/cue frames)'));
+    const img = await screen.findByAltText(/contact sheet/i);
+    expect(img.getAttribute('src')).toBe('/data/video-poster-thumbnails/sheet-contact.webp');
+    expect(screen.getByRole('link', { name: 'Open full-size sheet' }).getAttribute('href')).toBe('/data/video-thumbnails/sheet-contact.png');
+  });
+});

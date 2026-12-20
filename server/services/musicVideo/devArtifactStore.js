@@ -1,6 +1,6 @@
 /**
  * Music Video — development artifact files on disk (the shared store in
- * services/devArtifactFileStore.js bound to `data/music-video/`).
+ * services/devArtifacts/devArtifactFileStore.js bound to `data/music-video/`).
  *
  * Every version of a development artifact is one immutable file:
  *

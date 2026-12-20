@@ -283,6 +283,17 @@ describe('the server-owned namespace terminators', () => {
     }
   });
 
+  it('serves a bounded WebP of a publish-kit PNG frame or wide contact sheet from video-thumbnails (bounded to 512 px tall)', async () => {
+    const dir = join(tempRoot, 'video-thumbnails');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'kit-frame.png'), await sharp({ create: { width: 2180, height: 626, channels: 3, background: '#336699' } }).png().toBuffer());
+    const res = await request(app).get('/data/video-poster-thumbnails/kit-frame.webp');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('image/webp');
+    expect(await sharp(join(tempRoot, 'video-poster-thumbnails/kit-frame.webp')).metadata())
+      .toMatchObject({ format: 'webp', width: 1783, height: 512 });
+  });
+
   it('sandboxes directly opened peer asset files on every media mount', async () => {
     for (const dir of ['images', 'image-refs', 'videos', 'music', 'audio']) {
       mkdirSync(join(tempRoot, dir), { recursive: true });

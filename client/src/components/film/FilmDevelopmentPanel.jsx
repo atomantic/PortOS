@@ -5,7 +5,7 @@ import DevArtifactDrawer from '../musicVideo/DevArtifactDrawer.jsx';
 import Pill from '../ui/Pill.jsx';
 import LoadFailedState from '../ui/LoadFailedState';
 import { filmDevelopmentAdapter } from './filmDevelopmentAdapter.js';
-import { stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
+import { stableFilmShotIds } from '../../lib/filmScript.js';
 
 const toggle = 'border border-port-border rounded px-2 min-h-[44px] pointer-fine:sm:min-h-0 sm:py-1 text-xs aria-pressed:bg-port-accent/20 aria-pressed:text-port-accent disabled:opacity-40';
 

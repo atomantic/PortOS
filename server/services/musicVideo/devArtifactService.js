@@ -15,9 +15,8 @@ import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.
 
 import { extname } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { unlinkGuarded } from '../../lib/fileCore.js';
-import { MOVE_DEST_EXISTS } from '../../lib/noReplaceMove.js';
+import { commitDevArtifactVersion } from '../devArtifacts/commitDevArtifactVersion.js';
 import { mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { musicVideoEvents } from './events.js';
@@ -34,14 +33,7 @@ import {
   resolveDevArtifactNote,
   reviewDevArtifact,
 } from './devArtifacts.js';
-import {
-  discardDevArtifactFile,
-  discardStagedDevArtifactFile,
-  publishDevArtifactFile,
-  resolveDevArtifactFile,
-  stageDevArtifactFile,
-  writeDevArtifactFile,
-} from './devArtifactStore.js';
+import * as devArtifactFiles from './devArtifactStore.js';
 
 /** Artifact kinds that show rendered output rather than planning imagery. */
 export const DEV_ARTIFACT_EVIDENCE_KINDS = new Set(['storyboard', 'animatic']);
@@ -78,51 +70,26 @@ async function storeVersion(projectId, {
   if (artifactId) findDevArtifact(project, artifactId);
   const id = artifactId || newDevArtifactId();
   const version = nextDevArtifactVersion(project, artifactId);
-  const out = await withBackupAssetPublication(async () => {
-    const fileInput = { projectId, artifactId: id, version, ext: canonicalExt, buffer, tempPath };
-    let staged = isCurrent ? null : await stageDevArtifactFile({ projectId, buffer, tempPath });
-    let createdFile = null;
-    let committed = false;
-    try {
-      return await mutateProjectRecord(projectId, async (current) => {
-        if (isCurrent && !isCurrent(current)) return { project: current, skipPersist: true };
-        if (musicVideoMediaMode(current) !== musicVideoMediaMode(project)) {
-          throw new ServerError('Media mode changed during the artifact upload — try again', { status: 409, code: 'DEV_ARTIFACT_CONFLICT' });
-        }
-        if (artifactId) findDevArtifact(current, artifactId);
-        // A concurrent write took this version number: refuse rather than point
-        // two versions at one file.
-        if (nextDevArtifactVersion(current, artifactId) !== version) {
-          throw new ServerError('Another version of this artifact was saved at the same time — try again', { status: 409, code: 'DEV_ARTIFACT_CONFLICT' });
-        }
-        let saved;
-        if (staged) {
-          const { file } = await publishDevArtifactFile(staged.stagedPath, fileInput);
-          saved = { file, bytes: staged.bytes };
-          staged = null;
-        } else {
-          saved = await writeDevArtifactFile(fileInput);
-        }
-        createdFile = saved.file;
-        const { file, bytes } = saved;
-        const next = addDevArtifactVersion(current, {
-          artifactId, id: artifactId ? null : id, kind, title, file, mimeType, bytes, source, status, notes,
-        });
-        return attach ? { ...next, project: attach(next.project, next.artifact) } : next;
-      }, {
-        onCommitted: () => { committed = true; },
+  const out = await commitDevArtifactVersion({
+    files: devArtifactFiles,
+    model: { findDevArtifact, nextDevArtifactVersion },
+    artifactId,
+    fileInput: { projectId, artifactId: id, version, ext: canonicalExt, buffer, tempPath },
+    stageUpfront: !isCurrent,
+    mutate: (transform, options) => mutateProjectRecord(projectId, transform, options),
+    guard: (current) => {
+      if (isCurrent && !isCurrent(current)) return false;
+      if (musicVideoMediaMode(current) !== musicVideoMediaMode(project)) {
+        throw new ServerError('Media mode changed during the artifact upload — try again', { status: 409, code: 'DEV_ARTIFACT_CONFLICT' });
+      }
+      return true;
+    },
+    update: (current, { file, bytes }) => {
+      const next = addDevArtifactVersion(current, {
+        artifactId, id: artifactId ? null : id, kind, title, file, mimeType, bytes, source, status, notes,
       });
-    } catch (err) {
-      if (createdFile && !committed && err?.code !== 'DEV_ARTIFACT_CONFLICT') {
-        await discardDevArtifactFile(createdFile);
-      }
-      if (err?.code === MOVE_DEST_EXISTS) {
-        throw new ServerError('Another version of this artifact was saved at the same time — try again', { status: 409, code: 'DEV_ARTIFACT_CONFLICT' });
-      }
-      throw err;
-    } finally {
-      if (staged) await discardStagedDevArtifactFile(staged.stagedPath);
-    }
+      return attach ? { ...next, project: attach(next.project, next.artifact) } : next;
+    },
   });
   if (out.skipPersist) return null;
   console.log(`🗂️ Music Video dev artifact ${out.artifact.id.slice(4, 12)} v${version} saved for ${projectId.slice(0, 11)} (${out.artifact.kind}, ${mimeType})`);
@@ -166,7 +133,7 @@ export async function saveGeneratedDevArtifact(projectId, { artifactId = null, k
 export async function resolveDevArtifactDownload(projectId, artifactId, version = null) {
   const artifact = await getDevArtifact(projectId, artifactId);
   const entry = devArtifactVersion(artifact, version);
-  const path = resolveDevArtifactFile(entry.file);
+  const path = devArtifactFiles.resolveDevArtifactFile(entry.file);
   if (!path) throw new ServerError('Artifact file path is invalid', { status: 404, code: 'NOT_FOUND' });
   return { path, mimeType: entry.mimeType, artifact, version: entry.version };
 }

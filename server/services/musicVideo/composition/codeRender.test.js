@@ -74,6 +74,47 @@ describe.skipIf(!ffmpeg)('code render mux (#9076)', () => {
   });
 });
 
+describe('code render mux with a sound bed and audio layers', () => {
+  const soundBed = { path: '/music/rain.wav', volume: 0.5, layers: [{ assetPath: '/music/hit.wav', offsetSec: 0, startSec: 1, durationSec: 1, volume: 0.8 }] };
+
+  it('keeps the bare master mux without a bed', () => {
+    const args = _muxExactArgs('/v.mp4', '/song.wav', '/out.mp4', 2, 0);
+    expect(args).toEqual(expect.arrayContaining(['-map', '1:a:0', '-af']));
+    expect(args).not.toContain('-filter_complex');
+    expect(_muxExactArgs('/v.mp4', '/song.wav', '/out.mp4', 2, 0, '', { soundBed: null })).toEqual(args);
+  });
+
+  it('mixes the bed and layers on song time, then cuts the excerpt window and fades it', () => {
+    const args = _muxExactArgs('/v.mp4', '/song.wav', '/out.mp4', 2, 3, ',afade=t=in:d=0.1', { soundBed, songDurationSec: 10 });
+    expect(args.filter((arg, index) => args[index - 1] === '-i')).toEqual(['/v.mp4', '/song.wav', '/music/rain.wav', '/music/hit.wav']);
+    expect(args).not.toContain('-ss');
+    expect(args).not.toContain('-af');
+    expect(args).toEqual(expect.arrayContaining(['-map', '[outa]', '-c:v', 'copy']));
+    const graph = args[args.indexOf('-filter_complex') + 1];
+    expect(graph).toContain('atrim=start=0:end=10');
+    expect(graph).toContain('adelay=1000|1000');
+    expect(graph).toMatch(/\[mixa\]atrim=start=3:end=5,asetpts=PTS-STARTPTS,apad=whole_dur=2,afade=t=in:d=0.1\[outa\]$/);
+  });
+
+  it.skipIf(!ffmpeg)('is a graph ffmpeg accepts and the output keeps the video length', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'portos-code-bed-'));
+    try {
+      const silent = join(dir, 'silent.mp4');
+      const [song, rain, hit] = ['song', 'rain', 'hit'].map((name) => join(dir, `${name}.wav`));
+      const tone = new Float32Array(24000 * 3).fill(0.2);
+      for (const path of [song, rain, hit]) await writeFile(path, pcmToWavBuffer(tone, { sampleRate: 24000 }));
+      expect((await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=32x18:r=24:d=2', '-y', silent] })).ok).toBe(true);
+      const out = join(dir, 'out.mp4');
+      const bed = { path: rain, volume: 0.5, layers: [{ assetPath: hit, offsetSec: 0, startSec: 1, durationSec: 1, volume: 0.8 }] };
+      const muxed = await runFfmpegProcess({ bin: ffmpeg, args: _muxExactArgs(silent, song, out, 2, 1, '', { soundBed: bed, songDurationSec: 3 }) });
+      expect(muxed.ok).toBe(true);
+      expect(Math.abs((await probeVideoDuration(out)) - 2)).toBeLessThan(0.1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 
 it('refuses imported source before building a preview or render document', () => {
   expect(() => prepareCodeRender({ importedCodeInert: true })).toThrow(expect.objectContaining({ code: 'MUSIC_VIDEO_IMPORTED_SOURCE_INERT', status: 409 }));

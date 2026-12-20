@@ -1,4 +1,5 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
+import MediaImage from '../MediaImage.jsx';
 import { useRef, useState } from 'react';
 import { Film, Flag, CheckCircle2, Trash2, X, Clapperboard, RotateCcw, Smartphone, Sparkles } from '../icons';
 import { musicVideoAspect, MUSIC_VIDEO_ASPECTS } from '../../../../server/lib/musicVideo/musicVideoAspect.js';
@@ -100,6 +101,24 @@ const PROBLEM_TEXT = {
 };
 
 /** What a draft held, stood in for or left blank (#24588), each shot a link to its card. */
+// The sheet is a wide multi-MB PNG: mount it (as a bounded WebP derivative) only once the
+// <details> is opened, so a collapsed sheet costs no bytes; the full-size original stays one click away.
+function ContactSheet({ filename }) {
+  const [open, setOpen] = useState(false);
+  const src = `/data/video-thumbnails/${encodeURIComponent(filename)}`;
+  return (
+    <details className="text-xs" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer text-port-text-muted flex items-center gap-1"><Clapperboard size={12} /> Contact sheet (cut/cue frames)</summary>
+      {open && (
+        <div className="mt-1 space-y-1">
+          <MediaImage thumbnail src={src} alt="Excerpt contact sheet — one frame per cut and cue boundary" className="w-full rounded border border-port-border" />
+          <a href={src} target="_blank" rel="noopener noreferrer" className="text-port-accent inline-flex items-center min-h-[44px] pointer-fine:sm:min-h-0">Open full-size sheet</a>
+        </div>
+      )}
+    </details>
+  );
+}
+
 function DraftProblems({ problems, scenes, onEditShot }) {
   const numbers = shotNumbers(scenes || []);
   const rows = problems.filter((problem) => PROBLEM_TEXT[problem?.kind]);
@@ -179,10 +198,7 @@ function ExcerptCard({ project, onEditShot, projectId, onNavigate, excerpt, role
             aria-label={`Play excerpt ${fmt(excerpt.startSec)} to ${fmt(excerpt.endSec)}`} />
           {excerpt.problems?.length > 0 && <DraftProblems problems={excerpt.problems} scenes={project?.scenes} onEditShot={onEditShot} />}
           {excerpt.contactSheetFilename && (
-            <details className="text-xs">
-              <summary className="cursor-pointer text-port-text-muted flex items-center gap-1"><Clapperboard size={12} /> Contact sheet (cut/cue frames)</summary>
-              <img src={`/data/video-thumbnails/${excerpt.contactSheetFilename}`} alt="Excerpt contact sheet — one frame per cut and cue boundary" className="mt-1 w-full rounded border border-port-border" />
-            </details>
+            <ContactSheet filename={excerpt.contactSheetFilename} />
           )}
           <div className="space-y-1">
             <span className="text-[11px] text-port-text-muted">Review notes — frame checks alone can't prove motion/audio sync; watch alongside the sheet</span>

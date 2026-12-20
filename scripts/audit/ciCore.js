@@ -10,8 +10,10 @@ export const CI_AUDIT_USAGE = `Usage: npm run audit:ci -- [--runs <integer betwe
 export const GH_UNAVAILABLE_NEXT_STEP = 'Install GitHub CLI (gh) and authenticate with `gh auth login`, then rerun.';
 
 const SHARD_SUFFIX_RE = /\s+\(\d+\/\d+\)$/;
-const SERVER_SHARD_RE = /^Server tests \((\d+)\/(\d+)\)$/;
-const SERVER_TEST_STEP = 'Run server tests';
+const SHARD_SCOPES = Object.freeze({
+  server: { jobRe: /^Server tests \((\d+)\/(\d+)\)$/, step: 'Run server tests' },
+  client: { jobRe: /^Client tests \((\d+)\/(\d+)\)$/, step: 'Run client tests' },
+});
 
 /** Parse CLI arguments for `scripts/audit/ci.js`. */
 export function parseCiAuditArgs(argv) {
@@ -58,6 +60,56 @@ function secondsBetween(startIso, endIso) {
 const round1 = (value) => (value === null ? null : Math.round(value * 10) / 10);
 const round2 = (value) => (value === null ? null : Math.round(value * 100) / 100);
 
+const newShardStats = (shardCount) => ({
+  shardCount,
+  samples: Array.from({ length: shardCount }, () => []),
+  ratios: [],
+  fullRuns: 0,
+});
+
+/** Record a run's per-shard test-step durations when every shard of the full-width matrix completed. */
+function collectShardRun(stats, { jobRe, step: stepName }, jobs) {
+  const { shardCount } = stats;
+  const durations = new Map();
+  for (const job of jobs) {
+    const match = jobRe.exec(String(job.name ?? ''));
+    if (!match) continue;
+    const idx = Number(match[1]);
+    if (Number(match[2]) !== shardCount || idx < 1 || idx > shardCount) continue;
+    const step = Array.isArray(job.steps) ? job.steps.find((entry) => entry?.name === stepName) : null;
+    const duration = step ? secondsBetween(step.started_at, step.completed_at) : null;
+    if (duration !== null) durations.set(idx, duration);
+  }
+  if (durations.size !== shardCount) return;
+  stats.fullRuns++;
+  const values = [];
+  for (let i = 1; i <= shardCount; i++) {
+    stats.samples[i - 1].push(durations.get(i));
+    values.push(durations.get(i));
+  }
+  const min = Math.min(...values);
+  if (min > 0) stats.ratios.push(Math.max(...values) / min);
+}
+
+function summarizeShardStats({ shardCount, samples, ratios, fullRuns }) {
+  const shards = samples.map((values, idx) => ({
+    shard: idx + 1,
+    runs: values.length,
+    p50s: round1(percentile(values, 50)),
+    p90s: round1(percentile(values, 90)),
+    maxs: values.length ? round1(Math.max(...values)) : null,
+  }));
+  const medians = shards.map((entry) => entry.p50s).filter((value) => value !== null && value > 0);
+  return {
+    shardCount,
+    fullRuns,
+    shards,
+    ratioP50: round2(percentile(ratios, 50)),
+    ratioP90: round2(percentile(ratios, 90)),
+    medianRatio: medians.length === shardCount ? round2(Math.max(...medians) / Math.min(...medians)) : null,
+  };
+}
+
 /**
  * Aggregate CI runs, per-run job details, and per-file timing artifacts into
  * the structured `audit:ci` report.
@@ -68,6 +120,7 @@ export function buildCiAuditReport({
   timingFiles = [],
   timingSourceRunId = null,
   shardCount = FULL_SUITE_SHARDS.server,
+  clientShardCount = FULL_SUITE_SHARDS.client,
 }) {
   const nonCancelled = [];
   let cancelledSkipped = 0;
@@ -79,9 +132,10 @@ export function buildCiAuditReport({
   const wallByEvent = new Map();
   const familyTotals = new Map();
   const queueWaits = [];
-  const shardSamples = Array.from({ length: shardCount }, () => []);
-  const shardRatios = [];
-  let fullShardRuns = 0;
+  const shardStats = {
+    server: newShardStats(shardCount),
+    client: newShardStats(clientShardCount),
+  };
 
   for (const run of nonCancelled) {
     const jobs = jobsByRunId.get(run.id) ?? [];
@@ -115,32 +169,7 @@ export function buildCiAuditReport({
       wallByEvent.set(event, list);
     }
 
-    // Collect "Run server tests" step duration for runs where all shards completed.
-    const shardDurations = new Map();
-    for (const job of jobs) {
-      const match = SERVER_SHARD_RE.exec(String(job.name ?? ''));
-      if (!match) continue;
-      const idx = Number(match[1]);
-      const total = Number(match[2]);
-      if (total !== shardCount || idx < 1 || idx > shardCount) continue;
-      const step = Array.isArray(job.steps)
-        ? job.steps.find((entry) => entry?.name === SERVER_TEST_STEP)
-        : null;
-      const duration = step ? secondsBetween(step.started_at, step.completed_at) : null;
-      if (duration !== null) shardDurations.set(idx, duration);
-    }
-    if (shardDurations.size === shardCount) {
-      fullShardRuns++;
-      const values = [];
-      for (let i = 1; i <= shardCount; i++) {
-        const duration = shardDurations.get(i);
-        shardSamples[i - 1].push(duration);
-        values.push(duration);
-      }
-      const min = Math.min(...values);
-      const max = Math.max(...values);
-      if (min > 0) shardRatios.push(max / min);
-    }
+    for (const scope of Object.keys(shardStats)) collectShardRun(shardStats[scope], SHARD_SCOPES[scope], jobs);
   }
 
   const wallTimeByEvent = [...wallByEvent.entries()]
@@ -162,18 +191,6 @@ export function buildCiAuditReport({
     }))
     .sort((a, b) => (b.jobSeconds - a.jobSeconds) || a.family.localeCompare(b.family));
 
-  const shards = shardSamples.map((values, idx) => ({
-    shard: idx + 1,
-    runs: values.length,
-    p50s: round1(percentile(values, 50)),
-    p90s: round1(percentile(values, 90)),
-    maxs: values.length ? round1(Math.max(...values)) : null,
-  }));
-  const shardMedians = shards.map((entry) => entry.p50s).filter((value) => value !== null && value > 0);
-  const medianRatio = shardMedians.length === shardCount
-    ? round2(Math.max(...shardMedians) / Math.min(...shardMedians))
-    : null;
-
   const slowestFiles = [...timingFiles]
     .filter((entry) => entry?.file && Number.isFinite(entry?.ms))
     .sort((a, b) => (b.ms - a.ms) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
@@ -193,14 +210,8 @@ export function buildCiAuditReport({
       p50s: round1(percentile(queueWaits, 50)),
       p90s: round1(percentile(queueWaits, 90)),
     },
-    serverShards: {
-      shardCount,
-      fullRuns: fullShardRuns,
-      shards,
-      ratioP50: round2(percentile(shardRatios, 50)),
-      ratioP90: round2(percentile(shardRatios, 90)),
-      medianRatio,
-    },
+    serverShards: summarizeShardStats(shardStats.server),
+    clientShards: summarizeShardStats(shardStats.client),
     timingSourceRunId,
     slowestFiles,
   };
@@ -209,9 +220,22 @@ export function buildCiAuditReport({
 const fmtSec = (value) => (value === null ? 'n/a' : `${value.toFixed(1)}s`);
 const fmtRatio = (value) => (value === null ? 'n/a' : `${value.toFixed(2)}x`);
 
+function shardSection(scope, stats) {
+  return [
+    `## ${scope[0].toUpperCase()}${scope.slice(1)} test shards ("${SHARD_SCOPES[scope].step}" step, ${stats.fullRuns} full runs)`,
+    table(
+      ['Shard', 'Runs', 'p50', 'p90', 'Max'],
+      stats.shards.map(({ shard, runs, p50s, p90s, maxs }) => [
+        `${shard}/${stats.shardCount}`, runs, fmtSec(p50s), fmtSec(p90s), fmtSec(maxs),
+      ]),
+    ),
+    `Max/min shard ratio: p50 ${fmtRatio(stats.ratioP50)}, p90 ${fmtRatio(stats.ratioP90)}, median-to-median ${fmtRatio(stats.medianRatio)}.`,
+  ];
+}
+
 /** Render the `audit:ci` report as Markdown. */
 export function renderCiAuditMarkdown(report) {
-  const { serverShards, queueWait } = report;
+  const { serverShards, clientShards, queueWait } = report;
   const sections = [
     `# CI audit (last ${report.runsFetched} completed runs)`,
     `Analyzed ${report.runsAnalyzed} non-cancelled runs (${report.cancelledSkipped} cancelled skipped), ${report.totalJobSeconds} total job-seconds.`,
@@ -229,14 +253,8 @@ export function renderCiAuditMarkdown(report) {
     queueWait.jobs > 0
       ? `p50: ${fmtSec(queueWait.p50s)}, p90: ${fmtSec(queueWait.p90s)} (${queueWait.jobs} jobs).`
       : 'No job queue-wait samples available.',
-    `## Server test shards ("${SERVER_TEST_STEP}" step, ${serverShards.fullRuns} full runs)`,
-    table(
-      ['Shard', 'Runs', 'p50', 'p90', 'Max'],
-      serverShards.shards.map(({ shard, runs, p50s, p90s, maxs }) => [
-        `${shard}/${serverShards.shardCount}`, runs, fmtSec(p50s), fmtSec(p90s), fmtSec(maxs),
-      ]),
-    ),
-    `Max/min shard ratio: p50 ${fmtRatio(serverShards.ratioP50)}, p90 ${fmtRatio(serverShards.ratioP90)}, median-to-median ${fmtRatio(serverShards.medianRatio)}.`,
+    ...shardSection('server', serverShards),
+    ...shardSection('client', clientShards),
     report.timingSourceRunId
       ? `## Slowest ten server test files (run ${report.timingSourceRunId})`
       : '## Slowest ten server test files',
