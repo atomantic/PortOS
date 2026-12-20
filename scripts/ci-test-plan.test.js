@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
 import { CLIENT_FANOUT_TEST_FILES, emitGitHubPlan, githubPlanOutput } from './lib/ciPlanOutput.js';
 import { buildCiTestPlan, isGeneratedSnapshotPush } from './ci-test-plan.js';
-import { serverShardSlice } from './lib/testMemoRunner.js';
+import { planTestMemo, serverShardSlice } from './lib/testMemoRunner.js';
 import {
   getAlwaysRunTests,
   FIXTURE_OWNERS,
@@ -30,6 +30,8 @@ import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 import { BROWSER_SUITES, browserShardSlice } from './lib/browserSuites.js';
 import { browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
+import { browserShardsRemaining, pruneBrowserShardsFromEnv, selectBrowserShards } from './lib/browserShardPrune.js';
+import { writeMemoEntry } from './lib/testMemoStore.js';
 
 // Capture the planner's stderr so a spawn adds nothing to the run's output; a
 // failing spawn still reports it on the thrown error.
@@ -1422,4 +1424,171 @@ it('keeps real native launch, prompt, ownership and filesystem proof in the regi
   ]));
   const repo = fileURLToPath(new URL('../', import.meta.url));
   expect(WINDOWS_CONTRACT_TESTS.every(path => existsSync(join(repo, path)))).toBe(true);
+});
+
+describe('browser shard pre-filter (#24522)', () => {
+  const scratchDirs = [];
+  const scratchDir = (prefix) => {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    scratchDirs.push(dir);
+    return dir;
+  };
+  afterAll(() => {
+    for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true });
+  });
+  const remainingOf = (entries) => new Map(Object.entries(entries).map(([index, count]) => [Number(index), count]));
+
+  describe('selectBrowserShards', () => {
+    it('drops covered shards and keeps any shard the memo did not answer for', () => {
+      expect(selectBrowserShards({ shards: [1, 2, 3, 4], remaining: remainingOf({ 1: 0, 2: 3, 3: 0 }), retainOne: false }))
+        .toEqual({ shards: [2, 4], browser: true });
+    });
+
+    it('keeps the first shard when everything is covered and the Full CI Gate needs a green browser job', () => {
+      expect(selectBrowserShards({ shards: [2, 3, 5], remaining: remainingOf({ 2: 0, 3: 0, 5: 0 }), retainOne: true }))
+        .toEqual({ shards: [2], browser: true });
+    });
+
+    it('skips the browser job when everything is covered and nothing reads its result', () => {
+      expect(selectBrowserShards({ shards: [1, 2], remaining: remainingOf({ 1: 0, 2: 0 }), retainOne: false }))
+        .toEqual({ shards: [1, 2], browser: false });
+    });
+  });
+
+  describe('pruneBrowserShardsFromEnv', () => {
+    const plan = { full: true, browser: true, browser_files: ['server/lib/film/filmLook.browser.test.js'], suite_reasons: {} };
+    const scratch = scratchDir('portos-prune-');
+    const baseEnv = (extra = {}) => ({
+      CI_PLAN: JSON.stringify(plan), CI_BROWSER_SHARDS: '[1,2,3]', CI_BROWSER_SHARD_COUNT: '3', GITHUB_EVENT_NAME: 'push',
+      PORTOS_BROWSER_TEST_PROFILE: 'full', PORTOS_TEST_MEMO_DIR: scratch, ...extra,
+    });
+    const run = (env, remaining) => {
+      const outputFile = join(scratch, `out-${Math.random().toString(36).slice(2)}`);
+      writeFileSync(outputFile, '');
+      vi.stubEnv('GITHUB_OUTPUT', outputFile);
+      vi.stubEnv('GITHUB_STEP_SUMMARY', '');
+      const remainingFor = vi.fn(() => remaining);
+      try {
+        const result = pruneBrowserShardsFromEnv(env, { repoRoot: scratch, remainingFor });
+        return { result, remainingFor, outputs: readFileSync(outputFile, 'utf8').trim().split('\n').filter(Boolean) };
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    };
+
+    it('writes only the pruned shard list and leaves the shard count and plan alone', () => {
+      const { outputs, remainingFor } = run(baseEnv(), remainingOf({ 1: 0, 2: 2, 3: 0 }));
+      expect(outputs).toEqual(['browser_shards=[2]']);
+      expect(remainingFor).toHaveBeenCalledWith(expect.objectContaining({
+        shards: [1, 2, 3], shardCount: 3, browserFiles: plan.browser_files, profile: 'full', memoDir: scratch,
+      }));
+    });
+
+    it('writes nothing when no shard is covered', () => {
+      expect(run(baseEnv(), remainingOf({ 1: 1, 2: 1, 3: 4 })).outputs).toEqual([]);
+    });
+
+    it('drops the browser job for a pull request the Full CI Gate does not read when all shards are covered', () => {
+      const covered = remainingOf({ 1: 0, 2: 0, 3: 0 });
+      const { outputs } = run(baseEnv({ GITHUB_EVENT_NAME: 'pull_request', CI_FULL_GATE_ELIGIBLE: 'false' }), covered);
+      expect(outputs).toHaveLength(1);
+      expect(JSON.parse(outputs[0].replace(/^plan=/, ''))).toEqual({ ...plan, browser: false });
+    });
+
+    it('keeps one shard when all are covered and the Full CI Gate is eligible, or on any non-PR event', () => {
+      const covered = remainingOf({ 1: 0, 2: 0, 3: 0 });
+      expect(run(baseEnv({ GITHUB_EVENT_NAME: 'pull_request', CI_FULL_GATE_ELIGIBLE: 'true' }), covered).outputs)
+        .toEqual(['browser_shards=[1]']);
+      expect(run(baseEnv({ CI_FULL_GATE_ELIGIBLE: 'false' }), covered).outputs).toEqual(['browser_shards=[1]']);
+    });
+
+    it('fails closed: no answer, or not a multi-shard plan, keeps the planned matrix', () => {
+      expect(run(baseEnv(), null).outputs).toEqual([]);
+      const single = run(baseEnv({ CI_BROWSER_SHARDS: '[1]', CI_BROWSER_SHARD_COUNT: '1' }), remainingOf({ 1: 0 }));
+      expect(single.outputs).toEqual([]);
+      expect(single.remainingFor).not.toHaveBeenCalled();
+      expect(() => run(baseEnv({ CI_PLAN: 'not json' }), null)).toThrow(/CI_PLAN/);
+    });
+
+    it('never fails the impact step: the CLI swallows an error and writes no outputs', () => {
+      const outputFile = join(scratch, 'cli-out');
+      writeFileSync(outputFile, '');
+      const result = execFileSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'ci-test-plan.js'), '--prune-browser-shards'], {
+        env: { PATH: process.env.PATH, CI_PLAN: 'not json', GITHUB_OUTPUT: outputFile }, encoding: 'utf8', stdio: PLANNER_STDIO,
+      });
+      expect(result).toContain('Browser shard pre-filter skipped');
+      expect(readFileSync(outputFile, 'utf8')).toBe('');
+    });
+  });
+
+  describe('browserShardsRemaining', () => {
+    const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+    const FILM_LOOK = 'server/lib/film/filmLook.browser.test.js';
+    const GREYBOX = 'server/routes/catalogGreyboxViewer.browser.test.js';
+    const tools = (versions) => (tool) => versions[tool] ?? null;
+    const input = (extra) => ({
+      shards: [1, 2], shardCount: 2, browserFiles: [FILM_LOOK, GREYBOX], profile: 'full', repoRoot, env: { CI: 'true' },
+      toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9' }), ...extra,
+    });
+    const memoWith = () => {
+      const dir = scratchDir('portos-prune-memo-');
+      writeMemoEntry(dir, 'a'.repeat(64), { test: 'unrelated.test.js', workspace: 'server', source: 'ci', commit: null });
+      return dir;
+    };
+
+    it('answers null without a memo, without entries, or without a verified ffmpeg and Chrome', () => {
+      const plan = vi.fn();
+      const empty = scratchDir('portos-prune-empty-');
+      const memoDir = memoWith();
+      expect(browserShardsRemaining(input({ memoDir: null, plan }))).toBeNull();
+      expect(browserShardsRemaining(input({ memoDir: empty, plan }))).toBeNull();
+      expect(browserShardsRemaining(input({ memoDir, plan, toolVersion: tools({ chrome: 'Chrome 9' }) }))).toBeNull();
+      expect(browserShardsRemaining(input({ memoDir, plan, toolVersion: tools({ ffmpeg: 'ffmpeg version 9' }) }))).toBeNull();
+      expect(plan).not.toHaveBeenCalled();
+    });
+
+    it('answers null when the profile selects no executable case', () => {
+      const plan = vi.fn();
+      const only = ['server/routes/musicVideoRichAuthoring.browser.test.js'];
+      expect(browserShardsRemaining(input({ memoDir: memoWith(), plan, profile: 'smoke', browserFiles: only }))).toBeNull();
+      expect(plan).not.toHaveBeenCalled();
+    });
+
+    it('plans each shard the way the browser job does, before either workspace is installed', () => {
+      const plan = vi.fn(({ shard }) => ({ run: shard.index === 1 ? [] : [GREYBOX] }));
+      const memoDir = memoWith();
+      const remaining = browserShardsRemaining(input({ memoDir, plan, profile: 'smoke' }));
+      expect([...remaining]).toEqual([[1, 0], [2, 1]]);
+      expect(plan).toHaveBeenCalledTimes(2);
+      const call = plan.mock.calls[1][0];
+      expect(call).toMatchObject({
+        scope: 'server', mode: 'files', memoDir, shard: { index: 2, count: 2 }, requireToolVersions: true,
+        planBeforeClientSetup: true, planBeforeServerSetup: true,
+      });
+      expect(call.repoFiles).toEqual([FILM_LOOK, GREYBOX]);
+      expect(call.caseFilter).toEqual(['--testNamePattern=^(?!.*\\[fidelity\\]).*$']);
+      expect(call.acceptVerdictsFrom.map(({ label }) => label)).toEqual(['full profile']);
+      expect(call.shardSlice([FILM_LOOK, GREYBOX], { index: 1, count: 2 })).toEqual(browserShardSlice([FILM_LOOK, GREYBOX], { index: 1, count: 2 }, 'smoke'));
+    });
+
+    it('prunes the shard whose suite has a recorded green verdict and keeps the one that does not', () => {
+      const memoDir = scratchDir('portos-prune-hit-');
+      writeMemoEntry(memoDir, 'b'.repeat(64), { test: 'unrelated.test.js', workspace: 'server', source: 'ci', commit: null });
+      const miss = browserShardsRemaining(input({ memoDir }));
+      expect([...miss]).toEqual([[1, 1], [2, 1]]);
+
+      // Record a verdict under the key the planner computes for the first suite, then ask again.
+      const planned = planTestMemo({
+        scope: 'server', mode: 'files', repoFiles: [FILM_LOOK], repoRoot, memoDir, env: { CI: 'true' },
+        toolVersion: tools({ ffmpeg: 'ffmpeg version 9', chrome: 'Chrome 9' }), requireToolVersions: true,
+        planBeforeClientSetup: true, planBeforeServerSetup: true, caseFilter: ['--testNamePattern=^(?!.*\\[local-performance\\]).*$'],
+        shard: { index: 1, count: 2 }, shardSlice: (files, slice) => browserShardSlice(files, slice, 'full'),
+      });
+      const verdict = planned.verdicts.get(FILM_LOOK).floor;
+      expect(verdict.memoizable).toBe(true);
+      writeMemoEntry(memoDir, verdict.key, { test: FILM_LOOK, workspace: 'server', source: 'ci', commit: null });
+      const hit = browserShardsRemaining(input({ memoDir }));
+      expect([...hit]).toEqual([[1, 0], [2, 1]]);
+    }, 60_000);
+  });
 });

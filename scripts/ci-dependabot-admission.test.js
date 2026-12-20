@@ -463,7 +463,14 @@ describe('Dependabot maintainer release and auto-admission integration', () => {
     const ci = workflowJobs(workflow('ci'));
     expect(ci.impact.indexOf('node scripts/ci-dependabot-admission.js'))
       .toBeLessThan(ci.impact.indexOf('node scripts/ci-base-sha.js'));
-    expect(ci.impact).not.toContain('continue-on-error: true');
+    // Admission, base resolution, the scans and planning, and the entry-point check stay failure-intolerant. Only the
+    // optional browser shard pre-filter (#24522) between them may continue on error: its fallback is the planner's output.
+    const prefilterStart = ci.impact.indexOf('- name: Decide the browser shard pre-filter');
+    const prefilterEnd = ci.impact.indexOf('- name: Check server entry-point syntax');
+    expect(ci.impact.indexOf('- name: Select affected test surfaces')).toBeLessThan(prefilterStart);
+    expect(prefilterStart).toBeLessThan(prefilterEnd);
+    expect(ci.impact.slice(0, prefilterStart)).not.toContain('continue-on-error: true');
+    expect(ci.impact.slice(prefilterEnd)).not.toContain('continue-on-error: true');
     for (const name of ['server', 'client', 'lint', 'database', 'browser', 'windows-server', 'node-minimum', 'linux-containment', 'docker-containment-live', 'macos-native', 'supercollider-live']) {
       expect(ci[name]).toContain('needs: impact');
     }

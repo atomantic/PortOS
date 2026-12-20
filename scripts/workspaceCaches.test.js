@@ -60,7 +60,7 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
     expect(save).toContain("inputs.save-cache == 'true' && github.event_name != 'pull_request'");
     const jobs = readCiJobs();
     expect(jobs.database).toContain("save-cache: 'true'");
-    expect(jobs.browser).toContain('save-cache: ${{ matrix.shard == 1 }}');
+    expect(jobs.browser).toContain('save-cache: ${{ matrix.shard == fromJSON(needs.impact.outputs.browser_shards)[0] }}');
   });
 
   it('keeps setup-action cache saves behind the single designated writer and never fails the job', () => {

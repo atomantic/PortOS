@@ -167,6 +167,72 @@ describe('ci.yml shard wiring', () => {
     expect(step).toContain(gate);
   });
 
+  it('pre-filters memo-covered browser shards in the impact job and keeps the shard count and memo lineages whole (#24522)', () => {
+    const impact = CI_JOBS.impact;
+    const step = (name) => {
+      const start = impact.indexOf(`- name: ${name}\n`);
+      expect(start, name).toBeGreaterThan(0);
+      return impact.slice(start, impact.indexOf('\n      - name:', start + 1));
+    };
+    const names = ['Decide the browser shard pre-filter', 'Use Node.js 26.x for the browser memo keys', 'Restore the merged browser test memo',
+      'Install audio verification tools for the memo check', 'Prune browser shards the memo covers'];
+    const positions = ['Select affected test surfaces', ...names, 'Check server entry-point syntax'].map((name) => impact.indexOf(`- name: ${name}\n`));
+    expect(positions.every((position) => position > 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+
+    // Non-browser, one-shard browser and cold-timing runs skip every pre-filter step.
+    const decide = step(names[0]);
+    expect(decide).toContain('fromJSON(steps.plan.outputs.plan).browser && fromJSON(steps.plan.outputs.browser_shards)[1] != null');
+    expect(decide).toContain("!(github.event_name == 'workflow_dispatch' && contains(fromJSON('[\"cold-smoke\",\"cold-full\"]'), inputs.browser_timing))");
+    for (const name of names.slice(1)) expect(step(name), name).toContain("steps.browser-prefilter.outputs.run == 'true'");
+
+    // Same Node line as the browser job (the memo key carries it); the memo is only read.
+    const node = step(names[1]);
+    expect(node).toContain('uses: actions/setup-node@');
+    expect(node).toContain('node-version: 26.x');
+    expect(node).toContain('package-manager-cache: false');
+    const memo = step(names[2]);
+    expect(memo).toContain('uses: actions/cache/restore@');
+    expect(memo).toContain('key: test-memo-${{ runner.os }}-${{ runner.arch }}-browser-merged-${{ github.run_id }}');
+    expect(memo).toContain('restore-keys: test-memo-${{ runner.os }}-${{ runner.arch }}-browser-merged-');
+    // The only cache save left in the job is the APT writer, which the tools step below switches off.
+    expect(impact.match(/uses: actions\/cache\/save@/g)).toHaveLength(1);
+    expect(impact).toContain("if: inputs.save-cache == 'true' && github.event_name != 'pull_request' && steps.apt-restore.outputs.cache-hit != 'true'");
+
+    // Tools and planning only run once a memo restored; a failure of any step keeps every shard.
+    const tools = step(names[3]);
+    expect(tools).toContain("steps.browser-memo.outputs.cache-matched-key != ''");
+    expect(tools).toContain("include-postgres: 'false'");
+    expect(tools).toContain("save-cache: 'false'");
+    const prune = step(names[4]);
+    expect(prune).toContain("steps.browser-memo.outputs.cache-matched-key != ''");
+    expect(prune).toContain('run: node scripts/ci-test-plan.js --prune-browser-shards');
+    for (const name of names.slice(1)) expect(step(name), name).toContain('continue-on-error: true');
+
+    // The planning env is the browser test step's keyed environment and profile, plus the Full CI Gate eligibility.
+    const test = CI_JOBS.browser.slice(CI_JOBS.browser.indexOf('- name: Run cross-workspace browser suites'));
+    for (const name of ['PORTOS_TEST_MEMO_DIR', 'PORTOS_CI_BROWSER_OWNER', 'PORTOS_REQUIRE_BROWSER_SUITES', 'PORTOS_TEST_QUIET']) {
+      expect(prune).toContain(test.match(new RegExp(`^ +${name}: .+$`, 'm'))[0].trim());
+    }
+    const profile = (text, plan) => text.match(/^ +PORTOS_BROWSER_TEST_PROFILE: (.+)$/m)[1].replaceAll(plan, 'PLAN');
+    expect(profile(prune, 'steps.plan.outputs.plan')).toBe(profile(CI_JOBS.browser, 'needs.impact.outputs.plan'));
+    const eligibility = CI_JOBS['full-gate'].match(/^ +if: always\(\) && needs\.impact\.result == 'success' && (.+?) && !\(github\.event_name == 'workflow_dispatch'/m)[1];
+    expect(prune.match(/CI_FULL_GATE_ELIGIBLE: \$\{\{ (.+) \}\}$/m)[1].replaceAll('steps.plan.outputs.plan', 'needs.impact.outputs.plan')).toBe(eligibility);
+
+    // The pruned outputs win; the planner's are the fallback, and the shard count is never pruned.
+    expect(impact).toContain('plan: ${{ steps.browser-prune.outputs.plan || steps.plan.outputs.plan }}');
+    expect(impact).toContain('browser_shards: ${{ steps.browser-prune.outputs.browser_shards || steps.plan.outputs.browser_shards }}');
+    expect(impact).toContain('browser_shard_count: ${{ steps.plan.outputs.browser_shard_count }}');
+  });
+
+  it('writes the APT cache from the first browser shard that runs and merges every shard lineage (#24522)', () => {
+    expect(CI_JOBS.browser).toContain('save-cache: ${{ matrix.shard == fromJSON(needs.impact.outputs.browser_shards)[0] }}');
+    expect(CI_JOBS.browser).not.toContain('matrix.shard == 1');
+    const publish = CI_JOBS['publish-merged-memo-browser'];
+    expect(publish).toContain('shard-count: ${{ needs.impact.outputs.browser_shard_count }}');
+    expect(publish).not.toContain('needs.impact.outputs.browser_shards');
+  });
+
   it('uploads every failed synthetic template comparison without including arbitrary diagnostics', () => {
     const body = CI_JOBS.browser;
     const start = body.indexOf('- name: Retain synthetic template parity pixels and media state');

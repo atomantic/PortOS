@@ -488,8 +488,8 @@ Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
       expect(cache).toContain('key: ${{ steps.apt-cache.outputs.key }}');
       expect(cache).toContain('restore-keys: ${{ steps.apt-cache.outputs.prefix }}');
       expect(install).toContain('APT_PACKAGE_CACHE: ${{ runner.temp }}/portos-apt-packages');
-      // Exactly one writer: the database job, or browser shard 1 (expanded input).
-      expect(install).toContain(`APT_STAGE_CACHE: ${id === 'database' ? "'true'" : '${{ matrix.shard == 1 }}'}`);
+      // Exactly one writer: the database job, or the first browser shard that runs (expanded input).
+      expect(install).toContain(`APT_STAGE_CACHE: ${id === 'database' ? "'true'" : '${{ matrix.shard == fromJSON(needs.impact.outputs.browser_shards)[0] }}'}`);
       expect(install).toContain('run: bash scripts/ci-install-db-tools.sh');
       expect(install).not.toContain('if:');
       expect(body.indexOf('- name: Restore APT package downloads')).toBeLessThan(body.indexOf('- name: Install the selected tools'));
