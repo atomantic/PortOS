@@ -1,3 +1,4 @@
+import { ownWrite } from '../../services/socketWriteOrigin.js';
 import { useState } from 'react';
 import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 
@@ -11,7 +12,7 @@ export default function LyricOverlaySetting({ project, onUpdated }) {
     setSaving(true);
     setError('');
     try {
-      const saved = await updateMusicVideoProject(project.id, { lyricOverlayEnabled: next }, { silent: true });
+      const saved = await updateMusicVideoProject(project.id, { lyricOverlayEnabled: next }, ownWrite());
       onUpdated(saved);
     } catch (err) {
       setError(err?.message || 'Could not save lyric overlay visibility');

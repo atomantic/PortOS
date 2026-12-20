@@ -47,10 +47,10 @@ import { typographyOverlayWindows } from '../composition/compositionRender.js';
 import { lyricOverlayDocumentData } from '../lyrics/lyricPlaythrough.js';
 import { getMusicVideoOutroStats } from '../statsOutro.js';
 import { coldOpenAudioShots } from '../coldOpen.js';
-import { SHOT_SEGMENT_DIR, shotSegmentDir } from './shotSegmentPaths.js';
+import { shotSegmentDir } from './shotSegmentPaths.js';
 import { requireProject } from '../requireProject.js';
 
-export { SHOT_SEGMENT_DIR, shotSegmentDir };
+export { shotSegmentDir };
 // Bump when a segment's encode changes in a way its key cannot see.
 export const SHOT_SEGMENT_VERSION = 1;
 export const segmentOwnerWrites = createKeyCachedQueue();

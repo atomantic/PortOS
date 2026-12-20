@@ -5,7 +5,9 @@ const api = vi.hoisted(() => ({ getVideoGenModelContext: vi.fn(), listLorasFull:
 vi.mock('../../../services/apiImageVideo.js', () => api);
 vi.mock('../../../services/apiMusicVideo.js', () => ({ updateMusicVideoProject: vi.fn() }));
 vi.mock('../../ui/Toast');
+vi.mock('../../../services/socket.js', () => ({ default: { id: 'example-socket' } }));
 
+import { updateMusicVideoProject } from '../../../services/apiMusicVideo.js';
 import useMusicVideoModelSettings from './useMusicVideoModelSettings.js';
 
 const render = () => renderHook(() => useMusicVideoModelSettings({ project: { id: 'p', videoSettings: {} } }));
@@ -77,4 +79,15 @@ it('gates Google shot renders on the live credential status', async () => {
   act(() => result.current.retryCatalog());
   await waitFor(() => expect(result.current.googleEnabled).toBe(true));
   expect(result.current.blockedReasonFor(GOOGLE)).toBeNull();
+});
+
+it('tags a self-applied settings save and applies the server timestamp', async () => {
+  api.getVideoGenModelContext.mockResolvedValue({ models: [] });
+  const onProjectPatch = vi.fn();
+  const saved = { videoSettings: { backend: 'fal' }, updatedAt: '2026-01-01T00:00:00Z' };
+  updateMusicVideoProject.mockResolvedValueOnce(saved);
+  const { result } = renderHook(() => useMusicVideoModelSettings({ project: { id: 'p', videoSettings: {} }, onProjectPatch }));
+  await act(async () => result.current.change({ backend: 'fal' }));
+  expect(updateMusicVideoProject).toHaveBeenLastCalledWith('p', { videoSettings: { backend: 'fal' } }, { silent: true, headers: { 'X-PortOS-Origin': 'example-socket' } });
+  expect(onProjectPatch).toHaveBeenLastCalledWith('p', saved);
 });

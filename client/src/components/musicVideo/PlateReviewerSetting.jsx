@@ -1,3 +1,4 @@
+import { ownWrite } from '../../services/socketWriteOrigin.js';
 import { useEffect, useRef, useState } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
@@ -28,7 +29,7 @@ export default function PlateReviewerSetting({ project, onProjectUpdated }) {
 
   const save = (plateReviewer) => {
     setSaving(true);
-    return updateMusicVideoProject(project.id, { plateReviewer }, { silent: false })
+    return updateMusicVideoProject(project.id, { plateReviewer }, ownWrite({ silent: false }))
       .then((next) => onProjectUpdated?.(next))
       .catch(() => {}) // request() already toasted
       .finally(() => setSaving(false));

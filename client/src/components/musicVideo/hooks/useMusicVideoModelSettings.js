@@ -1,3 +1,4 @@
+import { ownWrite } from '../../../services/socketWriteOrigin.js';
 /**
  * A project's saved render pins — video backend
  * (local/Grok/fal.ai)/model/generation-mode/audio-reactive LoRA + the image-side frame pin — with the
@@ -205,7 +206,7 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
     const next = { ...settings, ...patch };
     onProjectPatch?.(projectId, { videoSettings: next });
     setSaving(true);
-    updateMusicVideoProject(projectId, { videoSettings: patch }, { silent: true })
+    updateMusicVideoProject(projectId, { videoSettings: patch }, ownWrite())
       .then((updated) => onProjectPatch?.(projectId, {
         videoSettings: updated.videoSettings,
         updatedAt: updated.updatedAt,
@@ -233,7 +234,7 @@ export default function useMusicVideoModelSettings({ project, onProjectPatch } =
     const previous = { imageMode: project.imageMode ?? null, imageModelId: project.imageModelId ?? null };
     onProjectPatch?.(projectId, { imageMode, imageModelId });
     setFramePinSaving(true);
-    updateMusicVideoProject(projectId, { imageMode, imageModelId }, { silent: true })
+    updateMusicVideoProject(projectId, { imageMode, imageModelId }, ownWrite())
       .then((updated) => onProjectPatch?.(projectId, {
         imageMode: updated.imageMode ?? null,
         imageModelId: updated.imageModelId ?? null,

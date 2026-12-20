@@ -545,7 +545,7 @@ describe('MusicVideo main page project cards', () => {
     updateMusicVideoProject.mockImplementationOnce(async (_id, patch) => ({ ...PROJECT_WITH_CLIP, ...patch }));
     fireEvent.change(input, { target: { value: 'Card Renamed' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(PROJECT_WITH_CLIP.id, { name: 'Card Renamed' }));
+    await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(PROJECT_WITH_CLIP.id, { name: 'Card Renamed' }, { silent: false }));
     await screen.findByRole('heading', { level: 2, name: 'Card Renamed' });
   });
 

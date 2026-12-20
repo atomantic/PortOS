@@ -1,3 +1,4 @@
+import { ownWrite } from '../../services/socketWriteOrigin.js';
 import { useState } from 'react';
 import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { compositionDraft } from './compositionDraft.js';
@@ -18,7 +19,7 @@ export default function EidoverseVideoPanel({ project, onProject }) {
       setError('The scene needs a non-empty inlineScript.'); return;
     }
     setBusy(true);
-    await updateMusicVideoProject(project.id, { composition: compositionDraft(project, { eidoverseScene: scene }) }, { silent: true })
+    await updateMusicVideoProject(project.id, { composition: compositionDraft(project, { eidoverseScene: scene }) }, ownWrite())
       .then((next) => { onProject(next); setSaved(true); })
       .catch((err) => setError(err?.message || 'Could not save the Eidoverse scene.'))
       .finally(() => setBusy(false));
