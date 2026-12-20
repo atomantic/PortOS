@@ -347,7 +347,17 @@ describe('Apps collection load states', () => {
     await renderApps();
     expect(await screen.findByRole('link', { name: 'Quality unavailable' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stop Example App' })).toBeEnabled();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(await screen.findByText('Quality scores could not be loaded.')).toBeInTheDocument();
+  });
+
+  it('refetches quality summaries from the inline Retry', async () => {
+    const user = userEvent.setup();
+    getAppQualitySummaries.mockRejectedValueOnce(new Error('Quality unavailable'));
+    await renderApps();
+    await screen.findByText('Quality scores could not be loaded.');
+    const calls = getAppQualitySummaries.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(getAppQualitySummaries.mock.calls.length).toBeGreaterThan(calls));
   });
 
   it('keeps a real empty collection distinct from an unavailable collection', async () => {

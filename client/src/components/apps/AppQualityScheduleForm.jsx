@@ -24,7 +24,7 @@ const CLAIM_TASK_LABELS = {
 // database read, and walking a 24-option hour select fires a change per step.
 const PREVIEW_DEBOUNCE_MS = 300;
 
-const selectClass = 'block w-full bg-port-bg border border-port-border rounded p-2';
+const selectClass = 'block w-full bg-port-bg border border-port-border rounded p-2 pointer-coarse:min-h-11';
 
 const clampChecksPerDay = (options, selectedCount) => (
   options?.checksPerDay != null && options.checksPerDay < Math.ceil(selectedCount / 7)
@@ -223,7 +223,7 @@ export default function AppQualityScheduleForm({ app }) {
         {skipped.length > 0 && `; ${skipped.length} skipped`}. Spread over {daysUsed === 7 ? 'all seven days' : `${daysUsed} day${daysUsed === 1 ? '' : 's'}`}, clear of this app’s other scheduled jobs.
       </p>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
         <FormField label="Checks per day">
           <select className={selectClass} value={options.checksPerDay ?? ''} disabled={busy}
             onChange={event => setOption('checksPerDay', event.target.value === '' ? null : Number(event.target.value))}>
@@ -306,14 +306,14 @@ export default function AppQualityScheduleForm({ app }) {
       <details className="text-xs text-gray-400">
         <summary className="cursor-pointer text-port-accent">Checks ({selected.length} of {checks.length} selected)</summary>
         <ul className="mt-2 space-y-1">{checks.map(check => (
-          <li key={check.taskType} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <input type="checkbox" id={`${fieldPrefix}-${check.taskType}`} className="accent-port-accent" disabled={busy}
+          <li key={check.taskType} className="flex flex-wrap items-center gap-x-2 gap-y-1 pointer-coarse:min-h-11">
+            <input type="checkbox" id={`${fieldPrefix}-${check.taskType}`} className="accent-port-accent pointer-coarse:size-6" disabled={busy}
               checked={selected.includes(check.taskType)} onChange={() => toggle(check.taskType)} />
             <label htmlFor={`${fieldPrefix}-${check.taskType}`} className={check.applicable ? 'text-gray-200' : 'text-gray-500'}>
               {check.label}
             </label>
             {selected.includes(check.taskType) && (
-              <select aria-label={`${check.label} delivery`} className="bg-port-bg border border-port-border rounded px-1 py-0.5" disabled={busy}
+              <select aria-label={`${check.label} delivery`} className="bg-port-bg border border-port-border rounded px-1 py-0.5 pointer-coarse:min-h-11" disabled={busy}
                 value={(modes[check.taskType] ?? plan.slots.find(slot => slot.taskType === check.taskType)?.fileIssues ?? true) ? 'file' : 'fix'}
                 onChange={event => setMode(check.taskType, event.target.value === 'file')}>
                 <option value="file">file issues</option>
@@ -359,7 +359,7 @@ export default function AppQualityScheduleForm({ app }) {
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={apply} disabled={busy || replanning || planStale || !plan.slots.length}
-          className="port-btn port-btn-primary pointer-coarse:min-h-11">
+          className="port-btn port-btn-primary max-w-full whitespace-normal py-2 text-center pointer-coarse:min-h-11">
           {busy ? 'Applying…' : replanning ? 'Re-planning…' : `Apply schedule (${plan.slots.length} check${plan.slots.length === 1 ? '' : 's'}${plan.claim ? ' + claim job' : ''})`}
         </button>
         {hasSaved && <button type="button" onClick={resetToDefaults} disabled={busy}

@@ -139,8 +139,14 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                 <span aria-hidden="true">{score ?? '—'}<span className="text-sm font-normal text-gray-500">/100</span></span>
               </h3>
               <div className="min-w-0 text-xs text-gray-400">
-                <p className="flex flex-wrap items-center gap-1.5">
-                  {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX})</span>}
+                {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <p className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX})</span>
+                </p>}
+                <div className="flex flex-wrap items-center gap-x-1.5">
+                  <span className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
+                    {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${federation.available ?? 0} peers`}
+                  </span>
+                  {score != null && score < QUALITY_HEALTHY_THRESHOLD && <span>Target: {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}</span>}
                   <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>
                     <p>Equal-weight mean of the category scores. Each category uses its newest qualifying run from the last 30 days rather than a rolling average across older runs. Qualifying assessments have broad coverage, medium or high confidence, and a slice score (using the verified post-fix score, capped at {QUALITY_HEALTHY_THRESHOLD} until an independent re-audit, when an audit-and-fix run delivers a merged fix).</p>
                     <p className="mt-1.5">Each run rates the whole slice it deep-reviewed using the severity, prevalence, and reach of verified defects. {QUALITY_SCORE_BANDS.map(([band, meaning]) => `${band} ${meaning}`).join(' · ')}.</p>
@@ -148,21 +154,15 @@ export default function AppQuality({ app, detail = false, onRefresh }) {
                     {federation && <p className="mt-1.5">Unified scores include eligible peer and release snapshot runs. A strictly newer peer or snapshot run can lead over an older local slice, and a newer local slice replaces older imported scores. Offline peers do not contribute.</p>}
                     {score == null && !hasAssessments && <p className="mt-1.5">Maintenance tasks only supply a score when they return a valid quality report. Earlier runs are not scored retroactively.</p>}
                   </InfoTooltip>
-                </p>
-                <div className="flex flex-wrap items-baseline gap-x-1.5">
-                  <span className="tabular-nums" title={`${quality?.ratedCategories ?? 0} of ${categoryCount} applicable categories contribute`}>
-                    {quality?.ratedCategories ?? 0}/{categoryCount} rated{federation && ` · ${federation.available ?? 0} peers`}
-                  </span>
-                  {score != null && score < QUALITY_HEALTHY_THRESHOLD && <span>Target: {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}</span>}
                 </div>
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <Link to={panelLink('run')} aria-label="Run checks" title="Run checks" className={`port-btn port-btn-primary ${HEADER_ACTION}`}>
-                <Play size={14} aria-hidden="true" /><span className="hidden sm:inline">Run checks</span>
+                <Play size={14} aria-hidden="true" /><span className="hidden min-[360px]:inline">Run checks</span>
               </Link>
               <Link to={panelLink('schedule')} aria-label="Schedule" title="Weekly schedule" className={`${HEADER_ACTION} border border-port-border bg-port-bg/60 text-gray-200 hover:border-port-accent hover:text-white`}>
-                <CalendarClock size={14} aria-hidden="true" /><span className="hidden sm:inline">Schedule</span>
+                <CalendarClock size={14} aria-hidden="true" /><span className="hidden min-[360px]:inline">Schedule</span>
               </Link>
               <OverflowMenu label="More quality actions" items={[sortItem, ...menuItems]} />
             </div>

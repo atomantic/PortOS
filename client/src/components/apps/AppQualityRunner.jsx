@@ -93,26 +93,26 @@ export default function AppQualityRunner({ app, children }) {
   const controls = <section id="quality-runner" aria-label="Run quality checks" className="space-y-3">
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
       <label htmlFor="quality-checks">Checks
-        <select id="quality-checks" className="block w-full bg-port-bg border border-port-border rounded p-2" value={selection} disabled={busy} onChange={event => setSelection(event.target.value)}>
+        <select id="quality-checks" className="block w-full bg-port-bg border border-port-border rounded p-2 pointer-coarse:min-h-11" value={selection} disabled={busy} onChange={event => setSelection(event.target.value)}>
           <option value="missing">Missing or outdated evidence</option><option value={BELOW_COMPOSITE}>Below composite and target (&lt; {QUALITY_HEALTHY_THRESHOLD})</option><option value="all">All applicable categories</option>
           {categories.map(category => <option key={category.id} value={category.id}>{category.label}</option>)}
         </select>
       </label>
       <label htmlFor="quality-mode">Mode
-        <select id="quality-mode" className="block w-full bg-port-bg border border-port-border rounded p-2" value={mode} disabled={busy} onChange={event => setMode(event.target.value)}>
+        <select id="quality-mode" className="block w-full bg-port-bg border border-port-border rounded p-2 pointer-coarse:min-h-11" value={mode} disabled={busy} onChange={event => setMode(event.target.value)}>
           <option value="file-issues">File issues</option><option value="fix">Audit and fix</option>
         </select>
       </label>
     </div>
     <label htmlFor="quality-depth" className="block text-sm">Audit depth
-      <select id="quality-depth" className="block w-full bg-port-bg border border-port-border rounded p-2" value={auditDepth} disabled={busy} onChange={event => setAuditDepth(event.target.value)}>
+      <select id="quality-depth" className="block w-full bg-port-bg border border-port-border rounded p-2 pointer-coarse:min-h-11" value={auditDepth} disabled={busy} onChange={event => setAuditDepth(event.target.value)}>
         <option value="quick">Quick — broad scan, focused review</option>
         <option value="deep">{mode === 'fix' ? 'Deep — extended investigation and multiple fixes' : 'Deep — extended investigation and thorough issue filing'}</option>
       </select>
     </label>
     {auditDepth === 'deep' && <p className="text-xs text-gray-400">Spend more time investigating high-risk paths and {mode === 'fix' ? 'fixing multiple worthwhile issues' : 'thoroughly filing worthwhile findings as issues'} in one run. The summary reports coverage and remaining limits; Deep does not certify every file.</p>}
     {mode === 'fix' && <div><label htmlFor="quality-publication" className="block text-sm">Pull requests
-      <select id="quality-publication" className="block w-full bg-port-bg border border-port-border rounded p-2" value={prCompletion} disabled={busy} onChange={event => setPrCompletion(event.target.value)}>
+      <select id="quality-publication" className="block w-full bg-port-bg border border-port-border rounded p-2 pointer-coarse:min-h-11" value={prCompletion} disabled={busy} onChange={event => setPrCompletion(event.target.value)}>
         <option value="draft">Drafts for review — never merge</option>
         <option value="inherit">Follow saved policy — may merge automatically</option>
       </select>
