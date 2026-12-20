@@ -41,6 +41,7 @@ import { loadHistory } from '../../videoGen/history.js';
 import { getTrack } from '../../tracks/index.js';
 import { getProject } from '../projects/projects.js';
 import { planShots } from '../shots/shotPlan.js';
+import { excerptRangeFits } from '../../../lib/musicVideo/musicVideoExcerptRange.js';
 
 const clip = (over = {}) => ({ videoPath: '/v/a.mp4', width: 768, height: 512, fps: 24, duration: 2, inSec: 0, outSec: 2, ...over });
 
@@ -670,7 +671,7 @@ describe('draft plan tolerates short and missing clips (#24588)', () => {
 
   beforeEach(() => loadHistory.mockResolvedValue([take('short-take', 48), take('full-take', 48)]));
 
-  it('holds a short clip, draws a clipless shot as its still and reports each, footage mode included', async () => {
+  it('holds a short clip, draws a clipless shot as its still, a picture-less one as black, and reports each, footage mode included', async () => {
     const plan = await planMusicVideoRender(project, { draft: true });
     expect(plan.problems).toEqual(expect.arrayContaining([
       { sceneId: 'nothing', kind: 'missing' },
@@ -679,13 +680,63 @@ describe('draft plan tolerates short and missing clips (#24588)', () => {
     ]));
     expect(plan.problems).toHaveLength(3);
     expect(plan.clips.map((c) => [c.sceneId, c.layer || 'footage', c.holdLastFrame === true])).toEqual([
-      ['short', 'footage', true], ['still-only', 'still', false], ['full', 'footage', false],
+      ['short', 'footage', true], ['still-only', 'still', false], ['nothing', 'card', false], ['full', 'footage', false],
     ]);
     expect(plan.clips[1].imagePath).toContain('still.png');
   });
 
   it('keeps refusing the same project for a final render', async () => {
     await expect(planMusicVideoRender(project)).rejects.toMatchObject({ code: 'INSUFFICIENT_CLIP_COVERAGE' });
+  });
+
+  it('keeps each shot on its place in the song: the clipless shot is a black hold, not a collapse (#24702)', async () => {
+    const plan = await planMusicVideoRender(project, { draft: true });
+    const built = buildMusicVideoFfmpegArgs(plan.clips, plan.audioPath, '/o/out.mp4', { audioDurationSec: 10 });
+    expect(built.sections.map((s) => [s.sceneId, s.startSec, s.endSec])).toEqual([
+      ['short', 0, 4], ['still-only', 4, 6], ['nothing', 6, 8], ['full', 8, 10],
+    ]);
+    expect(built.sections[2].layer).toBe('card');
+    expect(built.totalDuration).toBe(10);
+  });
+});
+
+describe('draft excerpt keeps a shot with no picture on the song clock (#24702)', () => {
+  const take = (id) => ({ id, filename: `${id}.mp4`, numFrames: 48, fps: 24, width: 768, height: 512 });
+  const shots = (middle) => ({ id: 'mv-hold', uploadedAudioFilename: 'example.wav', audioAnalysis: { durationSec: 10 }, scenes: [
+    { sceneId: 'one', order: 0, startSec: 0, endSec: 2, videoHistoryId: 'a', beatAligned: true, loop: false },
+    { sceneId: 'bare', order: 1, beatAligned: true, ...middle },
+    { sceneId: 'three', order: 2, startSec: 4, endSec: 8, videoHistoryId: 'b', beatAligned: true, loop: true },
+    { sceneId: 'four', order: 3, startSec: 8, endSec: 10, videoHistoryId: 'c', beatAligned: true, loop: false },
+  ] });
+  beforeEach(() => loadHistory.mockResolvedValue([take('a'), take('b'), take('c')]));
+
+  it('starts every shot at its authored time and covers the whole song', async () => {
+    const plan = await planMusicVideoRender(shots({ startSec: 2, endSec: 4 }), { draft: true });
+    expect(plan.problems).toEqual([{ sceneId: 'bare', kind: 'missing' }]);
+    const built = buildMusicVideoFfmpegArgs(plan.clips, plan.audioPath, '/o/out.mp4', { audioDurationSec: 10 });
+    expect(built.sections.map((s) => [s.sceneId, s.layer, s.startSec])).toEqual([
+      ['one', 'footage', 0], ['bare', 'card', 2], ['three', 'footage', 4], ['four', 'footage', 8],
+    ]);
+    expect(built.totalDuration).toBe(10);
+  });
+
+  it('plays the last two seconds as the last shot rather than refusing the range', async () => {
+    const plan = await planMusicVideoRender(shots({ startSec: 2, endSec: 4 }), { draft: true });
+    const probe = buildMusicVideoFfmpegArgs(plan.clips, plan.audioPath, '/o/probe.mp4', { audioDurationSec: 10 });
+    expect(excerptRangeFits(8, 10, probe.totalDuration, probe.fps)).toBe(true);
+    const excerpt = buildMusicVideoFfmpegArgs(plan.clips, plan.audioPath, '/o/out.mp4', { audioDurationSec: 10, excerpt: { startSec: 8, endSec: 10 } });
+    expect(excerpt.sections.map((s) => s.sceneId)).toEqual(['four']);
+  });
+
+  it('cannot hold time for an untimed shot: it stays out and the report names it', async () => {
+    const plan = await planMusicVideoRender(shots({}), { draft: true });
+    expect(plan.problems).toEqual([{ sceneId: 'bare', kind: 'untimed' }]);
+    expect(plan.clips.map((c) => c.sceneId)).toEqual(['one', 'three', 'four']);
+  });
+
+  it('still refuses a missing clip for a final render', async () => {
+    const project = shots({ startSec: 2, endSec: 4, videoHistoryId: 'gone' });
+    await expect(planMusicVideoRender(project)).rejects.toMatchObject({ code: 'MISSING_CLIPS' });
   });
 });
 

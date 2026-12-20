@@ -52,7 +52,6 @@ const EMPTY_FINISHING = Object.freeze({
   patchShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
-const _NO_SHOTS = Object.freeze(new Set());
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
@@ -313,7 +312,7 @@ export default function FilmWorkspace({
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
           stills={{
-            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add,
+            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
           }}
         />

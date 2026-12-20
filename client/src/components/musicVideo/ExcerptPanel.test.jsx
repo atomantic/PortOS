@@ -163,6 +163,7 @@ describe('draft problems (#24588)', () => {
   ] };
   const excerpts = [{ id: 'mve-p', status: 'complete', filename: 'draft.mp4', startSec: 0, endSec: 12, problems: [
     { sceneId: 'a', kind: 'held', shortBySec: 1.2 }, { sceneId: 'b', kind: 'still' }, { sceneId: 'c', kind: 'missing' },
+    { sceneId: 'b', kind: 'untimed' },
   ] }];
 
   it('lists each held, stand-in and blank shot as a link to its card', () => {
@@ -172,7 +173,8 @@ describe('draft problems (#24588)', () => {
     expect(list.textContent).toContain('Shot 1 held 1.2 s');
     expect(list.textContent).toContain('Shot 2 shows its still');
     expect(list.textContent).toContain('Shot 3 has no picture');
-    fireEvent.click(within(list).getByRole('button', { name: 'Shot 2' }));
+    expect(list.textContent).toContain('Shot 2 has no start and end time, so it was left out');
+    fireEvent.click(within(list).getAllByRole('button', { name: 'Shot 2' })[0]);
     expect(onEditShot).toHaveBeenCalledWith('b');
   });
 

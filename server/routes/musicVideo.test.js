@@ -437,6 +437,23 @@ describe('musicVideo routes', () => {
     expect((await request(app).get('/api/music-video?summary=1&statusFilter=unknown')).status).toBe(400);
   });
 
+  it('sorts the summary page by last update or name before paging and keeps created-first as the default', async () => {
+    const days = (n) => `2026-03-${String(n).padStart(2, '0')}T00:00:00.000Z`;
+    // Ten unfinished projects; the oldest-created one (p1) was edited most recently.
+    svc.listProjects.mockResolvedValue(Array.from({ length: 10 }, (_, i) => ({
+      id: `p${i + 1}`, name: i === 0 ? 'zeta' : `Alpha ${i + 1}`, createdAt: days(i + 1), updatedAt: i === 0 ? days(28) : days(i + 1),
+    })));
+    const updated = await request(app).get('/api/music-video?summary=1&statusFilter=in-progress&sort=updated&limit=8');
+    expect(updated.status).toBe(200);
+    expect(updated.body.total).toBe(10);
+    expect(updated.body.items.map(({ id }) => id)).toEqual(['p1', 'p10', 'p9', 'p8', 'p7', 'p6', 'p5', 'p4']);
+    const byName = await request(app).get('/api/music-video?summary=1&statusFilter=in-progress&sort=name&limit=3');
+    expect(byName.body.items.map(({ id }) => id)).toEqual(['p2', 'p3', 'p4']);
+    const created = await request(app).get('/api/music-video?summary=1&statusFilter=in-progress&limit=2');
+    expect(created.body.items.map(({ id }) => id)).toEqual(['p10', 'p9']);
+    expect((await request(app).get('/api/music-video?summary=1&sort=bogus')).status).toBe(400);
+  });
+
   it('classifies stale render evidence before pagination, preserving legacy completed projects', async () => {
     const rendered = { status: 'complete', renderHistoryId: 'render-example', uploadedAudioFilename: 'original.wav', scenes: [] };
     const renderDependencies = captureMusicVideoEvidence(rendered);

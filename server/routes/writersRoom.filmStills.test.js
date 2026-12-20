@@ -28,6 +28,12 @@ vi.mock('../services/writersRoom/characters.js', async (original) => {
 });
 vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(), enqueueJob: state.enqueue, assertMediaQueueRoom: state.room, listJobs: () => state.jobs,
+  // The queue's own contract: cancel the waiting jobs that pass the kind/match filter.
+  cancelQueuedJobs: async ({ kind, match }) => {
+    const waiting = state.jobs.filter(job => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
+    waiting.forEach((job) => { job.status = 'canceled'; });
+    return { canceled: waiting.length };
+  },
 }));
 
 const { default: writersRoomRoutes } = await import('./writersRoom.js');
@@ -71,6 +77,13 @@ beforeEach(() => {
   state.sheets = {};
   let next = 0;
   state.enqueue.mockImplementation(async () => ({ jobId: `still-job-${++next}`, position: next }));
+});
+
+const stillJob = (id, status, workId, snapshot, shotId, { params, onlyWithoutTake, ...over } = {}) => ({
+  id, kind: 'image', owner: null, status, error: status === 'failed' ? 'provider said no' : undefined,
+  queuedAt: '2026-12-01T09:00:00.000Z', ...(status === 'failed' || status === 'canceled' ? { completedAt: '2026-12-01T09:30:00.000Z' } : {}),
+  ...over,
+  params: { mode: 'codex', prompt: 'a lantern', filmShot: { workId, draftId: snapshot.draftVersionId, shotId, ...(onlyWithoutTake ? { onlyWithoutTake } : {}) }, ...params },
 });
 
 describe('Film stills batch', () => {
@@ -218,5 +231,90 @@ describe('Film stills batch', () => {
       { jobId: 'a', shotId: 'A2', draftId: snapshot.draftVersionId, status: 'running' },
       { jobId: 'b', shotId: 'A4', draftId: snapshot.draftVersionId, status: 'queued' },
     ]);
+    expect(res.body.failed).toEqual([]);
+  });
+
+  it('leaves a shot whose still is queued out of the without-a-picture batch and refuses it by name', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [stillJob('q', 'queued', workId, snapshot, 'A4'), stillJob('r', 'running', workId, snapshot, 'A1')];
+
+    const preview = await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send(snapshot);
+    expect(preview.body.shots.map((shot) => shot.shotId)).toEqual(['A2', 'B1']);
+    expect(preview.body).toMatchObject({ count: 2, skipped: [] });
+
+    const named = await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send({ ...snapshot, shotIds: ['A1', 'A2', 'A4'] });
+    expect(named.body.shots.map((shot) => shot.shotId)).toEqual(['A2']);
+    expect(named.body.skipped).toEqual([{ shotId: 'A1', reason: 'already rendering' }, { shotId: 'A4', reason: 'already rendering' }]);
+
+    const queued = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send(snapshot);
+    expect(queued.body.jobs.map((job) => job.shotId)).toEqual(['A2', 'B1']);
+    expect(state.enqueue).toHaveBeenCalledTimes(2);
+
+    state.enqueue.mockClear();
+    const refused = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: ['A4'] });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('FILM_STILLS_EMPTY');
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('lists the newest failed or canceled still of each shot with a bounded error, not one a later still superseded', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [
+      stillJob('old-fail', 'failed', workId, snapshot, 'A2', { error: 'older', completedAt: '2026-12-01T10:00:00.000Z' }),
+      stillJob('new-fail', 'failed', workId, snapshot, 'A2', { error: 'x'.repeat(1000), completedAt: '2026-12-01T11:00:00.000Z' }),
+      stillJob('was-fail', 'failed', workId, snapshot, 'A4', { completedAt: '2026-12-01T10:00:00.000Z' }),
+      stillJob('retry', 'queued', workId, snapshot, 'A4', { queuedAt: '2026-12-01T10:30:00.000Z' }),
+      stillJob('cancelled', 'canceled', workId, snapshot, 'B1', { completedAt: '2026-12-01T10:00:00.000Z' }),
+      stillJob('other-work', 'failed', 'wr-other', snapshot, 'A2'),
+    ];
+    const res = await request(app).get(`/api/writers-room/works/${workId}/film/stills`);
+    expect(res.body.jobs.map((job) => job.jobId)).toEqual(['retry']);
+    expect(res.body.failed).toEqual([
+      { jobId: 'new-fail', shotId: 'A2', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300) },
+      { jobId: 'cancelled', shotId: 'B1', draftId: snapshot.draftVersionId, status: 'canceled', error: null },
+    ]);
+  });
+
+  it('cancels only this work’s queued stills', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [
+      stillJob('mine', 'queued', workId, snapshot, 'A2'), stillJob('mine-running', 'running', workId, snapshot, 'A4'),
+      stillJob('theirs', 'queued', 'wr-other', snapshot, 'A2'), { id: 'untagged', kind: 'image', status: 'queued', params: {} },
+    ];
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/cancel-queued`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ canceled: 1 });
+    expect(state.jobs.map((job) => job.status)).toEqual(['canceled', 'running', 'queued', 'queued']);
+  });
+
+  it('retries each failed still once, skipping a canceled one and a shot whose newer still is already rendering', async () => {
+    const { workId, snapshot } = await screenplay();
+    const tagged = (shotId, extra) => stillJob(`fail-${shotId}`, 'failed', workId, snapshot, shotId, { onlyWithoutTake: true, ...extra });
+    state.jobs = [
+      tagged('A2', { params: { seed: 7 } }), tagged('A4'), tagged('B1'),
+      stillJob('cancelled-A3', 'canceled', workId, snapshot, 'A3'),
+      stillJob('again-B1', 'running', workId, snapshot, 'B1', { queuedAt: '2026-12-02T10:00:00.000Z' }),
+    ];
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ retried: 2, skipped: 0, failed: 0 });
+    expect(res.body.jobs.map((job) => [job.shotId, job.retriedFrom]).sort()).toEqual([['A2', 'fail-A2'], ['A4', 'fail-A4']]);
+    expect(state.enqueue).toHaveBeenCalledTimes(2);
+    const retried = state.enqueue.mock.calls.map(([job]) => job.params);
+    expect(retried.find((params) => params.filmShot.shotId === 'A2')).toMatchObject({ seed: 7, filmShot: { workId, shotId: 'A2', onlyWithoutTake: true } });
+  });
+
+  it('skips a failed still whose shot gained a picture or left the script, and reports a refused retry without stranding the rest', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [
+      // A3 holds a picture in the saved script now.
+      stillJob('fail-A3', 'failed', workId, snapshot, 'A3'),
+      stillJob('fail-Z9', 'failed', workId, snapshot, 'Z9'),
+      stillJob('fail-A2', 'failed', workId, snapshot, 'A2'),
+      stillJob('fail-A4', 'failed', workId, snapshot, 'A4'),
+    ];
+    state.enqueue.mockRejectedValueOnce(new Error('provider cap')).mockImplementation(async () => ({ jobId: 'retried-job', position: 1 }));
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
+    expect(res.body).toMatchObject({ retried: 1, skipped: 2, failed: 1, reason: 'provider cap' });
   });
 });
