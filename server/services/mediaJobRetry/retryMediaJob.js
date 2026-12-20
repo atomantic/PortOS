@@ -13,6 +13,10 @@ import { IMAGE_GEN_MODE, VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 /** `body` is the validated retry body (`{ params? }`); `operatorHostControl` is the caller's host-control state. */
 export async function retryMediaJob(job, body, { operatorHostControl = false } = {}) {
   const { keepArchived, ...retry } = await buildRetryJob(job, body);
+  if (job.params?.musicVideo?.projectId) {
+    const { assertMusicVideoRetryCurrent } = await import('../musicVideo/submissionGuards.js');
+    await assertMusicVideoRetryCurrent(job);
+  }
   const hasInputEdit = body.params?.prompt !== undefined || body.params?.negativePrompt !== undefined
     || body.params?.model !== undefined || body.params?.modelId !== undefined;
   const mode = retry.params.mode;

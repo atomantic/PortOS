@@ -272,3 +272,31 @@ export async function applyMusicVideoSubmissionGuards({ body, params, prepared, 
   }
   return composedAdditions;
 }
+
+/**
+ * Re-checks, read-only, that a failed Music Video render still matches its shot before it is queued
+ * again with its archived params: the run it belongs to still runs, the project may still generate
+ * it, the shot exists and is the one the render was made for. Refuses with 409 `MUSIC_VIDEO_RETRY_STALE`
+ * (or the allowance's own code) so a retry never renders footage a fresh submit would refuse.
+ */
+export async function assertMusicVideoRetryCurrent(job) {
+  const { musicVideo, shotInstruction, musicVideoDependencies } = job.params;
+  if (musicVideo.coverArt) return;
+  const stale = () => refuse(409, 'MUSIC_VIDEO_RETRY_STALE', 'This shot changed since the render failed. Render it again from its card.');
+  const { getProject } = await import('./projects/projects.js');
+  const project = await getProject(musicVideo.projectId);
+  if (!project) return stale();
+  if (musicVideo.productionRunId && project.productionRuns?.find((entry) => entry.id === musicVideo.productionRunId)?.status !== 'running') return stale();
+  const isVideo = job.kind === 'video';
+  const allowance = musicVideoGenerationAllowance(project);
+  if (isVideo && !allowance.video) refuse(409, 'MUSIC_VIDEO_NO_VIDEO_TOOL', musicVideoNoVideoMessage(allowance, { remedy: true }));
+  const scene = musicVideo.sceneId ? project.scenes?.find((entry) => entry.sceneId === musicVideo.sceneId) : null;
+  if (musicVideo.sceneId && !scene) return stale();
+  if (musicVideoDependencies && musicVideoDependencyChanges(project, musicVideoDependencies).length) return stale();
+  if (!isVideo || !scene) return;
+  const interval = shotInstruction?.songInterval;
+  if ((musicVideo.expectedShot && sceneRenderShot(scene) !== musicVideo.expectedShot)
+    || (musicVideo.storyboardStill && (scene.referenceImageId !== musicVideo.storyboardStill
+      || sceneVisualLayer(scene, { layered: isLayeredComposition(project) }) !== 'footage'))
+    || (interval && (interval.startSec !== scene.startSec || interval.endSec !== scene.endSec))) stale();
+}

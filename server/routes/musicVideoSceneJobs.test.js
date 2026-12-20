@@ -8,7 +8,8 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // real retry builder. Only the media queue and the project store are stubbed.
 const store = vi.hoisted(() => ({ jobs: new Map(), project: null }));
 const enqueueJob = vi.hoisted(() => vi.fn());
-vi.mock('../services/mediaJobQueue/index.js', () => ({
+vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
+  ...await original(),
   listJobs: () => [...store.jobs.values()],
   getJob: (id) => store.jobs.get(id) || null,
   enqueueJob: (...args) => enqueueJob(...args),
@@ -27,9 +28,11 @@ vi.mock('../services/musicVideo/projects/projects.js', async (original) => ({
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
 const { default: router } = await import('./musicVideo/render.js');
+const { default: mediaJobsRouter } = await import('./mediaJobs.js');
 const app = express();
 app.use(express.json());
 app.use('/api/music-video', router);
+app.use('/api/media-jobs', mediaJobsRouter);
 app.use(errorMiddleware);
 
 const tag = (over = {}) => ({ musicVideo: { projectId: 'p1', sceneId: 's1', ...over } });
@@ -177,6 +180,80 @@ describe('POST /scene-jobs/retry-failed', () => {
     seed('b', { musicVideo: { sceneId: 's2' } });
     enqueueJob.mockRejectedValueOnce(new Error('queue refused'));
     const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
-    expect(res.body).toEqual({ retried: 1, skipped: 0, failed: 1 });
+    expect(res.body).toEqual({ retried: 1, skipped: 0, failed: 1, reason: 'queue refused' });
+  });
+});
+
+describe('retrying a Music Video render re-checks its shot (#24694)', () => {
+  const clip = (over = {}, params = {}) => seed('clip', {
+    kind: 'video',
+    musicVideo: { expectedShot: 'cutaway', ...over },
+    params: { shotInstruction: { version: 1, songInterval: { startSec: 0, endSec: 4 } }, ...params },
+  });
+  const retryFailed = () => request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
+  const retryOne = (id) => request(app).post(`/api/media-jobs/${id}/retry`);
+  beforeEach(() => {
+    Object.assign(store.project.scenes[0], { startSec: 0, endSec: 4 });
+  });
+
+  it('queues a clip whose shot is unchanged', async () => {
+    clip();
+    expect((await retryFailed()).body).toEqual({ retried: 1, skipped: 0, failed: 0 });
+  });
+
+  it('refuses a clip after the shot was re-timed, and names the refusal', async () => {
+    clip();
+    store.project.scenes[0].endSec = 6;
+    const res = await retryFailed();
+    expect(res.body).toEqual({ retried: 0, skipped: 0, failed: 1, reason: 'This shot changed since the render failed. Render it again from its card.' });
+    expect(enqueueJob).not.toHaveBeenCalled();
+    expect(store.jobs.has('clip')).toBe(true);
+  });
+
+  it('refuses a clip whose storyboard still was swapped or whose shot was removed', async () => {
+    clip({ storyboardStill: 'old.png' });
+    store.project.scenes[0].referenceImageId = 'new.png';
+    expect((await retryFailed()).body.failed).toBe(1);
+    store.jobs.clear();
+    clip({ sceneId: 'gone' });
+    expect((await retryFailed()).body.skipped).toBe(1);
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('refuses a clip when the project no longer allows generated video', async () => {
+    clip();
+    store.project.mediaMode = 'code-only';
+    const res = await retryFailed();
+    expect(res.body.failed).toBe(1);
+    expect(res.body.reason).toMatch(/video/i);
+  });
+
+  it('refuses a production-run clip once the run ended', async () => {
+    clip({ productionRunId: 'run-1' });
+    store.project.productionRuns = [{ id: 'run-1', status: 'stopped' }];
+    expect((await retryFailed()).body.failed).toBe(1);
+    store.project.productionRuns[0].status = 'running';
+    expect((await retryFailed()).body).toEqual({ retried: 1, skipped: 0, failed: 0 });
+  });
+
+  it('answers a single retry with 409 MUSIC_VIDEO_RETRY_STALE and MUSIC_VIDEO_NO_VIDEO_TOOL', async () => {
+    clip();
+    store.project.scenes[0].endSec = 6;
+    const stale = await retryOne('clip');
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('MUSIC_VIDEO_RETRY_STALE');
+    store.project.scenes[0].endSec = 4;
+    store.project.mediaMode = 'code-only';
+    const noTool = await retryOne('clip');
+    expect(noTool.status).toBe(409);
+    expect(noTool.body.code).toBe('MUSIC_VIDEO_NO_VIDEO_TOOL');
+  });
+
+  it('leaves a retry with no Music Video tag untouched', async () => {
+    seed('plain', { musicVideo: null });
+    store.project = null;
+    const res = await retryOne('plain');
+    expect(res.status).toBe(200);
+    expect(enqueueJob).toHaveBeenCalledTimes(1);
   });
 });

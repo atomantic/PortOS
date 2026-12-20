@@ -23,15 +23,16 @@ function hasNewerTake(scene, job, slot) {
 
 /**
  * Re-queue the newest failed (not canceled) render of each shot slot through the shared retry. Answers
- * `{ retried, skipped, failed }`: skipped renders are older duplicate failures (their archived row is dropped),
+ * `{ retried, skipped, failed, reason? }`: skipped renders are older duplicate failures (their archived row is dropped),
  * slots already queued or running, shots holding a newer take, or shots that no longer exist; `failed` are retries
- * the queue refused.
+ * the queue or the shot's current state refused, `reason` being the first refusal.
  */
 export async function retryFailedSceneJobs(project, { operatorHostControl = false } = {}) {
   const scenes = new Map((project.scenes || []).map((scene) => [scene.sceneId, scene]));
   let retried = 0;
   let skipped = 0;
   let failed = 0;
+  let reason = null;
   const inFlight = new Set(listJobs()
     .filter((job) => (job.status === 'queued' || job.status === 'running') && isProjectSceneJob(job, project.id))
     .flatMap(sceneJobSlotKeys));
@@ -58,10 +59,11 @@ export async function retryFailedSceneJobs(project, { operatorHostControl = fals
     // One refusal (an uploaded input since cleaned up, a provider cap) must not strand the rest of the batch.
     const result = await retryMediaJob(job, {}, { operatorHostControl }).then(() => true, (err) => {
       console.log(`⚠️ music-video retry-failed ${project.id.slice(0, 8)}/${entry.sceneId} skipped: ${err.message}`);
+      reason ??= err.message;
       return false;
     });
     if (result) retried += 1;
     else failed += 1;
   }
-  return { retried, skipped, failed };
+  return { retried, skipped, failed, ...(reason ? { reason } : {}) };
 }
