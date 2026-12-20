@@ -6,6 +6,9 @@ import AppRemovalConfirm from '../AppRemovalConfirm';
 import { isStandardizable, NON_PM2_TYPES, isLaunchVideoDisabled } from '../constants';
 import { PORTOS_APP_ID } from '../../../lib/appIdentity.js';
 import ActivityLog from '../ActivityLog';
+import ForgeScopeFix, { forgeScopeFailureFrom } from '../ForgeScopeFix';
+import UpdatePreflightActions from './UpdatePreflightActions';
+import { isEidoverseSaveCheckFailure } from '../../../lib/eidoverseUpgradeInvestigation.js';
 import SlashDoPanel from '../SlashDoPanel';
 import AppAutomationOptimizerCard from '../AppAutomationOptimizerCard';
 import Banner from '../../ui/Banner';
@@ -45,8 +48,17 @@ export default function OverviewTab({ app, onRefresh }) {
   const onComplete = useMemo(() => () => onRefresh(), [onRefresh]);
   // Scoped to this app: the shared hook otherwise reports whichever operation
   // is running, which would stream another app's steps into this tab.
-  const { steps, isOperating, operationType, error, completed, restarting, startUpdate, startStandardize } = useAppOperation({ onComplete, appId: app?.id });
+  const { steps, isOperating, operationType, error, errorCode, errorContext, completed, restarting, startUpdate, startStandardize } = useAppOperation({ onComplete, appId: app?.id });
   const updating = isOperating && operationType === 'update';
+  const [updateAcknowledgments, setUpdateAcknowledgments] = useState({});
+  const [dismissedScopeError, setDismissedScopeError] = useState(null);
+  const scopeFailure = useMemo(
+    () => (error === dismissedScopeError ? null : forgeScopeFailureFrom({ code: errorCode, context: errorContext, message: error })),
+    [errorCode, errorContext, error, dismissedScopeError],
+  );
+  const showSaveRecovery = Boolean(error) && isEidoverseSaveCheckFailure(errorCode, steps);
+  const waitingForWork = app?.id === PORTOS_APP_ID && updating
+    && steps.some(step => step.step === 'waiting' && step.status === 'running');
   const standardizing = isOperating && operationType === 'standardize';
 
   // Reverse lookup (#2991): sprite records that publish assets into this app.
@@ -59,7 +71,25 @@ export default function OverviewTab({ app, onRefresh }) {
     items: spriteBindings, state: spriteBindingsState, error: spriteBindingsError, retry: retrySpriteBindings,
   } = useListResource(fetchSpriteBindings, { enabled: Boolean(appId) });
 
-  const handleUpdate = () => startUpdate(app.id, app.name);
+  // Acknowledgements are per app; a fresh Update or app switch starts clean.
+  useEffect(() => {
+    setUpdateAcknowledgments({});
+    setDismissedScopeError(null);
+  }, [app?.id]);
+
+  const handleUpdate = () => {
+    setUpdateAcknowledgments({});
+    setDismissedScopeError(null);
+    startUpdate(app.id, app.name);
+  };
+
+  // Retry a refused update with the acknowledgement its refusal code named,
+  // keeping earlier acknowledgements from the same attempt.
+  const handleAcknowledgeAndRetry = (ackOptions) => {
+    const options = { ...updateAcknowledgments, ...ackOptions };
+    setUpdateAcknowledgments(options);
+    startUpdate(app.id, app.name, options);
+  };
 
   const handleRefreshConfig = async () => {
     setRefreshingConfig(true);
@@ -457,6 +487,26 @@ export default function OverviewTab({ app, onRefresh }) {
 
       {/* Activity Log */}
       <ActivityLog steps={steps} error={error} completed={completed} />
+      {scopeFailure && (
+        <ForgeScopeFix
+          appId={app.id}
+          failure={scopeFailure}
+          onDismiss={() => setDismissedScopeError(error)}
+          onRefreshed={() => {
+            setDismissedScopeError(error);
+            toast('Token updated — retry the original action');
+          }}
+        />
+      )}
+      <UpdatePreflightActions
+        appId={app.id}
+        showSaveRecovery={showSaveRecovery}
+        errorCode={errorCode}
+        waitingForWork={waitingForWork}
+        isOperating={isOperating}
+        disabled={restarting}
+        onRetry={handleAcknowledgeAndRetry}
+      />
       </div>
     </div>
   );

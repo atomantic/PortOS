@@ -33,9 +33,10 @@ vi.mock('../../../hooks/useAppOperation', () => ({
 vi.mock('../ActivityLog', () => ({ default: () => null }));
 vi.mock('../SlashDoPanel', () => ({ default: () => null }));
 vi.mock('../AppAutomationOptimizerCard', () => ({ default: () => null }));
-vi.mock('../../ui/Banner', () => ({ default: () => null }));
+vi.mock('../../ui/Banner', () => ({ default: ({ title, children }) => <div>{title}{children}</div> }));
 vi.mock('../../ui/Toast');
 
+import { useAppOperation } from '../../../hooks/useAppOperation';
 import { deleteApp, getAppRemovalPreview, getAppSpriteBindings, openAppInXcode as apiOpenAppInXcode } from '../../../services/apiApps.js';
 import toast from '../../ui/Toast';
 import OverviewTab from './OverviewTab';
@@ -221,5 +222,56 @@ describe('OverviewTab launch video card', () => {
     await waitFor(() => expect(getAppSpriteBindings).toHaveBeenCalledWith('eidoverse-worlds'));
 
     expect(screen.queryByRole('heading', { name: 'Launch videos' })).toBeNull();
+  });
+});
+
+describe('OverviewTab update refusal recovery', () => {
+  const startUpdate = vi.fn();
+  const mockOperation = (over) => useAppOperation.mockReturnValue({
+    steps: [], isOperating: false, operationType: null, error: null, completed: false,
+    startUpdate, startStandardize: vi.fn(), ...over,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAppSpriteBindings.mockResolvedValue({ bindings: [] });
+  });
+
+  it('retries the update with the fork acknowledgement after FORK_SYNC_REQUIRED', async () => {
+    const user = userEvent.setup();
+    mockOperation({ error: 'Fork is behind', errorCode: 'FORK_SYNC_REQUIRED' });
+    renderOverview();
+    await user.click(screen.getByRole('button', { name: /Update from fork as-is/ }));
+    expect(startUpdate).toHaveBeenCalledWith('app-1', 'Example App', { acknowledgeFork: true });
+  });
+
+  it('accumulates acknowledgements across refusals and resets on a fresh Update', async () => {
+    const user = userEvent.setup();
+    mockOperation({ error: 'Fork is behind', errorCode: 'FORK_SYNC_REQUIRED' });
+    const { rerender } = renderOverview();
+    await user.click(screen.getByRole('button', { name: /Update from fork as-is/ }));
+    mockOperation({ error: 'Active work', errorCode: 'UPDATE_INTERRUPTION_REQUIRED' });
+    rerender(<MemoryRouter><OverviewTab app={APP} onRefresh={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: /interrupt active work/ }));
+    expect(startUpdate).toHaveBeenLastCalledWith('app-1', 'Example App', { acknowledgeFork: true, acknowledgeInterruption: true });
+
+    await user.click(screen.getByRole('button', { name: 'Update' }));
+    expect(startUpdate).toHaveBeenLastCalledWith('app-1', 'Example App');
+    mockOperation({ error: 'Active work', errorCode: 'UPDATE_INTERRUPTION_REQUIRED' });
+    rerender(<MemoryRouter><OverviewTab app={APP} onRefresh={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: /interrupt active work/ }));
+    expect(startUpdate).toHaveBeenLastCalledWith('app-1', 'Example App', { acknowledgeInterruption: true });
+  });
+
+  it('renders the forge scope fix for FORGE_TOKEN_SCOPE_MISSING', async () => {
+    mockOperation({
+      error: 'Token lacks scope',
+      errorCode: 'FORGE_TOKEN_SCOPE_MISSING',
+      errorContext: { host: 'github.com', scopes: ['workflow'], refreshable: true },
+    });
+    renderOverview();
+    await waitFor(() => expect(getAppSpriteBindings).toHaveBeenCalled());
+    expect(screen.getByText(/github.com token is missing the workflow scope/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Authorize workflow/ })).toBeTruthy();
   });
 });
