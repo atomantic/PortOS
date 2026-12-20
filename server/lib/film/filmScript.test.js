@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, insertFilmTake } from './filmScript.js';
+import { describe, expect, it } from 'vitest';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmTake } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -31,4 +31,26 @@ it('names the first take that is not rejected, optionally a still, and null when
   expect(filmDefaultTake({ takes: [take('a.png', { review: 'rejected' })] })).toBeNull();
   expect(filmDefaultTake({ takes: [] })).toBeNull();
   expect(filmDefaultTake(undefined)).toBeNull();
+});
+
+describe('filmTakeAdditions', () => {
+  const body = 'EXT. PIER - DAY\n\n[[SHOT pier 4s | Wide.]]\nA boat drifts.\n\n[[SHOT cabin 3s | Close.]]\nA lamp burns.\n';
+
+  it('returns the take lines added on two shots', () => {
+    let next = insertFilmTake(body, 'pier', 'a.png', 'Still A');
+    next = insertFilmTake(next, 'cabin', 'b.mp4', 'Clip B');
+    expect(filmTakeAdditions(body, next)).toEqual([
+      { shotId: 'pier', filename: 'a.png', label: 'Still A' },
+      { shotId: 'cabin', filename: 'b.mp4', label: 'Clip B' },
+    ]);
+  });
+
+  it('returns null when anything besides take lines changed', () => {
+    const next = insertFilmTake(body, 'pier', 'a.png', 'Still A').replace('A boat drifts.', 'A boat sinks.');
+    expect(filmTakeAdditions(body, next)).toBeNull();
+  });
+
+  it('returns an empty list for identical text', () => {
+    expect(filmTakeAdditions(body, body)).toEqual([]);
+  });
 });

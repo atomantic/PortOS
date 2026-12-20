@@ -1121,7 +1121,7 @@ describe('Film changes made elsewhere', () => {
     expect(await screen.findByText('Saved text changed elsewhere')).toBeInTheDocument();
     expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing (cannot save until reloaded)' }));
     expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
 
@@ -1133,6 +1133,44 @@ describe('Film changes made elsewhere', () => {
     await screen.findAllByText('A boat sinks.');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit shot pier' }));
     await waitFor(() => expect(screen.getByLabelText('Shot pier text').value).toContain('A boat sinks.'));
+  });
+
+  it('replays a render filed as a TAKE note onto unsaved text, so the next save carries the new baseline', async () => {
+    getWritersRoomWork.mockResolvedValue(base);
+    open('/film/example/script/pier');
+    await screen.findByRole('button', { name: 'Edit shot pier' });
+    typeInShot('A boat sails.');
+    const filed = draft.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE pier-2.png | Render]]');
+    const hash = 'c'.repeat(64);
+    getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: filed, drafts: [{ ...base.drafts[0], contentHash: hash }] });
+    pushWorkChanged({ draftId: 'one', part: 'body' });
+    await waitFor(() => expect(getWritersRoomWork.mock.calls.length).toBeGreaterThan(1));
+    await act(async () => {});
+    expect(screen.getByLabelText('Shot pier text').value).toContain('A boat sails.');
+    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+
+    saveWritersRoomDraft.mockClear();
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...base, activeDraftBody: filed.replace('A boat drifts.', 'A boat sails.') });
+    fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalled());
+    expect(saveWritersRoomDraft.mock.calls[0][1]).toContain('[[TAKE pier-2.png | Render]]');
+    expect(saveWritersRoomDraft.mock.calls[0][1]).toContain('A boat sails.');
+    expect(saveWritersRoomDraft.mock.calls[0][2].baseDraft.contentHash).toBe(hash);
+  });
+
+  it('raises the banner again when a save is refused after Keep editing', async () => {
+    getWritersRoomWork.mockResolvedValue(base);
+    open('/film/example/script/pier');
+    await screen.findByRole('button', { name: 'Edit shot pier' });
+    typeInShot('A boat sails.');
+    getWritersRoomWork.mockResolvedValue({ ...base, activeDraftBody: edited });
+    pushWorkChanged({ draftId: 'one', part: 'body' });
+    await screen.findByText('Saved text changed elsewhere');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing (cannot save until reloaded)' }));
+    expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
+    saveWritersRoomDraft.mockRejectedValueOnce(Object.assign(new Error('This draft changed elsewhere'), { status: 409, code: 'DRAFT_CONFLICT' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
+    expect(await screen.findByText('Saved text changed elsewhere')).toBeInTheDocument();
   });
 
   it('merges a soundtrack saved elsewhere while the script has unsaved text', async () => {

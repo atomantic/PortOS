@@ -28,6 +28,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import { createWritersRoomWork, getWritersRoomWork, importFilmBundle } from '../services/apiWritersRoom';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
+import { copyToClipboard } from '../lib/clipboard.js';
 import { filmGeneratorPath } from '../lib/filmFiling.js';
 import { formatDateTime, plural } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
@@ -175,12 +176,13 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const [recording, setRecording] = useState(null);
   const workId = data.id;
   const base = `/film/${encodeURIComponent(workId)}`;
-  const draft = useWorkDraftPersistence({ work: data, guardScopePath: base, onChange: (updated, meta) => {
+  const draft = useWorkDraftPersistence({ work: data, guardScopePath: base, onDraftConflict: () => sync.markElsewhere(), onChange: (updated, meta) => {
     if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
     else onChange(updated);
   } });
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
   const replaceBody = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
+  const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
   const { trackWrite, syncSlot, request } = sync;
   const soundtrack = useFilmSoundtrack({ work: data, onChange: trackWrite, onConflict: () => syncSlot('soundtrack') });
@@ -401,7 +403,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs text-port-warning">
           <span>Saved text changed elsewhere</span>
           <button type="button" className="port-studio-btn" disabled={writing} onClick={sync.reload}>Reload (discard mine)</button>
-          <button type="button" className="port-studio-btn" onClick={sync.keepEditing}>Keep editing</button>
+          <button type="button" className="port-studio-btn" onClick={sync.keepEditing}>Keep editing (cannot save until reloaded)</button>
+          <button type="button" className="port-studio-btn" onClick={copyMine}>Copy my text</button>
         </div>
       )}
       <UnsavedChangesConfirm

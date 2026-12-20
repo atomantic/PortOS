@@ -231,6 +231,19 @@ export function insertFilmTake(body, shotId, filename, label = '') {
 }
 
 /**
+ * The takes `newBody` added to `oldBody` as `[{ shotId, filename, label }]`, in the order `insertFilmTake` replays them,
+ * or null when anything besides plain added take lines differs (so a caller never rebases over a real edit).
+ */
+export function filmTakeAdditions(oldBody, newBody) {
+  const before = new Map(filmScript(oldBody).scenes.map(shot => [shot.sceneId, new Set(shot.takes.map(item => item.filename))]));
+  const additions = filmScript(newBody).scenes.flatMap(shot => shot.takes
+    .filter(item => !before.get(shot.sceneId)?.has(item.filename))
+    .map(item => ({ shotId: shot.sceneId, filename: item.filename, label: item.label })));
+  const replayed = additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label), oldBody);
+  return replayed === newBody ? additions : null;
+}
+
+/**
  * Rewrite one saved take's review word, or clear it when `review` is null.
  * Returns null when the parsed span no longer matches `body`, so a stale plan never edits another line.
  */

@@ -4,7 +4,7 @@ import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { getWritersRoomWork, saveWritersRoomDraft, setWritersRoomActiveDraft, snapshotWritersRoomDraft, updateWritersRoomWork } from '../../services/apiWritersRoom';
 import toast from '../ui/Toast';
 
-export default function useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation, guardScopePath }) {
+export default function useWorkDraftPersistence({ work, onChange, exercisePending, beginDraftMutation, endDraftMutation, guardScopePath, onDraftConflict }) {
   const [body, setBody] = useState(work.activeDraftBody || '');
   const [title, setTitle] = useState(work.title);
   // Optimistic mirror of work.status so the dropdown changes show immediately
@@ -75,7 +75,10 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     savingRef.current = true;
     setSaving(true);
     const updated = await saveWritersRoomDraft(work.id, body, writeOptions()).catch((err) => {
-      if (mountedRef.current) toast.error(`Save failed: ${err.message}`);
+      if (mountedRef.current) {
+        toast.error(`Save failed: ${err.message}`);
+        if (err.code === 'DRAFT_CONFLICT') onDraftConflict?.();
+      }
       return null;
     });
     endDraftMutation?.(transaction);
@@ -235,8 +238,17 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     onChange?.(fresh);
   }, [work.id, onChange, mountedRef, exercisePending]);
 
+  // Move the editor onto a newer saved revision in one step, keeping `nextBody` as the unsaved buffer.
+  const rebase = useCallback((freshWork, nextBody) => {
+    bodyRef.current = nextBody;
+    savedBodyRef.current = freshWork.activeDraftBody || '';
+    setBody(nextBody);
+    setSavedBody(savedBodyRef.current);
+    onChange?.(freshWork);
+  }, [onChange]);
+
   return {
-    body, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
+    rebase, body, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
     bodyRef, savedBodyRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
     handleSave, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
     publishMetadata, applyFormatText, reloadBodyFromServer, routeGuard, discardAndExit,

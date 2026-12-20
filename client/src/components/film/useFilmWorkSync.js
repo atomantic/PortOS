@@ -9,6 +9,7 @@ import { useCallback, useRef, useState } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
+import { filmTakeAdditions, insertFilmTake } from '../../lib/filmScript';
 import toast from '../ui/Toast';
 
 const EVENT = 'writers-room:work-changed';
@@ -51,7 +52,18 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     if (sameText) {
       setElsewhere(false);
     } else if (editor.bodyRef.current !== editor.savedBodyRef.current) {
-      setElsewhere(true);
+      // A render filed as a TAKE note is replayed onto the unsaved text so the save baseline moves with it.
+      const additions = fresh.activeDraftVersionId === current.activeDraftVersionId
+        ? filmTakeAdditions(editor.savedBodyRef.current, fresh.activeDraftBody ?? '')
+        : null;
+      if (additions?.length) {
+        const merged = additions.reduce((text, item) => insertFilmTake(text, item.shotId, item.filename, item.label), editor.bodyRef.current);
+        setElsewhere(false);
+        // No editor remount: the open shot editor keeps its text and focus, and its excerpt holds no take lines.
+        editor.rebase(renamingNow ? { ...fresh, title: current.title } : fresh, merged);
+      } else {
+        setElsewhere(true);
+      }
     } else {
       setElsewhere(false);
       change(renamingNow ? { ...fresh, title: current.title } : fresh);
@@ -112,5 +124,5 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
     textApplied?.();
   };
 
-  return { elsewhere, busyRef, flush, request, trackWrite, syncSlot, reload, keepEditing: () => setElsewhere(false) };
+  return { elsewhere, busyRef, flush, request, trackWrite, syncSlot, reload, keepEditing: () => setElsewhere(false), markElsewhere: () => setElsewhere(true) };
 }
