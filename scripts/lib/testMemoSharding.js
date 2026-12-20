@@ -51,15 +51,17 @@ export function vitestShardSlice(files, { repoRoot, scope, index, count, path = 
 }
 
 export const SERVER_SHARD_OWNERS_PATH = fileURLToPath(new URL('./serverShardOwners.generated.json', import.meta.url));
+export const CLIENT_SHARD_OWNERS_PATH = fileURLToPath(new URL('./clientShardOwners.generated.json', import.meta.url));
 const DEFAULT_REPO_ROOT = nodePath.resolve(nodePath.dirname(SERVER_SHARD_OWNERS_PATH), '../..');
 
 /**
- * Load pinned server shard owners from the committed generated manifest
- * (`scripts/lib/serverShardOwners.generated.json`). Entries whose file no
- * longer exists are dropped with a single log line.
+ * Load pinned heavy-suite shard owners for `scope` from its committed
+ * generated manifest. Entries whose file no longer exists are dropped with a
+ * single log line.
  */
-export function loadServerHeavyShardOwners({
-  manifestPath = SERVER_SHARD_OWNERS_PATH,
+export function loadHeavyShardOwners({
+  scope = 'server',
+  manifestPath = scope === 'client' ? CLIENT_SHARD_OWNERS_PATH : SERVER_SHARD_OWNERS_PATH,
   repoRoot = DEFAULT_REPO_ROOT,
   fileExists = (rel) => existsSync(nodePath.join(repoRoot, ...rel.split('/'))),
   log = console.log,
@@ -70,7 +72,7 @@ export function loadServerHeavyShardOwners({
   const owners = {};
   const missing = [];
   for (const [file, shard] of Object.entries(rawOwners)) {
-    if (!Number.isInteger(shard) || shard < 1 || shard > FULL_SUITE_SHARDS.server) continue;
+    if (!Number.isInteger(shard) || shard < 1 || shard > FULL_SUITE_SHARDS[scope]) continue;
     if (!fileExists(file)) {
       missing.push(file);
       continue;
@@ -78,24 +80,17 @@ export function loadServerHeavyShardOwners({
     owners[file] = shard;
   }
   if (missing.length > 0) {
-    log(`ℹ️ Shard owners: dropped ${missing.length} missing file(s) from serverShardOwners.generated.json: ${missing.join(', ')}`);
+    log(`ℹ️ Shard owners: dropped ${missing.length} missing file(s) from ${nodePath.basename(manifestPath)}: ${missing.join(', ')}`);
   }
   return owners;
 }
 
-// Generated from recorded CI timings via `node scripts/rebalance-server-shards.js` (#24221).
-export const SERVER_HEAVY_SHARD_OWNERS = Object.freeze(loadServerHeavyShardOwners());
+export const loadServerHeavyShardOwners = (options = {}) => loadHeavyShardOwners({ ...options, scope: 'server' });
 
-// One heavy browser suite per full-width client shard. Owners balance the
-// remaining alphabetical round-robin using cold main run 49537147811 (#23422).
-export const CLIENT_HEAVY_BROWSER_OWNERS = {
-  'client/src/pages/VoiceCall.browser.test.js': 1,
-  'client/src/components/musicVideo/scene/SceneCard.browser.test.js': 2,
-  'client/src/components/media/MediaLightbox.browser.test.js': 3,
-  'client/src/pages/PageLayout.browser.test.js': 4,
-  'client/src/components/musicVideo/scene/SceneClipCoverageLayout.browser.test.js': 5,
-  'client/src/pages/MoodBoardDetail.browser.test.js': 6,
-};
+// Generated from recorded CI timings via `node scripts/rebalance-server-shards.js` (#24221, #24829).
+export const SERVER_HEAVY_SHARD_OWNERS = Object.freeze(loadHeavyShardOwners({ scope: 'server' }));
+// Same generator with `--scope client`; pins every client suite at or above the threshold.
+export const CLIENT_HEAVY_SHARD_OWNERS = Object.freeze(loadHeavyShardOwners({ scope: 'client' }));
 
 /**
  * Full-width matrices pin costly suites to their configured owners. Unpinned
@@ -104,18 +99,18 @@ export const CLIENT_HEAVY_BROWSER_OWNERS = {
  */
 export function serverShardSlice(files, options) {
   const { index, count, scope } = options;
+  // `options.owners` lets the rebalancer replay a hypothetical pinning; a sentinel owner (for example -1) pins a file to no shard.
   if (scope === 'client' && count > 1) {
-    const browser = files.filter(isClientBrowserSuite).sort();
-    if (browser.length === 0) return vitestShardSlice(files, options);
+    const owners = options.owners ?? (count === FULL_SUITE_SHARDS.client ? CLIENT_HEAVY_SHARD_OWNERS : {});
+    const pinnedSet = new Set(files.filter((file) => Number.isInteger(owners[file])));
+    const browser = files.filter((file) => isClientBrowserSuite(file) && !pinnedSet.has(file)).sort();
     const browserSet = new Set(browser);
-    const hashed = vitestShardSlice(files, options).filter((file) => !browserSet.has(file));
-    const owners = count === FULL_SUITE_SHARDS.client ? CLIENT_HEAVY_BROWSER_OWNERS : {};
-    const pinned = browser.filter((file) => owners[file] === index);
-    const unpinned = browser.filter((file) => !owners[file]);
-    const roundRobin = unpinned.filter((_, pos) => (pos % count) + 1 === index);
-    return [...hashed, ...pinned, ...roundRobin];
+    const hashed = vitestShardSlice(files, options).filter((file) => !browserSet.has(file) && !pinnedSet.has(file));
+    const owned = files.filter((file) => owners[file] === index).sort();
+    const roundRobin = browser.filter((_, pos) => (pos % count) + 1 === index);
+    return [...hashed, ...owned, ...roundRobin];
   }
-  const owners = scope === 'server' && count === FULL_SUITE_SHARDS.server ? SERVER_HEAVY_SHARD_OWNERS : null;
+  const owners = options.owners ?? (scope === 'server' && count === FULL_SUITE_SHARDS.server ? SERVER_HEAVY_SHARD_OWNERS : null);
   if (!owners) return vitestShardSlice(files, options);
   const pinned = new Set(files.filter((file) => Number.isInteger(owners[file])));
   if (pinned.size === 0) return vitestShardSlice(files, options);
