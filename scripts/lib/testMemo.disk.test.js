@@ -37,15 +37,21 @@ describe('blender starter reads stay inside py/starter (#17618)', () => {
       const info = analyzer.analyzeTest(test, { baseClosure, recorded: null });
       expect(info.floor, info.floor.reason).toMatchObject({ memoizable: true });
       expect([...info.inputs].some((rel) => rel.startsWith('server/services/film/py/starter/'))).toBe(true);
-      for (const runtime of ['telegram', 'whatsapp']) {
-        expect(info.inputs).toContain(`server/runtimes/${runtime}/package-lock.json`);
-        expect(info.inputs).toContain(`server/runtimes/${runtime}/sdk.mjs.template`);
-      }
       const recorded = analyzer.analyzeTest(test, {
         baseClosure,
         recorded: [test, 'server/services/film/sources.js'],
       }).recorded;
       expect(recorded, recorded.reason).toMatchObject({ memoizable: true });
+    }
+  }, 120_000);
+
+  it('records the bridge runtime inputs for a suite that reaches the bridge SDK installer', () => {
+    const analyzer = analyzerFor();
+    const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS.server, WORKSPACE_SETUP_ENTRIES.server);
+    const info = analyzer.analyzeTest('server/services/messageBridges/bridgeSdk.test.js', { baseClosure, recorded: null });
+    for (const runtime of ['telegram', 'whatsapp']) {
+      expect(info.inputs).toContain(`server/runtimes/${runtime}/package-lock.json`);
+      expect(info.inputs).toContain(`server/runtimes/${runtime}/sdk.mjs.template`);
     }
   }, 120_000);
 
