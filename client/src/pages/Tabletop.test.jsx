@@ -475,6 +475,71 @@ describe('Tabletop page', () => {
     expect(playerRange({ players: { min: 3, max: 1 } })).toEqual({ min: 3, max: 3 });
   });
 
+  it.each([
+    ['removes the phase the match is in', (rules) => ({ ...rules, turn: { phases: rules.turn.phases.slice(0, 1) } })],
+    ['adds a zone the match was not set up with', (rules) => ({
+      ...rules,
+      zones: [...rules.zones, { id: 'bench', name: 'Bench', owner: 'player', visibility: 'owner', refillFrom: null }],
+    })],
+  ])('resets a running match instead of crashing when the saved rules change and %s', async (_label, changeRules) => {
+    const rules = starterTabletopRules(baseGame);
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules });
+    renderAt('/tabletop/tabletop-1/play');
+    fireEvent.click(await screen.findByRole('button', { name: /start match/i }));
+    expect(await screen.findByRole('button', { name: 'Play a card: Storm Surge' })).toBeInTheDocument();
+
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: changeRules(rules) });
+    await act(async () => { socket.emit('tabletop:changed', { id: 'tabletop-1' }); });
+
+    expect(await screen.findByRole('button', { name: /start match/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Play a card: Storm Surge' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a running match when an unrelated game edit refreshes the page', async () => {
+    const rules = starterTabletopRules(baseGame);
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules });
+    renderAt('/tabletop/tabletop-1/play');
+    fireEvent.click(await screen.findByRole('button', { name: /start match/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Play a card: Storm Surge' }));
+    expect(await screen.findByText('P1 plays Storm Surge')).toBeInTheDocument();
+
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, name: 'Renamed harbor', rules: structuredClone(rules) });
+    await act(async () => { socket.emit('tabletop:changed', { id: 'tabletop-1' }); });
+
+    await waitFor(() => expect(api.getTabletopGame).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('P1 plays Storm Surge')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /restart/i })).toBeInTheDocument();
+  });
+
+  it('clears a bot error when Undo steps back', async () => {
+    failures.bot = 'bot exploded';
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/play');
+    fireEvent.click(await screen.findByRole('button', { name: /start match/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Play a card: Storm Surge' }));
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('bot exploded');
+
+    failures.bot = null;
+    fireEvent.click(screen.getByRole('button', { name: /undo/i }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('clears a bot error once resumed bots complete their move', async () => {
+    failures.bot = 'bot exploded';
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
+    renderAt('/tabletop/tabletop-1/play');
+    fireEvent.click(await screen.findByRole('button', { name: /start match/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Play a card: Storm Surge' }));
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('bot exploded');
+
+    failures.bot = null;
+    fireEvent.click(screen.getByRole('button', { name: /resume bots/i }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument(), { timeout: 3000 });
+    expect(screen.getByRole('button', { name: /pause bots/i })).toBeInTheDocument();
+  });
+
   it('plays a human move from the saved rules', async () => {
     api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rules: starterTabletopRules(baseGame) });
     renderAt('/tabletop/tabletop-1/play');
@@ -619,6 +684,50 @@ describe('Tabletop page', () => {
     fireEvent.click(await screen.findByRole('button', { name: /edit component/i }));
 
     expect(await screen.findByRole('form', { name: 'Edit Clone B' })).toBeInTheDocument();
+  });
+});
+
+describe('Tabletop delete with unsaved changes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    socket.removeAllListeners();
+  });
+
+  it('deletes a dirty game and navigates to the index without a discard prompt or beforeunload', async () => {
+    api.deleteTabletopGame.mockResolvedValueOnce(undefined);
+    renderAt('/tabletop/tabletop-1/overview');
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Unsaved harbor' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Start a game')).toBeInTheDocument();
+    expect(api.deleteTabletopGame).toHaveBeenCalledWith('tabletop-1', expect.anything());
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+    expect(screen.queryByText('This game may have been deleted.')).not.toBeInTheDocument();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it('keeps the unsaved draft and the guard when the delete request fails', async () => {
+    api.deleteTabletopGame.mockRejectedValueOnce(new Error('server down'));
+    renderAt('/tabletop/tabletop-1/overview');
+    const field = await screen.findByLabelText('Name');
+    fireEvent.change(field, { target: { value: 'Unsaved harbor' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(api.deleteTabletopGame).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Unsaved harbor');
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    expect(await screen.findByRole('button', { name: 'Discard' })).toBeInTheDocument();
   });
 });
 

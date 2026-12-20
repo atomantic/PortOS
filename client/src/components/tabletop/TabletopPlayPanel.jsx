@@ -72,7 +72,19 @@ export default function TabletopPlayPanel({ game }) {
   const [history, setHistory] = useState(null);
   const [paused, setPaused] = useState(false);
   const [moveError, setMoveError] = useState(null);
+  const rulesKey = useMemo(() => JSON.stringify(game.rules ?? null), [game.rules]);
+  const [matchRulesKey, setMatchRulesKey] = useState(rulesKey);
   const playerCount = Math.min(range.max, Math.max(range.min, players));
+
+  // A rules spec saved elsewhere can remove a phase or add a zone that the
+  // running match was built on. Drop that match before MatchView renders it
+  // against the new engine; unrelated game edits leave the rules key unchanged.
+  if (matchRulesKey !== rulesKey) {
+    setMatchRulesKey(rulesKey);
+    setHistory(null);
+    setMoveError(null);
+    setPaused(false);
+  }
 
   const state = history?.at(-1) || null;
   const seatKind = state ? seatKindAt(seats, state.current) : null;
@@ -110,6 +122,7 @@ export default function TabletopPlayPanel({ game }) {
         if (!move) return;
         const next = engine.applyMove(state, move);
         setHistory((h) => [...h, next]);
+        setMoveError(null);
       } catch (err) {
         setMoveError(err.message);
         setPaused(true);
@@ -118,13 +131,16 @@ export default function TabletopPlayPanel({ game }) {
     return () => clearTimeout(timer);
   }, [botTurn, paused, engine, state, seatKind]);
 
-  const undo = () => setHistory((h) => {
-    // Step back to the previous state where a human was to move.
-    for (let i = h.length - 2; i >= 0; i -= 1) {
-      if (seatKindAt(seats, h[i].current) === HUMAN && !h[i].over) return h.slice(0, i + 1);
-    }
-    return h.slice(0, 1);
-  });
+  const undo = () => {
+    setMoveError(null);
+    setHistory((h) => {
+      // Step back to the previous state where a human was to move.
+      for (let i = h.length - 2; i >= 0; i -= 1) {
+        if (seatKindAt(seats, h[i].current) === HUMAN && !h[i].over) return h.slice(0, i + 1);
+      }
+      return h.slice(0, 1);
+    });
+  };
 
   if (!engine) return <NoEngine game={game} problem={problem} />;
 
