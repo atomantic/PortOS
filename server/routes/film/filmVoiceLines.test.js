@@ -1,0 +1,120 @@
+import { afterAll, expect, it, vi } from 'vitest';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
+import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
+import { pcmToWavBuffer } from '../../lib/chiptuneRender.js';
+
+const ROOT = () => lazyTempDataRoot('portos-film-voice-lines-');
+const isolated = { dataRoot: ROOT };
+vi.mock('../../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
+vi.mock('../../lib/fileUtils.js', async importOriginal => makePathsProxy(await importOriginal(), isolated));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: async () => [] }));
+vi.mock('../../services/videoGen/history.js', async importOriginal => ({ ...await importOriginal(), loadHistory: async () => [] }));
+// The stubbed voice renderer: every line speaks for exactly one second.
+const synthesize = vi.fn(async () => ({ wav: pcmToWavBuffer(new Float32Array(24000), { sampleRate: 24000 }) }));
+vi.mock('../../services/voice/tts.js', async importOriginal => ({
+  ...await importOriginal(),
+  synthesize: (...args) => synthesize(...args),
+  listVoices: async engine => ({ voices: engine === 'piper' ? [{ voice: 'alpha' }, { voice: 'beta' }, { voice: 'gamma', downloaded: false }] : [] }),
+}));
+// FFmpeg stand-in: records each mix and writes a silent stereo WAV of the requested sample count.
+const mixes = [];
+vi.mock('../../lib/ffmpeg.js', async importOriginal => ({
+  ...await importOriginal(),
+  findFfmpeg: async () => 'ffmpeg',
+  runFfmpegProcess: async ({ args }) => {
+    mixes.push(args);
+    const samples = Number(args.join(' ').match(/end_sample=(\d+)/)[1]);
+    await writeFile(args.at(-1), pcmToWavBuffer([new Float32Array(samples), new Float32Array(samples)], { sampleRate: 48000 }));
+    return { ok: true };
+  },
+}));
+
+const { default: router } = await import('../writersRoom.js');
+const { getProject } = await import('../../services/videoTimeline/local.js');
+const { wavDurationMs } = await import('../../lib/wavAudioFile.js');
+const app = express();
+app.use(express.json());
+app.use('/api/writers-room', router);
+app.use(errorMiddleware);
+afterAll(cleanupTempDataRoots);
+
+const script = last => 'INT. ROOM\n[[SHOT a 2s]]\n[[TAKE a.png]]\nADA\nHello there.\n\nBEN (V.O.)\n(quietly)\nHi.\n\n'
+  + `EXT. FIELD\n[[SHOT b 3s]]\n[[TAKE b.png]]\nADA (CONT'D)\n${last}`;
+
+it('speaks each speaker with their saved voice as one Dialogue stem on the Film clock', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Film', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const active = async () => {
+    const data = (await request(app).get(base)).body;
+    return data.drafts.find(draft => draft.id === data.activeDraftVersionId);
+  };
+  await request(app).put(`${base}/draft`).send({ body: script('Goodbye.') });
+  let draft = await active();
+  const render = () => request(app).post(`${base}/versions/${draft.id}/soundtrack/voice-lines`)
+    .send({ contentHash: draft.contentHash, baseRevision: draft.soundtrack?.revision ?? null });
+  const voices = async (map) => {
+    const saved = await request(app).put(`${base}/versions/${draft.id}/soundtrack`)
+      .send({ tracks: draft.soundtrack?.tracks ?? [], voices: map, baseRevision: draft.soundtrack?.revision ?? null });
+    expect(saved.status).toBe(200);
+    draft = await active();
+  };
+
+  // Unvoiced and uninstalled speakers are named, nothing is synthesized and nothing is bound.
+  const unvoiced = await render();
+  expect(unvoiced.status).toBe(422);
+  expect(unvoiced.body).toMatchObject({ code: 'FILM_VOICE_MISSING', context: { speakers: ['ADA', 'BEN'] } });
+  expect(await active()).not.toHaveProperty('soundtrack');
+  await voices({ ADA: 'piper:gamma', BEN: 'piper:beta' });
+  const uninstalled = await render();
+  expect(uninstalled.body).toMatchObject({ code: 'FILM_VOICE_UNAVAILABLE', context: { speakers: ['ADA'] } });
+  expect(uninstalled.body.error).toContain('Settings → Voice');
+  expect((await active()).soundtrack.tracks).toEqual([]);
+  expect(synthesize).not.toHaveBeenCalled();
+
+  await voices({ ADA: 'piper:alpha', BEN: 'piper:beta' });
+  const first = await render();
+  expect(first.status, JSON.stringify(first.body)).toBe(200);
+  expect(synthesize.mock.calls.map(([text, { voice }]) => [voice, text])).toEqual([['alpha', 'Hello there.'], ['beta', 'Hi.'], ['alpha', 'Goodbye.']]);
+  // Lines start at their shot, stacked after earlier lines; the second runs past shot a, which keeps its length.
+  expect(first.body.overruns).toEqual([{ sceneId: 'a', overSec: 0.3 }]);
+  expect(mixes.at(-1).join(' ')).toMatch(/adelay=0:all=1.*adelay=1250:all=1.*adelay=2000:all=1/);
+  const stem = await readFile(join(ROOT(), 'music', first.body.filename));
+  expect(wavDurationMs(stem)).toBe(5000);
+  draft = await active();
+  expect(draft.soundtrack).toEqual(first.body.soundtrack);
+  expect(draft.soundtrack.tracks).toEqual([{ role: 'dialogue', filename: first.body.filename, label: 'Voice lines', offsetSec: 0, gain: 1, muted: false }]);
+  expect(draft.soundtrack.voices).toEqual({ ADA: 'piper:alpha', BEN: 'piper:beta' });
+
+  // Prepare cut carries the bound stem.
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  await Promise.all(['a.png', 'b.png'].map(name => writeFile(join(ROOT(), 'images', name), 'fixture')));
+  const cut = await request(app).post(`${base}/film-chapter-cut`)
+    .send({ target: 'film', draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: draft.soundtrack.revision });
+  expect(cut.status, JSON.stringify(cut.body)).toBe(201);
+  expect((await getProject(cut.body.id)).audio.tracks).toMatchObject([{ assetKind: 'music', assetFile: first.body.filename, startSec: 0, durationSec: 5 }]);
+
+  // A changed line replaces the stem; unchanged lines come from the voice cache.
+  await request(app).put(`${base}/draft`).send({ body: script('Farewell.'), baseDraft: { id: draft.id, contentHash: draft.contentHash } });
+  draft = await active();
+  const second = await render();
+  expect(second.status).toBe(200);
+  expect(synthesize).toHaveBeenCalledTimes(4);
+  expect(synthesize.mock.calls.at(-1)[0]).toBe('Farewell.');
+  expect(second.body.filename).not.toBe(first.body.filename);
+  expect(second.body.soundtrack.tracks).toEqual([expect.objectContaining({ role: 'dialogue', filename: second.body.filename })]);
+
+  // A stale script is refused, and New version carries the speaker voices.
+  expect((await render()).body.code).toBe('FILM_VOICE_LINES_STALE');
+  await request(app).post(`${base}/versions`).send({});
+  expect((await active()).soundtrack.voices).toEqual({ ADA: 'piper:alpha', BEN: 'piper:beta' });
+});
+
+it('refuses voices that are not catalog voice ids', async () => {
+  const response = await request(app).put('/api/writers-room/works/wr-work-x/versions/wr-draft-x/soundtrack')
+    .send({ tracks: [], voices: { ADA: '../escape' }, baseRevision: null });
+  expect(response.status).toBe(400);
+});

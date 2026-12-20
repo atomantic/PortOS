@@ -16,7 +16,7 @@ import {
   writersRoomCdBridgeSuggestSchema, writersRoomCdBridgeSendSchema, writersRoomCharacterCreateSchema,
   writersRoomCharacterUpdateSchema, writersRoomPlaceCreateSchema, writersRoomPlaceUpdateSchema,
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
-  writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema
+  writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema
 } from '../lib/pipeline/pipelineValidation.js';
 import { filmChapterCutSchema } from '../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../lib/film/filmPrevizValidation.js';
@@ -191,6 +191,14 @@ router.patch('/works/:id/versions/:draftId', asyncHandler(async (req, res) => {
 router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomSoundtrackSchema, req.body ?? {});
   res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data));
+}));
+
+// Speak the saved draft's lines with local voices and bind one stem as its Dialogue track.
+router.post('/works/:id/versions/:draftId/soundtrack/voice-lines', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmVoiceLinesRenderSchema, req.body ?? {});
+  const { renderFilmVoiceLines } = await import('../services/writersRoom/filmVoiceLines.js');
+  res.json(await renderFilmVoiceLines(req.params.id, req.params.draftId, input));
 }));
 
 router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {

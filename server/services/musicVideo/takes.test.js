@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { captureImageFrameDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoSceneCastIds } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
-import { appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
+import { setSceneLastFailure, appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
 import { captureClipReferenceDependency, captureMusicVideoEvidence, captureTakeDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
+
+it('records the failed job id, mode and model on a scene failure (#24582)', () => {
+  const { scene } = setSceneLastFailure({ id: 'mv-1', scenes: [{ sceneId: 's1' }] }, 's1',
+    { lane: 'video', error: 'boom', jobId: 'job-1', mode: 'fal', model: 'example-model' });
+  expect(scene.lastFailure).toMatchObject({ lane: 'video', jobId: 'job-1', mode: 'fal', model: 'example-model' });
+  const bare = setSceneLastFailure({ id: 'mv-1', scenes: [{ sceneId: 's1' }] }, 's1', { lane: 'video', error: 'boom' }).scene;
+  expect(bare.lastFailure).not.toHaveProperty('jobId');
+});
 
 const project = () => ({ id: 'mv-1', scenes: [{ sceneId: 's1' }] });
 

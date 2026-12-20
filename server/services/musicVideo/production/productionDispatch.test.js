@@ -105,6 +105,16 @@ describe('production scene dispatch (#9066)', () => {
     expect(params.referenceImagePaths[0]).toMatch(/ref-example\.png$/);
   });
 
+  // Catches a run's frame ignoring the director's note on the slot's last take (#24578); it follows the run's own repair notes.
+  it('sends the director\'s note on the last start-frame take after the run\'s repair notes', async () => {
+    const noted = { ...scene, stillFixes: { text: 'too dark' },
+      takes: [{ takeId: 't1', kind: 'image', assetId: 'old.png', note: 'too bright', createdAt: '2026-01-01T00:00:00Z' }] };
+    await dispatchProductionStep({ stepKind: 'frame', project: { ...project, scenes: [noted] }, scene: noted, route: { kind: 'image', mode: 'codex', model: null }, tag, settings });
+    const { params } = enqueueJob.mock.calls[0][0];
+    expect(params.promptAdditions.map((item) => item.id).slice(-2)).toEqual(['repair-notes', 'take-note']);
+    expect(params.prompt.endsWith('Change from the previous take: too bright')).toBe(true);
+  });
+
   // A blank pool pin resolves the install model before applying its reference capacity.
   it('conditions a frame on the install-default local model', async () => {
     const models = await import('../../../lib/mediaModels.js');

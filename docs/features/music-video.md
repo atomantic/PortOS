@@ -254,6 +254,17 @@ Gemini takes up to five; Seedance takes up to 30 and names them `@Image1`,
 `@Image2`, etc., with the clip as `@Video1`. The result is a separate take:
 the original and timeline selection stay unchanged until you pick a take.
 
+## Mirror a shot
+
+Tick **Mirror** beside **Reverse** in a shot's **Clip** tab to flip its picture left to
+right when the subject faces or moves the wrong way for the cut. The final render,
+the shot render cache, proof approval and the editable-cut export all follow the flag,
+so toggling it makes them stale. Lyrics, titles and overlays are never flipped. A
+footage shot with no clip yet flips its stand-in still, and a card stays as drawn. The
+animatic and the **Source clip** preview flip with CSS; **Final look** plays a render
+that already carries the flip. A start frame sent to a clip render is the stored,
+unflipped picture: the flag applies at playback, to still and clip alike.
+
 ## Blender films
 
 Use Blender mode to build and render scripted shots against the song. Music

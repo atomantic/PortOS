@@ -145,7 +145,7 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nFirst draft.');
   const next = await snapshotDraft(work.id, { label: 'Revision' });
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nSecond draft.');
-  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false }] });
+  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false }], voices: { ADA: 'piper:example' } });
   const server = await startLoopbackServer(app);
   const url = `http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/film-bundle`;
   try {
@@ -172,6 +172,9 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(plan.items).toMatchObject([{ id: 'cat-chr-example', roles: ['cast'], media: [{ kind: 'reference', sha256: expect.any(String) }] }]);
     expect(manifest.project.drafts.map(item => item.body)).toEqual([expect.stringContaining('First draft.'), expect.stringContaining('Second draft.')]);
     expect(manifest.project.work.drafts[1].soundtrack.tracks[0].filename).toBe('score.wav');
+    expect(manifest.project.work.drafts[1].soundtrack.voices).toEqual({ ADA: 'piper:example' });
+    const invalidVoices = structuredClone(manifest); invalidVoices.project.work.drafts[1].soundtrack.voices = { ADA: '../escape' };
+    expect(() => planFilmBundleImport(writeFilmBundleArchive(invalidVoices, bytesByHash))).toThrow();
     expect(manifest.project.work.drafts[1].finishing).toEqual(finishing);
     expect(manifest.project.work.drafts[1].previz).toEqual(previz);
     const invalidPreviz = structuredClone(manifest); invalidPreviz.project.work.drafts[1].previz.shots.s1.holderId = 'i-nobody';
@@ -213,6 +216,7 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     const reopened = await (await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${result.work.id}`)).json();
     expect(reopened.activeDraftBody).toContain('Second draft.');
     expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).finishing).toEqual(finishing);
+    expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).soundtrack.voices).toEqual({ ADA: 'piper:example' });
     // Blocking comes back with Catalog ids remapped to the linked identity; an id the import did not link stays for repair.
     const restoredPreviz = reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).previz;
     expect(restoredPreviz.cast.map(instance => instance.ingredientId)).toEqual(['cat-chr-canonical', 'cat-chr-unlinked']);

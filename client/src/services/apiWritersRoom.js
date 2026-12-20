@@ -83,11 +83,19 @@ export const setWritersRoomActiveDraft = (id, draftId, options = {}) => request(
   ...options,
 });
 
-// Film soundtrack bindings of one draft version → `{ revision, tracks }`.
-export const saveWritersRoomSoundtrack = (id, draftId, { tracks, baseRevision }, options = {}) =>
+// Film soundtrack bindings of one draft version → `{ revision, tracks, voices? }`. Omitted `voices` keeps the saved speaker voices.
+export const saveWritersRoomSoundtrack = (id, draftId, { tracks, voices, baseRevision }, options = {}) =>
   request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack`, {
     method: 'PUT',
-    body: JSON.stringify({ tracks, baseRevision }),
+    body: JSON.stringify({ tracks, voices, baseRevision }),
+    ...options,
+  });
+
+// Speak the saved draft's lines with its speaker voices and bind the stem as Dialogue → `{ soundtrack, filename, lineCount, overruns }`.
+export const renderFilmVoiceLines = (id, draftId, { contentHash, baseRevision }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/voice-lines`, {
+    method: 'POST',
+    body: JSON.stringify({ contentHash, baseRevision }),
     ...options,
   });
 

@@ -157,7 +157,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
         const body = remapFilmTakeReferences(bodies.get(source.id), published);
         const soundtrack = source.soundtrack ? { revision: fileBackend ? randomUUID() : stableId('soundtrack', source.id), tracks: source.soundtrack.tracks.map(track => ({
           ...track, filename: published.get(sourceKey('music', track.filename)).filename,
-        })) } : undefined;
+        })), ...(source.soundtrack.voices ? { voices: source.soundtrack.voices } : {}) } : undefined;
         return { id, label: source.label, contentFile: `drafts/${id}.md`, createdAt: fileBackend ? new Date().toISOString() : new Date(Date.parse(timestamp) + index).toISOString(),
           createdFromVersionId: source.createdFromVersionId ? draftIds.get(source.createdFromVersionId) : null,
           ...(source.referencedIngredientIds ? { referencedIngredientIds: source.referencedIngredientIds.map(item => identityMap.get(item)) } : {}),

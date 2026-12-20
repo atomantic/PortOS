@@ -11,7 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
+import { filmScript, filmSpeakerName, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
 import { buildPlaceByKey, buildCharByKey, buildScenePromptParts, matchSceneCharacters, matchScenePlace } from '../../lib/scenePrompt.js';
 import { estimateAgyImageCost, estimateGrokImagineCost } from '../../lib/modelPricing.js';
@@ -19,9 +19,6 @@ import { buildFalImageRequest } from '../../lib/falImageModels.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 
 const fail = (message, status = 422, code = 'FILM_STILLS') => new ServerError(message, { status, code });
-
-// A speaker line names the character with Fountain extensions such as (V.O.) or (CONT'D).
-const speakerName = (name) => name.replace(/\([^)]*\)/g, '').trim();
 
 /** The prompt a shot's still is rendered from: the director's saved one (#24564), else direction or heading with the action. */
 function shotVisual(shot, saved) {
@@ -62,7 +59,7 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
     negativePrompt: work.imageStyle?.negativePrompt || '',
     shots: shots.map((shot) => {
       const visual = shotVisual(shot, active.finishing?.shots?.[shot.sceneId]?.prompt);
-      const speakers = [...shot.dialogue, ...shot.narration].map(line => speakerName(line.name));
+      const speakers = [...shot.dialogue, ...shot.narration].map(line => filmSpeakerName(line.name));
       const { prompt, additions } = buildScenePromptParts(work.title, { visualPrompt: visual.text },
         matchSceneCharacters(speakers, charByKey), style, matchScenePlace(shot.heading, placeByKey));
       return {
