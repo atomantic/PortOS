@@ -587,14 +587,17 @@ describe('deferred update admission', () => {
 
   it.each(['settled shell only', 'real updater child', 'unsettled shell'])('checks legacy work after a prior refusal with %s', async scenario => {
     const { root, admission } = fixture();
+    // Synthetic updaters must not alias the test worker in the process snapshot.
+    const shellPid = process.pid + 10;
+    const childPid = shellPid + 1;
     const { id } = admission.deferredUpdate.request();
     admission.deferredUpdate.finish(id, false, { errorCode: 'UPDATE_INTERRUPTION_REQUIRED' });
     const control = join(root, 'data', 'update-detached', scenario === 'unsettled shell' ? 'other-ticket' : id);
     const script = join(root, 'scripts', 'deferred-update.mjs');
     const command = POSIX_DETACHED_LAUNCHER.trim().replaceAll('\n', ' ');
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      { pid: 4001, ppid: 1, command: `sh -c ${command} sh ${control} node ${script}` },
-      ...(scenario === 'real updater child' ? [{ pid: 4002, ppid: 4001, command: `node ${script}` }] : [])];
+      { pid: shellPid, ppid: 1, command: `sh -c ${command} sh ${control} node ${script}` },
+      ...(scenario === 'real updater child' ? [{ pid: childPid, ppid: shellPid, command: `node ${script}` }] : [])];
     const launch = vi.fn(completedLaunch(admission));
     const result = runDeferredUpdate({ admission, launch, cwd: root, platform: 'linux', policy: 'interrupt',
       legacySnapshot, legacyCwds: async () => new Map(), absent: () => true, emit: vi.fn() });
@@ -695,13 +698,14 @@ describe('deferred update admission', () => {
 
   it('reports a partial cwd inspection while honoring an observed recorded updater PID', async () => {
     const { root, admission } = fixture();
+    const priorPid = process.pid + 10;
     const control = join(root, 'data/update-detached');
     mkdirSync(control, { recursive: true });
-    writeFileSync(join(control, 'pid'), '4001');
+    writeFileSync(join(control, 'pid'), String(priorPid));
     let alive = true;
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      ...(alive ? [{ pid: 4001, ppid: 1, command: 'bash ./update.sh' },
-        { pid: 4002, ppid: 1, command: 'bash ./update.sh' }] : [])];
+      ...(alive ? [{ pid: priorPid, ppid: 1, command: 'bash ./update.sh' },
+        { pid: priorPid + 1, ppid: 1, command: 'bash ./update.sh' }] : [])];
     const emit = vi.fn();
     const wait = vi.fn(async () => { alive = false; });
     await expect(runDeferredUpdate({ admission, launch: completedLaunch(admission), wait, cwd: root,
