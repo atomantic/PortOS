@@ -9,7 +9,6 @@
 import { existsSync } from 'fs';
 import { createHash } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { musicVideoGenerationAllowance, musicVideoNoVideoMessage } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';
 import { buildFalVideoRequest, falExtendModel, falExtendSourceProblem } from '../../lib/falVideoModels.js';
@@ -27,6 +26,7 @@ async function assertTakeOwnsClip({ projectId, sceneId, takeId }, historyId) {
   const project = await requireProject(projectId);
   const scene = project.scenes?.find((entry) => entry.sceneId === sceneId);
   if (!scene) refuse(404, 'NOT_FOUND', 'Scene not found');
+  const { musicVideoGenerationAllowance, musicVideoNoVideoMessage } = await import('../../lib/musicVideo/musicVideoMediumPlan.js');
   const allowance = musicVideoGenerationAllowance(project);
   if (!allowance.video) refuse(409, 'MUSIC_VIDEO_NO_VIDEO_TOOL', musicVideoNoVideoMessage(allowance, { remedy: true }));
   const take = scene.takes?.find((entry) => entry.takeId === takeId);

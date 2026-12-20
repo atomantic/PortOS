@@ -4,7 +4,6 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
 import { videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { musicVideoGenerationAllowance, musicVideoNoVideoMessage } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { VIDEO_GEN_MODE, CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
@@ -319,6 +318,7 @@ export async function assertMusicVideoJobPolicy(kind, params) {
     if (!project) throw new Error('Music Video project not found');
     assertMusicVideoMedia(project, kind, 'generation');
     if (kind === 'video') {
+      const { musicVideoGenerationAllowance, musicVideoNoVideoMessage } = await import('../../lib/musicVideo/musicVideoMediumPlan.js');
       const allowance = musicVideoGenerationAllowance(project);
       if (!allowance.video) throw new ServerError(musicVideoNoVideoMessage(allowance, { remedy: true }), { status: 409, code: 'MUSIC_VIDEO_NO_VIDEO_TOOL' });
     }
