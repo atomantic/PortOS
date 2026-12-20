@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Save, X } from '../../icons';
 import ProviderModelSelector from '../../ProviderModelSelector.jsx';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea';
@@ -7,6 +8,9 @@ import { isCompositeProviderId } from '../../../lib/providers/providerRef.js';
 import InstancePicker from '../InstancePicker';
 
 export default function TaskItemInlineEditor({ task, idScope, editData, setEditData, saving = false, hasPromptField, canPinInstance, knownInstances, providers, isConfirmingDiscard, handleConfirmDiscard, cancelDiscardConfirm, handleSave, handleCancelEdit }) {
+  const descriptionRef = useRef(null);
+  // The Edit button that opened this editor unmounts with the toolbar, so start in the first field.
+  useEffect(() => { descriptionRef.current?.focus(); }, []);
   const editProvider = providers?.find(p => p.id === editData.provider);
   const catalogResolvesProvider = !editProvider && isCompositeProviderId(editData.provider);
   const editModels = catalogResolvesProvider ? [] : effortAwareModelOptions(editProvider, editData.model);
@@ -15,6 +19,7 @@ export default function TaskItemInlineEditor({ task, idScope, editData, setEditD
     // A disabled fieldset locks every native control in the draft while a save is in flight.
     <fieldset disabled={saving} className="space-y-2 min-w-0 border-0 p-0 m-0" onPointerDown={e => e.stopPropagation()}>
       <AutoSizeTextarea
+        ref={descriptionRef}
         value={editData.description}
         aria-label="Task description"
         onChange={e => setEditData(d => ({ ...d, description: e.target.value }))}

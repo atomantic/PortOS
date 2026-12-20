@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useEscLayer } from '../../../../hooks/useEscLayer';
 import { Bot, Clock3, ExternalLink, GitBranch, Loader2, Save, X } from '../../../icons';
 import { Link } from '../../../../lib/router/index.js';
 import { formatDateTime } from '../../../../lib/formatters';
@@ -172,6 +173,8 @@ function AutomationDetails({ node }) {
 }
 
 export default function ScheduleEditor({ node, allNodes, timezone, onClose, onSaved }) {
+  // Escape dismisses the open panel; an inner widget that consumes Escape (a select, a nested modal) wins.
+  useEscLayer(Boolean(node), () => onClose?.());
   if (!node) {
     return (
       <aside aria-label="Schedule editor" className="rounded-lg border border-port-border/60 bg-port-card/40 p-5 text-center text-sm text-gray-500">

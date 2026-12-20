@@ -251,3 +251,56 @@ describe('WorkflowTab timeline defaults and layout', () => {
     expect(editorContainer.className).toContain('lg:row-span-3');
   });
 });
+
+describe('WorkflowTab schedule editor keyboard focus', () => {
+  const renderTimeline = () => render(
+    <MemoryRouter initialEntries={['/cos/schedule/timeline']}>
+      <WorkflowTab apps={[]} providers={[]} />
+    </MemoryRouter>
+  );
+
+  it('returns focus to the track button that opened the editor when Close is activated', async () => {
+    const user = userEvent.setup();
+    renderTimeline();
+    const track = await screen.findByRole('button', { name: /^code-quality/, pressed: false });
+    track.focus();
+    await user.keyboard('{Enter}');
+    const close = await screen.findByRole('button', { name: 'Close schedule editor' });
+    close.focus();
+
+    await user.keyboard('{Enter}');
+
+    expect(screen.queryByRole('complementary', { name: /Schedule editor/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^code-quality/, pressed: false })).toHaveFocus();
+  });
+
+  it('closes on Escape and returns focus to the opening track button', async () => {
+    const user = userEvent.setup();
+    renderTimeline();
+    const track = await screen.findByRole('button', { name: /^code-quality/, pressed: false });
+    track.focus();
+    await user.keyboard('{Enter}');
+    const editor = await screen.findByRole('complementary', { name: /Schedule editor for code-quality/ });
+    within(editor).getByRole('button', { name: 'Close schedule editor' }).focus();
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('complementary', { name: /Schedule editor for/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^code-quality/, pressed: false })).toHaveFocus();
+  });
+
+  it('returns focus to the Scheduled order chip that opened the editor', async () => {
+    const user = userEvent.setup();
+    renderTimeline();
+    const chip = (await screen.findByText('Scheduled order')).closest('section').querySelector('button');
+    chip.focus();
+    await user.keyboard('{Enter}');
+    const editor = await screen.findByRole('complementary', { name: /Schedule editor for code-quality/ });
+    within(editor).getByRole('button', { name: 'Close schedule editor' }).focus();
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('complementary', { name: /Schedule editor for/ })).not.toBeInTheDocument();
+    expect(chip).toHaveFocus();
+  });
+});

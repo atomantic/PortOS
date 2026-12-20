@@ -1208,3 +1208,40 @@ describe('TaskItem single-flight actions (#23809)', () => {
     expect(onDirtyChange).toHaveBeenLastCalledWith(task.id, true);
   });
 });
+
+describe('TaskItem keyboard focus across inline edit', () => {
+  const openEditor = () => {
+    const edit = screen.getByRole('button', { name: `Edit task ${task.id}` });
+    edit.focus();
+    fireEvent.click(edit);
+  };
+
+  it('moves focus into the description field on Edit and back to the Edit button on Cancel', () => {
+    render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
+    openEditor();
+    expect(screen.getByRole('textbox', { name: 'Task description' })).toHaveFocus();
+
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(screen.getByRole('button', { name: `Edit task ${task.id}` })).toHaveFocus();
+  });
+
+  it('returns focus to the Edit button after a confirmed discard', () => {
+    render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
+    openEditor();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Task description' }), { target: { value: 'Edited description' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByRole('button', { name: `Edit task ${task.id}` })).toHaveFocus();
+  });
+
+  it('returns focus to the Edit button after Save', async () => {
+    render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
+    openEditor();
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByRole('button', { name: `Edit task ${task.id}` })).toHaveFocus());
+  });
+});

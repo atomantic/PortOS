@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowRight, Bot, CalendarDays, ChevronRight, Clock3, Git
 import { getCosWorkflow } from '../../../services/apiAgents.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import useMounted from '../../../hooks/useMounted';
+import useReturnFocusOnExit from '../../../hooks/useReturnFocusOnExit';
 import { useAppOverrideActions } from '../../../hooks/useAppOverrideActions';
 import { describeCron, describeRecurrence, summarizeAppSchedules } from '../../../lib/cronHelpers';
 import ScheduleEditor from './workflow/ScheduleEditor';
@@ -243,7 +244,7 @@ function TimelineRow({ node, occurrences, windows, timeline, hours, timezone, se
         )}
         <button
           type="button"
-          onClick={() => onSelect(node.id)}
+          onClick={e => onSelect(node.id, e.currentTarget)}
           aria-pressed={selected}
           aria-describedby={descriptionId}
           className="grid w-full grid-cols-[14rem_1fr] text-left focus-visible:-outline-offset-2!"
@@ -342,7 +343,7 @@ function NextUp({ occurrences, nodeMap, hours, timezone, onSelect }) {
           const chipTitle = [scopedApps && `Launches for ${scopedApps}`, meta?.detail].filter(Boolean).join(' · ') || undefined;
           return (
             <div key={occurrence.id} className="flex shrink-0 items-center gap-2">
-              <button type="button" onClick={() => onSelect(node.id)} title={chipTitle} className={`min-w-36 rounded border px-3 py-2 text-left hover:border-port-accent/50 ${occurrence.collision ? 'border-port-warning/50 bg-port-warning/5' : meta ? 'border-amber-400/50 bg-amber-500/5' : 'border-port-border bg-port-bg/50'}`}>
+              <button type="button" onClick={e => onSelect(node.id, e.currentTarget)} title={chipTitle} className={`min-w-36 rounded border px-3 py-2 text-left hover:border-port-accent/50 ${occurrence.collision ? 'border-port-warning/50 bg-port-warning/5' : meta ? 'border-amber-400/50 bg-amber-500/5' : 'border-port-border bg-port-bg/50'}`}>
                 <span className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-gray-500">
                   <span>{formatPoint(occurrence.at, hours, timezone)} · {relativeTime(occurrence.at)}</span>
                   {meta && <span className="rounded-sm bg-amber-500/15 px-1 py-px text-[9px] text-amber-300">{meta.badge}</span>}
@@ -383,6 +384,14 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     else params.delete('track');
     setSearchParams(params, { replace: true });
   }, [searchParams, setSearchParams]);
+  // The control that opened the editor, so closing it can hand focus back. Taken from the click, not
+  // document.activeElement: Safari does not focus a button on click.
+  const trackTriggerRef = useRef(null);
+  const selectTrack = useCallback((id, trigger) => {
+    trackTriggerRef.current = trigger || null;
+    setSelectedId(id);
+  }, [setSelectedId]);
+  const closeEditor = useCallback(() => setSelectedId(null), [setSelectedId]);
 
   // A failed re-read keeps the last good timeline on screen beside the error banner.
   const { data: fetched, loading: initialLoading, error: loadError, refetch: fetchGraph } = useSocketResource(
@@ -463,6 +472,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
   }, [graph]);
 
   const selectedNode = selectedId && graph ? graph.nodes.find(node => node.id === selectedId) : null;
+  useReturnFocusOnExit(Boolean(selectedNode), trackTriggerRef);
 
   const unpinnedQueue = model?.flexible.length > 0 && (
     <section className="rounded-lg border border-dashed border-port-border/60 bg-port-card/20 p-3">
@@ -474,7 +484,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
           const isSelected = selectedId === node.id;
           return (
             <span key={node.id} className={`inline-flex items-center rounded border text-xs ${isSelected ? 'border-port-accent bg-port-accent/10' : 'border-port-border bg-port-bg/40'}`}>
-              <button type="button" onClick={() => setSelectedId(node.id)} aria-pressed={isSelected} className={`px-2.5 py-1.5 ${isSelected ? 'text-port-accent' : 'text-gray-400 hover:text-white'}`}>
+              <button type="button" onClick={e => selectTrack(node.id, e.currentTarget)} aria-pressed={isSelected} className={`px-2.5 py-1.5 ${isSelected ? 'text-port-accent' : 'text-gray-400 hover:text-white'}`}>
                 {node.label} <span className="text-gray-600">· {node.schedule?.type}</span>
                 {canExpand && <span className={`ml-1 ${node.enabledAppCount > 0 ? 'text-port-accent' : 'text-gray-500'}`}>{node.enabledAppCount || 0}/{node.totalAppCount}</span>}
               </button>
@@ -509,7 +519,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
       <p className="mt-1 text-[11px] text-gray-600">Frequent system checks that start no agent. They run all the time, so they are listed here instead of drawn.</p>
       <div className="mt-2 flex flex-wrap gap-2">
         {model.background.map(node => (
-          <button key={node.id} type="button" onClick={() => setSelectedId(node.id)} aria-pressed={selectedId === node.id} className={`rounded border px-2.5 py-1.5 text-xs pointer-coarse:min-h-11 ${selectedId === node.id ? 'border-port-accent bg-port-accent/10 text-port-accent' : 'border-port-border bg-port-bg/40 text-gray-400 hover:text-white'}`}>
+          <button key={node.id} type="button" onClick={e => selectTrack(node.id, e.currentTarget)} aria-pressed={selectedId === node.id} className={`rounded border px-2.5 py-1.5 text-xs pointer-coarse:min-h-11 ${selectedId === node.id ? 'border-port-accent bg-port-accent/10 text-port-accent' : 'border-port-border bg-port-bg/40 text-gray-400 hover:text-white'}`}>
             {node.label} <span className="text-gray-600">· {describeEvery(node.schedule?.intervalMs)}</span>
           </button>
         ))}
@@ -533,7 +543,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setSelectedId(node.id)}
+                onClick={e => selectTrack(node.id, e.currentTarget)}
                 aria-pressed={selectedId === node.id}
                 className={`font-medium ${selectedId === node.id ? 'text-port-accent' : 'text-gray-200 hover:text-white'}`}
               >
@@ -585,7 +595,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
         <>
           <AutomationOptimizerChanges />
 
-          <NextUp occurrences={graph.timeline.occurrences} nodeMap={model.nodeMap} hours={viewHours} timezone={graph.timezone} onSelect={setSelectedId} />
+          <NextUp occurrences={graph.timeline.occurrences} nodeMap={model.nodeMap} hours={viewHours} timezone={graph.timezone} onSelect={selectTrack} />
 
           <div className={`grid items-start gap-4 ${selectedNode ? 'lg:grid-cols-[minmax(0,1fr)_20rem]' : ''}`}>
             <section className="min-w-0 overflow-hidden rounded-lg border border-port-border/60 bg-port-card/30">
@@ -621,7 +631,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
                       providers={providers}
                       providersLoaded={providersLoaded}
                       expanded={expandedIds.has(node.id)}
-                      onSelect={setSelectedId}
+                      onSelect={selectTrack}
                       onToggleExpand={toggleExpand}
                       onUpdateOverride={handleUpdateOverride}
                       onBulkToggleOverride={handleBulkToggleOverride}
@@ -638,7 +648,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
                   node={selectedNode}
                   allNodes={graph.nodes}
                   timezone={graph.timezone}
-                  onClose={() => setSelectedId(null)}
+                  onClose={closeEditor}
                   onSaved={fetchGraph}
                 />
               </div>

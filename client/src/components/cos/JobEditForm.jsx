@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Plus, Save, X } from '../icons';
 import { providerModelList } from '../../lib/providers/providerModels.js';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
@@ -84,11 +84,12 @@ export function TaskMetadataFields({ data, onChange }) {
  * `initialValues` overlays a surface's defaults; `lockedFields` names form keys (e.g. `appId`, `type`) the
  * surface fixes, so their value is taken from `initialValues` and never from the form. `onSubmit(payload)`
  * resolves truthy on success (`onDraftChange(values)` reports every edit so a surface can keep a draft); the form owns validation, the duplicate-submit guard and the error toast.
+ * `focusOnMount` moves focus to the name field when an in-place edit opens, since the control that opened it is disabled.
  */
 export default function JobEditForm({
   mode = 'edit', job = null, initialValues, lockedFields = [], apps = [], providers, activeProviderId, timezone,
   showTaskMetadata = false, showCategory = false, appPickerDisabled = false, dataInputCatalog,
-  submitLabel, onSubmit, onCancel, onSaved, onDraftChange
+  submitLabel, onSubmit, onCancel, onSaved, onDraftChange, focusOnMount = false
 }) {
   const isCreate = mode === 'create';
   const [initial] = useState(() => (job
@@ -96,6 +97,8 @@ export default function JobEditForm({
     : blankJobForm(initialValues)));
   const [editData, setEditData] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const nameInputRef = useRef(null);
+  useEffect(() => { if (focusOnMount) nameInputRef.current?.focus(); }, []);
   // Lets a create surface keep the draft across closing and reopening the form.
   useEffect(() => { onDraftChange?.(editData); }, [editData]);
   const isAgent = isAgentJobType(editData.type);
@@ -124,6 +127,7 @@ export default function JobEditForm({
     <fieldset disabled={saving} className="min-w-0 space-y-3">
       <FormField label={isCreate ? 'Job name *' : 'Job name'} labelClassName="block text-xs text-gray-400 mb-1">
         <input
+          ref={nameInputRef}
           type="text"
           value={editData.name}
           onChange={e => setEditData(d => ({ ...d, name: e.target.value }))}

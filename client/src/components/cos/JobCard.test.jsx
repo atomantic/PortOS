@@ -458,3 +458,37 @@ it('queues the existing incident investigation instead of assuming the failure i
   expect(screen.getByRole('button', { name: 'Agent queued' })).toBeDisabled();
   expect(screen.getByText('Needs investigation')).toBeVisible();
 });
+
+describe('JobCard keyboard focus across inline edit', () => {
+  const openEditor = () => {
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    edit.focus();
+    fireEvent.click(edit);
+    return edit;
+  };
+
+  it('moves focus into the name field on Edit and back to Edit on Cancel', () => {
+    renderCard(SCRIPT_JOB);
+    const edit = openEditor();
+    expect(screen.getByRole('textbox', { name: 'Job name' })).toHaveFocus();
+
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(screen.queryByRole('textbox', { name: 'Job name' })).not.toBeInTheDocument();
+    expect(edit).toBeEnabled();
+    expect(edit).toHaveFocus();
+  });
+
+  it('returns focus to Edit after Save', async () => {
+    updateCosJob.mockReset().mockResolvedValue({ success: true });
+    renderCard(SCRIPT_JOB);
+    const edit = openEditor();
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+    await act(async () => {});
+    expect(screen.queryByRole('textbox', { name: 'Job name' })).not.toBeInTheDocument();
+    expect(edit).toHaveFocus();
+  });
+});
