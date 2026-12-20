@@ -1,6 +1,7 @@
 /**
- * Film stills batch (#24606): one queued Image Gen still per Film shot, each
- * tagged `filmShot = { workId, draftId, shotId }` so the film take hook files
+ * Film stills batch (#24606): one queued Image Gen still per Film shot.
+ *
+ * Each is tagged `filmShot = { workId, draftId, shotId }` so the film take hook files
  * the finished still back onto its shot as a TAKE note.
  *
  * The confirm panel previews first (nothing is queued), then queues the same
