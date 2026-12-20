@@ -25,8 +25,8 @@ describe('ImageGen Send to Video', () => {
     expect(Object.fromEntries(params)).toEqual({
       sourceImageFile: STILL.filename,
       prompt: STILL.prompt,
-      w: '1280',
-      h: '720',
+      width: '1280',
+      height: '720',
       musicVideo: 'mv-example',
       musicVideoShot: 'scene-1',
       film: 'work-example',
