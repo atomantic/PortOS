@@ -389,7 +389,7 @@ export function useImageGenPageRuntime() {
       denoise: fields.denoise,
     };
     payload.verifyImage = fields.verifyImage;
-    Object.assign(payload, musicVideoFilingFields(searchParams), filmFilingFields(searchParams), continuity, promptAdditionsField(presets));
+    Object.assign(payload, musicVideoFilingFields(searchParams, { kind: 'image' }), filmFilingFields(searchParams), continuity, promptAdditionsField(presets));
     const hasInitImage = derived.i2iCapable && images.initImage.source != null;
     const hasReferenceImages = derived.populatedRefs.length > 0;
     const initFields = hasInitImage ? {
