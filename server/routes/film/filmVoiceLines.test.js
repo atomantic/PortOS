@@ -86,7 +86,12 @@ it('speaks each speaker with their saved voice as one Dialogue stem on the Film 
   expect(wavDurationMs(stem)).toBe(5000);
   draft = await active();
   expect(draft.soundtrack).toEqual(first.body.soundtrack);
-  expect(draft.soundtrack.tracks).toEqual([{ role: 'dialogue', filename: first.body.filename, label: 'Voice lines', offsetSec: 0, gain: 1, muted: false }]);
+  expect(draft.soundtrack.tracks).toEqual([{ role: 'dialogue', filename: first.body.filename, label: 'Voice lines', offsetSec: 0, gain: 1, muted: false,
+    source: expect.stringMatching(/^[a-f0-9]+$/), lines: [
+      { shotId: 'a', speaker: 'ADA', text: 'Hello there.', startSec: 0, durationSec: 1 },
+      { shotId: 'a', speaker: 'BEN', text: 'Hi.', startSec: 1.25, durationSec: 1 },
+      { shotId: 'b', speaker: 'ADA', text: 'Goodbye.', startSec: 2, durationSec: 1 },
+    ] }]);
   expect(draft.soundtrack.voices).toEqual({ ADA: 'piper:alpha', BEN: 'piper:beta' });
 
   // Prepare cut carries the bound stem.

@@ -1,6 +1,6 @@
 /**
- * Pure helpers for the Film Dialogue track: the signature that says which script and voices
- * it was spoken from, SRT subtitles from its stored lines, and the one-click shot lengthening.
+ * Pure Film Dialogue track helpers: a staleness signature, SRT subtitles and shot lengthening.
+ *
  * Shared with the client, so no Node-only imports.
  */
 import { filmScript, filmSpokenLines } from './filmScript.js';
