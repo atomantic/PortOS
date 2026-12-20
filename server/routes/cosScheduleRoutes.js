@@ -18,6 +18,7 @@ import * as taskSchedule from '../services/taskSchedule.js';
 import { logCosScheduleUpdate } from '../services/userActionScheduleLog.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { limitQuerySchema, parsePagination, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { assertHostControl } from '../services/authGate.js';
 import { autopilotStandingGrantSchema } from '../lib/musicVideo/routeValidation/autopilot.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -29,7 +30,9 @@ const router = Router();
 router.get('/schedule', asyncHandler(async (req, res) => {
   const { annotateMissingCheckouts, compactBranchReconcileOutcomes } = await import('../services/branchReconcileOutcome.js');
   // Read-only and compact: prompt bodies and checkout inventories load on demand.
-  res.json(compactBranchReconcileOutcomes(await annotateMissingCheckouts(await taskSchedule.getScheduleStatus())));
+  // Checkout presence annotation spawns host fs/git probes: operator and delegated callers only (#24475).
+  const status = await taskSchedule.getScheduleStatus();
+  res.json(compactBranchReconcileOutcomes(requestHasHostControl(req) ? await annotateMissingCheckouts(status) : status));
 }));
 
 // GET /api/cos/schedule/branch-reconcile[?appId=] - full per-app checkout inventories
