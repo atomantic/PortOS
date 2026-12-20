@@ -69,10 +69,10 @@ function ShotPrompt({ shot, onGenerate }) {
         onChange={(event) => setPrompt(event.target.value)}
       />
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" disabled={!prompt.trim()} className="port-studio-btn" onClick={() => onGenerate('image', prompt)}>
+        <button type="button" disabled={!prompt.trim()} className="port-studio-btn" onClick={() => onGenerate('image', prompt, shot)}>
           Open Image Gen
         </button>
-        <button type="button" disabled={!prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => onGenerate('video', prompt)}>
+        <button type="button" disabled={!prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => onGenerate('video', prompt, shot)}>
           Open Video Gen
         </button>
       </div>

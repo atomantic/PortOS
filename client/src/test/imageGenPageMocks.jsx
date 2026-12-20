@@ -243,6 +243,7 @@ vi.mock('../hooks/useHfTokenStatus', () => ({
 }));
 // The music-video picker lists projects over the network; its own suite covers it.
 vi.mock('../components/media/MusicVideoFilingSelect', () => ({ default: () => null }));
+vi.mock('../components/media/FilmShotFilingChip', () => ({ default: () => null }));
 vi.mock('../hooks/useAgyModels', () => ({ useAgyModels: () => ({ models: [], error: null }) }));
 vi.mock('../hooks/useMediaCompletionRefresh', () => ({ useMediaCompletionRefresh: vi.fn() }));
 vi.mock('../hooks/useMediaAnnotations', () => ({

@@ -173,6 +173,29 @@ export function stableFilmShotIds(scenes = []) {
 }
 
 /**
+ * Add `[[TAKE filename | label]]` after the last TAKE note of explicit shot `shotId`, or
+ * directly under its SHOT note when it has none, so the shot's default (first) take never
+ * changes. Returns `body` unchanged when the shot is not exactly one explicit shot, the
+ * filename is not a gallery file, or the shot already lists that file.
+ */
+export function insertFilmTake(body, shotId, filename, label = '') {
+  const shots = filmScript(body).scenes.filter(shot => shot.sceneId === shotId);
+  if (shots.length !== 1 || shots[0].estimated) return body;
+  const [shot] = shots;
+  // A label can't carry the note's own delimiters or a review word slot.
+  const cleanLabel = String(label ?? '').replace(/[|[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const note = `[[TAKE ${filename}${cleanLabel ? ` | ${cleanLabel}` : ''}]]`;
+  if (!take.test(note) || shot.takes.some(item => item.filename === filename)) return body;
+  const last = shot.takes.at(-1);
+  const at = last ? last.end : shot.markerStart + shot.markerText.length;
+  const lineStart = body.lastIndexOf('\n', at - 1) + 1;
+  const indent = body.slice(lineStart, at).match(/^[ \t]*/)[0];
+  const lineEnd = body.indexOf('\n', at);
+  const eol = lineEnd > 0 && body[lineEnd - 1] === '\r' ? '\r\n' : '\n';
+  return body.slice(0, at) + eol + indent + note + body.slice(at);
+}
+
+/**
  * Rewrite one saved take's review word, or clear it when `review` is null.
  * Returns null when the parsed span no longer matches `body`, so a stale plan never edits another line.
  */
