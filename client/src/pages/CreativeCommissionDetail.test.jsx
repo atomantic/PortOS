@@ -70,6 +70,7 @@ import {
 import { getCreativeDirectorProjectsByIds, listCreativeDirectorProjects } from '../services/apiCreativeDirector.js';
 import toast from '../components/ui/Toast';
 import CreativeCommissionDetail from './CreativeCommissionDetail';
+import { getRecordTitles } from '../lib/recordTitles.js';
 
 const COMMISSION = {
   id: 'cc-1',
@@ -100,6 +101,19 @@ describe('CreativeCommissionDetail render-history project resolution (#4148)', (
     vi.clearAllMocks();
     getCommission.mockResolvedValue(COMMISSION);
     getCreativeDirectorProjectsByIds.mockResolvedValue([]);
+  });
+
+  it('puts the commission name in Recent once it loads', async () => {
+    localStorage.clear();
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={['/creative-commission/cc-1']}>
+          <Routes><Route path="/creative-commission/:id" element={<CreativeCommissionDetail />} /></Routes>
+        </MemoryRouter>,
+      );
+    });
+    await screen.findByRole('heading', { name: COMMISSION.name });
+    await waitFor(() => expect(getRecordTitles()['/creative-commission/cc-1']).toBe(COMMISSION.name));
   });
 
   it('removes a skipped history entry only after confirmation, without removing renders', async () => {

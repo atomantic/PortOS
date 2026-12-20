@@ -47,6 +47,7 @@ import {
 } from '../services/apiPipeline.js';
 import PipelineIssue from './PipelineIssue';
 import socket from '../services/socket';
+import { getRecordTitles } from '../lib/recordTitles.js';
 
 const issueWith = (stages) => ({
   id: 'issue-example', seriesId: 'series-example', number: 3, title: 'Example issue',
@@ -76,6 +77,12 @@ describe('PipelineIssue status line', () => {
     vi.clearAllMocks();
     progress.latest = null;
     progress.frames = [];
+  });
+
+  it('puts the issue title in Recent once it loads', async () => {
+    localStorage.clear();
+    await renderIssue(issueWith({ idea: 'done' }));
+    await waitFor(() => expect(getRecordTitles()['/pipeline/issues/issue-example/idea']).toBe('Example issue'));
   });
 
   it('names the next waiting stage above the tabs and opens it from the next-action button', async () => {

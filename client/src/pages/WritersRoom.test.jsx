@@ -16,6 +16,7 @@ vi.mock('../components/CatalogCastPanel', () => ({ default: () => null }));
 
 import WritersRoom from './WritersRoom';
 import { listWritersRoomFolders, listWritersRoomWorks, getWritersRoomWork } from '../services/apiWritersRoom';
+import { getRecordTitles } from '../lib/recordTitles.js';
 
 describe('WritersRoom empty state', () => {
   it('shows a retriable error when the folder list fails to load', async () => {
@@ -109,6 +110,14 @@ describe('WritersRoom open work failures', () => {
     fireEvent.click(screen.getByText('leave'));
     expect(await screen.findByText('No work selected')).toBeInTheDocument();
     expect(screen.queryByText('Loading work…')).toBeNull();
+  });
+
+  it('puts the open work title in Recent', async () => {
+    localStorage.clear();
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'w9', title: 'Harbor draft', drafts: [], activeDraftVersionId: null });
+    renderAt('/writers-room/works/w9');
+    expect(await screen.findByRole('heading', { name: 'Editing Harbor draft' })).toBeInTheDocument();
+    await waitFor(() => expect(getRecordTitles()['/writers-room/works/w9']).toBe('Harbor draft'));
   });
 
   it('offers Retry after a failed read and opens the work once it recovers', async () => {

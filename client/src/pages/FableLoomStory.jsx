@@ -73,6 +73,7 @@ import {
 import { generateVideo, generateImage } from '../services/apiImageVideo.js';
 import { getPipelineSeries } from '../services/apiPipeline.js';
 import { getUniverse } from '../services/apiUniverseBuilder.js';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 // Phone-first sizing: a 44px touch target next to the overflow trigger, then
 // the denser desktop row from `sm` up. Base and variants never both set the
@@ -96,6 +97,7 @@ export default function FableLoomStory({ view = 'graph' }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [loom, setLoom] = useState(null);
+  useRecordTitle(loom && loom.id === loomId ? loom.name : null);
   // The series this loom is soft-linked to, resolved for the header backlink.
   // `seriesId` is a soft ref: deleting the series is allowed and leaves the id
   // dangling, so an unresolvable id renders NO chip rather than a dead link.

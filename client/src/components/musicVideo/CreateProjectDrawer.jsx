@@ -16,6 +16,7 @@ import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
 import { universeStyleRefusal } from '../../../../server/lib/universe/universeVisualStyle.js';
 import { getUniverse } from '../../services/apiUniverseBuilder.js';
 import { onRadioGroupKeyDown } from '../../lib/a11yKeyboard.js';
+import useTrackRecord from '../../hooks/useTrackRecord.js';
 
 const MODES = [
   { id: 'autonomous', label: 'Autopilot', icon: Bot, hint: 'Seed it, pick tools and a budget, let the agent churn' },
@@ -60,7 +61,11 @@ export default function CreateProjectDrawer({
     : null;
   const optionLabels = trackOptionLabels(tracks || []);
   const selectedTrack = (tracks || []).find((t) => t.id === form.trackId) || null;
-  const sourceLabel = trackSourceLabel(selectedTrack);
+  // The library rows are summaries; lyrics, concept, style prompt and take provenance come from the
+  // chosen track's own record. A failed read never blocks creating the project.
+  const record = useTrackRecord(form.trackId || null);
+  const detail = record.track;
+  const sourceLabel = trackSourceLabel(detail);
 
   const handleTrackChange = (trackId) => {
     const track = (tracks || []).find((t) => t.id === trackId);
@@ -73,8 +78,8 @@ export default function CreateProjectDrawer({
     onFormChange(patch);
   };
 
-  const lineCount = selectedTrack?.lyrics
-    ? selectedTrack.lyrics.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^\[[^\]]*\]$/.test(l)).length
+  const lineCount = detail?.lyrics
+    ? detail.lyrics.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^\[[^\]]*\]$/.test(l)).length
     : 0;
 
   return (
@@ -149,19 +154,23 @@ export default function CreateProjectDrawer({
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] text-port-text-muted">
-                {lineCount > 0 ? (
+                {record.state === 'loading' ? (
+                  <span className="text-port-text-muted">Loading lyrics…</span>
+                ) : record.state === 'error' ? (
+                  <span className="text-port-error" role="alert">Could not read this track's lyrics. You can still create the project.</span>
+                ) : lineCount > 0 ? (
                   <span className="inline-flex items-center gap-1 text-port-success bg-port-success/10 px-1.5 py-0.5 rounded">
                     <CheckCircle2 size={11} /> {lineCount} lyric lines loaded
                   </span>
                 ) : (
                   <span className="text-port-text-muted">No lyrics in track</span>
                 )}
-                {selectedTrack?.concept && (
+                {detail?.concept && (
                   <span className="inline-flex items-center gap-1 text-port-accent bg-port-accent/10 px-1.5 py-0.5 rounded">
                     <FileText size={11} /> Concept loaded
                   </span>
                 )}
-                {selectedTrack?.prompt && (
+                {detail?.prompt && (
                   <span className="inline-flex items-center gap-1 text-port-accent bg-port-accent/10 px-1.5 py-0.5 rounded">
                     <Sparkles size={11} /> Style prompt loaded
                   </span>

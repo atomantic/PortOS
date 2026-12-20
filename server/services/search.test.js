@@ -33,7 +33,7 @@ vi.mock('./musicVideo/projects.js', () => ({
 
 const local = vi.hoisted(() => Object.fromEntries(
   ['works', 'universes', 'series', 'goals', 'people', 'notes', 'analysis', 'callProvider',
-   'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models'].map((key) => [key, vi.fn()])
+   'boards', 'storyboards', 'decks', 'sprites', 'rounds', 'collections', 'models', 'issues', 'tracks', 'directors', 'films'].map((key) => [key, vi.fn()])
 ));
 vi.mock('./writersRoom/store.js', () => ({ writersRoomStore: () => ({ listWorkSummaries: local.works }) }));
 vi.mock('./writersRoom/analysisSnapshots.js', () => ({ loadWorkSearchLogline: local.analysis }));
@@ -46,6 +46,10 @@ vi.mock('./rounds.js', () => ({ listRounds: local.rounds }));
 vi.mock('./mediaCollections/collectionStore.js', () => ({ listCollections: local.collections }));
 vi.mock('./threejsModels/index.js', () => ({ listModels: local.models }));
 vi.mock('./pipeline/series.js', () => ({ listSeriesSummaries: local.series }));
+vi.mock('./pipeline/issueCrud.js', () => ({ listAllIssues: local.issues }));
+vi.mock('./tracks/index.js', () => ({ listTrackSummaries: local.tracks }));
+vi.mock('./creativeDirector/local.js', () => ({ listProjectNames: local.directors }));
+vi.mock('./codeAnimation/projects.js', () => ({ listProductionProjects: local.films }));
 vi.mock('./identity/store.js', () => ({ DEFAULT_GOALS: { goals: [] }, GOALS_FILE: 'goals.json', loadJSON: local.goals }));
 vi.mock('./tribe.js', () => ({ searchPeople: local.people }));
 vi.mock('./obsidian.js', () => ({ searchVaultMetadata: local.notes }));
@@ -71,6 +75,7 @@ describe('search service', () => {
     local.goals.mockResolvedValue({ goals: [] });
     local.notes.mockResolvedValue({ records: [] });
     local.analysis.mockResolvedValue(null);
+    local.films.mockResolvedValue({ items: [], nextCursor: null });
     brainRecords = {}
     __resetBrainSearchIndex()
     getAll.mockImplementation(async (type) => brainRecords[type] ?? [])
@@ -120,7 +125,7 @@ describe('search service', () => {
 
       const { sources } = await fanOutSearch('GaRdEn');
       expect(sources.map(({ id, icon, results }) => [id, icon, results.map((r) => [r.url, r.snippet])])).toEqual([
-        ['writersRoom', 'PenLine', [['/writers-room/works/work-1', 'A GARDEN heist']]],
+        ['writersRoom', 'PenLine', [['/film/work-1', 'A GARDEN heist']]],
         ['universes', 'Globe', [['/universes/u%20%231', 'Floating garden']]],
         ['pipeline', 'Layers', [['/pipeline/series/s1', 'A garden mystery']]],
         ['goals', 'Target', [['/goals/list/g1', 'garden']]],
@@ -157,6 +162,49 @@ describe('search service', () => {
         ['collections', 'FolderOpen', ['/media/collections/c1']],
         ['threejsModels', 'Box', ['/3d/threejs/threejs-1']],
       ]);
+    });
+
+    it('opens screenplays in Film and every other work kind in the Writers Room', async () => {
+      local.works.mockResolvedValue([
+        { id: 'work #1', title: 'Harbor script', kind: 'screenplay' },
+        { id: 'work-2', title: 'Harbor story', kind: 'short-story' },
+      ]);
+      const { sources } = await fanOutSearch('harbor');
+      expect(sources[0].results.map((r) => [r.title, r.url])).toEqual([
+        ['Harbor script', '/film/work%20%231'],
+        ['Harbor story', '/writers-room/works/work-2'],
+      ]);
+    });
+
+    it('finds tracks, Creative Director projects, Pipeline issues and Code Animation films and opens their pages', async () => {
+      local.tracks.mockResolvedValue([
+        { id: 't #1', title: 'Lantern theme', artist: 'Anon', createdAt: '2026-01-01T00:00:00.000Z' },
+        { id: 't2', title: 'Other', artist: 'Anon', createdAt: '2026-01-02T00:00:00.000Z' },
+      ]);
+      local.directors.mockResolvedValue([{ id: 'cd-1', name: 'Lantern trailer' }, { id: 'cd-2', name: null }]);
+      local.issues.mockResolvedValue([{ id: 'iss-1', title: 'Lantern festival', updatedAt: '2026-01-01T00:00:00.000Z' }]);
+      local.films.mockResolvedValue({
+        items: [{ id: 'f #1', title: 'Lantern short', kind: 'film' }, { id: 'p1', title: 'Lantern package', kind: 'package' }],
+        nextCursor: null,
+      });
+
+      const { sources, unavailableSources } = await fanOutSearch('lantern');
+      expect(unavailableSources).toEqual([]);
+      expect(sources.map(({ id, icon, results }) => [id, icon, results.map((r) => [r.title, r.url])])).toEqual([
+        ['pipelineIssues', 'Ticket', [['Lantern festival', '/pipeline/issues/iss-1/concept']]],
+        ['tracks', 'Music', [['Lantern theme', '/music/tracks/t%20%231']]],
+        ['creativeDirector', 'Video', [['Lantern trailer', '/creative-director/cd-1/overview']]],
+        ['codeAnimationFilms', 'FileCode2', [['Lantern short', '/code-animation/production/films/f%20%231/shots']]],
+      ]);
+    });
+
+    it('walks every Code Animation page so older films stay searchable', async () => {
+      local.films
+        .mockResolvedValueOnce({ items: [{ id: 'f1', title: 'Newer cut', kind: 'film' }], nextCursor: 'next' })
+        .mockResolvedValueOnce({ items: [{ id: 'f2', title: 'Older cut', kind: 'film' }], nextCursor: null });
+      const { sources } = await fanOutSearch('cut');
+      expect(sources[0].results.map((r) => r.id)).toEqual(['f1', 'f2']);
+      expect(local.films).toHaveBeenLastCalledWith({ limit: 100, cursor: 'next' });
     });
 
     it('reports a failing creative library as unavailable without blanking the others', async () => {

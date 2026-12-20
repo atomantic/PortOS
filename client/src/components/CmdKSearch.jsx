@@ -3,7 +3,7 @@
 import { Suspense, useState, useEffect, useRef, useCallback, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from '../lib/router/index.js';
-import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Video, PenLine, Globe, Layers, Target, Users, BookOpen, X, Palette, Clapperboard, Spade, Gamepad2, ListMusic, FolderOpen, Box } from './icons';
+import { Brain, Cpu, Package, History, HeartPulse, Search, Loader2, Navigation, Play, LayoutGrid, BookMarked, Video, PenLine, Globe, Layers, Target, Users, BookOpen, X, Palette, Clapperboard, Spade, Gamepad2, ListMusic, FolderOpen, Box, Music, Ticket, FileCode2 } from './icons';
 import { useCmdKSearch } from '../hooks/useCmdKSearch';
 import { useEscLayer } from '../hooks/useEscLayer.js';
 import useFocusTrap, { FocusTrapParent } from '../hooks/useFocusTrap.js';
@@ -35,7 +35,7 @@ import PaletteActionResult, { keepsPaletteResult } from './PaletteActionResult.j
 import { NAV_COMMANDS_WITH_SEARCH } from '../../../server/lib/navSearchMetadata.js';
 
 const sourceList = new Intl.ListFormat('en', { type: 'conjunction' });
-const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video, PenLine, Globe, Layers, Target, Users, BookOpen, X, Palette, Clapperboard, Spade, Gamepad2, ListMusic, FolderOpen, Box };
+const ICON_MAP = { Brain, Cpu, Package, History, HeartPulse, Video, PenLine, Globe, Layers, Target, Users, BookOpen, X, Palette, Clapperboard, Spade, Gamepad2, ListMusic, FolderOpen, Box, Music, Ticket, FileCode2 };
 
 function Highlight({ text, query }) {
   if (!query || !text) return <span>{text}</span>;

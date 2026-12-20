@@ -17,7 +17,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate, useLocation } from '../lib/router/index.js';
-import { Sparkles, Plus, Search, FileInput, Loader2, RefreshCw, X, LayoutGrid, Library, Download, Settings as SettingsIcon } from '../components/icons';
+import { Sparkles, Plus, FileInput, Loader2, RefreshCw, X, LayoutGrid, Library, Download, Settings as SettingsIcon } from '../components/icons';
 import Drawer from '../components/Drawer';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
@@ -39,6 +39,7 @@ import {
 import { listUniverseNames } from '../services/apiUniverseBuilder';
 import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
+import SearchField from '../components/ui/SearchField';
 import CatalogCard from '../components/catalog/CatalogCard';
 import CatalogAlbumsView from '../components/catalog/CatalogAlbumsView';
 import CatalogCreateForm from '../components/catalog/CatalogCreateForm';
@@ -696,18 +697,7 @@ export default function Catalog() {
       <div className="flex-1 min-h-0 overflow-auto p-4">
       {/* Search sits directly under the header so the primary way to find an
           ingredient stays above the fold on a phone, ahead of the filters. */}
-      <div className="relative mb-4">
-        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-        <label htmlFor="catalog-search" className="sr-only">Search catalog</label>
-        <input
-          id="catalog-search"
-          type="search"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-          placeholder="Search by name, tag, or text…"
-          className="w-full pl-9 pr-3 py-2 bg-port-card border border-port-border rounded-lg text-white text-sm focus:outline-none focus:border-port-accent"
-        />
-      </div>
+      <SearchField label="Search catalog" value={searchInput} onChange={setSearchInput} placeholder="Search by name, tag, or text…" className="mb-4" />
 
       {/* Type chips. Under `sm` they stay on one swipeable row (bleeding to the
           screen edge) instead of wrapping into 3-4 stacked rows that push the

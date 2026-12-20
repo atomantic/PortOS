@@ -1,4 +1,5 @@
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { threadRefUrl } from '../lib/threadRefKinds.js';
 
 const RESULT_LIMIT = 5;
 
@@ -14,13 +15,34 @@ async function loadWorks() {
   }));
 }
 
+const FILM_PAGE_LIMIT = 100;
+const FILM_PAGE_CAP = 20;
+
+// Saved Code Animation films are `kind: 'film'` rows among the production projects. The
+// page reader is keyset-bounded, so walk it (capped) rather than miss older films.
+async function loadCodeAnimationFilms() {
+  const { listProductionProjects } = await import('./codeAnimation/projects.js');
+  const films = [];
+  let cursor = null;
+  for (let page = 0; page < FILM_PAGE_CAP; page += 1) {
+    const { items, nextCursor } = await listProductionProjects({ limit: FILM_PAGE_LIMIT, cursor });
+    films.push(...items.filter((item) => item.kind === 'film'));
+    if (!nextCursor) break;
+    cursor = nextCursor;
+  }
+  return films;
+}
+
 const SOURCES = [
   {
     id: 'writersRoom', label: 'Writers Room', icon: 'PenLine', type: 'work',
     load: async () => ({ records: await loadWorks() }),
     title: (r) => r.title,
     fields: (r) => [r.logline, r.kind?.replaceAll('-', ' ')],
-    url: (r) => `/writers-room/works/${encodeURIComponent(r.id)}`
+    // Screenplays are authored and filmed in Film; every other kind lives in the Writers Room.
+    url: (r) => r.kind === 'screenplay'
+      ? `/film/${encodeURIComponent(r.id)}`
+      : `/writers-room/works/${encodeURIComponent(r.id)}`
   },
   {
     id: 'universes', label: 'Universes', icon: 'Globe', type: 'universe',
@@ -111,6 +133,45 @@ const SOURCES = [
     title: (r) => r.name,
     fields: (r) => [r.logline],
     url: (r) => `/pipeline/series/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'pipelineIssues', label: 'Pipeline Issues', icon: 'Ticket', type: 'issue',
+    load: async () => {
+      const { listAllIssues } = await import('./pipeline/issueCrud.js');
+      const issues = await listAllIssues({ withHistory: false });
+      return { records: issues.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '') || a.id.localeCompare(b.id)) };
+    },
+    title: (r) => r.title,
+    fields: () => [],
+    url: (r) => threadRefUrl('issue', r.id)
+  },
+  {
+    id: 'tracks', label: 'Tracks', icon: 'Music', type: 'track',
+    load: async () => {
+      const { listTrackSummaries } = await import('./tracks/index.js');
+      const tracks = await listTrackSummaries();
+      return { records: tracks.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '') || a.id.localeCompare(b.id)) };
+    },
+    title: (r) => r.title,
+    fields: (r) => [r.artist],
+    url: (r) => `/music/tracks/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'creativeDirector', label: 'Creative Director', icon: 'Video', type: 'creative-director',
+    load: async () => {
+      const { listProjectNames } = await import('./creativeDirector/local.js');
+      return { records: await listProjectNames() };
+    },
+    title: (r) => r.name,
+    fields: () => [],
+    url: (r) => `/creative-director/${encodeURIComponent(r.id)}/overview`
+  },
+  {
+    id: 'codeAnimationFilms', label: 'Code Animation Films', icon: 'FileCode2', type: 'code-animation-film',
+    load: async () => ({ records: await loadCodeAnimationFilms() }),
+    title: (r) => r.title,
+    fields: () => [],
+    url: (r) => `/code-animation/production/films/${encodeURIComponent(r.id)}/shots`
   },
   {
     id: 'goals', label: 'Goals', icon: 'Target', type: 'goal',

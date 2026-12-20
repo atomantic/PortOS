@@ -8,6 +8,7 @@ import { RenderFinalButton } from '../ProjectActionGroups.jsx';
 import ReviewDraftPanel from '../ReviewDraftPanel.jsx';
 import RenderedSoFarPlayer from '../RenderedSoFarPlayer.jsx';
 import FilmLookVersions from '../FilmLookVersions.jsx';
+import usePreviousFinal from '../hooks/usePreviousFinal.js';
 
 /**
  * Final render: the full render and its player, and the draft excerpts and
@@ -21,6 +22,7 @@ export default function ReviewStage({ board }) {
   const {
     project, locked, renderJob, renderBound, finalVideo, excerpts, revisions, autoReview, sceneMedia,
   } = board;
+  const previousFinal = usePreviousFinal(project.id, project.renderHistoryId);
   // A cached look goes back on the video; the final render then only stitches it.
   const applyCachedLook = (filmLook) => {
     board.editProjectLocal({ filmLook });
@@ -38,6 +40,8 @@ export default function ReviewStage({ board }) {
         stale={isFinalRenderStale(project)}
         finalVideo={finalVideo}
         onOpenPreview={board.openPreview}
+        previousFinal={previousFinal}
+        onUsePreviousFinal={() => board.saveProjectFields({ renderHistoryId: previousFinal.id })}
       />
       <RenderedSoFarPlayer project={project} />
       <FilmLookVersions project={project} onUse={applyCachedLook} />

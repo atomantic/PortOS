@@ -2,7 +2,7 @@ import { stagePreloads } from './MusicVideo.testFixtures.jsx';
 import { describe, it, expect, vi } from 'vitest';
 import { PROJECT_WITH_CLIP, PROJECT_NO_CLIP, pushSocket, MV_ROUTES, renderMV, selectProject, LocationProbe, installMusicVideoPageHooks } from '../test/musicVideoPageMocks.jsx';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
-import { MemoryRouter } from '../lib/router/index.js';
+import { MemoryRouter, useLocation } from '../lib/router/index.js';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, cloneMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, getMusicVideoProject, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();
@@ -80,7 +80,33 @@ describe('MusicVideo project load recovery (#9761)', () => {
   });
 });
 
+function SearchProbe() {
+  const loc = useLocation();
+  return <div data-testid="search">{loc.search}</div>;
+}
+
 describe('MusicVideo project status filter', () => {
+  it('keeps the status filter in the URL so a reload restores it', async () => {
+    const scrap = { ...PROJECT_NO_CLIP, name: 'Scrap version', libraryArchived: true };
+    listMusicVideoProjectSummaries.mockImplementation(async ({ statusFilter }) => {
+      const items = statusFilter === 'archived' ? [scrap] : [];
+      return { items, total: items.length, nextCursor: null };
+    });
+    render(
+      <MemoryRouter initialEntries={['/music-video?status=archived']}>
+        <SearchProbe />
+        {MV_ROUTES}
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: scrap.name })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Archive' })).toHaveAttribute('aria-pressed', 'true');
+    expect(listMusicVideoProjectSummaries).toHaveBeenCalledWith(expect.objectContaining({ statusFilter: 'archived' }), expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: 'Completed' }));
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?status=completed'));
+    fireEvent.click(screen.getByRole('button', { name: 'In Progress' }));
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+  });
+
   it('shows archived versions only in Archive and notices a restore from another tab', async () => {
     const active = { ...PROJECT_WITH_CLIP, name: 'Working version' };
     let scrap = { ...PROJECT_NO_CLIP, rootProjectId: active.id, version: 2, name: 'Scrap version', libraryArchived: true };

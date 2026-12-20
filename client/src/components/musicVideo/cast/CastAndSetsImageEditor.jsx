@@ -5,6 +5,7 @@ import SentPromptPanel from '../../media/SentPromptPanel.jsx';
 import ModelInputPreview from '../../media/ModelInputPreview.jsx';
 import useModelInputPreview from '../../../hooks/useModelInputPreview.js';
 import { previewMusicVideoCastAndSetsImageEdit } from '../../../services/apiMusicVideo.js';
+import { castSetsImageEditInputs, sameCastSetsInspectionInputs } from '../../../../../server/lib/musicVideo/musicVideoCastSetsInspection.js';
 import { formatCount } from '../../../lib/formatters.js';
 
 const buttonClass = 'min-h-[44px] rounded border border-port-border px-2 py-1 text-xs hover:bg-port-border/40 disabled:opacity-50';
@@ -16,7 +17,9 @@ export default function CastAndSetsImageEditor({ projectId, item, image, revisio
   const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState('');
   const edit = image.edit;
-  const stale = edit && (edit.revision !== revision || edit.inputs.imageId !== image.imageId);
+  // Judged by this slot's own inputs: accepting another card's edit bumps the stage revision without changing this image.
+  const stale = edit && !sameCastSetsInspectionInputs(edit.inputs,
+    castSetsImageEditInputs({ plan: { [item.key]: item }, images: { [item.key]: image } }, item.key));
   const pending = edit?.status === 'queued' && !stale;
   const ready = edit?.status === 'done' && !stale;
   const composed = buildCastSetsImageEditPrompt(instruction);

@@ -12,7 +12,7 @@ a project Complete still requires an attached final render.
 
 Use **Archive project** in the same tab to hide just that version from All,
 Completed, In Progress, and the main navigation’s Music Video submenu.
-Find it in the library’s **Archive** filter. Choose **Restore to library** to
+Find it in the library’s **Archive** filter (kept in the page address as `?status=archived`, so a reload keeps it). Choose **Restore to library** to
 bring it back with its status intact. **Delete** is available only after
 archiving, and still asks for confirmation. Archiving itself keeps the
 project, media and progress; it does not cancel running jobs.
@@ -292,6 +292,7 @@ in place.
 | Workflow | What it does |
 | --- | --- |
 | Publish kit | Build from the approved final. As mixed is the default. The Web preset targets −14 LUFS and −1.5 dBTP per generated copy, measures the output and preserves the source. Failed or canceled builds retain the previous kit. |
+| Previous final | A successful rerender keeps the newest earlier final and retires only older ones. The final render panel lists it as **Previous final** with its date. **Use previous final** switches the project back to it, judges it stale against the evidence it was rendered from and keeps the swapped-out final as the new previous. Production cleanup lists it under its own heading, and **Remove previous final** deletes it after a confirm. Variants, upscales and publishing-kit retention are unchanged. |
 | Private sharing copy | Prepare and download a local size-limited copy from the final render panel. The full-quality download remains available. |
 | Making-of export | Select planning artifacts and explicit rights/attribution, preview the inventory, then download a local ZIP bound to that preview's digest. Changes require a fresh preview. |
 | Festival variants | Add a festival to make a copy of the film that names it on the opening title card's extra line and as a credits line. Each renders from the approved edit into its own file and never replaces the final. Publish a current render to YouTube as Unlisted (link-only) for the submission form, or download the file. A changed final or line makes the render and its link out of date. Destinations are pluggable for password-protected screener hosts. |

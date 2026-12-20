@@ -499,6 +499,9 @@ describe('imageGen/fal — generateImage', () => {
       type: 'failed',
       mode: 'fal',
       error: expect.stringMatching(/^fal\.ai submit failed:/),
+      // A refused submit is unbilled: the media queue may resend it (#24580).
+      notRendered: true,
+      upstreamStatus: 429,
     });
   });
 

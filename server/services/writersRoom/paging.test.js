@@ -16,6 +16,16 @@ describe('Postgres library paging', () => {
     expect(sql).toContain('ORDER BY lower(title) ASC, id ASC');
   });
 
+  it('binds the status filter as an array parameter', async () => {
+    query.mockResolvedValue({ rows: [] });
+    await listOrderedWorkIds({ status: 'active' });
+    expect(query.mock.calls.at(-1)[0]).toContain(`COALESCE(status, '') <> ALL($1::text[])`);
+    expect(query.mock.calls.at(-1)[1]).toEqual([['complete', 'archived']]);
+    await listOrderedWorkIds({ status: 'complete,archived' });
+    expect(query.mock.calls.at(-1)[0]).toContain('status = ANY($1::text[])');
+    expect(query.mock.calls.at(-1)[1]).toEqual([['complete', 'archived']]);
+  });
+
   it('captures ordered IDs without hydrating data and restricts draft reads to the selected live page', async () => {
     query.mockResolvedValueOnce({ rows: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] });
     expect(await listOrderedWorkIds()).toEqual(['a', 'b', 'c']);

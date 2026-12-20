@@ -415,3 +415,13 @@ it('leaves a stamp that does not read current as it was when re-stamping', () =>
   const project = { ...stored, scenes: [{ ...recast, takes: [legacy] }] };
   expect(restampLegacyFrameCasts(project)).toBe(project);
 });
+
+it('judges a restored earlier final against its own evidence, not the newer render', () => {
+  const project = projectFixture();
+  const olderEvidence = captureMusicVideoEvidence(project, { clipFrames: false });
+  project.scenes[0].referenceImageId = 'edited-after-older-render.png';
+  const newerEvidence = captureMusicVideoEvidence(project, { clipFrames: false });
+  const withFinal = renderDependencies => presentMusicVideoDependencies({ ...project, renderHistoryId: 'final', renderDependencies });
+  expect(withFinal(newerEvidence).renderDependencyState.status).toBe('current');
+  expect(withFinal(olderEvidence).renderDependencyState.status).toBe('stale');
+});

@@ -83,7 +83,7 @@ async function visitOnce({ context, origin, path, redact, tailMs, blocked }) {
     dom.unnamedControls = countUnnamedControls(await page.locator('body').ariaSnapshot());
     const result = summarizePage({
       path, status, settleMs, rows: traffic.snapshot().cold ?? {}, timings: timings.endpoints(), dom, consoleErrors,
-      byKind: timings.byKind(), blocked: blocked.byEndpoint, blockedWrites: blocked.writes,
+      byKind: timings.byKind(), assets: timings.assets(), blocked: blocked.byEndpoint, blockedWrites: blocked.writes,
     });
     return { result, readUrls: timings.readUrls() };
   } finally {

@@ -175,6 +175,8 @@ export function sanitizeJob(job) {
         // Transient: a GPU-lane job waiting on another workload's accelerator claim.
         : job.heavyClaimHold?.message ?? job.statusMsg,
     etaMs: job.etaMs,
+    // Busy-provider requeues this job has used (transientRetry.js).
+    ...(Number.isSafeInteger(job.transientAttempts) && job.transientAttempts > 0 ? { transientAttempts: job.transientAttempts } : {}),
     error: job.error,
     result: safeResult,
     ...(videoExecution.success ? { videoExecution: videoExecution.data } : {}),

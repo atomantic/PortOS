@@ -31,7 +31,7 @@ async function editWrite(id, transform, options = {}) {
   const edit = {};
   const outcome = await mutateProjectRecord(id, transform, { ...mutateOptions, presentProject: false, edit });
   if (undoLabel && edit.before && !(edit.before.storyboardId && edit.before.storyboardSync === true)) {
-    recordBoardUndo(id, { label: undoLabel, before: edit.before });
+    recordBoardUndo(id, { label: undoLabel, before: edit.before, after: edit.after });
   }
   edit.beforeBoardUndo = beforeBoardUndo;
   return { outcome, edit };

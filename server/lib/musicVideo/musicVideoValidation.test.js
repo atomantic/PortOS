@@ -75,3 +75,16 @@ describe('per-video limits above the old 24 cap (#16196)', () => {
     expect(musicVideoVisualSpecSchema.safeParse({ references: Array.from({ length: 60 }, (_, i) => reference(i)) }).success).toBe(true);
   });
 });
+
+describe('scene lastFailure slot (#24607)', () => {
+  const failure = { lane: 'image', error: 'boom', at: '2026-10-05T00:00:00.000Z' };
+
+  it('accepts a failure with no slot (a start-frame failure) and an end-frame slot', () => {
+    expect(musicVideoSceneUpdateSchema.safeParse({ lastFailure: failure }).success).toBe(true);
+    expect(musicVideoSceneUpdateSchema.safeParse({ lastFailure: { ...failure, slot: 'end' } }).data.lastFailure).toEqual({ ...failure, slot: 'end' });
+  });
+
+  it('refuses an unknown slot', () => {
+    expect(musicVideoSceneUpdateSchema.safeParse({ lastFailure: { ...failure, slot: 'middle' } }).success).toBe(false);
+  });
+});

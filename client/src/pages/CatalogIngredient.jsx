@@ -42,6 +42,7 @@ import { getCatalogType } from '../lib/catalogTypes';
 import { libraryForPathname, resolveDetailTab, detailTabPath } from '../lib/creativeLibraries';
 import { buildGenerationPromptSeed } from '../lib/catalogImagePrompt';
 import { useCatalogTypes } from '../hooks/useCatalogTypes.jsx';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 
 const DETAIL_TAB_ICONS = {
   profile: UserRound,
@@ -81,6 +82,7 @@ function IngredientEditor() {
   // the static built-ins so the editor renders before the fetch resolves.
   const { getType: getMergedType } = useCatalogTypes();
   const editor = useIngredientEditor({ id, tabParam, library, backPath, navigate });
+  useRecordTitle(editor.record && editor.record.id === id ? editor.record.name : null);
   const {
     record, draft, identityReadOnly, identityReason, isDirty, saving, lookSaving, unlocking, characterActionBusy,
     externalDetails, media, mediaReady, mediaError, refreshMedia, reloadDetails,

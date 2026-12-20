@@ -3,6 +3,7 @@ import { Music, Download } from '../icons';
 import toast from '../ui/Toast';
 import { useEscLayer } from '../ui/Modal';
 import useFocusTrap from '../../hooks/useFocusTrap';
+import useTrackRecord from '../../hooks/useTrackRecord.js';
 import ListLoadError from '../ui/ListLoadError';
 import MidiVisualization from '../songs/MidiVisualization.jsx';
 import MidiPlanningFacts from './MidiPlanningFacts.jsx';
@@ -79,8 +80,10 @@ export default function TrackPanel({
       ? 'Wait for the MIDI transcription to finish before changing the track'
       : null;
   const audioUrl = audioFilename ? trackAudioUrl(audioFilename) : null;
-  // Where the linked track's audio came from (e.g. a Suno export, #8967).
-  const sourceLabel = trackSourceLabel(tracks.find((t) => t.id === project.trackId));
+  // Where the linked track's audio came from (e.g. a Suno export, #8967). Provenance lives on the
+  // track's takes, which the library's summary rows omit, so it reads that one record.
+  const { track: linkedTrack } = useTrackRecord(project.trackId || null);
+  const sourceLabel = trackSourceLabel(linkedTrack);
   const optionLabels = trackOptionLabels(tracks);
   const trackGone = isTrackMissing(tracks, trackLibrary?.state, project.trackId);
   const chooseAnother = () => {

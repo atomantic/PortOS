@@ -12,6 +12,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { atomicWrite, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { createHostedJobRunner } from '../../lib/hostedJobRunner.js';
+import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
 import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
 import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';
@@ -119,10 +120,10 @@ export function createHostedImageJobRunner({ mode, provider, logName = provider,
    * cancel it (the transports no-op once it is terminal or before a submit).
    * `force` because the success tail stamps 'complete' before its last awaits.
    */
-  const failRun = async (job, entry, reason) => {
+  const failRun = async (job, entry, reason, err = null) => {
     if (cancelRemote) await cancelRemote(entry);
     if (entry.aborted) return finalizeCanceled(job, job.id);
-    return finalizeJobFailure(job, job.id, null, reason, { force: true });
+    return finalizeJobFailure(job, job.id, null, reason, { force: true, evidence: providerFailureEvidence(err) });
   };
 
   return { ...runner, jobMeta, start, publish, failRun };

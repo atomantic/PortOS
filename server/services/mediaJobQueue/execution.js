@@ -1,6 +1,7 @@
 /** Provider dispatch, idle watchdog, and durable video execution receipts. */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { providerFailureEvidence } from '../../lib/provider/providerFailureEvidence.js';
 import { videoCanvasSchema } from '../../lib/mediaModels/videoCanvas.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
@@ -309,7 +310,9 @@ export const installVideoExecutionRecorder = () => setVideoExecutionRecorder({
 
 export async function assertMusicVideoJobPolicy(kind, params) {
   // Release cover art is not footage in the video, so the media mode (what the
-  // video itself may contain) does not govern it.
+  // video itself may contain) does not govern it. This gate checks the media mode only; the
+  // generated-video allowance (policy and brief tools) is enforced by the submitters that
+  // enqueue the job: Board dispatch (submissionGuards.js) and Refine clip (clipRefinement.js).
   if (params?.musicVideo?.projectId && !params.musicVideo.coverArt && ['image', 'video'].includes(kind)) {
     const { getProject } = await loadMediaRuntimeModule('musicVideoProjects');
     const project = await getProject(params.musicVideo.projectId);
@@ -513,8 +516,22 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
     await persistTerminalTransition(job);
   }
 
+  // A transient provider refusal claims the outcome like a terminal state, so
+  // no watchdog, cancel or late event can settle the job, but publishes
+  // nothing: the lane finalizer returns it to the queue (requeueTransientJob).
+  let transientRetry = null;
+  let resolveRequeued;
+  const requeued = new Promise(resolve => { resolveRequeued = resolve; });
+  function requeue(plan) {
+    if (!claimTerminalOutcome(job)) return false;
+    clearInterval(watchdogTimer);
+    transientRetry = plan;
+    resolveRequeued();
+    return true;
+  }
+
   const handlers = createJobHandlers(job, {
-    sseEntry, permit, terminate, enqueueJob, stopWatchdog: () => clearInterval(watchdogTimer),
+    sseEntry, permit, terminate, requeue, enqueueJob, stopWatchdog: () => clearInterval(watchdogTimer),
   });
 
   const safeParams = buildDispatchParams(job);
@@ -707,7 +724,7 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
       // the dispatch window close cannot miss this failure (#9029).
       await trackTerminalOperation((async () => {
         if (!isRemoteReconcile(job)) await releaseStagedUploads(job.params);
-        handlers.failed({ error: err.message, code: err.code,
+        handlers.failed({ error: err.message, code: err.code, ...providerFailureEvidence(err),
           remoteInputsDisposable: isRemoteMediaJob(job) && job.providerInvoked !== true && job.params?.remoteMedia?.reconcile !== true });
       })());
     }
@@ -717,8 +734,9 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
     // lane release immediate and gives tests a deterministic lifecycle to drain.
     // Only release the execution lane after the provider invocation has settled.
     // Keep maintenance ownership until the admitted completion is durable.
-    await Promise.race([terminalState, deferredCompletion, abandoned]);
+    await Promise.race([terminalState, deferredCompletion, abandoned, requeued]);
     if (workerState.resettingForTests) return null;
+    if (transientRetry) return { transientRetry };
     if (job.durabilityPending) finalizeLane();
     await Promise.race([terminalState, abandoned]);
     if (workerState.resettingForTests) return null;

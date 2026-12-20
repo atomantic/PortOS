@@ -18,7 +18,7 @@ import {
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import toast from '../../ui/Toast';
-import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, cancelMusicVideoRender, renderMusicVideoExcerpt, deleteMusicVideoExcerpt, addMusicVideoExcerptNote, updateMusicVideoExcerptNote, deleteMusicVideoExcerptNote, getMusicVideoProject, getMusicVideoActiveRender } from '../../../services/apiMusicVideo.js';
+import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, cancelMusicVideoRender, renderMusicVideoExcerpt, deleteMusicVideoExcerpt, addMusicVideoExcerptNote, updateMusicVideoExcerptNote, deleteMusicVideoExcerptNote, getMusicVideoProject, getMusicVideoActiveRender, getMusicVideoPreviousFinal } from '../../../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();
 beforeAll(async () => {
@@ -231,6 +231,13 @@ describe('MusicVideo render control (#1760)', () => {
     const link = await screen.findByText(/Open in Media History/i);
     // Media History matches video items by their `video:<id>` key via ?preview=.
     expect(link.closest('a').getAttribute('href')).toContain('preview=video%3Arh-9');
+  });
+
+  it('switches the final back to the kept previous final with one PATCH of renderHistoryId', async () => {
+    getMusicVideoPreviousFinal.mockResolvedValue({ previous: { id: 'rh-8', createdAt: '2026-01-02T03:04:05Z' } });
+    await openProject({ ...PROJECT_WITH_CLIP, renderHistoryId: 'rh-9' }, 'review');
+    fireEvent.click(await screen.findByRole('button', { name: 'Use previous final' }));
+    await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-1', { renderHistoryId: 'rh-8' }, expect.anything()));
   });
 });
 

@@ -468,8 +468,11 @@ describe('editing a saved Cast & Sets image', () => {
     expect((await request(app).post(editUrl(project.id)).set('x-test-auth-method', 'session').send(input)).status).toBe(202);
     const newer = jobs.at(-1);
     await landEdit(project, newer);
+    // Another slot's accept bumps the stage revision without staling this edit; only its own image changing does.
     await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current,
-      castAndSets: { ...current.castAndSets, revision: current.castAndSets.revision + 1 } } }));
+      castAndSets: { ...current.castAndSets, revision: current.castAndSets.revision + 1,
+        images: { ...current.castAndSets.images, character: { ...current.castAndSets.images.character,
+          submittedRevision: current.castAndSets.revision + 1 } } } } }));
     expect((await request(app).post(editUrl(project.id, 'accept-image-edit')).send({ key: 'character', requestId: newer.params.musicVideo.castAndSets.editRequestId })).status).toBe(409);
     expect((await current(project.id)).castAndSets.images.character.imageId).toBe(input.imageId);
   });
@@ -531,5 +534,45 @@ describe('editing a saved Cast & Sets image', () => {
     const rejected = await current(project.id);
     expect(rejected.castAndSets.images.character.edit).toMatchObject({ status: 'failed', imageId: null });
     expect(rejected.productionRuns[0].steps.find((step) => step.key === missing.params.musicVideo.productionStepKey).status).toBe('failed');
+  });
+
+  describe('when the project\'s image tools change after the check-in was built', () => {
+    const setTools = (project, tools) => projects.mutateProjectRecord(project.id, (p) => ({ project: { ...p, automation: { ...p.automation, tools } } }));
+    const honorPreferred = async (_project, { preferred } = {}) => ({ mode: preferred?.mode || 'codex', model: null });
+    beforeEach(() => service.__setCastAndSetsDepsForTests(testDeps({
+      getSettings: async () => ({ imageGen: { codex: { enabled: true }, fal: { enabled: true } } }), resolveRoute: honorPreferred })));
+
+    it('queues the edit on an allowed edit-capable tool without rewriting the stored route', async () => {
+      const project = await ready();
+      const stored = project.castAndSets.route;
+      await setTools(project, ['image:fal']);
+      const count = jobs.length;
+      const sent = await requestEdit(await current(project.id));
+      expect(sent.status).toBe(202);
+      expect(jobs).toHaveLength(count + 1);
+      expect(jobs.at(-1).params.mode).toBe('fal');
+      const saved = await current(project.id);
+      expect(saved.castAndSets.images.character.edit.modelInput.route).toEqual({ mode: 'fal', model: null });
+      expect(saved.castAndSets.route).toEqual(stored);
+    });
+
+    it('refuses without queueing when no allowed tool can edit an input image', async () => {
+      const project = await ready();
+      await setTools(project, ['image:external']);
+      const count = jobs.length;
+      const refused = await requestEdit(await current(project.id));
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('CAST_SETS_EDIT_UNSUPPORTED');
+      expect(refused.body.error).toContain('external');
+      expect(jobs).toHaveLength(count);
+      expect((await current(project.id)).castAndSets.images.character.edit).toBeUndefined();
+    });
+
+    it('keeps the stored route while the tools still allow it', async () => {
+      const project = await ready();
+      await setTools(project, [`image:${project.castAndSets.route.mode}`, 'image:fal']);
+      expect((await requestEdit(await current(project.id))).status).toBe(202);
+      expect(jobs.at(-1).params.mode).toBe(project.castAndSets.route.mode);
+    });
   });
 });

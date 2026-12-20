@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import SearchField from '../ui/SearchField';
 import MusicVideoProjectCard from './MusicVideoProjectCard.jsx';
 import { groupMusicVideoProjects } from '../../lib/musicVideoProjectList.js';
 import { latestMusicVideoReviewDraft } from '../../../../server/lib/musicVideo/musicVideoReviewDraft.js';
@@ -30,14 +31,12 @@ export default function ProjectIndex({
         <h2 className="text-sm font-semibold uppercase tracking-wider text-port-text-muted">
           Projects ({summaries.hasMore ? `${projectGroups.length}+` : projectGroups.length})
         </h2>
-        <label htmlFor="mv-project-filter" className="sr-only">Filter projects by name</label>
-        <input
-          id="mv-project-filter"
-          type="search"
+        <SearchField
+          label="Filter projects by name"
           value={nameQuery}
-          onChange={(e) => onNameQueryChange(e.target.value)}
+          onChange={onNameQueryChange}
           placeholder="Filter by name…"
-          className="min-w-0 w-full sm:w-64 bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm"
+          className="min-w-0 sm:w-64"
         />
       </div>
       {!summaries.loaded && summaries.loading && <p className="text-sm text-port-text-muted">Searching projects…</p>}
