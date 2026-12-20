@@ -73,3 +73,37 @@ it('enables AI Plan when the shots are not kept in sync with the storyboard', ()
   expect(screen.getByRole('button', { name: /AI Plan/ }).disabled).toBe(false);
   expect(screen.queryByRole('note')).toBeNull();
 });
+
+it('re-plans only the picked sections, counting the shots it replaces and leaving locked ones', () => {
+  const onPlan = vi.fn();
+  const sections = [{ label: 'Intro', startSec: 0, endSec: 8 }, { label: 'Chorus', startSec: 8, endSec: 16 }, { label: 'Outro', startSec: 16, endSec: 24 }];
+  const boardShots = [
+    { sceneId: 'a', startSec: 0, endSec: 4 }, { sceneId: 'b', startSec: 4, endSec: 8 },
+    { sceneId: 'c', startSec: 8, endSec: 12 }, { sceneId: 'locked', startSec: 12, endSec: 16 },
+    { sceneId: 'd', startSec: 16, endSec: 24 }, { sceneId: 'untimed' },
+  ];
+  render(
+    <MemoryRouter>
+      <PlanActions project={{ id: 'mv-1', audioAnalysis: { sections }, scenes: boardShots }} readiness={{ storyboard: { shotLocks: { locked: 'locked' } } }}
+        busy={planBusy} onPlan={onPlan} onAutoArrange={vi.fn()} />
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: /AI Plan/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Replace…' }));
+  // Every section starts picked; the locked and untimed shots are not replaced.
+  expect(screen.getByRole('button', { name: 'Replace 4 shots' })).toBeTruthy();
+  expect(screen.getByText('Prompts, camera and references on replaced shots are rewritten. Locked shots are kept.')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('1. Intro'));
+  fireEvent.click(screen.getByLabelText('3. Outro'));
+  expect(screen.getByLabelText('2. Chorus').checked).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Replace 1 shot' }));
+  expect(onPlan).toHaveBeenCalledWith('replace', [1]);
+});
+
+it('disables Replace when no section is picked', () => {
+  renderPlan({ audioAnalysis: { sections: [{ label: 'Intro', startSec: 0, endSec: 8 }] }, scenes: [{ sceneId: 'a', startSec: 0, endSec: 4 }] });
+  fireEvent.click(screen.getByRole('button', { name: /AI Plan/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Replace…' }));
+  fireEvent.click(screen.getByLabelText('1. Intro'));
+  expect(screen.getByRole('button', { name: 'Replace 0 shots' }).disabled).toBe(true);
+});

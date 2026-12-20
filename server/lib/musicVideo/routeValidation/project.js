@@ -740,7 +740,14 @@ export const musicVideoPlanRequestSchema = z.object({
   effort: z.enum(EFFORT_LEVELS).optional(),
   // Required once the board has scenes (409 PLAN_MODE_REQUIRED otherwise).
   mode: z.enum(['replace', 'append']).optional(),
-}).strict();
+  // With `replace`: re-plan only these analyzed sections (#24589). The planner
+  // refuses an index the analysis does not have.
+  sectionIndexes: z.array(z.number().int().min(0).max(63)).min(1).max(64)
+    .refine((indexes) => new Set(indexes).size === indexes.length, { message: 'Section indexes must be unique' })
+    .optional(),
+}).strict().refine((body) => body.sectionIndexes === undefined || body.mode === 'replace', {
+  message: 'sectionIndexes needs mode "replace"', path: ['sectionIndexes'],
+});
 
 // Manual-tempo fallback (see services/musicVideo/audioAnalysis.js for why bpm
 // can come back null from auto-detection). `bpm` range is loosened from the

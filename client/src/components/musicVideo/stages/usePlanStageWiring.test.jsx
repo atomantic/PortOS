@@ -72,7 +72,7 @@ describe('MusicVideo auto-arrange', () => {
 });
 
 describe('MusicVideo AI Plan on a board that already has scenes (#10144)', () => {
-  const withScenes = { ...PROJECT_ANALYZED, scenes: [{ sceneId: 's1', order: 0, prompt: 'p' }, { sceneId: 's2', order: 1, prompt: 'q' }] };
+  const withScenes = { ...PROJECT_ANALYZED, scenes: [{ sceneId: 's1', order: 0, prompt: 'p', startSec: 0, endSec: 2 }, { sceneId: 's2', order: 1, prompt: 'q', startSec: 2, endSec: 3 }] };
 
   it('sends no plan request until the director chooses Replace or Add', async () => {
     planMusicVideoProject.mockClear();
@@ -81,6 +81,7 @@ describe('MusicVideo AI Plan on a board that already has scenes (#10144)', () =>
     await openStage('produce', false);
     await openDisclosure('Shot timing');
     fireEvent.click(await screen.findByRole('button', { name: /AI Plan/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace…' }));
     expect(await screen.findByRole('button', { name: /Replace 2 shots/ })).toBeTruthy();
     expect(planMusicVideoProject).not.toHaveBeenCalled();
 
@@ -88,8 +89,9 @@ describe('MusicVideo AI Plan on a board that already has scenes (#10144)', () =>
     expect(planMusicVideoProject).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /AI Plan/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace…' }));
     fireEvent.click(await screen.findByRole('button', { name: /Replace 2 shots/ }));
-    await waitFor(() => expect(planMusicVideoProject).toHaveBeenCalledWith(withScenes.id, { seedPrompts: true, mode: 'replace' }, { silent: true }));
+    await waitFor(() => expect(planMusicVideoProject).toHaveBeenCalledWith(withScenes.id, { seedPrompts: true, mode: 'replace', sectionIndexes: [0] }, { silent: true }));
   });
 });
 

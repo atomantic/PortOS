@@ -104,6 +104,16 @@ MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.
 
+**AI Plan** cuts shots per analyzed section. On a board that already has shots,
+choose **Add to board** or **Replace…**. Replace asks which sections to re-plan
+(every section by default) and shows how many shots it will replace: the shots
+whose midpoint falls in a chosen section. Their prompts, camera and references
+are rewritten, and a shot whose time span is reused keeps its id, takes and
+picked media. Locked shots and every shot outside the chosen sections stay as
+they are. **Undo** restores the board as it was before the re-plan. Through the
+API, `POST /api/music-video/:id/plan` with `mode: "replace"` takes optional
+`sectionIndexes`; without them the whole song is re-planned.
+
 Save the visual guide and art direction before approving the storyboard. Include
 the timed choreography and energy plan in motion language, then record action,
 staging, camera, transitions and lyric anchors on the corresponding shots. Bind
