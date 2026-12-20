@@ -80,6 +80,7 @@ describe('projectsFile backend', () => {
     expect((await file.listProjects())[0].productionReview).toEqual(review);
     expect((await file.listProjectPage()).items[0].productionReview).toEqual(review);
     expect((await file.getProject(project.id)).productionReview).toEqual(review);
+    expect((await file.getProject(project.id, { summary: true })).productionReview).toEqual({ approvals: review.approvals });
   });
 
   it('updates project metadata', async () => {

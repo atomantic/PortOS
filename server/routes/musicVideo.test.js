@@ -336,7 +336,7 @@ describe('musicVideo routes', () => {
     });
     const detail = await request(app).get(`/api/music-video/${winner.id}`);
     expect(detail.status).toBe(200);
-    expect(svc.getProject).toHaveBeenCalledWith('mv-new');
+    expect(svc.getProject).toHaveBeenCalledWith('mv-new', { summary: true });
     expect(detail.body.midiTranscription).toEqual({ ...winner.midiTranscription, notes: [1, 2] });
   });
 
