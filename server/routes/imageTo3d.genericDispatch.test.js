@@ -67,6 +67,8 @@ import routes from './imageTo3d.js';
 
 const makeApp = () => {
   const app = express();
+  // A local operator on a password-free install, so status reads run the real probes.
+  app.use((req, _res, next) => { req.portosAuthContext = { enabled: false, method: 'none' }; next(); });
   app.use(express.json());
   app.use('/api/image-to-3d', routes);
   app.use(errorMiddleware);

@@ -1,5 +1,5 @@
 import { createServer, request as httpRequest } from 'node:http';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
@@ -70,6 +70,13 @@ vi.mock('../services/imageTo3d/models.js', () => ({
   USDZ_MAX_BYTES: 64 * 1024 * 1024,
 }));
 
+// Pinned to a password-free install so loopback-vs-remote decides host control.
+vi.mock('../services/auth.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  isAuthEnabled: vi.fn().mockResolvedValue(false),
+}));
+
+import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import * as targets from '../services/imageTo3d/targets.js';
 import * as trellis2 from '../services/imageTo3d/trellis2.js';
 import * as models from '../services/imageTo3d/models.js';
@@ -80,6 +87,8 @@ import routes from './imageTo3d.js';
 
 const makeApp = () => {
   const app = express();
+  // A local operator on a password-free install, so status reads run the real probes.
+  app.use((req, _res, next) => { req.portosAuthContext = { enabled: false, method: 'none' }; next(); });
   app.use(express.json());
   app.use('/api/image-to-3d', routes);
   app.use(errorMiddleware);
@@ -238,6 +247,66 @@ describe('image-to-3d routes', () => {
     const res = await request(makeApp()).get('/api/image-to-3d/targets');
     expect(res.body.targets[0].textureBake).toBeUndefined();
     expect(trellis2.probeTrellis2TextureBake).not.toHaveBeenCalled();
+  });
+});
+
+// #24478: open target-status reads must not spawn python / xcrun / xcode-select probes.
+describe('image-to-3d target status host-control gating (#24478)', () => {
+  const buildGatedApp = (remoteAddress) => {
+    const app = express();
+    app.use((req, _res, next) => {
+      Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress });
+      next();
+    });
+    app.use(authGate, hostControlRouteGate);
+    app.use(express.json());
+    app.use('/api/image-to-3d', routes);
+    app.use(errorMiddleware);
+    return app;
+  };
+  const remote = () => buildGatedApp('192.0.2.10');
+  const local = () => buildGatedApp('127.0.0.1');
+  const degraded = { quality: 'fallback', missing: ['mtldiffrast'], degradedQuality: [], modules: {}, help: 'fix it' };
+
+  beforeEach(() => {
+    trellis2.probeTrellis2TextureBake.mockClear();
+    trellis2.isTrellis2Installed.mockReturnValue(true);
+    trellis2.probeTrellis2TextureBake.mockResolvedValue(degraded);
+  });
+  afterEach(() => {
+    trellis2.isTrellis2Installed.mockReset().mockReturnValue(false);
+    trellis2.probeTrellis2TextureBake.mockReset().mockResolvedValue({ quality: 'metal', modules: {}, missing: [], degradedQuality: [] });
+  });
+
+  it('refuses a remote password-free GET /targets/:id/install and never probes', async () => {
+    const res = await request(remote()).get('/api/image-to-3d/targets/trellis2/install');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+    expect(trellis2.probeTrellis2TextureBake).not.toHaveBeenCalled();
+  });
+
+  it('serves a remote GET /targets without probing and replays the last local probe', async () => {
+    const cold = await request(remote()).get('/api/image-to-3d/targets');
+    expect(cold.status).toBe(200);
+    expect(cold.body.targets[0]).toMatchObject({ id: 'trellis2', installed: true });
+    expect(trellis2.probeTrellis2TextureBake).not.toHaveBeenCalled();
+
+    const local1 = await request(local()).get('/api/image-to-3d/targets');
+    expect(local1.body.targets[0].textureBake).toMatchObject({ quality: 'fallback', help: 'fix it' });
+    expect(trellis2.probeTrellis2TextureBake).toHaveBeenCalledTimes(1);
+
+    const warm = await request(remote()).get('/api/image-to-3d/targets');
+    expect(warm.body.targets[0].textureBake).toMatchObject({ quality: 'fallback' });
+    expect(trellis2.probeTrellis2TextureBake).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps full diagnostics on both routes for a local caller', async () => {
+    const list = await request(local()).get('/api/image-to-3d/targets');
+    expect(list.body.targets[0].textureBake).toMatchObject({ quality: 'fallback' });
+    const install = await request(local()).get('/api/image-to-3d/targets/trellis2/install');
+    expect(install.status).toBe(200);
+    expect(install.body.target.textureBake).toMatchObject({ quality: 'fallback' });
+    expect(trellis2.probeTrellis2TextureBake).toHaveBeenCalledTimes(2);
   });
 });
 

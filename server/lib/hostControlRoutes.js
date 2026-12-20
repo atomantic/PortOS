@@ -345,6 +345,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/image-gen/setup/python',
   'GET /api/image-gen/setup/flux2-status',
   'GET /api/image-gen/setup/flux2-install',
+  // Installed targets probe host python, xcrun and xcode-select per request (#24478).
+  'GET /api/image-to-3d/targets/:targetId/install',
   'GET /api/video-gen/status',
   'GET /api/video-gen/runway-creative/status',
   'GET /api/video-gen/setup/runtime-status',
