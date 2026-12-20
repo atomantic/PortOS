@@ -437,6 +437,22 @@ describe('publishing kit build (#9281)', () => {
     await vi.waitFor(() => expect(existsSync(join(PATHS.videos, first.exports[0].filename))).toBe(false));
   });
 
+  it.skipIf(!ffmpeg)('times the captions and chapters to a final that opens with a cold open', { timeout: 120000 }, async () => {
+    const id = await renderedProject();
+    const { loadHistory } = await import('../videoGen/history.js');
+    await saveHistory((await loadHistory()).map((row) => (row.id === 'render-1' ? { ...row, songStartSec: 12 } : row)));
+    await kit.startPublishKitBuild(id);
+    await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).toBeTruthy(), { timeout: 90000, interval: 250 });
+    const built = (await projects.getProject(id)).publishKit;
+    expect(built.chapters).toEqual([
+      { startSec: 0, label: 'Cold open' }, { startSec: 12, label: 'first verse line' }, { startSec: 24, label: 'the chorus line' }, { startSec: 36, label: 'last words' },
+    ]);
+    const srt = await readFile(join(PATHS.videos, built.captionsFilename), 'utf8');
+    expect(srt).toContain('00:00:13,000 --> ');
+    expect(srt).toContain('00:00:25,000 --> ');
+    expect(srt).not.toContain('00:00:01,000 --> ');
+  });
+
   // A document project whose final render was made from its current composition.
   const documentRendered = async () => {
     const id = await renderedProject();
@@ -763,6 +779,19 @@ describe('publishing kit copy (#9281)', () => {
     expect(saved.copy.youtube.title).toBe(replaceEdited ? 'Drafted' : 'My title');
     if (replaceEdited) expect(Date.parse(saved.copyDraftedAt)).toBeGreaterThanOrEqual(Date.parse(saved.copyEditedAt));
     else expect(saved.copyDraftedAt).toBeUndefined();
+  });
+
+  it('times the chapters in the draft prompt to the final\'s cold open', async () => {
+    const { id } = await projects.createProject({ name: 'Example Song' });
+    await saveHistory([{ id: 'render-lead', filename: 'lead.mp4', songStartSec: 12 }]);
+    await projects.mutateProjectRecord(id, (current) => ({ project: {
+      ...current, renderHistoryId: 'render-lead',
+      scenes: [scene(0, 12, 'Verse 1'), scene(12, 24, 'Chorus 1'), scene(24, 36, 'Outro')],
+      lyricCues: [cue('first verse line', 1, 4), cue('the chorus line', 13, 16), cue('last words', 25, 28)],
+    } }));
+    const deps = { platforms: ALL_ON, history: {}, runner: runner(JSON.stringify({ youtube: { title: 'T' } })) };
+    await kit.draftPublishKitCopy(id, { include: { chapters: true } }, deps);
+    expect(deps.runner.runPromptThroughProvider.mock.calls[0][0].prompt).toContain('0:00 Cold open\n0:12 first verse line\n0:24 the chorus line\n0:36 last words');
   });
 
   it('keeps notes and a cleared link saved during drafting and applies the unchanged link and posts', async () => {

@@ -10,11 +10,15 @@ import { round3 } from '../../lib/primitives/roundNumber.js';
 
 const finite = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : null);
 
+// Seconds of cold open before the song in the final; lyric and section times are on the song's own clock.
+const leadOffset = (leadSec) => Math.max(0, finite(leadSec) ?? 0);
+
 // YouTube only turns a description's timestamps into chapters when the first
 // is 0:00, there are at least three, and each runs at least 10 seconds.
 export const MIN_CHAPTER_SEC = 10;
 const MIN_CHAPTERS = 3;
 const MAX_LABEL = 45;
+const COLD_OPEN_LABEL = 'Cold open';
 
 function timedLines(project) {
   return (project?.lyricCues || [])
@@ -53,9 +57,12 @@ function sectionRuns(project) {
  * `[{ startSec, label }]` YouTube chapters: each section titled by its first
  * sung line (else its section name), sections shorter than 10 s folded into
  * the one before (a short opener folds forward), the first forced to 0:00.
- * Empty when the song can't make the three chapters YouTube requires.
+ * `leadSec` is the final's cold open: times shift by it, and a lead of at
+ * least 10 s is its own first chapter (a shorter one joins the first song
+ * chapter). Empty when the video can't make the three chapters YouTube requires.
  */
-export function buildChapters(project) {
+export function buildChapters(project, { leadSec = 0 } = {}) {
+  const lead = leadOffset(leadSec);
   const lines = timedLines(project);
   const runs = sectionRuns(project).map((run, i) => {
     const line = lines.find((l) => l.startSec >= run.startSec - 1e-6 && l.startSec < run.endSec);
@@ -72,9 +79,13 @@ export function buildChapters(project) {
     merged[1].startSec = merged[0].startSec;
     merged.shift();
   }
-  if (merged.length < MIN_CHAPTERS) return [];
+  const coldOpen = lead >= MIN_CHAPTER_SEC;
+  if (merged.length + (coldOpen ? 1 : 0) < MIN_CHAPTERS) return [];
   merged[0].startSec = 0;
-  return merged.map(({ startSec, label }) => ({ startSec: round3(startSec), label }));
+  const chapters = merged.map(({ startSec, label }) => ({ startSec: round3(startSec + lead), label }));
+  if (coldOpen) chapters.unshift({ startSec: 0, label: COLD_OPEN_LABEL });
+  else if (lead > 0) chapters[0].startSec = 0;
+  return chapters;
 }
 
 function formatChapterTime(sec) {
@@ -97,8 +108,9 @@ const srtTime = (sec) => {
 const MIN_CUE_SEC = 0.9;
 const CUE_GAP_SEC = 0.02;
 
-/** The timed lyrics as SubRip captions, or null when nothing is timed. */
-export function buildSrt(project) {
+/** The timed lyrics as SubRip captions (shifted by the final's cold open `leadSec`), or null when nothing is timed. */
+export function buildSrt(project, { leadSec = 0 } = {}) {
+  const lead = leadOffset(leadSec);
   const lines = timedLines(project);
   if (!lines.length) return null;
   const cues = lines.map((line, i) => {
@@ -107,7 +119,7 @@ export function buildSrt(project) {
     if (next && next.startSec > line.startSec + 0.3) end = Math.min(end, next.startSec - CUE_GAP_SEC);
     return { ...line, endSec: Math.max(end, line.startSec + 0.3) };
   });
-  return `${cues.map((c, i) => `${i + 1}\n${srtTime(c.startSec)} --> ${srtTime(c.endSec)}\n${c.text}\n`).join('\n')}`;
+  return `${cues.map((c, i) => `${i + 1}\n${srtTime(c.startSec + lead)} --> ${srtTime(c.endSec + lead)}\n${c.text}\n`).join('\n')}`;
 }
 
 // ---- per-platform copy (one user-triggered LLM call) ----
@@ -196,11 +208,11 @@ function stripHashtags(text) {
  * of earlier posts (`{ platform, reception, notes }`), so the copy leans
  * toward what landed and away from what didn't.
  */
-export function buildPublishCopyPrompt(project, { notes = '', spentUsd = null, links = {}, platforms = PUBLISH_PLATFORMS, lessons = [], include, length } = {}) {
+export function buildPublishCopyPrompt(project, { notes = '', spentUsd = null, links = {}, platforms = PUBLISH_PLATFORMS, lessons = [], include, length, leadSec = 0 } = {}) {
   const options = normalizeCopyOptions({ include, length });
   const { include: inc } = options;
   const lyrics = inc.lyrics ? timedLines(project).map((l) => l.text).join('\n') : '';
-  const chapters = inc.chapters ? chaptersText(buildChapters(project)) : '';
+  const chapters = inc.chapters ? chaptersText(buildChapters(project, { leadSec })) : '';
   const facts = [
     inc.title && project?.name ? `Song title: ${project.name}` : null,
     inc.spend && spentUsd != null ? `Video generation spend: $${Number(spentUsd).toFixed(2)}` : null,

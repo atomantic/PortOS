@@ -36,6 +36,7 @@ import { admittedRenderMap } from '../renderActivity.js';
 import { pickThumbnailFrames, scoreThumbnailFrame, thumbnailCandidates } from './thumbnailFrames.js';
 
 import { resolveRenderVideoFile } from './render/finalRenderFile.js';
+import { getHistoryItem } from '../videoGen/history.js';
 
 const projectBuilds = admittedRenderMap('music-video-publish-kit', { noun: 'publishing kit build', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` });
 // 9:16 canvas: the full frame fitted to width over a blurred, cover-scaled copy of itself, so edge text is never cropped.
@@ -317,7 +318,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     }
     const thumbnails = pickThumbnailFrames(scored).map((c) => c.name);
     await Promise.all(scored.filter((c) => !thumbnails.includes(c.name)).map((c) => unlink(join(PATHS.videoThumbnails, c.name)).catch(() => {})));
-    const srt = buildSrt(project);
+    const srt = buildSrt(project, { leadSec: entry.songStartSec });
     const captionsFilename = srt ? `${stem}-captions.srt` : null;
     if (srt) {
       const path = join(PATHS.videos, captionsFilename);
@@ -345,7 +346,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
           thumbnails,
           thumbnail: thumbnails.includes(kit.thumbnail) ? kit.thumbnail : (thumbnails[0] || null),
           captionsFilename,
-          chapters: buildChapters(current),
+          chapters: buildChapters(current, { leadSec: entry.songStartSec }),
         } } };
       });
       if (signal.aborted) return;
@@ -597,7 +598,9 @@ export async function draftPublishKitCopy(projectId, { providerId = null, model 
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   if (!provider) throw kitError(503, 'NO_PROVIDER', 'No AI provider is available to draft the copy');
   const options = normalizeCopyOptions({ include, length });
-  const prompt = buildPublishCopyPrompt(project, { notes, spentUsd: spentUsd(project), links, platforms, lessons, ...options });
+  // Chapters in the prompt are timed to the final the posts will sit beside.
+  const leadSec = options.include.chapters && project.renderHistoryId ? (await getHistoryItem(project.renderHistoryId).catch(() => null))?.songStartSec : 0;
+  const prompt = buildPublishCopyPrompt(project, { notes, spentUsd: spentUsd(project), links, platforms, lessons, leadSec, ...options });
   const { text } = await runPromptThroughProvider({ provider, model: selectedModel, prompt, source: 'music-video-publish-copy' });
   const copy = parsePublishCopy(text, platforms, { hashtags: options.include.hashtags });
   if (!copy) throw kitError(502, 'PUBLISH_COPY_UNPARSEABLE', 'The copy draft came back without usable JSON — try again or another model');
