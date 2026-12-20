@@ -46,7 +46,7 @@ function StillRow({ shot, onOpenShot }) {
 /**
  * `scenes` are the plan's shots, `stableIds` the ones with their own SHOT note (a take can only be
  * filed under those), `revision` the saved draft `{ id, contentHash }`. `blocked` names why the batch
- * is unavailable (unsaved text). `onQueued(jobs)` receives `[{ jobId, shotId }]`; `onOpenShot(shot)` selects a shot.
+ * is unavailable (unsaved text). `onQueued(jobs)` receives `[{ jobId, shotId, draftId }]`; `onOpenShot(shot)` selects a shot.
  */
 export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot }) {
   const [open, setOpen] = useState(null);
@@ -84,7 +84,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
     setSubmitting(true);
     try {
       const result = await queueFilmStills(workId, input, { silent: true });
-      onQueued(result.jobs);
+      onQueued(result.jobs.map((job) => ({ draftId: result.draftId, ...job })));
       toast.success(`Queued ${plural(result.jobs.length, 'still')}`);
       close();
     } catch (error) {
