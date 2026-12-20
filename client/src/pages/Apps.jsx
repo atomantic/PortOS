@@ -92,11 +92,11 @@ export default function Apps() {
       return changed;
     },
   });
-  const { data: qualityByApp, loading: qualityLoading } = useSocketResource(fetchQualitySummaries, { events: APP_EVENTS });
+  const { data: qualityByApp, loading: qualityLoading, error: qualityError, refetch: refetchQuality } = useSocketResource(fetchQualitySummaries, { events: APP_EVENTS });
   const apps = data ?? [];
   const retry = async () => {
     setRetrying(true);
-    await fetchApps();
+    await Promise.all([fetchApps(), refetchQuality()]);
     setRetrying(false);
   };
 
@@ -209,7 +209,7 @@ export default function Apps() {
                 type="button"
                 aria-pressed={showArchived}
                 onClick={() => setShowArchived(!showArchived)}
-                className={`px-3 py-2 rounded-lg text-sm flex items-center gap-2 transition-colors ${
+                className={`px-3 py-2 min-h-[44px] rounded-lg text-sm flex items-center gap-2 transition-colors ${
                   showArchived
                     ? 'bg-port-warning/20 text-port-warning border border-port-warning/30'
                     : 'bg-port-border text-gray-400 hover:text-white'
@@ -230,6 +230,22 @@ export default function Apps() {
       />
 
       <div className="flex-1 min-h-0 overflow-auto p-4 md:p-6">
+        {qualityError && !loadError && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 text-sm">
+            <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-port-warning" />
+            <span className="min-w-0 flex-1 text-gray-300">Quality scores could not be loaded.</span>
+            <button
+              onClick={() => retry()}
+              disabled={retrying}
+              aria-busy={retrying}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-port-border px-3 py-1.5 text-xs text-white hover:bg-port-border/80 disabled:opacity-50"
+            >
+              <RefreshCw size={14} aria-hidden="true" className={retrying ? 'animate-spin' : ''} />
+              {retrying ? 'Retrying…' : 'Retry'}
+            </button>
+          </div>
+        )}
+
         {loadError && (
           <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 p-3 text-sm">
             <AlertTriangle size={16} aria-hidden="true" className="shrink-0 text-port-warning" />

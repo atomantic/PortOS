@@ -1,6 +1,6 @@
 import { openExternalUrl } from '../../lib/openExternalUrl.js';
 import { Suspense, useState, useEffect, useCallback, useMemo } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from '../../lib/router/index.js';
+import { Link, useParams, useNavigate, useSearchParams, useLocation } from '../../lib/router/index.js';
 import {
   ArrowLeft, ExternalLink, Gamepad2, Hammer, RefreshCw,
   Pencil, AlertTriangle, Sparkles, LayoutDashboard, Zap, Dog, FileText, GitBranch,
@@ -86,6 +86,7 @@ function AppDetail() {
   const { appId, tab } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const activeTab = tab || 'overview';
 
   // PM2 process whose live output the desktop launch panel is tailing (null = hidden).
@@ -248,6 +249,13 @@ function AppDetail() {
       : globalFeature?.enabled;
     return isAppFeatureEnabled(app, entry.feature, globalEnabled);
   }), [app, availableTabs, instanceFeatures, instanceFeaturesError]);
+
+  // Normalize a bogus/structurally unavailable /apps/:id/:tab segment; feature-gated tabs stay in availableTabs so bookmarks survive.
+  useEffect(() => {
+    if (app && tab && !availableTabs.some(entry => entry.id === tab)) {
+      navigate(`/apps/${appId}/overview${location.search}`, { replace: true });
+    }
+  }, [app, tab, availableTabs, appId, navigate, location.search]);
 
   if (loading) {
     return (
@@ -535,7 +543,7 @@ function AppDetail() {
           mobileCompact
           ariaLabel="App sections"
           controlsIdPrefix="app-detail-tabpanel"
-          className="mt-4 -mb-4"
+          className="mt-4 -mb-3 sm:-mb-4"
         />
       </div>
 

@@ -53,13 +53,13 @@ export default function AppQualityHistory({ appId, categories = [] }) {
   return (
     // Embedded in the quality card: the category select doubles as the chart title.
     <section aria-label="Quality over time" className="space-y-2 min-w-0">
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <label htmlFor="quality-history-category" className="sr-only">Category</label>
-        <select id="quality-history-category" className="min-w-0 flex-1 truncate bg-port-bg border border-port-border rounded px-1.5 py-1 text-sm font-medium" value={category} onChange={e => change('qualityCategory', e.target.value)}>
+        <select id="quality-history-category" className="min-w-[10rem] flex-1 truncate pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded px-1.5 py-1 text-sm font-medium" value={category} onChange={e => change('qualityCategory', e.target.value)}>
           <option value="overall">Overall</option>{allCategories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
         <label htmlFor="quality-period" className="sr-only">Period</label>
-        <select id="quality-period" className="shrink-0 bg-port-bg border border-port-border rounded px-1 py-1 text-xs" value={days} onChange={e => change('qualityDays', e.target.value)}>
+        <select id="quality-period" className="shrink-0 pointer-coarse:min-h-11 bg-port-bg border border-port-border rounded px-1 py-1 text-xs" value={days} onChange={e => change('qualityDays', e.target.value)}>
           <option value="30">30d</option><option value="90">90d</option><option value="365">1y</option>
         </select>
         <InfoTooltip label="About quality history" placement="below" align="end" width={288}>
@@ -103,8 +103,8 @@ export default function AppQualityHistory({ appId, categories = [] }) {
         </div>
         {/* Always readable by screen readers as the chart's data; shown on request so the categories stay above the fold. */}
         <div className={showValues ? 'max-h-64 overflow-auto' : 'sr-only'}><table className="w-full text-left text-xs">
-          <thead><tr><th>Date (UTC)</th><th>Score</th><th>Evidence</th></tr></thead>
-          <tbody>{points.map(point => <tr key={point.date}><th scope="row" className="py-1 font-normal">{point.date}</th><td>{point.value == null ? '—' : `${point.value}/100`}</td><td>{point.evidence}</td></tr>)}</tbody>
+          <thead className="sticky top-0 bg-port-card"><tr><th className="pr-3">Date (UTC)</th><th className="pr-3">Score</th><th>Evidence</th></tr></thead>
+          <tbody>{[...points].reverse().map(point => <tr key={point.date}><th scope="row" className="py-1 pr-3 font-normal tabular-nums">{point.date}</th><td className="pr-3 tabular-nums">{point.value == null ? '—' : `${point.value}/100`}</td><td>{point.evidence}</td></tr>)}</tbody>
         </table></div>
       </>)}
     </section>
