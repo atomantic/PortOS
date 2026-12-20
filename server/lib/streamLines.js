@@ -11,16 +11,34 @@ const DEFAULT_SPLIT_RE = /\r?\n/;
 // Clamp so a stream that never emits a separator (a child writing megabytes with no newline) can't grow the carry buffer without bound: at the threshold the oversized carry is flushed as a line and reset.
 const DEFAULT_MAX_CARRY = 1 << 20; // 1 MiB
 
-export function createLineReader(onLine, { splitRe = DEFAULT_SPLIT_RE, maxCarry = DEFAULT_MAX_CARRY } = {}) {
+// `onOverflow(length)` is for protocol readers, where a cut-up line is a corrupt frame rather than harmless log text: when set, an oversized carry is NOT emitted. It is discarded up to the next separator and `onOverflow` fires once for the run, so the next complete line parses normally.
+export function createLineReader(onLine, { splitRe = DEFAULT_SPLIT_RE, maxCarry = DEFAULT_MAX_CARRY, onOverflow } = {}) {
   const decoder = new StringDecoder('utf8');
   let carry = '';
+  let discarding = false;
 
   const push = (chunk) => {
     carry += typeof chunk === 'string' ? chunk : decoder.write(chunk);
     const lines = carry.split(splitRe);
     carry = lines.pop() ?? '';
+    if (discarding) {
+      // The first segment is the tail of the oversized line; drop it. Segments after it are whole lines.
+      if (lines.length === 0) {
+        carry = '';
+        return;
+      }
+      lines.shift();
+      discarding = false;
+    }
     for (const line of lines) onLine(line);
     if (carry.length > maxCarry) {
+      if (onOverflow) {
+        const length = carry.length;
+        carry = '';
+        discarding = true;
+        onOverflow(length);
+        return;
+      }
       // Safety valve: no separator within maxCarry chars; emit what we have as a line, then reset.
       const oversized = carry;
       carry = '';
@@ -31,6 +49,7 @@ export function createLineReader(onLine, { splitRe = DEFAULT_SPLIT_RE, maxCarry 
   const flush = () => {
     // Drain bytes the decoder holds for an incomplete multibyte sequence (a no-op when only strings were pushed).
     carry += decoder.end();
+    if (discarding) carry = '';
     if (carry.length === 0) return;
     const line = carry;
     carry = '';

@@ -38,6 +38,8 @@ const {
   stopCodexAppServer,
 } = await import('./codexAppServer.js');
 
+const { call } = await import('./codexAppServer/transport.js');
+
 const READY_ACCOUNT = { account: { type: 'chatgpt', planType: 'pro' } };
 
 /**
@@ -535,5 +537,53 @@ describe('failure paths settle exactly once', () => {
   it('is a no-op on shutdown when nothing was ever spawned', async () => {
     await expect(stopCodexAppServer()).resolves.toBeUndefined();
     expect(spawn).not.toHaveBeenCalled();
+  });
+});
+
+describe('large replies', () => {
+  // Handshake first, then hand back the pending call and the request frame it wrote.
+  const request = async (method) => {
+    const pending = call(method, {}, 5000);
+    pending.catch(() => {});
+    let frame = null;
+    await vi.waitFor(() => { frame = child.take(method); expect(frame).toBeTruthy(); });
+    return { pending, frame };
+  };
+  const connected = async () => {
+    const warm = call('ping', {}, 5000);
+    await vi.waitFor(() => expect(child.take('initialize')).toBeTruthy());
+    child.reply(child.lastRequest('initialize'), {});
+    await vi.waitFor(() => expect(child.take('ping')).toBeTruthy());
+    child.reply(child.lastRequest('ping'), {});
+    await warm;
+  };
+  const feedInChunks = (text, size) => {
+    for (let i = 0; i < text.length; i += size) child.stdout.emit('data', text.slice(i, i + size));
+  };
+
+  it('resolves a 5 MiB reply delivered in 64 KiB chunks', async () => {
+    await connected();
+    const { pending, frame } = await request('thread/list');
+    const body = JSON.stringify({ jsonrpc: '2.0', id: frame.id, result: { data: [{ preview: 'x'.repeat(5 << 20) }] } });
+    feedInChunks(`${body}\n`, 64 << 10);
+    const result = await pending;
+    expect(result.data[0].preview).toHaveLength(5 << 20);
+  });
+
+  it('rejects every pending request with a typed error when a reply passes the frame limit', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await connected();
+    const first = await request('thread/list');
+    const second = await request('thread/read');
+    const outcomes = Promise.allSettled([first.pending, second.pending]);
+    feedInChunks('x'.repeat(65 << 20), 8 << 20);
+    for (const row of await outcomes) {
+      expect(row.status).toBe('rejected');
+      expect(row.reason.code).toBe(CODEX_ERROR_CODES.protocol);
+      expect(row.reason.message).toMatch(/over 64 MiB/);
+    }
+    expect(errors.mock.calls.some(([m]) => /could not parse/.test(String(m)))).toBe(false);
+    expect(killProcessTree).toHaveBeenCalled();
+    errors.mockRestore();
   });
 });

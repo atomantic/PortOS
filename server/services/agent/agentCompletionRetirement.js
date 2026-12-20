@@ -76,7 +76,7 @@ export function createCompletionRetirement({
       // Native archive is optional and never changes the delivery verdict.
       if (agent.metadata?.codexArchiveBinding && !agent.metadata.codexArchivedAt) {
         await import('./codexCompletedChat.js').then(({ archiveCompletedCodexAgent }) => archiveCompletedCodexAgent(agent, result))
-          .catch(() => emitLog('info', `Codex chat archive deferred for ${agentId}`, { agentId }));
+          .catch(error => emitLog('info', `Codex chat archive deferred for ${agentId}: ${error.message}`, { agentId }));
       }
       return result;
     }));
