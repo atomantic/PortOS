@@ -7,7 +7,7 @@ import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import { selectedPerformanceInstruction } from '../../lib/musicVideoShotTiming.js';
 import EndingCanvas from './EndingCanvas.jsx';
 import PreviewVideo from './PreviewVideo.jsx';
-import { sceneFrameFit } from './scene/SceneFrameFit.jsx';
+import { sceneFrameFit, sceneMirrorStyle } from './scene/SceneFrameFit.jsx';
 import TransitionGlitch from './TransitionGlitch.jsx';
 import WipeOverlay from './WipeOverlay.jsx';
 import ExactDocumentFrame from './document/ExactDocumentFrame.jsx';
@@ -137,6 +137,7 @@ function ShotClip({ scene, audioRef, time, current, preload = 'auto', src: given
       aria-hidden={current ? undefined : true}
       data-ready={ready ? 'true' : 'false'}
       data-document-scene={scene.sceneId}
+      style={given ? undefined : sceneMirrorStyle(scene)}
       className={`pointer-events-none absolute inset-0 h-full w-full ${fit === 'fill' ? 'object-cover' : 'object-contain'} ${fit === 'black' ? 'bg-black' : ''} ${current && ready ? 'opacity-100' : 'opacity-0'}`}
     />
   );
@@ -156,13 +157,16 @@ function StillShot({ scene, projectId, audioRef, time, effect = null, fps, beats
   return (
     <div className="h-full w-full overflow-hidden">
       <div ref={ref} data-testid="animatic-still" className="h-full w-full">
-        {effect || sequence ? (
-          <ImageEffectStill src={imageUrl(scene.referenceImageId)} imageUrl={imageUrl} effect={effect} sequence={sequence}
-            endSrc={scene.endImageId ? imageUrl(scene.endImageId) : null}
-            startSec={startSec} time={time} playing={!!audioRef.current && !audioRef.current.paused} getTime={getTime} fps={fps} />
-        ) : (
-          <img src={shotImageUrl(projectId, scene, scene.referenceImageId)} alt="" className="h-full w-full object-cover" />
-        )}
+        {/* The flip sits inside the camera move, as the render flips the picture before it moves. */}
+        <div className="h-full w-full" style={sceneMirrorStyle(scene)} data-testid="animatic-still-picture">
+          {effect || sequence ? (
+            <ImageEffectStill src={imageUrl(scene.referenceImageId)} imageUrl={imageUrl} effect={effect} sequence={sequence}
+              endSrc={scene.endImageId ? imageUrl(scene.endImageId) : null}
+              startSec={startSec} time={time} playing={!!audioRef.current && !audioRef.current.paused} getTime={getTime} fps={fps} />
+          ) : (
+            <img src={shotImageUrl(projectId, scene, scene.referenceImageId)} alt="" className="h-full w-full object-cover" />
+          )}
+        </div>
       </div>
     </div>
   );
@@ -208,7 +212,7 @@ function ToggleClip({ scene, projectId, toggle, audioRef, time, layered, fps, be
     return (
       <PreviewVideo key={src} videoRef={mediaRef} audioRef={audioRef} active={time >= toggle.windowStartSec && time < toggle.cutSec}
         src={src} muted playsInline preload={touched ? 'auto' : 'none'} onLoadedMetadata={() => apply(audioRef.current?.currentTime || 0)}
-        data-testid="beat-toggle-clip" style={{ opacity: 0 }} className={className} />
+        data-testid="beat-toggle-clip" style={{ opacity: 0, ...sceneMirrorStyle(scene) }} className={className} />
     );
   }
   if (!scene.referenceImageId && !scenePhotoSequence(scene)?.imageIds.length) return null;
@@ -220,7 +224,7 @@ function ToggleClip({ scene, projectId, toggle, audioRef, time, layered, fps, be
       </div>
     );
   }
-  return <img ref={mediaRef} src={shotImageUrl(projectId, scene, scene.referenceImageId)} alt="" data-testid="beat-toggle-clip" style={{ opacity: 0 }} className={className} />;
+  return <img ref={mediaRef} src={shotImageUrl(projectId, scene, scene.referenceImageId)} alt="" data-testid="beat-toggle-clip" style={{ opacity: 0, ...sceneMirrorStyle(scene) }} className={className} />;
 }
 
 function FadeBlack({ fade, audioRef, time }) {
@@ -260,7 +264,7 @@ function AnimaticBasePicture({ project, film, shot, filmGap, filmClip, picture, 
     // Behind a VHS-edged clip the still stands in, blurred and faded, for the render's blur of the clip.
     return (
       <ShotColorMatchFrame project={project} scene={picture}>
-        <img src={shotImageUrl(project?.id, picture, picture.referenceImageId)} alt=""
+        <img src={shotImageUrl(project?.id, picture, picture.referenceImageId)} alt="" style={sceneMirrorStyle(picture)}
           className={`h-full w-full ${vhsEdges ? 'object-cover blur-md saturate-50 brightness-75' : stillEdges ? 'object-cover' : 'object-contain'}`} />
       </ShotColorMatchFrame>
     );

@@ -438,6 +438,29 @@ describe('reverse a shot\'s clip', () => {
   });
 });
 
+describe('mirror a shot', () => {
+  // Uniquely catches Mirror saving the wrong shape, or the source clip preview not matching the flipped render.
+  it('saves Mirror as a shot setting and flips the source clip preview, also on a lip-sync shot', () => {
+    const onSave = vi.fn();
+    function Harness({ initial }) {
+      const [scene, setScene] = useState(initial);
+      return <SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
+    }
+    const { unmount } = render(<Harness initial={{ sceneId: 's1', videoHistoryId: 'clip-1', startSec: 0, endSec: 4, takes: [] }} />);
+    const preview = () => screen.getByLabelText('Scene clip preview video');
+    expect(preview().style.transform).toBe('');
+    fireEvent.click(screen.getByLabelText(/^Mirror/));
+    expect(onSave).toHaveBeenLastCalledWith('s1', { mirror: true });
+    expect(preview().style.transform).toBe('scaleX(-1)');
+    fireEvent.click(screen.getByLabelText(/^Mirror/));
+    expect(onSave).toHaveBeenLastCalledWith('s1', { mirror: null });
+    expect(preview().style.transform).toBe('');
+    unmount();
+    render(<Harness initial={{ sceneId: 's2', videoHistoryId: 'clip-1', shotMode: 'performance', startSec: 0, endSec: 4, takes: [] }} />);
+    expect(screen.getByLabelText(/^Mirror/)).toBeTruthy();
+  });
+});
+
 describe('shot timing in frames', () => {
   // Uniquely catches the shot's times shown without the 24 fps frame numbers the director counts in.
   it('shows frame numbers beside the header times and the Start and End fields', () => {

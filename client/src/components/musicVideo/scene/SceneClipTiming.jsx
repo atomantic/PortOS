@@ -1,7 +1,7 @@
 import { stepButtonClass as STEP } from '../controlClasses.js';
 import { useState } from 'react';
 import { Minus, Plus } from '../../icons';
-import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
+import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipMirrored, clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { pluralize } from '../../../lib/textUtils.js';
 
 function Stepper({ id, label, value, range, disabled, onSet, readout, less, more }) {
@@ -35,9 +35,9 @@ function Stepper({ id, label, value, range, disabled, onSet, readout, less, more
 /**
  * A footage shot's clip timing, set by hand and played the same way by the
  * player and the final render, from the one clip file: Speed in frames per
- * second over the 24 fps grid, Offset in frames against the song, Reverse, and
+ * second over the 24 fps grid, Offset in frames against the song, Reverse, Mirror, and
  * Hold last frame for a clip shorter than its shot.
- * `onChange(patch)` saves `{ speedFps }`, `{ offsetFrames }` (0 clears it), `{ reverse }` or `{ holdLastFrame }`.
+ * `onChange(patch)` saves `{ speedFps }`, `{ offsetFrames }` (0 clears it), `{ reverse }`, `{ mirror }` or `{ holdLastFrame }`.
  */
 export default function SceneClipTiming({ fieldId, scene, disabled = false, disabledReason = null, onChange }) {
   const speed = Number.isInteger(scene.speedFps) ? scene.speedFps : 0;
@@ -63,6 +63,12 @@ export default function SceneClipTiming({ fieldId, scene, disabled = false, disa
           Reverse <span className="text-port-text-muted">plays backwards, no loop</span>
         </label>
       )}
+      {/* Flipped left to right for screen direction; text and overlays are never flipped. */}
+      <label htmlFor={fieldId('mirror')} className="flex min-h-[44px] items-center gap-2 text-xs pointer-fine:sm:min-h-0">
+        <input id={fieldId('mirror')} type="checkbox" checked={clipMirrored(scene)} disabled={disabled}
+          onChange={(e) => onChange({ mirror: e.target.checked || null })} />
+        Mirror <span className="text-port-text-muted">flips the picture left to right</span>
+      </label>
       {/* Holding fills the shot without changing the clip, so a locked video keeps it open. */}
       <label htmlFor={fieldId('hold')} className="flex min-h-[44px] items-center gap-2 text-xs pointer-fine:sm:min-h-0">
         <input id={fieldId('hold')} type="checkbox" checked={scene.holdLastFrame === true}
