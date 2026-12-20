@@ -6,9 +6,8 @@ import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import DevArtifactPdfButton from './DevArtifactPdfButton.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import { timeAgo } from '../../lib/formatters.js';
-import { DEV_ARTIFACT_KIND_LABELS, musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
+import { musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
 
-export { DEV_ARTIFACT_KIND_LABELS };
 const DEV_ARTIFACT_STATUS = {
   pending: { label: 'Pending review', tone: 'warning' },
   approved: { label: 'Approved', tone: 'success' },

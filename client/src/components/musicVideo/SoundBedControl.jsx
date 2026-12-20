@@ -1,3 +1,4 @@
+import { ownWrite } from '../../services/socketWriteOrigin.js';
 import { useState } from 'react';
 import { Waves } from '../icons';
 import toast from '../ui/Toast';
@@ -24,7 +25,7 @@ export default function SoundBedControl({ project, tracks, disabled, onUpdated }
 
   const save = (soundBed) => {
     setBusy(true);
-    updateMusicVideoProject(project.id, { soundBed }, { silent: true })
+    updateMusicVideoProject(project.id, { soundBed }, ownWrite())
       .then((updated) => {
         onUpdated(updated);
         toast.success(soundBed ? 'Sound-design bed set — mixed under the song' : 'Sound-design bed removed — the song is the only audio');

@@ -10,7 +10,10 @@ vi.mock('../../lib/pathSafety.js', async (importOriginal) => ({
   resolveGalleryImage: (id) => (id ? `/gallery/${id}` : null),
 }));
 
-const { previewSequenceCoverage, submitSequenceCoverage } = await import('./sequenceCoverage.js');
+const { submitSequenceCoverage } = await import('./sequenceCoverage.js');
+
+const { planProjectSequenceCoverage, sequenceGroupInput, SEQUENCE_PROMPT_EXPANSION } = await import('../../lib/musicVideo/musicVideoSequenceCoverage.js');
+const { buildFalVideoRequest } = await import('../../lib/falVideoModels.js');
 
 const scene = (sceneId, startSec, endSec, extra = {}) => ({
   sceneId, sectionIndex: 0, coverage: 'sequence', startSec, endSec, shotMode: 'cutaway', visualLayer: 'footage',
@@ -18,22 +21,25 @@ const scene = (sceneId, startSec, endSec, extra = {}) => ({
 });
 const project = (scenes, falModelId = 'minimax/h3-max/reference-to-video') => ({ id: 'p1', videoSettings: { backend: 'fal', falModelId }, scenes });
 
-describe('previewSequenceCoverage', () => {
+describe('planProjectSequenceCoverage', () => {
   it('shows a three-shot section as one H3 request with expansion disabled and three clip spans; the performance shot stays out', () => {
-    const preview = previewSequenceCoverage(project([
+    const record = project([
       scene('a', 0, 4), scene('b', 4, 8), scene('c', 8, 12), scene('p', 12, 18, { shotMode: 'performance' }),
-    ]));
+    ]);
+    const preview = planProjectSequenceCoverage(record);
     expect(preview.groups).toHaveLength(1);
     const [group] = preview.groups;
-    expect(group.prompt).toBe('0-4s: Image 1. shot a\n4-8s: Image 2. shot b\n8-12s: Image 3. shot c');
-    expect(group.request.body).toMatchObject({ prompt: group.prompt, prompt_expansion_mode: 'disabled', duration: 12 });
-    expect(group.request.promptAdditions).toEqual([expect.objectContaining({ id: 'prompt-expansion', text: expect.stringMatching(/disabled/) })]);
-    expect(group.spans.map((s) => [s.clipStartSec, s.clipEndSec])).toEqual([[0, 4], [4, 8], [8, 12]]);
+    const input = sequenceGroupInput(record, group);
+    const request = buildFalVideoRequest({ modelId: input.modelId, prompt: input.prompt, seconds: group.durationSec, referenceImageUrls: input.members.map((member) => member.referenceImageId), promptExpansion: SEQUENCE_PROMPT_EXPANSION });
+    expect(input.prompt).toBe('0-4s: Image 1. shot a\n4-8s: Image 2. shot b\n8-12s: Image 3. shot c');
+    expect(request.body).toMatchObject({ prompt: input.prompt, prompt_expansion_mode: 'disabled', duration: 12 });
+    expect(input.promptAdditions).toEqual([expect.objectContaining({ id: 'prompt-expansion', text: expect.stringMatching(/disabled/) })]);
+    expect(input.spans.map((s) => [s.clipStartSec, s.clipEndSec])).toEqual([[0, 4], [4, 8], [8, 12]]);
     expect(preview.perShot).toEqual([expect.objectContaining({ sceneId: 'p', reason: expect.stringMatching(/performance/) })]);
   });
 
   it('keeps a section longer than the model max per-shot', () => {
-    const preview = previewSequenceCoverage(project([scene('a', 0, 9), scene('b', 9, 18)]));
+    const preview = planProjectSequenceCoverage(project([scene('a', 0, 9), scene('b', 9, 18)]));
     expect(preview.groups).toEqual([]);
     expect(preview.perShot).toHaveLength(2);
   });
@@ -47,7 +53,7 @@ describe('submitSequenceCoverage', () => {
   it('queues the planned three-shot run as one fal request carrying each shot\'s frame and its clip spans', async () => {
     stored = project([scene('a', 10, 14), scene('b', 14, 18), scene('c', 18, 22), scene('p', 22, 26, { shotMode: 'performance' })]);
     const out = await submitSequenceCoverage('p1', { sceneIds: ['a', 'b', 'c'] });
-    expect(out).toMatchObject({ jobId: 'job-seq-1', sceneIds: ['a', 'b', 'c'], prompt: previewSequenceCoverage(stored).groups[0].prompt });
+    expect(out).toMatchObject({ jobId: 'job-seq-1', sceneIds: ['a', 'b', 'c'], prompt: sequenceGroupInput(stored, planProjectSequenceCoverage(stored).groups[0]).prompt });
     expect(enqueueJob).toHaveBeenCalledTimes(1);
     const [{ kind, params }] = enqueueJob.mock.calls[0];
     expect(kind).toBe('video');
@@ -76,7 +82,7 @@ describe('submitSequenceCoverage', () => {
     stored = { id: 'p1', videoSettings: { backend: 'grok' }, scenes: shots };
     const grok = await submitSequenceCoverage('p1', { sceneIds: ['a', 'b', 'c'] });
     expect(grok.sceneIds).toEqual(['a', 'b', 'c']);
-    expect(previewSequenceCoverage(stored).groups[0].request).toEqual({ seconds: 6 });
+    expect(planProjectSequenceCoverage(stored).groups[0].requestSec).toBe(6);
     expect(enqueueJob.mock.calls.at(-1)[0].params).toMatchObject({
       mode: 'grok', duration: 6, sourceImagePath: '/gallery/a.png',
       musicVideo: { projectId: 'p1', sequence: { sceneIds: ['a', 'b', 'c'] } },

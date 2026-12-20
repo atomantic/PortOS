@@ -1,3 +1,4 @@
+import { ownWrite } from '../services/socketWriteOrigin.js';
 import useSingleFlight from '../hooks/useSingleFlight.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import { Suspense, useEffect, useLayoutEffect, useState, useCallback, useMemo, useRef } from 'react';
@@ -270,7 +271,7 @@ export default function MusicVideo() {
     const name = renameDraft.trim();
     if (!selected || !name || name === selected.name) { setRenamingId(null); return; }
     const projectId = selected.id;
-    return updateMusicVideoProject(projectId, { name })
+    return updateMusicVideoProject(projectId, { name }, ownWrite({ silent: false }))
       .then((saved) => { patchProject(projectId, { name: saved?.name ?? name, updatedAt: saved?.updatedAt }); setRenamingId((id) => id === projectId ? null : id); })
       .catch(() => {});
   }, () => selected?.id);

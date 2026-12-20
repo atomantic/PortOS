@@ -1,3 +1,4 @@
+import { ownWrite } from '../../services/socketWriteOrigin.js';
 import { useState } from 'react';
 import { Mic, Wand2, X } from '../icons';
 import toast from '../ui/Toast';
@@ -71,7 +72,7 @@ export default function VocalStemControl({ project, masterFilename = null, hasAu
       )}
       <label htmlFor={sourceId}>Conditioning source</label>
       <select id={sourceId} value={source} disabled={disabled}
-        onChange={(e) => run(() => updateMusicVideoProject(project.id, { performanceConditioningSource: e.target.value }, { silent: true }), 'Conditioning source saved', 'Failed to save conditioning source')}
+        onChange={(e) => run(() => updateMusicVideoProject(project.id, { performanceConditioningSource: e.target.value }, ownWrite()), 'Conditioning source saved', 'Failed to save conditioning source')}
         className="max-w-full bg-port-bg border border-port-border rounded px-2 py-1 min-h-[44px] pointer-fine:sm:min-h-0">
         <option value="master">Master mix</option>
         <option value="vocal-stem" disabled={!stem}>Attached vocal stem</option>

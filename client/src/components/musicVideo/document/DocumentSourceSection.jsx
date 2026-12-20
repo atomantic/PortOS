@@ -1,3 +1,4 @@
+import { ownWrite } from '../../../services/socketWriteOrigin.js';
 import { compactButtonClass as buttonCls, inputXsClass as inputCls } from '../controlClasses.js';
 import { musicVideoDocumentRenderer } from '../../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { useEffect, useState, useRef, useId } from 'react';
@@ -99,7 +100,7 @@ export default function DocumentSourceSection({ project, doc, busy, run }) {
       {doc && <p className="text-xs text-port-text-muted">Updating adds current layered effects in a new document version and makes earlier render reviews out of date. Custom and 3D engines are preserved.</p>}
       <label htmlFor="mv-doc-renderer" className="block text-xs text-port-text-muted">Authoring renderer</label>
       <select id="mv-doc-renderer" disabled={!!busy} value={musicVideoDocumentRenderer(project)} className={inputCls}
-        onChange={(event) => run('renderer', () => updateMusicVideoProject(project.id, { composition: { ...compositionDraft(project), authoringRenderer: event.target.value } }, { silent: true }).then((project) => ({ project })), 'Renderer saved')}>
+        onChange={(event) => run('renderer', () => updateMusicVideoProject(project.id, { composition: { ...compositionDraft(project), authoringRenderer: event.target.value } }, ownWrite()).then((project) => ({ project })), 'Renderer saved')}>
         <option value="three">Three.js authored worlds</option><option value="canvas">Canvas layered scenes</option>
       </select>
       <p className="text-xs text-port-text-muted">Three.js: modeled geometry, lighting, articulated characters and camera, with a local font overlay. Generated Three.js worlds use geometry only; selected images/video require Canvas or an imported document. Preview and export share deterministic seek(t), 1080p at 24 fps by default. Native Code mode remains the limited 720p Canvas renderer. Local ES modules and fonts are packaged; remote imports are blocked. Document motion blur is honored on export.</p>

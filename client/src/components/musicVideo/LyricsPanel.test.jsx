@@ -226,3 +226,44 @@ describe('LyricsPanel lines the sheet check could not confirm', () => {
     expect('unconfirmed' in onSave.mock.calls.at(-1)[0].lyricCues[0]).toBe(false);
   });
 });
+
+it('skips unedited lyric and phrase blurs, then saves each edited list once', () => {
+  const project = { ...PROJECT, phrases: [{ id: 'p1', label: 'Intro', startSec: 0, endSec: 1 }] };
+  const onSave = vi.fn();
+  const onEditLocal = (patch) => {
+    Object.assign(project, patch);
+    view.rerender(<LyricsPanel {...props} />);
+  };
+  const props = { project, onEditLocal, onSave, onImport: vi.fn() };
+  const view = render(<LyricsPanel {...props} />);
+  for (const label of ['Line 1 start (s)', 'Line 1 text', 'Phrase 1 start (s)', 'Phrase 1 label']) {
+    fireEvent.blur(screen.getByLabelText(label));
+  }
+  expect(onSave).not.toHaveBeenCalled();
+  for (const [label, value] of [['Line 1 start (s)', '1.1'], ['Phrase 1 label', 'Verse']]) {
+    const input = screen.getByLabelText(label);
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+    fireEvent.blur(input);
+  }
+  expect(onSave).toHaveBeenCalledTimes(2);
+  expect(onSave.mock.calls[0][0].lyricCues[0].startSec).toBe(1.1);
+  expect(onSave.mock.calls[1][0].phrases[0].label).toBe('Verse');
+});
+
+it('plays a timed line and stops at its end, with no play action for untimed lines', () => {
+  const audio = document.createElement('audio');
+  audio.setAttribute('aria-label', 'Preview track audio');
+  audio.play = vi.fn(() => Promise.resolve());
+  audio.pause = vi.fn();
+  document.body.appendChild(audio);
+  renderPanel({ project: { ...PROJECT, lyricCues: [...PROJECT.lyricCues, { id: 'untimed', text: 'later' }] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Play line 1' }));
+  expect(audio.currentTime).toBe(1);
+  expect(audio.play).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: 'Play line 2' })).toBeNull();
+  audio.currentTime = 2;
+  audio.dispatchEvent(new Event('timeupdate'));
+  expect(audio.pause).toHaveBeenCalledOnce();
+  audio.remove();
+});

@@ -1,3 +1,4 @@
+import { ownWrite } from '../../../services/socketWriteOrigin.js';
 import { useRef, useState } from 'react';
 import toast from '../../ui/Toast';
 import { refreshMusicVideoSongStyleFromSuno, updateMusicVideoProject } from '../../../services/apiMusicVideo.js';
@@ -29,9 +30,10 @@ export default function useStoryStageWiring({ selected, patchProject, replacePro
     for (const key of Object.keys(patch)) conceptSaveVersions.current[key] = version;
     patchProject(selected.id, (project) => ({ concept: { ...project.concept, ...patch } }));
     setConceptSavePending((count) => count + 1);
-    const run = conceptSaveChain.current.then(() => updateMusicVideoProject(selected.id, { concept: patch }, { silent: true }));
+    const run = conceptSaveChain.current.then(() => updateMusicVideoProject(selected.id, { concept: patch }, ownWrite()));
     conceptSaveChain.current = run.catch(() => {});
-    return run.then(() => {
+    return run.then((saved) => {
+      patchProject(selected.id, { updatedAt: saved.updatedAt });
       setConceptSaveFailures((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => conceptSaveVersions.current[key] !== version)));
     }).catch((err) => {
       setConceptSaveFailures((previous) => ({ ...previous, ...Object.fromEntries(Object.entries(patch).filter(([key]) => conceptSaveVersions.current[key] === version)) }));
@@ -74,7 +76,7 @@ export default function useStoryStageWiring({ selected, patchProject, replacePro
       songStyleDraft,
       songStyleFromSuno,
       patchStoryProject: (patch) => patchProject(selected.id, patch),
-      saveStoryLink: (storyboardId) => updateMusicVideoProject(selected.id, { storyboardId }, { silent: true })
+      saveStoryLink: (storyboardId) => updateMusicVideoProject(selected.id, { storyboardId }, ownWrite())
         .then((saved) => { patchProject(saved.id, { storyboardId: saved.storyboardId, updatedAt: saved.updatedAt }); return saved; }),
     },
   };

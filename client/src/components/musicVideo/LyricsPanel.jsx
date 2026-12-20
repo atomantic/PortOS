@@ -188,21 +188,37 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
   const timedCount = cues.filter((c) => typeof c.startSec === 'number').length;
   const hasAudio = Boolean(project.trackId || project.uploadedAudioFilename);
 
-  const editCue = (id, patch) => onEditLocal({
-    lyricCues: cues.map((c) => {
-      if (c.id !== id) return c;
-      const next = { ...c, ...patch };
-      if (Object.hasOwn(patch, 'text') && patch.text !== c.text) delete next.matched;
-      if (Object.hasOwn(patch, 'words') && patch.words == null) delete next.words;
-      if (Object.hasOwn(patch, 'text') || Object.hasOwn(patch, 'words')) delete next.silentWords;
-      // Retiming a line is listening to it: the check's "could not confirm" mark no longer applies.
-      if (['text', 'words', 'startSec', 'endSec'].some((key) => Object.hasOwn(patch, key))) delete next.unconfirmed;
-      return next;
-    }),
-  });
-  const editPhrase = (id, patch) => onEditLocal({ phrases: phrases.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
-  const saveCues = (next = cues) => onSave({ lyricCues: next });
-  const savePhrases = (next = phrases) => onSave({ phrases: next });
+  const cuesDirtyRef = useRef(false);
+  const phrasesDirtyRef = useRef(false);
+  const editCue = (id, patch) => {
+    cuesDirtyRef.current = true;
+    onEditLocal({
+      lyricCues: cues.map((c) => {
+        if (c.id !== id) return c;
+        const next = { ...c, ...patch };
+        if (Object.hasOwn(patch, 'text') && patch.text !== c.text) delete next.matched;
+        if (Object.hasOwn(patch, 'words') && patch.words == null) delete next.words;
+        if (Object.hasOwn(patch, 'text') || Object.hasOwn(patch, 'words')) delete next.silentWords;
+        // Retiming a line is listening to it: the check's "could not confirm" mark no longer applies.
+        if (['text', 'words', 'startSec', 'endSec'].some((key) => Object.hasOwn(patch, key))) delete next.unconfirmed;
+        return next;
+      }),
+    });
+  };
+  const editPhrase = (id, patch) => {
+    phrasesDirtyRef.current = true;
+    onEditLocal({ phrases: phrases.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+  };
+  const saveCues = (next) => {
+    if (next === undefined && !cuesDirtyRef.current) return;
+    cuesDirtyRef.current = false;
+    onSave({ lyricCues: next ?? cues });
+  };
+  const savePhrases = (next) => {
+    if (next === undefined && !phrasesDirtyRef.current) return;
+    phrasesDirtyRef.current = false;
+    onSave({ phrases: next ?? phrases });
+  };
   const replaceCues = (next) => { onEditLocal({ lyricCues: next }); saveCues(next); };
   const replacePhrases = (next) => { onEditLocal({ phrases: next }); savePhrases(next); };
 
@@ -234,7 +250,7 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
       return edited;
     });
     onEditLocal({ lyricCues: next });
-    if (save) onSave({ lyricCues: next });
+    if (save) saveCues(next);
   };
 
   return (
@@ -351,6 +367,11 @@ export default function LyricsPanel({ project, onEditLocal, onSave, onImport, im
                       editCue(cue.id, cue.words && text !== cue.text ? { text, words: undefined } : { text });
                     }}
                     onBlur={() => saveCues()} className={`${inputCls} min-w-0 flex-1 basis-40`} />
+                  {hasAudio && typeof cue.startSec === 'number' && (
+                    <button type="button" aria-label={`Play line ${i + 1}`}
+                      className="min-h-[44px] pointer-fine:sm:min-h-0 text-port-accent"
+                      onClick={() => playPreviewTrackAudio(cue.startSec, cue.endSec > cue.startSec ? cue.endSec : null)}>Play</button>
+                  )}
                   {onAlign && (
                     <button type="button" onClick={() => (handSetCount(cue) > 0 ? setRealignConfirm(cue.id) : runAlign(cue.id))} disabled={aligning || !hasAudio}
                       title={hasAudio ? undefined : 'Attach a song before aligning words'}

@@ -1,3 +1,4 @@
+import { ownWrite } from '../../../services/socketWriteOrigin.js';
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { compactButtonClass as buttonCls, inputXsClass as inputCls } from '../controlClasses.js';
 import { musicVideoDocumentRenderer } from '../../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
@@ -116,7 +117,7 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
   // Cleared by omitting the key: the composition body is replaced whole.
   const setFilmStyle = (styleGrammarId) => {
     const { styleGrammarId: _previous, ...composition } = compositionDraft(project);
-    return run('film-style', () => updateMusicVideoProject(project.id, { composition: styleGrammarId ? { ...composition, styleGrammarId } : composition }, { silent: true }).then((project) => ({ project })), 'Film style saved');
+    return run('film-style', () => updateMusicVideoProject(project.id, { composition: styleGrammarId ? { ...composition, styleGrammarId } : composition }, ownWrite()).then((project) => ({ project })), 'Film style saved');
   };
   const provider = {
     ...(selection.providerId ? { providerId: selection.providerId } : {}),
@@ -139,7 +140,7 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
     if (result) setSectionNote('');
   };
   const saveEvents = (events) => run('events', async () => ({ project: await updateMusicVideoProject(project.id,
-    { composition: compositionDraft(project, events) }, { silent: true }) }), 'Event bindings saved');
+    { composition: compositionDraft(project, events) }, ownWrite()) }), 'Event bindings saved');
   const reviseEvents = async () => {
     const result = await run('event-revision', () => reviseMusicVideoMixedMediaEvents(project.id,
       { ...authoringBody(eventNote), expectedDraft: candidate?.source?.directory }, { silent: true }), 'Affected sections revised; selected footage retained');
