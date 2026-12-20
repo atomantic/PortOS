@@ -1,34 +1,35 @@
-// The work's linked Catalog characters and places as flat records for composing a shot's visual prompt.
+// The work's cast (its Writers Room bible merged with the Catalog cast linked in Film) as flat records for composing a shot's visual prompt.
 
 import { useEffect, useMemo, useState } from 'react';
-import { listCatalogIngredientsForRef } from '../../services/apiCatalog.js';
+import useCatalogRefsChanged from '../../hooks/useCatalogRefsChanged.js';
+import { getWorkCast } from '../../services/apiWritersRoom.js';
 
 const NONE = Object.freeze([]);
 
-/** Read once when `enabled`; `{ status: 'idle' | 'loading' | 'ready' | 'error', characters, places }`. */
-export default function useFilmPromptCast(workId, enabled) {
-  const [rows, setRows] = useState(null);
+/**
+ * Read when `enabled`, and again when the Cast tab links or unlinks something (`castRevision` for own edits,
+ * `catalog:refs-changed` for any other); `{ status: 'idle' | 'loading' | 'ready' | 'error', characters, places }`.
+ */
+export default function useFilmPromptCast(workId, enabled, castRevision = 0) {
+  const [cast, setCast] = useState(null);
   const [status, setStatus] = useState('idle');
+  const [pushed, setPushed] = useState(0);
+  useCatalogRefsChanged('work', workId, enabled, () => setPushed((n) => n + 1));
   useEffect(() => {
     if (!enabled) return undefined;
     let active = true;
     setStatus('loading');
-    listCatalogIngredientsForRef('work', workId, { silent: true })
+    getWorkCast(workId, { silent: true })
       .then((data) => {
         if (!active) return;
-        setRows(Array.isArray(data) ? data : []);
+        setCast({
+          characters: Array.isArray(data?.characters) ? data.characters : NONE,
+          places: Array.isArray(data?.places) ? data.places : NONE,
+        });
         setStatus('ready');
       })
       .catch(() => { if (active) setStatus('error'); });
     return () => { active = false; };
-  }, [workId, enabled]);
-  return useMemo(() => {
-    const flat = (rows || NONE).map((row) => row.ingredient).filter(Boolean)
-      .map((item) => ({ ...item.payload, id: item.id, name: item.name, type: item.type }));
-    return {
-      status,
-      characters: flat.filter((item) => item.type === 'character'),
-      places: flat.filter((item) => item.type === 'place'),
-    };
-  }, [rows, status]);
+  }, [workId, enabled, castRevision, pushed]);
+  return useMemo(() => ({ status, characters: cast?.characters ?? NONE, places: cast?.places ?? NONE }), [status, cast]);
 }

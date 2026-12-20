@@ -11,6 +11,8 @@
  *   refId    — the host record id.
  *   refLabel — optional human label of the host record, used in the picker
  *              header and empty-state copy (e.g. "this issue").
+ *   onChange — optional; called after this panel links or unlinks an ingredient, so a host
+ *              composing from the cast refreshes at once.
  */
 
 import { useEffect, useState } from 'react';
@@ -33,7 +35,7 @@ function snippet(payload) {
   return `${text.slice(0, 157)}…`;
 }
 
-export default function CatalogCastPanel({ refKind, refId, refLabel }) {
+export default function CatalogCastPanel({ refKind, refId, refLabel, onChange }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -72,6 +74,7 @@ export default function CatalogCastPanel({ refKind, refId, refLabel }) {
           return [...prev, { ingredient, role }];
         });
         toast.success(`Linked ${ingredient.name || 'ingredient'}`);
+        onChange?.();
       })
       .catch((err) => {
         toast.error(err.message || 'Link failed');
@@ -90,6 +93,7 @@ export default function CatalogCastPanel({ refKind, refId, refLabel }) {
         // Drop only the (id, role) row that was unlinked — not every row sharing
         // the ingredient id.
         setRows((prev) => prev.filter((r) => !(r.ingredient.id === ingredient.id && r.role === role)));
+        onChange?.();
       })
       .catch((err) => {
         toast.error(err.message || 'Unlink failed');

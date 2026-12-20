@@ -6,14 +6,20 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 import { PATHS } from '../lib/fileUtils.js';
+import { composeShotPrompt, scriptShotPrompt } from '../lib/film/filmShotPrompt.js';
+import { filmScript } from '../lib/film/filmScript.js';
 
-const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), jobs: [], settings: {} }));
+const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), jobs: [], settings: {}, linked: [] }));
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
 vi.mock('../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-clips-') }));
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-clips-') }));
 vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+// The Film Cast tab's links live in Postgres; a test names them directly.
+vi.mock('../services/catalog/catalogDB.js', async (original) => ({
+  ...await original(), listIngredientsForRef: async () => state.linked,
+}));
 vi.mock('../services/settings.js', () => ({ getSettings: async () => state.settings }));
 vi.mock('../services/videoGen/submitJob.js', () => ({ submitVideoGenJob: state.submit }));
 vi.mock('../services/videoGen/promptPreview.js', () => ({ previewVideoPrompt: state.preview }));
@@ -71,6 +77,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   state.jobs = [];
   state.settings = {};
+  state.linked = [];
   await mkdir(PATHS.images, { recursive: true });
   for (const file of ['lamp', 'keeper', 'stairs', 'rain', 'boat']) await writeFile(join(PATHS.images, `${file}.png`), 'png');
   let next = 0;
@@ -103,6 +110,19 @@ describe('Film clips batch', () => {
     expect(preview.body.shots[0]).not.toHaveProperty('body');
     expect(preview.body.shots[0].sentPrompt).toBe(preview.body.shots[0].prompt);
     expect(state.submit).not.toHaveBeenCalled();
+  });
+
+  it('composes a clip from the Catalog cast linked in the Cast tab, the same prompt the shot panel shows', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.linked = [{ role: 'character', ingredient: { id: 'cat-mara', type: 'character', name: 'Mara', payload: { physicalDescription: 'a keeper from the catalog' } } }];
+    const cast = (await request(app).get(`/api/writers-room/works/${workId}/cast`)).body;
+    expect(cast.characters).toHaveLength(1);
+    const work = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
+    const scene = filmScript(SCRIPT).scenes.find(shot => shot.sceneId === 'A2');
+    const panel = composeShotPrompt({ title: work.title, shot: scene, text: scriptShotPrompt(scene), worldStyle: work.imageStyle?.prompt || '', characters: cast.characters, places: cast.places });
+    const preview = (await request(app).post(url(workId, '/preview')).send(snapshot)).body;
+    expect(preview.shots.find(shot => shot.shotId === 'A2').prompt).toBe(panel.prompt);
+    expect(panel.prompt).toContain('a keeper from the catalog');
   });
 
   it('queues each clip with its still, the filmShot tag, the film frame size and a length covering the shot', async () => {
