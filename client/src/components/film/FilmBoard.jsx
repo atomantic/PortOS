@@ -251,7 +251,7 @@ export default function FilmWorkspace({
   };
   const reviewTake = (saved, review) => {
     const next = setFilmTakeReview(body, saved, review);
-    if (next !== null && next !== body) onReplaceBody(next);
+    if (next !== null && next !== body) onChange(next);
   };
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
   const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);

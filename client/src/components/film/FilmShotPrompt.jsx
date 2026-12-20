@@ -23,6 +23,8 @@ function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, 
   const saveText = () => {
     if (over || typed == null || text === (savedPrompt ?? scriptPrompt)) { if (!over) setTyped(null); return; }
     onSavePrompt(!text.trim() || text === scriptPrompt ? null : text);
+    // Drop the typed draft so the saved or script prompt shows again, including after a blank save.
+    setTyped(null);
   };
   const toggleChip = (id) => setDropped((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   const open = (kind) => onGenerate(kind, prompt, shot, kind === 'image' ? referenceFiles : []);
