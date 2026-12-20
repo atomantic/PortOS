@@ -49,4 +49,12 @@ export const CATALOG_SOCKET_CONTRACTS = {
     summary: 'A catalog record’s media or references changed after the owning write committed.',
     payloadSchema: { type: 'object', properties: { ingredientId: { type: 'string' } }, required: ['ingredientId'], additionalProperties: false },
   },
+  'catalog:refs-changed': {
+    direction: 'server-to-client',
+    summary: 'An ingredient was linked to or unlinked from a host record (refKind, refId); refetch that record’s cast.',
+    payloadSchema: {
+      type: 'object', required: ['refKind', 'refId'],
+      properties: { refKind: { type: 'string' }, refId: { type: 'string' } }, additionalProperties: false,
+    },
+  },
 };

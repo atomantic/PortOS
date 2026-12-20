@@ -209,11 +209,11 @@ function clipRequest(plan, shot, target, workId) {
 }
 
 async function loadClipsInput(workId, input) {
-  const [{ getWorkWithBody }, { listCharacters }, { listPlaces }, { getSettings }] = await Promise.all([
-    import('./local.js'), import('./characters.js'), import('./places.js'), import('../settings.js'),
+  const [{ getWorkWithBody }, { loadWorkCast }, { getSettings }] = await Promise.all([
+    import('./local.js'), import('./workCast.js'), import('../settings.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const [characters, places, settings] = await Promise.all([listCharacters(workId), listPlaces(workId), getSettings()]);
+  const [{ characters, places }, settings] = await Promise.all([loadWorkCast(workId), getSettings()]);
   const plan = filmClipsPlan(manifest, body, input, { characters, places, inFlight: await inFlightFilmShots(workId, 'video') });
   const target = await resolveClipTarget(settings, input);
   // A shot this lane cannot cover moves from the queue list to the skipped list, so the count the director confirms is the count queued.

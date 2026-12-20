@@ -64,6 +64,8 @@ export const SIMPLE_BRIDGES = [
   { emitter: catalogEvents, event: 'photoreal-scene', channel: 'catalog:photoreal-scene' },
   // A record's media rows changed (an image added, removed or re-roled).
   { emitter: catalogEvents, event: 'assets-changed', channel: 'catalog:assets-changed' },
+  // An ingredient was linked to or unlinked from a host record (a Film work's Cast tab).
+  { emitter: catalogEvents, event: 'refs-changed', channel: 'catalog:refs-changed' },
   { emitter: catalogIdentityEvents, event: 'changed', channel: 'catalog:identity-changed' },
   // A GitHub notification inbox sync, triage or action changed stored rows.
   { emitter: githubNotificationEvents, event: 'changed', channel: 'github:notifications:changed' },

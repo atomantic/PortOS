@@ -1,20 +1,23 @@
 // The work's linked Catalog characters and places, with each place's greybox, for Film blocking.
 
 import { useEffect, useMemo, useState } from 'react';
+import useCatalogRefsChanged from '../../hooks/useCatalogRefsChanged.js';
 import useCatalogPlaces from '../../hooks/useCatalogPlaces.js';
 import { listCatalogIngredientsForRef } from '../../services/apiCatalog.js';
 
 const NONE = Object.freeze([]);
 
 /**
- * Read once `enabled` (the 3D view or the Blocking panel is open), and again on `reload()`.
+ * Read once `enabled` (the 3D view or the Blocking panel is open), and again on `reload()`, when the Cast tab
+ * links or unlinks something (`castRevision` for own edits, `catalog:refs-changed` for any other).
  * Returns `{ status, characters, placeIds, placeNames, places, reload }` in the shape
  * lib/film/filmPreviz.js reads; `status` is 'idle', 'loading', 'ready' or 'error'.
  */
-export default function useFilmPrevizCatalog(workId, enabled) {
+export default function useFilmPrevizCatalog(workId, enabled, castRevision = 0) {
   const [rows, setRows] = useState(null);
   const [status, setStatus] = useState('idle');
   const [attempt, setAttempt] = useState(0);
+  useCatalogRefsChanged('work', workId, enabled, () => setAttempt((n) => n + 1));
   useEffect(() => {
     if (!enabled) return undefined;
     let active = true;
@@ -27,7 +30,7 @@ export default function useFilmPrevizCatalog(workId, enabled) {
       })
       .catch(() => { if (active) setStatus('error'); });
     return () => { active = false; };
-  }, [workId, enabled, attempt]);
+  }, [workId, enabled, attempt, castRevision]);
 
   const linked = useMemo(() => {
     const ingredients = (rows || NONE).map((row) => row.ingredient).filter(Boolean);

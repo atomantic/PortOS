@@ -7,13 +7,14 @@ vi.mock('../../lib/db.js', () => ({
 }));
 vi.mock('./identityAccess.js', () => ({
   assertCatalogIdentityWritable: vi.fn(async (id) => id),
+  assertCatalogAssociationRemovable: vi.fn(async () => {}),
 }));
 vi.mock('./ingredients.js', () => ({}));
 vi.mock('../catalog/catalogRefResolver.js', () => ({}));
 
 import { afterTransactionCommit, query, withTransaction } from '../../lib/db.js';
 import { catalogEvents } from '../catalog/catalogEvents.js';
-import { linkIngredientsToCreativeDirector, linkIngredientsToSeries } from './refs.js';
+import { linkIngredientToRef, linkIngredientsToCreativeDirector, linkIngredientsToSeries, unlinkIngredientFromRef } from './refs.js';
 
 const ingredients = [
   { id: 'cat-chr-example', type: 'character' },
@@ -72,5 +73,33 @@ describe.each([
     expect(query).not.toHaveBeenCalled();
     expect(committed).toEqual([]);
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe('host record cast changes', () => {
+  const changed = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    query.mockResolvedValue({ rows: [] });
+    catalogEvents.on('refs-changed', changed);
+  });
+  afterEach(() => catalogEvents.off('refs-changed', changed));
+
+  it('announces the host record once an ingredient is linked or unlinked', async () => {
+    await linkIngredientToRef('cat-chr-example', 'work', 'wr-work-1', 'cast');
+    expect(changed).toHaveBeenLastCalledWith({ refKind: 'work', refId: 'wr-work-1' });
+    changed.mockClear();
+    await unlinkIngredientFromRef('cat-chr-example', 'work', 'wr-work-2', 'cast');
+    expect(changed.mock.calls).toEqual([[{ refKind: 'work', refId: 'wr-work-2' }]]);
+  });
+
+  it('waits for the transaction to commit before announcing', async () => {
+    const callbacks = [];
+    afterTransactionCommit.mockImplementation((_client, callback) => callbacks.push(callback));
+    const client = { query: vi.fn(async () => ({ rows: [] })) };
+    await linkIngredientToRef('cat-chr-example', 'work', 'wr-work-1', 'cast', { client });
+    expect(changed).not.toHaveBeenCalled();
+    callbacks.forEach((callback) => callback());
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 });

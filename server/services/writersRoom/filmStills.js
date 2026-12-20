@@ -134,11 +134,11 @@ function perImageUsd({ mode, cloud }) {
 }
 
 async function loadStillsInput(workId, input) {
-  const [{ getWorkWithBody }, { listCharacters }, { listPlaces }, { getSettings }] = await Promise.all([
-    import('./local.js'), import('./characters.js'), import('./places.js'), import('../settings.js'),
+  const [{ getWorkWithBody }, { loadWorkCast }, { getSettings }] = await Promise.all([
+    import('./local.js'), import('./workCast.js'), import('../settings.js'),
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
-  const [characters, places, settings] = await Promise.all([listCharacters(workId), listPlaces(workId), getSettings()]);
+  const [{ characters, places }, settings] = await Promise.all([loadWorkCast(workId), getSettings()]);
   const inFlight = await inFlightFilmShots(workId, 'image');
   const plan = filmStillsPlan(manifest, body, input, { characters, places, inFlight });
   const target = await resolveStillsTarget(settings, input);

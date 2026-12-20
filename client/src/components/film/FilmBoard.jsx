@@ -1,6 +1,6 @@
 // Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Effects, Film Look, Script, Cast, and Guide panes.
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
 import { formatDurationSec, } from '../../lib/formatters.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
@@ -64,7 +64,7 @@ function cueSheet(plan) {
 }
 
 
-function FilmCastPane({ workId, title, loaded, onLoad }) {
+function FilmCastPane({ workId, title, loaded, onLoad, onChange }) {
   if (!loaded) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center">
@@ -75,7 +75,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
   }
   return (
     <Suspense fallback={<p role="status" className="text-xs text-port-text-muted">Opening cast…</p>}>
-      <CatalogCastPanel refKind="work" refId={workId} refLabel={title} />
+      <CatalogCastPanel refKind="work" refId={workId} refLabel={title} onChange={onChange} />
     </Suspense>
   );
 }
@@ -299,8 +299,10 @@ export default function FilmWorkspace({
   // 3D blocking: the linked Catalog cast is read only once the 3D view or the Blocking panel opens.
   // The work's cast is read the first time a shot's prompt panel is opened, not on every visit.
   const [promptOpened, setPromptOpened] = useState(false);
-  const promptCast = useFilmPromptCast(workId, ready && promptOpened);
-  const catalog = useFilmPrevizCatalog(workId, ready && (stage3d || blockingVisible));
+  const [castRevision, setCastRevision] = useState(0);
+  const bumpCastRevision = useCallback(() => setCastRevision((n) => n + 1), []);
+  const promptCast = useFilmPromptCast(workId, ready && promptOpened, castRevision);
+  const catalog = useFilmPrevizCatalog(workId, ready && (stage3d || blockingVisible), castRevision);
   const previzScenes = ready ? plan.scenes : NO_SCENES;
   const previzModel = useMemo(() => filmPrevizProject(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
   const previzProblems = useMemo(() => filmPrevizProblems(previz.previz, previzScenes, catalog), [previz.previz, previzScenes, catalog]);
@@ -550,7 +552,7 @@ export default function FilmWorkspace({
       id: 'cast',
       title: 'Cast',
       icon: Users,
-      content: <FilmCastPane workId={workId} title={title} loaded={castLoaded} onLoad={onLoadCast} />,
+      content: <FilmCastPane workId={workId} title={title} loaded={castLoaded} onLoad={onLoadCast} onChange={bumpCastRevision} />,
     },
     {
       id: 'soundtrack',

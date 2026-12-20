@@ -140,6 +140,20 @@ describe('CatalogCastPanel', () => {
     expect(linkCatalogIngredient).not.toHaveBeenCalled();
   });
 
+  it('tells its host after a link or unlink succeeds, and not after one that fails', async () => {
+    const onChange = vi.fn();
+    listCatalogIngredientsForRef.mockResolvedValue([
+      { ingredient: { id: 'i-1', name: 'Ada Lovelace', type: 'character', payload: {} }, role: 'cast-character' },
+    ]);
+    unlinkCatalogIngredient.mockRejectedValueOnce(new Error('nope')).mockResolvedValueOnce(undefined);
+    renderPanel({ onChange });
+    await screen.findByText('Ada Lovelace');
+    await act(async () => { fireEvent.click(screen.getByLabelText(/Unlink Ada Lovelace/i)); });
+    expect(onChange).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByLabelText(/Unlink Ada Lovelace/i)); });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  });
+
   it('unlinks only the matching (id, role) row when an ingredient is linked under multiple roles', async () => {
     // Same ingredient id linked under two roles — the ref table key is
     // (ingredient_id, ref_kind, ref_id, role), so this is a legal pair. A

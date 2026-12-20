@@ -23,6 +23,13 @@ export function announceAssetsChanged(ingredientId, client) {
   else notify();
 }
 
+// A host record's cast changed (an ingredient linked or unlinked), so views composing from it refetch.
+export function announceRefsChanged(refKind, refId, client) {
+  const notify = () => catalogEvents.emit('refs-changed', { refKind, refId });
+  if (client) afterTransactionCommit(client, notify);
+  else notify();
+}
+
 // Story-bible sanitizers keyed by catalog type, for the registry
 // `extractionShape: 'bible'` types ONLY (character/place/object). The catalog
 // payload is the bible-entry shape MINUS the columns the row owns (id / name /

@@ -32,6 +32,9 @@ vi.mock('../services/apiWritersRoom.js', () => ({
   cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
   listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmClips: vi.fn(), queueFilmClips: vi.fn(),
   cancelQueuedFilmClips: vi.fn(), retryFailedFilmClips: vi.fn(),
+  getWorkCast: vi.fn(async () => ({
+    characters: [{ id: 'c-1', type: 'character', name: 'Captain', physicalDescription: 'A long white beard.' }], places: [],
+  })),
   listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
 }));
 const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });

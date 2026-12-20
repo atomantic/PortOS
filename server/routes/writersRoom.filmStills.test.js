@@ -13,13 +13,17 @@ import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 const CODEX = { imageGen: { mode: 'codex', codex: { enabled: true } } };
-const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {} }));
+const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [] }));
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
 vi.mock('../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
 vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+// The Film Cast tab's links live in Postgres; a test names them directly.
+vi.mock('../services/catalog/catalogDB.js', async (original) => ({
+  ...await original(), listIngredientsForRef: async () => state.linked,
+}));
 vi.mock('../services/settings.js', () => ({ getSettings: async () => state.settings }));
 // Character sheets are rendered into the store by the sheet pipeline; the test names them directly.
 vi.mock('../services/writersRoom/characters.js', async (original) => {
@@ -75,6 +79,7 @@ beforeEach(() => {
   state.jobs = [];
   state.settings = CODEX;
   state.sheets = {};
+  state.linked = [];
   let next = 0;
   state.enqueue.mockImplementation(async () => ({ jobId: `still-job-${++next}`, position: next }));
 });
@@ -151,6 +156,39 @@ describe('Film stills batch', () => {
     expect(preview.shots[2].prompt).toContain('weathered planks over dark water');
     // The default is the panel's: heading, direction, then action.
     expect(preview.shots[0].prompt).toContain('INT. LIGHTHOUSE - NIGHT\nClose on the keeper');
+  });
+
+  it('composes a shot from the Catalog cast linked in the Cast tab exactly as Takes & Prompt does, with its reference sheet', async () => {
+    const { workId, snapshot } = await screenplay();
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'iris-sheet.png'), 'png');
+    // Mara is also in the bible, so her linked record only fills what the bible leaves empty; Iris and the pier are Catalog-only.
+    state.linked = [
+      { role: 'character', ingredient: { id: 'cat-mara', type: 'character', name: 'Mara', payload: { physicalDescription: 'a catalog keeper nobody drew', referenceSheetImageRef: 'mara-catalog.png' } } },
+      { role: 'character', ingredient: { id: 'cat-iris', type: 'character', name: 'Iris', payload: { physicalDescription: 'a tall ferrywoman', referenceSheetImageRef: 'iris-sheet.png' } } },
+      { role: 'place', ingredient: { id: 'cat-pier', type: 'place', name: 'Pier', payload: { slugline: 'EXT. PIER - DAWN', description: 'wet planks under pale light' } } },
+    ];
+    const cast = (await request(app).get(`/api/writers-room/works/${workId}/cast`)).body;
+    const work = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
+    const scene = filmScript(SCRIPT).scenes.find(shot => shot.sceneId === 'A2');
+    const panel = composeShotPrompt({ title: work.title, shot: scene, text: scriptShotPrompt(scene), worldStyle: work.imageStyle?.prompt || '', characters: cast.characters, places: cast.places });
+    const preview = (await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send({ ...snapshot, shotIds: ['A2', 'B1'] })).body;
+    expect(preview.shots[0].prompt).toBe(panel.prompt);
+    // The bible's prose wins; the Catalog's sheet pointer carries over.
+    expect(preview.shots[0].prompt).toContain('weathered keeper');
+    expect(preview.shots[0].prompt).not.toContain('a catalog keeper nobody drew');
+    expect(panel.referenceFiles).toEqual(['mara-catalog.png']);
+    expect(cast.characters.map(item => item.name)).toEqual(['Mara', 'Iris']);
+    // A place linked only in the Cast tab reaches the batch.
+    expect(preview.shots[1].prompt).toContain('wet planks under pale light');
+  });
+
+  it('reads Catalog-only characters when the bible is empty', async () => {
+    const { workId, snapshot } = await screenplay();
+    await request(app).delete(`/api/writers-room/works/${workId}/characters/${(await listCharacters(workId))[0].id}`);
+    state.linked = [{ role: 'character', ingredient: { id: 'cat-mara', type: 'character', name: 'Mara', payload: { physicalDescription: 'a catalog keeper nobody drew' } } }];
+    const preview = (await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send({ ...snapshot, shotIds: ['A2'] })).body;
+    expect(preview.shots[0].prompt).toContain('a catalog keeper nobody drew');
   });
 
   it('attaches the speaker\'s character sheet as a reference where the renderer takes references, and lists it', async () => {

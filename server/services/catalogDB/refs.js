@@ -19,7 +19,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { resolveRefs } from '../catalog/catalogRefResolver.js';
 import { assertCatalogIdentityWritable, assertCatalogAssociationRemovable, assertCatalogRelationRemovable } from './identityAccess.js';
 import { survivingIngredientPredicate } from './identitySql.js';
-import { announceAssetsChanged, rowToRef, rowToSource, rowToIngredient, MEMBERS_CTE } from './shared.js';
+import { announceAssetsChanged, announceRefsChanged, rowToRef, rowToSource, rowToIngredient, MEMBERS_CTE } from './shared.js';
 import { INGREDIENT_LIGHT_COLS } from './ingredients.js';
 import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
 import { toPgJson } from '../../lib/pgJson.js';
@@ -112,6 +112,7 @@ export async function linkIngredientToRef(ingredientId, refKind, refId, role, { 
   // Joining a universe or a story in one can place the record's images in a
   // universe collection (catalogUniverseFiling.js).
   announceAssetsChanged(ingredientId, client);
+  announceRefsChanged(refKind, refId, client);
 }
 
 // Catalog ingredient `type` → series ref role (#1761). Anything outside this
@@ -177,6 +178,7 @@ export async function unlinkIngredientFromRef(ingredientId, refKind, refId, role
         AND deleted = false`,
     [ingredientId, refKind, refId, role],
   );
+  announceRefsChanged(refKind, refId, client);
 }
 
 export async function listRefsForIngredient(ingredientId) {
