@@ -387,7 +387,9 @@ describe('MusicVideo stage tabs (#9243)', () => {
 });
 
 it('waits for a grade save before rendering and keeps the saved look when a later save fails', async () => {
-  const project = { ...PROJECT_WITH_CLIP, composition: { mode: 'composed', textCues: [], style: { color: '#ffffff', font: 'sans' } } };
+  // A stored section grade keeps the grade panel open; the default look stays neutral.
+  const project = { ...PROJECT_WITH_CLIP, composition: { mode: 'composed', textCues: [], style: { color: '#ffffff', font: 'sans' },
+    grade: { preset: 'neutral', grain: 0, sections: [{ sceneId: (PROJECT_WITH_CLIP.scenes || [])[0]?.sceneId, preset: 'monochrome' }] } } };
   let finishSave;
   updateMusicVideoProject.mockImplementationOnce((_id, patch) => new Promise((resolve) => {
     finishSave = () => resolve({ edit: editResult(project.scenes || [], [], { updatedAt: '2026-01-01T00:00:01.000Z', project: patch }) });

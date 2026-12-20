@@ -52,4 +52,11 @@ describe('CoverArtPanel', () => {
     const sources = coverArtSources(project({ source: { kind: 'image', filename: 'history-example.png' } }));
     expect(sources[0]).toMatchObject({ kind: 'image', filename: 'history-example.png', label: 'Current cover image' });
   });
+
+  it('offers every shot still of a 60-shot board, under a Shot stills heading', () => {
+    const scenes = Array.from({ length: 60 }, (_, i) => ({ sceneId: `s${i}`, referenceImageId: `still-${i}.png` }));
+    render(<CoverArtPanel project={{ ...project({}), scenes }} publishKit={kit()} />);
+    expect(screen.getByText('Shot stills')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Make the cover from Shot / })).toHaveLength(60);
+  });
 });

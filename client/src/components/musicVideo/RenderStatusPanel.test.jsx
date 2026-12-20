@@ -39,6 +39,16 @@ it('offers one tap that fixes the shots a render refusal names', async () => {
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
 
+it('links each shot a refusal names to its card on the board', () => {
+  const project = { id: 'mv-example', status: 'ready', scenes: [
+    { sceneId: 'verse', startSec: 0, endSec: 4 }, { sceneId: 'chorus', startSec: 4, endSec: 8 }, { sceneId: 'outro', startSec: 8, endSec: 12 },
+  ] };
+  const failure = { projectId: project.id, code: 'MISSING_CLIPS', message: 'Shots 1, 2: the selected clip file are missing.', context: { sceneIds: ['verse', 'chorus'] } };
+  render(<RenderFailure project={project} renderJob={{ failure }} />);
+  const links = screen.getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(['#scene-verse', '#scene-chorus']);
+});
+
 it('offers the previous final with its date and switches to it on request', async () => {
   const onUsePreviousFinal = vi.fn(async () => {});
   const { rerender } = render(<RenderStatusPanel renderHistoryId="rh-2" />);
