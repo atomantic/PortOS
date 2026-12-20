@@ -40,8 +40,8 @@ describe('LyricsPanel word alignment', () => {
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save word times for line 1' }));
     expect(onSave).toHaveBeenCalledWith({ lyricCues: [{ ...PROJECT.lyricCues[0], words: [
-      { ...PROJECT.lyricCues[0].words[0], startSec: 0.82, endSec: 1.25 },
-      { ...PROJECT.lyricCues[0].words[1], startSec: 1.3 },
+      { ...PROJECT.lyricCues[0].words[0], startSec: 0.82, endSec: 1.25, conf: 'manual' },
+      { ...PROJECT.lyricCues[0].words[1], startSec: 1.3, conf: 'manual' },
     ] }] });
     onSave.mockClear();
     fireEvent.change(screen.getByLabelText('End of word 2 (home), line 1'), { target: { value: '1.2' } });
@@ -71,7 +71,7 @@ describe('LyricsPanel word alignment', () => {
     fireEvent.change(screen.getByLabelText('Start of word 1 (walking), line 1'), { target: { value: '0.9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save word times for line 1' }));
     expect(onSave).toHaveBeenCalledWith({ lyricCues: [{ ...PROJECT.lyricCues[0], words: [
-      { ...PROJECT.lyricCues[0].words[0], startSec: 0.9 }, PROJECT.lyricCues[0].words[1],
+      { ...PROJECT.lyricCues[0].words[0], startSec: 0.9, conf: 'manual' }, PROJECT.lyricCues[0].words[1],
     ] }] });
   });
 
@@ -111,11 +111,65 @@ describe('LyricsPanel word alignment', () => {
       lyricCues: [{
         ...PROJECT.lyricCues[0],
         words: [
-          { w: 'walking', startSec: 1, endSec: 1.45, conf: 'matched' },
-          { w: 'home', startSec: 1.45, endSec: 2, conf: 'interpolated' },
+          { w: 'walking', startSec: 1, endSec: 1.45, conf: 'manual' },
+          { w: 'home', startSec: 1.45, endSec: 2, conf: 'manual' },
         ],
       }],
     });
+  });
+});
+
+describe('LyricsPanel hand-set words', () => {
+  const handProject = {
+    ...PROJECT,
+    lyricCues: [{ ...PROJECT.lyricCues[0], words: [
+      { w: 'walking', startSec: 1, endSec: 1.4, conf: 'manual' },
+      { w: 'home', startSec: 1.4, endSec: 2, conf: 'interpolated' },
+    ] }],
+  };
+
+  it('shows a hand-set word as "Set by hand" and counts them on the line', () => {
+    renderPanel({ project: handProject });
+    expect(screen.getByText('walking').getAttribute('title')).toBe('Set by hand');
+    expect(screen.getByText('walking').className).toMatch(/text-port-accent/);
+    expect(screen.getByText('home').getAttribute('title')).toMatch(/^Interpolated/);
+    expect(screen.getByText('1 set by hand')).toBeTruthy();
+  });
+
+  it('marks only the words whose exact times changed as hand-set', () => {
+    const { onSave } = renderPanel();
+    fireEvent.change(screen.getByLabelText(/^End of word 1/), { target: { value: '1.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save word times for line 1' }));
+    expect(onSave.mock.lastCall[0].lyricCues[0].words).toEqual([
+      { w: 'walking', startSec: 1, endSec: 1.5, conf: 'manual' },
+      { w: 'home', startSec: 1.4, endSec: 2, conf: 'interpolated' },
+    ]);
+  });
+
+  it('asks before a line re-align replaces hand-set words', () => {
+    const { onAlign } = renderPanel({ project: handProject });
+    fireEvent.click(screen.getByRole('button', { name: 'Re-align line 1' }));
+    expect(onAlign).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toMatch(/replaces 1 hand-set word time\./);
+    fireEvent.click(screen.getByRole('button', { name: 'Replace and re-align' }));
+    expect(onAlign).toHaveBeenCalledWith('lc-1');
+  });
+
+  it('plays a word from its row against the preview audio, from 0.5 s before to 0.3 s after', () => {
+    const audio = document.createElement('audio');
+    audio.setAttribute('aria-label', 'Preview track audio');
+    audio.play = vi.fn(() => Promise.resolve());
+    audio.pause = vi.fn();
+    document.body.appendChild(audio);
+    renderPanel({ project: { ...PROJECT, lyricCues: [{ ...PROJECT.lyricCues[0], words: [
+      { w: 'walking', startSec: 2, endSec: 2.4, conf: 'matched' }, { w: 'home', startSec: 2.4, endSec: 3, conf: 'matched' }] }] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Play word 1 (walking), line 1' }));
+    expect(audio.currentTime).toBe(1.5);
+    expect(audio.play).toHaveBeenCalledOnce();
+    audio.currentTime = 2.8;
+    audio.dispatchEvent(new Event('timeupdate'));
+    expect(audio.pause).toHaveBeenCalledOnce();
+    audio.remove();
   });
 });
 

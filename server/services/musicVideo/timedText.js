@@ -82,7 +82,7 @@ function normalizeWords(text, words) {
     const word = words[i];
     const startSec = toTime(word?.startSec);
     const endSec = toTime(word?.endSec);
-    const conf = word?.conf === 'matched' || word?.conf === 'interpolated' ? word.conf : null;
+    const conf = ['matched', 'interpolated', 'manual'].includes(word?.conf) ? word.conf : null;
     if (!conf || startSec == null || endSec == null || endSec < startSec || word.w !== tokens[i].w) return null;
     out.push({ w: tokens[i].w, startSec, endSec, conf });
   }

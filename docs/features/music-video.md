@@ -100,6 +100,13 @@ revision. Changing words, times or audio invalidates that basis. Instrumentals
 use the explicit instrumental setting. Turning **Show automatic lyric overlays**
 off preserves lyric timing for planning and leaves independently authored text
 and title cards in place.
+Word times a director sets by hand (exact times, nudge or drag) are stored as
+`conf: 'manual'`, shown as "Set by hand", and counted as matched. A whole-song
+**Align words** keeps them when the line's text and word count are unchanged and
+re-times the other words around them; a song revision carries them with their
+kept line. Re-aligning one line replaces it, after an inline confirm. Each word
+row in the exact-time editor has a Play button that previews the word on the
+Setup preview audio.
 MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.

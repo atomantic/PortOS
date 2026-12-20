@@ -98,7 +98,7 @@ export async function alignProjectLyrics(projectId, options = {}) {
   const { cues: nextCues, silentWords } = applyLyricAlignment(raw, freshCues, { cueId });
   const stemPcm = raw.stemPcm;
   const kind = raw.kind;
-  const matched = nextCues.reduce((sum, entry) => sum + (entry.words || []).filter((word) => word.conf === 'matched').length, 0);
+  const matched = nextCues.reduce((sum, entry) => sum + (entry.words || []).filter((word) => word.conf === 'matched' || word.conf === 'manual').length, 0);
   console.log(`🎤 Aligned lyric words from the ${source} via ${kind} (${matched} words matched)`);
   // Provenance is project-wide, so only a whole-song pass may change it; one
   // re-aligned line leaves the other lines' timings as stale as they were.
