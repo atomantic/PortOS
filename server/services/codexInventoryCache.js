@@ -1,11 +1,3 @@
-import { createHash } from 'node:crypto';
-import { readFile, readdir, stat, utimes } from 'node:fs/promises';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { gunzip, gzip } from 'node:zlib';
-import { atomicWrite, PATHS, rmGuarded } from '../lib/fileUtils.js';
-import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
-
 /**
  * Verified Codex rollout projections, one gzip file per source: counters, hashed
  * identity, model and cwd, keyed by a hash of the source path.
@@ -16,6 +8,15 @@ import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
  * One file per source lets the API server and the backfill worker thread share it
  * through atomic renames, and lets a pass load one session at a time.
  */
+
+import { createHash } from 'node:crypto';
+import { readFile, readdir, stat, utimes } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
+import { atomicWrite, PATHS, rmGuarded } from '../lib/fileUtils.js';
+import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+
 // Bump when the projection in codexUsageSources changes; another version reads as cold.
 const FORMAT_VERSION = 4;
 // Counts small files at their on-disk block size, so the cap also bounds file count.

@@ -1,5 +1,6 @@
-import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 /** Creative Director file-backed project store (test/development escape hatch). */
+
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 
 import { join } from 'path';
 import { PATHS } from '../../lib/fileUtils.js';

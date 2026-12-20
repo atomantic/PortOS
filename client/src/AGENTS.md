@@ -2,6 +2,8 @@
 
 Root instructions apply, including owned routing and icon modules.
 
+Navigation: [services](services/README.md) and [hooks](hooks/README.md) list the naming rules and core primitives.
+
 ## UI conventions
 
 - Style actions with the shared `.port-btn` vocabulary (`.port-btn-primary`, `.port-btn-secondary`, `.port-btn-tint`, `.port-btn-danger`) instead of hand-coding `bg-port-accent text-white`; one primary action per view. Use text links for navigation and references.

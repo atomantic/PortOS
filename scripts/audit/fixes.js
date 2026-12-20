@@ -1,6 +1,7 @@
 /** Report which files collect recurring fixes and how often features update registries. */
 import { posix } from 'node:path';
 import { readWorktreeGit } from '../../lib/gitWorktree.js';
+import { areasForFile } from '../../server/lib/featureAreas.js';
 import { increment, rankedCounts, runAudit, table } from './report.js';
 
 const CONVENTIONAL = /^(fix|feat)(?:\([^)]+\))?!?:\s/i;
@@ -18,7 +19,13 @@ function sourcePath(path, knownPaths) {
   return SOURCE_EXTENSIONS.map(ext => stem + ext).find(file => knownPaths.has(file)) ?? path;
 }
 
-function collect({ since }) {
+const UNOWNED = '(unowned)';
+
+// Feature-area ids that own a file; [] when no area claims it.
+const areaIdsFor = (path) => areasForFile(path).map(({ id }) => id);
+const featureIdsFor = (path) => (areaIdsFor(path).length ? areaIdsFor(path) : [UNOWNED]);
+
+function collect({ since, area = null }) {
   const cwd = process.cwd();
   const git = args => readWorktreeGit(cwd, args, {
     encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -42,6 +49,7 @@ function collect({ since }) {
   let featureCommits = 0;
   let featuresTouchingRegistry = 0;
   const areas = new Map();
+  const featureAreas = new Map();
   const files = new Map();
   const pairs = new Map();
   for (const { subject, files: touched } of commits) {
@@ -51,23 +59,30 @@ function collect({ since }) {
     if (RELEASE_SUBJECT.test(subject.slice(prefix.length))
       || touched.includes('.changelog/RELEASE.md')) continue;
     if (kind.toLowerCase() === 'feat') {
+      if (area && !touched.some(path => areaIdsFor(path).includes(area))) continue;
       featureCommits++;
       if (touched.some(path => !TEST_VARIANT.test(path) && REGISTRY_FILE.test(path))) featuresTouchingRegistry++;
       continue;
     }
 
+    const allPaths = [...new Set(touched.map(path => sourcePath(path, knownPaths)))].sort();
+    const paths = area ? allPaths.filter(path => areaIdsFor(path).includes(area)) : allPaths;
+    if (!paths.length) continue;
     fixCommits++;
-    const paths = [...new Set(touched.map(path => sourcePath(path, knownPaths)))].sort();
-    for (const area of new Set(paths.map(path => path.includes('/') ? path.split('/')[0] : '(root)'))) increment(areas, area);
+    const featureIds = new Set(paths.flatMap(featureIdsFor));
+    for (const id of featureIds) increment(featureAreas, id);
+    for (const topArea of new Set(paths.map(path => path.includes('/') ? path.split('/')[0] : '(root)'))) increment(areas, topArea);
     for (const [index, path] of paths.entries()) {
       increment(files, path);
       for (const other of paths.slice(index + 1)) increment(pairs, JSON.stringify([path, other]));
     }
   }
   return {
+    area,
     fixCommits, featureCommits, featuresTouchingRegistry,
     registryShare: featureCommits ? featuresTouchingRegistry / featureCommits : null,
     areas: rankedCounts(areas).map(([area, count]) => ({ area, count })),
+    featureAreas: rankedCounts(featureAreas).map(([id, count]) => ({ area: id, count })),
     files: rankedCounts(files).slice(0, 25).map(([path, count]) => ({ path, count })),
     pairs: rankedCounts(pairs).filter(([, count]) => count >= 3).map(([key, count]) => ({ paths: JSON.parse(key), count })),
   };
@@ -77,9 +92,11 @@ function markdown(report) {
   const share = report.registryShare === null ? 'n/a' : `${(report.registryShare * 100).toFixed(1)}%`;
   const pairs = report.pairs.slice(0, 25);
   return [
-    `${report.fixCommits} fix commits. ${report.featuresTouchingRegistry} of ${report.featureCommits} feature commits touched a registry (${share}).`,
+    `${report.area ? `Area \`${report.area}\`: ` : ''}${report.fixCommits} fix commits. ${report.featuresTouchingRegistry} of ${report.featureCommits} feature commits touched a registry (${share}).`,
     '## Top-level areas',
     table(['Area', 'Fixes'], report.areas.map(({ area, count }) => [area, count])),
+    '## Feature areas',
+    table(['Feature area', 'Fixes'], report.featureAreas.map(({ area, count }) => [area, count])),
     '## Top files',
     table(['File', 'Fixes'], report.files.map(({ path, count }) => [path, count])),
     '## File pairs (three or more fixes)',
@@ -88,4 +105,4 @@ function markdown(report) {
   ].join('\n\n');
 }
 
-await runAudit('Fix classes', 10, collect, markdown);
+await runAudit('Fix classes', 10, collect, markdown, { area: { type: 'string' } });

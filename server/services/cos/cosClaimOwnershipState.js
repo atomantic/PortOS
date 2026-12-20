@@ -1,5 +1,6 @@
-import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 /** Shared claim-ownership lock and trusted reader, independent of reconciliation. */
+
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 
 // One in-process tail shared by binding and every checkout retirement. A removal
 // re-reads owners, re-verifies the checkout and removes it inside one section, so

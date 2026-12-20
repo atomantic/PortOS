@@ -1,9 +1,10 @@
-import { EXECUTION_OPTIONS_ERROR, resolveExecutionOptions, executionOptionsError } from '../lib/executionOptions.js';
-import { awaitWithAbort } from '../lib/abortTimeout.js';
 /**
  * Shared AI provider utilities for LLM calls.
  * Used by insightsService, identity, goalCheckIn, taste-questionnaire, etc.
  */
+
+import { EXECUTION_OPTIONS_ERROR, resolveExecutionOptions, executionOptionsError } from '../lib/executionOptions.js';
+import { awaitWithAbort } from '../lib/abortTimeout.js';
 
 import { getAllProviders } from './provider/providers.js';
 import { startAIOp } from './aiStatusEvents.js';

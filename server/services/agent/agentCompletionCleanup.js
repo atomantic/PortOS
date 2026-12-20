@@ -1,7 +1,3 @@
-import { isCheckoutWorkflow } from '../../lib/agent/agentCompletionMode.js';
-import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
-import { withDeliveryActivity } from './agentDeliveryActivity.js';
-import { storeCompletionData, readCompletionData, completionReplayInput } from './agentCompletionData.js';
 /**
  * Agent Completion Cleanup
  *
@@ -30,6 +26,11 @@ import { storeCompletionData, readCompletionData, completionReplayInput } from '
  * reaches agentLifecycle.js or either spawner, which is what lets the spawners
  * import it at top level.
  */
+
+import { isCheckoutWorkflow } from '../../lib/agent/agentCompletionMode.js';
+import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
+import { withDeliveryActivity } from './agentDeliveryActivity.js';
+import { storeCompletionData, readCompletionData, completionReplayInput } from './agentCompletionData.js';
 
 import { declaresNoCommitCriterion, resolveTaskHookType } from '../taskTypeHooks.js';
 import { join, relative, resolve, sep } from 'path';

@@ -1,9 +1,3 @@
-import { DIRECT_HARNESS_ID, PROVIDER_HARNESSES, harnessById } from '../lib/provider/providerHarnesses.js';
-import { isPlainObject } from '../lib/objects.js';
-import { PROVIDER_RUNTIMES, peekProviderRuntimeStatuses } from './provider/providerRuntimeInstaller.js';
-import { getSettings, settingsEvents, updateSettingsWith } from './settings.js';
-import { harnessSettingsSchema } from '../lib/providerValidation.js';
-
 /**
  * Per-HARNESS enablement (#7564, epic #7561) — the harness axis of "an enabled
  * harness × an enabled service is runnable".
@@ -22,6 +16,12 @@ import { harnessSettingsSchema } from '../lib/providerValidation.js';
  * detection it reads is whatever the runtime installer's TTL cache already
  * holds (AGENTS.md "No cold-bootstrap LLM calls").
  */
+
+import { DIRECT_HARNESS_ID, PROVIDER_HARNESSES, harnessById } from '../lib/provider/providerHarnesses.js';
+import { isPlainObject } from '../lib/objects.js';
+import { PROVIDER_RUNTIMES, peekProviderRuntimeStatuses } from './provider/providerRuntimeInstaller.js';
+import { getSettings, settingsEvents, updateSettingsWith } from './settings.js';
+import { harnessSettingsSchema } from '../lib/providerValidation.js';
 
 /** Bumped on every settings write; the composite resolver keys its cache on it. */
 let settingsRevision = 0;

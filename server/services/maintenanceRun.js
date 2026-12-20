@@ -1,4 +1,3 @@
-import { isLegacyDeepAudit, deepAuditProof, EXTENDED_AUDIT_WORKFLOW } from '../lib/auditWorkflow.js';
 /**
  * Manual maintenance runs — the Schedule tab's "Run maintenance now".
  *
@@ -49,6 +48,8 @@ import { isLegacyDeepAudit, deepAuditProof, EXTENDED_AUDIT_WORKFLOW } from '../l
  * never federated: steps name this machine's task types and managed apps. A capped
  * list, newest first; deleting it only forgets progress. No `data.reference/` seed.
  */
+
+import { isLegacyDeepAudit, deepAuditProof, EXTENDED_AUDIT_WORKFLOW } from '../lib/auditWorkflow.js';
 
 import { join } from 'path';
 import { ServerError } from '../lib/errorHandler.js';

@@ -1,4 +1,3 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Factory for pipeline media-job filename hooks.
  *
@@ -33,6 +32,8 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * drains, so a test fixture can't wipe shared stores underneath a prior
  * test's still-running write (#9634).
  */
+
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { mediaJobEvents } from '../mediaJobQueue/index.js';

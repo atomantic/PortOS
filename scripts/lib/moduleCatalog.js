@@ -15,13 +15,43 @@ export const SERVICE_SUMMARY_DIRS = Object.freeze(['server/services/musicVideo']
 export const SERVICE_SUMMARY_EXCLUDED_DIRS = Object.freeze(['server/services/musicVideo/documentTemplates']);
 export const SERVICE_SUMMARY_FILE_GUARDS = Object.freeze([{ dir: 'server/services/writersRoom', prefix: 'film' }]);
 
-export const isCatalogModuleFile = (name) => /\.jsx?$/.test(name) && !/\.(?:test|spec|fixture)\.jsx?$/.test(name);
+// Test doubles and fixtures are not reusable helpers; `scripts/audit/areas.js` and `featureAreaCatalog.test.js` exclude the same names.
+export const isCatalogModuleFile = (name) => /\.jsx?$/.test(name)
+  && !/\.(?:test|spec|fixture|testFixtures)\.jsx?$/.test(name)
+  && !/^__.*Fixture\.jsx?$/.test(name)
+  && !/^_.*Mocks\.jsx?$/.test(name);
 
 export const SUMMARY_MAX = 200;
 
 // Lines that may precede the header without being it: shebangs, tool
 // directives and string directives.
 const DIRECTIVE_RE = /^(?:#!|\/\/\s*(?:@vitest|biome-ignore|eslint|@ts-|prettier|@jsx)|\/\*\s*(?:eslint|global|@jsx)|['"]use )/;
+
+// A file header belongs above the imports. Placed below them it reads as a stray block and
+// `moduleSummary` sees no summary. A block that directly precedes a declaration documents that
+// declaration instead, so only a block followed by something else (or another import) counts.
+const DECLARATION_START_RE = /^(?:export\b|const\b|let\b|var\b|function\b|async\b|class\b|default\b)/;
+
+/** 1-based line of a JSDoc file header displaced below the leading imports, or 0. */
+export function displacedHeaderLine(source) {
+  const lines = source.split('\n');
+  let i = 0;
+  let sawImport = false;
+  for (; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    if (!/^import[\s{]/.test(line)) break;
+    sawImport = true;
+    while (i < lines.length && !/;\s*$/.test(lines[i])) i++;
+  }
+  if (!sawImport || !/^\/\*\*/.test(lines[i] ?? '')) return 0;
+  let end = i;
+  while (end < lines.length && !lines[end].includes('*/')) end++;
+  let next = end + 1;
+  while (next < lines.length && !lines[next].trim()) next++;
+  const following = lines[next] ?? '';
+  return DECLARATION_START_RE.test(following) ? 0 : i + 1;
+}
 
 /** The text lines of a source file's leading comment, or null when it has none. */
 export function leadingCommentLines(source) {

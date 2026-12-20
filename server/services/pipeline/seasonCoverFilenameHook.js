@@ -1,4 +1,3 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Pipeline season (volume) cover — filename hook.
  *
@@ -18,6 +17,8 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * route stamps `{ jobId, filename: null }` at enqueue; this hook
  * stamps `filename` only when the jobId is still ours.
  */
+
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { mediaJobEvents } from '../mediaJobQueue/index.js';

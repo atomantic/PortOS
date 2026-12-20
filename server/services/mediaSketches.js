@@ -1,5 +1,3 @@
-import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { publishImageFiles } from './imageGen/publication.js';
 /**
  * Sketch & annotation overlays for generated media, keyed by `<kind>:<ref>`.
  *
@@ -26,6 +24,9 @@ import { publishImageFiles } from './imageGen/publication.js';
  * sketch's flattened PNG is a self-contained raster (no source image to
  * composite), so the Phase 2 img2img feedback path works on it unchanged.
  */
+
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { publishImageFiles } from './imageGen/publication.js';
 
 import { join } from 'path';
 import { randomUUID } from 'crypto';

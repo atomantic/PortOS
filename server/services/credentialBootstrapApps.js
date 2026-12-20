@@ -1,7 +1,3 @@
-import { isPlainObject } from '../lib/objects.js';
-import { getSettings, updateSettingsWith } from './settings.js';
-import { credentialBootstrapsSettingsSchema } from '../lib/providerValidation.js';
-
 /**
  * Credential-bootstrap APPS (#7564): the wrapper CLIs a composite id's
  * `+<bootstrap-slug>` suffix names, kept in `settings.credentialBootstraps`
@@ -17,6 +13,10 @@ import { credentialBootstrapsSettingsSchema } from '../lib/providerValidation.js
  * Saving never spawns anything: `setupCommand` is advisory text the UI shows,
  * and the wrapper itself runs only when a composite naming it is executed.
  */
+
+import { isPlainObject } from '../lib/objects.js';
+import { getSettings, updateSettingsWith } from './settings.js';
+import { credentialBootstrapsSettingsSchema } from '../lib/providerValidation.js';
 
 /** Every app, keyed by slug. Malformed entries are dropped on read, never thrown on. */
 export async function listCredentialBootstraps() {

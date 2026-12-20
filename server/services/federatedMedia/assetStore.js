@@ -1,5 +1,3 @@
-import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Provider-side staging for conditioning images an allowlisted peer uploads
  * ahead of a federated render (ADR
@@ -21,6 +19,9 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * What is NOT here, deliberately: model weights (rule 3) and multi-step chain
  * state (rule 4). Neither is conditioning, and neither has a field on the wire.
  */
+
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { pcmAudioInfo } from './sourceAudio.js';
 import { readdir, rm, stat, utimes, realpath, lstat } from 'node:fs/promises';

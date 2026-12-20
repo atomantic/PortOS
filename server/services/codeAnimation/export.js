@@ -1,4 +1,3 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Frame-exact MP4 export for a generated Code Animation (#9078).
  *
@@ -12,6 +11,8 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * `portosComposition` from ANIMATION_META + renderFrame, stops the page's own
  * requestAnimationFrame clock, and hides everything but the film canvas.
  */
+
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { randomUUID } from 'crypto';
 import { join } from 'path';

@@ -1,4 +1,3 @@
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 /**
  * Digital Twin Sync
  *
@@ -55,6 +54,8 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
  * Social accounts carry the same machinery on `deletedAccounts`, keyed on the
  * account id (#3532) — see mergeSocialAccounts.
  */
+
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 
 import { isPlainObject } from '../../lib/objects.js';
 import { normalizeTombstones } from '../../lib/tombstones.js';

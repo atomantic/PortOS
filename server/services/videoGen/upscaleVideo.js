@@ -1,7 +1,8 @@
+/** Non-destructive 2x upscaling for video-history items. */
+
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { discardUnpublishedVideo } from './generateVideoHelpers.js';
-/** Non-destructive 2x upscaling for video-history items. */
 
 import { existsSync } from 'fs';
 import { join } from 'path';

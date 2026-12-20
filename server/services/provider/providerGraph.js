@@ -1,3 +1,29 @@
+/**
+ * The provider connection graph's orchestration layer (#6367).
+ *
+ * Two stores have to agree here and neither can be locked against the other:
+ * the DB graph (`providerGraphStore.js`) and the executable
+ * `data/providers.json` the toolkit owns. `providers.json` stays fully
+ * materialized and authoritative for EXECUTION -- a downgraded release runs it
+ * with no graph at all -- so every rule below is written from that direction:
+ * the file is what a run reads, and the graph follows it.
+ *
+ * **Serialization.** Every pass runs on one promise queue, so a legacy provider
+ * write, a boot reconcile and a link can never interleave their reads and
+ * writes. This is re-entrancy control, not multi-actor locking (AGENTS.md
+ * Security Model): there is one server process and one human.
+ *
+ * **Projection ordering.** A graph mutation commits its rows AND the pending
+ * projection snapshot in one DB transaction, writes providers.json through the
+ * toolkit, then acknowledges. A crash at any point leaves a `pending` snapshot
+ * the next reconcile pass can resolve against the file's actual values --
+ * retrying only when the file still holds the old value, and refusing outright
+ * when it holds a third one.
+ *
+ * **No AI provider is ever contacted here.** Import, reconcile, link, unlink
+ * and projection are local I/O only (AGENTS.md "No cold-bootstrap LLM calls").
+ */
+
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -38,32 +64,6 @@ import {
   saveConnectionSettings,
   writeGraph,
 } from './providerGraphStore.js';
-
-/**
- * The provider connection graph's orchestration layer (#6367).
- *
- * Two stores have to agree here and neither can be locked against the other:
- * the DB graph (`providerGraphStore.js`) and the executable
- * `data/providers.json` the toolkit owns. `providers.json` stays fully
- * materialized and authoritative for EXECUTION -- a downgraded release runs it
- * with no graph at all -- so every rule below is written from that direction:
- * the file is what a run reads, and the graph follows it.
- *
- * **Serialization.** Every pass runs on one promise queue, so a legacy provider
- * write, a boot reconcile and a link can never interleave their reads and
- * writes. This is re-entrancy control, not multi-actor locking (AGENTS.md
- * Security Model): there is one server process and one human.
- *
- * **Projection ordering.** A graph mutation commits its rows AND the pending
- * projection snapshot in one DB transaction, writes providers.json through the
- * toolkit, then acknowledges. A crash at any point leaves a `pending` snapshot
- * the next reconcile pass can resolve against the file's actual values --
- * retrying only when the file still holds the old value, and refusing outright
- * when it holds a third one.
- *
- * **No AI provider is ever contacted here.** Import, reconcile, link, unlink
- * and projection are local I/O only (AGENTS.md "No cold-bootstrap LLM calls").
- */
 
 /** Off until the database phase says the graph tables exist. */
 let graphEnabled = false;

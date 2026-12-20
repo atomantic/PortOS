@@ -30,6 +30,7 @@ function isTargetDoc(file) {
   if (isExcluded(file)) return false;
   if (file.startsWith('docs/') && file.endsWith('.md')) return true;
   if (file.startsWith('.agents/skills/') && file.endsWith('/SKILL.md')) return true;
+  if (basename(file) === 'README.md') return true;
   return file === 'AGENTS.md' || file.endsWith('/AGENTS.md');
 }
 

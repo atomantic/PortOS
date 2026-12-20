@@ -1,10 +1,3 @@
-import { canUseCosRunner, RUNNER_ISOLATED_REASON } from '../../lib/runtimeEnv.js';
-import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
-import { EXECUTION_OPTIONS_ERROR } from '../../lib/executionOptions.js';
-import { PROVIDER_CONFIG_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { isHostShuttingDown } from '../../lib/hostShutdown.js';
-import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 /**
  * Agent Lifecycle
  *
@@ -31,6 +24,14 @@ import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
  * the leaf. Do NOT move a function back in here if a spawner or agentManagement
  * calls it — that re-creates the cycle, and `server/test/guards/modules/serviceImportCycles.test.js` will fail.
  */
+
+import { canUseCosRunner, RUNNER_ISOLATED_REASON } from '../../lib/runtimeEnv.js';
+import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
+import { EXECUTION_OPTIONS_ERROR } from '../../lib/executionOptions.js';
+import { PROVIDER_CONFIG_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 
 import { join } from 'path';
 import { readFile } from 'fs/promises';

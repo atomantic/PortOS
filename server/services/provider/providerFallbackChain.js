@@ -1,6 +1,3 @@
-import { getSettings, settingsEvents, updateSettings } from '../settings.js';
-import { normalizeFallbackChain, setFallbackChainCache } from '../../lib/provider/providerFallbackChainCache.js';
-
 /**
  * The ONE ordered provider fallback list (settings key `providerFallbackChain`).
  *
@@ -13,6 +10,9 @@ import { normalizeFallbackChain, setFallbackChainCache } from '../../lib/provide
  * The toolkit reads it synchronously, so a module cache is kept coherent from
  * the `settings:updated` event and primed once at boot (disk only, no LLM call).
  */
+
+import { getSettings, settingsEvents, updateSettings } from '../settings.js';
+import { normalizeFallbackChain, setFallbackChainCache } from '../../lib/provider/providerFallbackChainCache.js';
 
 settingsEvents.on('settings:updated', (settings) => {
   setFallbackChainCache(settings?.providerFallbackChain);

@@ -1,4 +1,3 @@
-import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 /**
  * Feature Agents Service
  *
@@ -6,6 +5,8 @@ import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
  * specific features of managed apps. Each agent works in a dedicated
  * git worktree/branch and runs on a schedule.
  */
+
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 
 import { readFile, readdir } from 'fs/promises';
 import { join } from 'path';

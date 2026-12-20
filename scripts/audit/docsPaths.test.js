@@ -88,3 +88,16 @@ describe('collectDocsPathFindings', () => {
       ]);
     }));
 });
+
+describe('collectDocsPathFindings README scope', () => {
+  it('checks tracked README.md files for stale references', () =>
+    withFixtureTree({
+      'package.json': JSON.stringify({ scripts: {} }),
+      'server/services/feature/README.md': '| `missingThing.js` | Gone. |\n| `server/lib/gone.js` | Gone. |\n',
+    }, (root, files) => {
+      const report = collectDocsPathFindings({ root, files });
+      expect(report.findings.map(({ file, ref }) => `${file} ${ref}`)).toEqual([
+        'server/services/feature/README.md server/lib/gone.js',
+      ]);
+    }));
+});

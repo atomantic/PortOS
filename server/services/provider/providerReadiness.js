@@ -1,4 +1,3 @@
-import { invalidateModelObservation } from '../modelObservation.js';
 /**
  * Per-provider requirements checklist for providers backed by a LOCAL daemon: the CLI binary being installed
  * (`providerRuntimeInstaller.js`) is only half the story, since a run still dies with "Cannot connect to API" when
@@ -17,6 +16,8 @@ import { invalidateModelObservation } from '../modelObservation.js';
  * No LLM call is made here (`GET /v1/models` is a listing), so polling from a settings page is safe under the
  * no-cold-bootstrap policy in AGENTS.md.
  */
+
+import { invalidateModelObservation } from '../modelObservation.js';
 
 import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../lib/splashRuntime.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';

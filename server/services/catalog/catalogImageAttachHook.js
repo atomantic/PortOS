@@ -1,5 +1,3 @@
-import { effectiveJobPrompt } from '../../lib/federatedMediaWire.js';
-import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 /**
  * Catalog image-attach hook (issue #1359).
  *
@@ -25,6 +23,9 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
  * config plus the portrait newest-render-wins guard below. Mounted once at
  * server boot from server/index.js (after the media job queue is running).
  */
+
+import { effectiveJobPrompt } from '../../lib/federatedMediaWire.js';
+import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 
 import { createMediaJobImageHook } from '../mediaJobImageHook.js';
 import { attachGeneratedMedia, getIngredient, updateMediaLibrary } from './catalogDB.js';
