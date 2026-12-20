@@ -178,6 +178,7 @@ async function runGoogle(job, jobId, {
   heartbeat.unref?.();
   try {
     const signal = entry.controller.signal;
+    if (entry.aborted) return finalizeCanceled(job, jobId);
     // A reviewed edit's snapshot replaces the first input's bytes (assertSnapshotForAdapter).
     const images = [];
     for (const [index, path] of inputImages.paths.entries()) {

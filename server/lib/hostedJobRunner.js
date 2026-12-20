@@ -6,7 +6,7 @@
  * so a cancellation or cleanup fix lands once on paid providers (#16098).
  *
  * Cancel contract: a job still preparing answers `'pending'` and is refused at
- * `track()`; a tracked job is flagged `aborted`, its controller aborted, and
+ * `track()` (flagged `aborted` with its controller already aborted); a tracked job is flagged `aborted`, its controller aborted, and
  * `cancelRemote(entry)` asked to stop the billed remote request (omitted by a
  * provider that cannot cancel remotely).
  */
@@ -59,6 +59,8 @@ export function createHostedJobRunner({ name, label, events, cancelRemote = null
     /** Install the render handle; synchronous at the submit handoff so a preparing cancel carries onto `entry.aborted`. */
     track: (jobId, entry) => {
       entry.aborted = preparations.take(jobId);
+      // A preparing cancel never saw this controller: abort it now so input reads and uploads stop at the first signal check.
+      if (entry.aborted) entry.controller?.abort();
       activeRequests.set(jobId, entry);
       return entry;
     },

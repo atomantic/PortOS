@@ -117,6 +117,19 @@ describe('Google Veo video generation', () => {
     await expectNoPublication();
   });
 
+  it('encodes no frames when canceled while the job is still preparing', async () => {
+    const sourceImagePath = await writePng(join(PATHS.uploads, 'start.png'), 64, 64);
+    const jobId = 'preamble-cancel-videoGen-google';
+    const pending = generateVideo({ settings, modelId, jobId, sourceImagePath, uploadedTempPath: sourceImagePath, frameAspect: '16:9' });
+    expect(cancel(jobId)).toBe('pending');
+    await pending;
+    expect(await waitForTerminal(jobId)).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(googleInlineImage).not.toHaveBeenCalled();
+    expect(submitGoogleOperation).not.toHaveBeenCalled();
+    expect(await readdir(PATHS.uploads)).toEqual([]);
+    await expectNoPublication();
+  });
+
   it('conforms both clip frames and publishes the video, operation name and seed', async () => {
     const sourceImagePath = await writePng(join(root, 'start.png'), 64, 64);
     const lastImagePath = await writePng(join(root, 'end.png'), 80, 60);
