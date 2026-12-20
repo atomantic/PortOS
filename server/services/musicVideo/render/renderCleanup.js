@@ -127,14 +127,20 @@ async function finalInventory(project, history, pending, observed, boardOwners =
     import('../publishKit.js'), import('../dcp.js'), import('../../mediaJobQueue/index.js'),
     import('../../fableLoom/store.js'),
   ]);
-  // Completed run receipts describe history, rather than a live media dependency.
-  const projects = (await listProjects({ stored: true })).map(({ productionRuns, autonomousRun, ...record }) => ({
-    ...record, productionRuns: productionRuns?.filter(run => run.status !== 'completed'),
-    autonomousRun: autonomousRun?.status === 'completed' ? null : autonomousRun,
-  }));
-  const owners = [projects, listJobs().filter(job => ['queued', 'running'].includes(job.status)),
-    ...(await Promise.all([listCollections(), timeline.listProjects(), director.listProjects(), boardOwners ?? listBoards(),
-      loomOwners ?? looms.listRaw().then(records => records.filter(record => record?.deleted !== true))]))].flat();
+  // Whole-database owner reads run only when a candidate reaches the reference check.
+  let owners = null;
+  const loadOwners = () => owners ??= (async () => {
+    // Completed run receipts describe history, rather than a live media dependency.
+    const projects = (await listProjects({ stored: true })).map(({ productionRuns, autonomousRun, ...record }) => ({
+      ...record, productionRuns: productionRuns?.filter(run => run.status !== 'completed'),
+      autonomousRun: autonomousRun?.status === 'completed' ? null : autonomousRun,
+    }));
+    return [projects, listJobs().filter(job => ['queued', 'running'].includes(job.status)),
+      ...(await Promise.all([listCollections(), timeline.listProjects(), director.listProjects(), boardOwners ?? listBoards(),
+        loomOwners ?? looms.listRaw().then(records => records.filter(record => record?.deleted !== true))]))].flat();
+  })();
+  const isReferenced = async (entry, ids) => [...history, ...pending].some(other => other.id !== entry.id && references(other, ids))
+    || (await loadOwners()).some(owner => references(owner, ids));
   const kitActive = isPublishKitBuildActive(projectId) || isDcpActive(projectId);
   const current = history.find(entry => entry.id === project.renderHistoryId);
   const hasCurrent = observed.hasCurrent && isDeepStrictEqual(current, observed.current);
@@ -163,13 +169,13 @@ async function finalInventory(project, history, pending, observed, boardOwners =
       const base = path === safeUnder(PATHS.videos, entry.filename) ? '/data/videos' : '/data/video-thumbnails';
       for (const identity of [name, path, `${base}/${name}`, `${base}/${encodeURIComponent(name)}`]) ids.add(identity);
     }
-    const referenced = owners.some(owner => references(owner, ids))
-      || [...history, ...pending].some(other => other.id !== entry.id && references(other, ids));
     const fileInventory = file.inventory;
-    const reason = identityConflict(entry, history, pending) ? 'Conflicting history or cleanup journal ID or filename'
+    const decided = identityConflict(entry, history, pending) ? 'Conflicting history or cleanup journal ID or filename'
       : fileInventory.videoStatus === 'invalid' ? 'Invalid render filename' : !hasCurrent ? 'No completed replacement'
-        : kitActive ? 'In use by a publishing-kit or cinema-package build' : referenced ? 'Referenced by saved media or production records'
-          : entry.id === previousId && !includePrevious ? PREVIOUS_FINAL_REASON : null;
+        : kitActive ? 'In use by a publishing-kit or cinema-package build' : null;
+    // Owner reads are needed only for candidates no earlier rule has already decided.
+    const reason = decided ?? (await isReferenced(entry, ids) ? 'Referenced by saved media or production records'
+      : entry.id === previousId && !includePrevious ? PREVIOUS_FINAL_REASON : null);
     finals.push({ id: entry.id, pending: pendingIds.has(entry.id), filename: entry.filename, createdAt: entry.createdAt, ...fileInventory, reason,
       ...(entry.id === previousId && { previous: true }) });
   }

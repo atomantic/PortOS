@@ -59,7 +59,7 @@ const { saveHistory, loadHistory, getHistoryItem, mutateVideoHistory } = await i
 const { holdsBackupAssetPublication } = await import('../../../lib/backupSnapshotBoundary.js');
 const { unindexVideo } = await import('../../mediaAssetIndex/index.js');
 const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
-const { createProject, updateProject } = await import('../projects/projects.js');
+const { createProject, updateProject, listProjects } = await import('../projects/projects.js');
 const { listBoards } = await import('../../moodBoard/db.js');
 const loomStore = await import('../../fableLoom/store.js');
 const { SEEKED_RENDERERS } = await import('../seekedRenderers.js');
@@ -111,6 +111,23 @@ describe('derived render retention', () => {
     expect((await getRenderCleanup('example-project')).finals).toEqual([
       expect.objectContaining({ id: 'invalid', videoStatus: 'invalid', reason: 'Invalid render filename' }),
     ]);
+  });
+
+  it('reads no cross-store owners when a project has no superseded finals', async () => {
+    await seed([entry('current')]);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([]);
+    expect(listProjects).not.toHaveBeenCalled();
+    expect(listBoards).not.toHaveBeenCalled();
+  });
+
+  it('reads no cross-store owners when every superseded final is decided before the reference check', async () => {
+    await seed([entry('current'), entry('invalid-old', { filename: '../invalid.mp4' })]);
+    await saveHistory([entry('current'), entry('invalid-old', { filename: '../invalid.mp4' })]);
+    expect((await getRenderCleanup('example-project')).finals).toEqual([
+      expect.objectContaining({ id: 'invalid-old', reason: 'Invalid render filename' }),
+    ]);
+    expect(listProjects).not.toHaveBeenCalled();
+    expect(listBoards).not.toHaveBeenCalled();
   });
 
   it('retains upscaled deliverables while retiring obsolete final renders', async () => {
