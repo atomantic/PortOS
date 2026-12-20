@@ -2,12 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import IdeaWorkbench, { DevelopIdeaButton } from './IdeaWorkbench';
+import { developIdea, listThreads } from '../../services/apiBrainThreads.js';
 
 const api = vi.hoisted(() => ({
   getIdeaWorkbenchProviders: vi.fn(), queueIdeaWorkbenchDraft: vi.fn(), getIdeaWorkbenchDrafts: vi.fn(),
   getIdeaWorkbenchDraft: vi.fn(), decideIdeaWorkbenchDraft: vi.fn(),
 }));
 vi.mock('../../services/apiBrain.js', () => api);
+vi.mock('../../services/apiBrainThreads.js', () => ({ developIdea: vi.fn(), listThreads: vi.fn() }));
+vi.mock('../ui/Toast');
 vi.mock('../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };
@@ -16,7 +19,7 @@ vi.mock('../../services/socket', async () => {
 const id = '00000000-0000-4000-8000-000000000001';
 const next = '00000000-0000-4000-8000-000000000002';
 const idea = { id: 'idea-1', title: 'A quiet room', oneLiner: 'An empty station' };
-const draft = { id, version: 1, status: 'ready', output: 'Take a seat.', title: idea.title, request: { model: 'good-model', idea }, sent_prompt: 'Exact test prompt.' };
+const draft = { id, idea_id: idea.id, version: 1, status: 'ready', output: 'Take a seat.', title: idea.title, request: { model: 'good-model', idea }, sent_prompt: 'Exact test prompt.' };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -25,6 +28,7 @@ beforeEach(() => {
   api.getIdeaWorkbenchDrafts.mockResolvedValue([draft]);
   api.getIdeaWorkbenchDraft.mockImplementation(async draftId => draftId === next ? { ...draft, id: next, version: 2, status: 'queued', parent_id: id, output: null } : draft);
   api.decideIdeaWorkbenchDraft.mockResolvedValue({ id: next });
+  listThreads.mockResolvedValue({ threads: [] });
 });
 
 describe('Idea Workbench', () => {
@@ -32,7 +36,7 @@ describe('Idea Workbench', () => {
     const onQueued = vi.fn();
     render(<MemoryRouter><DevelopIdeaButton idea={idea} onQueued={onQueued} /></MemoryRouter>);
     expect(api.getIdeaWorkbenchProviders).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Develop this' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Draft in Workbench' }));
     await screen.findByRole('option', { name: 'Local' });
     expect(screen.getByRole('button', { name: 'Queue nightly draft' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'local' } });
@@ -71,5 +75,32 @@ describe('Idea Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Queue revision' }));
     expect(await screen.findByRole('heading', { name: 'A quiet room · v2' })).toBeInTheDocument();
     expect(api.decideIdeaWorkbenchDraft).toHaveBeenCalledExactlyOnceWith(id, { action: 'revise', feedback: 'Let the silence continue.' }, { silent: true });
+  });
+
+  const open = () => render(<MemoryRouter initialEntries={[`/brain/ideas?view=workbench&draft=${id}`]}><IdeaWorkbench /></MemoryRouter>);
+
+  it.each(['ready', 'kept'])('offers "Develop this draft as…" on a %s draft and develops from the draft', async status => {
+    api.getIdeaWorkbenchDraft.mockResolvedValue({ ...draft, status });
+    developIdea.mockResolvedValue({ target: { openPath: '/music-video/mv-1/setup' } });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Develop this draft as…' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Music Video/ }));
+    await waitFor(() => expect(developIdea).toHaveBeenCalledWith({ kind: 'brain.workbench-draft', id }, 'music-video'));
+  });
+
+  it.each(['queued', 'running', 'failed', 'parked'])('does not offer the menu on a %s draft', async status => {
+    api.getIdeaWorkbenchDraft.mockResolvedValue({ ...draft, status, output: status === 'failed' ? null : draft.output });
+    open();
+    expect(await screen.findByRole('heading', { name: 'A quiet room · v1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Develop this draft as/ })).toBeNull();
+  });
+
+  it('shows the Developed as links of the parent idea on the draft', async () => {
+    listThreads.mockResolvedValue({ threads: [{ id: 't', refs: [
+      { kind: 'brain.idea', id: idea.id, label: idea.title }, { kind: 'music-video', id: 'm1', label: 'Quiet MV' },
+    ] }] });
+    open();
+    expect(await screen.findByRole('link', { name: 'Quiet MV' })).toHaveAttribute('href', '/music-video/m1/setup');
+    expect(listThreads).toHaveBeenCalledWith(expect.objectContaining({ refKind: 'brain.idea', refId: idea.id }), { silent: true });
   });
 });

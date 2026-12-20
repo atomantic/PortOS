@@ -1489,6 +1489,25 @@ describe('applyProjectPatch lyric marker remap', () => {
   });
 });
 
+describe('applyProjectPatch unconfirmed lyric lines', () => {
+  const words = (start) => [{ w: 'hi', startSec: start, endSec: start + 1, conf: 'matched' }];
+  const cue = (id, start) => ({ id, text: 'hi', startSec: start, endSec: start + 1, words: words(start), unconfirmed: true });
+  const project = () => ({ ...baseProject(), lyricCues: [cue('a', 1), cue('b', 5)] });
+  it('keeps the mark through an unrelated save and clears it on Sounds right', () => {
+    const kept = applyProjectPatch(project(), { lyricCues: [cue('a', 1), cue('b', 5)] });
+    expect(kept.lyricCues.map((c) => c.unconfirmed)).toEqual([true, true]);
+    const { unconfirmed: _cleared, ...confirmed } = cue('a', 1);
+    const next = applyProjectPatch(project(), { lyricCues: [confirmed, cue('b', 5)] });
+    expect(next.lyricCues.map((c) => c.unconfirmed)).toEqual([undefined, true]);
+  });
+  it('clears the mark on the line whose time, words or text the director edited', () => {
+    const next = applyProjectPatch(project(), { lyricCues: [{ ...cue('a', 1), startSec: 1.5 }, cue('b', 5)] });
+    expect(next.lyricCues.map((c) => c.unconfirmed)).toEqual([undefined, true]);
+    const reworded = applyProjectPatch(project(), { lyricCues: [cue('a', 1), { ...cue('b', 5), words: words(5.2) }] });
+    expect(reworded.lyricCues.map((c) => c.unconfirmed)).toEqual([true, undefined]);
+  });
+});
+
 // Pins defaults, zero/inheritance across validated record writes, cloning and proof invalidation.
 describe('layered template controls', () => {
   it('stamps restrained defaults on new projects, merges partial create overrides, keeps them in clones, and invalidates proof while preserving the film look', () => {

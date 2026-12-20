@@ -17,6 +17,7 @@ const NO_RENDERING = new Set();
 const NO_FAILED = new Map();
 
 const NO_PIN = { imageMode: null, imageModelId: null };
+const SKIPPED_WHY = { missing: 'the file is not in the gallery', unsupported: 'this renderer takes no more reference images' };
 
 function StillRow({ shot, onOpenShot }) {
   return (
@@ -32,6 +33,11 @@ function StillRow({ shot, onOpenShot }) {
           </button>
         )}
       </div>
+      {shot.skippedReferences?.map((reference) => (
+        <p key={reference.filename} className="text-[11px] text-port-warning">
+          {reference.name}'s reference sheet is not sent: {SKIPPED_WHY[reference.reason] || 'it cannot be attached'}.
+        </p>
+      ))}
       <details>
         <summary className="cursor-pointer text-[11px] text-port-text-muted">Prompt</summary>
         <p className="my-1 whitespace-pre-wrap break-words text-port-text">{shot.prompt}</p>

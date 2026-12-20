@@ -25,7 +25,7 @@ import { findEnabledByRole } from '../../../test/enabledBarrier.js';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import { createTestPhaseDiagnostics } from '../../../../../lib/testPhaseDiagnostics.js';
-import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, addMusicVideoSceneTake, getMusicVideoProject, } from '../../../services/apiMusicVideo.js';
+import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, moveMusicVideoSceneEnd, addMusicVideoSceneTake, getMusicVideoProject, } from '../../../services/apiMusicVideo.js';
 import { getVideoHistoryItem, } from '../../../services/apiImageVideo.js';
 import { problem, withProblems } from '../../../test/musicVideoProblems.js';
 import { openDisclosure } from '../../../test/openDisclosure.js';
@@ -107,6 +107,9 @@ describe('MusicVideo lyrics and shot coverage (#8964)', () => {
       ],
     };
     updateMusicVideoScene.mockImplementation(savedSceneReplies(project));
+    // The cut move the End field uses: the next shot starts where this one now ends, so no gap is left.
+    const trimmed = [{ ...project.scenes[0], endSec: 7 }, { ...project.scenes[1], startSec: 7 }];
+    moveMusicVideoSceneEnd.mockResolvedValue({ scene: trimmed[0], next: trimmed[1], edit: editResult(trimmed, ['s1', 's2']) });
     await renderProjectStage(project, 'produce', 's1');
     // The card's summary row and its editor both quote the lyric.
     expect(screen.getAllByText(/first line/).length).toBeGreaterThan(0);
@@ -122,7 +125,8 @@ describe('MusicVideo lyrics and shot coverage (#8964)', () => {
     expect(alerts[0].textContent).toContain('Shot runs 10.0s but its clip is 5.0s');
 
     fireEvent.click(within(alerts[0]).getByRole('button', { name: 'Trim to clip' }));
-    await waitFor(() => expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-1', 's1', { endSec: 7 }, { silent: true }));
+    await waitFor(() => expect(moveMusicVideoSceneEnd).toHaveBeenCalledWith('mv-1', 's1', 7, expect.objectContaining({ silent: true })));
+    expect(updateMusicVideoScene).not.toHaveBeenCalledWith('mv-1', 's1', { endSec: 7 }, expect.anything());
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Next shot' })));

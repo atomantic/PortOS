@@ -64,10 +64,17 @@ export async function addProjectScene(id, sceneInput) {
   return { scene: outcome.scene, edit: result };
 }
 
-/** Edit a shot against the fresh record so concurrent changes are not overwritten. Answers `{ scene, edit }`. */
+/** Edit a shot against the fresh record so concurrent changes are not overwritten. A time change on a board-following video goes through the cut moves instead. Answers `{ scene, edit }`. */
 export async function updateScene(id, sceneId, patch) {
-  const { applySceneUpdate } = await import('./projectsLogic.js');
-  const { outcome, edit } = await editWrite(id, (current) => applySceneUpdate(current, sceneId, patch));
+  const [{ applySceneUpdate }, { boardFollowsShots }] = await Promise.all([import('./projectsLogic.js'), import('../../storyboards/followShots.js')]);
+  const { outcome, edit } = await editWrite(id, (current) => {
+    // A bare time patch moves one edge and leaves the next shot's start and the board behind; the cut-move
+    // writes (moveProjectSceneStart/End) keep both, and the next board sync would undo this one.
+    if (boardFollowsShots(current) && ('startSec' in patch || 'endSec' in patch)) {
+      throw new ServerError("This video's shots follow its storyboard. Move the cut from the shot's Start/End fields.", { status: 409, code: 'MUSIC_VIDEO_TIMING_VIA_CUT' });
+    }
+    return applySceneUpdate(current, sceneId, patch);
+  });
   const { edit: result } = await withEditResult({}, edit);
   return { scene: outcome.updated, edit: result };
 }

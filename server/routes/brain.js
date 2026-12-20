@@ -25,13 +25,15 @@ import songbookRoutes from './brainSongbook.js';
 import threadRoutes from './brainThreads.js';
 import youtubeRoutes from './brainYoutube.js';
 import ideaLoomRoutes from './brainIdeaLoom.js';
-import ideaWorkbenchRoutes from './brainIdeaWorkbench.js';
+import ideaWorkbenchRoutes, { assertWorkbenchOperator } from './brainIdeaWorkbench.js';
 
 const router = Router();
 
 // Turn an idea into a screenplay or Music Video, linked through a thread (#24598).
 router.post('/develop', asyncHandler(async (req, res) => {
   const input = validateRequest(developIdeaSchema, req.body);
+  // A Workbench draft is private to the signed-in operator, here as on /workbench.
+  if (input.source.kind === 'brain.workbench-draft') await assertWorkbenchOperator(req);
   res.status(201).json(await developIdea(input));
 }));
 

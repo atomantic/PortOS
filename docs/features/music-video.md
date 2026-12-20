@@ -115,6 +115,13 @@ re-times the other words around them; a song revision carries them with their
 kept line. Re-aligning one line replaces it, after an inline confirm. Each word
 row in the exact-time editor has a Play button that previews the word on the
 Setup preview audio.
+Lines the sheet check could not hear (too few recognized words) are saved with
+`unconfirmed: true`, so they stay on the Time and verify listen list, with Play and
+Re-align, across reloads. The check leaves the timing verification as it was, since
+it learned nothing about those lines. **Sounds right** clears the mark, as does
+editing the line's text, time or words, re-aligning it, or a later check that hears
+it. Marking timing verified with lines still unconfirmed asks an inline confirm that
+names the count; the director can overrule the check.
 MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.
@@ -128,6 +135,15 @@ picked media. Locked shots and every shot outside the chosen sections stay as
 they are. **Undo** restores the board as it was before the re-plan. Through the
 API, `POST /api/music-video/:id/plan` with `mode: "replace"` takes optional
 `sectionIndexes`; without them the whole song is re-planned.
+
+**Trim to clip** on a shot whose clip is shorter than its span moves the shot's
+cut like the End field does: the next shot starts at the new end, so no gap is
+left, and a linked storyboard is updated. On a video whose shots follow its
+storyboard, a bare `startSec` or `endSec` in `PATCH /api/music-video/:id/scenes/:sceneId`
+is refused with 409 `MUSIC_VIDEO_TIMING_VIA_CUT`; use the shot's Start and End
+fields (`POST .../scenes/:sceneId/start` and `/end`). **Re-cut to pacing** is
+likewise refused on such a video, because its new pieces would share one
+storyboard panel; split a shot from the shot editor instead.
 
 Save the visual guide and art direction before approving the storyboard. Include
 the timed choreography and energy plan in motion language, then record action,
@@ -307,6 +323,14 @@ Use current final shots for delivery. Full coverage, creative approvals and
 current final renders are required for the final join. Re-rendering a shot or
 making it stale invalidates the existing final's basis. Review excerpts can
 use current finals or fitted previews.
+
+A final, or a preview at 1080p or above, gets a 1024 MB EEVEE shadow pool unless
+the film already set its own. When Blender logs `Shadow buffer full` anyway, the
+frames keep rendering without shadows. PortOS records `shadow-pool-overflow` on
+that render, which is then out of date: the shot shows **shadows dropped**,
+"Render finals (out of date only)" takes it and the final join refuses it until
+it is rendered again. If a render at the larger pool still overflows, reduce the
+shadow-casting lights or raise the pool in the film's setup.
 
 Blender typography is authored in the film using `song.json` timings. Finishing
 applies the grade, supported cut and timed effects, project/camera/shot film

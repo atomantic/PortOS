@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import LyricSheetCheck from './LyricSheetCheck.jsx';
+import * as previewAudio from '../../lib/previewTrackAudio.js';
 
 let options;
 vi.mock('../../hooks/useSseJobSlot.js', () => ({ default: value => { options = value; return { active: false, start: vi.fn(), cancel: vi.fn() }; } }));
@@ -129,4 +130,17 @@ it('refuses a completed check after cue metadata changed instead of replacing th
   expect(edit).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent('The song or lyrics changed during the check. Run it again.');
   expect(screen.queryByRole('button', { name: 'Use all checked times' })).toBeNull();
+});
+
+it('offers Play on each line the check could not verify', () => {
+  const play = vi.spyOn(previewAudio, 'playPreviewTrackAudio').mockImplementation(() => {});
+  const lines = [{ ...cue, id: 'a' }, { id: 'b', text: 'mumbled', startSec: 9, endSec: 10 }, { id: 'c', text: 'untimed', startSec: null, endSec: null }];
+  render(<LyricSheetCheck project={{ ...placedProject, lyricCues: lines }} audioFilename="song.wav" onEditLocal={vi.fn()} onSave={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Check sheet against vocal' }));
+  act(() => options.onComplete({ result: { ...placementReport, misplacedCues: [], uncheckedCues: lines.map(line => ({ cueId: line.id, text: line.text })) } }));
+  const plays = screen.getAllByRole('button', { name: 'Play' });
+  expect(plays).toHaveLength(2);
+  fireEvent.click(plays[1]);
+  expect(play).toHaveBeenCalledWith(9);
+  play.mockRestore();
 });

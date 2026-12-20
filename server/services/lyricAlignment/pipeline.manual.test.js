@@ -43,3 +43,16 @@ describe('applyLyricAlignment hand-set words', () => {
     expect(cue.words.every((word) => word.conf === 'matched')).toBe(true);
   });
 });
+
+describe('applyLyricAlignment unconfirmed lines', () => {
+  const lines = [{ id: 'a', text: 'one two three four', startSec: 1, endSec: 3.3, unconfirmed: true },
+    { id: 'b', text: 'one two three four', startSec: 5, endSec: 7.3, unconfirmed: true }];
+  it('clears the mark on every re-aligned line of a whole-song pass', () => {
+    const { cues } = applyLyricAlignment(raw([fresh[0], fresh[0]]), lines);
+    expect(cues.map((cue) => cue.unconfirmed)).toEqual([undefined, undefined]);
+  });
+  it('clears only the re-aligned line of a one-line pass', () => {
+    const { cues } = applyLyricAlignment(raw([fresh[0], fresh[0]]), lines, { cueId: 'a' });
+    expect(cues.map((cue) => cue.unconfirmed)).toEqual([undefined, true]);
+  });
+});

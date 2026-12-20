@@ -75,9 +75,13 @@ export function videoBatchPreview({ scenes, backend, videoSettings, songDuration
 /**
  * The Renders strip's counts from the server's project render list (#24583): `jobs` are the live scene
  * renders (a sequence clip appears once per shot it covers, so count job ids) and `failed` the archive's
- * failed and canceled ones.
+ * failed and canceled ones. A row the queue holds (#24705) carries `held: { holdId, cause }`: `holds`
+ * lists each distinct hold once. A row parked for a busy provider's retry carries `waitingUntil` (ISO):
+ * `nextTryAt` is the earliest of them, or null.
  */
 export function summarizeSceneRenders(jobs, failed) {
   const countJobs = (status) => new Set(jobs.filter((job) => job.status === status).map((job) => job.jobId)).size;
-  return { queued: countJobs('queued'), running: countJobs('running'), failed };
+  const holds = [...new Map(jobs.filter((job) => job.held?.holdId).map((job) => [job.held.holdId, job.held])).values()];
+  const waits = jobs.map((job) => job.waitingUntil).filter((at) => Number.isFinite(Date.parse(at))).sort((a, b) => Date.parse(a) - Date.parse(b));
+  return { queued: countJobs('queued'), running: countJobs('running'), failed, holds, nextTryAt: waits[0] ?? null };
 }

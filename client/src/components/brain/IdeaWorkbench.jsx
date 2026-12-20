@@ -8,6 +8,8 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatDateTime } from '../../lib/formatters';
 import Drawer from '../Drawer';
 import { FormField } from '../ui/FormField';
+import DevelopAsMenu from '../threads/DevelopAsMenu';
+import DevelopedAsLinks from '../threads/DevelopedAsLinks';
 import {
   getIdeaWorkbenchProviders, queueIdeaWorkbenchDraft, getIdeaWorkbenchDrafts, getIdeaWorkbenchDraft,
   decideIdeaWorkbenchDraft,
@@ -32,7 +34,7 @@ const draftUrl = id => `/brain/ideas?view=workbench&draft=${encodeURIComponent(i
 export function DevelopIdeaButton({ idea, onQueued }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className={BUTTON} onClick={() => setOpen(true)}>Develop this</button>
+    <button type="button" className={BUTTON} onClick={() => setOpen(true)}>Draft in Workbench</button>
     {open && <DevelopIdeaDrawer idea={idea} onClose={() => setOpen(false)} onQueued={onQueued} />}
   </>;
 }
@@ -114,6 +116,7 @@ function DraftDetail({ id, linkTo, refreshList }) {
     </header>
     {draft.status === 'failed' && <p role="alert">{draft.failure_reason ?? 'A response wasn’t saved.'}{draft.revisable !== false && ' Check the idea and the selected provider and model, then request a new version or park it.'}</p>}
     {draft.output && <div className="whitespace-pre-wrap break-words">{draft.output}</div>}
+    {draft.idea_id && <DevelopedAsLinks kind="brain.idea" id={draft.idea_id} />}
     {draft.parent_id && <Link className="text-port-accent" to={draftUrl(draft.parent_id)}>Previous version</Link>}
     <details>
       <summary className="cursor-pointer text-sm text-port-accent">Source and exact prompt</summary>
@@ -127,6 +130,7 @@ function DraftDetail({ id, linkTo, refreshList }) {
       {draft.status === 'ready' && <button type="button" className={BUTTON} disabled={saving} onClick={() => decideAndApply('keep')}>Keep draft</button>}
       {revisable && ['ready', 'failed'].includes(draft.status) && <button type="button" className={BUTTON} disabled={saving || !feedback.trim() || isTextOverLimit(feedback, FEEDBACK_LIMIT)} onClick={() => decideAndApply('revise')}>Queue revision</button>}
       {['queued', 'ready', 'failed'].includes(draft.status) && <button type="button" className={BUTTON} disabled={saving} onClick={() => decideAndApply('park')}>Park</button>}
+      {['ready', 'kept'].includes(draft.status) && draft.output && <DevelopAsMenu source={{ kind: 'brain.workbench-draft', id: draft.id }} label="Develop this draft as…" />}
     </div>
   </article>;
 }
@@ -138,7 +142,7 @@ export default function IdeaWorkbench() {
   const linkTo = draft => update({ draft });
   return <section className="space-y-3">
     <h2 className="font-semibold">Idea Workbench</h2>
-    <p className="text-sm text-port-text-muted">From Brain ideas, choose Develop this to queue a draft. Nightly drafting respects Brain autonomy and its daily budget.</p>
+    <p className="text-sm text-port-text-muted">From Brain ideas, choose Draft in Workbench to queue a draft. Nightly drafting respects Brain autonomy and its daily budget.</p>
     {id && <DraftDetail key={id} id={id} linkTo={linkTo} refreshList={refetch} />}
     {loading ? <p>Loading recent drafts…</p> : error ? <div><p role="alert">Could not load drafts.</p><button type="button" className={BUTTON} onClick={refetch}>Retry</button></div> :
       data?.length ? <ul className="divide-y divide-port-border rounded border border-port-border">

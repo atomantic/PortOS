@@ -11,6 +11,8 @@ const enqueueJob = vi.hoisted(() => vi.fn());
 vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(),
   listJobs: () => [...store.jobs.values()],
+  holdForJob: (job) => (job.status === 'queued' ? job.hold : undefined),
+  transientRetryHoldUntil: (job) => (job.status === 'queued' && Number.isFinite(job.transientRetryAt) ? job.transientRetryAt : 0),
   getJob: (id) => store.jobs.get(id) || null,
   enqueueJob: (...args) => enqueueJob(...args),
   removeArchivedJob: (id) => store.jobs.delete(id),
@@ -73,6 +75,16 @@ describe('GET /scene-jobs?include=failed', () => {
       { jobId: 'fail-end', lane: 'image', sceneId: 's2', slot: 'end', status: 'failed', error: 'provider said no', at: '2026-12-01T10:10:00.000Z' },
       { jobId: 'fail-start', lane: 'image', sceneId: 's1', slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:05:00.000Z' },
       { jobId: 'gone', lane: 'video', sceneId: 's2', slot: 'clip', status: 'canceled', error: 'Canceled before start', at: '2026-12-01T10:05:00.000Z' },
+    ]);
+  });
+
+  it('reports a held render and a parked busy-provider retry on the live rows (#24705)', async () => {
+    seed('held', { status: 'queued', hold: { id: 'hold-1', cause: 'Provider tool unavailable', heldJobCount: 1 } });
+    seed('parked', { status: 'queued', musicVideo: { sceneId: 's2' }, transientRetryAt: Date.parse('2026-12-01T14:05:00.000Z') });
+    const res = await request(app).get('/api/music-video/p1/scene-jobs');
+    expect(res.body.jobs).toEqual([
+      { jobId: 'held', lane: 'image', sceneId: 's1', status: 'queued', held: { holdId: 'hold-1', cause: 'Provider tool unavailable' } },
+      { jobId: 'parked', lane: 'image', sceneId: 's2', status: 'queued', waitingUntil: '2026-12-01T14:05:00.000Z' },
     ]);
   });
 

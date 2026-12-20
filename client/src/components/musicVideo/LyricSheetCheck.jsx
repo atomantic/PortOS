@@ -111,7 +111,11 @@ export default function LyricSheetCheck({ project, audioFilename, aligning, onEd
           <button type="button" className={actionClass} disabled={inserting || aligning} onClick={() => void acceptTimes([cue])}>Use the checked times</button>
         </div>)}
       </div>}
-      {result.uncheckedCues?.length > 0 && <div><h4>Could not verify these lines</h4><p>Not enough words were recognized to check their placement. Listen and correct them, then check again.</p><ul>{result.uncheckedCues.map(cue => <li key={cue.cueId}>{cue.text}</li>)}</ul></div>}
+      {result.uncheckedCues?.length > 0 && <div><h4>Could not verify these lines</h4><p>Not enough words were recognized to check their placement. Listen and correct them, then check again. They stay on the Time and verify listen list until you confirm them.</p><ul>{result.uncheckedCues.map(cue => {
+        const t = cues.find(entry => entry.id === cue.cueId);
+        const at = t?.words?.[0]?.startSec ?? t?.startSec;
+        return <li key={cue.cueId}>{cue.text}{typeof at === 'number' && <>{' '}<button type="button" className="min-h-[44px] text-port-accent" onClick={() => playPreviewTrackAudio(at)}>Play</button></>}</li>;
+      })}</ul></div>}
       {result.extraPhrases.length > 0 && <div><h4>Sung but not on the sheet</h4>{result.extraPhrases.map((phrase, index) => <div key={`${phrase.startSec}-${phrase.endSec}`}>
         <span>{formatTimecode(phrase.startSec)}–{formatTimecode(phrase.endSec)} · {phrase.text || 'vocal, no words recognised'}</span>{' '}
         <button type="button" className="min-h-[44px] text-port-accent" onClick={() => playPreviewTrackAudio(phrase.startSec)}>Play</button>{' '}

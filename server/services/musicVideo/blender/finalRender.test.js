@@ -60,6 +60,18 @@ describe('prepareBlenderFinal', () => {
   });
 });
 
+describe('prepareBlenderFinal with a shot that lost its shadows', () => {
+  it('refuses 409 telling the shot to be rendered again, apart from shots whose inputs changed', async () => {
+    state.film = film(SONG);
+    state.film.renders.s010.final = { ...render(2), stale: true, staleReasons: ['shadows'], warnings: ['shadow-pool-overflow'] };
+    state.film.renders.s020.final = { ...render(2), stale: true, staleReasons: ['source'] };
+    await expect(prepareBlenderFinal(state.project)).rejects.toMatchObject({
+      status: 409, code: 'MUSIC_VIDEO_BLENDER_SHOTS_NOT_READY', context: { stale: ['s010', 's020'] },
+      message: expect.stringMatching(/1 changed since their final render \(s020\); 1 dropped shadows \(shadow pool overflow\), re-render them \(s010\)/),
+    });
+  });
+});
+
 describe('encodeBlenderFinal', () => {
   it('joins the song window from frame 0 with no lead-in offsets', async () => {
     const plan = await prepareBlenderFinal(state.project);

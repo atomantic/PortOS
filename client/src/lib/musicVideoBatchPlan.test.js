@@ -64,7 +64,22 @@ describe('musicVideoBatchPlan', () => {
       { jobId: 'b', status: 'running', sceneId: 's2' },
     ];
     const failed = [{ jobId: 'f', sceneId: 's3', status: 'failed' }];
-    expect(summarizeSceneRenders(jobs, failed)).toEqual({ queued: 1, running: 1, failed });
-    expect(summarizeSceneRenders([], [])).toEqual({ queued: 0, running: 0, failed: [] });
+    expect(summarizeSceneRenders(jobs, failed)).toEqual({ queued: 1, running: 1, failed, holds: [], nextTryAt: null });
+    expect(summarizeSceneRenders([], [])).toEqual({ queued: 0, running: 0, failed: [], holds: [], nextTryAt: null });
+  });
+
+  it('lists each hold once and the earliest busy-provider wait (#24705)', () => {
+    const hold = { holdId: 'h1', cause: 'Provider tool unavailable' };
+    const jobs = [
+      { jobId: 'a', status: 'queued', sceneId: 's1', held: hold },
+      { jobId: 'b', status: 'queued', sceneId: 's2', held: hold },
+      { jobId: 'c', status: 'queued', sceneId: 's3', held: { holdId: 'h2', cause: 'Sign in' } },
+      { jobId: 'd', status: 'queued', sceneId: 's4', waitingUntil: '2026-12-01T14:09:00.000Z' },
+      { jobId: 'e', status: 'queued', sceneId: 's5', waitingUntil: '2026-12-01T14:05:00.000Z' },
+      { jobId: 'f', status: 'queued', sceneId: 's6', waitingUntil: 'not a date' },
+    ];
+    expect(summarizeSceneRenders(jobs, [])).toMatchObject({
+      holds: [hold, { holdId: 'h2', cause: 'Sign in' }], nextTryAt: '2026-12-01T14:05:00.000Z',
+    });
   });
 });

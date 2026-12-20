@@ -1,15 +1,17 @@
 /**
- * DevelopAsMenu — "Develop as…" for an idea (#24598): creates a screenplay or Music Video from the idea's text,
- * links both ways through a Brain thread, then opens the new project.
+ * DevelopAsMenu — "Develop as…" for an idea or kept Workbench draft (#24598, #24711): creates a screenplay or
+ * Music Video from the source's text, links both ways through a Brain thread, then opens the new project.
  */
 
 import { useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { Clapperboard, Film } from '../icons';
 import OverflowMenu from '../ui/OverflowMenu';
+import toast from '../ui/Toast';
+import { formatCount } from '../../lib/formatters';
 import { developIdea } from '../../services/apiBrainThreads.js';
 
-export default function DevelopAsMenu({ source, className = '', triggerClassName = '' }) {
+export default function DevelopAsMenu({ source, label = 'Develop as…', className = '', triggerClassName = '' }) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
 
@@ -18,12 +20,16 @@ export default function DevelopAsMenu({ source, className = '', triggerClassName
     setBusy(true);
     const result = await developIdea(source, target).catch(() => null);
     setBusy(false);
+    if (result?.truncated) {
+      const { limit, length } = result.truncated;
+      toast.warning(`Seed text cut to ${formatCount(limit)} of ${formatCount(length)} characters for the Music Video concept.`);
+    }
     if (result?.target?.openPath) navigate(result.target.openPath);
   };
 
   return (
     <OverflowMenu
-      label="Develop as…"
+      label={label}
       className={className}
       triggerClassName={triggerClassName}
       items={[

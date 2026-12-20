@@ -37,7 +37,7 @@ const SceneTakePicker = lazyWithReload(() => import('./SceneTakePicker.jsx'));
 function SceneAboveBodyNotices({
   scene, project, layer, locked, songChange, storyboardId, storyboardShot,
   clipPlayback, showSongRevision, showSpanWarning,
-  onEditLocal, applyPatch, onStoryboardBoard,
+  onEditLocal, applyPatch, moveEnd, onStoryboardBoard,
 }) {
   // Chrome lays the @container body out at 0×0 when the coverage notice is inserted
   // above that body inside the same fieldset. These rows stay above the body, in
@@ -56,7 +56,7 @@ function SceneAboveBodyNotices({
       {/* The storyboard panel this shot is drawn from, first: shots and panels are linked 1:1. */}
       <ShotStoryboardPanel projectId={project?.id} storyboardId={storyboardId} scene={scene} linked={storyboardShot}
         onSceneUpdated={onEditLocal} onUnlink={() => applyPatch({ panelId: null, panelRev: null, panelArt: null })} onBoard={onStoryboardBoard} />
-      <SceneClipCoverageNotice scene={scene} playback={clipPlayback} onChange={applyPatch} />
+      <SceneClipCoverageNotice scene={scene} playback={clipPlayback} onChange={applyPatch} moveEnd={moveEnd} />
       {showSpanWarning && (
         <p role="alert" className="text-[11px] text-port-warning">
           Set a start and end — a {spanKind} runs for exactly its span.
@@ -307,7 +307,7 @@ export default function SceneCard({
             scene={scene} project={project} layer={layer} locked={locked}
             songChange={songChange} storyboardId={composition.storyboardId} storyboardShot={composition.storyboardShot}
             clipPlayback={clipPlayback} showSongRevision={showSongRevision} showSpanWarning={showSpanWarning}
-            onEditLocal={actions.onEditLocal} applyPatch={applyPatch} onStoryboardBoard={actions.onStoryboardBoard}
+            onEditLocal={actions.onEditLocal} applyPatch={applyPatch} moveEnd={moveEnd} onStoryboardBoard={actions.onStoryboardBoard}
           />
           <fieldset disabled={locked || subjectSaving} className="min-w-0">
             {/* Two columns in a wide drawer: the picture, its takes and Render on the left, the settings groups on the right. */}

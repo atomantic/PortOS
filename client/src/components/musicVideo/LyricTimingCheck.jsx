@@ -66,15 +66,19 @@ export function InstrumentalSongChoice({ project, review, planning = null, disab
  * frame, played with the song (`audioUrl`). `aligning` says alignment is running.
  * Lines alignment flagged (too fast, or words on vocal silence) are listed with a
  * jump into the playthrough and `onAlign(cueId)` to re-align just that line; the
- * flags advise and never block the confirmation.
+ * flags advise and never block the confirmation. Lines the sheet check could not
+ * hear (`unconfirmed`) join that list until the director clears each with
+ * **Sounds right** (`onEditLocal` / `onSave` write the cue list); verifying with
+ * some left names the count in an inline confirm.
  */
-export default function LyricTimingCheck({ project, review, planning = null, disabled = false, audioUrl = null, aligning = false, onAlign = null }) {
+export default function LyricTimingCheck({ project, review, planning = null, disabled = false, audioUrl = null, aligning = false, onAlign = null, onEditLocal = null, onSave = null }) {
   const saved = { ...EMPTY_DRAFT, ...(project.productionReview?.draft || {}) };
   const lyrics = lyricSetupState(project, review.readiness);
   const [mode, setMode] = useState(saved.lyricsMode === 'instrumental' ? 'instrumental' : 'vocal');
   const [seekRequest, setSeekRequest] = useState(null);
   const [notes, setNotes] = useState(saved.timingNotes || '');
   const [alignError, setAlignError] = useState('');
+  const [confirmingUnconfirmed, setConfirmingUnconfirmed] = useState(false);
   const stale = lyrics.alignment === 'stale';
   const busy = disabled || review.busy || !review.current;
   const notesId = `mv-timing-notes-${project.id}`;
@@ -89,7 +93,27 @@ export default function LyricTimingCheck({ project, review, planning = null, dis
 
   const verified = mode === 'vocal' ? lyrics.verified && !lyrics.instrumental : lyrics.instrumental && lyrics.verified;
   const timed = (project.lyricCues || []).some((cue) => typeof cue.startSec === 'number' && cue.text?.trim());
-  const flaggedCues = (project.lyricCues || []).filter((cue) => cue.suspect || cue.silentWords?.length > 0);
+  const flaggedCues = (project.lyricCues || []).filter((cue) => cue.suspect || cue.unconfirmed || cue.silentWords?.length > 0);
+  const unconfirmedCount = flaggedCues.filter((cue) => cue.unconfirmed).length;
+  const verifyTiming = () => {
+    setConfirmingUnconfirmed(false);
+    return stale ? reverify() : write({ lyricsMode: 'vocal', timingStatus: 'verified', timingNotes: notes.trim() });
+  };
+  // Clears only the check's mark: the line's times and words are untouched.
+  const soundsRight = async (cueId) => {
+    const cues = project.lyricCues || [];
+    const next = cues.map((cue) => {
+      if (cue.id !== cueId) return cue;
+      const { unconfirmed: _cleared, ...rest } = cue;
+      return rest;
+    });
+    setAlignError('');
+    onEditLocal?.({ lyricCues: next });
+    if (await onSave({ lyricCues: next }) === false) {
+      onEditLocal?.({ lyricCues: cues });
+      setAlignError('Could not save that line. Try again.');
+    }
+  };
   const realign = (cueId) => {
     setAlignError('');
     Promise.resolve(onAlign(cueId)).catch((err) => setAlignError(err?.message || 'Could not re-align that line. Try again.'));
@@ -114,6 +138,7 @@ export default function LyricTimingCheck({ project, review, planning = null, dis
           {flaggedCues.length > 0 && (
             <div className="space-y-1 text-sm">
               <p className="text-port-warning">Check these lines against the vocal: they may play too quickly, or their underlined words landed where the vocal is silent. Re-align a line if it sounds off.</p>
+              {unconfirmedCount > 0 && <p className="text-port-text-muted">The sheet check could not hear {unconfirmedCount === 1 ? 'one line' : `${unconfirmedCount} lines`}. Listen to each, then mark it Sounds right or re-align it.</p>}
               <ul className="space-y-1">
                 {flaggedCues.map((cue) => {
                   const t = cue.words?.[0]?.startSec ?? cue.startSec ?? 0;
@@ -128,6 +153,12 @@ export default function LyricTimingCheck({ project, review, planning = null, dis
                           ))
                           : cue.text}
                       </button>
+                      {cue.unconfirmed && <span className="text-xs text-port-warning">Could not be confirmed by the check</span>}
+                      {cue.unconfirmed && onSave && (
+                        <button type="button" className={buttonClass} disabled={disabled} onClick={() => void soundsRight(cue.id)}>
+                          Sounds right
+                        </button>
+                      )}
                       {onAlign && (
                         <button type="button" className={buttonClass} disabled={disabled || aligning} onClick={() => realign(cue.id)}>
                           Re-align line
@@ -165,11 +196,21 @@ export default function LyricTimingCheck({ project, review, planning = null, dis
             <p role="status" className="text-xs text-port-warning">The master or the word times changed since you verified them. Listen again, then re-verify.</p>
           )}
           {mode === 'vocal' ? (
-            <button type="button" className={buttonClass}
-              disabled={busy || lyrics.lines === 0 || !playable || isTextOverLimit(notes, TIMING_NOTE_LIMIT)}
-              onClick={() => (stale ? reverify() : write({ lyricsMode: 'vocal', timingStatus: 'verified', timingNotes: notes.trim() }))}>
-              {stale ? 'Timing still looks right' : 'Timing looks right'}
-            </button>
+            confirmingUnconfirmed && unconfirmedCount > 0 ? (
+              <div role="status" className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-port-warning">
+                  {unconfirmedCount === 1 ? '1 line is' : `${unconfirmedCount} lines are`} still unconfirmed by the check. Verify the timing anyway?
+                </span>
+                <button type="button" className={buttonClass} disabled={busy} onClick={verifyTiming}>Verify anyway</button>
+                <button type="button" className={buttonClass} onClick={() => setConfirmingUnconfirmed(false)}>Keep listening</button>
+              </div>
+            ) : (
+              <button type="button" className={buttonClass}
+                disabled={busy || lyrics.lines === 0 || !playable || isTextOverLimit(notes, TIMING_NOTE_LIMIT)}
+                onClick={() => (unconfirmedCount > 0 ? setConfirmingUnconfirmed(true) : verifyTiming())}>
+                {stale ? 'Timing still looks right' : 'Timing looks right'}
+              </button>
+            )
           ) : (
             <button type="button" className={buttonClass} disabled={busy || isTextOverLimit(notes, TIMING_NOTE_LIMIT)}
               onClick={() => write({ lyricsMode: 'instrumental', timingNotes: notes.trim() })}>

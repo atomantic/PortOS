@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from '../../lib/router/index.js';
+import useRecordTitle from '../../hooks/useRecordTitle.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
@@ -77,6 +78,7 @@ export default function ProductionFilm() {
   });
   const attach = input => act(async () => { resource.updateData(await api.attachAudio(filmId, input, { silent: true })); await blender.refresh(); });
   const project = resource.data;
+  useRecordTitle(project?.title);
   const base = `/code-animation/production/films/${filmId}`;
   const onTabChange = next => navigate(`${base}/${next}${shotId ? `/${shotId}` : ''}`);
   if (resource.error) return <div role="alert">{resource.error.message}<button className={buttonCls} onClick={resource.refetch}>Retry film</button></div>;

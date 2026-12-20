@@ -18,6 +18,8 @@ import WritingProfile from './WritingProfile';
 import CharacterProfile from './CharacterProfile';
 import SourcesPanel from './SourcesPanel';
 import RelationsPanel from './RelationsPanel';
+import ThreadRefChip from '../../brain/ThreadRefChip';
+import { threadRefUrl } from '../../../lib/threadRefKinds';
 
 export default function IngredientProfileTab({ hidden, record, draft, owner, gates, typeDef, coverUrl, videoDescriptionLimit, relations, onAddRelation, onRemoveRelation, onGenerated, showReferenceSheet, onCanonChanged }) {
   const { name, setName, tags, setTags, payload, updatePayload, patchPayload } = draft;
@@ -118,6 +120,16 @@ export default function IngredientProfileTab({ hidden, record, draft, owner, gat
           onRemove={onRemoveRelation}
         />
       </div>
+      {Array.isArray(record.refs) && record.refs.length > 0 && (
+        <section aria-label="Used in" className="space-y-2">
+          <h3 className="text-xs uppercase tracking-wider text-gray-500">Used in</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            {record.refs.map((ref, index) => <ThreadRefChip key={`${ref.refKind}:${ref.refId}:${ref.role}:${index}`} kind={ref.refKind} id={ref.refId}
+              label={ref.refName || ref.refId} resolved={ref.resolved} reason={ref.reason}
+              url={ref.resolved === false ? null : threadRefUrl(ref.refKind, ref.refId)} />)}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

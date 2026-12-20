@@ -33,7 +33,12 @@ vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) =>
   createProject: vi.fn(async (input) => ({ id: 'mv-1', ...input })),
 }));
 
+vi.mock('../services/brain/ideaWorkbenchStore.js', async (importOriginal) => ({ ...(await importOriginal()), readDraft: vi.fn() }));
+vi.mock('../services/auth.js', async (importOriginal) => ({ ...(await importOriginal()), verifyRequestSessionIdentity: vi.fn() }));
+
 import * as brainStorage from '../services/brain/brainStorage.js';
+import { readDraft } from '../services/brain/ideaWorkbenchStore.js';
+import { verifyRequestSessionIdentity } from '../services/auth.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
 import { createProject } from '../services/musicVideo/projects/projects.js';
@@ -54,6 +59,9 @@ beforeEach(() => {
   brainStorage.getById.mockImplementation(async (type, id) => (type === 'ideas' && id === IDEA.id ? IDEA : null));
   getIngredient.mockImplementation(async (id) => (id === INGREDIENT.id ? INGREDIENT : null));
 });
+
+const DRAFT_ID = '00000000-0000-4000-8000-000000000001';
+const DRAFT = { id: DRAFT_ID, idea_id: IDEA.id, version: 2, status: 'kept', title: IDEA.title, output: 'The keeper answers the sea.\n\nSecond beat.' };
 
 const develop = (source, target) => request(app).post('/api/brain/develop').send({ source, target });
 
@@ -119,5 +127,84 @@ describe('POST /api/brain/develop', () => {
 
   it('rejects an unknown target', async () => {
     expect((await develop({ kind: 'brain.idea', id: IDEA.id }, 'novel')).status).toBe(400);
+  });
+
+  describe('a Workbench draft source', () => {
+    const source = { kind: 'brain.workbench-draft', id: DRAFT_ID };
+    beforeEach(() => {
+      readDraft.mockImplementation(async (id) => {
+        if (id !== DRAFT_ID) throw Object.assign(new Error('Idea draft not found.'), { status: 404, code: 'NOT_FOUND' });
+        return { ...DRAFT };
+      });
+      verifyRequestSessionIdentity.mockResolvedValue({ kind: 'session', label: null });
+    });
+
+    it('seeds a Music Video from the draft output and threads against the parent idea', async () => {
+      const res = await develop(source, 'music-video');
+      expect(res.status).toBe(201);
+      expect(createProject).toHaveBeenCalledWith({ name: IDEA.title, concept: { prompt: DRAFT.output } });
+      expect(res.body.truncated).toBeNull();
+      expect(res.body.thread.refs).toEqual([
+        { kind: 'brain.idea', id: IDEA.id, label: IDEA.title },
+        { kind: 'music-video', id: 'mv-1', label: IDEA.title },
+      ]);
+    });
+
+    it('seeds a screenplay from a ready draft and shares the idea thread with the idea-level action', async () => {
+      readDraft.mockResolvedValueOnce({ ...DRAFT, status: 'ready' });
+      await develop(source, 'screenplay');
+      expect(saveDraftBody).toHaveBeenCalledWith('wr-work-1', DRAFT.output);
+      const second = await develop({ kind: 'brain.idea', id: IDEA.id }, 'music-video');
+      expect(second.body.created).toBe(false);
+      expect(state.threads).toHaveLength(1);
+      expect(state.threads[0].refs.map((r) => r.kind)).toEqual(['brain.idea', 'work', 'music-video']);
+    });
+
+    it('cuts a draft longer than the Music Video concept limit and reports the count', async () => {
+      readDraft.mockResolvedValueOnce({ ...DRAFT, output: 'x'.repeat(8500) });
+      const res = await develop(source, 'music-video');
+      expect(createProject.mock.calls[0][0].concept.prompt).toHaveLength(8000);
+      expect(res.body.truncated).toEqual({ field: 'concept.prompt', limit: 8000, length: 8500 });
+    });
+
+    it('keeps the whole draft for a screenplay, which has no length limit', async () => {
+      const output = 'y'.repeat(8500);
+      readDraft.mockResolvedValueOnce({ ...DRAFT, output });
+      const res = await develop(source, 'screenplay');
+      expect(saveDraftBody).toHaveBeenCalledWith('wr-work-1', output);
+      expect(res.body.truncated).toBeNull();
+    });
+
+    it('refuses a draft that is not ready or kept, or has no text, and creates nothing', async () => {
+      for (const patch of [{ status: 'queued' }, { status: 'running' }, { status: 'failed' }, { status: 'parked' }, { output: '  ' }]) {
+        readDraft.mockResolvedValueOnce({ ...DRAFT, ...patch });
+        const res = await develop(source, 'music-video');
+        expect(res.status).toBe(409);
+        expect(res.body.code).toBe('IDEA_DRAFT_NOT_READY');
+      }
+      expect(createProject).not.toHaveBeenCalled();
+      expect(brainStorage.create).not.toHaveBeenCalled();
+    });
+
+    it('returns 404 for an unknown draft and 400 for a malformed draft id', async () => {
+      expect((await develop({ ...source, id: '00000000-0000-4000-8000-0000000000ff' }, 'screenplay')).status).toBe(404);
+      expect((await develop({ ...source, id: 'not-a-uuid' }, 'screenplay')).status).toBe(400);
+      expect(createWork).not.toHaveBeenCalled();
+    });
+
+    it('requires a signed-in operator session, as the Workbench routes do', async () => {
+      const gated = express();
+      gated.use(express.json());
+      gated.use((req, _res, next) => { req.portosAuthContext = { enabled: true }; next(); });
+      gated.use('/api/brain', developRoutes);
+      gated.use(errorMiddleware);
+      verifyRequestSessionIdentity.mockResolvedValue({ kind: 'token', label: 'agent' });
+      const refused = await request(gated).post('/api/brain/develop').send({ source, target: 'screenplay' });
+      expect(refused.status).toBe(403);
+      expect(createWork).not.toHaveBeenCalled();
+      verifyRequestSessionIdentity.mockResolvedValue({ kind: 'session', label: null });
+      const allowed = await request(gated).post('/api/brain/develop').send({ source, target: 'screenplay' });
+      expect(allowed.status).toBe(201);
+    });
   });
 });

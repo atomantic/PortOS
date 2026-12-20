@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
 import MusicVideoProjectCard from './MusicVideoProjectCard.jsx';
 import { summarizeMusicVideoProject } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
 import { autopilotStatus, deriveNextAction, deriveStages, describeProjectStatus } from '../../lib/musicVideoStages.js';
@@ -97,11 +98,15 @@ describe('MusicVideoProjectCard', () => {
   it('renders richly detailed metadata and configuration options', () => {
     const onSelect = vi.fn();
     render(
-      <MusicVideoProjectCard
-        project={BASE_PROJECT}
-        trackLabel="Synth Dreams"
-        onSelect={onSelect}
-      />,
+      <MemoryRouter>
+        <MusicVideoProjectCard
+          project={BASE_PROJECT}
+          trackLabel="Synth Dreams"
+          trackLinkable
+          universeNames={new Map([['neon-city', 'Neon City']])}
+          onSelect={onSelect}
+        />
+      </MemoryRouter>,
     );
 
     // Title and version
@@ -112,10 +117,10 @@ describe('MusicVideoProjectCard', () => {
     // Mode and stage
     expect(screen.getByText(/Autopilot/i)).toBeInTheDocument();
     expect(screen.getByText(/Stage:/i)).toBeInTheDocument();
-    expect(screen.getByText('neon-city')).toBeInTheDocument();
+    expect(screen.getByText('Neon City').closest('a')).toHaveAttribute('href', '/universes/neon-city');
 
     // Audio & analysis
-    expect(screen.getByText('Synth Dreams')).toBeInTheDocument();
+    expect(screen.getByText('Synth Dreams').closest('a')).toHaveAttribute('href', '/music/tracks/' + BASE_PROJECT.trackId);
     expect(screen.getByText('128 BPM')).toBeInTheDocument();
     expect(screen.getByText('Vocal Stem')).toBeInTheDocument();
     expect(screen.getByText('MIDI')).toBeInTheDocument();
