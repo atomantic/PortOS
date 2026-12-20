@@ -1,0 +1,150 @@
+/**
+ * Speak a saved screenplay's lines with local voices and bind them as the draft's
+ * Dialogue track: one WAV stem the length of the film. A direct user action; no
+ * language model runs. Lines render through the shared content-addressed voice
+ * cache, so unchanged lines are not synthesized again.
+ */
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ServerError } from '../../lib/errorHandler.js';
+import { PATHS, copyFileGuarded, ensureDir } from '../../lib/fileUtils.js';
+import { runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
+
+const FILM_VOICE_LINES_MAX = 600;
+// A short breath between lines stacked in one shot.
+const LINE_GAP_SEC = 0.25;
+// Lines mixed per FFmpeg process; longer films mix in groups, then mix the groups.
+const MIX_GROUP = 48;
+// renderProjectVoices renders at most 64 lines per call.
+const RENDER_BATCH = 64;
+const SAMPLE_RATE = 48000;
+const rendering = new Set();
+
+const refuse = (message, code, status = 422, context) => new ServerError(message, { status, code, ...(context ? { context } : {}) });
+const rounded = value => Math.round(value * 1000) / 1000;
+
+async function mixStem(lines, out, samples, dir) {
+  if (lines.length > MIX_GROUP) {
+    const groups = [];
+    for (let index = 0; index < lines.length; index += MIX_GROUP) {
+      const path = join(dir, `group-${randomUUID()}.wav`);
+      await mixStem(lines.slice(index, index + MIX_GROUP), path, samples, dir);
+      groups.push({ path, offsetSec: 0 });
+    }
+    return mixStem(groups, out, samples, dir);
+  }
+  const { appendVoiceMix, audioPad, findVoiceMixFfmpeg } = await import('../pipeline/audioMux.js');
+  const { bin, reason } = await findVoiceMixFfmpeg(lines, false);
+  if (!bin) throw refuse(reason ?? 'Install FFmpeg to mix voice lines.', 'FILM_VOICE_LINES_FFMPEG', 503);
+  const chains = [];
+  appendVoiceMix(chains, lines, 0, [], { pad: audioPad(samples) });
+  const result = await runFfmpegProcess({ bin, args: [
+    ...lines.flatMap(line => ['-i', line.path]),
+    '-filter_complex', chains.join(';'), '-map', '[aout]', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', out,
+  ] });
+  if (!result.ok) throw refuse(`Could not mix voice lines: ${result.reason}`, 'FILM_VOICE_LINES_MIX', 500);
+}
+
+/**
+ * Render the active draft's spoken lines and bind the stem as its Dialogue track.
+ * `contentHash` and `baseRevision` name the saved script and soundtrack the user saw.
+ */
+export async function renderFilmVoiceLines(workId, draftId, { contentHash, baseRevision }) {
+  const key = `${workId}\u0000${draftId}`;
+  if (rendering.has(key)) throw refuse('Voice lines are already rendering for this draft.', 'FILM_VOICE_LINES_BUSY', 409);
+  rendering.add(key);
+  try {
+    return await renderLines(workId, draftId, { contentHash, baseRevision });
+  } finally {
+    rendering.delete(key);
+  }
+}
+
+async function renderLines(workId, draftId, { contentHash, baseRevision }) {
+  const [{ getWorkWithBody, saveDraftSoundtrack }, { listAllVoices }, { renderProjectVoices }] = await Promise.all([
+    import('./local.js'), import('../pipeline/audio.js'), import('../pipeline/projectVoiceOver.js'),
+  ]);
+  const { manifest, body } = await getWorkWithBody(workId);
+  const draft = manifest.drafts.find(entry => entry.id === manifest.activeDraftVersionId);
+  if (draft?.id !== draftId || draft.contentHash !== contentHash || createHash('sha256').update(body).digest('hex') !== contentHash
+      || (draft.soundtrack?.revision ?? null) !== baseRevision) {
+    throw refuse('The script or soundtrack changed. Reload the film before rendering voice lines.', 'FILM_VOICE_LINES_STALE', 409);
+  }
+  const plan = filmScript(body);
+  if (plan.issues.length) throw refuse(plan.issues[0], 'FILM_VOICE_LINES_SCRIPT');
+  const spoken = filmSpokenLines(plan.scenes);
+  if (!spoken.length) throw refuse('Write spoken lines under a speaker name before rendering voice lines.', 'FILM_VOICE_LINES_EMPTY');
+  if (spoken.length > FILM_VOICE_LINES_MAX) {
+    throw refuse(`Voice lines render up to ${FILM_VOICE_LINES_MAX} spoken lines; this draft has ${spoken.length}.`, 'FILM_VOICE_LINES_LIMIT');
+  }
+  const long = spoken.find(line => line.text.length > 2000);
+  if (long) throw refuse(`Shot ${long.shot.sceneId}: a line by ${long.speaker} is longer than 2000 characters. Split it to render it.`, 'FILM_VOICE_LINES_TEXT');
+
+  // Check every speaker before rendering anything, so a missing voice binds nothing.
+  const voices = draft.soundtrack?.voices ?? {};
+  const speakers = [...new Set(spoken.map(line => line.speaker))];
+  const unvoiced = speakers.filter(speaker => !voices[speaker]);
+  if (unvoiced.length) {
+    throw refuse(`Choose a voice for ${unvoiced.join(', ')} in Voice lines.`, 'FILM_VOICE_MISSING', 422, { speakers: unvoiced });
+  }
+  const catalog = await listAllVoices();
+  const unavailable = speakers.filter(speaker => !catalog.some(entry => entry.id === voices[speaker] && entry.downloaded !== false));
+  if (unavailable.length) {
+    throw refuse(`The voice for ${unavailable.join(', ')} is not installed. Install it in Settings → Voice or choose another voice.`,
+      'FILM_VOICE_UNAVAILABLE', 422, { speakers: unavailable });
+  }
+
+  const lines = spoken.map((line, index) => ({ id: `line-${index + 1}`, text: line.text, voice: voices[line.speaker], startSec: 0 }));
+  const rendered = [];
+  for (let index = 0; index < lines.length; index += RENDER_BATCH) rendered.push(...await renderProjectVoices(lines.slice(index, index + RENDER_BATCH)));
+  const failed = rendered.findIndex(result => !result.filename);
+  if (failed !== -1) {
+    const { speaker, shot } = spoken[failed];
+    throw refuse(`Shot ${shot.sceneId}: could not speak ${speaker}'s line. ${rendered[failed].error ?? ''}`.trim(), 'FILM_VOICE_LINES_RENDER', 422, { speakers: [speaker] });
+  }
+
+  // Each line starts at its shot, after the lines before it in that shot. Shot lengths never change.
+  const placed = [];
+  const overBy = new Map();
+  let cursor = 0;
+  for (const [index, { shot }] of spoken.entries()) {
+    cursor = spoken[index - 1]?.shot === shot ? cursor + LINE_GAP_SEC : shot.startSec;
+    placed.push({ filename: rendered[index].filename, path: join(PATHS.audio, rendered[index].filename), offsetSec: rounded(cursor) });
+    cursor += rendered[index].durationSec;
+    overBy.set(shot.sceneId, Math.max(overBy.get(shot.sceneId) ?? 0, cursor - shot.endSec));
+  }
+  const overruns = [...overBy].filter(([, over]) => over > 0.05).map(([sceneId, over]) => ({ sceneId, overSec: Math.round(over * 10) / 10 }));
+
+  const samples = Math.round(plan.duration * SAMPLE_RATE);
+  const audible = placed.filter(line => line.offsetSec < plan.duration);
+  const filename = `film-dialogue-${createHash('sha256').update(JSON.stringify([samples, audible.map(line => [line.filename, line.offsetSec])])).digest('hex').slice(0, 32)}.wav`;
+  const dest = join(PATHS.music, filename);
+  if (!(await stat(dest).catch(() => null))?.isFile()) {
+    const dir = await mkdtemp(join(tmpdir(), 'portos-film-voices-'));
+    try {
+      const out = join(dir, filename);
+      await mixStem(audible, out, samples, dir);
+      // The copy publishes the stem; a backup cut must not capture it half-written.
+      await withBackupAssetPublication(async () => {
+        await ensureDir(PATHS.music);
+        await copyFileGuarded(out, dest);
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  const tracks = draft.soundtrack?.tracks ?? [];
+  const prior = tracks.find(track => track.role === 'dialogue');
+  const soundtrack = await saveDraftSoundtrack(workId, draftId, {
+    baseRevision,
+    tracks: [...tracks.filter(track => track.role !== 'dialogue'),
+      { role: 'dialogue', filename, label: 'Voice lines', offsetSec: 0, gain: prior?.gain ?? 1, muted: false }],
+  });
+  console.log(`🗣️ Film voice lines: ${spoken.length} lines for ${speakers.length} speakers bound as Dialogue on ${workId}`);
+  return { soundtrack, filename, lineCount: spoken.length, overruns };
+}

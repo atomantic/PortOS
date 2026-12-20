@@ -54,9 +54,10 @@ Use **Filter shots** to find shots by status or with spoken lines. Each shot in 
 On the **Takes & Prompt** panel, **Approve** and **Reject** mark the selected saved take. Each rewrites only that take's note in the screenplay, as a normal unsaved edit, so the mark follows the line through reordering, **New version**, Fountain export and bundles. A third field on a TAKE note is the review word, `approved` or `rejected`. Any other word is reported as a note issue. Choose the active button again to clear the mark.
 
 - Use Play or Space, the ruler, shot stepper and zoom controls to rehearse the cut. The timeline shows narration, dialogue and sound direction separately. **Voice cues** downloads the spoken lines with their shot windows. **Try narration** places a local recording at time zero.
-- Choose **Prepare a frame or clip**. Review the editable prompt drawn from the scene heading, camera direction and action. Dialogue and narration stay separate. Open Video Gen directly, or open Image Gen and send the selected frame to Video Gen. Select the provider and model in the generator. Opening a form spends no credits.
+- Choose **Prepare a frame or clip**. Review the editable prompt drawn from the scene heading, camera direction and action. Dialogue and narration stay separate. Open Video Gen directly, or open Image Gen and send the selected frame to Video Gen. **Open Video Gen** starts from the shot's first still take that isn't rejected. Select the provider and model in the generator. Opening a form spends no credits. Both buttons need a saved draft.
+- A render made from those buttons for a named `[[SHOT]]` comes back to that shot. The generator shows **Rendering for Film shot <id>** with a link back. When the render finishes, the server adds `[[TAKE <file> | Image Gen still]]` or `[[TAKE <file> | Video Gen clip]]` after the shot's existing takes in the saved draft, so the default take doesn't change. This works even if you left the page. Nothing is added if that draft is no longer the active version or the shot has left the script. Choose **Don't add** in the generator to keep a render in the gallery only. A provisional shot without a SHOT note gets no take.
 - Try a local blocking pass, a still or several clips using **Try frames or clips**. Select a take to restart that shot. The shot length stays fixed. Clips play muted, stop at the cut and hold their last frame if short. Local files and prompt edits are temporary. Keep originals outside the browser.
-- To save take options, import the originals into the gallery and list their filenames in TAKE notes under a SHOT. The first file is the default. Change the order in the draft to keep a different default. The gallery owns the media, so keep those assets available on the machine playing the draft. TAKE notes stay out of visual prompts and spoken cues.
+- To save other take options, import the originals into the gallery and list their filenames in TAKE notes under a SHOT. The first file is the default. Change the order in the draft to keep a different default. The gallery owns the media, so keep those assets available on the machine playing the draft. TAKE notes stay out of visual prompts and spoken cues.
 - For a lower-cost iteration, test movement on a still before selecting a draft video renderer. Record the chosen input and the result for each attempt. Distinguish a provider refusal from a technical failure or a creative miss. Review motion and sound before any upscale.
 
 ## Soundtrack
@@ -67,6 +68,15 @@ The **Soundtrack** panel saves audio with the active draft version. Upload WAV, 
 - Bindings save as you change them, apart from **Save script**. **New version** copies them, and switching versions in Writers Room restores that version's tracks. Drafts without a soundtrack are unchanged.
 - A file that is missing on this machine is reported on its track. Full-sync peers copy the audio library; other peers receive the bindings without the audio.
 - **Try narration** remains a temporary local audition.
+
+### Voice lines
+
+**Voice lines** in the Soundtrack panel speaks the screenplay with local voices. It lists each speaker once, without parentheticals such as `(V.O.)` or `(CONT'D)`. Choose a voice for each speaker from Settings → Voice. The choices save with the draft version, **New version** copies them, and Film bundles carry them.
+
+- **Render voice lines** uses the saved script. Each spoken block starts at its shot, and later lines in the same shot follow after a short pause. Wrylies such as `(quietly)` are not spoken. The lines are mixed into one WAV in the audio library, as long as the film, and bound as the **Dialogue** track. That track plays on the Film clock, and **Prepare cut** and Film bundles include it like any other track.
+- A line that runs past its shot is still rendered and reported, for example "Shot A1: lines run 1.4 s over". Shot durations never change.
+- A speaker without a voice, or with a voice that is not installed, is named with a link to Settings → Voice, and nothing is bound.
+- Rendering is a direct action and calls no language model. Lines whose voice and text did not change are reused from the local voice cache, so only edited lines are spoken again. A new render replaces the Dialogue binding. Earlier stems stay in the audio library, because another version may still use them.
 
 ## 3D previz
 

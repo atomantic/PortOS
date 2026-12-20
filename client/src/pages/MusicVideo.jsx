@@ -27,6 +27,7 @@ import useListResource from '../hooks/useListResource.js';
 import MidiInstallModal from '../components/install/MidiInstallModal.jsx';
 import MidiGatedModal from '../components/install/MidiGatedModal.jsx';
 import { listTrackSummaries } from '../services/apiTracks.js';
+import { trackLabel } from '../lib/trackReference.js';
 import CreateProjectDrawer from '../components/musicVideo/CreateProjectDrawer.jsx';
 import AutonomousStartDrawer from '../components/musicVideo/AutonomousStartDrawer.jsx';
 import { automationDraftFrom, automationFromDraft } from '../lib/musicVideoAutomation.js';
@@ -504,7 +505,7 @@ export default function MusicVideo() {
     navigate({ pathname: path, search: nextSearch.toString() }, { replace: clearNew });
   };
 
-  const trackName = useCallback((id) => tracks.find((t) => t.id === id)?.title || id || '—', [tracks]);
+  const trackName = useCallback((id) => trackLabel(tracks, trackLibrary.state, id), [tracks, trackLibrary.state]);
 
   const handleCreate = useSingleFlight(() => {
     if (!form.name.trim()) return;

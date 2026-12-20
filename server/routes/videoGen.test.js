@@ -560,6 +560,17 @@ describe('videoGen routes', () => {
       }));
     });
 
+    it('forwards a multipart filmShot tag into job.params for the Film take hook', async () => {
+      const filmShot = { workId: 'wr-work-1', draftId: 'wr-draft-1', shotId: 'pier' };
+      const r = await request(app).post('/api/video-gen/').send({
+        prompt: 'the boat drifts out', mode: 'image', sourceImageFile: 'pier.png', filmShot: JSON.stringify(filmShot),
+      });
+      expect(r.status).toBe(200);
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
+        kind: 'video', params: expect.objectContaining({ sourceImagePath: '/mock/images/pier.png', filmShot }),
+      }));
+    });
+
     it('forwards a fableLoom i2v tag into job.params alongside the resolved frame', async () => {
       getLoom.mockResolvedValueOnce({
         id: 'loom-1',

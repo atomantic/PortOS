@@ -9,6 +9,7 @@ import { IMAGE_REFERENCE_REQUEST_LIMIT, REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX }
 import { musicVideoCastInputsSchema } from '../musicVideo/musicVideoValidation.js';
 import { universeVisualProfileSchema } from '../universe/universeVisualProfileValidation.js';
 import { filmLookBakeSchema } from '../film/filmLookValidation.js';
+import { filmShotTagFieldSchema } from '../film/filmShotTagValidation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { continuityShotSchema } from '../continuityValidation.js';
 import { promptAdditionsSchema } from '../modelInput.js';
@@ -195,6 +196,8 @@ export const generateSchema = z.object({
       songAudio: z.boolean().optional(),
     }).optional(),
   }).optional(),
+  // Film shot this render is for: filmTakeHook appends it as a TAKE note (#24562).
+  filmShot: filmShotTagFieldSchema,
   // File the render into this music video's media collection even when no shot
   // keeps it (sheets, tests, alternates) via musicVideoCollectionHook.
   musicVideoProjectId: z.string().min(1).max(200).optional(),

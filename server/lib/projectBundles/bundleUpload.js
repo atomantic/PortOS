@@ -3,6 +3,7 @@ import { open, statfs } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { asyncHandler, ServerError } from '../errorHandler.js';
 import { uploadSingle } from '../multipart.js';
+import { bundleSpaceReserve } from './bundleSpace.js';
 
 const MAX_ARCHIVE_BYTES = 101 * 1024 ** 3;
 
@@ -20,8 +21,7 @@ export function bundleSpaceError(error) {
 export const bundleUpload = asyncHandler(async (req, res, next) => {
   const space = await statfs(tmpdir()).catch(error => { throw bundleSpaceError(error); });
   const free = space.bavail * space.bsize;
-  const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
-  const maxSize = Math.min(MAX_ARCHIVE_BYTES, Math.floor((free - reserve) / 2));
+  const maxSize = Math.min(MAX_ARCHIVE_BYTES, Math.floor((free - bundleSpaceReserve(free)) / 2));
   if (!Number.isSafeInteger(maxSize) || maxSize <= 0) throw new ServerError('Insufficient temporary space for a bundle', { status: 507, code: 'BUNDLE_NO_SPACE' });
   return uploadSingle('file', { limits: { fileSize: maxSize, parts: 1 } })(req, res, error => next(error ? bundleSpaceError(error) : undefined));
 });

@@ -35,7 +35,7 @@ import FilmPrevizView from './FilmPrevizView.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
-import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel, setFilmTakeReview } from '../../lib/filmScript.js';
+import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel, filmSpeakers, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -69,10 +69,10 @@ function ShotPrompt({ shot, onGenerate }) {
         onChange={(event) => setPrompt(event.target.value)}
       />
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" disabled={!prompt.trim()} className="port-studio-btn" onClick={() => onGenerate('image', prompt)}>
+        <button type="button" disabled={!prompt.trim()} className="port-studio-btn" onClick={() => onGenerate('image', prompt, shot)}>
           Open Image Gen
         </button>
-        <button type="button" disabled={!prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => onGenerate('video', prompt)}>
+        <button type="button" disabled={!prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => onGenerate('video', prompt, shot)}>
           Open Video Gen
         </button>
       </div>
@@ -593,6 +593,7 @@ export default function FilmWorkspace({
     if (next !== null && next !== body) onReplaceBody(next);
   };
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
+  const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
   const stagePane = findPaneForPanel(dockLayout, 'stage');
@@ -848,7 +849,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} speakers={speakers} scriptDirty={dirty} />,
     },
     {
       id: 'guide',

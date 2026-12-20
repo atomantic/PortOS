@@ -902,6 +902,10 @@ const musicVideoSceneLastFailureSchema = z.object({
   at: z.string().max(64),
   // #16178: the tier a failed clip render ran at, so the card's Retry repeats it.
   tier: z.enum(['draft', 'final']).optional(),
+  // The failed media job, so the card can open it, and the backend/model it ran on.
+  jobId: z.string().max(128).optional(),
+  mode: z.string().max(64).optional(),
+  model: z.string().max(256).optional(),
 }).strict();
 
 // Times are nullable here so clearing a Start/End input (the UI sends `null`)

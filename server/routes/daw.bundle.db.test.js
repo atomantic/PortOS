@@ -20,6 +20,12 @@ import { createZip } from '../lib/zipWriter.js';
 import { readZipArchive } from '../lib/zipArchive.js';
 
 const fixture = vi.hoisted(() => ({ failSession: false, failBounce: false, jobs: [] }));
+const space = vi.hoisted(() => ({ calls: 0, exhaustAfter: Infinity }));
+// Admission (the first statfs of an upload) sees real space; later calls see a full disk once armed.
+vi.mock('node:fs/promises', async original => {
+  const actual = await original();
+  return { ...actual, statfs: async (...args) => (space.calls++ >= space.exhaustAfter ? { bavail: 0, bsize: 4096 } : actual.statfs(...args)) };
+});
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-daw-bundle-db-' });
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../lib/paths.js', async original => makeProxy(await original()));
@@ -423,6 +429,11 @@ it.skipIf(!ready)('streams a large ZIP64 DAW import and resumes after an injecte
       form.append('file', await openAsBlob(zip, { type: 'application/zip' }), 'daw.zip');
       return fetch(`${base}/api/daw/sessions/import-bundle`, { method: 'POST', body: form });
     };
+    space.calls = 0; space.exhaustAfter = 1;
+    const full = await upload();
+    space.exhaustAfter = Infinity;
+    expect(full.status).toBe(507);
+    expect(await full.json()).toMatchObject({ code: 'BUNDLE_NO_SPACE', error: expect.stringContaining('stage DAW') });
     fixture.failSession = true;
     expect((await upload()).status).toBe(500);
     expect((await query('SELECT id FROM tracks WHERE title = $1', [largeTitle])).rows).toEqual([]);

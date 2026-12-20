@@ -167,7 +167,7 @@ router.get('/', asyncHandler(async (req, res) => {
     if (filters.refKind) {
       const wanted = canonicalThreadRefKind(filters.refKind);
       const refs = Array.isArray(thread.refs) ? thread.refs : [];
-      if (!refs.some((r) => canonicalThreadRefKind(r?.kind) === wanted)) return false;
+      if (!refs.some((r) => canonicalThreadRefKind(r?.kind) === wanted && (filters.refId === undefined || r?.id === filters.refId))) return false;
     }
     if (filters.q && !matchesQuery(thread, notesById.get(thread.id), filters.q)) return false;
     return true;
