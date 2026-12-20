@@ -6,6 +6,7 @@ import FilePickerButton from '../ui/FilePickerButton';
 import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
+import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 
 function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
   const scriptPrompt = scriptShotPrompt(shot);
@@ -131,7 +132,7 @@ function ClipFinishing({ shotId, saved, onPatch }) {
   );
 }
 
-export function FilmTakesPromptPanel({ shot, take, choices, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
+export function FilmTakesPromptPanel({ shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -171,6 +172,7 @@ export function FilmTakesPromptPanel({ shot, take, choices, savedFinishing, onPa
             ))}
           </div>
         )}
+        {take?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
         {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
           <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
         )}

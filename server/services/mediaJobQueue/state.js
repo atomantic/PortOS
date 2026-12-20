@@ -96,7 +96,7 @@ export function swimlanePositions() {
   return new Map(queue.map((job) => [job, bump(job)]));
 }
 
-export function listJobs({ status, kind, owner, projectId, sceneId } = {}) {
+export function listJobs({ status, kind, owner, projectId, sceneId, workId } = {}) {
   const all = [
     ...(running ? [running] : []),
     ...cloudRunning,
@@ -108,7 +108,7 @@ export function listJobs({ status, kind, owner, projectId, sceneId } = {}) {
     if (status && j.status !== status) return false;
     if (kind && j.kind !== kind) return false;
     if (owner && j.owner !== owner) return false;
-    return jobMatchesOrigin(j, { projectId, sceneId });
+    return jobMatchesOrigin(j, { projectId, sceneId, workId });
   });
 }
 

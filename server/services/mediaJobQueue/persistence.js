@@ -593,14 +593,14 @@ export function removeArchivedJob(jobId) {
   return true;
 }
 
-export function removeFailedCanceledJobs({ kind, projectId }) {
+export function removeFailedCanceledJobs({ kind, projectId, workId }) {
   if (!['image', 'video', 'video-upscale', 'video-erase'].includes(kind)) throw new TypeError('An image, video, video-upscale or video-erase kind is required');
   // Remove inside the persistence chain: earlier snapshots must not observe an
   // uncommitted prune, and later snapshots must wait for success or rollback.
   return queuePersist(async () => {
     const matches = archive.map((job, index) => ({ job, index }))
       .filter(({ job }) => job.kind === kind && (job.status === 'failed' || job.status === 'canceled')
-        && jobMatchesOrigin(job, { projectId }));
+        && jobMatchesOrigin(job, { projectId, workId }));
     // Production attempts may still need their queue receipt during recovery,
     // even when the provider submission itself is known to have failed.
     const removed = matches.filter(({ job }) => canRemoveArchivedJob(job)

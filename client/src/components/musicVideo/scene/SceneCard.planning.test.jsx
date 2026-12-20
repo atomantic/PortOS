@@ -49,7 +49,7 @@ describe('failure banner names the backend and opens the job (#24582)', () => {
     const props = { position: { index: 0 }, actions: { onEditLocal: vi.fn(), onSave: vi.fn() } };
     const { rerender } = render(<MemoryRouter><SceneCard scene={scene} {...props} /></MemoryRouter>);
     expect(screen.getByTestId('scene-failure-backend')).toHaveTextContent('fal · example-model');
-    expect(screen.getByRole('link', { name: 'Open job' })).toHaveAttribute('href', '/media/history#job-job-123');
+    expect(screen.getByRole('link', { name: 'Open job' })).toHaveAttribute('href', '/media/video?job=job-123');
     const { jobId: _j, mode: _m, model: _mo, ...legacy } = scene.lastFailure;
     rerender(<MemoryRouter><SceneCard scene={{ ...scene, lastFailure: legacy }} {...props} /></MemoryRouter>);
     expect(screen.queryByRole('link', { name: 'Open job' })).toBeNull();

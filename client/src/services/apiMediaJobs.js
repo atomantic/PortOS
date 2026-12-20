@@ -31,8 +31,9 @@ export const cancelMediaJob = (id, options = {}) => request(`/media-jobs/${encod
 export const deleteMediaJob = (id, options = {}) => request(`/media-jobs/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
 
 // Remove all removable failed/canceled jobs of one kind, including older rows.
-export const deleteFailedCanceledMediaJobs = (kind, options = {}) =>
-  request(`/media-jobs/failed-canceled?kind=${encodeURIComponent(kind)}`, { method: 'DELETE', ...options });
+// `projectId` limits the clear to one Music Video project's renders.
+export const deleteFailedCanceledMediaJobs = (kind, { projectId, ...options } = {}) =>
+  request(`/media-jobs/failed-canceled?${new URLSearchParams({ kind, ...(projectId ? { projectId } : {}) })}`, { method: 'DELETE', ...options });
 
 // Re-enqueue a terminal job (typically `failed`) with the same kind/params/
 // owner. Optional `paramOverrides` patches user-facing fields (prompt,
