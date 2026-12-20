@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-/** Report exported symbols with no importer outside their own test file. */
+/** Report exported symbols with no importer outside their own test file, classified by own-file use. */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isDirectlyInvoked } from '../lib/directInvocation.js';
+import { areasForFile } from '../../server/lib/featureAreas.js';
 import { REPO_ROOT, trackedFiles } from '../lib/guardCorpus.js';
 
 const DAY_MS = 86_400_000;
@@ -80,37 +81,66 @@ export function extractNamedExports(source) {
   return results;
 }
 
-function buildLastChangedMap(root, candidateFiles) {
+/**
+ * One global `git log` pass resolves every candidate's newest commit date. With `sinceMs` the walk is bounded to
+ * that window, so files untouched since then stay unresolved (they are older than the window by construction).
+ */
+function buildLastChangedMap(root, candidateFiles, sinceMs = null) {
   const dates = new Map();
   if (!candidateFiles.length) return dates;
   const remaining = new Set(candidateFiles);
-  const CHUNK_SIZE = 100;
-  for (let i = 0; i < candidateFiles.length; i += CHUNK_SIZE) {
-    const chunk = candidateFiles.slice(i, i + CHUNK_SIZE);
-    let out;
-    try {
-      out = execFileSync('git', ['log', '--format=@@@%cI', '--name-only', '--', ...chunk], {
-        cwd: root,
-        encoding: 'utf8',
-        maxBuffer: 32 * 1024 * 1024,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-    } catch {
-      continue;
-    }
-    let currentIso = null;
-    for (const rawLine of out.split('\n')) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      if (line.startsWith('@@@')) {
-        currentIso = line.slice(3);
-      } else if (currentIso && remaining.has(line)) {
-        dates.set(line, currentIso);
-        remaining.delete(line);
-      }
+  const args = ['log', '--no-renames', '--format=@@@%cI', '--name-only'];
+  if (sinceMs !== null) args.push(`--since=${new Date(sinceMs).toISOString()}`);
+  let out;
+  try {
+    out = execFileSync('git', args, {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return dates;
+  }
+  let currentIso = null;
+  for (const rawLine of out.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('@@@')) {
+      currentIso = line.slice(3);
+    } else if (currentIso && remaining.has(line)) {
+      dates.set(line, currentIso);
+      remaining.delete(line);
+      if (!remaining.size) break;
     }
   }
   return dates;
+}
+
+const DECLARATION_EXPORT = /^\s*export\s+(?:async\s+)?(?:function\*?|const|let|var|class)\s/;
+const TEST_HOOK_NAME = /^_.*TestHooks$|^__.*ForTests$/;
+const DEAD_REASONS = new Set(['dead', 'own test only (dead in source)']);
+
+const stripComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+
+function countIdentifier(text, name) {
+  let count = 0;
+  for (const match of text.matchAll(IDENTIFIER_RE)) if (match[0] === name) count += 1;
+  return count;
+}
+
+/** True when `name` is used in its own file beyond the declaration and export mention (comments ignored). */
+function isReferencedInOwnFile(strippedSource, exportLine, name) {
+  const total = countIdentifier(strippedSource, name);
+  if (DECLARATION_EXPORT.test(exportLine)) return total > 1;
+  // `export { name }` mentions the name once and its declaration elsewhere; `export { local as name }` has no local declaration of `name`.
+  const aliased = new RegExp(`\\bas\\s+${name.replaceAll('$', '\\$')}\\b`).test(strippedSource);
+  return total > (aliased ? 1 : 2);
+}
+
+function classify({ hasOwnTestUser, referencedInOwnFile }) {
+  if (hasOwnTestUser) return referencedInOwnFile ? 'own test only' : 'own test only (dead in source)';
+  return referencedInOwnFile ? 'internal only' : 'dead';
 }
 
 export function collectUnusedExports({
@@ -119,27 +149,43 @@ export function collectUnusedExports({
   skipDays = DEFAULT_SKIP_DAYS,
   now = Date.now(),
   getLastChanged = null,
+  deadOnly = false,
+  includeTestHooks = false,
+  area = null,
+  pathPrefix = null,
+  dates = false,
 } = {}) {
   const allFiles = (files ?? trackedFiles(root)).filter((file) => !isExcluded(file));
   const indexedFiles = allFiles.filter((file) => INDEXED_FILE.test(file));
   const sourceFiles = indexedFiles.filter((file) => SOURCE_FILE.test(file) && !TEST_OR_FIXTURE.test(file));
 
-  const idToFiles = new Map();
-  const sources = new Map();
+  const texts = new Map();
   for (const file of indexedFiles) {
-    let text;
     try {
-      text = readFileSync(join(root, file), 'utf8');
+      texts.set(file, readFileSync(join(root, file), 'utf8'));
     } catch {
-      continue;
+      // Unreadable file: treated as absent.
     }
-    if (SOURCE_FILE.test(file) && !TEST_OR_FIXTURE.test(file)) {
-      sources.set(file, text);
-    }
+  }
+
+  // Only exported names can be candidates, so index just those identifiers instead of every token in the repo.
+  const exportsByFile = new Map();
+  const exportedNames = new Set();
+  const sources = new Map();
+  for (const file of sourceFiles) {
+    const text = texts.get(file);
+    if (text === undefined) continue;
+    sources.set(file, text);
+    const exports = extractNamedExports(text);
+    exportsByFile.set(file, exports);
+    for (const { name } of exports) exportedNames.add(name);
+  }
+
+  const idToFiles = new Map();
+  for (const [file, text] of texts) {
     const seenInFile = new Set();
-    for (const match of text.matchAll(IDENTIFIER_RE)) {
-      const id = match[0];
-      if (seenInFile.has(id)) continue;
+    for (const id of text.match(IDENTIFIER_RE) ?? []) {
+      if (!exportedNames.has(id) || seenInFile.has(id)) continue;
       seenInFile.add(id);
       let bucket = idToFiles.get(id);
       if (!bucket) {
@@ -154,7 +200,11 @@ export function collectUnusedExports({
   for (const file of sourceFiles) {
     const source = sources.get(file);
     if (!source) continue;
-    const exports = extractNamedExports(source);
+    if (pathPrefix && !file.startsWith(pathPrefix)) continue;
+    if (area && !areasForFile(file).some((entry) => entry.id === area)) continue;
+    const exports = exportsByFile.get(file);
+    const strippedSource = stripComments(source);
+    const sourceLines = source.split('\n');
     for (const { name, line } of exports) {
       const users = idToFiles.get(name);
       let hasExternalUser = false;
@@ -171,18 +221,21 @@ export function collectUnusedExports({
         }
       }
       if (hasExternalUser) continue;
-      candidates.push({
-        file,
-        line,
-        name,
-        reason: hasOwnTestUser ? 'own test only' : 'unused in own file',
+      const reason = classify({
+        hasOwnTestUser,
+        referencedInOwnFile: isReferencedInOwnFile(strippedSource, sourceLines[line - 1] ?? '', name),
       });
+      if (deadOnly && !DEAD_REASONS.has(reason)) continue;
+      if (deadOnly && !includeTestHooks && TEST_HOOK_NAME.test(name)) continue;
+      candidates.push({ file, line, name, reason });
     }
   }
 
   const candidateFiles = [...new Set(candidates.map((c) => c.file))];
-  const batchedDates = getLastChanged ? null : buildLastChangedMap(root, candidateFiles);
   const cutoffMs = now - skipDays * DAY_MS;
+  // Without --dates only the skip window matters, so a bounded (or no) git walk is enough.
+  const needsGit = !getLastChanged && (dates || skipDays > 0);
+  const batchedDates = needsGit ? buildLastChangedMap(root, candidateFiles, dates ? null : cutoffMs) : new Map();
   const findings = [];
   let skippedRecent = 0;
 
@@ -200,26 +253,25 @@ export function collectUnusedExports({
   }
 
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.name.localeCompare(b.name));
-  const ownTestOnly = findings.filter((f) => f.reason === 'own test only').length;
-  const unusedInOwnFile = findings.length - ownTestOnly;
+  const counts = {};
+  for (const { reason } of findings) counts[reason] = (counts[reason] ?? 0) + 1;
 
   return {
     skipDays,
     total: findings.length,
-    ownTestOnly,
-    unusedInOwnFile,
+    counts,
     skippedRecent,
     findings,
   };
 }
 
 export function formatUnusedExports(report) {
-  const lines = report.findings.map(
-    ({ file, line, name, reason, lastChanged }) => `${file}:${line} ${name} — ${reason} — last changed ${lastChanged}`,
-  );
-  lines.push(
-    `Total: ${report.total} unused exports (${report.ownTestOnly} own test only, ${report.unusedInOwnFile} unused in own file; ${report.skippedRecent} skipped within ${report.skipDays} days)`,
-  );
+  const lines = report.findings.map(({ file, line, name, reason, lastChanged }) => {
+    const suffix = lastChanged === 'unknown' ? '' : ` — last changed ${lastChanged}`;
+    return `${file}:${line} ${name} — ${reason}${suffix}`;
+  });
+  const breakdown = Object.entries(report.counts).map(([reason, count]) => `${count} ${reason}`).join(', ');
+  lines.push(`Total: ${report.total} unused exports (${breakdown || 'none'}; ${report.skippedRecent} skipped within ${report.skipDays} days)`);
   return lines.join('\n');
 }
 
@@ -230,23 +282,35 @@ if (isDirectlyInvoked(import.meta.url)) {
       options: {
         json: { type: 'boolean' },
         'skip-days': { type: 'string', default: String(DEFAULT_SKIP_DAYS) },
+        'dead-only': { type: 'boolean' },
+        'include-test-hooks': { type: 'boolean' },
+        dates: { type: 'boolean' },
+        area: { type: 'string' },
+        path: { type: 'string' },
         help: { type: 'boolean' },
       },
     }));
   } catch {
-    console.error('Expected --json, --skip-days <integer>, or --help.');
+    console.error('Expected --json, --skip-days <integer>, --dead-only, --include-test-hooks, --dates, --area <id>, --path <prefix>, or --help.');
     process.exitCode = 1;
   }
 
   if (values?.help) {
-    console.log('Unused exports audit: --json, --skip-days <days> (default 7)');
+    console.log('Unused exports audit: --json, --skip-days <days> (default 7), --dead-only, --include-test-hooks, --dates (last-changed for every finding), --area <feature-area id>, --path <repo-relative prefix>');
   } else if (values) {
     const skipDays = Number(values['skip-days']);
     if (!/^\d+$/.test(values['skip-days']) || !Number.isSafeInteger(skipDays)) {
       console.error('Expected --skip-days <non-negative integer>.');
       process.exitCode = 1;
     } else {
-      const report = collectUnusedExports({ skipDays });
+      const report = collectUnusedExports({
+        skipDays,
+        deadOnly: values['dead-only'],
+        includeTestHooks: values['include-test-hooks'],
+        dates: values.dates,
+        area: values.area,
+        pathPrefix: values.path,
+      });
       console.log(values.json ? JSON.stringify(report, null, 2) : formatUnusedExports(report));
     }
   }
