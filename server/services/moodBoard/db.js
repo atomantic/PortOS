@@ -163,6 +163,12 @@ export async function listBoardNames() {
   return result.rows.map((row) => ({ id: row.id, name: row.name || '' }));
 }
 
+/** Live boards as `{ id, name, description }`, newest first — the fields ⌘K search matches, without items. */
+export async function listBoardSearchRows() {
+  const result = await query(`SELECT id, name, data->>'description' AS description FROM mood_boards WHERE deleted = FALSE ORDER BY updated_at DESC, id ASC`);
+  return result.rows.map((row) => ({ id: row.id, name: row.name || '', description: row.description || '' }));
+}
+
 export async function getBoard(id, { includeDeleted = false } = {}) {
   const result = await query(`SELECT data FROM mood_boards WHERE id = $1`, [id]);
   const board = rowToBoard(result.rows[0]);

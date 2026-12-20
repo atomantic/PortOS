@@ -30,7 +30,7 @@ describe('brainSearchIndex', () => {
 
   it('covers every brain type unified search reads', () => {
     expect([...BRAIN_SEARCH_TYPES]).toEqual([
-      'inbox', 'people', 'projects', 'ideas', 'admin', 'memories', 'links', 'threads'
+      'inbox', 'people', 'projects', 'ideas', 'admin', 'memories', 'links', 'threads', 'songs'
     ])
   })
 
@@ -39,10 +39,9 @@ describe('brainSearchIndex', () => {
       expect(BRAIN_PROJECTION_TYPES).toContain(type)
     }
     expect(BRAIN_PROJECTION_TYPES).toContain('journals')
-    // Graph-only types (not unified-search sources) still have to be projected,
-    // or getBrainGraphSearchIndex throws on them.
+    // Songs are both a unified-search source (SongBook) and a graph projection.
     expect(BRAIN_PROJECTION_TYPES).toContain('songs')
-    expect(BRAIN_SEARCH_TYPES).not.toContain('songs')
+    expect(BRAIN_SEARCH_TYPES).toContain('songs')
   })
 
   it('rejects a type it does not index', async () => {

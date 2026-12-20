@@ -2,6 +2,8 @@ import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { threadRefUrl } from '../lib/threadRefKinds.js';
 
 const RESULT_LIMIT = 5;
+// The workbench keeps a version chain per idea; bound the scan to the newest drafts.
+const DRAFT_LIMIT = 200;
 
 async function loadWorks() {
   const { writersRoomStore } = await import('./writersRoom/store.js');
@@ -61,11 +63,11 @@ const SOURCES = [
   {
     id: 'moodBoards', label: 'Mood Boards', icon: 'Palette', type: 'mood-board',
     load: async () => {
-      const { listBoardNames } = await import('./moodBoard/db.js');
-      return { records: await listBoardNames() };
+      const { listBoardSearchRows } = await import('./moodBoard/db.js');
+      return { records: await listBoardSearchRows() };
     },
     title: (r) => r.name,
-    fields: () => [],
+    fields: (r) => [r.description],
     url: (r) => `/mood-boards/${encodeURIComponent(r.id)}`
   },
   {
@@ -129,6 +131,16 @@ const SOURCES = [
     url: (r) => `/3d/threejs/${encodeURIComponent(r.id)}`
   },
   {
+    id: 'blenderModels', label: 'Blender Models', icon: 'Box', type: 'blender-model',
+    load: async () => {
+      const { listModels } = await import('./blenderModels/store.js');
+      return { records: await listModels({ summary: true }) };
+    },
+    title: (r) => r.name,
+    fields: (r) => [r.description],
+    url: (r) => `/3d/blender/${encodeURIComponent(r.id)}`
+  },
+  {
     id: 'pipeline', label: 'Series Pipeline', icon: 'Layers', type: 'series',
     load: async () => {
       const { listSeriesSummaries } = await import('./pipeline/series.js');
@@ -188,6 +200,48 @@ const SOURCES = [
     title: (r) => r.title,
     fields: () => [],
     url: (r) => `/story-builder/${encodeURIComponent(r.id)}/idea`
+  },
+  {
+    id: 'fableLoom', label: 'FableLoom', icon: 'BookMarked', type: 'fableloom',
+    load: async () => {
+      const { listLoomSummaries } = await import('./fableLoom/records.js');
+      return { records: await listLoomSummaries() };
+    },
+    title: (r) => r.name,
+    fields: (r) => [r.logline],
+    url: (r) => `/fableloom/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'videoTimeline', label: 'Video Timeline', icon: 'Clapperboard', type: 'video-timeline',
+    load: async () => {
+      const { listProjects } = await import('./videoTimeline/local.js');
+      return { records: await listProjects() };
+    },
+    title: (r) => r.name,
+    fields: () => [],
+    url: (r) => `/media/timeline/${encodeURIComponent(r.id)}`
+  },
+  {
+    id: 'ideaLoomLists', label: 'IdeaLoom Lists', icon: 'ListChecks', type: 'idealoom-list',
+    load: async () => {
+      const { listLists } = await import('./idealoomLists.js');
+      return { records: await listLists() };
+    },
+    title: (r) => r.title,
+    fields: (r) => [r.category, r.prompt, (r.ideas ?? []).join('\n')],
+    // The ideas are one per line: show the line that matched, not the whole list.
+    focus: matchingLine,
+    url: (r) => `/brain/ideas?${new URLSearchParams({ view: 'lists', list: r.id })}`
+  },
+  {
+    id: 'ideaWorkbench', label: 'Idea Workbench', icon: 'Lightbulb', type: 'idea-draft',
+    load: async () => {
+      const { listDrafts } = await import('./brain/ideaWorkbenchStore.js');
+      return { records: await listDrafts(DRAFT_LIMIT) };
+    },
+    title: (r) => r.title,
+    fields: () => [],
+    url: (r) => `/brain/ideas?${new URLSearchParams({ view: 'workbench', draft: r.id })}`
   },
   {
     id: 'goals', label: 'Goals', icon: 'Target', type: 'goal',

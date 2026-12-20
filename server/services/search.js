@@ -109,6 +109,14 @@ const BRAIN_SOURCES = Object.freeze([
     url: (r) => `/brain/threads?thread=${encodeURIComponent(r.id)}`
   },
   {
+    type: 'songs',
+    detail: true,
+    resultType: 'song',
+    title: (r) => r.title,
+    snippet: (r) => r.artist || r.notes,
+    url: (r) => `/songbook/${encodeURIComponent(r.id)}`
+  },
+  {
     type: 'inbox',
     resultType: 'inbox',
     title: (r) => (r.capturedText ?? '').substring(0, 60),
