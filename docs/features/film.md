@@ -27,6 +27,8 @@ Use **Chapters** in the Film header to add a named part before a scene or at the
 
 The film remembers its cuts. Each prepared timeline stores only where it came from (film, draft, content hash and chapter), and **Chapters** lists them under **Cuts of this film** with **Open**, **Open render** once the timeline has been rendered, and a **Stale** chip when the saved script is no longer the draft the cut was prepared from. The list updates when a cut is prepared or deleted, and the timeline header links back with **From film**. Cuts prepared before this was added have no source and do not appear.
 
+**Export timeline (.otio)** sits beside **Prepare cut** (per chapter and for the full film) and downloads a zip for finishing the film in another editor. It holds `timeline.otio` (OpenTimelineIO) and `media/` with each referenced file once. V1 is each shot's default take: stills as image references with their duration, clips with their in and out points. There is one audio track per unmuted soundtrack track, named for its role (Dialogue, Score, Master, Effects), placed at its offset. The timeline has a marker per chapter and per shot id. It runs the same checks as Prepare cut and refuses with the same messages. Film Look, shot looks, fades, transitions and other effects are not exported, because OTIO has no portable form for them. Nothing is uploaded or published.
+
 ## Time a scene
 
 Start scenes with INT. or EXT. Use blank lines between paragraphs. A scene with no shot notes gets one provisional eight-second shot. For the shooting draft, put a note above each shot giving it a stable ID, duration in seconds and optional camera direction. Give each speaker a separate block. Put (V.O.) after a name for narration.
