@@ -7,7 +7,7 @@ import { buildManifestFromTimings, MANIFEST_RELATIVE_PATH } from './rebalance-se
 import {
   DEFAULT_CO_LOCATED_GROUPS, formatShardPrediction, parseVitestLogTimings, rebalanceServerShards,
 } from './lib/serverShardRebalance.js';
-import { loadServerHeavyShardOwners, SERVER_HEAVY_SHARD_OWNERS, vitestShardSlice } from './lib/testMemoSharding.js';
+import { CLIENT_HEAVY_SHARD_OWNERS, loadServerHeavyShardOwners, SERVER_HEAVY_SHARD_OWNERS, vitestShardSlice } from './lib/testMemoSharding.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');
@@ -112,6 +112,35 @@ describe('rebalanceServerShards', () => {
     expect(formatShardPrediction(result)).toContain('capture 16.0s');
   });
 
+  it('rebalances client suites with three workers, no co-located groups, and unpinned browser round-robin', () => {
+    const files = [
+      ...Array.from({ length: 12 }, (_, i) => `client/src/heavy${i}.test.jsx`),
+      ...Array.from({ length: 6 }, (_, i) => `client/src/browser${i}.browser.test.js`),
+      ...Array.from({ length: 30 }, (_, i) => `client/src/light${i}.test.js`),
+    ];
+    const timings = [
+      ...files.slice(0, 12).map((file, i) => ({ file, ms: 40000 - i * 2500 })),
+      ...files.slice(12, 18).map((file) => ({ file, ms: 3000 })),
+    ];
+    const result = rebalanceServerShards({ scope: 'client', timings, allFiles: files, repoRoot: '/repo', fileExists: () => true });
+    expect(result.workerCount).toBe(3);
+    expect(result.manifest.scope).toBe('client');
+    expect(result.manifest.shardCount).toBe(6);
+    expect(result.manifest.constraints.coLocatedGroups).toEqual([]);
+    expect(Object.keys(result.manifest.owners)).toHaveLength(12);
+    const sorted = [...result.predictedShardMs].sort((a, b) => a - b);
+    expect(sorted.at(-1) / sorted[0]).toBeLessThan(1.5);
+    expect(() => rebalanceServerShards({ scope: 'other', timings, allFiles: files })).toThrow(/scope must be server or client/);
+  });
+
+  it('commits a client manifest that pins every shard and predicts a balanced cold matrix', () => {
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts/lib/clientShardOwners.generated.json'), 'utf8'));
+    expect(manifest.scope).toBe('client');
+    expect(manifest.shardCount).toBe(6);
+    expect(new Set(Object.values(CLIENT_HEAVY_SHARD_OWNERS)).size).toBe(6);
+    expect(Object.keys(CLIENT_HEAVY_SHARD_OWNERS)).toEqual(expect.arrayContaining(['client/src/pages/VoiceCall.browser.test.js']));
+  });
+
   it('is deterministic for a given timing input regardless of input order', () => {
     const existing = new Set(fixtureFiles);
     const a = buildManifestFromTimings({
@@ -205,5 +234,8 @@ describe('rebalanceServerShards', () => {
     expect(jobs.server).toContain('PORTOS_CI_TIMINGS_FILE:');
     expect(jobs.server).toContain('name: Upload server test timings');
     expect(jobs.server).toContain('name: server-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}');
+    expect(jobs.client).toContain('PORTOS_CI_TIMINGS_FILE:');
+    expect(jobs.client).toContain('name: Upload client test timings');
+    expect(jobs.client).toContain('name: client-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}');
   });
 });

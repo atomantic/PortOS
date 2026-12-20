@@ -1,14 +1,15 @@
-/** Greedy server test shard assignment from recorded per-file Vitest durations. */
+/** Greedy server and client test shard assignment from recorded per-file Vitest durations. */
 
 import { readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
 import { treeEntryPath, walkTreeSync } from '../../server/lib/walkTree.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
-import { vitestShardSlice } from './testMemoSharding.js';
+import { serverShardSlice } from './testMemoSharding.js';
 import { toRepoPath } from './workspaceTests.js';
 import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
 
 export const DEFAULT_THRESHOLD_MS = 5000;
+const WORKER_COUNTS = Object.freeze({ server: 4, client: 3 });
 
 export const DEFAULT_CO_LOCATED_GROUPS = Object.freeze([
   Object.freeze({
@@ -95,16 +96,19 @@ export function parseVitestLogTimings(logText, scope = 'server') {
  * Deterministic for a given timing input, file inventory, and constraints.
  */
 export function rebalanceServerShards({
+  scope = 'server',
   timings,
   allFiles = [],
   repoRoot = '/repo',
-  shardCount = FULL_SUITE_SHARDS.server,
+  shardCount = FULL_SUITE_SHARDS[scope],
   thresholdMs = DEFAULT_THRESHOLD_MS,
-  coLocatedGroups = DEFAULT_CO_LOCATED_GROUPS,
+  coLocatedGroups = scope === 'server' ? DEFAULT_CO_LOCATED_GROUPS : [],
   fileExists = null,
-  exclusiveFiles = EXCLUSIVE_TESTS.map(file => toRepoPath('server', file)),
-  workerCount = 4,
+  exclusiveFiles = scope === 'server' ? EXCLUSIVE_TESTS.map(file => toRepoPath('server', file)) : [],
+  // Mirrors each workspace's Vitest `maxWorkers` (server 4, client/vitest.config.js 3).
+  workerCount = WORKER_COUNTS[scope],
 }) {
+  if (!Object.hasOwn(WORKER_COUNTS, scope)) throw new Error(`scope must be server or client, got ${scope}`);
   if (!Number.isInteger(shardCount) || shardCount < 1) {
     throw new Error(`shardCount must be a positive integer, got ${shardCount}`);
   }
@@ -179,8 +183,13 @@ export function rebalanceServerShards({
   }
 
   const pinnedSet = new Set(units.flatMap((unit) => unit.files));
+  // Replay the runtime slicer with every pinned file owned by no shard, so the
+  // remainder includes the client's unpinned browser round-robin.
+  const sentinelOwners = Object.fromEntries([...pinnedSet].map((file) => [file, -1]));
   const hashedLoads = Array.from({ length: shardCount }, (_, idx) => {
-    const slice = vitestShardSlice(inventory, { repoRoot, scope: 'server', index: idx + 1, count: shardCount });
+    const slice = serverShardSlice(inventory, {
+      repoRoot, scope, index: idx + 1, count: shardCount, owners: sentinelOwners,
+    });
     return summarizeFiles(slice.filter(file => !pinnedSet.has(file)));
   });
   const shardLoads = [...hashedLoads];
@@ -212,6 +221,7 @@ export function rebalanceServerShards({
 
   const manifest = {
     version: 1,
+    scope,
     shardCount,
     thresholdMs,
     constraints: {
