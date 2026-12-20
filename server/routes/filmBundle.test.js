@@ -7,6 +7,12 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { mockNoPeers, mockNoPeerSync, mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-film-bundle-' });
+const space = vi.hoisted(() => ({ calls: 0, exhaustAfter: Infinity }));
+// Admission (the first statfs of an upload) sees real space; later calls see a full disk once armed.
+vi.mock('node:fs/promises', async original => {
+  const actual = await original();
+  return { ...actual, statfs: async (...args) => (space.calls++ >= space.exhaustAfter ? { bavail: 0, bsize: 4096 } : actual.statfs(...args)) };
+});
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
 vi.mock('../lib/paths.js', async original => makeProxy(await original()));
 vi.mock('../services/instances.js', async original => mockNoPeers(await original()));
@@ -105,6 +111,11 @@ it('round trips Bible reference images and keeps voice bindings visible for revi
     expect(manifest).toMatchObject({ version: 5, portability: { status: 'limited', limitations: expect.arrayContaining([expect.objectContaining({ code: 'voice_assets' }), expect.objectContaining({ code: 'external_links' })]) } });
     const form = new FormData();
     form.append('file', new Blob([zip]), 'film.zip');
+    space.calls = 0; space.exhaustAfter = 1;
+    const full = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
+    space.exhaustAfter = Infinity;
+    expect(full.status).toBe(507);
+    expect(await full.json()).toMatchObject({ code: 'BUNDLE_NO_SPACE', error: expect.stringContaining('stage Film') });
     const imported = await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form });
     const result = await imported.json();
     expect(imported.status, JSON.stringify(result)).toBe(201);
