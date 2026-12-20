@@ -107,7 +107,18 @@ async function inspectFinalFiles(project, history, pending) {
   return { current, hasCurrent, files };
 }
 
-async function finalInventory(project, history, pending, observed, boardOwners = null, loomOwners = null) {
+const PREVIOUS_FINAL_REASON = 'Previous final kept so you can switch back to it';
+
+// The newest final other than the current one (history is newest-first). Journaled retirements are
+// already decided, so they never hold the slot.
+function previousFinalId(project, history, pending, files) {
+  const pendingIds = new Set(pending.map(entry => entry.id));
+  return history.find(entry => entry.musicVideoProjectId === project.id && FINAL_MODELS.has(entry.modelId)
+    && !entry.upscaledFrom && entry.id !== project.renderHistoryId && !pendingIds.has(entry.id)
+    && files.get(entry.id)?.inventory.videoStatus === 'present')?.id ?? null;
+}
+
+async function finalInventory(project, history, pending, observed, boardOwners = null, loomOwners = null, { includePrevious = false } = {}) {
   const projectId = project.id;
   const [{ listCollections }, timeline, director, { listBoards }, { isPublishKitBuildActive }, { isDcpActive }, { listJobs }, looms] = await Promise.all([
     import('../mediaCollections.js'), import('../videoTimeline/local.js'), import('../creativeDirector/local.js'),
@@ -128,6 +139,7 @@ async function finalInventory(project, history, pending, observed, boardOwners =
   const hasCurrent = observed.hasCurrent && isDeepStrictEqual(current, observed.current);
   const finals = [];
   const pendingIds = new Set(pending.map(entry => entry.id));
+  const previousId = previousFinalId(project, history, pending, observed.files);
   for (const entry of retirementEntries(history, pending)) {
     // One status per identity; conflicting journal rows remain intact on disk.
     if (finals.some(other => other.id === entry.id)) continue;
@@ -155,14 +167,16 @@ async function finalInventory(project, history, pending, observed, boardOwners =
     const fileInventory = file.inventory;
     const reason = identityConflict(entry, history, pending) ? 'Conflicting history or cleanup journal ID or filename'
       : fileInventory.videoStatus === 'invalid' ? 'Invalid render filename' : !hasCurrent ? 'No completed replacement'
-        : kitActive ? 'In use by a publishing-kit or cinema-package build' : referenced ? 'Referenced by saved media or production records' : null;
-    finals.push({ id: entry.id, pending: pendingIds.has(entry.id), filename: entry.filename, createdAt: entry.createdAt, ...fileInventory, reason });
+        : kitActive ? 'In use by a publishing-kit or cinema-package build' : referenced ? 'Referenced by saved media or production records'
+          : entry.id === previousId && !includePrevious ? PREVIOUS_FINAL_REASON : null;
+    finals.push({ id: entry.id, pending: pendingIds.has(entry.id), filename: entry.filename, createdAt: entry.createdAt, ...fileInventory, reason,
+      ...(entry.id === previousId && { previous: true }) });
   }
   return finals;
 }
 
-/** Called only after the replacement has been published. Failed writes keep old renders. */
-export async function cleanupSupersededFinals(projectId, { replacementId = null, reserved = false } = {}) {
+/** Called only after the replacement has been published. Failed writes keep old renders. The previous final stays unless `includePrevious`. */
+export async function cleanupSupersededFinals(projectId, { replacementId = null, reserved = false, includePrevious = false } = {}) {
   // One writer owns the shared journal across history commits and file retirement.
   const retire = () => cleanupWrites(() => withBackupAssetPublication(async () => {
     const [project, snapshot, journal] = await Promise.all([requireProject(projectId), loadHistory(), readPending()]);
@@ -180,7 +194,7 @@ export async function cleanupSupersededFinals(projectId, { replacementId = null,
         mutateVideoHistory(async history => {
           if (!isDeepStrictEqual(project, await requireProject(projectId))) return HISTORY_UNCHANGED;
           const entries = retirementEntries(history, pending);
-          const finals = await finalInventory(project, history, pending, observed, boardOwners, loomOwners);
+          const finals = await finalInventory(project, history, pending, observed, boardOwners, loomOwners, { includePrevious });
           const recoverable = new Set(finals.filter(entry => entry.recoverable).map(entry => entry.id));
           recovering = pending.filter(entry => recoverable.has(entry.id));
           const restored = recovering.filter(entry => !history.some(other => other.id === entry.id));
@@ -228,13 +242,22 @@ export async function getRenderCleanup(projectId, options) {
   return { finals, segments: await getSegmentCleanup(projectId, options) };
 }
 
-export async function cleanupRenders(projectId, { unusedLooks = false } = {}, options) {
+/** The kept previous final, or null: `{ id, createdAt }` for the "Use previous final" control. A cheap read, without the ownership scan. */
+export async function getPreviousFinal(projectId) {
+  const [project, history, pending] = await Promise.all([requireProject(projectId), loadHistory(), readPending()]);
+  const { files } = await inspectFinalFiles(project, history, pending);
+  const id = previousFinalId(project, history, pending, files);
+  const entry = history.find(item => item.id === id);
+  return entry ? { id, createdAt: entry.createdAt ?? null } : null;
+}
+
+export async function cleanupRenders(projectId, { unusedLooks = false, previousFinal = false } = {}, options) {
   return withRenderCleanupReservation(projectId, async () => {
     const { isProjectRenderActive } = await import('./renderActivityState.js');
     const { cleanupShotSegments, assertSegmentCleanupIdle } = await import('./shotSegments.js');
     if (isProjectRenderActive(projectId)) throw new ServerError('Wait for the final render to finish before cleanup.', { status: 409, code: 'RENDER_IN_PROGRESS' });
     assertSegmentCleanupIdle(projectId);
-    await cleanupSupersededFinals(projectId, { reserved: true });
+    await cleanupSupersededFinals(projectId, { reserved: true, includePrevious: previousFinal });
     await cleanupShotSegments(projectId, { unusedLooks, reserved: true }, options);
     musicVideoEvents.emit('render-cleanup', { projectId });
     return getRenderCleanup(projectId, options);

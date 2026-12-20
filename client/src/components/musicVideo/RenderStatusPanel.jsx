@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Film, Download, Maximize2, AlertTriangle } from '../icons';
 import { STALE_RENDER_MESSAGE } from '../../lib/musicVideoStages.js';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
+import { formatDateTime } from '../../lib/formatters.js';
 
 // The final-render surface: a progress bar while the assemble job runs, and the
 // finished MP4 (inline player + download + Media History deep link) once the
@@ -19,9 +20,10 @@ import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 // Media History →" stays — it goes to the full history grid, not the same-page
 // lightbox.
 export default function RenderStatusPanel({
-  rendering, progress, renderHistoryId, finalVideo, onOpenPreview, stale = false,
+  rendering, progress, renderHistoryId, finalVideo, onOpenPreview, stale = false, previousFinal = null, onUsePreviousFinal,
 }) {
   const playerRef = useRef(null);
+  const [switching, setSwitching] = useState(false);
   if (rendering) {
     return (
       <div className="mt-2">
@@ -57,6 +59,24 @@ export default function RenderStatusPanel({
         </p>
       )}
       {finalVideo?.resolving && <p className="text-xs text-port-text-muted">Loading final video…</p>}
+      {previousFinal && onUsePreviousFinal && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-port-text-muted">
+            Previous final{previousFinal.createdAt ? ` · ${formatDateTime(previousFinal.createdAt)}` : ''}
+          </span>
+          <button
+            type="button"
+            disabled={switching}
+            onClick={async () => {
+              setSwitching(true);
+              try { await onUsePreviousFinal(); } finally { setSwitching(false); }
+            }}
+            className="min-h-[44px] pointer-fine:sm:min-h-0 bg-port-bg border border-port-border rounded px-2 py-1 hover:bg-port-border/40 disabled:opacity-50"
+          >
+            Use previous final
+          </button>
+        </div>
+      )}
       {finalVideo?.src && (
         // aspect-video reserves the box before the video's intrinsic dimensions
         // resolve, so the actions above it don't jump — same as the scene

@@ -172,6 +172,7 @@ export {
   renderMusicVideoExcerpt,
   getMusicVideoSocialCuts,
   getMusicVideoRenderCleanup,
+  getMusicVideoPreviousFinal,
   cleanupMusicVideoRenders,
 } from './apiMusicVideoRender.js';
 export {

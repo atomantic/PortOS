@@ -607,7 +607,25 @@ describe('musicVideo routes', () => {
 
       const r = await request(app).patch('/api/music-video/mv-1').send({ renderHistoryId: 'valid-id' });
       expect(r.status).toBe(200);
-      expect(svc.updateProject).toHaveBeenCalledWith('mv-1', { renderHistoryId: 'valid-id' });
+      expect(svc.updateProject).toHaveBeenCalledWith('mv-1', { renderHistoryId: 'valid-id', renderDependencies: null });
+    });
+
+    it('swaps in the render evidence recorded with the chosen final so staleness is judged against it', async () => {
+      const evidence = { version: 1, references: [{ role: 'song', revision: 'older-song' }] };
+      svc.getProject.mockResolvedValue({ id: 'mv-1', name: 'A', renderHistoryId: 'newer-id', renderDependencies: { version: 1, references: [] } });
+      resolveRenderVideoFile.mockResolvedValueOnce({ entry: { id: 'older-id', filename: 'older.mp4', musicVideoProjectId: 'mv-1', musicVideoRenderDependencies: evidence }, path: '/videos/older.mp4' });
+
+      const r = await request(app).patch('/api/music-video/mv-1').send({ renderHistoryId: 'older-id' });
+      expect(r.status).toBe(200);
+      expect(svc.updateProject).toHaveBeenCalledWith('mv-1', { renderHistoryId: 'older-id', renderDependencies: evidence });
+    });
+
+    it('does not adopt evidence recorded for another project', async () => {
+      svc.getProject.mockResolvedValue({ id: 'mv-1', name: 'A', renderHistoryId: 'newer-id' });
+      resolveRenderVideoFile.mockResolvedValueOnce({ entry: { id: 'x', filename: 'x.mp4', musicVideoProjectId: 'other', musicVideoRenderDependencies: { version: 1 } }, path: '/videos/x.mp4' });
+
+      await request(app).patch('/api/music-video/mv-1').send({ renderHistoryId: 'x' });
+      expect(svc.updateProject).toHaveBeenCalledWith('mv-1', { renderHistoryId: 'x', renderDependencies: null });
     });
 
     it('accepts renderHistoryId: null and clears the field', async () => {

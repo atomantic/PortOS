@@ -43,6 +43,11 @@ router.get('/:id/render-cleanup', asyncHandler(async (req, res) => {
   res.json(await getRenderCleanup(req.params.id, await planOptions(req)));
 }));
 
+router.get('/:id/previous-final', asyncHandler(async (req, res) => {
+  const { getPreviousFinal } = await import('../../services/musicVideo/renderCleanup.js');
+  res.json({ previous: await getPreviousFinal(req.params.id) });
+}));
+
 router.post('/:id/render-cleanup', asyncHandler(async (req, res) => {
   const input = validateRequest(musicVideoRenderCleanupSchema, req.body ?? {});
   const { cleanupRenders } = await import('../../services/musicVideo/renderCleanup.js');

@@ -344,8 +344,9 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
       }
     }
     const renderedAt = new Date().toISOString();
+    const evidence = variant ? null : captureMusicVideoEvidence(project, { clipFrames: false });
     const extra = variant ? (current) => variant.record(current, { jobId, filename, renderedAt })
-      : { renderHistoryId: jobId, renderDependencies: captureMusicVideoEvidence(project, { clipFrames: false }) };
+      : { renderHistoryId: jobId, renderDependencies: evidence };
     const { thumbnail, result } = await withBackupAssetPublication(async () => {
       // The wait for a backup cut can be long: a project deleted meanwhile gets no poster and no history entry.
       if (!(await getProject(projectId))) {
@@ -370,6 +371,8 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
         thumbnail,
         createdAt: renderedAt,
         musicVideoProjectId: projectId,
+        // The evidence travels with the file, so restoring this final later is judged against what it was made from.
+        ...(evidence && { musicVideoRenderDependencies: evidence }),
         ...variant?.historyFields,
       });
       historyCommitted = true;

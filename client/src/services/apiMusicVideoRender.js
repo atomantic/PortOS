@@ -91,6 +91,7 @@ export const getMusicVideoSocialCuts = (id, { count, minSec, maxSec } = {}, opti
   return request(`/music-video/${encodeURIComponent(id)}/social-cuts${qs ? `?${qs}` : ''}`, options);
 };
 
+export const getMusicVideoPreviousFinal = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/previous-final`, options);
 export const getMusicVideoRenderCleanup = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/render-cleanup`, options);
 export const cleanupMusicVideoRenders = (id, body = {}, options = {}) => request(`/music-video/${encodeURIComponent(id)}/render-cleanup`, {
   method: 'POST', body: JSON.stringify(body), ...options,
