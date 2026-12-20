@@ -13,8 +13,8 @@ import {
   ANALYSIS_SAMPLE_RATE,
   ONSET_HOP,
 } from './audioAnalysis.js';
-import { findFfmpeg } from '../../lib/ffmpeg.js';
-import { stereoPhaseCancellation } from '../../lib/audioBeatDsp.js';
+import { findFfmpeg } from './ffmpeg.js';
+import { stereoPhaseCancellation } from './audioBeatDsp.js';
 
 /**
  * Synthesize a mono click track: a short decaying 1kHz burst on every beat at

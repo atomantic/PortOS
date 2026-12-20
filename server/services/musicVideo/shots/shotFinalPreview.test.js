@@ -18,18 +18,18 @@ vi.mock('../../videoGen/history.js', async (actual) => ({
   ...await actual(),
   getHistoryItem: vi.fn(async (id) => (state.historyItem?.id === id ? state.historyItem : null)),
 }));
-vi.mock('../render/shotSegments.js', async (actual) => {
-  const real = await actual();
-  return {
-    ...real,
-    planShotSegments: vi.fn(async () => state.composedPlan),
-    renderSegment: vi.fn(async (_plan, segment) => {
-      mkdirSync(join(segment.path, '..'), { recursive: true });
-      writeFileSync(segment.path, 'fake-mp4');
-      return segment.path;
-    }),
-  };
-});
+vi.mock('../render/shotSegmentPlan.js', async (actual) => ({
+  ...(await actual()),
+  planShotSegments: vi.fn(async () => state.composedPlan),
+}));
+vi.mock('../render/shotSegmentRender.js', async (actual) => ({
+  ...(await actual()),
+  renderSegment: vi.fn(async (_plan, segment) => {
+    mkdirSync(join(segment.path, '..'), { recursive: true });
+    writeFileSync(segment.path, 'fake-mp4');
+    return segment.path;
+  }),
+}));
 vi.mock('../documentRender.js', () => ({
   prepareDocumentRender: vi.fn(async () => ({ directory: '/tmp/doc', width: 64, height: 64, fps: 24, durationSec: 4, songDurationSec: 4 })),
   encodeDocumentComposition: vi.fn(async ({ outputPath }) => {
@@ -54,7 +54,7 @@ const available = Boolean(ffmpegBin && ffprobeBin && (() => {
 const { PATHS } = await import('../../../lib/fileUtils.js');
 const { captureMusicVideoEvidence } = await import('../../../lib/musicVideo/musicVideoDependencies.js');
 const { shotSegmentDir } = await import('../render/shotSegmentPaths.js');
-const { shotSegmentFile } = await import('../render/shotSegments.js');
+const { shotSegmentFile } = await import('../render/shotRenderJobs.js');
 const { getShotFinalPreview, renderShotFinalPreview } = await import('./shotFinalPreview.js');
 
 describe.skipIf(!available)('shotFinalPreview', () => {

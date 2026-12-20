@@ -25,7 +25,7 @@ import {
 import { PATHS } from '../lib/paths.js';
 import { detectVideoSceneCuts, SCENE_CUT_THRESHOLD } from '../lib/video/videoSceneCuts.js';
 import { encodeReferenceContactSheet } from './htmlComposition/encode.js';
-import { analyzeAudioFile } from './musicVideo/audioAnalysis.js';
+import { analyzeAudioFile } from '../lib/audioAnalysis.js';
 import { inspectVideoAudioPreviews } from './videoInspection/audioPreviews.js';
 
 const DOWNLOAD_KEYFRAME_FRACTIONS = Object.freeze([0.15, 0.5, 0.85]);

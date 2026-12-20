@@ -453,7 +453,8 @@ describe('editable code revisions and footage variants', () => {
 
   it('forks a document into independent photographic production with song, storyboard and immutable assets', async () => {
     const { castAndSetsMedium } = await import('../cast/castAndSetsDirection.js');
-    const { startProductionOnProject, nextProductionStep } = await import('../production/production.js');
+const { startProductionOnProject } = await import('../production/productionRun.js');
+    const { nextProductionStep } = await import('../production/productionPlan.js');
     const source = await file.createProject({ name: 'Example Film', trackId: 'example-track', mediaMode: 'code-images-video',
       concept: { prompt: 'A journey home', subjects: [{ kind: 'character', name: 'Paper protagonist' }], moodBoardStyle: 'Paper world' },
       visualSpec: { moodBoardId: 'board-original', references: [{ imageId: 'original.png', role: 'character' }] },
@@ -499,13 +500,13 @@ describe('nextProductionStep step types', () => {
   const PROCESS = 'test-process';
   // Pure: no queue, provider or store is used. Scenes are outside a legacy run's basis.
   async function startedRun({ scenes, castAndSets = null } = {}) {
-    const { startProductionOnProject } = await import('../production/production.js');
+const { startProductionOnProject } = await import('../production/productionRun.js');
     const project = { id: 'mv-example', name: 'Example Song', trackId: 'example-track', composition: { mode: 'composed' },
       audioAnalysis: { durationSec: 4, sections: [{ label: 'Verse', startSec: 0, endSec: 4 }] }, castAndSets,
       scenes: scenes ?? [{ sceneId: 'scene-a', startSec: 0, endSec: 4, visualLayer: 'footage', prompt: 'Example shot' }] };
     return startProductionOnProject(project, { pool: [{ kind: 'image', mode: 'local' }, { kind: 'video', mode: 'local' }], processId: PROCESS, limits: { maxGenerations: 10, maxReviewAttempts: 1 } });
   }
-  const step = async (project, run) => (await import('../production/production.js')).nextProductionStep(project, run, { processId: PROCESS });
+  const step = async (project, run) => (await import('../production/productionPlan.js')).nextProductionStep(project, run, { processId: PROCESS });
   const withPilot = (run, pilot = {}) => ({ ...run, planned: true, pilot: { scenes: [{ sceneId: 'scene-a', operation: 'cutaway', ...pilot }] } });
 
   it('blocks catalog-mode planning and existing-shot dispatch until current links are approved', async () => {

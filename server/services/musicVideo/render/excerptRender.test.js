@@ -65,8 +65,10 @@ vi.mock('../filmLookFinish.js', () => ({
 // A composed excerpt is cut from the shot segments (#21616): the shot work is
 // held open until a case resolves it or the excerpt's abort signal fires.
 const seg = vi.hoisted(() => ({ plan: null, render: null }));
-vi.mock('./shotSegments.js', () => ({
+vi.mock('./shotSegmentPlan.js', () => ({
   planShotSegments: vi.fn(async (project) => ({ ...seg.plan, project })),
+}));
+vi.mock('./shotSegmentRender.js', () => ({
   renderMissingSegments: vi.fn((plan, { signal }) => new Promise((resolve, reject) => {
     seg.render = { resolve, signal };
     signal.addEventListener('abort', () => reject(Object.assign(new Error('Render cancelled'), { code: 'CANCELED' })), { once: true });
@@ -86,7 +88,8 @@ import { killWithEscalation } from '../../../lib/killWithEscalation.js';
 import { broadcastSse } from '../../../lib/sseUtils.js';
 import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes } from './render.js';
 import { encodeFileContactSheetAtTimes } from '../../htmlComposition/encode.js';
-import { planShotSegments, renderMissingSegments, stitchSegments } from './shotSegments.js';
+import { planShotSegments } from './shotSegmentPlan.js';
+import { renderMissingSegments, stitchSegments } from './shotSegmentRender.js';
 import { runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { applyFrameHold } from '../frameHold.js';
 import { applyTitleCardFinish } from '../titleCardFinish.js';

@@ -13,7 +13,7 @@ vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({}))
 vi.mock('../services/tracks/index.js', () => ({ getTrack: vi.fn(async (id) => ({ id, audioFilename: `${id}.wav` })) }));
 // Deterministic offline decoder double; route/store/mapping and performance
 // fingerprint checks stay real. Different durations model inserted/deleted audio.
-vi.mock('../services/musicVideo/audioAnalysis.js', () => ({
+vi.mock('../lib/audioAnalysis.js', () => ({
   analyzeAudioFile: vi.fn(async (path) => ({ durationSec: basename(path) === 'insert.wav' ? 14 : basename(path) === 'delete.wav' ? 8 : 10, bpm: 120, beats: [], downbeats: [], sections: [] })),
 }));
 vi.mock('../lib/audioFingerprint.js', async (original) => ({

@@ -2,7 +2,7 @@
  * Music Video — a window of a composed cut, cut from the cached shot segments the final render stitches (#21616).
  *
  * A composed draft excerpt is built from the same segments as the final
- * (shotSegments.js), so it shows each shot's film look and color match, and a
+ * (shotSegment*.js), so it shows each shot's film look and color match, and a
  * later final reuses every shot it rendered. Only whole shots render: the run
  * of segments the window touches is stitched with the song under it, trimmed
  * to the window's frames, and given the finishing passes the final applies
@@ -14,7 +14,7 @@
 import { rm } from 'fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { AAC_ENCODE_ARGS, BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, runFfmpegProcess } from '../../lib/ffmpeg.js';
-import { renderMissingSegments, stitchSegments } from './render/shotSegments.js';
+import { renderMissingSegments, stitchSegments } from './render/shotSegmentRender.js';
 import { applyFrameHold, projectFrameHold } from './frameHold.js';
 
 /**

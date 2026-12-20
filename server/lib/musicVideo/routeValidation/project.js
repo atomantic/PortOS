@@ -754,7 +754,7 @@ export const musicVideoPlanRequestSchema = z.object({
   message: 'sectionIndexes needs mode "replace"', path: ['sectionIndexes'],
 });
 
-// Manual-tempo fallback (see services/musicVideo/audioAnalysis.js for why bpm
+// Manual-tempo fallback (see lib/audioAnalysis.js for why bpm
 // can come back null from auto-detection). `bpm` range is loosened from the
 // detector's own search window for manual entry (20-300 covers everything
 // from a ballad to hardcore/gabber); `offsetSec` is the first downbeat, by ear.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { PRODUCTION_TRANSIENT_RETRIES, productionTargets, transientProductionRetry } from './production.js';
+import { PRODUCTION_TRANSIENT_RETRIES, productionTargets, transientProductionRetry } from './productionPlan.js';
 
 const BUSY = "Gemini did not render this clip: I'm at full capacity. Please try again later. (still busy after 4 retries over 15 min; tap Retry to try again)";
 const clipFailure = (key, error) => ({ key, kind: 'clip', sceneId: 's1', status: 'failed', error });

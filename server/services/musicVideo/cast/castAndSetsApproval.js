@@ -22,7 +22,7 @@ import {
   fixedCastSheetsWithoutReference,
 } from './castAndSetsPlan.js';
 import { reviewDevArtifact } from '../devArtifacts.js';
-import { rebaseProductionAfterCheckin } from '../production/production.js';
+import { rebaseProductionAfterCheckin } from '../production/productionRun.js';
 import { productionReviewBasis } from '../production/productionReviewBasis.js';
 import { carryApprovedProductionStages } from '../production/productionReviewRevisions.js';
 

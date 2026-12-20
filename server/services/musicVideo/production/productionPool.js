@@ -37,7 +37,7 @@ import { getRunwayVideoModel } from '../../../lib/runwayVideoModels.js';
 import { supportsCloudModelOverride } from '../../../lib/image/imageGenCapabilities.js';
 import { resolveVideoSupportedModes } from '../../../lib/video/videoModeProfiles.js';
 import { isHardwareCompatible } from '../../../lib/systemCapabilities.js';
-import { poolHasRoute, routeKey } from './production.js';
+import { poolHasRoute, routeKey } from './productionRun.js';
 import { supportsSourceAudioWindow } from '../../federatedMedia/sourceAudio.js';
 
 async function localImageModel(route, env) {

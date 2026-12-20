@@ -14,7 +14,7 @@ import { findFfmpeg } from './ffmpeg.js';
 /**
  * Synthesize a mono click track: a short decaying 1kHz burst on every beat at
  * the given BPM, over a quiet noise floor. Mirrors the fixture
- * `server/services/musicVideo/audioAnalysis.test.js` uses for the same style
+ * `server/lib/audioAnalysis.songAnalysis.test.js` uses for the same style
  * of pipeline — a known tempo with sharp onsets the envelope/autocorrelation
  * path must recover.
  */
@@ -85,7 +85,7 @@ function encodeWav(samples, sampleRate) {
 
 // Tolerance grounded in what this style of pipeline actually measures on a
 // synthetic click track (spectral-flux onset envelope + autocorrelation) —
-// verified against `server/services/musicVideo/audioAnalysis.js`'s own
+// verified against `server/lib/audioAnalysis.js`'s own
 // already-shipped, already-tested tempo estimator on the SAME fixture, which
 // reports the identical ~1.5-2 BPM offset (audioAnalysis.test.js asserts a
 // ±2 window, not ±1). A tighter bound here would just be testing a level of

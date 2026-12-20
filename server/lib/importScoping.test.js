@@ -251,8 +251,10 @@ const SELECTION_CUTS = [
     'services/musicVideo/vocalSeparation.js', 'services/musicVideo/render/renderPlan.js', 'services/musicVideo/render/renderCleanup.js',
     'services/musicVideo/masterAudioPath.js', 'services/musicVideo/render/renderActivityState.js', 'services/musicVideo/blender/song.js',
   ].map(entry => [entry, 'services/musicVideo/render/render.js', 'resolves the master through masterAudioPath.js and render activity through renderActivityState.js']),
-  ['services/musicVideo/render/shotSegments.js', 'services/musicVideo/render/render.js',
-    'plans through renderPlan.js, builds args with renderFfmpegArgs.js and reads render activity from renderActivityState.js'],
+  ...[
+    'shotSegmentActivity', 'shotSegmentCleanup', 'shotSegmentPaths', 'shotSegmentPlan', 'shotSegmentRender',
+  ].map(name => [`services/musicVideo/render/${name}.js`, 'services/musicVideo/render/render.js',
+    'plans through renderPlan.js, builds args with renderFfmpegArgs.js and reads render activity from renderActivityState.js']),
   // #17896: the edges that tied nearly every service into one test-selection cluster.
   ...[
     ['services/authGate.js', 'services/managedVisitors.js'],

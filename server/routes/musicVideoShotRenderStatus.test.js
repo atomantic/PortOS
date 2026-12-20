@@ -39,7 +39,7 @@ vi.mock('../services/videoGen/history.js', async original => ({
 
 const { default: router } = await import('./musicVideo/mediaPool.js');
 const { PATHS } = await import('../lib/paths.js');
-const { shotSegmentDir } = await import('../services/musicVideo/render/shotSegments.js');
+const { shotSegmentDir } = await import('../services/musicVideo/render/shotSegmentPlan.js');
 const clipPath = join(PATHS.videos, 'clip.mp4');
 const audioPath = join(PATHS.music, 'song.wav');
 const app = express();

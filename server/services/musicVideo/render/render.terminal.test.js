@@ -75,12 +75,12 @@ vi.mock('../projects/projects.js', () => ({ getProject: vi.fn(), listProjects: v
 vi.mock('./renderCleanup.js', () => ({ cleanupSupersededFinals: vi.fn(async () => ({})) }));
 vi.mock('../../mediaCollectionRules.js', () => ({ fileOwnedMediaBestEffort: vi.fn(async () => {}), videoItem: (id) => ({ id }) }));
 vi.mock('../../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn(async () => 'inst-self') }));
-// A composed render goes shot by shot (shotSegments.js): the segment work is
+// A composed render goes shot by shot (shotSegment*.js): the segment work is
 // held open until a test settles it, or rejects on the render's abort signal.
 vi.mock('../frameHold.js', async load => ({ ...await load(), applyFrameHold: vi.fn(async () => ({ held: true })) }));
 vi.mock('../titleCardFinish.js', () => ({ applyTitleCardFinish: vi.fn(async () => true) }));
 const seg = vi.hoisted(() => ({ plans: [], render: null, stitch: vi.fn(async () => ({ durationSec: 2, songSec: 2, leadSec: 0 })) }));
-vi.mock('./shotSegments.js', () => ({
+vi.mock('./shotSegmentPlan.js', () => ({
   planShotSegments: vi.fn(async (project) => {
     // Planning refuses what the whole-film plan refuses (missing stills, untimed sections).
     await (await import('./render.js')).planMusicVideoRender(project);
@@ -88,13 +88,15 @@ vi.mock('./shotSegments.js', () => ({
     seg.plans.push(plan);
     return plan;
   }),
+}));
+vi.mock('./shotSegmentRender.js', () => ({
   renderMissingSegments: vi.fn((plan, { signal, onProgress }) => new Promise((resolve, reject) => {
     seg.render = { resolve, onProgress };
     signal.addEventListener('abort', () => reject(Object.assign(new Error('Render cancelled'), { code: 'CANCELED' })), { once: true });
   })),
   stitchSegments: (...args) => seg.stitch(...args),
-  pruneSegments: vi.fn(async () => 0),
 }));
+vi.mock('./shotSegmentCleanup.js', () => ({ pruneSegments: vi.fn(async () => 0) }));
 
 import { renderMusicVideo, getRenderJobStatus, getActiveRenderJobId, cancelRender } from './render.js';
 import { findFfmpeg, generateThumbnail } from '../../../lib/ffmpeg.js';

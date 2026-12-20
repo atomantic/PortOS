@@ -8,7 +8,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveMasterAudioPath } from '../masterAudioPath.js';
 import { setProjectAnalysis, setProjectSections } from './projects.js';
 import { requireProject } from '../requireProject.js';
-import { analyzeAudioFile } from '../audioAnalysis.js';
+import { analyzeAudioFile } from '../../../lib/audioAnalysis.js';
 import { relabelAnalysisSections } from '../../../lib/lyricMarkers.js';
 import { sectionsFromLyricSpans } from '../../../lib/musicVideo/musicVideoSections.js';
 

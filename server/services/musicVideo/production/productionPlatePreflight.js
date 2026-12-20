@@ -6,14 +6,9 @@ import { musicVideoTakeChanges } from '../../../lib/musicVideo/musicVideoDepende
 import { ServerError } from '../../../lib/errorHandler.js';
 import { requireProject } from '../requireProject.js';
 import { PRODUCTION_PROCESS_ID as PROCESS_ID } from '../processPins.js';
-import {
-  assertProductionActive,
-  assertProductionStepOpen,
-  findProductionRun,
-  reserveProductionStep,
-  settleProductionStep,
-  stalePlateReason,
-} from './production.js';
+import { assertProductionActive, findProductionRun, stalePlateReason } from './productionRun.js';
+import { assertProductionStepOpen } from './productionPlan.js';
+import { reserveProductionStep, settleProductionStep } from './productionSteps.js';
 import { deps, mutateProjectRecord, LIMIT_CODES } from './productionRunContext.js';
 
 /**

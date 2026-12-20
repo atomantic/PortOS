@@ -109,7 +109,7 @@ async function compositionBed(project, scratch, isCurrent, signal) {
   const result = await runFfmpegProcess({ bin: ffmpeg, signal, args: ['-hide_banner', '-loglevel', 'error',
     '-stream_loop', '-1', '-i', source, '-vn', '-t', String(project.targetDurationSeconds), '-c:a', 'pcm_s16le', '-y', path] });
   if (!result.ok) throw blocked(`The soundtrack could not be prepared: ${result.reason}`);
-  const { analyzeAudioFile } = await import('../musicVideo/audioAnalysis.js');
+  const { analyzeAudioFile } = await import('../../lib/audioAnalysis.js');
   const analysis = await analyzeAudioFile(path, { signal });
   if (!analysis) throw blocked('The soundtrack could not be analyzed. Choose another track.');
   return { path, analysis: { ...analysis, durationSec: project.targetDurationSeconds } };

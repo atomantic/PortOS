@@ -24,9 +24,12 @@ vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(async () => ({})),
   updateSettingsWith: vi.fn(async (mutate) => mutate({})),
 }));
-vi.mock('../services/musicVideo/render/shotSegments.js', async (importOriginal) => ({
+vi.mock('../services/musicVideo/render/shotRenderJobs.js', async (importOriginal) => ({
   ...await importOriginal(),
   getShotRenderStatus: planners.getShotRenderStatus,
+}));
+vi.mock('../services/musicVideo/render/shotFilmLooks.js', async (importOriginal) => ({
+  ...await importOriginal(),
   listFilmLooks: planners.listFilmLooks,
   deleteFilmLook: planners.deleteFilmLook,
 }));

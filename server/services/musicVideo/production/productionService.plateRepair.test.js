@@ -54,7 +54,7 @@ vi.mock('../render/excerptRender.js', () => ({
   },
 }));
 // A run with no pilot wave hands a filled board straight to the draft review.
-vi.mock('./production.js', async (load) => {
+vi.mock('./productionRun.js', async (load) => {
   const actual = await load();
   return { ...actual, startProductionOnProject: (...args) => {
     const out = actual.startProductionOnProject(...args);

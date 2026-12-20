@@ -37,7 +37,7 @@ vi.mock('../lib/ffmpeg.js', async load => ({
   runFfmpegProcess: vi.fn(async ({ args }) => { state.ffmpeg.push(args); await state.beforeFfmpeg?.(); writeFileSync(args.at(-1), 'video'); return { ok: true }; }),
   generateThumbnail: vi.fn(async (_path, id) => `${id}.jpg`),
 }));
-vi.mock('../services/musicVideo/audioAnalysis.js', () => ({ analyzeAudioFile: vi.fn(async () => ({
+vi.mock('../lib/audioAnalysis.js', () => ({ analyzeAudioFile: vi.fn(async () => ({
   durationSec: 6.01, bpm: 120, beats: [0, 0.5, 1], downbeats: [0], sections: [],
   features: { envelopes: { fps: 10, rms: [0.1, 0.8], low: [0.2], mid: [0.3], high: [0.4] } },
 })) }));
@@ -52,7 +52,7 @@ import { getProjectRecord, mutateFilmProject } from '../services/codeAnimation/p
 import { authGate, hostControlRouteGate } from '../services/authGate.js';
 import { listBlenderJobs, __resetBlenderJobsForTests } from '../services/film/jobs.js';
 import { runPromptThroughProvider } from '../services/promptRunner.js';
-import { analyzeAudioFile } from '../services/musicVideo/audioAnalysis.js';
+import { analyzeAudioFile } from '../lib/audioAnalysis.js';
 import { BLENDER_NEEDS_TRUSTED_LOCAL } from '../services/film/state.js';
 
 const appFor = (address = '127.0.0.1') => {

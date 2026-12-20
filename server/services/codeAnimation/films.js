@@ -97,7 +97,7 @@ export async function attachFilmAudio(id, input) {
       }
       const absolute = filename && audioIn(attachment.source, filename);
       if (!absolute) throw blenderRefusal('Audio file not found', 'AUDIO_MISSING', 404);
-      const { analyzeAudioFile } = await import('../musicVideo/audioAnalysis.js');
+      const { analyzeAudioFile } = await import('../../lib/audioAnalysis.js');
       analysis = await analyzeAudioFile(absolute);
       if (!analysis || !Number.isFinite(analysis.durationSec) || analysis.durationSec < 1 || analysis.durationSec > 3600) {
         throw blenderRefusal('Audio analysis must produce a duration between 1 and 3,600 seconds', 'ANALYZE_FAILED', 422);

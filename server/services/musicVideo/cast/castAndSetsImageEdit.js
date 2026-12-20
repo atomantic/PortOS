@@ -7,7 +7,8 @@ import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { castSetsInspectionInputs, castSetsImageEditInputs, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
-import { findProductionRun, reserveProductionStep, settleProductionStep } from '../production/production.js';
+import { findProductionRun } from '../production/productionRun.js';
+import { reserveProductionStep, settleProductionStep } from '../production/productionSteps.js';
 
 const editError = (message) => new ServerError(message, { status: 409, code: 'CAST_SETS_EDIT_STALE' });
 const editable = (stage) => stage && stage.source !== 'catalog' && !stage.feedbackRenderPlan && ['review', 'approved'].includes(stage.status);
