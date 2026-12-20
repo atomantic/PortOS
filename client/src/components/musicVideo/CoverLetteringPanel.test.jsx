@@ -20,7 +20,7 @@ const lettering = {
 vi.mock('../imageGen/GalleryImagePicker', () => ({ default: () => null }));
 vi.mock('../../hooks/useMusicVideoCoverLettering.js', () => ({ default: () => lettering }));
 
-import CoverArtPanel from './CoverArtPanel.jsx';
+import CoverArtPanel from './publish/CoverArtPanel.jsx';
 
 // The cover card folds once a cover is set; open it so the lettering controls show.
 const openCard = () => { const t = screen.queryByRole('button', { name: /Cover art/, expanded: false }); if (t) fireEvent.click(t); };

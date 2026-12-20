@@ -344,3 +344,28 @@ describe('segment filmLook and timelineFinishing', () => {
     expect(timelineFinishing(legacy, resolved(legacy.segments))).toBe(legacy.finishing);
   });
 });
+
+describe('segment cut effects', () => {
+  const clip = (extra) => ({ type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 2, ...extra });
+  const glitch = { atSec: 1, style: 'shutter' };
+
+  it('persists a valid cut effect, cut glitches and glitches, and drops invalid ones and wipes', () => {
+    const [kept] = validateSegments([clip({
+      cutEffect: { style: 'fade-black', overlapSec: 9 }, transitionIn: 'vhs-glitch', transitionOut: 'vhs-tracking',
+      glitches: [glitch, { atSec: 'soon', style: 'shutter' }, { atSec: 1, style: 'nope' }], wipeOut: { style: 'wipe-left' },
+    })]);
+    // A cut effect is filled in and bounded the way every Music Video cut effect is.
+    expect(kept.cutEffect).toMatchObject({ style: 'fade-black', enabled: true, overlapSec: 4 });
+    expect(kept).toMatchObject({ transitionIn: 'vhs-glitch', transitionOut: 'vhs-tracking', glitches: [glitch] });
+    expect(kept).not.toHaveProperty('wipeOut');
+    const [junk] = validateSegments([clip({ cutEffect: { style: 'bogus' }, transitionIn: 'nope', glitches: [] })]);
+    for (const key of ['cutEffect', 'transitionIn', 'glitches']) expect(junk).not.toHaveProperty(key);
+  });
+
+  it('keeps the effects through normalizeProject and the legacy clips mirror', () => {
+    const [kept] = validateSegments([clip({ glitches: [glitch] })]);
+    expect(normalizeProject({ id: 'p', segments: [kept] }).segments[0].glitches).toEqual([glitch]);
+    const mirrored = normalizeProject({ id: 'p', segments: [kept], clips: [{ clipId: CLIP_A, inSec: 0, outSec: 1 }] });
+    expect(mirrored.segments[0]).toMatchObject({ outSec: 1, glitches: [glitch] });
+  });
+});

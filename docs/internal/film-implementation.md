@@ -23,11 +23,20 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 - `film-development` (`{ workId, artifactId }`) is emitted by `server/services/writersRoom/filmDevelopment.js` when a development library changes.
 - `client/src/components/film/useFilmWorkSync.js` merges the event into the open film. A slot the user is editing is not overwritten.
 
+## Renders, stills and voices (2026-12-19/20)
+
+- **Take filing.** `server/services/film/filmTakeHook.js` is a second writer of the script. When an Image Gen or Video Gen job tagged `params.filmShot` completes, it appends a `[[TAKE <file> | Still <n> · <model>]]` note through `editActiveDraftBody`, then `work-changed` announces it. `useFilmWorkSync.js` replays the added note onto unsaved text. The client tags renders from `FilmBoard.jsx` (shot prompt panel).
+- **Stills batch.** `server/services/writersRoom/filmStills.js` queues one still per shot without a picture. Routes: `GET|POST /api/writers-room/works/:id/film/stills` plus `cancel-queued`, `retry-failed` and `preview`. Client: `FilmStillsBatch.jsx` with `useFilmShotJobs.js`.
+- **Clips batch.** `server/services/writersRoom/filmClips.js` queues one clip per shot with an approved still and no clip, on a lane and model the director chooses. It shares `filmShotJobs.js` (list, cancel-queued, retry-failed) with stills. Routes: `GET|POST /api/writers-room/works/:id/film/clips` plus `cancel-queued`, `retry-failed` and `preview`. Client: `FilmClipsBatch.jsx` and `FilmBatchQueue.jsx` with `useFilmShotJobs.js`. **From storyboard** (`FilmStoryboardPicks.jsx`) files a Writers Room scene picture as a `Storyboard` take.
+- **Voice lines.** `server/services/writersRoom/filmVoiceLines.js` speaks the saved lines with each speaker's local voice and binds one WAV stem as the Dialogue track. Route: `POST /api/writers-room/works/:id/versions/:draftId/soundtrack/voice-lines`. Client: `VoiceLines` in `FilmSoundtrackPanel.jsx`, reading the soundtrack slot's `voices`.
+- **Finishing fields.** The finishing slot also holds `frame` (the film's aspect and height; `server/lib/film/filmFrame.js`) and, per shot, `prompt` (the shot panel's visual prompt) plus the clip sound and clip start. They save through `PUT .../versions/:draftId/finishing` and `useFilmFinishing.js`, edited in `FilmBoard.jsx`.
+
 ## Cut handoff to the Video Timeline
 
 - Route: `POST /api/writers-room/works/:id/film-chapter-cut`, handled by `createFilmChapterCut` in `server/services/writersRoom/filmChapterCut.js`.
 - `filmChapterCutPlan` turns the saved screenplay (or one chapter) into timeline lanes. The Film Look and each shot's look are re-timed to cut time by `cutFinishing`. Transitions, wipes and glitches stay preview-only.
 - The lanes are resolved with `resolveTimeline` and probed for take length. Then `createProject` in `server/services/videoTimeline/local.js` creates the editable Video Timeline. Nothing is uploaded or published.
+- Editable export: `POST /api/writers-room/works/:id/film-otio-export` (same body as the cut) is handled by `streamFilmOtioExport` in `server/services/writersRoom/filmOtioExport.js`. It shares `resolveFilmCut` with the cut, builds the timeline with `buildOtioTimeline` (`server/lib/video/otioExport.js`, also used by the Music Video export), and streams a ZIP64 of `timeline.otio` and `media/`. There is no job: refusals happen before the first byte.
 
 ## Client entry points
 

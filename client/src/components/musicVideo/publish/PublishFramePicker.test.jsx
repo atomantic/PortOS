@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import PublishFramePicker from './PublishFramePicker.jsx';
 import { frameTime } from '../FrameStepper.jsx';
-import { coverArtSources } from '../CoverArtPanel.jsx';
+import { coverArtSources } from './CoverArtPanel.jsx';
 import { thumbnailSources } from './YoutubeThumbnailPanel.jsx';
 
 const getSource = vi.fn();

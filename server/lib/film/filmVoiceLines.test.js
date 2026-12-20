@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { filmScript } from './filmScript.js';
+import { filmSrt, filmVoiceLinesStatus, filmVoiceSource, lengthenFilmShot } from './filmVoiceLines.js';
+import { writersRoomSoundtrackSchema } from '../writersRoomValidation.js';
+
+const script = (line = 'Hello there.') => `INT. HALL - DAY
+
+[[SHOT A1 4s | Wide]]
+[[TAKE hall.mp4 | First]]
+Dust falls.
+
+ME
+${line}
+
+[[SHOT A2 6.5s]]
+CAPTAIN
+(quietly)
+Ready.
+`;
+const voices = { ME: 'piper:alpha', CAPTAIN: 'piper:beta' };
+const source = (body, v = voices) => filmVoiceSource(filmScript(body).scenes, v);
+
+describe('filmVoiceSource', () => {
+  it('changes with a spoken line, a voice or a shot start, not with takes or prose', () => {
+    const base = source(script());
+    expect(source(script('Goodbye.'))).not.toBe(base);
+    expect(source(script(), { ...voices, ME: 'piper:beta' })).not.toBe(base);
+    expect(source(script().replace('4s | Wide', '5s | Wide'))).not.toBe(base);
+    expect(source(script().replace('Dust falls.', 'Smoke rises.').replace('First', 'Second'))).toBe(base);
+  });
+
+  it('reports a track without a signature as unknown, never stale', () => {
+    const current = source(script());
+    expect(filmVoiceLinesStatus({ role: 'dialogue' }, current)).toBe('unknown');
+    expect(filmVoiceLinesStatus({ source: current }, current)).toBe('current');
+    expect(filmVoiceLinesStatus({ source: current }, source(script('Goodbye.')))).toBe('stale');
+    expect(filmVoiceLinesStatus({ source: current }, null)).toBe('unknown');
+  });
+});
+
+describe('filmSrt', () => {
+  it('writes one cue per line with stored times and prefixes speakers only in shared shots', () => {
+    const srt = filmSrt([
+      { shotId: 'A1', speaker: 'ME', text: 'Hello.', startSec: 0, durationSec: 1.5 },
+      { shotId: 'A1', speaker: 'CAPTAIN', text: 'Hi.', startSec: 1.75, durationSec: 0.5 },
+      { shotId: 'A2', speaker: 'ME', text: 'Alone.', startSec: 3661.0005, durationSec: 2 },
+    ]);
+    expect(srt).toBe('1\n00:00:00,000 --> 00:00:01,500\nME: Hello.\n\n2\n00:00:01,750 --> 00:00:02,250\nCAPTAIN: Hi.\n\n3\n01:01:01,001 --> 01:01:03,001\nAlone.\n');
+  });
+});
+
+describe('lengthenFilmShot', () => {
+  it('changes only that shot length', () => {
+    const next = lengthenFilmShot(script(), 'A2', 1.2);
+    expect(next).toBe(script().replace('[[SHOT A2 6.5s]]', '[[SHOT A2 7.7s]]'));
+  });
+
+  it('refuses a provisional shot or a length past the limit', () => {
+    expect(lengthenFilmShot('INT. HALL\nME\nHi.', 'auto-1', 1)).toBeNull();
+    expect(lengthenFilmShot('[[SHOT A1 3600s]]\nx', 'A1', 1)).toBeNull();
+  });
+});
+
+describe('dialogue track schema', () => {
+  it('accepts a signature and lines and a track without either', () => {
+    const track = { role: 'dialogue', filename: 'film-dialogue-1.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: true };
+    const lines = [{ shotId: 'A1', speaker: 'ME', text: 'Hello.', startSec: 0, durationSec: 1 }];
+    const parsed = writersRoomSoundtrackSchema.parse({ baseRevision: null, tracks: [{ ...track, source: 'abc123', lines }] });
+    expect(parsed.tracks[0]).toMatchObject({ source: 'abc123', lines });
+    expect(writersRoomSoundtrackSchema.parse({ baseRevision: null, tracks: [track] }).tracks[0].source).toBeUndefined();
+  });
+});

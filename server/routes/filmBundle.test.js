@@ -26,7 +26,7 @@ vi.mock('../services/writersRoom/filmBundleCatalogCommit.js', () => ({ linkFilmB
 }))) }));
 const { PATHS } = await import('../lib/fileUtils.js');
 const { sanitizeCharacter } = await import('../lib/story/storyBible.js');
-const { createWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
+const { createWork, updateWork, ensureWorkMediaCollection, saveDraftBody, snapshotDraft, saveDraftSoundtrack } = await import('../services/writersRoom/local.js');
 const { createCharacter } = await import('../services/writersRoom/characters.js');
 const { addItem, getCollection, removeItem, updateCollection } = await import('../services/mediaCollections.js');
 const { readFilmBundleArchive, writeFilmBundleArchive } = await import('../services/writersRoom/filmBundleArchive.js');
@@ -141,11 +141,14 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
   await writeFile(join(PATHS.images, 'reference.png'), 'fictional reference image');
   await writeFile(join(PATHS.images, 'reference.metadata.json'), JSON.stringify({ prompt: 'fictional source prompt' }));
   await writeFile(join(PATHS.music, 'score.wav'), 'fictional score');
+  await writeFile(join(PATHS.music, 'dialogue.wav'), 'fictional dialogue');
   const work = await createWork({ title: 'Fictional film', kind: 'screenplay' });
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nFirst draft.');
+  const lines = [{ shotId: 's1', speaker: 'ADA', text: 'Hello.', startSec: 0.5, durationSec: 1.25 }];
   const next = await snapshotDraft(work.id, { label: 'Revision' });
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nSecond draft.');
-  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false }], voices: { ADA: 'piper:example' } });
+  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false },
+    { role: 'dialogue', filename: 'dialogue.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: true, source: 'abc123', lines }], voices: { ADA: 'piper:example' } });
   const server = await startLoopbackServer(app);
   const url = `http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/film-bundle`;
   try {
@@ -218,6 +221,8 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(reopened.activeDraftBody).toContain('Second draft.');
     expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).finishing).toEqual(finishing);
     expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).soundtrack.voices).toEqual({ ADA: 'piper:example' });
+    expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).soundtrack.tracks.find(track => track.role === 'dialogue'))
+      .toMatchObject({ muted: true, source: 'abc123', lines: [{ shotId: 's1', speaker: 'ADA', text: 'Hello.', startSec: 0.5, durationSec: 1.25 }] });
     // Blocking comes back with Catalog ids remapped to the linked identity; an id the import did not link stays for repair.
     const restoredPreviz = reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).previz;
     expect(restoredPreviz.cast.map(instance => instance.ingredientId)).toEqual(['cat-chr-canonical', 'cat-chr-unlinked']);
@@ -235,5 +240,28 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     const legacyForm = new FormData();
     legacyForm.append('file', new Blob([legacy]), 'film-v1.zip');
     expect((await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: legacyForm })).status).toBe(201);
+  } finally { await closeLoopbackServer(server); }
+});
+
+it('refuses a javascript: release link and carries a valid one through export and import', async () => {
+  await mkdir(PATHS.images, { recursive: true });
+  await writeFile(join(PATHS.images, 'reference.png'), 'fictional reference');
+  const work = await createWork({ title: 'Fictional released film', kind: 'screenplay' });
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const patch = body => fetch(`${base}/api/writers-room/works/${work.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    expect((await patch({ releaseUrl: 'javascript:alert(1)' })).status).toBe(400);
+    await expect(updateWork(work.id, { releaseUrl: 'javascript:alert(1)' })).rejects.toThrow('http(s)');
+    const saved = await patch({ releaseUrl: 'https://example.com/watch' });
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).releaseUrl).toBe('https://example.com/watch');
+    const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()]), 'film.zip');
+    const imported = await (await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form })).json();
+    expect(imported.work.releaseUrl).toBe('https://example.com/watch');
+    const cleared = await patch({ releaseUrl: '' });
+    expect('releaseUrl' in await cleared.json()).toBe(false);
   } finally { await closeLoopbackServer(server); }
 });

@@ -4,7 +4,7 @@ import { formatBytes, timeAgo } from '../../../lib/formatters.js';
 import { getMusicVideoCompositionDocument } from '../../../services/apiMusicVideo.js';
 import DocumentSourceSection from './DocumentSourceSection.jsx';
 import DocumentGenerateSection from './DocumentGenerateSection.jsx';
-import OverlayEditor from '../OverlayEditor.jsx';
+import OverlayEditor from './OverlayEditor.jsx';
 import { CanvasLensReports } from '../CanvasLensReports.jsx';
 import { pluralize } from '../../../lib/textUtils';
 

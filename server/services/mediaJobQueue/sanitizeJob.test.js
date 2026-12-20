@@ -1,6 +1,7 @@
 import { resolveContinuityRequest } from '../../lib/video/videoContinuity.js';
 import { describe, expect, it } from 'vitest';
 import { sanitizeJob } from './sanitizeJob.js';
+import { jobMatchesOrigin } from './jobOrigin.js';
 
 describe('sanitizeJob origin (#24582)', () => {
   it('projects ids and enums from the music-video tag, never prompt text', () => {
@@ -349,5 +350,32 @@ describe('sanitizeJob', () => {
     expect(projected.hold).not.toHaveProperty('signature');
     const damaged = sanitizeJob({ id: 'example', kind: 'image', status: 'queued', params: { mode: 'grok' }, hold: { ...hold, classification: 'invented' } });
     expect(damaged).not.toHaveProperty('hold');
+  });
+});
+
+describe('sanitizeJob origin for Film and Cast & Sets (#24706)', () => {
+  it('projects a filmShot tag as a film origin without the draft id', () => {
+    const projected = sanitizeJob({ kind: 'image', params: { prompt: 'x', filmShot: { workId: 'w1', draftId: 'd1', shotId: 'sh2' } } });
+    expect(projected.origin).toEqual({ app: 'film', workId: 'w1', shotId: 'sh2' });
+    expect(projected.params).not.toHaveProperty('filmShot.draftId');
+  });
+
+  it('reads the Cast & Sets key from the tag the dispatcher writes', () => {
+    const projected = sanitizeJob({ kind: 'image', params: { musicVideo: { projectId: 'p1', castAndSets: { key: 'lead', revision: 3, createdAt: 'x' } } } });
+    expect(projected.origin).toEqual({ app: 'music-video', projectId: 'p1', castKey: 'lead' });
+  });
+
+  it('omits a film origin without a work or shot id', () => {
+    expect(sanitizeJob({ kind: 'image', params: { filmShot: { workId: 'w1' } } })).not.toHaveProperty('origin');
+  });
+});
+
+describe('jobMatchesOrigin by film work (#24706)', () => {
+  const filmJob = { params: { filmShot: { workId: 'w1', draftId: 'd1', shotId: 'sh1' } } };
+  it('matches only the named work', () => {
+    expect(jobMatchesOrigin(filmJob, { workId: 'w1' })).toBe(true);
+    expect(jobMatchesOrigin(filmJob, { workId: 'w2' })).toBe(false);
+    expect(jobMatchesOrigin({ params: { prompt: 'x' } }, { workId: 'w1' })).toBe(false);
+    expect(jobMatchesOrigin({ params: { prompt: 'x' } }, {})).toBe(true);
   });
 });

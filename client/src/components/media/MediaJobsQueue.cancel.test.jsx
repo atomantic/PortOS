@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 // the network. The socket resource fetches once on mount.
 const listQueueMediaJobs = vi.fn();
 const cancelMediaJob = vi.fn();
+const getMediaJob = vi.fn();
 const cancelQueuedMediaJobs = vi.fn();
 const runMediaJobNow = vi.fn();
 const deleteFailedCanceledMediaJobs = vi.fn();
@@ -18,6 +19,7 @@ const getGpuQuietHours = vi.fn();
 vi.mock('../../services/apiMediaJobs.js', () => ({
   listQueueMediaJobs: (...a) => listQueueMediaJobs(...a),
   cancelMediaJob: (...a) => cancelMediaJob(...a),
+  getMediaJob: (...a) => getMediaJob(...a),
   cancelQueuedMediaJobs: (...a) => cancelQueuedMediaJobs(...a),
   deleteMediaJob: vi.fn(),
   deleteFailedCanceledMediaJobs: (...a) => deleteFailedCanceledMediaJobs(...a),
@@ -81,6 +83,7 @@ beforeEach(() => {
   socketEmit.mockClear();
   cancelMediaJob.mockReset().mockResolvedValue({ ok: true, status: 'canceling' });
   cancelQueuedMediaJobs.mockReset();
+  getMediaJob.mockReset().mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
   runMediaJobNow.mockReset();
   getTopazJobStatus.mockReset();
   cancelTopazRemoteJob.mockReset();
@@ -458,10 +461,70 @@ describe('MediaJobsQueue — job origin (#24582)', () => {
     ]);
     render(<MemoryRouter><MediaJobsQueue kind="video" /></MemoryRouter>);
     const link = await screen.findByTestId('job-origin-link');
-    expect(link).toHaveTextContent('Music video · Shot · end frame');
+    expect(link).toHaveTextContent('Shot · end frame');
     expect(link).toHaveAttribute('href', '/music-video/p%201/produce#scene-s1');
     expect(screen.getAllByTestId('job-origin-link')).toHaveLength(1);
     expect(screen.getByText(/voice/)).toBeInTheDocument();
+  });
+});
+
+describe('MediaJobsQueue — origin links for Film and Cast & Sets (#24706)', () => {
+  const queued = (id, origin) => ({ id, kind: 'image', status: 'queued', position: 1, queuedAt: '2026-06-19T10:00:00Z', origin, params: { prompt: 'p' } });
+
+  it('labels a Film render with its shot and links to the Film shot page', async () => {
+    listQueueMediaJobs.mockResolvedValue([queued('film0000000000aa', { app: 'film', workId: 'w 1', shotId: 'sh2' })]);
+    render(<MemoryRouter><MediaJobsQueue kind="image" /></MemoryRouter>);
+    const link = await screen.findByTestId('job-origin-link');
+    expect(link).toHaveTextContent('Film · Shot sh2');
+    expect(link).toHaveAttribute('href', '/film/w%201/shot/sh2');
+  });
+
+  it('links a Cast & Sets render to the cast stage and names its key', async () => {
+    listQueueMediaJobs.mockResolvedValue([queued('cast0000000000aa', { app: 'music-video', projectId: 'p1', castKey: 'lead' })]);
+    render(<MemoryRouter><MediaJobsQueue kind="image" /></MemoryRouter>);
+    const link = await screen.findByTestId('job-origin-link');
+    expect(link).toHaveTextContent('Cast & Sets · lead');
+    expect(link).toHaveAttribute('href', '/music-video/p1/cast-sets');
+  });
+});
+
+describe('MediaJobsQueue — ?job= target (#24706)', () => {
+  const failedJob = (id) => ({ id, kind: 'image', status: 'failed', error: 'boom', queuedAt: '2026-06-19T10:00:00Z', completedAt: '2026-06-19T10:01:00Z', params: { prompt: 'failed shot' } });
+  const renderAt = (job) => render(
+    <MemoryRouter initialEntries={[`/media/image?job=${job}`]}><MediaJobsQueue kind="image" /></MemoryRouter>,
+  );
+
+  it('expands the failed list, scrolls to the linked row and focuses it', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    listQueueMediaJobs.mockResolvedValue([failedJob('other0000000000aa'), failedJob('target00000000bb')]);
+    renderAt('target00000000bb');
+    const row = await waitFor(() => {
+      const el = document.getElementById('job-target00000000bb');
+      expect(el).not.toBeNull();
+      return el;
+    });
+    await waitFor(() => expect(document.activeElement).toBe(row));
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(getMediaJob).not.toHaveBeenCalled();
+  });
+
+  it('loads a job outside the recent window by id and pins it at the top', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    listQueueMediaJobs.mockResolvedValue([]);
+    getMediaJob.mockResolvedValue(failedJob('old00000000000cc'));
+    renderAt('old00000000000cc');
+    const section = await screen.findByRole('region', { name: 'Linked job' });
+    expect(getMediaJob).toHaveBeenCalledWith('old00000000000cc');
+    expect(within(section).getByText(/failed shot/)).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('job-old00000000000cc')));
+  });
+
+  it('shows nothing extra when the linked job no longer exists', async () => {
+    listQueueMediaJobs.mockResolvedValue([]);
+    renderAt('gone00000000000dd');
+    await waitFor(() => expect(getMediaJob).toHaveBeenCalled());
+    expect(screen.queryByRole('region', { name: 'Linked job' })).toBeNull();
   });
 });
 

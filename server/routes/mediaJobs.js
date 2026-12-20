@@ -162,8 +162,8 @@ router.post('/:id/retry', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/failed-canceled', asyncHandler(async (req, res) => {
-  const { kind, projectId } = validateRequest(clearFailedCanceledSchema, req.query);
-  res.json(await removeFailedCanceledJobs({ kind, ...(projectId ? { projectId } : {}) }));
+  const { kind, projectId, workId } = validateRequest(clearFailedCanceledSchema, req.query);
+  res.json(await removeFailedCanceledJobs({ kind, ...(projectId ? { projectId } : {}), ...(workId ? { workId } : {}) }));
 }));
 
 // Delete a terminal job from the failed/canceled archive. Live jobs

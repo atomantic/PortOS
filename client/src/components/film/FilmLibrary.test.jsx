@@ -17,8 +17,9 @@ vi.mock('../../hooks/useWritingLibrary', () => ({
     total: 1, loaded: true, error: null,
   }),
 }));
+const resourceOptions = [];
 vi.mock('../../hooks/useSocketResource', () => ({
-  useSocketResource: () => ({ data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
+  useSocketResource: (_fetch, options) => (resourceOptions.push(options), { data: { activeDraftBody: 'x', drafts: [], activeDraftVersionId: null }, error: null, refetch: vi.fn() }),
 }));
 vi.mock('../../lib/filmScript.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -45,6 +46,16 @@ function SearchProbe() {
 }
 const renderAt = (entry) => render(<MemoryRouter initialEntries={[entry]}><SearchProbe /><FilmLibrary /></MemoryRouter>);
 const lastQuery = () => libraryQueries.at(-1);
+
+describe('FilmLibrary featured film', () => {
+  it('re-reads when the film\'s own work changes and ignores other works', () => {
+    render(<MemoryRouter><FilmLibrary /></MemoryRouter>);
+    const { events, matchesEvent } = resourceOptions.at(-1);
+    expect(events).toContain('writers-room:work-changed');
+    expect(matchesEvent({ workId: 'work-1', part: 'body' })).toBe(true);
+    expect(matchesEvent({ workId: 'work-2', part: 'body' })).toBe(false);
+  });
+});
 
 describe('FilmLibrary URL filters', () => {
   it('opens on in-progress screenplays and asks the server for active works', () => {
@@ -105,5 +116,19 @@ describe('FilmLibrary row summary', () => {
     libraryItems = [{ ...harbor, film: { shots: 0, runtimeSec: 0, byStatus: {}, poster: null } }];
     renderAt('/film?kind=all');
     expect(screen.queryByText(/with picture/)).toBeNull();
+  });
+});
+
+describe('FilmLibrary release link', () => {
+  it('shows Watch for an http(s) release link and never links a javascript: value', () => {
+    libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', releaseUrl: 'https://example.com/watch?v=1' }, { ...harbor, id: 'work-3', title: 'Pier', releaseUrl: 'javascript:alert(1)' }];
+    renderAt('/film?kind=all');
+    const quay = screen.getByText('Quay').closest('li').querySelector('a[href^="https://"]');
+    expect(quay).toHaveTextContent('Watch');
+    expect(quay).toHaveAttribute('target', '_blank');
+    expect(quay).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText('Pier').closest('li')).not.toHaveTextContent('Watch');
+    expect(screen.getByText('Harbor').closest('li')).not.toHaveTextContent('Watch');
+    expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
   });
 });

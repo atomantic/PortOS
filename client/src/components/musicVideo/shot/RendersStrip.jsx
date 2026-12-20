@@ -15,7 +15,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import { ChevronDown, ChevronRight } from '../../icons';
 import { compactButtonClass as buttonCls } from '../controlClasses.js';
 import { cancelQueuedMusicVideoSceneJobs, retryFailedMusicVideoSceneJobs } from '../../../services/apiMusicVideo.js';
-import { deleteMediaJob, resumeMediaHold } from '../../../services/apiMediaJobs';
+import { deleteFailedCanceledMediaJobs, resumeMediaHold } from '../../../services/apiMediaJobs';
 import { batchSceneName } from '../../../lib/musicVideoBatchPlan.js';
 import { formatCount, formatTimeOfDay, plural } from '../../../lib/formatters.js';
 
@@ -56,13 +56,14 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
     (refused > 0 ? toast.error : toast.success)(parts.join(' · '));
   });
 
+  // One project-scoped request per queue kind in the failed list; the response names what was removed.
   const clearFailed = () => run('clear', async () => {
-    const ids = failed.map((job) => job.jobId);
-    const outcomes = await Promise.allSettled(ids.map((id) => deleteMediaJob(id, { silent: true })));
-    // A row another tab already removed (404) is gone all the same.
-    const cleared = new Set(ids.filter((_, i) => outcomes[i].status === 'fulfilled' || outcomes[i].reason?.status === 404));
+    const kinds = [...new Set(failed.map((job) => (job.lane === 'upscale' ? 'video-upscale' : job.lane)))];
+    const outcomes = await Promise.allSettled(kinds.map((kind) => deleteFailedCanceledMediaJobs(kind, { projectId: project.id, silent: true })));
+    const cleared = new Set(outcomes.flatMap((outcome) => (outcome.status === 'fulfilled' ? outcome.value.deletedIds : [])));
     onRenders?.((prev) => (prev ? { ...prev, failed: prev.failed.filter((job) => !cleared.has(job.jobId)) } : prev));
-    if (cleared.size < ids.length) toast.error(`${plural(ids.length - cleared.size, 'render')} could not be cleared`);
+    const remaining = failed.filter((job) => !cleared.has(job.jobId)).length;
+    if (remaining > 0) toast.error(`${plural(remaining, 'render')} could not be cleared`);
   });
 
   const resumeHold = (holdId) => run(`resume:${holdId}`, async () => {

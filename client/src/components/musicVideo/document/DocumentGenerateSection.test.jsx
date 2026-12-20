@@ -21,8 +21,8 @@ vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getActiveProvider,
 }));
-vi.mock('../NarrativeEventsEditor.jsx', () => ({ default: () => null }));
-vi.mock('../VectorMarksPanel.jsx', () => ({ default: () => null }));
+vi.mock('./NarrativeEventsEditor.jsx', () => ({ default: () => null }));
+vi.mock('./VectorMarksPanel.jsx', () => ({ default: () => null }));
 vi.mock('../../codeAnimation/FilmStylePicker.jsx', () => ({ default: () => null }));
 vi.mock('../CompositionPreviewPlayer.jsx', () => ({ default: () => null }));
 vi.mock('../../ui/Toast');

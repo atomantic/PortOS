@@ -46,7 +46,7 @@ vi.mock('../services/musicVideo/projects/projectBoardEdits.js', () => ({
   updateScene: vi.fn(async (_id, sceneId, p) => ({ scene: { sceneId, ...p }, edit: { updatedAt: 't1', sceneIds: [sceneId], scenes: [{ sceneId, ...p }], project: {}, removed: [] } })),
   deleteScene: vi.fn(async (id) => ({ project: { id, scenes: [] }, edit: { updatedAt: 't1', sceneIds: [], scenes: [], project: {}, removed: [] } })),
   reorderProjectScenes: vi.fn(async (id, ids) => ({ project: { id }, edit: { updatedAt: 't1', sceneIds: ids, scenes: ids.map((sceneId, order) => ({ sceneId, order })), project: {}, removed: [] } })),
-  // Vary wipes (#14831) — the run itself is exercised in services/musicVideo/transitions.test.js.
+  // Vary wipes (#14831) — the run itself is exercised in services/musicVideo/render/render.transitions.test.js.
   varyProjectWipes: vi.fn(async () => ({ project: { updatedAt: 't1' }, scenes: [{ sceneId: 'a', wipeOut: { style: 'star' }, transitionOut: null, takes: [] }], edit: { updatedAt: 't1', sceneIds: ['a'], scenes: [], project: {}, removed: [] } })),
   // Scene split (#8977) — exercised against the real store in musicVideoSceneSplit.test.js.
   splitProjectScene: vi.fn(),

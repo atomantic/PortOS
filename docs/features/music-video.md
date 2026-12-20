@@ -17,6 +17,8 @@ bring it back with its status intact. **Delete** is available only after
 archiving, and still asks for confirmation. Archiving itself keeps the
 project, media and progress; it does not cancel running jobs.
 
+A completed project whose Publish kit has a YouTube link shows a **Watch** link on its library card (opens in a new tab). The summary carries it as `releaseUrl`, which is null unless the link is http or https. The Publish stage still lists every posted platform; Watch is the one primary link.
+
 ## Analyze a video reference
 
 In **Board → Analyze reference**, choose a video already in this instance’s media

@@ -44,7 +44,6 @@ import {
   liveJobs,
   cancelOwnedJobs,
   runningHere,
-  present,
   ownedReviewIds,
   logReviewStopFailure,
   stopOwnedReviews,
@@ -214,8 +213,3 @@ export async function acceptDirectorPilot(projectId, runId, sceneId, { reviewRun
   return response(out.project, out.run);
 }
 
-/** One run as the director sees it (`interrupted` after a restart). */
-export async function getProduction(projectId, runId) {
-  const project = await requireProject(projectId);
-  return { run: present(findProductionRun(project, runId), project) };
-}

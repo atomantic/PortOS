@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { api, socket } = vi.hoisted(() => {
   const handlers = new Map();
   return {
-    api: { listMusicVideoProjectSummaries: vi.fn(), listWritersRoomWorks: vi.fn(), listCreativeDirectorProjects: vi.fn() },
+    api: {
+      listMusicVideoProjectSummaries: vi.fn(), listWritersRoomWorks: vi.fn(), listCreativeDirectorProjects: vi.fn(),
+      listRecentPipelineIssues: vi.fn(), listCodeAnimationProjects: vi.fn(), listStorySessionsPage: vi.fn(), listThreads: vi.fn(),
+    },
     socket: {
       on: (event, fn) => { if (!handlers.has(event)) handlers.set(event, new Set()); handlers.get(event).add(fn); },
       off: (event, fn) => handlers.get(event)?.delete(fn),
@@ -19,6 +22,10 @@ vi.mock('../../../services/socket', () => ({ default: socket }));
 vi.mock('../../../services/apiMusicVideoProjects.js', () => ({ listMusicVideoProjectSummaries: api.listMusicVideoProjectSummaries }));
 vi.mock('../../../services/apiWritersRoom.js', () => ({ listWritersRoomWorks: api.listWritersRoomWorks }));
 vi.mock('../../../services/apiCreativeDirector.js', () => ({ listCreativeDirectorProjects: api.listCreativeDirectorProjects }));
+vi.mock('../../../services/apiPipelineSeries.js', () => ({ listRecentPipelineIssues: api.listRecentPipelineIssues }));
+vi.mock('../../../services/apiCodeAnimation.js', () => ({ listCodeAnimationProjects: api.listCodeAnimationProjects }));
+vi.mock('../../../services/apiStoryBuilder.js', () => ({ listStorySessionsPage: api.listStorySessionsPage }));
+vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: api.listThreads, attachToThread: vi.fn() }));
 
 import CreativeInProgressWidget from './CreativeInProgressWidget.jsx';
 
@@ -50,6 +57,10 @@ beforeEach(() => {
   api.listMusicVideoProjectSummaries.mockResolvedValue({ items: mvItems });
   api.listWritersRoomWorks.mockResolvedValue({ items: works });
   api.listCreativeDirectorProjects.mockResolvedValue(cdProjects);
+  api.listRecentPipelineIssues.mockResolvedValue({ items: [], total: 0 });
+  api.listCodeAnimationProjects.mockResolvedValue({ items: [], total: 0, nextCursor: null });
+  api.listStorySessionsPage.mockResolvedValue({ items: [], total: 0 });
+  api.listThreads.mockResolvedValue({ threads: [], total: 0 });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -147,5 +158,170 @@ describe('CreativeInProgressWidget', () => {
     await act(async () => { socket.receive('creative-director:project:changed', { id: 'cd-new' }); });
     expect(await screen.findByText('Fresh Cut')).toBeTruthy();
     expect(screen.queryByText('Harbor Reel')).toBeNull();
+  });
+
+  describe('Pipeline issues, Code Animation films and Story Builder stories', () => {
+    const issues = [
+      { id: 'iss-1', seriesId: 'ser-1', seriesName: 'Salt Run', number: 3, title: 'The Foundry', status: 'running', updatedAt: iso(-2 * HOUR) },
+      { id: 'iss-2', seriesId: 'ser-1', seriesName: 'Salt Run', number: 4, title: 'Slag Heap', status: 'needs-review', updatedAt: iso(-30 * HOUR) },
+    ];
+    const films = [{ id: 'film-1', title: 'Cube Ballet', kind: 'film', updatedAt: iso(-4 * HOUR) }];
+    const stories = [
+      { id: 'stb-1', title: 'Glass Orchard', currentStep: 'plotArc', steps: { plotArc: { status: 'in-progress', locked: false } }, updatedAt: iso(-6 * HOUR) },
+      { id: 'stb-2', title: 'Tide Tables', currentStep: 'characters', steps: { characters: { status: 'ready', locked: false } }, updatedAt: iso(-60 * HOUR) },
+    ];
+    beforeEach(() => {
+      api.listMusicVideoProjectSummaries.mockResolvedValue({ items: [], total: 0 });
+      api.listWritersRoomWorks.mockResolvedValue({ items: [], total: 0 });
+      api.listCreativeDirectorProjects.mockResolvedValue([]);
+      api.listRecentPipelineIssues.mockResolvedValue({ items: issues, total: 2 });
+      api.listCodeAnimationProjects.mockResolvedValue({ items: films, total: 1, nextCursor: null });
+      api.listStorySessionsPage.mockResolvedValue({ items: stories, total: 2 });
+    });
+
+    it('lists each with its status and a working link, asking each source only for in-flight work', async () => {
+      renderWidget();
+      await screen.findByText('Cube Ballet');
+
+      const hrefs = (name) => screen.getByText(name).closest('a').getAttribute('href');
+      expect(hrefs('#3 The Foundry')).toBe('/pipeline/issues/iss-1/concept');
+      expect(hrefs('Cube Ballet')).toBe('/code-animation/production/films/film-1/shots');
+      expect(hrefs('Glass Orchard')).toBe('/story-builder/stb-1');
+
+      const issueLink = screen.getByText('#3 The Foundry').closest('a');
+      expect(within(issueLink).getByText('Pipeline issue')).toBeTruthy();
+      expect(within(issueLink).getByText('· Salt Run')).toBeTruthy();
+      expect(within(issueLink).getByText('· Running')).toBeTruthy();
+      expect(within(screen.getByText('Glass Orchard').closest('a')).getByText('· Plot Arc')).toBeTruthy();
+
+      // A needs-review issue and a generated story step wait on the user.
+      expect(within(screen.getByText('#4 Slag Heap').closest('a')).getByText('Waiting on you')).toBeTruthy();
+      expect(within(screen.getByText('Tide Tables').closest('a')).getByText('Waiting on you')).toBeTruthy();
+      expect(within(screen.getByText('Cube Ballet').closest('a')).queryByText('Waiting on you')).toBeNull();
+
+      expect(api.listRecentPipelineIssues).toHaveBeenCalledWith({ limit: 8, status: 'draft,running,needs-review' }, { silent: true });
+      expect(api.listCodeAnimationProjects).toHaveBeenCalledWith({ limit: 8, kind: 'film', sort: 'updated' });
+      expect(api.listStorySessionsPage).toHaveBeenCalledWith({ limit: 8, status: 'in-progress' }, { silent: true });
+    });
+
+    it('counts rows beyond each source page from its server total', async () => {
+      api.listRecentPipelineIssues.mockResolvedValue({ items: issues, total: 12 });
+      renderWidget();
+      expect(await screen.findByText('+10 more in the suites')).toBeTruthy();
+    });
+
+    it('drops a finished story and refreshes issues on their series channel', async () => {
+      const allLocked = Object.fromEntries(['idea', 'universeAesthetic', 'plotArc', 'readerMap', 'characters', 'issues', 'production']
+        .map((id) => [id, { status: 'locked', locked: true }]));
+      api.listStorySessionsPage.mockResolvedValue({ items: [{ id: 'stb-9', title: 'Wrapped Tale', currentStep: 'production', steps: allLocked, updatedAt: iso(-HOUR) }], total: 1 });
+      renderWidget();
+      await screen.findByText('Cube Ballet');
+      expect(screen.queryByText('Wrapped Tale')).toBeNull();
+
+      api.listRecentPipelineIssues.mockResolvedValue({ items: [{ ...issues[0], id: 'iss-9', title: 'Fresh Draft', number: 9, status: 'draft' }], total: 1 });
+      await act(async () => { socket.receive('pipeline-series:changed', { id: 'ser-1' }); });
+      expect(await screen.findByText('#9 Fresh Draft')).toBeTruthy();
+    });
+
+    it('shows "could not load" for the one failed new source while every other row still renders', async () => {
+      api.listCodeAnimationProjects.mockRejectedValue(new Error('down'));
+      renderWidget();
+      await screen.findByText('#3 The Foundry');
+      expect(screen.getByRole('alert').textContent).toMatch(/Could not load Code Animation films/);
+      expect(screen.getByText('Glass Orchard')).toBeTruthy();
+      expect(screen.queryByText('Cube Ballet')).toBeNull();
+      expect(screen.queryByText(/Nothing in progress/)).toBeNull();
+    });
+
+    it('says nothing is in progress only when every source loaded empty', async () => {
+      api.listRecentPipelineIssues.mockResolvedValue({ items: [], total: 0 });
+      api.listCodeAnimationProjects.mockResolvedValue({ items: [], total: 0, nextCursor: null });
+      api.listStorySessionsPage.mockResolvedValue({ items: [], total: 0 });
+      renderWidget();
+      expect(await screen.findByText(/Nothing in progress/)).toBeTruthy();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+
+  describe('next step from the open thread', () => {
+    const thread = (over) => ({
+      id: 't-1', title: 'Finish the harbor edit', status: 'open', nextAction: 'Cut the second verse',
+      dueAt: null, updatedAt: iso(-HOUR), refs: [], ...over,
+    });
+    const asRow = (name) => screen.getByText(name).closest('li');
+
+    it('shows the thread next line, with its due date, under the row it references', async () => {
+      api.listThreads.mockResolvedValue({ threads: [
+        thread({ refs: [{ kind: 'music-video', id: 'mv-song' }], dueAt: iso(5 * 24 * HOUR) }),
+        thread({ id: 't-2', title: 'Chase the grade', status: 'waiting', waitingOn: 'the colorist', nextAction: '', refs: [{ kind: 'creative-director', id: 'cd-run' }] }),
+      ] });
+      renderWidget();
+      await screen.findByText('Night Drive');
+
+      expect(api.listThreads).toHaveBeenCalledWith({ status: 'open,waiting' }, { silent: true });
+      const mv = asRow('Night Drive');
+      expect(within(mv).getByText('Cut the second verse')).toBeTruthy();
+      expect(mv.textContent).toMatch(/Next: Cut the second verse\s*due /);
+      expect(within(mv).queryByRole('button', { name: /Add next step/ })).toBeNull();
+      expect(within(asRow('Harbor Reel')).getByText('Waiting on the colorist')).toBeTruthy();
+    });
+
+    it('sorts a row with an overdue thread first, ahead of newer rows already waiting on you', async () => {
+      // "Paused Promo" waits on you and is the oldest; "Glass Sea" also waits and is newer; "Night Drive" is active.
+      api.listThreads.mockResolvedValue({ threads: [
+        thread({ refs: [{ kind: 'creative-director', id: 'cd-stuck' }], dueAt: iso(-24 * HOUR) }),
+        thread({ id: 't-3', title: 'Not yet due', refs: [{ kind: 'music-video', id: 'mv-song' }], dueAt: iso(24 * HOUR) }),
+      ] });
+      renderWidget();
+      await screen.findByText('Night Drive');
+
+      const items = screen.getAllByRole('listitem');
+      expect(items[0].textContent).toMatch(/Paused Promo/);
+      expect(within(items[0]).getByText('Waiting on you')).toBeTruthy();
+      expect(items[0].textContent).toMatch(/overdue /);
+      expect(items[1].textContent).toMatch(/Glass Sea/);
+      // A thread that is not yet due does not lift an active row.
+      expect(within(asRow('Night Drive')).queryByText('Waiting on you')).toBeNull();
+    });
+
+    it('lifts an active row to waiting on you when its thread is overdue', async () => {
+      api.listThreads.mockResolvedValue({ threads: [
+        thread({ refs: [{ kind: 'creative-director', id: 'cd-run' }], dueAt: iso(-24 * HOUR) }),
+      ] });
+      renderWidget();
+      await screen.findByText('Night Drive');
+      const row = asRow('Harbor Reel');
+      expect(within(row).getByText('Waiting on you')).toBeTruthy();
+      expect(screen.getAllByRole('listitem').indexOf(row)).toBeLessThan(screen.getAllByRole('listitem').indexOf(asRow('Night Drive')));
+    });
+
+    it('offers Add next step on a row with no thread and opens the add-to-thread control for that record', async () => {
+      renderWidget();
+      await screen.findByText('Night Drive');
+      const button = within(asRow('Night Drive')).getByRole('button', { name: /Add next step/ });
+      await act(async () => { fireEvent.click(button); });
+      const dialog = await screen.findByRole('dialog', { name: 'Add to Brain thread' });
+      expect(within(dialog).getByText('Night Drive')).toBeTruthy();
+    });
+
+    it('refreshes next steps on the thread channel with no timer', async () => {
+      renderWidget();
+      await screen.findByText('Night Drive');
+      expect(within(asRow('Night Drive')).getByRole('button', { name: /Add next step/ })).toBeTruthy();
+
+      api.listThreads.mockResolvedValue({ threads: [thread({ refs: [{ kind: 'music-video', id: 'mv-song' }] })] });
+      await act(async () => { socket.receive('brain:threads:changed', {}); });
+      expect(await within(asRow('Night Drive')).findByText('Cut the second verse')).toBeTruthy();
+      expect(within(asRow('Night Drive')).queryByRole('button', { name: /Add next step/ })).toBeNull();
+    });
+
+    it('does not claim a row has no thread when threads could not be read', async () => {
+      api.listThreads.mockRejectedValue(new Error('down'));
+      renderWidget();
+      await screen.findByText('Night Drive');
+      expect(screen.getByRole('alert').textContent).toMatch(/Could not load next steps/);
+      expect(screen.queryByRole('button', { name: /Add next step/ })).toBeNull();
+      expect(screen.getByText('Harbor Reel')).toBeTruthy();
+    });
   });
 });

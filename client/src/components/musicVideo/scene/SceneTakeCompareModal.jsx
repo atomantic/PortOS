@@ -5,8 +5,8 @@ import { noPointerFocusSurfaceProps } from '../../../lib/a11yKeyboard.js';
 import { formatTimecode } from '../../../lib/formatters.js';
 import Modal from '../../ui/Modal.jsx';
 import { SECONDARY_BUTTON } from './sceneCardProps.js';
-import TakeComparePane from '../TakeComparePane.jsx';
-import useTakeCompareTransport from '../useTakeCompareTransport.js';
+import TakeComparePane from './TakeComparePane.jsx';
+import useTakeCompareTransport from './useTakeCompareTransport.js';
 
 const SELECT_CLASS = 'min-h-11 w-full min-w-0 rounded border border-port-border bg-port-bg px-2 text-sm';
 

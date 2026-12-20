@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RecordThreadsStrip from '../components/threads/RecordThreadsStrip.jsx';
-import { Link, useNavigate, useParams } from '../lib/router/index.js';
+import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -12,7 +12,7 @@ import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
-import useFilmStillJobs from '../components/film/useFilmStillJobs.js';
+import useFilmShotJobs from '../components/film/useFilmShotJobs.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
@@ -20,6 +20,7 @@ import { hasUnsavedDefaultTake } from '../components/film/filmTakes.js';
 import FilmWorkspace from '../components/film/FilmBoard';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { STATUS_LABELS } from '../components/writers-room/labels.js';
+import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
 import FilmProjectLibrary from '../components/film/FilmLibrary.jsx';
 import '../components/film/film.css';
 import useDockLayout from '../hooks/useDockLayout.js';
@@ -132,7 +133,14 @@ function FilmLibrary() {
   );
 }
 
+// The library's query string, carried in router state by the library's links, so "All drafts" keeps its filters.
+function useLibraryPath() {
+  const search = useLocation().state?.filmLibrary;
+  return typeof search === 'string' && search.startsWith('?') ? `/film${search}` : '/film';
+}
+
 function FilmWork({ workId, shotId, script }) {
+  const libraryPath = useLibraryPath();
   // Changes made elsewhere reach FilmDraft through useFilmWorkSync, which merges them without moving unsaved text; this read only opens the work.
   const { data, error, refetch, updateData } = useSocketResource(
     ({ signal }) => getWritersRoomWork(workId, { signal, silent: true }),
@@ -154,7 +162,7 @@ function FilmWork({ workId, shotId, script }) {
             compact
             icon={Clapperboard}
             title="Film"
-            actions={<Link to="/film" className="port-studio-btn">All drafts</Link>}
+            actions={<Link to={libraryPath} className="port-studio-btn">All drafts</Link>}
           />
         }
         bodyClassName="p-4"
@@ -167,6 +175,7 @@ function FilmWork({ workId, shotId, script }) {
 }
 
 function FilmDraft({ work: data, onChange, shotId, script }) {
+  const libraryPath = useLibraryPath();
   const navigate = useNavigate();
   const [castLoaded, setCastLoaded] = useState(false);
   const [rename, setRename] = useState(false);
@@ -184,7 +193,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
   const replaceBody = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
   const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
-  const stillJobs = useFilmStillJobs(workId, data.drafts, data.activeDraftVersionId);
+  const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
+  const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const [pendingSwitch, setPendingSwitch] = useState(null);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
   const { trackWrite, syncSlot, request } = sync;
@@ -245,7 +255,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
           compact
           leading={
             <Link
-              to="/film"
+              to={libraryPath}
               className="port-studio-btn px-1.5"
               title="Back to all drafts"
             >
@@ -288,10 +298,11 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                       {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
                   </label>
+                  <FilmReleaseLink work={data} busy={busy} draft={draft} />
                   {revision && <label className="flex flex-col gap-1 text-xs">Active version
                     <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={event => {
                       const target = event.target.value;
-                      const stranded = stillJobs.strandedBy(target);
+                      const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
                       if (stranded) setPendingSwitch({ id: target, stranded });
                       else switchVersion(target);
                     }}>
@@ -447,6 +458,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         drafts={data.drafts || []}
         activeDraftId={data.activeDraftVersionId || null}
         stillJobs={stillJobs}
+        clipJobs={clipJobs}
         plan={plan}
         title={data.title}
         body={draft.body}

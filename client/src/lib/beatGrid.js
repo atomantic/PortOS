@@ -1,7 +1,7 @@
 // Music-video beat-quantized timeline arranger (#1854).
 //
 // Pure helpers for the music-video beat-quantized timeline arranger (#1854).
-// Consumed by client/src/components/musicVideo/BeatTimeline.jsx. Mirrors the
+// Consumed by client/src/components/musicVideo/shot/BeatTimeline.jsx. Mirrors the
 // spirit of the server's shorten-only `beatSnapClips` (server/services/
 // musicVideo/render.js) but for INTERACTIVE drag, where a dragged edge can
 // move either direction — only the server's at-render safety net is

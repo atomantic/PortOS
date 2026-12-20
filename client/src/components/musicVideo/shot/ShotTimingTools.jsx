@@ -1,10 +1,10 @@
-import BeatTimeline from '../BeatTimeline.jsx';
+import BeatTimeline from './BeatTimeline.jsx';
 import TreatmentPanel, { treatmentSummary } from '../TreatmentPanel.jsx';
 import StageSection from '../StageSection.jsx';
 import { PlanActions } from '../ProjectActionGroups.jsx';
 import ShotPacingFields from './ShotPacingFields.jsx';
-import PlanShotList from '../PlanShotList.jsx';
-import LyricWordCutPanel from '../LyricWordCutPanel.jsx';
+import PlanShotList from './PlanShotList.jsx';
+import LyricWordCutPanel from './LyricWordCutPanel.jsx';
 
 /**
  * Shot timing on Shots, folded under the board: the shot list read against the

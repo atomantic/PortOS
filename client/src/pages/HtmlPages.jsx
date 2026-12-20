@@ -392,7 +392,7 @@ function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
 }
 
 /** Selected runs as columns, themes as rows, so one theme reads across every model. */
-function Comparison({ ids, onRemove, onClear, onPruneMissing }) {
+function Comparison({ ids, onRemove, onClear, onPruneMissing, onOpenPage }) {
   const key = ids.join(',');
   const { data: runs, loading, error, refetch } = useSocketResource(
     async ({ signal }) => {
@@ -445,7 +445,7 @@ function Comparison({ ids, onRemove, onClear, onPruneMissing }) {
                 <div key={`${run.id}:${row}`} className="min-w-0 snap-start space-y-1">
                   <p className="truncate text-[11px] text-gray-400" title={brief}>{label || '—'}</p>
                   {page
-                    ? <HtmlPreviewFrame html={page.html} title={`${run.modelId} — ${label}`} />
+                    ? <HtmlPreviewFrame html={page.html} title={`${run.modelId} — ${label}`} onExpand={() => onOpenPage(run.id, row)} />
                     : <div className="flex aspect-[16/10] items-center justify-center rounded-lg border border-dashed border-port-border text-xs text-gray-500">{isActive(run) ? 'Not generated yet' : 'No page'}</div>}
                   {page && (
                     <div className="space-y-0.5 text-[11px] text-gray-500">
@@ -536,6 +536,7 @@ export default function HtmlPages() {
 
   // The comparison rides along between Runs and Gallery.
   const tabs = TABS.map((t) => ({ ...t, to: t.id === 'create' ? t.to : `${t.to}${search}` }));
+  const pagePath = (id, index) => `${galleryPath}/${encodeURIComponent(id)}/${index + 1}`;
   const compareFull = compareIds.length >= MAX_COMPARE;
   return (
     <PageLayout
@@ -551,7 +552,7 @@ export default function HtmlPages() {
       <div className="mx-auto max-w-7xl space-y-5">
         {tab === 'create' && <CreateTab onStarted={started} />}
 
-        {tab !== 'create' && compareIds.length > 0 && <Comparison ids={compareIds} onRemove={(id) => toggle(id)} onClear={() => setCompare([])} onPruneMissing={(missing) => setCompare(compareIds.filter((id) => !missing.includes(id)))} />}
+        {tab !== 'create' && compareIds.length > 0 && <Comparison ids={compareIds} onOpenPage={(id, index) => navigate(`${pagePath(id, index)}${search}`)} onRemove={(id) => toggle(id)} onClear={() => setCompare([])} onPruneMissing={(missing) => setCompare(compareIds.filter((id) => !missing.includes(id)))} />}
 
         {tab !== 'create' && (
           <section className="space-y-3">
@@ -561,7 +562,7 @@ export default function HtmlPages() {
               <EmptyState icon={GalleryVertical} title="No runs yet" message="Pick a model on the Create tab and run the pages." />
             )}
             {!error && runs && runs.length > 0 && tab === 'gallery' && (
-              <HtmlPageGallery runs={runs} compareIds={compareIds} compareFull={compareFull} onCompare={toggle} pagePath={(runId, index) => `${galleryPath}/${encodeURIComponent(runId)}/${index + 1}${search}`} onRetry={resume} />
+              <HtmlPageGallery runs={runs} compareIds={compareIds} compareFull={compareFull} onCompare={toggle} pagePath={(id, index) => `${pagePath(id, index)}${search}`} onRetry={resume} />
             )}
             {!error && runs && runs.length > 0 && tab === 'runs' && (
               <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -574,7 +575,7 @@ export default function HtmlPages() {
         )}
       </div>
       {playerRunId && playerIndex >= 0 && (
-        <HtmlPagePlayer runId={playerRunId} index={playerIndex} link={`${galleryPath}/${encodeURIComponent(playerRunId)}/${playerIndex + 1}`} onClose={() => navigate(`${galleryPath}${search}`)} />
+        <HtmlPagePlayer runId={playerRunId} index={playerIndex} link={pagePath(playerRunId, playerIndex)} onClose={() => navigate(`${galleryPath}${search}`)} />
       )}
     </PageLayout>
   );

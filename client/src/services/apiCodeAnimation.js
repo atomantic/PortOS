@@ -12,8 +12,10 @@
 import { request, uploadBody } from './apiCore.js';
 import { createBlenderFilmApi } from './apiBlenderFilm.js';
 
-export const listCodeAnimationProjects = ({ cursor, signal, limit = 50 } = {}) =>
-  request(`/code-animation/projects?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}) })}`, { signal, silent: true });
+// `kind` narrows to films or source packages; `sort: 'updated'` returns the most recently edited head (`limit` rows
+// plus the filtered `total`) and takes no cursor.
+export const listCodeAnimationProjects = ({ cursor, signal, limit = 50, kind, sort } = {}) =>
+  request(`/code-animation/projects?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}), ...(kind ? { kind } : {}), ...(sort ? { sort } : {}) })}`, { signal, silent: true });
 export const createCodeAnimationProject = (input, options) => request('/code-animation/projects', { method: 'POST', body: JSON.stringify(input), ...options });
 export const getCodeAnimationProject = (id, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, options);
 export const updateCodeAnimationProject = (id, input, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input), ...options });

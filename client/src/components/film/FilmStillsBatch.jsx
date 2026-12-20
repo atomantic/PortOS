@@ -4,13 +4,13 @@
 // **Render** is pressed.
 
 import { useEffect, useMemo, useState } from 'react';
-import { formatCount, formatUsd, plural } from '../../lib/formatters.js';
+import { formatUsd, plural } from '../../lib/formatters.js';
 import { modeLabel } from '../../lib/imageGenBackends';
 import { cancelQueuedFilmStills, previewFilmStills, queueFilmStills, retryFailedFilmStills } from '../../services/apiWritersRoom';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import SentPromptPanel from '../media/SentPromptPanel';
-import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import toast from '../ui/Toast';
+import { BatchQueueStrip, useBatchQueueActions } from './FilmBatchQueue.jsx';
 import { failedStillShots } from './filmTakes.js';
 
 const NO_RENDERING = new Set();
@@ -53,7 +53,7 @@ function StillRow({ shot, onOpenShot }) {
  * filed under those), `revision` the saved draft `{ id, contentHash }`. `blocked` names why the batch
  * is unavailable (unsaved text). `onQueued(jobs)` receives `[{ jobId, shotId }]`; `onOpenShot(shot)` selects a shot.
  * `rendering` is the set of shots with a queued or running still, `failed` the failed stills by shot id
- * (from `useFilmStillJobs`) and `loadError` why that list could not be read.
+ * (from `useFilmShotJobs`) and `loadError` why that list could not be read.
  */
 export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, failed = NO_FAILED, loadError = null }) {
   const [open, setOpen] = useState(null);
@@ -61,8 +61,6 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
   const [pin, setPin] = useState(NO_PIN);
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
-  const [confirmCancel, setConfirmCancel] = useState(false);
-  const [busy, setBusy] = useState(null);
   const eligible = useMemo(() => scenes.filter((shot) => stableIds.has(shot.sceneId)), [scenes, stableIds]);
   const missingCount = eligible.filter((shot) => !shot.takes.length && !rendering.has(shot.sceneId)).length;
   const failedShots = useMemo(() => failedStillShots(scenes, rendering, failed), [scenes, rendering, failed]);
@@ -105,24 +103,8 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
       setSubmitting(false);
     }
   };
-  // The request layer toasts a refusal; the queue's push events then settle what was canceled.
-  const run = async (action, work) => {
-    setConfirmCancel(false);
-    setBusy(action);
-    await work().catch(() => {});
-    setBusy(null);
-  };
-  const cancelQueued = () => run('cancel', async () => {
-    const { canceled } = await cancelQueuedFilmStills(workId);
-    toast.success(`Canceled ${plural(canceled, 'queued still')}`);
-  });
-  const retryFailed = () => run('retry', async () => {
-    const { retried, skipped, failed: refused, reason, jobs } = await retryFailedFilmStills(workId);
-    onQueued(jobs);
-    const parts = [`Retrying ${plural(retried, 'still')}`];
-    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (already has a picture or left the script)`);
-    if (refused > 0) parts.push(`${formatCount(refused)} could not be queued${reason ? ` (${reason})` : ''}`);
-    (refused > 0 ? toast.error : toast.success)(parts.join(' · '));
+  const queue = useBatchQueueActions({
+    noun: 'still', done: 'a picture', cancel: () => cancelQueuedFilmStills(workId), retry: () => retryFailedFilmStills(workId), onQueued,
   });
   const toggle = (id) => setPicked((previous) => {
     const next = new Set(previous);
@@ -149,24 +131,7 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
         </button>
       </div>
       {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the stills in the render queue: {loadError}</p>}
-      {(rendering.size > 0 || failedShots.size > 0) && (
-        <div role="status" aria-label="Stills in the queue" className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
-          <span className="min-w-0 break-words">
-            {[rendering.size > 0 && `${formatCount(rendering.size)} rendering`, failedShots.size > 0 && `${formatCount(failedShots.size)} failed`].filter(Boolean).join(' · ')}
-          </span>
-          {failedShots.size > 0 && (
-            <button type="button" className="port-studio-btn" disabled={busy !== null} onClick={retryFailed}>
-              {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
-            </button>
-          )}
-          {confirmCancel ? (
-            <ConfirmButtonPair prompt={`Cancel the queued stills (${formatCount(rendering.size)} rendering or waiting)?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
-              onConfirm={cancelQueued} onCancel={() => setConfirmCancel(false)} />
-          ) : rendering.size > 0 && (
-            <button type="button" className="port-studio-btn text-port-warning" disabled={busy !== null} onClick={() => setConfirmCancel(true)}>Cancel queued</button>
-          )}
-        </div>
-      )}
+      <BatchQueueStrip noun="still" rendering={rendering} failedCount={failedShots.size} queue={queue} />
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (
         <section aria-label="Render stills" className="mt-1.5 space-y-2 rounded border border-port-border bg-port-bg/40 p-2">

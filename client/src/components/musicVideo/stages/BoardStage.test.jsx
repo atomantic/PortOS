@@ -10,7 +10,7 @@ beforeAll(warmSceneCard, 30000);
 vi.mock('../../../services/apiStoryboards.js', async (load) => ({ ...await load(), getStoryboard: vi.fn() }));
 vi.mock('../../../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../../hooks/useVideoFileSrc.js', () => ({ useVideoFileSrc: () => ({}) }));
-vi.mock('../BeatTimeline.jsx', () => ({ default: () => null }));
+vi.mock('../shot/BeatTimeline.jsx', () => ({ default: () => null }));
 vi.mock('../ContactSheetButton.jsx', () => ({ default: () => null }));
 vi.mock('../TreatmentPanel.jsx', () => ({ default: () => null, treatmentSummary: () => '' }));
 vi.mock('../ProjectActionGroups.jsx', () => ({ PlanActions: () => null }));
@@ -101,7 +101,7 @@ describe('BoardStage scene filter', () => {
     expect(screen.getByTestId('search').textContent).toBe('');
   });
 
-  it('j and k step through the listed scenes', () => {
+  it('j and k step through the listed scenes', async () => {
     const b = board(scenes);
     renderBoard(b);
     fireEvent.keyDown(window, { key: 'j' });
@@ -110,6 +110,8 @@ describe('BoardStage scene filter', () => {
     renderBoard(second);
     fireEvent.keyDown(window, { key: 'k' });
     expect(second.onToggleSceneExpand).toHaveBeenLastCalledWith('s1', true);
+    // The open shot drawer mounts the lazy shot card; settle it so its resolution lands inside act.
+    await act(async () => {});
   });
 
   it('the open card steps to the neighboring shots in song order, past the filter', async () => {

@@ -10,7 +10,7 @@ import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
 import { AssetReferenceFeedback, useAssetReferenceCopy } from '../../media/AssetReferenceActions.jsx';
 import OverflowMenu from '../../ui/OverflowMenu.jsx';
 import SceneTakeWarnings, { plateVerdict, SceneTakeVerdict, SceneTakeVerdictIssues } from './SceneTakeWarnings.jsx';
-import TakeExtend, { useTakeExtendModel } from '../TakeExtend.jsx';
+import TakeExtend, { useTakeExtendModel } from './TakeExtend.jsx';
 
 async function videoTakeUrl(take) {
   const record = await getVideoHistoryItem(take.assetId, { silent: true });

@@ -15,7 +15,7 @@ import { LTX_REFERENCES_MIN_FRAMES } from '../../../lib/musicVideoLtxReferences.
 import { isLowResVideo } from '../../../lib/videoResolution.js';
 import { sceneTakeList } from '../../../lib/musicVideoTakes.js';
 import CastGuidesRetry from '../cast/CastGuidesRetry.jsx';
-import PerformanceEvidence from '../PerformanceEvidence.jsx';
+import PerformanceEvidence from './PerformanceEvidence.jsx';
 import SceneCameraControls from './SceneCameraControls.jsx';
 import SceneClipLength from './SceneClipLength.jsx';
 import SceneClipPreview from './SceneClipPreview.jsx';

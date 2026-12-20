@@ -24,6 +24,7 @@ import {
   comicPagePatchSchema,
   autoRunSchema,
   restoreSchema,
+  recentIssuesQuerySchema,
 } from '../../lib/pipeline/pipelineValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -83,6 +84,13 @@ const EXTRACT_CANON_CORPUS_MAX = 200_000;
 router.get('/config', (_req, res) => {
   res.json({ arcRoles: [...ARC_ROLES] });
 });
+
+// Most recently edited issues across every series with the matching total: the dashboard's in-flight read.
+// `sort=updated` is required so the bounded-head contract is explicit rather than an unordered list.
+router.get('/issues', asyncHandler(async (req, res) => {
+  const { limit, status } = validateRequest(recentIssuesQuerySchema, req.query);
+  res.json(await issuesSvc.listRecentIssues({ limit, statuses: status }));
+}));
 
 router.get('/issues/:id', asyncHandler(async (req, res) => {
   const issue = await issuesSvc.getIssue(req.params.id).catch((err) => { throw mapServiceError(err); });

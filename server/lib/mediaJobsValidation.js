@@ -158,6 +158,7 @@ export const retryBodySchema = z.object({ params: RETRY_OVERRIDE_SCHEMA.optional
 export const clearFailedCanceledSchema = z.object({
   kind: z.enum(['image', 'video', 'video-upscale', 'video-erase']),
   projectId: z.string().min(1).max(128).optional(),
+  workId: z.string().min(1).max(128).optional(),
 });
 
 export const videoHoldsQuerySchema = z.object({ offset: z.coerce.number().int().min(0).max(1000000).default(0) });
@@ -179,6 +180,7 @@ export function createMediaJobQueueSchemas(jobKinds, jobStatuses) {
     owner: z.string().max(256).optional(),
     projectId: z.string().min(1).max(128).optional(),
     sceneId: z.string().min(1).max(128).optional(),
+    workId: z.string().min(1).max(128).optional(),
   });
 
   const refinePromptSchema = z.object({

@@ -15,10 +15,21 @@ const ORIGIN_APPS = [
       return pick([
         ['projectId', projectId],
         ['sceneId', bounded(tag.sceneId)],
+        ['shotNumber', Number.isInteger(tag.shotNumber) && tag.shotNumber > 0 && tag.shotNumber < 100000 ? tag.shotNumber : undefined],
         ['slot', ['start', 'end'].includes(tag.slot) ? tag.slot : undefined],
-        ['castKey', bounded(tag.castKey)],
+        // Cast & Sets renders tag `castAndSets: { key, … }`; an older or hand-built tag may carry `castKey`.
+        ['castKey', bounded(tag.castAndSets?.key) ?? bounded(tag.castKey)],
         ['tier', ['draft', 'final'].includes(tag.tier) ? tag.tier : undefined],
       ]);
+    },
+  },
+  {
+    app: 'film',
+    tagKey: 'filmShot',
+    build: (tag) => {
+      const workId = bounded(tag.workId);
+      const shotId = bounded(tag.shotId);
+      return workId && shotId ? { workId, shotId } : null;
     },
   },
 ];
@@ -34,9 +45,11 @@ export function jobOrigin(job) {
 }
 
 // List/clear filter: a job matches when its origin carries every requested id.
-export function jobMatchesOrigin(job, { projectId, sceneId } = {}) {
-  if (!projectId && !sceneId) return true;
+export function jobMatchesOrigin(job, { projectId, sceneId, workId } = {}) {
+  if (!projectId && !sceneId && !workId) return true;
   const origin = jobOrigin(job);
   if (!origin) return false;
-  return (!projectId || origin.projectId === projectId) && (!sceneId || origin.sceneId === sceneId);
+  return (!projectId || origin.projectId === projectId)
+    && (!sceneId || origin.sceneId === sceneId)
+    && (!workId || origin.workId === workId);
 }

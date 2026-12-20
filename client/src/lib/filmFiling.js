@@ -34,14 +34,14 @@ export function filmFilingFields(searchParams) {
 
 /**
  * Image Gen or Video Gen for a Film shot, opened at the film's frame size. Image Gen reads
- * `width`/`height`; Video Gen reads `w`/`h` plus `shotSec`, the shot's length, so it can pick a
+ * `width`/`height` too; Video Gen also reads `shotSec`, the shot's length, so it can pick a
  * duration that covers the shot. A render made for an explicit shot of the saved draft comes back
  * as a TAKE note under it; Video Gen also starts from the shot's first still take that isn't
  * rejected. A provisional shot has no ID to file under.
  */
 export function filmGeneratorPath(kind, workId, draftId, shot, frame) {
   const { width, height } = frameSize(frame);
-  const params = new URLSearchParams(kind === 'image' ? { width, height } : { w: width, h: height });
+  const params = new URLSearchParams({ width, height });
   const seconds = Number(shot?.endSec) - Number(shot?.startSec);
   if (kind === 'video' && seconds > 0) params.set('shotSec', String(Math.round(seconds * 100) / 100));
   if (shot && !shot.estimated && draftId) {

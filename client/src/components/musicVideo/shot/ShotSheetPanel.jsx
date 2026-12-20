@@ -2,7 +2,7 @@ import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { inputXsShrinkClass as inputCls } from '../controlClasses.js';
 import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from '../../icons';
-import ColorMatchBoard from '../ColorMatchBoard.jsx';
+import ColorMatchBoard from './ColorMatchBoard.jsx';
 import StageSection from '../StageSection.jsx';
 import ShotSheetAi from './ShotSheetAi.jsx';
 import ScenePoster from '../scene/ScenePoster.jsx';

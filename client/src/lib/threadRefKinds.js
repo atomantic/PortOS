@@ -23,4 +23,4 @@
  * uses to pick `<a>` over `<Link>`. The server-side predicates stay out
  * of the client until something here needs them.
  */
-export { THREAD_REF_KIND_IDS, EXTERNAL_THREAD_REF_KINDS, threadRefLabel, threadRefUrl } from '../../../server/lib/threadRefKinds.js';
+export { THREAD_REF_KIND_IDS, EXTERNAL_THREAD_REF_KINDS, canonicalThreadRefKind, threadRefLabel, threadRefUrl } from '../../../server/lib/threadRefKinds.js';

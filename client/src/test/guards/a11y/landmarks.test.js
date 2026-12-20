@@ -15,6 +15,7 @@ const LAYOUT_FREE_MAIN_FILES = [
   'src/pages/Eidoverse.jsx',
   'src/pages/EidoverseGuest.jsx',
   'src/pages/FableLoomHostedJoin.jsx',
+  'src/pages/HtmlPageLaunch.jsx',
   'src/pages/Login.jsx',
 ];
 
