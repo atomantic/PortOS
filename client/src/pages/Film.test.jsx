@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
@@ -26,7 +26,8 @@ vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
-  listFilmStills: vi.fn(async () => ({ jobs: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
+  listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
+  cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
 }));
 const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });
 
@@ -1307,6 +1308,71 @@ describe('Film changes made elsewhere', () => {
     expect(screen.queryByRole('region', { name: 'Render stills' })).toBeNull();
     pushSocket('image-gen:failed', { generationId: 'new-job' });
     expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
+  });
+
+  it('leaves a shot whose still is queued out of the without-a-picture count and shows it failed with Retry failed and Cancel queued', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    listFilmStills.mockResolvedValueOnce({ jobs: [{ jobId: 'cabin-job', shotId: 'cabin', draftId: saved.id, status: 'queued' }], failed: [] });
+    open('/film/example/shot/pier');
+    const list = await screen.findByRole('list', { name: 'Shot list' });
+    const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
+    await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a still')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Stills for shots without a picture (0)' })).toBeDisabled();
+    const strip = within(screen.getByRole('status', { name: 'Stills in the queue' }));
+    expect(strip.getByText('1 rendering')).toBeInTheDocument();
+
+    pushSocket('image-gen:failed', { generationId: 'cabin-job', error: 'Provider said no' });
+    expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
+    expect(within(row('cabin')).getByText('Still failed')).toHaveAttribute('title', 'Provider said no');
+    expect(strip.getByText('1 failed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stills for shots without a picture (1)' })).toBeEnabled();
+
+    retryFailedFilmStills.mockResolvedValueOnce({ retried: 1, skipped: 0, failed: 0, jobs: [{ jobId: 'retry-job', shotId: 'cabin', retriedFrom: 'cabin-job' }] });
+    fireEvent.click(strip.getByRole('button', { name: 'Retry failed' }));
+    await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a still')).toBeInTheDocument());
+    expect(retryFailedFilmStills).toHaveBeenCalledTimes(1);
+    expect(retryFailedFilmStills).toHaveBeenCalledWith('example');
+    expect(within(row('cabin')).queryByText('Still failed')).toBeNull();
+
+    cancelQueuedFilmStills.mockResolvedValueOnce({ canceled: 1 });
+    fireEvent.click(strip.getByRole('button', { name: 'Cancel queued' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel queued' }));
+    await waitFor(() => expect(cancelQueuedFilmStills).toHaveBeenCalledWith('example'));
+    pushSocket('image-gen:canceled', { generationId: 'retry-job' });
+    expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
+    expect(within(row('cabin')).queryByText('Still failed')).toBeNull();
+  });
+
+  it('shows a spinner for every still a partly admitted batch queued, with the queue refusal', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    open('/film/example/shot/pier');
+    const list = await screen.findByRole('list', { name: 'Shot list' });
+    const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
+    previewFilmStills.mockResolvedValue({ draftId: saved.id, mode: 'codex', model: 'gpt-image-2', count: 2, perImageUsd: null, estimateUsd: null, skipped: [], shots: ['pier', 'cabin'].map((shotId) => ({
+      shotId, number: 1, heading: 'INT.', direction: '', hasTake: false, composed: true, prompt: 'A Journey.', promptAdditions: [], sentPrompt: 'A Journey.',
+    })) });
+    fireEvent.click(screen.getByRole('button', { name: 'Selected shots…' }));
+    const panel = within(await screen.findByRole('region', { name: 'Render stills' }));
+    fireEvent.click(panel.getByRole('checkbox', { name: /pier/ }));
+    fireEvent.click(panel.getByRole('checkbox', { name: /cabin/ }));
+    await panel.findByRole('button', { name: 'Render 2 stills' });
+    queueFilmStills.mockRejectedValueOnce(Object.assign(new Error('Queued 2 of 3 stills: the media queue is full'), {
+      context: { jobs: [{ jobId: 'j1', shotId: 'pier' }, { jobId: 'j2', shotId: 'cabin' }] },
+    }));
+    fireEvent.click(panel.getByRole('button', { name: 'Render 2 stills' }));
+    expect(await panel.findByRole('alert')).toHaveTextContent('Queued 2 of 3 stills: the media queue is full');
+    expect(within(row('pier')).getByLabelText('Rendering a still')).toBeInTheDocument();
+    expect(within(row('cabin')).getByLabelText('Rendering a still')).toBeInTheDocument();
+  });
+
+  it('shows a failed read of the stills list as an error instead of nothing rendering', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    listFilmStills.mockRejectedValueOnce(new Error('Queue unavailable'));
+    open('/film/example/shot/pier');
+    expect(await screen.findByText(/Could not read the stills in the render queue: Queue unavailable/)).toBeInTheDocument();
   });
 
   it('asks for a saved script before rendering stills', async () => {
