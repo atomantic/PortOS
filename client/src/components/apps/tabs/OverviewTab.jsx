@@ -48,7 +48,7 @@ export default function OverviewTab({ app, onRefresh }) {
   const onComplete = useMemo(() => () => onRefresh(), [onRefresh]);
   // Scoped to this app: the shared hook otherwise reports whichever operation
   // is running, which would stream another app's steps into this tab.
-  const { steps, isOperating, operationType, error, errorCode, errorContext, completed, restarting, startUpdate, startStandardize } = useAppOperation({ onComplete, appId: app?.id });
+  const { steps, isOperating, operationType, error, errorCode, errorContext, completed, restarting, filesPreserved, startUpdate, startStandardize } = useAppOperation({ onComplete, appId: app?.id });
   const updating = isOperating && operationType === 'update';
   const [updateAcknowledgments, setUpdateAcknowledgments] = useState({});
   const [dismissedScopeError, setDismissedScopeError] = useState(null);
@@ -60,6 +60,9 @@ export default function OverviewTab({ app, onRefresh }) {
   const waitingForWork = app?.id === PORTOS_APP_ID && updating
     && steps.some(step => step.step === 'waiting' && step.status === 'running');
   const standardizing = isOperating && operationType === 'standardize';
+  // The operation entry clears itself seconds after completing; the preserved
+  // notice must outlive it until the user acts on or dismisses it.
+  const [preservedFiles, setPreservedFiles] = useState([]);
 
   // Reverse lookup (#2991): sprite records that publish assets into this app.
   const appId = app?.id;
@@ -75,7 +78,13 @@ export default function OverviewTab({ app, onRefresh }) {
   useEffect(() => {
     setUpdateAcknowledgments({});
     setDismissedScopeError(null);
+    setPreservedFiles([]);
   }, [app?.id]);
+
+  // Declared after the app-switch reset so a mount-time completion isn't wiped.
+  useEffect(() => {
+    if (completed && operationType === 'standardize' && filesPreserved?.length > 0) setPreservedFiles(filesPreserved);
+  }, [completed, operationType, filesPreserved]);
 
   const handleUpdate = () => {
     setUpdateAcknowledgments({});
@@ -98,7 +107,10 @@ export default function OverviewTab({ app, onRefresh }) {
     onRefresh();
   };
 
-  const handleStandardize = () => startStandardize(app.id, app.name);
+  const handleStandardize = (options) => {
+    setPreservedFiles([]);
+    startStandardize(app.id, app.name, options);
+  };
 
   const handleOpenXcode = () => openAppInXcode(app.id)
     .then(result => {
@@ -427,7 +439,7 @@ export default function OverviewTab({ app, onRefresh }) {
             ecosystem config the Node-shaped prompt has no business writing. */}
         {!app.lifecycle && isStandardizable(app.type) && app.id !== apiPORTOS_APP_ID && (
           <button
-            onClick={handleStandardize}
+            onClick={() => handleStandardize()}
             disabled={isOperating}
             className="px-3 py-1.5 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
           >
@@ -487,6 +499,31 @@ export default function OverviewTab({ app, onRefresh }) {
 
       {/* Activity Log */}
       <ActivityLog steps={steps} error={error} completed={completed} />
+      {preservedFiles.length > 0 && !standardizing && (
+        <Banner tone="warning" size="md">
+          <p className="text-sm">
+            Existing custom <code className="bg-port-bg px-1 rounded">{preservedFiles.join(', ')}</code> was
+            preserved and not modified. Overwriting regenerates it from an LLM analysis (a git backup branch is created first).
+          </p>
+          <div className="flex gap-2 mt-2">
+            <button
+              type="button"
+              onClick={() => handleStandardize({ overwriteEcosystem: true })}
+              disabled={isOperating}
+              className="px-3 py-1.5 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded-lg text-xs disabled:opacity-50"
+            >
+              Overwrite ecosystem.config.cjs
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreservedFiles([])}
+              className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs"
+            >
+              Dismiss
+            </button>
+          </div>
+        </Banner>
+      )}
       {scopeFailure && (
         <ForgeScopeFix
           appId={app.id}

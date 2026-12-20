@@ -12,6 +12,7 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { usePortosRestartWatch } from './usePortosRestartWatch.js';
 
 const CLEAR_DELAY_MS = 5000;
+const NO_FILES = Object.freeze([]);
 
 const mergeStep = (prev, data) => {
   const entry = { step: data.step, status: data.status, message: data.message, timestamp: data.timestamp };
@@ -155,7 +156,7 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
         // as "complete" the way the pre-#3435 hook did.
         return data?.success === false
           ? { ...current, steps, error: 'Operation did not complete successfully' }
-          : { ...current, steps, completed: true };
+          : { ...current, steps, completed: true, filesPreserved: data?.result?.filesPreserved || [] };
       });
       const appId = data?.appId || scopeAppId;
       if (appId && inScope(appId)) {
@@ -254,7 +255,7 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
   }, [captureBaseline]);
 
   const startUpdate = useCallback((appId, appName, options = {}) => start('update', appId, appName, options), [start]);
-  const startStandardize = useCallback((appId, appName) => start('standardize', appId, appName), [start]);
+  const startStandardize = useCallback((appId, appName, options = {}) => start('standardize', appId, appName, options), [start]);
 
   const list = Object.values(operations);
   // Single-operation view, for surfaces scoped to one app (Overview tab).
@@ -273,6 +274,8 @@ export function useAppOperation({ onComplete, appId: scopeAppId } = {}) {
     errorCode: primary?.errorCode ?? null,
     errorContext: primary?.errorContext ?? null,
     completed: primary?.completed ?? false,
+    // Files a standardize run left untouched (a hand-authored ecosystem config).
+    filesPreserved: primary?.filesPreserved ?? NO_FILES,
     cancelled: primary?.cancelled ?? false,
     operatingAppId: primary?.appId ?? null,
     operatingAppName: primary?.appName ?? null,

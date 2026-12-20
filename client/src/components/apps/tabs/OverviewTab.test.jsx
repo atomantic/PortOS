@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -273,5 +273,45 @@ describe('OverviewTab update refusal recovery', () => {
     await waitFor(() => expect(getAppSpriteBindings).toHaveBeenCalled());
     expect(screen.getByText(/github.com token is missing the workflow scope/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Authorize workflow/ })).toBeTruthy();
+  });
+});
+
+describe('OverviewTab preserved ecosystem config notice', () => {
+  const startStandardize = vi.fn();
+  const mockOperation = (over) => useAppOperation.mockReturnValue({
+    steps: [], isOperating: false, operationType: null, error: null, completed: false,
+    startUpdate: vi.fn(), startStandardize, ...over,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getAppSpriteBindings.mockResolvedValue({ bindings: [] });
+  });
+
+  it('keeps the notice after the operation clears and re-runs with overwriteEcosystem on request', async () => {
+    const user = userEvent.setup();
+    mockOperation({ completed: true, operationType: 'standardize', filesPreserved: ['ecosystem.config.cjs'] });
+    const { rerender } = renderOverview();
+    expect(screen.getByText(/was preserved and not modified/)).toBeTruthy();
+
+    // The hook drops the finished operation seconds later; the notice stays.
+    mockOperation({});
+    rerender(<MemoryRouter><OverviewTab app={APP} onRefresh={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Overwrite ecosystem.config.cjs' }));
+    expect(startStandardize).toHaveBeenCalledWith('app-1', 'Example App', { overwriteEcosystem: true });
+    expect(screen.queryByText(/was preserved and not modified/)).toBeNull();
+  });
+
+  it('dismisses the notice and shows none when nothing was preserved', async () => {
+    const user = userEvent.setup();
+    mockOperation({ completed: true, operationType: 'standardize', filesPreserved: ['ecosystem.config.cjs'] });
+    renderOverview();
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/was preserved and not modified/)).toBeNull();
+
+    mockOperation({ completed: true, operationType: 'standardize', filesPreserved: [] });
+    renderOverview();
+    await act(async () => {});
+    expect(screen.queryByText(/was preserved and not modified/)).toBeNull();
   });
 });

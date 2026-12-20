@@ -69,7 +69,7 @@ describe('CreateApp — PM2 standardization is opt-in', () => {
     await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
 
     expect(standardizeEmits()).toEqual([
-      ['standardize:start', { repoPath: '/srv/example-app', providerId: 'provider-1' }]
+      ['standardize:start', { repoPath: '/srv/example-app', providerId: 'provider-1', overwriteEcosystem: false }]
     ]);
   });
 
@@ -120,6 +120,52 @@ describe('CreateApp — PM2 standardization is opt-in', () => {
 
     expect(screen.getByRole('button', { name: 'Standardize PM2 config' })).toBeDisabled();
     expect(screen.getByText(/Needs an LLM provider/)).toBeInTheDocument();
+  });
+});
+
+describe('CreateApp — overwriteEcosystem opt-in and preserved-file feedback', () => {
+  beforeEach(() => {
+    emit.mockClear();
+    for (const key of Object.keys(handlers)) delete handlers[key];
+  });
+
+  it('sends overwriteEcosystem when the user ticks the checkbox', async () => {
+    const user = userEvent.setup();
+    await detectApp();
+    const box = screen.getByRole('checkbox', { name: /Overwrite existing custom ecosystem\.config\.cjs/ });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
+    expect(standardizeEmits()).toEqual([
+      ['standardize:start', { repoPath: '/srv/example-app', providerId: 'provider-1', overwriteEcosystem: true }]
+    ]);
+  });
+
+  it('reports a preserved config instead of claiming a rewrite, and re-runs with overwrite on request', async () => {
+    const user = userEvent.setup();
+    await detectApp();
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
+    await act(async () => {
+      handlers['standardize:complete']({ success: true, result: { filesModified: [], filesPreserved: ['ecosystem.config.cjs'] } });
+    });
+    expect(screen.queryByText('PM2 Config Standardized')).toBeNull();
+    expect(screen.getByText(/Preserved: ecosystem\.config\.cjs/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Overwrite and regenerate' }));
+    expect(standardizeEmits()[1]).toEqual(
+      ['standardize:start', { repoPath: '/srv/example-app', providerId: 'provider-1', overwriteEcosystem: true }]
+    );
+  });
+
+  it('keeps the success banner when files were written', async () => {
+    const user = userEvent.setup();
+    await detectApp();
+    await user.click(screen.getByRole('button', { name: 'Standardize PM2 config' }));
+    await act(async () => {
+      handlers['standardize:complete']({ success: true, result: { filesModified: ['ecosystem.config.cjs'] } });
+    });
+    expect(screen.getByText('PM2 Config Standardized')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Overwrite and regenerate' })).toBeNull();
   });
 });
 
