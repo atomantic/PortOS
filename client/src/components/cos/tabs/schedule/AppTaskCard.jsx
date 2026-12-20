@@ -55,7 +55,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
   };
 
   return (
-    <div role="group" aria-label={recordLabel} className="flex flex-col border border-port-border rounded-lg bg-port-card hover:border-port-border/60 transition-colors">
+    <div role="group" aria-label={recordLabel} className="flex flex-col min-w-0 border border-port-border rounded-lg bg-port-card hover:border-port-border/60 transition-colors">
       {/* Block content (paragraphs, meter, list) cannot live inside a <button>, so the body
           is a div. Pointer clicks anywhere on it open the drawer as a convenience; the task
           title inside TaskHeader is the real keyboard-focusable trigger. Clicks on nested
