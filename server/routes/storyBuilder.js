@@ -1,9 +1,9 @@
 import { Router } from '../lib/http/index.js';
-import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { storySessionCreateSchema, storySessionUpdateSchema, storySessionSyncSchema, storyStepGenerateSchema, storyStepRefineSchema, storyIssueLockSchema, storyIssuesGenerateSchema } from '../lib/story/storyBuilderValidation.js';
-import { STEPS, isValidStepId } from '../lib/story/storyBuilderSteps.js';
+import { storySessionListQuerySchema, storySessionCreateSchema, storySessionUpdateSchema, storySessionSyncSchema, storyStepGenerateSchema, storyStepRefineSchema, storyIssueLockSchema, storyIssuesGenerateSchema } from '../lib/story/storyBuilderValidation.js';
+import { STEPS, isValidStepId, isStorySessionComplete } from '../lib/story/storyBuilderSteps.js';
 import {
   listStorySessions,
   getStorySession,
@@ -40,9 +40,12 @@ router.get('/steps', (_req, res) => {
 // Backward-compatible by default: returns the full sessions array. When a client
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
+// Sessions are always newest-edited first. `status=in-progress` drops finished ones (every step locked) before
+// paging, so `total` counts only the sessions still being worked on.
 router.get('/', asyncHandler(async (req, res) => {
-  const page = validateRequest(paginationQuerySchema, req.query);
-  const sessions = await listStorySessions();
+  const { status, ...page } = validateRequest(storySessionListQuerySchema, req.query);
+  const all = await listStorySessions();
+  const sessions = status === 'in-progress' ? all.filter((s) => !isStorySessionComplete(s)) : all;
   if (!isPaginationRequested(page)) {
     return res.json(sessions);
   }

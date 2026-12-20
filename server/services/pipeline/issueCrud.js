@@ -56,6 +56,25 @@ export async function listIssues({
 }
 
 /**
+ * The most recently edited live issues across every series, as list-row summaries (no stage bodies or history),
+ * with the matching total so a caller can say how many more exist. `statuses` narrows to those issue statuses.
+ * Backs the dashboard's in-flight read; it is a bounded head, not a pager.
+ */
+export async function listRecentIssues({ limit = 10, statuses = null } = {}) {
+  const live = await listAllIssues({ withHistory: false });
+  const matching = statuses ? live.filter((i) => statuses.includes(i.status)) : live;
+  const head = [...matching]
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || b.id.localeCompare(a.id))
+    .slice(0, limit);
+  const seriesNames = new Map((await seriesSvc.listSeriesSummaries()).map((series) => [series.id, series.name]));
+  return {
+    items: head.map(({ id, seriesId, number, title, status, updatedAt }) =>
+      ({ id, seriesId, seriesName: seriesNames.get(seriesId) ?? null, number, title, status, updatedAt })),
+    total: matching.length,
+  };
+}
+
+/**
  * Every live (or, with `includeDeleted`, every) issue id — UNCAPPED.
  *
  * `listIssues` slices at `ISSUES_PER_RESPONSE_MAX` (1000) even unpaginated, so

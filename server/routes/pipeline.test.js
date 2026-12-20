@@ -279,6 +279,39 @@ describe('pipeline series and issue routes', () => {
     expect(r.status).toBe(404);
   });
 
+  describe('GET /issues (most recently edited across series)', () => {
+    it('returns a bounded head newest-first with series names and the matching total', async () => {
+      const app = makeApp();
+      const a = await request(app).post('/api/pipeline/series').send({ name: 'Alpha', universeId: 'u-test' });
+      const b = await request(app).post('/api/pipeline/series').send({ name: 'Beta', universeId: 'u-test' });
+      const first = await request(app).post(`/api/pipeline/series/${a.body.id}/issues`).send({ title: 'First' });
+      await request(app).post(`/api/pipeline/series/${b.body.id}/issues`).send({ title: 'Second' });
+      const third = await request(app).post(`/api/pipeline/series/${a.body.id}/issues`).send({ title: 'Third' });
+      await request(app).patch(`/api/pipeline/issues/${third.body.id}`).send({ status: 'shipped' });
+      await request(app).patch(`/api/pipeline/issues/${first.body.id}`).send({ status: 'needs-review' });
+
+      const r = await request(app).get('/api/pipeline/issues?sort=updated&limit=2&status=draft,needs-review,running');
+      expect(r.status).toBe(200);
+      expect(r.body.total).toBe(2);
+      expect(r.body.items.map((i) => i.title)).toEqual(['First', 'Second']);
+      expect(r.body.items[0]).toEqual({
+        id: first.body.id, seriesId: a.body.id, seriesName: 'Alpha', number: 1,
+        title: 'First', status: 'needs-review', updatedAt: expect.any(String),
+      });
+
+      const capped = await request(app).get('/api/pipeline/issues?sort=updated&limit=1');
+      expect(capped.body.items).toHaveLength(1);
+      expect(capped.body.total).toBe(3);
+    });
+
+    it('rejects a missing sort, an unknown status and an out-of-range limit', async () => {
+      const app = makeApp();
+      expect((await request(app).get('/api/pipeline/issues')).status).toBe(400);
+      expect((await request(app).get('/api/pipeline/issues?sort=updated&status=bogus')).status).toBe(400);
+      expect((await request(app).get('/api/pipeline/issues?sort=updated&limit=101')).status).toBe(400);
+    });
+  });
+
   describe('list endpoints strip runHistory at the HTTP boundary', () => {
     async function seedIssueWithHistory(app) {
       const ser = await request(app).post('/api/pipeline/series').send({ name: 'S', universeId: 'u-test' });
