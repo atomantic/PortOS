@@ -163,6 +163,15 @@ describe.skipIf(!runDb)('Writers Room DB adapter round-trip', () => {
     expect(await db.listOrderedWorkIds({ q: 'SPRING' })).toEqual(['b']);
   });
 
+  it('filters ordered ids by status, with active meaning neither complete nor archived', async () => {
+    for (const [id, status] of [['a', 'drafting'], ['b', 'complete'], ['c', 'archived'], ['d', 'idea']]) {
+      await db.writeWork(manifest(id, { status, title: id, drafts: [], activeDraftVersionId: null }));
+    }
+    expect((await db.listOrderedWorkIds({ status: 'active', sort: 'title' }))).toEqual(['a', 'd']);
+    expect((await db.listOrderedWorkIds({ status: 'complete,archived', sort: 'title' }))).toEqual(['b', 'c']);
+    expect((await db.listOrderedWorkIds({ status: 'archived' }))).toEqual(['c']);
+  });
+
   it('projects library summaries with active word counts and preserves snapshot order', async () => {
     await db.writeWork(manifest('wr-work-1', {
       activeDraftVersionId: 'wr-draft-b', pipelineSeriesId: 'example-series',

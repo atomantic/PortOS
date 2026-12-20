@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import useUrlParams from '../../hooks/useUrlParams.js';
+import SearchField from '../ui/SearchField';
 import { matchHaystack, tokenizeQuery } from '../../lib/mediaSearch.js';
 
 const SORTS = { unfinished: 'Unfinished first', newest: 'Newest created', updated: 'Recently updated', name: 'Name A–Z' };
@@ -36,8 +37,8 @@ export default function ProjectLibrary({ projects, children }) {
     <section aria-label="Project library" className="space-y-3">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
-          <label htmlFor="project-search" className="block text-xs text-port-text-muted mb-1">Search projects</label>
-          <input id="project-search" type="search" value={query} onChange={e => updateParams({ q: e.target.value }, { replace: true })} placeholder="Name, brief, model, or ID…" className={controlClass} />
+          <span className="block text-xs text-port-text-muted mb-1" aria-hidden="true">Search projects</span>
+          <SearchField label="Search projects" value={query} onChange={value => updateParams({ q: value }, { replace: true })} placeholder="Name, brief, model, or ID…" />
         </div>
         <div>
           <label htmlFor="project-status" className="block text-xs text-port-text-muted mb-1">Status</label>

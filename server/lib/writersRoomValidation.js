@@ -3,7 +3,7 @@
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
-import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS } from './writersRoomPresets.js';
+import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS, parseWorkStatusFilter } from './writersRoomPresets.js';
 import { ALL_STYLE_IDS, STYLE_ID } from './writersRoomStylePresets.js';
 import {
   BIBLE_LIMITS,
@@ -470,6 +470,9 @@ export const writersRoomWorksQuerySchema = z.object({
   kind: writersRoomWorkKindSchema.optional(),
   q: z.string().trim().max(300).optional(),
   sort: z.enum(['recent', 'title']).optional(),
+  status: z.string().trim().max(200).refine(value => parseWorkStatusFilter(value) !== null, {
+    message: 'status must be `active` or a comma list of work statuses',
+  }).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   cursor: z.string().regex(/^[0-9a-f-]{36}\.[0-9]+$/).max(80).optional(),

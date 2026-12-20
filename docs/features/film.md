@@ -4,7 +4,7 @@ Open **Create → Film** or **Open in Film** on a Writers Room draft. Both edito
 
 ## Find a project
 
-The library opens on screenplays. Search titles across the library, sort by title or last update, or choose **All writing** to start from a story. The featured screenplay shows running time, scene and shot counts, how many shots have a picture and how many stills and clips are approved. Select a thumbnail to preview a still without changing the draft. Film remembers the last shot rehearsed in this browser and offers **Resume** when that screenplay and version are featured again.
+The library opens on in-progress screenplays. Search titles across the library, sort by title or last update, choose **All writing** to start from a story, or switch the status filter to **Completed**, **Archived** or **All statuses** (`GET /api/writers-room/works?status=` takes `active`, meaning neither complete nor archived, or a comma list of work statuses). Search, type, sort and status are kept in the page address, so Back from a film restores them. The featured screenplay shows running time, scene and shot counts, how many shots have a picture and how many stills and clips are approved. Select a thumbnail to preview a still without changing the draft. Film remembers the last shot rehearsed in this browser and offers **Resume** when that screenplay and version are featured again.
 
 ## Write and rehearse
 
