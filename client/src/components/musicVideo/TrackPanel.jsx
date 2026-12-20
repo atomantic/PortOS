@@ -14,6 +14,7 @@ import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 import SoundBedControl from './SoundBedControl.jsx';
 import { trackSourceLabel } from '../../lib/trackProvenance.js';
 import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
+import { isTrackMissing } from '../../lib/trackReference.js';
 
 const hasTime = (e) => Number.isFinite(e?.startSec) || Number.isFinite(e?.endSec);
 
@@ -59,6 +60,7 @@ export default function TrackPanel({
   const dialogRef = useRef(null);
   const cancelRef = useRef(null);
   const descId = useId();
+  const selectRef = useRef(null);
   // Focus the least-destructive action on open (APG alert dialog); Escape cancels.
   useFocusTrap(Boolean(pending), dialogRef, { initialFocusRef: cancelRef });
   useEscLayer(Boolean(pending), () => setPending(null));
@@ -80,16 +82,28 @@ export default function TrackPanel({
   // Where the linked track's audio came from (e.g. a Suno export, #8967).
   const sourceLabel = trackSourceLabel(tracks.find((t) => t.id === project.trackId));
   const optionLabels = trackOptionLabels(tracks);
+  const trackGone = isTrackMissing(tracks, trackLibrary?.state, project.trackId);
+  const chooseAnother = () => {
+    selectRef.current?.focus();
+    selectRef.current?.showPicker?.();
+  };
   return (
     <>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-port-text-muted flex min-w-0 max-w-full items-center gap-1 break-words"><Music size={12} className="shrink-0" /> {trackName(project.trackId)}</span>
+        <span className={`flex min-w-0 max-w-full items-center gap-1 break-words ${trackGone ? 'text-port-warning' : 'text-port-text-muted'}`}><Music size={12} className="shrink-0" /> {trackName(project.trackId)}</span>
+        {trackGone && (
+          <button type="button" onClick={chooseAnother} disabled={youtube.editJob.active || renderBound || midiBound}
+            title={blockedMessage || 'This project\'s song was deleted from the music library'}
+            className="min-h-[44px] pointer-fine:sm:min-h-0 px-2 py-1 rounded border border-port-border text-port-accent disabled:opacity-50">
+            Choose another track
+          </button>
+        )}
         {sourceLabel && (
           <span className="px-1.5 py-0.5 rounded bg-port-border text-port-text-muted text-[10px]" title={`Audio imported from ${sourceLabel}`}>
             {sourceLabel}
           </span>
         )}
-        <select value={project.trackId || ''} aria-label="Change track"
+        <select ref={selectRef} value={project.trackId || ''} aria-label="Change track"
           onChange={(e) => e.target.value && requestChange({ kind: 'track', trackId: e.target.value })}
           disabled={youtube.editJob.active || renderBound || midiBound}
           title={blockedMessage || undefined}
