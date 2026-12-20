@@ -8,6 +8,7 @@
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { useEffect, useMemo, useState } from 'react';
+import useBaselineDraft from '../../hooks/useBaselineDraft';
 import DeckLlmPinPicker from '../decks/DeckLlmPinPicker';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import { RENDER_TARGET, modeLabel } from '../../lib/imageGenBackends';
@@ -37,10 +38,10 @@ function draftFrom(game) {
 }
 
 export default function TabletopOverview({ game, mutate, onDirtyChange }) {
-  const [draft, setDraft] = useState(() => draftFrom(game));
+  const baseline = useMemo(() => draftFrom(game), [game]);
+  const [draft, setDraft] = useBaselineDraft(baseline);
   const [saving, setSaving] = useState(false);
   const { imageCfg, backends } = useImageRenderSettings({ record: game, target: RENDER_TARGET.TABLETOP, needsInputImages: false });
-  const baseline = useMemo(() => draftFrom(game), [game]);
   const dirty = Object.keys(baseline).some((key) => String(baseline[key]) !== String(draft[key]));
   useEffect(() => {
     onDirtyChange?.('overview', dirty);
@@ -62,6 +63,7 @@ export default function TabletopOverview({ game, mutate, onDirtyChange }) {
     event.preventDefault();
     if (!draft.name.trim() || playersInvalid || numbersInvalid || overLimit) return;
     setSaving(true);
+    const submitted = draft;
     const next = await mutate(() => updateTabletopGame(game.id, {
       name: draft.name.trim(),
       pitch: draft.pitch,
@@ -72,7 +74,8 @@ export default function TabletopOverview({ game, mutate, onDirtyChange }) {
       minAge,
     }, silent), 'Saved');
     setSaving(false);
-    if (next) setDraft(draftFrom(next));
+    // Adopt the server's normalized values, unless the user kept typing mid-save.
+    if (next) setDraft((d) => (d === submitted ? draftFrom(next) : d));
   };
 
   return (
