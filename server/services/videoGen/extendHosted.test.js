@@ -9,8 +9,9 @@ vi.mock('../../lib/ffmpeg.js', () => ({ probeVideoGeometry: async () => geometry
 vi.mock('fs', async (importOriginal) => ({ ...(await importOriginal()), existsSync: () => true }));
 vi.mock('./falSourceClip.js', () => ({ verifyFalRefinementSource: async () => ({ ...geometry, identity: 'example-source' }) }));
 const take = { takeId: 'mvt-1', kind: 'video', assetId: 'clip-1', dependencies: { version: 1 } };
+let projectOverrides = {};
 vi.mock('../musicVideo/requireProject.js', () => ({
-  requireProject: async () => ({ id: 'p1', scenes: [{ sceneId: 's1', takes: [take] }] }),
+  requireProject: async () => ({ id: 'p1', ...projectOverrides, scenes: [{ sceneId: 's1', takes: [take] }] }),
 }));
 
 const { extendHistoryClip } = await import('./extendHosted.js');
@@ -22,6 +23,7 @@ const VEO = 'fal:fal-ai/veo3.1/fast/image-to-video';
 describe('extendHistoryClip', () => {
   beforeEach(() => {
     enqueueJob.mockClear();
+    projectOverrides = {};
     row = { id: 'clip-1', modelId: VEO, filename: 'clip-1.mp4' };
     geometry = { durationSec: 8, width: 1280, height: 720 };
   });
@@ -37,6 +39,13 @@ describe('extendHistoryClip', () => {
     const { params } = enqueueJob.mock.calls[0][0];
     expect(params).toMatchObject({ mode: 'fal', modelId: 'fal-ai/veo3.1/fast/extend-video', extendedFrom: 'clip-1', prompt: 'She walks on' });
     expect(params.musicVideo).toBeUndefined();
+  });
+
+  it('refuses a Music Video extension on a project that rules out generated video, before pricing or queuing', async () => {
+    projectOverrides = { mediaMode: 'code-only' };
+    await expect(extendHistoryClip('clip-1', { prompt: 'She walks on', musicVideo: { projectId: 'p1', sceneId: 's1', takeId: 'mvt-1' } }))
+      .rejects.toMatchObject({ status: 409, code: 'MUSIC_VIDEO_NO_VIDEO_TOOL' });
+    expect(enqueueJob).not.toHaveBeenCalled();
   });
 
   it.each(['before', 'after', undefined])('queues the reviewed Seedance %s direction and prices both input and output', async (direction) => {
