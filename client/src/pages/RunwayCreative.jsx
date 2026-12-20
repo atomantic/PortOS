@@ -61,6 +61,8 @@ export default function RunwayCreative() {
   // A Remix hand-off: the stored record waits here until the catalog is loaded, then fills the form once.
   const [remixSource, setRemixSource] = useState(null);
   const [remixNote, setRemixNote] = useState(null);
+  // True from reading a remix URL until its record fills the form, so the form never shows blank first.
+  const [remixPending, setRemixPending] = useState(false);
   const remixLoad = useRef(null);
   const loadModelsForRemix = useRef(false);
 
@@ -99,6 +101,7 @@ export default function RunwayCreative() {
       // Read once; an OAuth return in progress owns the URL, so a remix beside it is ignored.
       const remix = code || state || refused ? null : parseRunwayCreativeRemix(remixParam);
       if (remix) {
+        setRemixPending(true);
         loadModelsForRemix.current = true;
         remixLoad.current = { kind: remix.kind, request: fetchMediaRecord(remix.kind, remix.ref) };
       }
@@ -117,9 +120,9 @@ export default function RunwayCreative() {
         (record) => {
           if (!current) return;
           if (record) setRemixSource({ kind: load.kind, record });
-          else setError(REMIX_MISSING);
+          else { setRemixPending(false); setError(REMIX_MISSING); }
         },
-        (err) => { if (current) setError(err.message || REMIX_MISSING); },
+        (err) => { if (current) { setRemixPending(false); setError(err.message || REMIX_MISSING); } },
       );
     }
     return () => { current = false; };
@@ -224,10 +227,10 @@ export default function RunwayCreative() {
   });
   // A remix arriving by URL loads the catalog itself, since the form (and the model check) needs it.
   useEffect(() => {
-    if (!remixSource || connected !== true || models || !loadModelsForRemix.current) return;
+    if (!remixPending || connected !== true || models || !loadModelsForRemix.current) return;
     loadModelsForRemix.current = false;
     void refreshModels();
-  }, [remixSource, connected, models]);
+  }, [remixPending, connected, models]);
   // Fill the form from the record once the catalog is known. It never submits; the user reviews and generates.
   useEffect(() => {
     if (!remixSource || !models) return;
@@ -249,6 +252,7 @@ export default function RunwayCreative() {
     setError(null);
     setRemixNote(form.modelGone ? 'That model is no longer offered. Choose another model before generating.' : null);
     setRemixSource(null);
+    setRemixPending(false);
   }, [remixSource, models]);
   const showPreview = () => act(async () => {
     setPreview({ key: requestKey, ...await runwayCreativePreview(previewInput, OPTIONS) });
@@ -289,7 +293,7 @@ export default function RunwayCreative() {
           </div>
           {catalogStatus === 'stale' && <p role="status">Runway returned an out-of-date model catalog. Refresh models to check current access.</p>}
           {catalogStatus === 'unavailable' && <p role="status">Runway could not verify which models this workspace can use. Refresh models to try again.</p>}
-          {models && (
+          {models && !remixPending && (
             <form onSubmit={generate} className="flex flex-col gap-3">
               <label className="space-y-1" htmlFor="runway-creative-kind">Output
                 <select id="runway-creative-kind" className={field} value={kind} onChange={(event) => { setKind(event.target.value); setModel(''); setRemixNote(null); }}>

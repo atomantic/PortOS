@@ -491,6 +491,21 @@ describe('Runway Creative Remix hand-off', () => {
     expect(writes()).toEqual([]);
   });
 
+  it('never shows a blank form when the catalog arrives before the record', async () => {
+    window.history.replaceState(null, '', '/media/runway?remix=video:upload-ab12cd34');
+    let release;
+    const slowRecord = new Promise((resolve) => { release = () => resolve(clip); });
+    mockApi();
+    const base = api.getMockImplementation();
+    api.mockImplementation((path, options) => (path.startsWith('/video-gen/history/') ? slowRecord : base(path, options)));
+    page();
+    await waitFor(() => expect(api.mock.calls.map(([path]) => path)).toContain(`${root}/models`));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('textbox', { name: 'Prompt' })).toBeNull();
+    await act(async () => { release(); });
+    expect(await screen.findByRole('textbox', { name: 'Prompt' })).toHaveValue('Dawn over the platform');
+  });
+
   it('ignores a remix beside an OAuth return', async () => {
     window.history.replaceState(null, '', '/media/runway?code=synthetic&state=nonce&remix=video:upload-ab12cd34');
     mockApi({ video: clip });
