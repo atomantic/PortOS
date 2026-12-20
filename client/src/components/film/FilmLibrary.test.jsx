@@ -8,9 +8,12 @@ const scene = (sceneId, startSec) => ({
 });
 
 const libraryQueries = [];
+const harbor = { id: 'work-1', title: 'Harbor', kind: 'screenplay', wordCount: 10, draftCount: 1, status: 'draft', updatedAt: '2026-01-01T00:00:00Z' };
+const film = { shots: 12, runtimeSec: 75, poster: 'door.png', byStatus: { none: 4, still: 5, 'still-approved': 2, clip: 0, 'clip-approved': 1 } };
+let libraryItems = [harbor];
 vi.mock('../../hooks/useWritingLibrary', () => ({
   default: (query) => (libraryQueries.push(query), {
-    items: [{ id: 'work-1', title: 'Harbor', kind: 'screenplay', wordCount: 10, draftCount: 1, status: 'draft', updatedAt: '2026-01-01T00:00:00Z' }],
+    items: libraryItems,
     total: 1, loaded: true, error: null,
   }),
 }));
@@ -79,5 +82,28 @@ describe('FilmLibrary URL filters', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search projects' }), { target: { value: ' dock ' } });
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?q=dock'));
     expect(lastQuery().q).toBe('dock');
+  });
+});
+
+describe('FilmLibrary row summary', () => {
+  it('shows runtime, a coverage text and the poster thumbnail for a work with a summary', () => {
+    libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', film }];
+    renderAt('/film?kind=all');
+    const row = screen.getByText('Quay').closest('li');
+    expect(row).toHaveTextContent('1:15');
+    expect(row).toHaveTextContent('12 shots · 8 with picture · 3 approved');
+    expect(row.querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/door.webp');
+    expect(row.querySelectorAll('[data-testid="film-row-coverage"] > span')).toHaveLength(4);
+  });
+
+  it('renders a work without a summary as before, with no zeros', () => {
+    libraryItems = [harbor];
+    renderAt('/film?kind=all');
+    const row = screen.getByText('Harbor').closest('li');
+    expect(row).not.toHaveTextContent('with picture');
+    expect(row.querySelector('img')).toBeNull();
+    libraryItems = [{ ...harbor, film: { shots: 0, runtimeSec: 0, byStatus: {}, poster: null } }];
+    renderAt('/film?kind=all');
+    expect(screen.queryByText(/with picture/)).toBeNull();
   });
 });
