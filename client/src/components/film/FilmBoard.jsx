@@ -235,7 +235,7 @@ function FilmStagePanel({
   );
 }
 
-function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, takes, onEdit, onOpenEditor }) {
+function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
