@@ -60,9 +60,12 @@ const LOCATE_FIELD_SOURCE = `function (kind, selector) {
     return el.getClientRects().length > 0;
   };
   if (selector) {
+    // A caller-named selector must still name the right kind of input: a
+    // password must never be written into a visible text field.
+    const allowedTypes = kind === 'password' ? ['password'] : ['text', 'email', 'tel', 'number', 'search', 'url', 'password'];
     let el = null;
     try { el = doc.querySelector(selector); } catch { return null; }
-    return el && usable(el) ? el : null;
+    return el && usable(el) && allowedTypes.includes(el.type) ? el : null;
   }
   const collect = (root, out) => {
     for (const el of root.querySelectorAll('input')) out.push(el);
@@ -125,7 +128,8 @@ const FOCUS_FIELD_SOURCE = `function (allowedOrigins) {${FIELD_GUARD}
   return { ok: this.getRootNode().activeElement === this, reason: 'focus' };
 }`;
 
-const SET_FIELD_SOURCE = `function (value, allowedOrigins) {${FIELD_GUARD}
+const SET_FIELD_SOURCE = `function (value, allowedOrigins, requirePasswordType) {${FIELD_GUARD}
+  if (requirePasswordType && this.type !== 'password') return { ok: false, reason: 'field_type' };
   const setter = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value').set;
   this.focus();
   setter.call(this, value);
@@ -138,7 +142,8 @@ const SET_FIELD_SOURCE = `function (value, allowedOrigins) {${FIELD_GUARD}
 
 // The identifier compares trimmed and case-folded: sites commonly normalize an
 // email as it's typed. Secrets compare exactly.
-const FIELD_HOLDS_SOURCE = `function (value, allowedOrigins, loose) {${FIELD_GUARD}
+const FIELD_HOLDS_SOURCE = `function (value, allowedOrigins, loose, requirePasswordType) {${FIELD_GUARD}
+  if (requirePasswordType && this.type !== 'password') return { ok: false, reason: 'field_type' };
   const fold = (text) => (loose ? String(text).trim().toLowerCase() : text);
   return { ok: fold(this.value) === fold(value), reason: 'retained' };
 }`;
@@ -222,6 +227,7 @@ export function createBrowserVaultFiller({
         if (navigated) throw REFUSALS.navigated();
         if (outcome?.reason === 'origin') throw REFUSALS.originMismatch();
         if (outcome?.reason === 'detached') throw REFUSALS.navigated();
+        if (outcome?.reason === 'field_type') throw REFUSALS.fieldNotFound([field]);
         if (outcome?.ok !== true && outcome?.reason === 'retained') throw REFUSALS.notRetained(field);
         return outcome;
       };
@@ -265,13 +271,13 @@ export function createBrowserVaultFiller({
           if (typed?.reason === 'origin') throw REFUSALS.originMismatch();
           if (typed?.ok === true) continue;
         }
-        await guarded(elements[field], SET_FIELD_SOURCE, [values[field], allowedOrigins], field);
+        await guarded(elements[field], SET_FIELD_SOURCE, [values[field], allowedOrigins, field === 'password'], field);
       }
 
       await wait(settleMs);
       if (navigated) throw REFUSALS.navigated();
       for (const field of ordered) {
-        await guarded(elements[field], FIELD_HOLDS_SOURCE, [values[field], allowedOrigins, field === 'identifier'], field);
+        await guarded(elements[field], FIELD_HOLDS_SOURCE, [values[field], allowedOrigins, field === 'identifier', field === 'password'], field);
       }
       const after = await readTopFrame();
       if (navigated || !after || after.id !== before.id || after.loaderId !== before.loaderId) throw REFUSALS.navigated();
