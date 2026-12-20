@@ -1292,12 +1292,14 @@ describe('Film changes made elsewhere', () => {
       shotId: 'cabin', number: 2, heading: 'INT. CABIN - DAY', direction: 'Close.', hasTake: false, composed: true,
       prompt: 'A Journey. Close.\nA door opens.', promptAdditions: [{ id: 'scene-title', label: 'Work title', text: 'A Journey.' }],
       sentPrompt: 'A Journey. Close.\nA door opens.',
+      skippedReferences: [{ name: 'Mara', filename: 'mara-sheet.png', reason: 'unsupported' }],
     }] });
     fireEvent.click(screen.getByRole('button', { name: 'Stills for shots without a picture (1)' }));
     const panel = within(await screen.findByRole('region', { name: 'Render stills' }));
     expect(await panel.findByText('Render 1 still on Codex · gpt-image-2. No price estimate for this renderer.')).toBeInTheDocument();
     expect(previewFilmStills).toHaveBeenCalledWith('example', input, { silent: true });
     expect(panel.getByText('Composed from the script')).toBeInTheDocument();
+    expect(panel.getByText("Mara's reference sheet is not sent: this renderer takes no more reference images.")).toBeInTheDocument();
     expect(queueFilmStills).not.toHaveBeenCalled();
 
     queueFilmStills.mockResolvedValueOnce({ draftId: saved.id, mode: 'codex', model: 'gpt-image-2', jobs: [{ jobId: 'new-job', shotId: 'cabin' }] });
