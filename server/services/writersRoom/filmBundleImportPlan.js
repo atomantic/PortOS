@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from '../../lib/schema/index.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { httpUrlSchema } from '../../lib/sharedSchemas.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { writersRoomFinishingSchema, writersRoomSoundtrackSchema } from '../../lib/writersRoomValidation.js';
@@ -24,7 +25,7 @@ const draft = z.object({ id: z.string().regex(DRAFT_ID_RE), label: z.string().mi
 const retainedMedia = z.object({ area: z.enum(['images', 'imageRefs', 'videos', 'videoThumbnails', 'music', 'audio', 'models']), filename: z.string().min(1).max(255),
   localFilename: z.string().min(1).max(255), sha256: z.string().regex(/^[a-f0-9]{64}$/), size: z.number().int().min(0) }).passthrough();
 const work = z.object({ id: z.string().regex(WORK_ID_RE), title: z.string().trim().min(1).max(300),
-  kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
+  kind: z.enum(WORK_KINDS), status: z.enum(WORK_STATUSES), releaseUrl: httpUrlSchema.max(500).optional().catch(undefined), activeDraftVersionId: z.string().regex(DRAFT_ID_RE),
   drafts: z.array(draft).min(1).max(200), filmBundle: z.object({ media: z.array(retainedMedia).max(4096) }).passthrough().optional(),
 }).passthrough();
 const projectSchema = z.strictObject({ work, drafts: z.array(z.strictObject({ id: z.string().regex(DRAFT_ID_RE), body: z.string().max(5_000_000) })).min(1).max(200),

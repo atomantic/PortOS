@@ -34,6 +34,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { afterTransactionCommit } from '../../lib/db.js';
 import { journalConflict, WRITERS_ROOM_DRAFT_BODY_CONFLICT_KIND } from '../../lib/conflictJournal.js';
 import { parseTsMs } from '../../lib/lwwTimestamp.js';
+import { isSafeHref } from '../../lib/isSafeHref.js';
 import { countWords } from '../../lib/textUtils.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
@@ -443,7 +444,7 @@ export async function createWork({ folderId = null, title, kind = 'short-story' 
 }
 
 /** Persist a validated Film import under fresh IDs; callers hold the backup publication lease. */
-export function createImportedFilmWork({ id, title, kind, status, style, drafts, activeDraftVersionId, bibles, provenance, mediaCollectionId, client, timestamp }) {
+export function createImportedFilmWork({ id, title, kind, status, releaseUrl, style, drafts, activeDraftVersionId, bibles, provenance, mediaCollectionId, client, timestamp }) {
   return queueWorkWrite(id, async () => withBackupAssetPublication(async () => {
     const directory = wrWorkDir(id);
     if (client) {
@@ -451,7 +452,7 @@ export function createImportedFilmWork({ id, title, kind, status, style, drafts,
       if (rowCount) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     } else if (await store().readWork(id, { includeDeleted: true })) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     const now = timestamp ?? nowIso();
-    const manifest = { id, folderId: null, title, kind, status, ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
+    const manifest = { id, folderId: null, title, kind, status, ...(releaseUrl ? { releaseUrl } : {}), ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
       drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta, kind)), createdAt: now, updatedAt: now, filmBundle: provenance };
     if (client) {
       await publishFilmWorkFiles({ id, drafts, bibles, timestamp: now });
@@ -520,12 +521,18 @@ function announceWorkChanged(workId, draftId, part) {
 export async function updateWork(id, patch) {
   return queueWorkWrite(id, async () => {
     const manifest = await getWork(id);
-    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle'];
+    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl'];
     const next = { ...manifest, updatedAt: nowIso() };
     for (const key of allowed) {
       if (patch[key] === undefined) continue;
       if (key === 'kind' && !WORK_KINDS.includes(patch.kind)) throw badRequest(`Invalid kind: ${patch.kind}`);
       if (key === 'status' && !WORK_STATUSES.includes(patch.status)) throw badRequest(`Invalid status: ${patch.status}`);
+      if (key === 'releaseUrl') {
+        if (patch.releaseUrl === '') delete next.releaseUrl;
+        else if (isSafeHref(patch.releaseUrl) && patch.releaseUrl.length <= 500) next.releaseUrl = patch.releaseUrl;
+        else throw badRequest('releaseUrl must be an http(s) URL');
+        continue;
+      }
       next[key] = patch[key];
     }
     // liveMode is a partial merge (the UI PATCHes one knob at a time) onto the

@@ -173,7 +173,7 @@ export async function importFilmBundlePlan(plan, archiveHash) {
           ...(project.collection ? ['Source collection ownership, machine and removal history are retained as metadata and are not linked to destination records.'] : []),
           ...(videos.size ? ['Source video history is retained as metadata; playback entries are reconstructed with new local identities.'] : []),
           ...(voiceBindings.length ? ['Imported voice bindings are unverified on this installation; review them before generating speech.'] : [])] };
-      const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, style,
+      const work = await createImportedFilmWork({ id: workId, title: sourceWork.title, kind: sourceWork.kind, status: sourceWork.status, releaseUrl: sourceWork.releaseUrl, style,
         drafts, activeDraftVersionId: draftIds.get(sourceWork.activeDraftVersionId), bibles, provenance, mediaCollectionId: collectionId, client, ...(client ? { timestamp } : {}) });
       return { work, report: { catalog: linked, metadataRetained: provenance.notes, preflightChanged: !isDeepStrictEqual(initial, linked) } };
     };

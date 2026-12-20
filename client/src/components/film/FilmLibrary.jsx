@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { ArrowRight, ArrowUpRight, BookOpen, ChevronRight, Clapperboard, Clock3, Film, PencilLine } from '../icons';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import SearchField from '../ui/SearchField';
+import { FilmWatchLink } from './FilmReleaseLink.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { KIND_LABELS, STATUS_LABELS } from '../writers-room/labels.js';
 import useWritingLibrary from '../../hooks/useWritingLibrary';
@@ -78,6 +79,7 @@ function FeaturedFilm({ work, resume }) {
           <Link className="film-btn primary" to={suffix ? path + '/shot' + suffix : path}>{resumeShot ? `Resume shot ${resumeShot.sceneId}` : 'Open editor'} <ArrowRight size={16} /></Link>
           <Link className="film-btn glass" to={script}><PencilLine size={15} /> Edit script</Link>
         </> : <Link className="film-btn primary" to={script}><PencilLine size={16} /> Open screenplay</Link>}
+        <FilmWatchLink url={data?.releaseUrl ?? work.releaseUrl} className="film-btn glass" />
       </div>
     </div>
     {poster && <div className="film-contact flex min-w-0 flex-col items-end gap-2">
@@ -113,7 +115,10 @@ function ProjectRow({ work }) {
         </span>}
       </span>
     </Link>
-    <span className="film-status" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>
+    <span className="flex min-w-0 flex-col items-start gap-1">
+      <span className="film-status" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>
+      <FilmWatchLink url={work.releaseUrl} />
+    </span>
     <span className="film-versions">{plural(work.draftCount, 'version')}</span>
     <span className="film-date">{formatDateShort(work.updatedAt)}</span>
     <Link className="film-btn" aria-label={`Edit script for ${work.title}`} to={path + '/script'}><PencilLine size={15} /> Script</Link>

@@ -343,3 +343,24 @@ describe('completed project with an old stills checkpoint', () => {
     expect(screen.getByTestId('mv-run-pill-mv-card-1')).toHaveTextContent('Needs you');
   });
 });
+
+describe('release link', () => {
+  const watch = (project) => {
+    render(<MemoryRouter><MusicVideoProjectCard project={project} onSelect={vi.fn()} /></MemoryRouter>);
+    return screen.queryByRole('link', { name: `Watch ${project.name}` });
+  };
+  it('offers Watch on a completed project from its summary', () => {
+    const link = watch({ ...BASE_PROJECT, isCompleted: true, releaseUrl: 'https://example.com/v' });
+    expect(link).toHaveAttribute('href', 'https://example.com/v');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+  it('reads the Publish kit link of a full completed record', () => {
+    expect(watch({ ...BASE_PROJECT, status: 'complete', publishKit: { links: { youtube: 'https://example.com/y' } } })).toHaveAttribute('href', 'https://example.com/y');
+  });
+  it('hides Watch when incomplete, without a link, or for a javascript: value', () => {
+    expect(watch({ ...BASE_PROJECT, isCompleted: false, releaseUrl: 'https://example.com/v' })).toBeNull();
+    expect(watch({ ...BASE_PROJECT, isCompleted: true, releaseUrl: null })).toBeNull();
+    expect(watch({ ...BASE_PROJECT, isCompleted: true, releaseUrl: 'javascript:alert(1)' })).toBeNull();
+  });
+});

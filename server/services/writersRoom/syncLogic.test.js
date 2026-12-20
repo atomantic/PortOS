@@ -335,3 +335,18 @@ describe('exported kind constants', () => {
     expect(WRITERS_ROOM_EXERCISE_KIND).toBe('writersRoomExercise');
   });
 });
+
+describe('releaseUrl on a synced work', () => {
+  it('keeps an http(s) link verbatim and drops an unsafe one without rejecting the work', () => {
+    expect(sanitizeWorkForSync(work({ releaseUrl: 'https://example.com/film' })).releaseUrl).toBe('https://example.com/film');
+    const unsafe = sanitizeWorkForSync(work({ releaseUrl: 'javascript:alert(1)' }));
+    expect(unsafe).not.toBeNull();
+    expect('releaseUrl' in unsafe).toBe(false);
+  });
+
+  it('is additive: a work without the field is untouched and the merge needs no schema bump', () => {
+    const merged = mergeWorkRecord(work(), work({ releaseUrl: 'https://example.com/film', updatedAt: '2026-01-03T00:00:00.000Z' }));
+    expect(merged.next.releaseUrl).toBe('https://example.com/film');
+    expect('releaseUrl' in sanitizeWorkForSync(work())).toBe(false);
+  });
+});
