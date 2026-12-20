@@ -113,7 +113,7 @@ This was seriously considered, and the machinery for it already exists: the
 optional instance password (`server/services/auth.js` + `server/services/authGate.js`)
 gates all of `/api/*` including `/api/peer-sync/*`; per-peer Basic credentials
 are stored on the peer record and attached to every outbound hop by
-`peerFetch` (`server/lib/peerHttpClient.js`); and `GET /api/auth/status` is
+`peerFetch` (`server/lib/peer/peerHttpClient.js`); and `GET /api/auth/status` is
 always-public, so a peer probe can *detect* whether the far end requires auth
 and refuse to send otherwise.
 

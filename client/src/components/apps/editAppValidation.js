@@ -13,6 +13,8 @@ import { changedFormKeys } from './editAppPayload';
 import { LAYERED_RULES_LIMIT } from './LayeredIntelligenceTab';
 
 export const DEPLOYMENT_MODEL_LIMIT = 2000;
+// Mirrors the server bound in server/lib/appValidation.js.
+export const MERGE_HANDOFF_MIN_QUEUED_RUNS_MAX = 10000;
 
 // Port fields that must be validated on save even when their tab is unmounted.
 export const PORT_FIELDS = [
@@ -71,6 +73,10 @@ export function buildInitialAppForm(app) {
     // Opt-in: repo skills are third-party prompt text, so default unchecked.
     skillDiscovery: app.skillDiscovery === true,
     deploymentModel: typeof app.deploymentModel === 'string' ? app.deploymentModel : '',
+    // Blank disables pending-merge CI-backlog handoff (the server's default).
+    mergeHandoffMinQueuedRuns: Number.isSafeInteger(app.mergeHandoffMinQueuedRuns) && app.mergeHandoffMinQueuedRuns > 0
+      ? String(app.mergeHandoffMinQueuedRuns)
+      : '',
     featurePriorities: toPriorityRows(app.featurePriorities),
     featureOverrides: Object.fromEntries(
       APP_FEATURE_IDS.map(featureId => [featureId, getAppFeatureOverride(app, featureId)])
@@ -124,6 +130,11 @@ export function validateEditAppForm({ initialForm, formData, liConfig }) {
     if (!/^[a-zA-Z0-9._-]+$/.test(formData.nativeLaunchProcessName.trim())) {
       return { tab: 'commands', error: 'Native PM2 process name may contain only letters, numbers, dots, underscores, and hyphens.' };
     }
+  }
+
+  const mergeHandoff = String(formData.mergeHandoffMinQueuedRuns ?? '').trim();
+  if (mergeHandoff && (!/^\d+$/.test(mergeHandoff) || Number(mergeHandoff) < 1 || Number(mergeHandoff) > MERGE_HANDOFF_MIN_QUEUED_RUNS_MAX)) {
+    return { tab: 'workflow', error: 'Pending-merge CI backlog threshold must be a whole number between 1 and 10,000, or blank to disable.' };
   }
 
   if (changedFormKeys(initialForm, formData).includes('featurePriorities')) {

@@ -54,6 +54,8 @@ const PAYLOAD_FIELDS = [
   ['deploymentModel', ['deploymentModel'], f => trim(f.deploymentModel)],
   ['defaultUseWorktree', ['defaultUseWorktree', 'defaultOpenPR'], f => f.defaultUseWorktree],
   ['defaultOpenPR', ['defaultUseWorktree', 'defaultOpenPR'], f => f.defaultOpenPR],
+  // Blank clears the threshold, which turns pending-merge handoff off.
+  ['mergeHandoffMinQueuedRuns', ['mergeHandoffMinQueuedRuns'], f => (trim(f.mergeHandoffMinQueuedRuns) ? Number(trim(f.mergeHandoffMinQueuedRuns)) : null)],
   ['featureOverrides', ['featureOverrides'], f => f.featureOverrides],
   ['featurePriorities', ['featurePriorities'], f => fromPriorityRows(f.featurePriorities)],
   ['datadog', ['datadogEnabled', 'datadogInstanceId', 'datadogServiceName', 'datadogEnvironment'], f => (f.datadogEnabled ? {
