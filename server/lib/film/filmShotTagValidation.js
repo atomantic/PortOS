@@ -1,7 +1,8 @@
 /**
- * `filmShot` media-job tag (#24562): the Film shot an Image Gen or Video Gen render
- * is made for. The completion hook (services/film/filmTakeHook.js) files the
- * finished render under that shot as a TAKE note in the tagged draft version.
+ * `filmShot` media-job tag (#24562): the Film shot an Image Gen or Video Gen render is made for.
+ *
+ * The completion hook (services/film/filmTakeHook.js) files the finished render under
+ * that shot as a TAKE note in the tagged draft version.
  */
 import { z } from '../schema/index.js';
 import { FILM_SHOT_ID_PATTERN } from './filmPrevizVocabulary.js';
