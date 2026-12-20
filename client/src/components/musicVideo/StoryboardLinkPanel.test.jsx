@@ -52,6 +52,16 @@ describe('StoryboardLinkPanel', () => {
     expect(api.makeStoryboardFromMusicVideo).toHaveBeenCalledWith('mv-1');
   });
 
+  it('shows strip panels as thumbnails and leaves sketches as they are', async () => {
+    api.getStoryboard.mockResolvedValue({ ...board, beats: [{ id: 'b', panels: [
+      { id: 'p1', action: 'Wide', seconds: 2, takes: [{ id: 't1', image: 'wide.png' }], selectedTakeId: 't1' },
+      { id: 'p2', action: 'Sketch', seconds: 2, takes: [{ id: 't2', sketchKey: 'sk1' }], selectedTakeId: 't2' },
+    ] }] });
+    renderPanel({ id: 'mv-1', storyboardId: 'sb-1', scenes: [] });
+    expect((await screen.findByAltText('Wide')).getAttribute('src')).toBe('/data/image-thumbnails/wide.webp');
+    expect(screen.getByAltText('Sketch').getAttribute('src')).toMatch(/^\/api\/media\/sketches\/sk1\/png/);
+  });
+
   it('shows the linked board at a glance and unlinks it', async () => {
     api.getStoryboard.mockResolvedValue(board);
     const onLink = renderPanel({ id: 'mv-1', storyboardId: 'sb-1', scenes: [] });

@@ -450,11 +450,11 @@ async function resolveHostedRequest(mount, filename) {
     const hosted = await lookupHosted(kind, safe);
     return hosted && { peerId: hosted.peerId, hosts: hostsOf(hosted), url: `${KIND_PREFIX[kind]}/${encodeURIComponent(safe)}`, drop: { kind, filename: safe } };
   }
-  if (mount === '/data/image-thumbnails') {
+  if (mount === '/data/image-thumbnails' || mount === '/data/image-covers') {
     // `<stem>.webp` is derived from `<stem>.png`; the peer serves its own
-    // thumbnail from the same path, so ask it for the thumbnail directly.
+    // derivative from the same path, so ask it for the derivative directly.
     const hosted = await lookupHosted('image', `${safe.replace(/\.webp$/i, '')}.png`);
-    return hosted && { peerId: hosted.peerId, hosts: hostsOf(hosted), url: `/data/image-thumbnails/${encodeURIComponent(safe)}` };
+    return hosted && { peerId: hosted.peerId, hosts: hostsOf(hosted), url: `${mount}/${encodeURIComponent(safe)}` };
   }
   if (mount === '/data/video-thumbnails') {
     const entries = await readEntriesOrEmpty();
@@ -520,7 +520,7 @@ export function hostedAssetFallback(mount) {
     if (!candidates.length) return next();
     const clientGone = new AbortController();
     res.on('close', () => { if (!res.writableFinished) clientGone.abort(); });
-    const isThumbnail = mount === '/data/image-thumbnails' || mount === '/data/video-thumbnails';
+    const isThumbnail = mount === '/data/image-thumbnails' || mount === '/data/image-covers' || mount === '/data/video-thumbnails';
     const timeoutMs = isThumbnail ? THUMBNAIL_TIMEOUT_MS : STREAM_TIMEOUT_MS;
     for (let i = 0; i < candidates.length; i++) {
       const { peer, host } = candidates[i];

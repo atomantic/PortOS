@@ -102,6 +102,15 @@ describe('POST /:id/scenes/:sceneId/frame', () => {
     expect(queue.jobs[0].params.musicVideo.slot).toBe('end');
   });
 
+  // Uniquely catches takeNote:false being rejected by the frame body or dropped before the queued tag (#24704).
+  it('carries takeNote:false to the queued tag and omits it otherwise', async () => {
+    const off = await frame(shot.sceneId, { takeNote: false });
+    expect(off.status).toBe(200);
+    expect(queue.jobs.at(-1).params.musicVideo.takeNote).toBe(false);
+    await frame(shot.sceneId);
+    expect(queue.jobs.at(-1).params.musicVideo.takeNote).toBeUndefined();
+  });
+
   it('answers 404 for an unknown shot and for an unknown project, and rejects a malformed body', async () => {
     const unknownShot = await frame('no-such-shot');
     expect(unknownShot.status).toBe(404);

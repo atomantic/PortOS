@@ -27,6 +27,7 @@ export const TIME_MACHINE_EXCLUDED_DIRS = [
   'data/backup-admission',
   'data/model-tests/sandboxes',
   'data/image-thumbnails',
+  'data/image-covers',
   'data/video-thumbnails',
   'data/video-poster-thumbnails',
   'data/python',

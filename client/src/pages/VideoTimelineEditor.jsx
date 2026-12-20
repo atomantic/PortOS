@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from '../lib/router/index.js';
+import { Link, useNavigate, useParams } from '../lib/router/index.js';
 import { ArrowLeft, Loader2, Save } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -7,6 +7,7 @@ import { VideoTimelineInspector } from '../components/media/VideoTimelineInspect
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import { formatPercent, formatTimecode } from '../lib/formatters';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
+import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 import { useTimelineProjectData } from './useTimelineProjectData';
 import { useTimelineRenderJob } from './useTimelineRenderJob';
@@ -27,6 +28,15 @@ function TimelineProjectEditor({ projectId }) {
     setSelection, updateLanes, patchLane, removeFromLane, nameDraft, setNameDraft, renameProject, removeFinishing,
     isSegmentMissing, isOverlayMissing, isBedMissing, save,
   } = useTimelineProjectData(projectId);
+  const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
+  const [filmTitle, setFilmTitle] = useState('');
+  useEffect(() => {
+    if (!filmWorkId) return undefined;
+    const controller = new AbortController();
+    getWritersRoomWork(filmWorkId, { signal: controller.signal, silent: true })
+      .then(work => setFilmTitle(work?.title || ''), () => {});
+    return () => controller.abort();
+  }, [filmWorkId]);
   const { saveError, hasConflict, savePending, routeGuard, retrySave, keepMyVersion, loadSavedVersion, discardAndExit, flushForRender } = save;
   const { segments, overlays, audio } = lanes;
   const { handleRender, handleCancel, starting, renderJobId, renderProgress, canceling } = useTimelineRenderJob({
@@ -167,6 +177,11 @@ function TimelineProjectEditor({ projectId }) {
                 <span className="text-xs text-gray-500 hidden sm:inline truncate">
                   {segments.length} segments · {overlays.length} overlays · {audio.tracks.length} beds · {formatTimecode(total)}
                 </span>
+                {project.source?.kind === 'film' && (
+                  <Link className="shrink-0 text-xs text-port-accent hover:underline" to={`/film/${encodeURIComponent(project.source.workId)}`}>
+                    From film: {filmTitle || 'Film'}
+                  </Link>
+                )}
                 {project.finishing && (
                   <span
                     className="inline-flex shrink-0 items-center gap-1 rounded-full border border-port-border px-2 py-0.5 text-xs text-gray-300"

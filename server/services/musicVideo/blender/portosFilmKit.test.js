@@ -294,3 +294,90 @@ print("ok")
     expect(execFileSync(python, ['-c', script, PY_DIR], { encoding: 'utf8', timeout: PY_SUBPROCESS_TIMEOUT_MS }).trim()).toBe('ok');
   }, PY_TEST_TIMEOUT_MS);
 });
+
+// The driver's EEVEE shadow-pool rule, run through the real render_shot with a stand-in
+// scene that exposes the same `bl_rna` enum an EEVEE scene does.
+describe.skipIf(!python)('Blender driver shadow pool', () => {
+  const script = `
+import contextlib, io, json, os, runpy, sys, tempfile
+from types import SimpleNamespace
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+driver_path = os.path.join(sys.argv[1], "portos_blender_driver.py")
+
+def make_scene(value, allowed, has_prop):
+    props = {"shadow_pool_size": SimpleNamespace(type="ENUM", default="512", enum_items=[SimpleNamespace(identifier=i) for i in allowed])} if has_prop else {}
+    return SimpleNamespace(
+        render=SimpleNamespace(image_settings=SimpleNamespace()),
+        eevee=SimpleNamespace(bl_rna=SimpleNamespace(properties=props), shadow_pool_size=value),
+        frame_set=lambda frame: None,
+    )
+
+bpy_context = SimpleNamespace()
+def render(**kwargs):
+    with open(bpy_context.scene.render.filepath, "wb") as handle:
+        handle.write(b"frame")
+sys.modules["bpy"] = SimpleNamespace(
+    app=SimpleNamespace(version=(5, 3, 0)), context=bpy_context,
+    ops=SimpleNamespace(wm=SimpleNamespace(read_factory_settings=lambda **kwargs: None),
+                        render=SimpleNamespace(render=render)),
+)
+film_source = """
+def describe(ctx):
+    return {"shots": [{"id": "s1", "start": 1.0, "end": 1.125}]}
+def build_shot(ctx, shot):
+    pass
+"""
+results = {}
+with tempfile.TemporaryDirectory() as root:
+    with open(os.path.join(root, "film.py"), "w", encoding="utf-8") as handle:
+        handle.write(film_source)
+    with open(os.path.join(root, "song.json"), "w", encoding="utf-8") as handle:
+        json.dump({}, handle)
+    job = {"mode": "describe", "fps": 24, "width": 320, "height": 180,
+           "src": root, "workspace": root, "out": os.path.join(root, "renders")}
+    job_path = os.path.join(root, "job.json")
+    with open(job_path, "w", encoding="utf-8") as handle:
+        json.dump(job, handle)
+    sys.argv = [driver_path, "--", job_path]
+    with contextlib.redirect_stdout(io.StringIO()):
+        driver = runpy.run_path(driver_path)
+    film = sys.modules["film"]
+    shot = {"id": "s1", "start": 1.0, "end": 1.125}
+
+    def run(name, quality, height, value="512", allowed=("512", "1024"), has_prop=True):
+        bpy_context.scene = make_scene(value, allowed, has_prop)
+        render_job = {**job, "mode": "render", "quality": quality, "height": height, "resume": False, "frames": [24]}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            driver["render_shot"](render_job, film, {}, shot)
+        lines = out.getvalue().splitlines()
+        built = next(json.loads(line.split(" ", 1)[1]) for line in lines if line.startswith("PORTOS_BLENDER ") and '"built"' in line)
+        results[name] = {"pool": built["shadowPool"], "value": bpy_context.scene.eevee.shadow_pool_size,
+                         "logged": sum(1 for line in lines if line.startswith("PortOS: ") and "shadow" in line.lower())}
+
+    run("final", "final", 720)
+    run("preview_1080", "preview", 1080)
+    run("preview_720", "preview", 720)
+    run("sheet", "sheet", 2160)
+    run("own_value", "final", 1080, value="2048")
+    run("no_property", "final", 1080, has_prop=False)
+    run("no_1024", "final", 1080, allowed=("512", "768"))
+print(json.dumps(results))
+`;
+
+  it('raises the default pool for finals and 1080p previews, and leaves a film\'s own value and unsupported builds alone', () => {
+    const out = JSON.parse(execFileSync(python, ['-c', script, PY_DIR], { encoding: 'utf8', timeout: PY_SUBPROCESS_TIMEOUT_MS }));
+    expect(out).toEqual({
+      final: { pool: 1024, value: '1024', logged: 1 },
+      preview_1080: { pool: 1024, value: '1024', logged: 1 },
+      preview_720: { pool: null, value: '512', logged: 0 },
+      sheet: { pool: null, value: '512', logged: 0 },
+      // A film that set its own pool keeps it; the job still learns which pool the render used.
+      own_value: { pool: 2048, value: '2048', logged: 0 },
+      // A Blender build without the property (or without a 1024 setting) logs one line and renders as before.
+      no_property: { pool: null, value: '512', logged: 1 },
+      no_1024: { pool: null, value: '512', logged: 1 },
+    });
+  }, PY_TEST_TIMEOUT_MS);
+});

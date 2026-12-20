@@ -31,6 +31,19 @@ describe('DevArtifactsPanel review badge', () => {
   });
 });
 
+describe('DevArtifactsPanel tiles', () => {
+  it('loads small previews for image and MP4 tiles, keeping the full file for the drawer', () => {
+    const still = { id: 'mvd-still', kind: 'other', title: 'Still', version: 2, status: 'pending', mimeType: 'image/png', updatedAt: '2026-01-03T00:00:00Z' };
+    const clip = { id: 'mvd-clip', kind: 'animatic', title: 'Clip', version: 1, status: 'pending', mimeType: 'video/mp4', updatedAt: '2026-01-03T00:00:00Z' };
+    const { container } = render(<DevArtifactsPanel project={{ id: 'mv-example', devArtifacts: [still, clip] }} busy={false} onOpen={vi.fn()} />);
+    expect([...container.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual([
+      '/api/music-video/mv-example/dev-artifacts/mvd-still/file?version=2&size=thumb',
+      '/api/music-video/mv-example/dev-artifacts/mvd-clip/file?version=1&size=thumb',
+    ]);
+    expect(container.querySelector('video')).toBeNull();
+  });
+});
+
 describe('DevArtifactsPanel PDF export', () => {
   const image = { id: 'mvd-still', kind: 'other', title: 'Still', version: 1, status: 'pending', mimeType: 'image/png', updatedAt: '2026-01-03T00:00:00Z' };
 

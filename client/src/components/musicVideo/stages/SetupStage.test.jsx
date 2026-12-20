@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+vi.mock('../../../lib/router/index.js', async (orig) => {
+  const React = await import('react');
+  return { ...(await orig()), Link: ({ to, children, ...rest }) => React.createElement('a', { href: to, ...rest }, children) };
+});
 import SetupStage from './SetupStage.jsx';
 
 // The linked track's provenance read is out of scope here: leave it pending.
@@ -84,6 +88,54 @@ describe('Song step', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Re-align line' }));
     expect(onAlignLyrics).toHaveBeenCalledWith('c');
     expect(screen.getByRole('button', { name: 'Timing looks right' })).toBeEnabled();
+  });
+
+  describe('lines the sheet check could not confirm', () => {
+    const unheard = (id, text, startSec) => ({ id, text, startSec, endSec: startSec + 2, unconfirmed: true, words: [{ w: text, startSec, endSec: startSec + 2, conf: 'matched' }] });
+    const makeProject = () => ({ id: 'p', trackId: 't', audioAnalysis: {}, productionReview: { draft: { lyricsMode: 'vocal', timingStatus: 'provisional' } },
+      lyricCues: [unheard('a', 'first', 100), unheard('b', 'second', 110), { id: 'c', text: 'third', startSec: 120, endSec: 122 }] });
+
+    it('lists them after a reload with Play and Re-align, and Sounds right clears only that mark', async () => {
+      const project = makeProject();
+      const onSave = vi.fn(async () => ({}));
+      const onEditLocal = vi.fn();
+      const onAlignLyrics = vi.fn(async () => {});
+      render(<SetupStage board={board(project, { productionReview: review(), saveProjectFields: onSave, editProjectLocal: onEditLocal, onAlignLyrics })} />);
+      expect(screen.getByRole('button', { name: '1:40.00 — first' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '1:50.00 — second' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /third/ })).toBeNull();
+      expect(screen.getAllByText('Could not be confirmed by the check')).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: 'Re-align line' })).toHaveLength(2);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Sounds right' })[0]);
+      await vi.waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+      const [{ lyricCues }] = onSave.mock.calls[0];
+      expect(lyricCues).toHaveLength(3);
+      expect(lyricCues[0]).toEqual({ ...project.lyricCues[0], unconfirmed: undefined });
+      expect('unconfirmed' in lyricCues[0]).toBe(false);
+      expect(lyricCues[1]).toBe(project.lyricCues[1]);
+    });
+
+    it('names the count in an inline confirm before marking the timing verified', () => {
+      const save = vi.fn(async () => ({}));
+      render(<SetupStage board={board(makeProject(), { productionReview: review({ save }) })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Timing looks right' }));
+      expect(save).not.toHaveBeenCalled();
+      expect(screen.getByText(/2 lines are still unconfirmed by the check/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Keep listening' }));
+      expect(screen.getByRole('button', { name: 'Timing looks right' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Timing looks right' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Verify anyway' }));
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({ timingStatus: 'verified' }));
+    });
+
+    it('verifies straight away when no line is unconfirmed', () => {
+      const save = vi.fn(async () => ({}));
+      const project = makeProject();
+      project.lyricCues = project.lyricCues.map(({ unconfirmed: _u, ...cue }) => cue);
+      render(<SetupStage board={board(project, { productionReview: review({ save }) })} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Timing looks right' }));
+      expect(save).toHaveBeenCalledOnce();
+    });
   });
 
   it('holds the timing check until the aligned words can be played through', () => {

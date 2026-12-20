@@ -4,14 +4,36 @@ import { makePathsProxy, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
+import { composeShotPrompt, scriptShotPrompt } from '../lib/film/filmShotPrompt.js';
+import { filmScript } from '../lib/film/filmScript.js';
+import { listCharacters } from '../services/writersRoom/characters.js';
+import { listPlaces } from '../services/writersRoom/places.js';
+import { PATHS } from '../lib/fileUtils.js';
+import { mkdir, writeFile } from 'fs/promises';
+import { join } from 'path';
 
-const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [] }));
+const CODEX = { imageGen: { mode: 'codex', codex: { enabled: true } } };
+const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {} }));
+// Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
+vi.mock('../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-stills-') }));
 vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
-vi.mock('../services/settings.js', () => ({ getSettings: async () => ({ imageGen: { mode: 'codex', codex: { enabled: true } } }) }));
+vi.mock('../services/settings.js', () => ({ getSettings: async () => state.settings }));
+// Character sheets are rendered into the store by the sheet pipeline; the test names them directly.
+vi.mock('../services/writersRoom/characters.js', async (original) => {
+  const real = await original();
+  return { ...real, listCharacters: async (workId) => (await real.listCharacters(workId)).map(character => ({ ...character, ...state.sheets[character.name] })) };
+});
 vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(), enqueueJob: state.enqueue, assertMediaQueueRoom: state.room, listJobs: () => state.jobs,
+  // The queue's own contract: cancel the waiting jobs that pass the kind/match filter.
+  cancelQueuedJobs: async ({ kind, match }) => {
+    const waiting = state.jobs.filter(job => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
+    waiting.forEach((job) => { job.status = 'canceled'; });
+    return { canceled: waiting.length };
+  },
 }));
 
 const { default: writersRoomRoutes } = await import('./writersRoom.js');
@@ -34,11 +56,16 @@ const SCRIPT = [
   '[[SHOT B1 6s | Boat in the fog]]', 'A hull slides past.',
 ].join('\n');
 
-async function screenplay() {
+async function screenplay({ frame } = {}) {
   const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example Light', kind: 'screenplay' })).body;
   await request(app).put(`/api/writers-room/works/${work.id}/draft`).send({ body: SCRIPT });
   await request(app).post(`/api/writers-room/works/${work.id}/characters`).send({ name: 'Mara', physicalDescription: 'weathered keeper in an oilskin coat' });
-  const saved = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
+  let saved = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
+  if (frame) {
+    const put = await request(app).put(`/api/writers-room/works/${work.id}/versions/${saved.activeDraftVersionId}/finishing`).send({ baseRevision: null, frame });
+    expect(put.status, JSON.stringify(put.body)).toBe(200);
+    saved = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;
+  }
   const draft = saved.drafts.find((item) => item.id === saved.activeDraftVersionId);
   return { workId: work.id, snapshot: { draftVersionId: draft.id, expectedContentHash: draft.contentHash } };
 }
@@ -46,8 +73,17 @@ async function screenplay() {
 beforeEach(() => {
   vi.clearAllMocks();
   state.jobs = [];
+  state.settings = CODEX;
+  state.sheets = {};
   let next = 0;
   state.enqueue.mockImplementation(async () => ({ jobId: `still-job-${++next}`, position: next }));
+});
+
+const stillJob = (id, status, workId, snapshot, shotId, { params, onlyWithoutTake, ...over } = {}) => ({
+  id, kind: 'image', owner: null, status, error: status === 'failed' ? 'provider said no' : undefined,
+  queuedAt: '2026-12-01T09:00:00.000Z', ...(status === 'failed' || status === 'canceled' ? { completedAt: '2026-12-01T09:30:00.000Z' } : {}),
+  ...over,
+  params: { mode: 'codex', prompt: 'a lantern', filmShot: { workId, draftId: snapshot.draftVersionId, shotId, ...(onlyWithoutTake ? { onlyWithoutTake } : {}) }, ...params },
 });
 
 describe('Film stills batch', () => {
@@ -79,6 +115,81 @@ describe('Film stills batch', () => {
       workId, draftId: snapshot.draftVersionId, shotId, onlyWithoutTake: true,
     })));
     expect(params[0]).toMatchObject({ mode: 'codex', prompt: keeper.prompt });
+  });
+
+  it('renders each still at the film\'s frame format', async () => {
+    const { workId, snapshot } = await screenplay({ frame: { aspect: '2.39:1', height: 1080 } });
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: ['A2', 'B1'] });
+    expect(res.status, JSON.stringify(res.body)).toBe(202);
+    const params = state.enqueue.mock.calls.map(([job]) => job.params);
+    expect(params).toHaveLength(2);
+    for (const item of params) expect(item).toMatchObject({ width: 2582, height: 1080 });
+
+    const portrait = await screenplay({ frame: { aspect: '9:16', height: 720 } });
+    state.enqueue.mockClear();
+    await request(app).post(`/api/writers-room/works/${portrait.workId}/film/stills`).send({ ...portrait.snapshot, shotIds: ['A2'] });
+    expect(state.enqueue.mock.calls[0][0].params).toMatchObject({ width: 406, height: 720 });
+  });
+
+  it('sends the prompt the shot panel composes, including a place found only in the heading text', async () => {
+    const { workId, snapshot } = await screenplay();
+    // The slugline differs from the heading, so only the panel's text match finds this place.
+    await request(app).post(`/api/writers-room/works/${workId}/places`).send({ name: 'Lighthouse', slugline: 'INT. OLD TOWER - DAY', description: 'a white tower on black rock' });
+    await request(app).post(`/api/writers-room/works/${workId}/places`).send({ name: 'Pier', slugline: 'EXT. HARBOR PIER - DUSK', description: 'weathered planks over dark water' });
+    const preview = (await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send(snapshot)).body;
+    const [characters, places] = await Promise.all([listCharacters(workId), listPlaces(workId)]);
+    const work = (await request(app).get(`/api/writers-room/works/${workId}`)).body;
+    const scenes = new Map(filmScript(SCRIPT).scenes.map(shot => [shot.sceneId, shot]));
+    expect(preview.shots.map(shot => shot.shotId)).toEqual(['A2', 'A4', 'B1']);
+    for (const shot of preview.shots) {
+      const scene = scenes.get(shot.shotId);
+      const panel = composeShotPrompt({ title: work.title, shot: scene, text: scriptShotPrompt(scene), worldStyle: work.imageStyle?.prompt || '', characters, places });
+      expect(shot.prompt).toBe(panel.prompt);
+      expect(shot.promptAdditions).toEqual(expect.arrayContaining(panel.additions));
+    }
+    expect(preview.shots[0].prompt).toContain('a white tower on black rock');
+    expect(preview.shots[2].prompt).toContain('weathered planks over dark water');
+    // The default is the panel's: heading, direction, then action.
+    expect(preview.shots[0].prompt).toContain('INT. LIGHTHOUSE - NIGHT\nClose on the keeper');
+  });
+
+  it('attaches the speaker\'s character sheet as a reference where the renderer takes references, and lists it', async () => {
+    const { workId, snapshot } = await screenplay();
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'mara-sheet.png'), 'png');
+    state.sheets = { Mara: { referenceSheetImageRef: 'mara-sheet.png' } };
+
+    const preview = (await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send(snapshot)).body;
+    const keeper = preview.shots.find(shot => shot.shotId === 'A2');
+    expect(keeper.referenceFiles).toEqual(['mara-sheet.png']);
+    expect(keeper.skippedReferences).toEqual([]);
+    expect(keeper.promptAdditions).toContainEqual(expect.objectContaining({ label: 'Reference sheet: Mara', referenceImages: ['mara-sheet.png'] }));
+    expect(preview.shots.find(shot => shot.shotId === 'A4').promptAdditions.some(item => item.referenceImages)).toBe(false);
+
+    await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send(snapshot);
+    const sent = state.enqueue.mock.calls.map(([job]) => job.params);
+    expect(sent[0].referenceImagePaths).toEqual([join(PATHS.images, 'mara-sheet.png')]);
+    expect(sent[1].referenceImagePaths).toBeUndefined();
+  });
+
+  it('renders without the sheet, and says so, on a renderer that takes no references or when the file is gone', async () => {
+    const { workId, snapshot } = await screenplay();
+    await mkdir(PATHS.images, { recursive: true });
+    await writeFile(join(PATHS.images, 'mara-sheet.png'), 'png');
+    state.sheets = { Mara: { referenceSheetImageRef: 'mara-sheet.png' } };
+    state.settings = { imageGen: { mode: 'google', google: { enabled: true } } };
+    const textOnly = { ...snapshot, shotIds: ['A2'], mode: 'google', model: 'imagen-4.0-generate-001' };
+    const preview = await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send(textOnly);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body.shots[0].skippedReferences).toEqual([{ name: 'Mara', filename: 'mara-sheet.png', reason: 'unsupported' }]);
+    await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send(textOnly);
+    expect(state.enqueue.mock.calls[0][0].params.referenceImagePaths).toBeUndefined();
+
+    state.settings = CODEX;
+    state.sheets = { Mara: { referenceSheetImageRef: 'gone.png' } };
+    const missing = await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send({ ...snapshot, shotIds: ['A2'] });
+    expect(missing.status).toBe(200);
+    expect(missing.body.shots[0].skippedReferences).toEqual([{ name: 'Mara', filename: 'gone.png', reason: 'missing' }]);
   });
 
   it('refuses a stale script with 409 and queues nothing', async () => {
@@ -120,5 +231,90 @@ describe('Film stills batch', () => {
       { jobId: 'a', shotId: 'A2', draftId: snapshot.draftVersionId, status: 'running' },
       { jobId: 'b', shotId: 'A4', draftId: snapshot.draftVersionId, status: 'queued' },
     ]);
+    expect(res.body.failed).toEqual([]);
+  });
+
+  it('leaves a shot whose still is queued out of the without-a-picture batch and refuses it by name', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [stillJob('q', 'queued', workId, snapshot, 'A4'), stillJob('r', 'running', workId, snapshot, 'A1')];
+
+    const preview = await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send(snapshot);
+    expect(preview.body.shots.map((shot) => shot.shotId)).toEqual(['A2', 'B1']);
+    expect(preview.body).toMatchObject({ count: 2, skipped: [] });
+
+    const named = await request(app).post(`/api/writers-room/works/${workId}/film/stills/preview`).send({ ...snapshot, shotIds: ['A1', 'A2', 'A4'] });
+    expect(named.body.shots.map((shot) => shot.shotId)).toEqual(['A2']);
+    expect(named.body.skipped).toEqual([{ shotId: 'A1', reason: 'already rendering' }, { shotId: 'A4', reason: 'already rendering' }]);
+
+    const queued = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send(snapshot);
+    expect(queued.body.jobs.map((job) => job.shotId)).toEqual(['A2', 'B1']);
+    expect(state.enqueue).toHaveBeenCalledTimes(2);
+
+    state.enqueue.mockClear();
+    const refused = await request(app).post(`/api/writers-room/works/${workId}/film/stills`).send({ ...snapshot, shotIds: ['A4'] });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('FILM_STILLS_EMPTY');
+    expect(state.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('lists the newest failed or canceled still of each shot with a bounded error, not one a later still superseded', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [
+      stillJob('old-fail', 'failed', workId, snapshot, 'A2', { error: 'older', completedAt: '2026-12-01T10:00:00.000Z' }),
+      stillJob('new-fail', 'failed', workId, snapshot, 'A2', { error: 'x'.repeat(1000), completedAt: '2026-12-01T11:00:00.000Z' }),
+      stillJob('was-fail', 'failed', workId, snapshot, 'A4', { completedAt: '2026-12-01T10:00:00.000Z' }),
+      stillJob('retry', 'queued', workId, snapshot, 'A4', { queuedAt: '2026-12-01T10:30:00.000Z' }),
+      stillJob('cancelled', 'canceled', workId, snapshot, 'B1', { completedAt: '2026-12-01T10:00:00.000Z' }),
+      stillJob('other-work', 'failed', 'wr-other', snapshot, 'A2'),
+    ];
+    const res = await request(app).get(`/api/writers-room/works/${workId}/film/stills`);
+    expect(res.body.jobs.map((job) => job.jobId)).toEqual(['retry']);
+    expect(res.body.failed).toEqual([
+      { jobId: 'new-fail', shotId: 'A2', draftId: snapshot.draftVersionId, status: 'failed', error: 'x'.repeat(300) },
+      { jobId: 'cancelled', shotId: 'B1', draftId: snapshot.draftVersionId, status: 'canceled', error: null },
+    ]);
+  });
+
+  it('cancels only this work’s queued stills', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [
+      stillJob('mine', 'queued', workId, snapshot, 'A2'), stillJob('mine-running', 'running', workId, snapshot, 'A4'),
+      stillJob('theirs', 'queued', 'wr-other', snapshot, 'A2'), { id: 'untagged', kind: 'image', status: 'queued', params: {} },
+    ];
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/cancel-queued`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ canceled: 1 });
+    expect(state.jobs.map((job) => job.status)).toEqual(['canceled', 'running', 'queued', 'queued']);
+  });
+
+  it('retries each failed still once, skipping a canceled one and a shot whose newer still is already rendering', async () => {
+    const { workId, snapshot } = await screenplay();
+    const tagged = (shotId, extra) => stillJob(`fail-${shotId}`, 'failed', workId, snapshot, shotId, { onlyWithoutTake: true, ...extra });
+    state.jobs = [
+      tagged('A2', { params: { seed: 7 } }), tagged('A4'), tagged('B1'),
+      stillJob('cancelled-A3', 'canceled', workId, snapshot, 'A3'),
+      stillJob('again-B1', 'running', workId, snapshot, 'B1', { queuedAt: '2026-12-02T10:00:00.000Z' }),
+    ];
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body).toMatchObject({ retried: 2, skipped: 0, failed: 0 });
+    expect(res.body.jobs.map((job) => [job.shotId, job.retriedFrom]).sort()).toEqual([['A2', 'fail-A2'], ['A4', 'fail-A4']]);
+    expect(state.enqueue).toHaveBeenCalledTimes(2);
+    const retried = state.enqueue.mock.calls.map(([job]) => job.params);
+    expect(retried.find((params) => params.filmShot.shotId === 'A2')).toMatchObject({ seed: 7, filmShot: { workId, shotId: 'A2', onlyWithoutTake: true } });
+  });
+
+  it('skips a failed still whose shot gained a picture or left the script, and reports a refused retry without stranding the rest', async () => {
+    const { workId, snapshot } = await screenplay();
+    state.jobs = [
+      // A3 holds a picture in the saved script now.
+      stillJob('fail-A3', 'failed', workId, snapshot, 'A3'),
+      stillJob('fail-Z9', 'failed', workId, snapshot, 'Z9'),
+      stillJob('fail-A2', 'failed', workId, snapshot, 'A2'),
+      stillJob('fail-A4', 'failed', workId, snapshot, 'A4'),
+    ];
+    state.enqueue.mockRejectedValueOnce(new Error('provider cap')).mockImplementation(async () => ({ jobId: 'retried-job', position: 1 }));
+    const res = await request(app).post(`/api/writers-room/works/${workId}/film/stills/retry-failed`);
+    expect(res.body).toMatchObject({ retried: 1, skipped: 2, failed: 1, reason: 'provider cap' });
   });
 });

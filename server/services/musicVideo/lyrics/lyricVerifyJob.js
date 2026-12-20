@@ -35,19 +35,25 @@ export async function startLyricVerify(projectId) {
     // Past the last cancel check: a cancel is refused while the cues are saved.
     job.committing = true;
     const misplaced = new Set((result.misplacedCues || []).map(cue => cue.cueId));
+    const unconfirmed = new Set((result.uncheckedCues || []).map(cue => cue.cueId));
+    // Lines the check could not hear stay on the director's listen list until confirmed by a later check or by hand.
+    const changes = cue => misplaced.has(cue.id) || unconfirmed.has(cue.id) || cue.unconfirmed === true;
     let saved = fresh;
-    if (misplaced.size) {
+    if ((fresh.lyricCues || []).some(changes)) {
       const outcome = await mutateProjectRecord(projectId, current => {
         if (fingerprint(current) !== fingerprint(project)) throw new ServerError('The song or lyrics changed during the check. Run it again.', { status: 409, code: 'LYRIC_VERIFY_CHANGED' });
         return { project: { ...current,
-          lyricCues: current.lyricCues.map(cue => misplaced.has(cue.id) ? { ...cue, suspect: true } : cue),
-          ...(current.productionReview?.draft ? { productionReview: { ...current.productionReview,
+          lyricCues: current.lyricCues.map(cue => {
+            if (!changes(cue)) return cue;
+            const { unconfirmed: _cleared, ...rest } = cue;
+            return { ...rest, ...(misplaced.has(cue.id) ? { suspect: true } : {}), ...(unconfirmed.has(cue.id) ? { unconfirmed: true } : {}) };
+          }),
+          // Only a misplaced line invalidates the verification; an unheard line teaches the check nothing about timing.
+          ...(misplaced.size && current.productionReview?.draft ? { productionReview: { ...current.productionReview,
             draft: { ...current.productionReview.draft, timingStatus: 'provisional' }, alignmentBasis: null } } : {}),
         } };
       });
       saved = outcome.project;
-    }
-    if (misplaced.size) {
       // The cues are saved: a listener that throws must not turn this check into a failure.
       try { musicVideoEvents.emit('dev-artifact', { projectId, artifactId: null, project: saved }); } catch (err) {
         console.error(`❌ Lyric check dev-artifact listener failed: ${err?.message || err}`);

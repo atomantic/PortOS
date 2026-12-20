@@ -18,8 +18,8 @@ import { listThreads } from '../../../services/apiBrainThreads.js';
 import AddToThreadButton from '../../threads/AddToThreadButton';
 import { imageSrcForJob, videoPosterForJob } from '../../../lib/creativeDirectorPreview.js';
 import {
-  CREATIVE_SOURCE_LISTS, CREATIVE_SUITES, CREATIVE_THREAD_KINDS, buildCreativeRows, creativeNextStepText, creativeProjectPath,
-  creativeProjectStatusLabel, indexThreadsByRecord,
+  CREATIVE_SOURCE_LISTS, CREATIVE_SUITES, CREATIVE_THREAD_KINDS, buildCreativeRows, creativeFilmGlance, creativeNextStepText,
+  creativeProjectPath, creativeProjectStatusLabel, indexThreadsByRecord,
 } from '../../../lib/creativeProjectPhase.js';
 import { formatDateShort, timeAgo } from '../../../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../../../lib/safeStorage';
@@ -64,8 +64,12 @@ const fetchStories = async () => asPage(await listStorySessionsPage({ limit: SOU
 const fetchThreads = () => listThreads({ status: 'open,waiting' }, { silent: true });
 
 function rowIdentity(suite, project) {
-  if (suite === 'film' || suite === 'code-animation' || suite === 'story-builder') return { name: project.title, poster: null };
+  if (suite === 'code-animation' || suite === 'story-builder') return { name: project.title, poster: null };
   if (suite === 'pipeline-issue') return { name: `#${project.number} ${project.title}`, poster: null };
+  if (suite === 'film') {
+    const glance = creativeFilmGlance(project);
+    return { name: project.title, poster: glance?.poster ?? null, detail: glance?.detail ?? null };
+  }
   if (suite === 'creative-director') {
     const preview = project.renderPreview;
     const poster = preview?.kind === 'video' ? videoPosterForJob(preview.jobId)
@@ -108,7 +112,7 @@ function NextStep({ row, name, threadsReady, onAttached }) {
 
 function Row({ row, lastSeen, threadsReady, onThreadAttached }) {
   const { suite, project, waiting } = row;
-  const { name, poster } = rowIdentity(suite, project);
+  const { name, poster, detail } = rowIdentity(suite, project);
   const status = creativeProjectStatusLabel(suite, project);
   const updated = Date.parse(project.updatedAt);
   const changed = lastSeen != null && Number.isFinite(updated) && updated > lastSeen;
@@ -117,7 +121,7 @@ function Row({ row, lastSeen, threadsReady, onThreadAttached }) {
       <Link to={creativeProjectPath(suite, project)} className="flex items-center gap-3 p-2">
         <div className="w-14 aspect-video shrink-0 rounded overflow-hidden bg-port-bg border border-port-border flex items-center justify-center text-gray-600">
           {poster
-            ? <MediaImage src={poster} alt="" className="w-full h-full object-cover" />
+            ? <MediaImage src={poster} thumbnail={suite === 'film'} alt="" className="w-full h-full object-cover" />
             : <Clapperboard size={16} aria-hidden="true" />}
         </div>
         <div className="min-w-0 flex-1">
@@ -131,6 +135,7 @@ function Row({ row, lastSeen, threadsReady, onThreadAttached }) {
             {status && <span className="text-gray-400">· {status}</span>}
             <span className="hidden @sm:inline">· {timeAgo(project.updatedAt, '')}</span>
           </div>
+          {detail && <div className="text-xs text-gray-400 truncate">{detail}</div>}
         </div>
         {waiting && <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-port-warning/15 text-port-warning">Waiting on you</span>}
       </Link>

@@ -1,10 +1,8 @@
 // Dockable Film Editor workspace composing Stage, Timeline, Shots, Takes & Prompt, Effects, Film Look, Script, Cast, and Guide panes.
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { safeWriteJsonStorage } from '../../lib/safeStorage.js';
-import { formatDurationSec, plural } from '../../lib/formatters.js';
-import { noPointerFocusSurfaceProps } from '../../lib/a11yKeyboard.js';
-import { downloadBlob } from '../../lib/downloadBlob.js';
+import { formatDurationSec, } from '../../lib/formatters.js';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { findPaneForPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
@@ -12,44 +10,34 @@ import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
-import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Loader2, Music, Orbit, Sparkles, Users, Zap } from '../icons';
+import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
 import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
-import FilmLookFrame from '../media/FilmLookFrame.jsx';
-import MediaImage from '../MediaImage.jsx';
-import CutEffectOverlay from './CutEffectOverlay.jsx';
-import PreviewFilmLook from '../musicVideo/PreviewFilmLook.jsx';
-import TransitionGlitch from '../musicVideo/TransitionGlitch.jsx';
-import WipeOverlay from '../musicVideo/WipeOverlay.jsx';
-import ShotStepper from '../musicVideo/shot/ShotStepper';
 import ShotTimeline from '../musicVideo/shot/ShotTimeline';
-import FilePickerButton from '../ui/FilePickerButton';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import FilmLookStudioPanel from './FilmLookStudioPanel.jsx';
-import FilmScriptEditor, { ScriptLines } from './FilmScriptEditor';
+import FilmScriptEditor from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
 import FilmPrevizPanel from './FilmPrevizPanel.jsx';
 import FilmDevelopmentPanel from './FilmDevelopmentPanel.jsx';
-import FilmPrevizView from './FilmPrevizView.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
-import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js';
-import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
+import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
+import { FilmShotsPanel } from './FilmShotsPanel.jsx';
+import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import FilmStillsBatch from './FilmStillsBatch.jsx';
-import useFilmStillJobs from './useFilmStillJobs.js';
-import { FILM_SHOT_STATUSES, filmDefaultTake, filmScript, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
+import { filmScript, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
 const time = formatDurationSec;
-const FILM_FPS = 24;
+const _FILM_FPS = 24;
 const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const EMPTY_FINISHING = Object.freeze({
   filmLook: null,
@@ -63,467 +51,16 @@ const EMPTY_FINISHING = Object.freeze({
   patchShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
-const NO_SHOTS = Object.freeze(new Set());
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
+// The Film page owns the still jobs (#24684) so its version controls can see them.
+const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
-
-function ShotPrompt({ shot, title, worldStyle, cast, savedPrompt, onSavePrompt, onOpen, onGenerate, generateBlocked }) {
-  const scriptPrompt = scriptShotPrompt(shot);
-  // Typed text until saved; otherwise the saved prompt, else the script's own wording (which follows script edits).
-  const [typed, setTyped] = useState(null);
-  const text = typed ?? savedPrompt ?? scriptPrompt;
-  const [dropped, setDropped] = useState([]);
-  const { prompt, chips, referenceFiles } = useMemo(
-    () => composeShotPrompt({ title, shot, text, worldStyle, characters: cast.characters, places: cast.places, dropped }),
-    [title, shot, text, worldStyle, cast.characters, cast.places, dropped],
-  );
-  const over = text.length > FILM_SHOT_PROMPT_MAX;
-  const saveText = () => {
-    if (over || typed == null || text === (savedPrompt ?? scriptPrompt)) { if (!over) setTyped(null); return; }
-    onSavePrompt(!text.trim() || text === scriptPrompt ? null : text);
-  };
-  const toggleChip = (id) => setDropped((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
-  const open = (kind) => onGenerate(kind, prompt, shot, kind === 'image' ? referenceFiles : []);
-  return (
-    <details className="rounded border border-port-border/80 bg-port-bg/40 p-2" onToggle={(event) => { if (event.currentTarget.open) onOpen(); }}>
-      <summary className="cursor-pointer text-xs font-medium text-port-text">Prepare a frame or clip</summary>
-      <label className="mt-2 block text-[11px] text-port-text-muted" htmlFor="film-prompt">Visual prompt for this shot</label>
-      <textarea
-        className="my-1.5 w-full rounded border border-port-border bg-port-bg p-2 text-xs leading-relaxed"
-        rows={4}
-        id="film-prompt"
-        value={text}
-        aria-invalid={over}
-        onChange={(event) => setTyped(event.target.value)}
-        onBlur={saveText}
-      />
-      {over && (
-        <p role="alert" className="text-[11px] text-port-error">
-          This prompt is {text.length} characters; the limit is {FILM_SHOT_PROMPT_MAX}. It is not saved until it is shorter.
-        </p>
-      )}
-      {chips.length > 0 && (
-        <div className="mb-1.5 space-y-1">
-          <p className="text-[11px] text-port-text-muted">Added to the prompt from your work. Click to leave one out.</p>
-          <ul className="flex flex-wrap gap-1" aria-label="Prompt additions">
-            {chips.map((chip) => (
-              <li key={chip.id}>
-                <button
-                  type="button"
-                  aria-pressed={!chip.dropped}
-                  title={chip.text}
-                  className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'opacity-60 line-through' : ''}`}
-                  onClick={() => toggleChip(chip.id)}
-                >
-                  {chip.label}: {chip.text.length > 40 ? `${chip.text.slice(0, 40)}…` : chip.text}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <label className="block text-[11px] text-port-text-muted" htmlFor="film-prompt-sent">Sent to the generator</label>
-      <textarea
-        id="film-prompt-sent"
-        readOnly
-        className="my-1.5 w-full rounded border border-port-border bg-port-bg/60 p-2 text-xs leading-relaxed text-port-text-muted"
-        rows={3}
-        value={prompt}
-      />
-      {referenceFiles.length > 0 && (
-        <p className="mb-1.5 text-[11px] text-port-text-muted">
-          Image Gen opens with {plural(referenceFiles.length, 'reference sheet')} loaded.
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" disabled={generateBlocked || !prompt.trim()} className="port-studio-btn" onClick={() => open('image')}>
-          Open Image Gen
-        </button>
-        <button type="button" disabled={generateBlocked || !prompt.trim()} className="port-studio-btn port-studio-btn-primary" onClick={() => open('video')}>
-          Open Video Gen
-        </button>
-        <button
-          type="button"
-          className="port-studio-btn"
-          disabled={savedPrompt == null && text === scriptPrompt}
-          onClick={() => { setTyped(null); onSavePrompt(null); }}
-        >
-          Reset to script
-        </button>
-        {generateBlocked && <span className="text-[11px] text-port-text-subtle">Save the script first to open a generator.</span>}
-      </div>
-    </details>
-  );
-}
 
 function cueSheet(plan) {
   return plan.scenes.flatMap((shot) => shot.blocks.filter((line) => line.name).map((line) =>
     `${time(shot.startSec)} – ${time(shot.endSec)}   ${line.name}\n${line.text}`)).join('\n\n');
 }
 
-function FilmGuidePanel() {
-  return (
-    <div className="space-y-2 text-xs text-port-text-muted">
-      <p className="font-medium text-port-text">Timing a screenplay</p>
-      <p>
-        Start scenes with <code>INT.</code> or <code>EXT.</code> and place{' '}
-        <code>[[SHOT A1 10s | Wide on the doorway]]</code> above the action. Give each shot a unique ID.
-      </p>
-      <p>
-        Add <code>[[SOUND Floorboards creak]]</code> for sound direction. Put a speaker in capitals above their lines and add <code>(V.O.)</code> for narration.
-      </p>
-      <p>
-        Keep gallery takes across visits with <code>[[TAKE doorway.mp4 | First pass]]</code> under the shot note. Add <code>| approved</code> or <code>| rejected</code> after the label to record your review.
-      </p>
-      <p>
-        Use the <strong>Film Look</strong> and <strong>Effects</strong> tabs to grade the whole film or individual shots, and add start/end transitions, wipes, fades, or mid-shot effects.
-      </p>
-    </div>
-  );
-}
-
-function FilmStagePanel({
-  shot, take, src, scenes, duration, posters, position, read, onOpenEditor,
-  activeLook, lookEnabled, onToggleLook,
-  videoRef, stageMediaRef, sync, error, setError, onTryFiles, previz3d,
-}) {
-  const figureRef = useRef(null);
-  const [videoReady, setVideoReady] = useState(false);
-  useEffect(() => { setVideoReady(false); }, [src]);
-  const clock = useMemo(() => ({ read, playing: position.playing }), [read, position.playing]);
-  const frameAt = useCallback(() => read().t * FILM_FPS, [read]);
-  const hasAnyLook = Boolean(activeLook);
-
-  return (
-    <div className="flex h-full min-h-0 flex-col bg-port-bg/30" {...noPointerFocusSurfaceProps}>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border/60 px-2.5 py-1 text-[11px] text-port-text-muted">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 font-mono font-semibold text-port-accent">
-            S{shot.section} · {shot.sceneId}
-          </span>
-          <h3 className="min-w-0 truncate text-xs font-semibold text-port-text" title={shot.heading}>
-            {shot.heading}
-          </h3>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div role="group" aria-label="Stage view" className="inline-flex flex-wrap gap-0.5">
-            <button type="button" className="port-studio-btn" onClick={onOpenEditor}>Shot editor</button>
-            <button type="button" className={`port-studio-btn px-1.5 ${previz3d.on ? '' : 'port-studio-btn-primary'}`} aria-pressed={!previz3d.on} onClick={() => previz3d.setOn(false)}>Take</button>
-            <button type="button" className={`port-studio-btn px-1.5 ${previz3d.on ? 'port-studio-btn-primary' : ''}`} aria-pressed={previz3d.on} onClick={() => previz3d.setOn(true)}>
-              <Box size={12} aria-hidden="true" />3D
-            </button>
-            {previz3d.on && (
-              <button type="button" className={`port-studio-btn px-1.5 ${previz3d.orbit ? 'port-studio-btn-primary' : ''}`} aria-pressed={previz3d.orbit} title="Look around the set; the shot's camera stays as framed" onClick={() => previz3d.setOrbit(!previz3d.orbit)}>
-                <Orbit size={12} aria-hidden="true" />Orbit
-              </button>
-            )}
-          </div>
-          {hasAnyLook && !previz3d.on && <PreviewFilmLook enabled={lookEnabled} onToggle={onToggleLook} />}
-          <span className="font-mono tabular-nums">
-            {time(shot.startSec)} – {time(shot.endSec)}
-          </span>
-        </div>
-      </div>
-
-      {previz3d.on ? (
-        <>
-          <div ref={stageMediaRef} className="flex min-h-0 flex-1 flex-col">
-            <FilmPrevizView
-              model={previz3d.model}
-              setNotes={previz3d.setNotes}
-              duration={duration}
-              position={position}
-              read={read}
-              orbit={previz3d.orbit}
-              onBuildShot={previz3d.onBuildShot}
-              frameAspect={previz3d.frameAspect}
-            />
-          </div>
-          <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
-            <ScriptLines shot={shot} compact />
-          </div>
-        </>
-      ) : src ? (
-        <>
-          <div ref={stageMediaRef} className="flex min-h-0 flex-1 flex-col">
-            <FilmLookFrame
-              look={lookEnabled ? activeLook : null}
-              frame={Math.round(position.t * FILM_FPS)}
-              frameAt={frameAt}
-              playing={position.playing}
-              className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black"
-            >
-              <figure ref={figureRef} data-preview-picture className="relative flex h-full w-full items-center justify-center">
-                {take.video ? (
-                  <video
-                    key={src}
-                    ref={videoRef}
-                    src={src}
-                    data-ready={videoReady ? 'true' : undefined}
-                    playsInline
-                    muted
-                    className="h-full w-full object-contain"
-                    aria-label={take.name}
-                    onLoadedMetadata={(e) => sync(e.currentTarget, shot.startSec)}
-                    onLoadedData={() => setVideoReady(true)}
-                    onCanPlay={() => setVideoReady(true)}
-                    onSeeked={() => setVideoReady(true)}
-                    onError={() => setError('This clip could not be opened.')}
-                  >
-                    <track kind="captions" />
-                  </video>
-                ) : (
-                  <img
-                    src={src}
-                    data-shown="true"
-                    className="h-full w-full object-contain"
-                    alt={take.name}
-                    onError={() => setError('This frame could not be opened.')}
-                  />
-                )}
-              </figure>
-              <CutEffectOverlay scenes={scenes} posters={posters} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
-              <WipeOverlay scenes={scenes} figureRef={figureRef} clock={clock} posters={posters} time={position.t} endSec={duration} fps={FILM_FPS} />
-              <TransitionGlitch scenes={scenes} figureRef={figureRef} clock={clock} time={position.t} endSec={duration} fps={FILM_FPS} />
-            </FilmLookFrame>
-          </div>
-          <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
-            <ScriptLines shot={shot} compact />
-          </div>
-        </>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col justify-between overflow-y-auto p-4">
-          <div className="mx-auto my-auto w-full max-w-xl space-y-3">
-            <ScriptLines shot={shot} />
-            <div className="pt-1">
-              <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
-                Drop or pick frame / clip
-              </FilePickerButton>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {error && (
-        <p role="alert" className="shrink-0 border-t border-port-error/40 bg-port-error/10 px-3 py-1 text-xs text-port-error">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null }) {
-  const [filter, setFilter] = useState('all');
-  const current = useRef(null);
-  useEffect(() => {
-    const row = current.current;
-    const list = row?.closest('ol');
-    if (!list) return;
-    const bounds = list.getBoundingClientRect();
-    const item = row.getBoundingClientRect();
-    if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
-    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
-  }, [shot.sceneId, filter]);
-  // Status counts saved takes only, so the filter, the chip and the library bar agree. Local auditions never count.
-  const statuses = useMemo(() => new Map(scenes.map(item => [item.sceneId, filmShotStatus(item)])), [scenes]);
-  const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
-  const matches = scenes.filter(item => {
-    const status = statuses.get(item.sceneId);
-    if (filter === 'picture') return status !== 'none';
-    if (filter === 'voice') return item.narration.length || item.dialogue.length;
-    return filter === 'all' || filter === status;
-  });
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
-        <span className="text-[11px] tabular-nums text-port-text-muted">
-          {plural(plan.sections.length, 'scene')} · {plural(scenes.length, 'shot')} · {time(plan.duration)}
-        </span>
-        <ShotStepper
-          scenes={scenes}
-          time={position.t}
-          onSeek={(t) => {
-            const next = scenes.findLast((scene) => scene.startSec <= t);
-            if (next) select(next);
-          }}
-        />
-      </div>
-
-      {scenes.some((scene) => scene.estimated) && (
-        <p className="shrink-0 border-b border-port-warning/30 bg-port-warning/10 px-2 py-1 text-[11px] text-port-warning">
-          Provisional 8s timing on unnoted scenes.
-        </p>
-      )}
-
-      <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
-      {stills && <FilmStillsBatch {...stills} scenes={scenes} onOpenShot={select} />}
-      <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
-        <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
-          <option value="all">All shots ({scenes.length})</option>
-          <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
-          {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
-          <option value="voice">Voice</option>
-        </select>
-      </label>
-      <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
-        {matches.map((item) => {
-          const active = item.sceneId === shot.sceneId;
-          const status = statuses.get(item.sceneId);
-          const fxCount = shotEffects(item, FILM_EFFECT_OPTIONS).length;
-          const hasOwnLook = item.filmLook != null;
-          return (
-            <li key={item.sceneId} className="flex min-w-0 items-center">
-              <button
-                type="button"
-                ref={active ? current : null}
-                onClick={() => select(item)}
-                aria-current={active ? 'true' : undefined}
-                className={`grid min-h-8 min-w-0 flex-1 grid-cols-[auto_auto_1fr_auto] items-center gap-2 px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11 ${
-                  active ? 'bg-port-accent/15 text-port-text' : 'hover:bg-port-border/30 text-port-text'
-                }`}
-              >
-                <span className="grid h-7 w-10 place-items-center overflow-hidden rounded bg-port-bg">
-                  {posters.has(item.sceneId) ? <MediaImage thumbnail src={posters.get(item.sceneId)} loading="lazy" alt="" className="h-full w-full object-cover" /> : <Clapperboard size={14} aria-hidden="true" />}
-                </span>
-                <span className="font-mono text-[11px] tabular-nums text-port-accent">{time(item.startSec)}</span>
-                <span className="min-w-0 truncate" title={`${item.sceneId} · ${item.direction || item.heading}`}>
-                  <strong className="font-semibold">{item.sceneId}</strong> · {item.direction || item.heading}
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  {rendering.has(item.sceneId) && (
-                    <Loader2 size={11} className="animate-spin text-port-accent" title="Rendering a still" aria-label="Rendering a still" />
-                  )}
-                  {fxCount > 0 && (
-                    <span className="inline-flex items-center gap-0.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent" title={`${plural(fxCount, 'effect')}`}>
-                      <Zap size={9} aria-hidden="true" />{fxCount}
-                    </span>
-                  )}
-                  {hasOwnLook && (
-                    <Aperture size={10} className="text-port-accent" title="Custom shot film look" aria-hidden="true" />
-                  )}
-                  {blockedShots.has(item.sceneId) && (
-                    <Box size={10} className="text-port-accent" title="Blocked in 3D" aria-label="Blocked in 3D" />
-                  )}
-                  <span className={`rounded px-1 text-[10px] ${status === 'none' ? 'bg-port-border/40 text-port-text-muted' : status.endsWith('approved') ? 'bg-port-success/15 text-port-success' : 'bg-port-accent/15 text-port-accent'}`}>
-                    {filmShotStatusLabel(status)}
-                  </span>
-                </span>
-              </button>
-              <button type="button" className="port-studio-btn mr-1 shrink-0" onClick={() => onOpenEditor(item)}
-                title="Open shot editor" aria-label={`Review takes for shot ${item.number}`}>
-                <FilmIcon size={13} aria-hidden="true" />{plural(item.takes.length, 'take')}
-              </button>
-            </li>
-          );
-        })}
-        {!matches.length && <li className="p-2 text-xs text-port-text-muted">No shots match this filter.</li>}
-      </ol>
-
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-port-border/60 p-1.5">
-        {lines && (
-          <button type="button" className="port-studio-btn" onClick={() => downloadBlob(lines, 'Read-through.txt', 'text/plain')}>
-            Voice cues
-          </button>
-        )}
-        <FilePickerButton
-          className="port-studio-btn"
-          accept="audio/*"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            if (!file) return;
-            preview(0);
-            setRecording(file);
-          }}
-        >
-          Try narration
-        </FilePickerButton>
-        {recording && (
-          <button
-            className="port-studio-btn max-w-full truncate"
-            type="button"
-            title={`Remove ${recording.name}`}
-            onClick={() => { preview(read().t); setRecording(null); }}
-          >
-            Remove {recording.name}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
-  return (
-    <div className="space-y-2.5">
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*" onChange={onTryFiles}>
-            Try frames or clips
-          </FilePickerButton>
-          {take && (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <label htmlFor="film-take" className="shrink-0 text-xs text-port-text-muted">Take</label>
-              <select
-                id="film-take"
-                className="min-h-7 min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 text-xs pointer-coarse:min-h-11"
-                value="0"
-                onChange={(event) => {
-                  const index = Number(event.target.value);
-                  changeTakes([choices[index], ...choices.filter((_, i) => i !== index)]);
-                }}
-              >
-                {choices.map((item, i) => <option key={i} value={i}>{item.name}</option>)}
-              </select>
-            </div>
-          )}
-        </div>
-        {choices.length > 1 && (
-          <div className="flex flex-wrap gap-1">
-            {choices.map((item, i) => (
-              <button
-                key={`${item.name}-${i}`}
-                type="button"
-                aria-pressed={i === 0}
-                className={`port-studio-btn text-[11px] ${i === 0 ? 'port-studio-btn-primary' : ''}`}
-                onClick={() => changeTakes([choices[i], ...choices.filter((_, idx) => idx !== i)])}
-              >
-                {item.name}
-              </button>
-            ))}
-          </div>
-        )}
-        {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
-          <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
-        )}
-        {take?.file && onKeep && (
-          <button type="button" className="port-studio-btn" onClick={() => onKeep(take)}>Keep this take</button>
-        )}
-        {take && !take.file && take.filename && onReview && (
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Review ${take.name}`}>
-            {['approved', 'rejected'].map((review) => (
-              <button
-                key={review}
-                type="button"
-                aria-pressed={take.review === review}
-                className={`port-studio-btn text-[11px] ${take.review === review ? 'port-studio-btn-primary' : ''}`}
-                onClick={() => onReview(take, take.review === review ? null : review)}
-              >
-                {review === 'approved' ? 'Approve' : 'Reject'}
-              </button>
-            ))}
-            {take.review && <span className="text-[11px] text-port-text-muted">Marked {take.review} in the script.</span>}
-          </div>
-        )}
-        <p className="text-[11px] text-port-text-subtle">
-          Local files stay for this visit unless you keep them; short clips hold their final frame.
-        </p>
-      </div>
-
-      {onGenerate && <ShotPrompt key={shot.sceneId} shot={shot} onGenerate={onGenerate} generateBlocked={generateBlocked} {...promptContext} />}
-    </div>
-  );
-}
 
 function FilmCastPane({ workId, title, loaded, onLoad }) {
   if (!loaded) {
@@ -546,7 +83,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
-  development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null,
+  development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
@@ -564,7 +101,6 @@ export default function FilmWorkspace({
   const stageMediaRef = useRef(null);
   const internalPlayingShot = useRef(null);
   const playingShot = playingShotRef || internalPlayingShot;
-  const stillJobs = useFilmStillJobs(workId);
   const stillsRevision = drafts.find((item) => item.id === activeDraftId) || null;
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
@@ -619,7 +155,9 @@ export default function FilmWorkspace({
   }, [castTabActive, castLoaded, onLoadCast]);
 
   const audioUrl = useFileObjectUrl(recording);
-  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks, loopShot);
+  const clipStarts = useMemo(() => Object.fromEntries(Object.entries(finishing.shots ?? {})
+    .filter(([, entry]) => entry?.clipStartSec > 0).map(([id, entry]) => [id, entry.clipStartSec])), [finishing.shots]);
+  const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, soundtrack.tracks, loopShot, clipStarts);
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [track.role, !!playback.trackErrors[track.filename]]));
   const rawShot = ready && !staleShot ? playback.shot : null;
   const shot = rawShot ? (filmProject.scenes.find((item) => item.sceneId === rawShot.sceneId) || rawShot) : null;
@@ -776,7 +314,7 @@ export default function FilmWorkspace({
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
           stills={{
-            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add,
+            workId, revision: stillsRevision, stableIds, onQueued: stillJobs.add, failed: stillJobs.failed, loadError: stillJobs.loadError,
             blocked: dirty || saving || disabled || !stillsRevision?.contentHash ? 'Save the script before rendering stills.' : null,
           }}
         />
@@ -815,6 +353,8 @@ export default function FilmWorkspace({
           lookEnabled={stageLookOn}
           onToggleLook={() => setStageLookOn((on) => !on)}
           videoRef={playback.video}
+          clipVolume={finishing.shots[shot.sceneId]?.clipVolume ?? 0}
+          clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
           stageMediaRef={stageMediaRef}
           sync={playback.sync}
           error={playback.error}
@@ -915,6 +455,8 @@ export default function FilmWorkspace({
           shot={shot}
           take={take}
           choices={choices}
+          savedFinishing={finishing.shots[shot.sceneId]}
+          onPatchFinishing={finishing.available ? finishing.patchShot : null}
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
           onUseDefault={disabled ? null : setDefaultTake}

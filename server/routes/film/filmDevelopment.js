@@ -12,6 +12,7 @@ import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { uploadSingle } from '../../lib/multipart.js';
+import { resolveDevArtifactThumbnail } from '../../lib/devArtifacts/devArtifactThumbnail.js';
 import {
   FILM_DEVELOPMENT_TYPES,
   filmDevelopmentFileQuerySchema,
@@ -101,9 +102,10 @@ router.post('/works/:id/development', developmentUpload, asyncHandler(async (req
 }));
 
 router.get('/works/:id/development/:artifactId/file', asyncHandler(async (req, res) => {
-  const { version, download } = validateRequest(filmDevelopmentFileQuerySchema, req.query || {});
+  const { version, download, size } = validateRequest(filmDevelopmentFileQuerySchema, req.query || {});
   const { path, mimeType, filename } = await resolveFilmDevelopmentDownload(req.params.id, req.params.artifactId, version ?? null);
   if (!existsSync(path)) throw new ServerError('The development file is not on this machine', { status: 404, code: 'DEV_ARTIFACT_FILE_MISSING' });
+  const thumb = size === 'thumb' && !download ? await resolveDevArtifactThumbnail(path, mimeType) : null;
   res.setHeader('Content-Security-Policy', cspFor(mimeType));
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -112,8 +114,8 @@ router.get('/works/:id/development/:artifactId/file', asyncHandler(async (req, r
   if (download) res.attachment(filename);
   // Markdown is shown as text (a browser would otherwise download it); the
   // editor renders it itself without ever interpreting embedded HTML.
-  res.type(mimeType === 'text/markdown' ? 'text/plain; charset=utf-8' : (mimeType === 'text/html' ? 'text/html; charset=utf-8' : mimeType));
-  res.sendFile(path, { dotfiles: 'deny' });
+  res.type(thumb ? thumb.mimeType : mimeType === 'text/markdown' ? 'text/plain; charset=utf-8' : (mimeType === 'text/html' ? 'text/html; charset=utf-8' : mimeType));
+  res.sendFile(thumb ? thumb.path : path, { dotfiles: 'deny' });
 }));
 
 router.patch('/works/:id/development/:artifactId', asyncHandler(async (req, res) => {

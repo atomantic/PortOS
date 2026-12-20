@@ -78,6 +78,7 @@ export const PEER_API_SURFACE = Object.freeze([
   // Static asset mounts the sync workers pull bytes from.
   { prefix: '/data/images/', methods: READ },
   { prefix: '/data/image-thumbnails/', methods: READ },
+  { prefix: '/data/image-covers/', methods: READ },
   { prefix: '/data/image-refs/', methods: READ },
   { prefix: '/data/videos/', methods: READ },
   { prefix: '/data/video-thumbnails/', methods: READ },

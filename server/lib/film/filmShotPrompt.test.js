@@ -16,13 +16,16 @@ describe('film shot prompt', () => {
   });
 
   it('composes style, place and cast around the director text with reference sheets', () => {
-    const { prompt, chips, referenceFiles } = composeShotPrompt(base);
+    const { prompt, additions, chips, referenceFiles, references } = composeShotPrompt(base);
     expect(prompt).toContain('Film noir.');
     expect(prompt).toContain('a narrow galley');
     expect(prompt).toContain('Aria Reyes: tall, grey coat');
     expect(prompt.endsWith('A pot on the stove')).toBe(true);
     expect(chips.map((chip) => chip.id)).toEqual(expect.arrayContaining(['scene-style', 'scene-setting', 'char:c1']));
     expect(referenceFiles).toEqual(['aria-sheet.png']);
+    expect(references).toEqual([{ name: 'Aria Reyes', filename: 'aria-sheet.png' }]);
+    // The additions are the labelled parts of the prompt itself, as the batch sends them.
+    expect(additions.map((addition) => addition.id)).toEqual(expect.arrayContaining(['scene-style', 'scene-featuring']));
   });
 
   it('leaves a dropped chip out of the prompt and the references', () => {

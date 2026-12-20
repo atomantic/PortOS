@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
 import MusicVideoProjectCard from './MusicVideoProjectCard.jsx';
 import { summarizeMusicVideoProject } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
 import { autopilotStatus, deriveNextAction, deriveStages, describeProjectStatus } from '../../lib/musicVideoStages.js';
@@ -97,11 +98,15 @@ describe('MusicVideoProjectCard', () => {
   it('renders richly detailed metadata and configuration options', () => {
     const onSelect = vi.fn();
     render(
-      <MusicVideoProjectCard
-        project={BASE_PROJECT}
-        trackLabel="Synth Dreams"
-        onSelect={onSelect}
-      />,
+      <MemoryRouter>
+        <MusicVideoProjectCard
+          project={BASE_PROJECT}
+          trackLabel="Synth Dreams"
+          trackLinkable
+          universeNames={new Map([['neon-city', 'Neon City']])}
+          onSelect={onSelect}
+        />
+      </MemoryRouter>,
     );
 
     // Title and version
@@ -112,10 +117,10 @@ describe('MusicVideoProjectCard', () => {
     // Mode and stage
     expect(screen.getByText(/Autopilot/i)).toBeInTheDocument();
     expect(screen.getByText(/Stage:/i)).toBeInTheDocument();
-    expect(screen.getByText('neon-city')).toBeInTheDocument();
+    expect(screen.getByText('Neon City').closest('a')).toHaveAttribute('href', '/universes/neon-city');
 
     // Audio & analysis
-    expect(screen.getByText('Synth Dreams')).toBeInTheDocument();
+    expect(screen.getByText('Synth Dreams').closest('a')).toHaveAttribute('href', '/music/tracks/' + BASE_PROJECT.trackId);
     expect(screen.getByText('128 BPM')).toBeInTheDocument();
     expect(screen.getByText('Vocal Stem')).toBeInTheDocument();
     expect(screen.getByText('MIDI')).toBeInTheDocument();
@@ -131,6 +136,14 @@ describe('MusicVideoProjectCard', () => {
 
     // Scene stats
     expect(screen.getByText(/2 scenes · 1 clip/i)).toBeInTheDocument();
+  });
+
+  it('loads the card frame and poster as thumbnails', () => {
+    const frame = render(<MusicVideoProjectCard project={{ ...BASE_PROJECT, preview: { kind: 'image', source: 'frame', src: '/data/images/example.png', label: 'Frame' } }} onSelect={vi.fn()} />);
+    expect(screen.getByAltText('Cyber Horizon frame').getAttribute('src')).toBe('/data/image-thumbnails/example.webp');
+    frame.unmount();
+    render(<MusicVideoProjectCard project={{ ...BASE_PROJECT, preview: { kind: 'video', source: 'draft', jobId: 'job-1', poster: '/data/video-thumbnails/job-1.jpg', label: 'Draft' } }} onSelect={vi.fn()} />);
+    expect(screen.getByAltText('Cyber Horizon preview').getAttribute('src')).toBe('/data/video-poster-thumbnails/job-1.webp');
   });
 
   it('offers the footer as the single project entry on every preview surface', () => {

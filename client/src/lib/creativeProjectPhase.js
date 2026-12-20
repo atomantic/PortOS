@@ -10,6 +10,7 @@ import { MUSIC_VIDEO_STAGES } from './musicVideoStageProgress.js';
 import { STEPS, isStorySessionComplete } from './storyBuilderSteps.js';
 import { isThreadOverdue, threadNextLine } from './brainThreads.js';
 import { canonicalThreadRefKind, threadRefUrl } from './threadRefKinds.js';
+import { filmLibrarySummary } from './filmLibrarySummary.js';
 
 export const CREATIVE_SUITES = Object.freeze({
   'music-video': 'Music Video',
@@ -142,4 +143,10 @@ export function buildCreativeRows(sources, threads = null, now = Date.now()) {
     }
   }
   return rows.sort((a, b) => b.waiting - a.waiting || b.overdue - a.overdue || timeOf(b.project) - timeOf(a.project));
+}
+
+/** A Film row's poster and progress line from its saved summary; null for a work without one. */
+export function creativeFilmGlance(project) {
+  const film = filmLibrarySummary(project?.film);
+  return film ? { poster: film.poster, detail: film.detail } : null;
 }

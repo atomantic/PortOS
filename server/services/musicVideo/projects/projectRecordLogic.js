@@ -409,6 +409,9 @@ export function applyProjectPatch(project, patch) {
       delete cue.suspect;
       delete cue.silentWords;
     }
+    // A director who retimes the line has listened to it: the check's "could not confirm" mark no longer applies.
+    if (previous?.unconfirmed && (previous.text !== cue.text || previous.startSec !== cue.startSec || previous.endSec !== cue.endSec
+      || JSON.stringify(previous.words) !== JSON.stringify(cue.words))) delete cue.unconfirmed;
     return cue;
   }) : null;
   const timedPatch = {

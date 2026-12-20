@@ -13,7 +13,7 @@
  * rows (24 h retention) so the board's Renders strip survives a reload (#24583).
  */
 
-import { listJobs } from '../mediaJobQueue/index.js';
+import { listJobs, holdForJob, transientRetryHoldUntil } from '../mediaJobQueue/index.js';
 import { isRemoteMediaJob } from '../mediaJobQueue/remoteMediaJob.js';
 import { mediaJobExecutionLane } from '../../lib/generationModes.js';
 
@@ -26,6 +26,18 @@ function videoJobLabel(job) {
   return mediaJobExecutionLane({ kind: job.kind, mode: job.params?.mode }) === 'cloud' ? job.params.mode : 'local';
 }
 
+// What keeps a waiting render from starting, for the board's Renders strip (#24705): the hold's
+// id (the Resume target) and its fixed cause text, and the instant a busy provider's retry is parked
+// until. Ids, fixed text and times only; no prompt text.
+function waitingFields(job) {
+  const hold = holdForJob(job);
+  const retryAt = transientRetryHoldUntil(job);
+  return {
+    ...(hold ? { held: { holdId: hold.id, cause: hold.cause } } : {}),
+    ...(retryAt ? { waitingUntil: new Date(retryAt).toISOString() } : {}),
+  };
+}
+
 export function listInFlightSceneJobs(projectId) {
   const out = [];
   for (const job of listJobs()) {
@@ -33,14 +45,14 @@ export function listInFlightSceneJobs(projectId) {
     const lane = LANE_BY_KIND[job.kind];
     const tag = job.params?.musicVideo;
     if (!lane || tag?.projectId !== projectId) continue;
-    const label = lane === 'video' ? { label: videoJobLabel(job) } : {};
+    const extra = { ...(lane === 'video' ? { label: videoJobLabel(job) } : {}), ...waitingFields(job) };
     // One sequence clip (#14241) is in flight on every scene it covers.
     if (!tag.sceneId) {
-      for (const span of tag.sequence?.spans || []) out.push({ jobId: job.id, lane, sceneId: span.sceneId, status: job.status, ...label });
+      for (const span of tag.sequence?.spans || []) out.push({ jobId: job.id, lane, sceneId: span.sceneId, status: job.status, ...extra });
       continue;
     }
     // An end-frame render (#11173) restores into the board's end-frame lane.
-    out.push({ jobId: job.id, lane: lane === 'image' && tag.slot === 'end' ? 'endImage' : lane, sceneId: tag.sceneId, status: job.status, ...label });
+    out.push({ jobId: job.id, lane: lane === 'image' && tag.slot === 'end' ? 'endImage' : lane, sceneId: tag.sceneId, status: job.status, ...extra });
   }
   return out;
 }

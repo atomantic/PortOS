@@ -87,6 +87,7 @@ const untimed = (cue) => {
   const rest = { ...cue, startSec: null, endSec: null, matched: 0 };
   delete rest.words;
   delete rest.suspect;
+  delete rest.unconfirmed;
   return rest;
 };
 
@@ -119,6 +120,7 @@ export function spreadVocableCues(cues, stemPcm, durationSec, sampleRate = 16000
         const words = wordsOverSpans(cue.text, spans);
         const next = { ...cue, words, matched: 0, startSec: words[0].startSec, endSec: words.at(-1).endSec };
         delete next.suspect;
+        delete next.unconfirmed;
         out[index + offset] = next;
       });
     }

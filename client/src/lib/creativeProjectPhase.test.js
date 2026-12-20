@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCreativeRows, creativeNextStepText, creativeProjectPath, creativeProjectPhase, creativeProjectStatusLabel,
+  buildCreativeRows, creativeFilmGlance, creativeNextStepText, creativeProjectPath, creativeProjectPhase, creativeProjectStatusLabel,
   indexThreadsByRecord, threadForProject,
 } from './creativeProjectPhase.js';
 
@@ -129,5 +129,16 @@ describe('threads by record', () => {
     expect(rows.map((r) => r.project.id)).toEqual(['f-old', 'i-wait', 's-new']);
     expect(rows.map((r) => r.overdue)).toEqual([true, false, false]);
     expect(rows.map((r) => r.waiting)).toEqual([true, true, false]);
+  });
+});
+
+describe('creativeFilmGlance', () => {
+  it('gives the poster path and a picture-coverage line, and nothing without a summary', () => {
+    const film = { shots: 12, runtimeSec: 60, poster: 'a b.png', byStatus: { none: 4, still: 8 } };
+    expect(creativeFilmGlance({ film })).toEqual({ poster: '/data/images/a%20b.png', detail: '8 of 12 shots have a picture' });
+    expect(creativeFilmGlance({ film: { ...film, shots: 1, byStatus: { none: 0, still: 1 } } }).detail).toBe('1 of 1 shot has a picture');
+    expect(creativeFilmGlance({ film: { ...film, poster: null } }).poster).toBeNull();
+    expect(creativeFilmGlance({})).toBeNull();
+    expect(creativeFilmGlance({ film: { shots: 0, runtimeSec: 0 } })).toBeNull();
   });
 });

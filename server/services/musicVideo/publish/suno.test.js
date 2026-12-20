@@ -6,9 +6,8 @@ const SONG = '12345678-abcd-4abc-8abc-123456789abc';
 const SONG_URL = `https://suno.com/song/${SONG}`;
 const LANDED = '87654321-dcba-4cba-8cba-cba987654321';
 
-// A song page: `marks` is what markSunoSongMenu finds; the Publish dialog
-// opens on the marked button's click and the run stops there.
-const fakePage = ({ url = SONG_URL, marks = true } = {}) => {
+// Stop at the dialog wait. A click before Suno handles events leaves the toggle closed.
+const fakePage = ({ url = SONG_URL, marks = true, ignoredClicks = 0, missingPublish = false } = {}) => {
   const calls = { marked: [], clicked: [] };
   return {
     calls,
@@ -22,8 +21,15 @@ const fakePage = ({ url = SONG_URL, marks = true } = {}) => {
     locator: (sel) => {
       const node = {
         count: async () => 1,
-        click: async () => { calls.clicked.push(sel); },
-        waitFor: async () => { throw new Error('stop here'); },
+        click: async () => {
+          calls.clicked.push(sel);
+          if (missingPublish && sel === '[role=menuitem]:visible') throw new Error('Publish unavailable');
+        },
+        waitFor: async () => {
+          if (sel === '[role=dialog]') throw new Error('stop here');
+          if (sel !== '[data-portos-song-menu]:not([aria-expanded="false"])') throw new Error('unexpected selector');
+          if (calls.clicked.length <= ignoredClicks) throw Object.assign(new Error('closed'), { name: 'TimeoutError' });
+        },
         filter: () => node,
         first: () => node,
       };
@@ -44,6 +50,25 @@ describe('Suno prepare', () => {
     await expect(sunoAdapter.prepare(page, { songUrl: `https://suno.com/song/${SONG}` })).rejects.toThrow(/stop here/);
     expect(page.calls.marked).toEqual([SONG]);
     expect(page.calls.clicked[0]).toBe('[data-portos-song-menu]');
+  });
+
+  it('retries a click lost before Suno handles it, then selects Publish only once', async () => {
+    const page = fakePage({ ignoredClicks: 1 });
+    await expect(sunoAdapter.prepare(page, { songUrl: SONG_URL })).rejects.toThrow(/stop here/);
+    expect(page.calls.clicked).toEqual(['[data-portos-song-menu]', '[data-portos-song-menu]', '[role=menuitem]:visible']);
+  });
+
+  it('identifies a stuck toggle without ever clicking a menu item', async () => {
+    const page = fakePage({ ignoredClicks: Infinity });
+    await expect(sunoAdapter.prepare(page, { songUrl: SONG_URL })).rejects.toThrow(/open the song menu .*stayed closed/);
+    expect(page.calls.clicked.length).toBeGreaterThan(1);
+    expect(new Set(page.calls.clicked)).toEqual(new Set(['[data-portos-song-menu]']));
+  });
+
+  it('does not retry a missing Publish action once the menu opened', async () => {
+    const page = fakePage({ missingPublish: true });
+    await expect(sunoAdapter.prepare(page, { songUrl: SONG_URL })).rejects.toThrow(/open the Publish dialog .*Publish unavailable/);
+    expect(page.calls.clicked).toEqual(['[data-portos-song-menu]', '[role=menuitem]:visible']);
   });
 
   it('uses the song the page landed on when the link redirected', async () => {

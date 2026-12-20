@@ -44,6 +44,8 @@ vi.mock('../components/ui/Toast', () => ({
   default: Object.assign(vi.fn(), { error: toastError, success: vi.fn() }),
 }));
 
+vi.mock('../services/apiWritersRoom.js', () => ({ getWritersRoomWork: vi.fn(async () => ({ title: 'Example Film' })) }));
+
 const api = vi.hoisted(() => ({
   project: null,
   getTimelineProject: vi.fn(),
@@ -179,6 +181,19 @@ describe('Film Look from a prepared Film cut', () => {
     await act(async () => undoToastState.onUndo());
     expect(api.updateTimelineProject).toHaveBeenLastCalledWith('p1', { finishing, expectedUpdatedAt: 'u2' }, { silent: true });
     expect(await screen.findByText('Film Look from Film')).toBeInTheDocument();
+  });
+
+  it('links a cut back to the film it was prepared from', async () => {
+    api.project = project({ segments: [stillSegment], source: { kind: 'film', workId: 'wr-work-1', draftId: 'wr-draft-1', contentHash: 'a'.repeat(64), chapterId: null } });
+    await renderEditor();
+    const link = await screen.findByRole('link', { name: 'From film: Example Film' });
+    expect(link).toHaveAttribute('href', '/film/wr-work-1');
+  });
+
+  it('shows no film link for a timeline created any other way', async () => {
+    api.project = project({ segments: [stillSegment] });
+    await renderEditor();
+    expect(screen.queryByText(/From film/)).not.toBeInTheDocument();
   });
 
   it('keeps the chip when the removal fails', async () => {

@@ -1,11 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const db = vi.hoisted(() => ({ query: vi.fn(), stamp: 'a' }));
+const film = vi.hoisted(() => ({
+  rows: [{ id: 'wr-work-1', title: 'Example Film', data: { shots: [
+    { shotId: 's1', file: 'film-still.png', earlier: false },
+    { shotId: 's1', file: 'clip-3.mp4', earlier: false },
+    { shotId: 's2', file: 'old-still.png', earlier: true },
+  ] } }],
+}));
 vi.mock('../lib/db.js', () => ({ query: db.query }));
 vi.mock('../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
 vi.mock('./videoGen/history.js', () => ({
-  loadHistory: async () => [{ id: 'vid-1', filename: 'clip-1.mp4' }, { id: 'vid-2', filename: 'clip-2.mp4' }],
+  loadHistory: async () => [{ id: 'vid-1', filename: 'clip-1.mp4' }, { id: 'vid-2', filename: 'clip-2.mp4' }, { id: 'vid-3', filename: 'clip-3.mp4' }],
 }));
+vi.mock('./writersRoom/filmTakeUsage.js', () => ({ listFilmTakeUsageRows: async () => film.rows }));
 vi.mock('./videoTimeline/local.js', () => ({
   listProjects: async () => [{ id: 'tl-1', name: 'Cut A', segments: [{ videoId: 'vid-2' }] }],
 }));
@@ -139,5 +147,46 @@ describe('assertMediaDeletable', () => {
     expect(err.message).toContain('Music video "Example Song" Shot 1');
     await expect(assertMediaDeletable('image:still-a.png', { force: true })).resolves.toBeUndefined();
     await expect(assertMediaDeletable('image:unused.png')).resolves.toBeUndefined();
+  });
+});
+
+describe('Film takes', () => {
+  it('lists the picture and clip a shot uses, with a link to the shot', async () => {
+    const index = await getMediaUsageIndex();
+    expect(index['image:film-still.png']).toEqual([
+      { source: 'film', label: 'Film', id: 'wr-work-1', title: 'Example Film', role: 'Shot s1 take', href: '/film/wr-work-1/shot/s1' },
+    ]);
+    expect(index['video:vid-3']).toEqual([
+      { source: 'film', label: 'Film', id: 'wr-work-1', title: 'Example Film', role: 'Shot s1 take', href: '/film/wr-work-1/shot/s1' },
+    ]);
+  });
+
+  it('marks a take that only an earlier version lists and links to the film', async () => {
+    expect((await getMediaUsageIndex())['image:old-still.png']).toEqual([
+      { source: 'film', label: 'Film', id: 'wr-work-1', title: 'Example Film', role: 'Shot s2 take (earlier version)', href: '/film/wr-work-1' },
+    ]);
+  });
+
+  it('refuses to delete a take, naming the film and shot, unless forced', async () => {
+    for (const key of ['image:film-still.png', 'video:vid-3']) {
+      const err = await assertMediaDeletable(key).catch((e) => e);
+      expect(err).toMatchObject({ status: 409, code: 'MEDIA_IN_USE' });
+      expect(err.message).toContain('Film "Example Film" Shot s1 take');
+      expect(err.context.usages[0].href).toBe('/film/wr-work-1/shot/s1');
+      await expect(assertMediaDeletable(key, { force: true })).resolves.toBeUndefined();
+    }
+  });
+
+  it('fingerprints the work rows and their draft hashes, so filing a take rebuilds the index', async () => {
+    await getMediaUsageIndex();
+    const fingerprint = db.query.mock.calls.map(([sql]) => sql).find((sql) => sql.includes('UNION ALL'));
+    expect(fingerprint).toContain('writers_room_works');
+    expect(fingerprint).toContain('writers_room_draft_versions');
+    expect(fingerprint).toContain('content_hash');
+    film.rows = [{ ...film.rows[0], data: { shots: [...film.rows[0].data.shots, { shotId: 's3', file: 'filed-later.png', earlier: false }] } }];
+    // Same stamp: the cached index still answers until the fingerprint moves.
+    expect((await getMediaUsageIndex())['image:filed-later.png']).toBeUndefined();
+    db.stamp = `${db.stamp}-filed`;
+    expect((await getMediaUsageIndex())['image:filed-later.png']).toHaveLength(1);
   });
 });

@@ -12,11 +12,13 @@ import { listThreads } from '../../services/apiBrainThreads.js';
 import { isThreadOverdue, threadNextLine } from '../../lib/brainThreads.js';
 import { formatDateShort } from '../../lib/formatters';
 import AddToThreadButton from './AddToThreadButton';
+import DevelopedFromLinks from './DevelopedFromLinks';
 
 const RESOURCE_EVENTS = ['brain:threads:changed'];
 const STATUSES = 'open,waiting';
 
-export default function RecordThreadsStrip({ kind, id, label, className = '' }) {
+// `developedFrom` adds the "Developed from" line for a record an idea became (#24710).
+export default function RecordThreadsStrip({ kind, id, label, className = '', developedFrom = false }) {
   const ready = Boolean(kind && id);
   const { data, error, refetch } = useSocketResource(
     () => listThreads({ status: STATUSES, refKind: kind, refId: String(id) }, { silent: true }),
@@ -49,6 +51,7 @@ export default function RecordThreadsStrip({ kind, id, label, className = '' }) 
         </ul>
       )}
       {error && <span role="status" className="text-port-warning">Threads unavailable</span>}
+      {developedFrom && ready && <DevelopedFromLinks kind={kind} id={id} />}
       <AddToThreadButton
         kind={kind}
         id={id}

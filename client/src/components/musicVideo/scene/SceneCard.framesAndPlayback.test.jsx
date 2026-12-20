@@ -283,6 +283,22 @@ describe('clip playback and coverage', () => {
     expect(coverage().textContent).toContain('clip is 3.9s');
   });
 
+  // Catches Trim to clip writing a bare end through the generic patch, which leaves a gap before the next
+  // shot and never reaches a linked storyboard; the cut move closes the gap and tells the board.
+  it('trims a timed shot by moving its cut instead of patching the end', async () => {
+    const onSave = vi.fn();
+    const onEditLocal = vi.fn();
+    const onMoveEnd = vi.fn(() => Promise.resolve(true));
+    const props = { position: { index: 0 }, actions: { onSave: onSave, onEditLocal: onEditLocal, onMoveEnd: onMoveEnd } };
+    const midSong = { ...scene, startSec: 8, endSec: 12 };
+    const { container } = render(<SceneCard {...props} scene={midSong} project={{ id: 'mv-1', scenes: [midSong] }} />);
+    metadata(container.querySelector('video'), 3);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Trim to clip' })); });
+    expect(onMoveEnd).toHaveBeenCalledWith('s1', 11);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onEditLocal).not.toHaveBeenCalled();
+  });
+
   // Catches a changed tolerance, legacy absent-loop scenes no longer looping,
   // or a reversed shot being offered a loop the renderer cannot use.
   it('warns only beyond the tolerance, preserves legacy looping, and treats reverse as one pass', () => {

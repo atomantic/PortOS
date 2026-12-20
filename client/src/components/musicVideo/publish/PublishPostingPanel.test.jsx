@@ -217,7 +217,7 @@ describe('PublishPostingPanel (#9282)', () => {
     expandAll();
     const picker = within(row('X thread')).getByRole('radiogroup', { name: 'Image on the story reply (optional)' });
     expect(within(picker).getByRole('radio', { name: 'No image' })).toBeChecked();
-    expect(within(picker).getByRole('radio', { name: 'Video frame 2' }).querySelector('img')).toHaveAttribute('src', '/data/video-thumbnails/t2.jpg');
+    expect(within(picker).getByRole('radio', { name: 'Video frame 2' }).querySelector('img')).toHaveAttribute('src', '/data/video-poster-thumbnails/t2.webp');
     fireEvent.click(within(picker).getByRole('radio', { name: 'Video frame 2' }));
     expect(within(picker).getByRole('radio', { name: 'Video frame 2' })).toBeChecked();
     fireEvent.click(within(row('X thread')).getByRole('button', { name: 'Fill draft' }));

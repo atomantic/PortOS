@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  blenderEffectiveOptions, blenderShotFrameRange, blenderShotHandleRanges, normalizeBlenderHandles,
+  MUSIC_VIDEO_BLENDER_SHADOW_POOL_WARNING, blenderEffectiveOptions, blenderShotFrameRange, blenderShotHandleRanges, normalizeBlenderHandles,
 } from '../../lib/musicVideo/musicVideoBlender.js';
 import { blenderMediaPath, blenderShotDir, readBlenderJson } from './workspace.js';
 import { BLENDER_NO_OPTIONS_HASH, blenderImportsChanged, blenderOptionsHash, blenderSettingsHash, blenderShotHash, blenderSongHashes, codeModuleClosures, hashBlenderSources } from './hashing.js';
@@ -99,6 +99,9 @@ export async function countBlenderHandleFrames(owner, shotId, quality, handleRan
   return { inFrames, outFrames };
 }
 
+/** Whether the render recorded as `meta` lost shadows to a full EEVEE shadow pool. */
+export const hasShadowOverflow = (meta) => Array.isArray(meta?.warnings) && meta.warnings.includes(MUSIC_VIDEO_BLENDER_SHADOW_POOL_WARNING);
+
 /** Older records have no song hash and retain their declared contract. */
 const songChanged = (recorded, songHashes) => recorded != null && !songHashes.includes(recorded);
 
@@ -124,6 +127,8 @@ function staleReasons(meta, range, handleRanges, { fps, shotHash, settingsHash, 
   if (meta.settingsHash !== settingsHash) reasons.push('settings');
   if ((meta.optionsHash ?? BLENDER_NO_OPTIONS_HASH) !== optionsHash) reasons.push('options');
   if (songChanged(meta.songHash, songHashes)) reasons.push('song');
+  // The frames were written, but without every shadow: never current, whatever the inputs say.
+  if (hasShadowOverflow(meta)) reasons.push('shadows');
   return reasons;
 }
 
@@ -155,6 +160,7 @@ async function readQuality(owner, shot, quality, current) {
     complete,
     stale: reasons.length > 0,
     staleReasons: reasons,
+    ...(hasShadowOverflow(meta) ? { warnings: [MUSIC_VIDEO_BLENDER_SHADOW_POOL_WARNING], shadowPoolMb: Number.isInteger(meta.shadowPoolMb) ? meta.shadowPoolMb : null } : {}),
     finishedAt: meta.finishedAt || null,
     durationMs: Number.isFinite(meta.durationMs) ? meta.durationMs : null,
     // What the shot video was encoded at: a cut conforms a video made at another size or rate.

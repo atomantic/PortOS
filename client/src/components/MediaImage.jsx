@@ -14,6 +14,7 @@
  * Props:
  *   src: string                  — same as <img>; expected to be `/data/...`
  *   thumbnail?: boolean          — show a gallery PNG's 512px WebP derivative first, `src` as its fallback
+ *   cover?: boolean              — show a gallery PNG's 1920px WebP cover first, `src` as its fallback (full-bleed display)
  *   fallbackSrc?: string|string[] — originals to try in order if `src` fails (e.g. a thumbnail)
  *   fallbackVideoSrc?: string    — video to preview if its poster is unavailable
  *   assetSrc?: string            — original URL whose filename peer sync reports
@@ -30,7 +31,7 @@
 import { useEffect, useState } from 'react';
 import { Cloud } from './icons';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
-import { imageThumbnailSrc } from '../lib/imageThumbnailSrc';
+import { imageCoverSrc, imageThumbnailSrc } from '../lib/imageThumbnailSrc';
 
 // One shared socket listener for errored MediaImages waiting on peer sync,
 // keyed by filename so a 60–200 card grid never attaches N global listeners.
@@ -79,6 +80,7 @@ function cacheBust(src, nonce) {
 export default function MediaImage({
   src,
   thumbnail = false,
+  cover = false,
   fallbackSrc,
   fallbackVideoSrc,
   assetSrc = src,
@@ -91,7 +93,7 @@ export default function MediaImage({
   const [showVideo, setShowVideo] = useState(false);
   // -1 = `src`; otherwise the index into `fallbacks` currently shown.
   const [fallbackIndex, setFallbackIndex] = useState(-1);
-  const thumbSrc = thumbnail ? imageThumbnailSrc(src) : null;
+  const thumbSrc = cover ? imageCoverSrc(src) : thumbnail ? imageThumbnailSrc(src) : null;
   const firstSrc = thumbSrc || src;
   const fallbacks = [thumbSrc ? src : null, fallbackSrc].flat().filter((f) => typeof f === 'string' && f && f !== firstSrc);
   // Bumping `nonce` forces the <img> to re-fetch (cache-busted) when the

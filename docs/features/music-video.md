@@ -101,6 +101,12 @@ Render placement and peer eligibility follow the
 
 ## Setup and production review
 
+The open project (`GET /api/music-video/:id`) leaves out the review's archived
+evidence: `productionReview.reviewedRevisions`, `approvalHistory` and the `inputs` and
+`values` each approval keeps for the staleness report and revert. Read the first two
+from `GET /api/music-video/:id/review-history`; the stored record keeps all of them,
+and no write accepts `productionReview` from the client.
+
 Analyze the exact master to get the beat and downbeat grids, sections and feature
 track. Check lyric placement against the song. Vocal projects require positive,
 bounded lyric word times and verification for the current audio and timing
@@ -115,6 +121,13 @@ re-times the other words around them; a song revision carries them with their
 kept line. Re-aligning one line replaces it, after an inline confirm. Each word
 row in the exact-time editor has a Play button that previews the word on the
 Setup preview audio.
+Lines the sheet check could not hear (too few recognized words) are saved with
+`unconfirmed: true`, so they stay on the Time and verify listen list, with Play and
+Re-align, across reloads. The check leaves the timing verification as it was, since
+it learned nothing about those lines. **Sounds right** clears the mark, as does
+editing the line's text, time or words, re-aligning it, or a later check that hears
+it. Marking timing verified with lines still unconfirmed asks an inline confirm that
+names the count; the director can overrule the check.
 MMS_FA requires supported host Python and platform wheels. Intel macOS and
 macOS below 14 are refused before the local separation/alignment install.
 Manual LRC, SRT or WebVTT import and saved timings remain available.
@@ -128,6 +141,15 @@ picked media. Locked shots and every shot outside the chosen sections stay as
 they are. **Undo** restores the board as it was before the re-plan. Through the
 API, `POST /api/music-video/:id/plan` with `mode: "replace"` takes optional
 `sectionIndexes`; without them the whole song is re-planned.
+
+**Trim to clip** on a shot whose clip is shorter than its span moves the shot's
+cut like the End field does: the next shot starts at the new end, so no gap is
+left, and a linked storyboard is updated. On a video whose shots follow its
+storyboard, a bare `startSec` or `endSec` in `PATCH /api/music-video/:id/scenes/:sceneId`
+is refused with 409 `MUSIC_VIDEO_TIMING_VIA_CUT`; use the shot's Start and End
+fields (`POST .../scenes/:sceneId/start` and `/end`). **Re-cut to pacing** is
+likewise refused on such a video, because its new pieces would share one
+storyboard panel; split a shot from the shot editor instead.
 
 Save the visual guide and art direction before approving the storyboard. Include
 the timed choreography and energy plan in motion language, then record action,
@@ -144,6 +166,17 @@ instruction as a key note, so later direction edits leave the slot alone. A
 Regenerate with no target skips pinned slots; naming the slot in `keys` or
 aiming a note at it re-renders it and clears the pin. The sheet-level
 Regenerate confirms how many images it re-renders and keeps.
+
+A check-in with two or more supporting cast members also runs one extra vision
+call over their face images (the face sheet, else the cast sheet; at most 12, in
+cast order, with the count of any left out reported). Pairs the reviewer says
+could be mistaken for the same person get a `lookalike` mismatch on both
+images, "Looks like <name>. Re-render one of them or acknowledge.", handled by
+the usual Accept anyway and Regenerate. Unknown keys, self-pairs and duplicates
+in the reply are dropped. The call runs only in the check-in you start, under
+the same reviewer choice, and its exact prompt shows under "Look-alike check"
+with a copy button. An acknowledged pair is not raised again until either image
+changes; re-rendering one clears the flag on the other.
 
 Creative approvals and feedback resolution use existing authenticated operator
 sessions, including delegated agent sessions. Decisions bind the server-derived
@@ -224,6 +257,33 @@ shot advances. Lyrics and host overlays draw above the combined picture. For
 an older Canvas document that skips a selected wipe, use **Update layered engine** in
 Document source to keep the authored sections and add wipe rendering.
 
+## Audio layers
+
+The Editor timeline takes extra audio files (a spoken line, a sound effect) as
+layers over the song. Select a layer to move, trim, level, mute or remove it.
+
+- **Split at playhead** cuts a layer in two on the playhead. Both halves keep the
+  same stored file with complementary in and out points, so they play back to
+  back and nothing is copied or re-encoded. A cut closer than 0.1 s to either
+  edge is refused.
+- **Duplicate** adds a second layer on the same file at the playhead, for a line
+  that repeats.
+- **Isolate voice** separates the voice in the layer's file from the music and
+  noise under it, with the same optional Demucs runtime as **Separate vocals**
+  (provisioned on demand, with its progress and a Cancel). It runs only when you
+  start it and makes no model call beyond the separation. The layer then plays
+  the voice stem, shows "voice only", and keeps its original file so **Use
+  original** switches back. The stem lives in the shared separation cache, so a
+  second run on the same file is instant.
+- Board **Undo** reverses a split or duplicate while the layers are still as the
+  edit left them. A later layer change refuses the Undo instead of losing it.
+
+Layers can share one stored file, so a file is deleted only when no layer of any
+project names it (removing the last layer using an upload deletes it; the song,
+a vocal stem and the shared separation cache are never a layer's to delete). The
+project bundle export refuses a project with audio layers, so it needs no
+reference counting.
+
 ## Check story and continuity
 
 For a narrative, look at the opening without the synopsis. Can a new viewer tell
@@ -255,6 +315,16 @@ Follow each moving part against a fixed landmark. After trimming, verify
 that the cause is still visible before the reaction. Recheck neighboring
 cuts and distant returns whenever you replace a take.
 
+## Grok clips on a Mac whose Grok build cannot save them
+
+Some Grok builds on macOS (2.0.21 and 2.0.25 for image-to-video) refuse a restricted clip render after it is queued. PortOS reads the cached CLI version once (`grokRestrictedVideo` on `GET /api/video-gen/model-context`) and acts before queueing:
+
+- Production runs skip a Grok clip route this Mac cannot use and queue the shots on the pool's other routes. When Grok is the only clip route, the run halts with one line naming the shots, and Start refuses a pool that includes it.
+- Any other unattended Music Video submission (final upgrade, batch render) is refused with `GROK_UNATTENDED_CLIPS_UNAVAILABLE` instead of being queued.
+- The draft clip backend picker marks Grok "board renders only on this Mac". It stays selectable, because a render you start from the board runs through the operator runner.
+- A job that was refused this way shows "Render from the board" and "Choose another route" in place of Retry, and the retry endpoint answers 409.
+- The in-job refusal is logged as a handled skip, not an error.
+
 ## Compare takes
 
 Open **Compare takes** in a shot's **Clip** tab when it has two or more video
@@ -267,6 +337,20 @@ Phones start in **A/B toggle** mode, and wider screens start side by side.
 Press **Space** to play or pause, **←** or **→** to step one frame on the song
 timeline while paused, **A** or **B** (or **1** or **2**) to focus a take, and
 **Esc** to close. **Use this take** changes the shot's active take.
+
+## People in frame
+
+Image-to-video models add people a shot never asked for. A clip prompt that
+PortOS composes (a shot with no typed prompt, or an autonomous run) carries a
+labeled **People in frame** addition: "No people appear at any point in the
+shot." when the shot has no cast or cameo, otherwise "Only the people in the
+opening frame appear. No one new enters the frame." The addition is left out
+when the shot's own text or action contract names someone entering, for an
+audio-reactive shot, and when the prompt is sent as typed. On the shot card,
+untick **People in frame** under **Sent to the model** to leave it out of one
+render. A sequence take carries the addition once for the whole take. This
+changes the composer only; no shipped prompt template or integrity snapshot
+changes.
 
 ## Refine a clip
 
@@ -307,6 +391,14 @@ Use current final shots for delivery. Full coverage, creative approvals and
 current final renders are required for the final join. Re-rendering a shot or
 making it stale invalidates the existing final's basis. Review excerpts can
 use current finals or fitted previews.
+
+A final, or a preview at 1080p or above, gets a 1024 MB EEVEE shadow pool unless
+the film already set its own. When Blender logs `Shadow buffer full` anyway, the
+frames keep rendering without shadows. PortOS records `shadow-pool-overflow` on
+that render, which is then out of date: the shot shows **shadows dropped**,
+"Render finals (out of date only)" takes it and the final join refuses it until
+it is rendered again. If a render at the larger pool still overflows, reduce the
+shadow-casting lights or raise the pool in the film's setup.
 
 Blender typography is authored in the film using `song.json` timings. Finishing
 applies the grade, supported cut and timed effects, project/camera/shot film

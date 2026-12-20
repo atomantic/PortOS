@@ -36,7 +36,7 @@ describe('resolveThreadRefs — hydration', () => {
       id: 'idea-1',
       label: 'Ship the bullet journal',
       kindLabel: 'Idea',
-      url: '/brain/ideas',
+      url: '/brain/ideas/ideas/idea-1',
       state: 'live',
       resolved: true,
     });

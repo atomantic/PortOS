@@ -85,11 +85,11 @@ export const promptFromNativeVideo = (data, options) => request('/media-jobs/pro
   ...options,
 });
 
-// Holds outlive queued jobs, so status stays available when a batch is canceled.
-export const listMediaVideoHolds = (options = {}) => request('/media-jobs/holds', options);
+// Every hold, local-video cohort and hosted-provider lane alike. Holds outlive queued jobs, so status stays available when a batch is canceled.
+export const listMediaHolds = (options = {}) => request('/media-jobs/holds', options);
 
-// Resume only the retained jobs covered by this local video hold.
-export const resumeMediaVideoHold = (holdId, options = {}) =>
+// Resume only the retained jobs covered by this hold.
+export const resumeMediaHold = (holdId, options = {}) =>
   request(`/media-jobs/holds/${encodeURIComponent(holdId)}/resume`, { method: 'POST', ...options });
 
 export const listMediaPromptExaminations = (offset = 0, options) => request(`/media-jobs/prompt-history?${new URLSearchParams({ offset })}`, options);

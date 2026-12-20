@@ -37,7 +37,7 @@ const SceneTakePicker = lazyWithReload(() => import('./SceneTakePicker.jsx'));
 function SceneAboveBodyNotices({
   scene, project, layer, locked, songChange, storyboardId, storyboardShot,
   clipPlayback, showSongRevision, showSpanWarning,
-  onEditLocal, applyPatch, onStoryboardBoard,
+  onEditLocal, applyPatch, moveEnd, onStoryboardBoard,
 }) {
   // Chrome lays the @container body out at 0×0 when the coverage notice is inserted
   // above that body inside the same fieldset. These rows stay above the body, in
@@ -56,7 +56,7 @@ function SceneAboveBodyNotices({
       {/* The storyboard panel this shot is drawn from, first: shots and panels are linked 1:1. */}
       <ShotStoryboardPanel projectId={project?.id} storyboardId={storyboardId} scene={scene} linked={storyboardShot}
         onSceneUpdated={onEditLocal} onUnlink={() => applyPatch({ panelId: null, panelRev: null, panelArt: null })} onBoard={onStoryboardBoard} />
-      <SceneClipCoverageNotice scene={scene} playback={clipPlayback} onChange={applyPatch} />
+      <SceneClipCoverageNotice scene={scene} playback={clipPlayback} onChange={applyPatch} moveEnd={moveEnd} />
       {showSpanWarning && (
         <p role="alert" className="text-[11px] text-port-warning">
           Set a start and end — a {spanKind} runs for exactly its span.
@@ -250,7 +250,7 @@ export default function SceneCard({
     project, layered: composition.layered, footageOptional: composition.footageOptional,
     lipSyncBackend: media.lipSyncBackend, songDurationSec: composition.songDurationSec,
     clipSec: playedSec, spanExtraSec, failed: media.failedScenes || {}, songReview: composition.songReview,
-    inFlight: { frame: { [scene.sceneId]: media.generatingFrame }, video: { [scene.sceneId]: media.generatingVideo } },
+    inFlight: { frame: { [scene.sceneId]: media.generatingFrame }, endFrame: { [scene.sceneId]: media.generatingEndFrame }, video: { [scene.sceneId]: media.generatingVideo } },
     videoSettings: media.falVideoSettings, scenes: project?.scenes, assetMarks: project?.assetMarks,
   });
   const frameReadiness = selectedFrameReadiness(sourceWindow?.source && sourceWindow.referenceImageId ? sourceWindow.source : scene, {
@@ -260,8 +260,7 @@ export default function SceneCard({
   // #10154: the server-persisted failure of the last render, shown until a
   // retry is in flight (or lands a take, which clears it server-side).
   // An end-frame failure stands down while the end frame re-renders, not while the start frame does.
-  const failedFrameInFlight = scene.lastFailure?.slot === 'end' ? media.generatingEndFrame : media.generatingFrame;
-  const failure = lastFailureStands(scene.lastFailure, { frame: failedFrameInFlight, video: media.generatingVideo }) ? scene.lastFailure : null;
+  const failure = lastFailureStands(scene.lastFailure, { frame: media.generatingFrame, endFrame: media.generatingEndFrame, video: media.generatingVideo }) ? scene.lastFailure : null;
   // A composed still shows its picture (the still, or the still playing its image effect) in place of a clip.
   const stillPicture = composition.layered && layer === 'still';
   const endFrameEffect = stillPicture && isEndFrameImageEffect(scene.imageEffect);
@@ -307,7 +306,7 @@ export default function SceneCard({
             scene={scene} project={project} layer={layer} locked={locked}
             songChange={songChange} storyboardId={composition.storyboardId} storyboardShot={composition.storyboardShot}
             clipPlayback={clipPlayback} showSongRevision={showSongRevision} showSpanWarning={showSpanWarning}
-            onEditLocal={actions.onEditLocal} applyPatch={applyPatch} onStoryboardBoard={actions.onStoryboardBoard}
+            onEditLocal={actions.onEditLocal} applyPatch={applyPatch} moveEnd={moveEnd} onStoryboardBoard={actions.onStoryboardBoard}
           />
           <fieldset disabled={locked || subjectSaving} className="min-w-0">
             {/* Two columns in a wide drawer: the picture, its takes and Render on the left, the settings groups on the right. */}

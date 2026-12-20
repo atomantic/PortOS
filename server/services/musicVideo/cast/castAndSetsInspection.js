@@ -2,6 +2,9 @@
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { CAST_SETS_VISION_UNAVAILABLE_PREFIX, castSetsInspectionInputs, currentCastSetsInspection, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
+import { MAX_LOOKALIKE_FACES, lookalikeFaces, buildLookalikePrompt, acceptLookalikePairs, applyLookalikes } from '../../../lib/musicVideo/musicVideoCastLookalike.js';
+import { resolveGalleryImage } from '../../../lib/pathSafety.js';
+import { extractJson } from '../../../lib/jsonExtract.js';
 import { requireProject } from '../requireProject.js';
 import { mutateProjectRecord } from '../projects/projects.js';
 import { findProductionRun, assertProductionActive, reserveProductionReview } from '../production/productionRun.js';
@@ -23,7 +26,76 @@ function unavailableOutcome(error, reviewer, run) {
   return { verdict: 'unreviewed', discrepancy: `${CAST_SETS_VISION_UNAVAILABLE_PREFIX}${reason}`, providerId, model };
 }
 
-export async function inspectCastAndSetsImages(projectId, { stage, resolveReviewer, reviewImage, publish, retryImage }) {
+/**
+ * One vision call over every cast member's face image: which pairs could be mistaken for the same person.
+ * Returns the exact prompt sent so the check-in can show and copy it.
+ */
+export async function reviewCastSetsLookalikes({ faces, reviewer, beforeExecute }) {
+  const { runPromptThroughProvider, assertVisionRunUsedImages } = await import('../../promptRunner.js');
+  const prompt = buildLookalikePrompt(faces);
+  const result = await runPromptThroughProvider({ provider: { ...reviewer.provider, thinking: false }, model: reviewer.model, prompt,
+    screenshots: faces.map((face) => resolveGalleryImage(face.imageId)), source: 'music-video-cast-sets-lookalike',
+    timeout: Math.min(reviewer.provider.timeout || 120000, 120000), toolFree: true, allowFallback: false, beforeExecute });
+  assertVisionRunUsedImages(result, reviewer.provider);
+  if (result.provider?.id !== reviewer.provider.id || (reviewer.model && result.model !== reviewer.model)) throw new Error('The selected vision reviewer changed');
+  const parsed = extractJson(String(result.text || ''), { shapePredicate: (value) => value && typeof value === 'object' && 'pairs' in value }).value;
+  return { pairs: acceptLookalikePairs(parsed, faces), prompt, providerId: reviewer.provider.id, model: result.model || reviewer.model, providerRunId: result.runId || null };
+}
+
+/**
+ * Runs inside the user-started check-in only. A failed call is logged and recorded on the stage, never thrown,
+ * and never blocks approval: the per-image verdicts stand.
+ */
+async function checkLookalikes(projectId, { owned, resolveReviewer, reviewLookalikes, publish }) {
+  const project = await requireProject(projectId);
+  if (!owned(project)) return;
+  const { faces, notCompared } = lookalikeFaces(project.castAndSets);
+  const still = (current) => owned(current) && faces.every((face) => current.castAndSets.images?.[face.key]?.imageId === face.imageId);
+  const settle = async (pairs, record) => {
+    const out = await mutateProjectRecord(projectId, (current) => {
+      if (!still(current)) return { project: current, changed: false };
+      const stage = applyLookalikes(current.castAndSets, { faces, pairs });
+      return { project: { ...current, castAndSets: { ...stage, lookalikeCheck: record } }, changed: true };
+    });
+    if (out.changed) publish(projectId, out.project);
+  };
+  if (faces.length < 2) {
+    if (project.castAndSets.lookalikeCheck || Object.values(project.castAndSets.images || {}).some((image) => image?.inspection?.lookalikes?.length)) await settle([], null);
+    return;
+  }
+  const runId = project.castAndSets.productionRunId;
+  const run = runId ? findProductionRun(project, runId) : null;
+  const at = new Date().toISOString();
+  const comparedKeys = faces.map((face) => face.key);
+  let reviewer;
+  try {
+    reviewer = await resolveReviewer(run?.reviewer || {});
+    let charged = false;
+    const beforeExecute = async (execution) => {
+      if (execution?.provider && (execution.provider.id !== reviewer.provider.id || (reviewer.model && execution.model !== reviewer.model))) throw new Error('The selected vision reviewer changed');
+      await mutateProjectRecord(projectId, (current) => {
+        if (!still(current)) throw new Error('Cast & Sets image changed during the look-alike check');
+        if (!runId) return { project: current };
+        assertProductionActive(current, runId, run.processId);
+        if (charged) return { project: current };
+        charged = true;
+        return reserveProductionReview(current, runId, { reviewRunId: `cast-sets-lookalike:${randomUUID()}`, attemptN: 1, costUsd: reviewer.costUsd, processId: run.processId });
+      });
+    };
+    const { pairs, prompt, providerId, model, providerRunId } = await reviewLookalikes({ faces, reviewer, beforeExecute });
+    console.log(`👥 Cast & Sets look-alike check compared ${faces.length} faces and found ${pairs.length} pairs`);
+    await settle(pairs, { at, prompt, comparedKeys, notCompared, maxFaces: MAX_LOOKALIKE_FACES, providerId, model, providerRunId, pairs: pairs.length });
+  } catch (error) {
+    const reason = String(error?.message || error).replace(/\s+/g, ' ').slice(0, 300);
+    console.log(`🚫 Cast & Sets look-alike check skipped (provider: ${reviewer?.provider?.id || 'unresolved'}): ${reason}`);
+    const out = await mutateProjectRecord(projectId, (current) => owned(current)
+      ? { project: { ...current, castAndSets: { ...current.castAndSets, lookalikeCheck: { at, error: reason, comparedKeys, notCompared } } }, changed: true }
+      : { project: current, changed: false });
+    if (out.changed) publish(projectId, out.project);
+  }
+}
+
+export async function inspectCastAndSetsImages(projectId, { stage, resolveReviewer, reviewImage, reviewLookalikes, publish, retryImage }) {
   const original = await requireProject(projectId);
   const revision = stage.revision;
   const owned = (p) => matchesCastAndSetsStage(p.castAndSets, stage);
@@ -85,6 +157,7 @@ export async function inspectCastAndSetsImages(projectId, { stage, resolveReview
       if (outcome.verdict !== 'unreviewed' || attempts >= MAX_ATTEMPTS) break;
     }
   }
+  if (reviewLookalikes) await checkLookalikes(projectId, { owned, resolveReviewer, reviewLookalikes, publish });
 }
 
 /**

@@ -33,6 +33,10 @@ async function loadCodeAnimationFilms() {
   return films;
 }
 
+function matchingLine(text, lower) {
+  return text.split('\n').find((line) => line.toLowerCase().includes(lower))?.trim() || text;
+}
+
 const SOURCES = [
   {
     id: 'writersRoom', label: 'Writers Room', icon: 'PenLine', type: 'work',
@@ -148,12 +152,14 @@ const SOURCES = [
   {
     id: 'tracks', label: 'Tracks', icon: 'Music', type: 'track',
     load: async () => {
-      const { listTrackSummaries } = await import('./tracks/index.js');
-      const tracks = await listTrackSummaries();
+      const { listTrackSearchRows } = await import('./tracks/index.js');
+      const tracks = await listTrackSearchRows();
       return { records: tracks.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '') || a.id.localeCompare(b.id)) };
     },
     title: (r) => r.title,
-    fields: (r) => [r.artist],
+    fields: (r) => [r.artist, r.lyrics],
+    // A lyric sheet is long: show the line that matched, not its first characters.
+    focus: matchingLine,
     url: (r) => `/music/tracks/${encodeURIComponent(r.id)}`
   },
   {
@@ -172,6 +178,16 @@ const SOURCES = [
     title: (r) => r.title,
     fields: () => [],
     url: (r) => `/code-animation/production/films/${encodeURIComponent(r.id)}/shots`
+  },
+  {
+    id: 'storyBuilder', label: 'Story Builder', icon: 'Wand2', type: 'story-builder',
+    load: async () => {
+      const { listStorySessions } = await import('./storyBuilder/crud.js');
+      return { records: await listStorySessions() };
+    },
+    title: (r) => r.title,
+    fields: () => [],
+    url: (r) => `/story-builder/${encodeURIComponent(r.id)}/idea`
   },
   {
     id: 'goals', label: 'Goals', icon: 'Target', type: 'goal',
@@ -208,7 +224,7 @@ const SOURCES = [
 ];
 
 export function localSearchAdapters(extractSnippet) {
-  return SOURCES.map(({ id, label, icon, type, load, title, fields, url }) => ({
+  return SOURCES.map(({ id, label, icon, type, load, title, fields, focus, url }) => ({
     id, label, icon,
     search: async (query) => {
       const lower = query.toLowerCase();
@@ -223,7 +239,7 @@ export function localSearchAdapters(extractSnippet) {
         results.push({
           id: record.id,
           title: name,
-          snippet: extractSnippet(matchedField ?? extra.find((value) => typeof value === 'string' && value) ?? name, query),
+          snippet: extractSnippet((matchedField && focus ? focus(matchedField, lower) : matchedField) ?? extra.find((value) => typeof value === 'string' && value) ?? name, query),
           url: url(record),
           type
         });

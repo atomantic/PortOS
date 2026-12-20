@@ -135,3 +135,22 @@ it('refuses composition-source projects whose actual rendered cuts are not board
   expect((await preview()).body.code).toBe('MUSIC_VIDEO_PACING_COMPOSITION');
   expect(await projects.getProject(project.id)).toEqual(before);
 });
+
+it('refuses a re-cut on a video whose shots follow a storyboard, in preview and at apply', async () => {
+  await projects.addProjectScenes(project.id, [{ label: 'Verse', startSec: 0, endSec: 8 }]);
+  const proposal = await preview();
+  expect(proposal.status).toBe(200);
+  await projects.mutateProjectRecord(project.id, (current) => ({ project: { ...current, storyboardId: 'board-example', storyboardSync: true } }));
+  const before = await projects.getProject(project.id);
+  const refused = await preview();
+  expect(refused.status).toBe(409);
+  expect(refused.body.code).toBe('MUSIC_VIDEO_PACING_FOLLOWS_STORYBOARD');
+  expect(refused.body.error).toContain('storyboard');
+  // A revision taken of the stored record as it is now gets past the stale check to the apply-time refusal.
+  const stored = await projects.getStoredProjectRecord(project.id);
+  const current = createHash('sha256').update(JSON.stringify(stored)).digest('hex');
+  const applied = await apply(current);
+  expect(applied.status).toBe(409);
+  expect(applied.body.code).toBe('MUSIC_VIDEO_PACING_FOLLOWS_STORYBOARD');
+  expect(await projects.getProject(project.id)).toEqual(before);
+});

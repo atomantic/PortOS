@@ -263,6 +263,40 @@ def handle_frame_file(job, shot, side, frame, quality):
     return os.path.join(shot_dir, quality, "frames", "handle_%s_%s.%s" % (side, frame_token(frame), extension))
 
 
+# EEVEE's shadow pool defaults to 512 MB; a crowded 1080p shot overflows it, and
+# Blender then keeps rendering without the shadows it could not fit.
+SHADOW_POOL_MB = 1024
+SHADOW_POOL_MIN_PREVIEW_HEIGHT = 1080
+
+
+def raise_shadow_pool(scene, quality, height):
+    """Give a final, or a preview at 1080p or above, a 1024 MB EEVEE shadow pool.
+
+    A scene whose film already changed the pool keeps it. Returns the pool in MB
+    that the render will use, or None when the scene has no EEVEE pool (Cycles,
+    or a Blender build without the property).
+    """
+    wanted = quality == "final" or (quality == "preview" and height >= SHADOW_POOL_MIN_PREVIEW_HEIGHT)
+    if not wanted or not str(scene.render.engine).startswith("BLENDER_EEVEE"):
+        return None
+    eevee = scene.eevee
+    properties = getattr(getattr(eevee, "bl_rna", None), "properties", None)
+    prop = properties.get("shadow_pool_size") if properties is not None else None
+    if prop is None:
+        log("PortOS: this Blender has no EEVEE shadow_pool_size; the shadow pool is left alone")
+        return None
+    allowed = [item.identifier for item in prop.enum_items] if prop.type == "ENUM" else []
+    if str(SHADOW_POOL_MB) not in allowed:
+        log("PortOS: this Blender's EEVEE shadow_pool_size has no %d MB setting; the shadow pool is left alone" % SHADOW_POOL_MB)
+        return None
+    current = eevee.shadow_pool_size
+    if current == prop.default:
+        eevee.shadow_pool_size = str(SHADOW_POOL_MB)
+        log("PortOS: EEVEE shadow pool raised from %s MB to %d MB" % (current, SHADOW_POOL_MB))
+        return SHADOW_POOL_MB
+    return int(current) if str(current).isdigit() else None
+
+
 def render_frame(scene, path):
     # Written beside the target and renamed, so a killed render never leaves a
     # truncated frame that a resumed job would take for finished.
@@ -317,11 +351,12 @@ def render_shot(job, film, song, shot):
     emit("start", shot=shot["id"], frames=len(targets), blender=blender_version(), engine=ctx.engine, device=device)
     started = time.time()
     film.build_shot(ctx, shot)
-    emit("built", shot=shot["id"], sec=round(time.time() - started, 3))
+    built_sec = round(time.time() - started, 3)
 
     # The film may have replaced the scene; its look and compositor stay as it left them.
     scene = bpy.context.scene
     apply_frame_settings(scene, ctx)
+    emit("built", shot=shot["id"], sec=built_sec, shadowPool=raise_shadow_pool(scene, quality, ctx.height))
     apply_output_format(scene, quality)
     pose = getattr(film, "frame", None)
     resume = bool(job.get("resume")) and quality not in ("still", "sheet")

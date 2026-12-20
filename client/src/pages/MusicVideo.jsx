@@ -146,6 +146,8 @@ export default function MusicVideo() {
   };
   const universeResource = useListResource(loadUniverses);
   const universes = universeResource.items;
+  // id → name for the library cards; null until the universe list is ready so an unloaded list is not read as a missing universe.
+  const universeNames = useMemo(() => (universeResource.state === 'ready' ? new Map(universes.map((u) => [u.id, u.name])) : null), [universeResource.state, universes]);
   // A project-less stage URL (/music-video/board, from the nav manifest) names a stage, not a project:
   // treat it as the index until the summaries resolve, then redirect to the newest project at that stage.
   const stageOnlyParam = !routeStage && !routeSceneId && !routeArtifactId ? resolveStageParam(routeProjectId) : null;
@@ -516,6 +518,7 @@ export default function MusicVideo() {
   };
 
   const trackName = useCallback((id) => trackLabel(tracks, trackLibrary.state, id), [tracks, trackLibrary.state]);
+  const trackExists = useCallback((id) => tracks.some((t) => t.id === id), [tracks]);
 
   const handleCreate = useSingleFlight(() => {
     if (!form.name.trim()) return;
@@ -770,6 +773,8 @@ export default function MusicVideo() {
                 pickedVersion={pickedVersion}
                 onPickVersion={(rootId, id) => setPickedVersion((prev) => ({ ...prev, [rootId]: id }))}
                 trackName={trackName}
+                trackExists={trackExists}
+                universeNames={universeNames}
                 onSelect={selectProject}
                 onClone={handleClone}
                 deletion={deletion}

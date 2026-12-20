@@ -4,7 +4,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
-import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, retryMediaJob, runMediaJobNow, listMediaVideoHolds, resumeMediaVideoHold } from '../../services/apiMediaJobs.js';
+import { bypassMediaJobGpuQuietHours, listQueueMediaJobs, cancelMediaJob, cancelQueuedMediaJobs, deleteMediaJob, deleteFailedCanceledMediaJobs, retryMediaJob, runMediaJobNow, listMediaHolds, resumeMediaHold } from '../../services/apiMediaJobs.js';
 import { Link } from '../../lib/router/index.js';
 import { useGpuQuietHours } from '../../hooks/useGpuQuietHours.js';
 import { formatCount, formatDateTime } from '../../lib/formatters';
@@ -69,7 +69,7 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
     const snapshotRequestedAt = performance.now();
     const [jobs, holds] = await Promise.all([
       listQueueMediaJobs({ ...(kind ? { kind } : {}), limit: recentLimit }),
-      !kind || kind === 'video' ? listMediaVideoHolds() : [],
+      listMediaHolds(),
     ]);
     if (!Array.isArray(jobs) || !Array.isArray(holds)) throw new Error('Invalid queue snapshot');
     return { jobs, holds, snapshotRequestedAt };
@@ -166,7 +166,7 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
 
   const handleResume = (id) => {
     setResumingHold(id);
-    return resumeMediaVideoHold(id, { silent: true })
+    return resumeMediaHold(id, { silent: true })
       .then(() => {
         setJobs((previous) => previous.map((job) => job.hold?.id === id ? { ...job, hold: undefined } : job));
         setHolds((previous) => previous.filter((hold) => hold.id !== id));

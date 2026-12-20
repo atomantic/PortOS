@@ -70,11 +70,11 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
     return { items: projects.slice(offset, offset + limit), total: projects.length, limit, offset };
   }
 
-  async function getProject(id, { includeDeleted = false } = {}) {
+  async function getProject(id, { includeDeleted = false, summary = false } = {}) {
     const all = await loadAll();
     const found = all.find((project) => project.id === id);
     if (!found) return null;
-    return includeDeleted || !found.deleted ? found : null;
+    return includeDeleted || !found.deleted ? (summary ? omitSummaryFields(found) : found) : null;
   }
 
   async function readProjectsByIds(ids, options, summary = false) {

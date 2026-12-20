@@ -424,6 +424,35 @@ describe('derived render retention', () => {
     expect(() => assertRenderCleanupIdle('example-project')).not.toThrow();
   });
 
+  it('ends quietly, keeping every render, when the project is deleted while cleanup is in flight', async () => {
+    const { getProject } = await import('../projects/projects.js');
+    await seed([entry('current'), entry('old')]);
+    // The first read (before the history queue) finds the project; the recheck inside it finds it gone.
+    getProject.mockImplementationOnce(async () => { const found = state.project; state.project = null; return found; });
+    const unhandled = [];
+    const onUnhandled = reason => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(cleanupSupersededFinals('example-project')).resolves.toBe(0);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('no longer exists'));
+      expect(warn).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      log.mockRestore(); warn.mockRestore(); error.mockRestore();
+    }
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current', 'old']);
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
+    // Other failures from the project read still surface.
+    getProject.mockRejectedValueOnce(new Error('Project store unreadable'));
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow('Project store unreadable');
+  });
+
   it('reconciles a partially deleted batch without leaving broken history rows, and reports unreadable history', async () => {
     await seed([entry('current'), entry('retired'), entry('old')]);
     rmSync(join(PATHS.videoThumbnails, 'old.jpg'));

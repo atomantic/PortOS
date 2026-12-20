@@ -10,8 +10,9 @@ import toast from '../components/ui/Toast';
 import { cleanGalleryImage, extractLastFrame, removeImageWatermark } from '../services/apiImageVideo';
 import { normalizeVideoTiling } from '../lib/videoTilingOptions';
 import { hydrateMediaItem } from '../components/media/mediaDetail';
-import { MUSIC_VIDEO_FILING_PARAM, musicVideoOf } from '../lib/musicVideoFiling';
+import { musicVideoShotParamsOf } from '../lib/musicVideoFiling';
 import { filmShotParamsOf } from '../lib/filmFiling';
+import { runwayCreativeRemixPath } from '../lib/runwayCreativeRemix';
 
 // Handoffs that copy a record's prompt/settings into a generator form read the
 // FULL record: a compact gallery item (#8292) only holds a prompt preview, so
@@ -57,7 +58,7 @@ function buildImageGenParams(item) {
 // still made for a Film shot hands the shot on, so the clip is filed as a take.
 function buildVideoGenParams(item) {
   const params = new URLSearchParams(filmShotParamsOf(item));
-  if (musicVideoOf(item)) params.set(MUSIC_VIDEO_FILING_PARAM, musicVideoOf(item));
+  for (const [param, value] of Object.entries(musicVideoShotParamsOf(item))) params.set(param, value);
   if (item.prompt && item.prompt !== '(no prompt)') params.set('prompt', item.prompt);
   const neg = item.negativePrompt || item.raw?.negativePrompt || item.raw?.negative_prompt;
   if (neg) params.set('negativePrompt', neg);
@@ -110,10 +111,17 @@ export default function useMediaPreviewActions({ onCleanComplete = null } = {}) 
   // needs hydrating here.
   const handleRemix = useCallback((item) => {
     if (!item) return;
+    // Image Gen and Video Gen cannot run a Runway Creative model, so its results
+    // remix back into Runway Creative with the record's settings, frames and references.
+    const runwayPath = runwayCreativeRemixPath(item);
+    if (runwayPath) {
+      navigate(runwayPath);
+      return;
+    }
     if (item.kind === 'video') {
       if (item.id != null && item.id !== '') {
-        const projectId = musicVideoOf(item);
-        navigate(`/media/video?remix=${encodeURIComponent(item.id)}${projectId ? `&${MUSIC_VIDEO_FILING_PARAM}=${encodeURIComponent(projectId)}` : ''}`);
+        const params = new URLSearchParams({ remix: String(item.id), ...musicVideoShotParamsOf(item) });
+        navigate(`/media/video?${params}`);
         return;
       }
       const params = new URLSearchParams();
@@ -141,7 +149,8 @@ export default function useMediaPreviewActions({ onCleanComplete = null } = {}) 
       return;
     }
     if (item.filename) {
-      navigate('/media/image?remix=' + encodeURIComponent(item.filename));
+      const params = new URLSearchParams({ remix: item.filename, ...musicVideoShotParamsOf(item, { keepSlot: true }) });
+      navigate(`/media/image?${params}`);
       return;
     }
     const params = buildImageGenParams(item);

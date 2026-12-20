@@ -95,6 +95,10 @@ const excerptDone = async (excerptId) => {
   expect((await projects.getProject(id)).excerpts.find((excerpt) => excerpt.id === excerptId).status).toBe('complete');
 };
 
+// Replays every recorded history mutation over an empty history. The cleanup's mutator is async and reads the
+// project, so each replay is awaited here: a floating one could reject once beforeEach has removed the project.
+const publishedHistory = async () => (await Promise.all(mutateVideoHistory.mock.calls.map(([mutate]) => mutate([])))).flat();
+
 beforeEach(async () => {
   rmSync(join(ROOT(), 'music-video-projects.json'), { force: true });
   rmSync(join(ROOT(), 'music-video'), { recursive: true, force: true });
@@ -139,7 +143,7 @@ it('refuses the final render until every shot has a complete, current final rend
   expect(joined).toEqual(expect.arrayContaining(['-f', 'concat', '-c', 'copy']));
   expect(mux).toEqual(expect.arrayContaining(['-i', join(ROOT(), 'music', 'example-song.wav'), '-c:v', 'copy', '-c:a', 'aac', '-t', '6']));
   expect(mux.at(-1)).toMatch(/music-video-.*\.mp4\.part\.mp4$/);
-  const history = mutateVideoHistory.mock.calls.map(([mutate]) => mutate([])).flat();
+  const history = await publishedHistory();
   expect(history).toContainEqual(expect.objectContaining({ id: jobId, modelId: 'music-video-blender', width: 1920, height: 1080, fps: 24, numFrames: 144, songStartSec: 0, songDurationSec: 6, musicVideoProjectId: id }));
   expect(await projects.getProject(id)).toMatchObject({ status: 'complete', renderHistoryId: jobId });
   // A neutral look leaves the joined picture untouched.
@@ -580,7 +584,7 @@ it('plays a lead-in shot before the song and refuses a cold open that is not one
   const mux = blender.ffmpeg.at(-1);
   expect(mux.filter((arg) => arg === '-i')).toHaveLength(3);
   expect(mux).toEqual(expect.arrayContaining(['-t', '7']));
-  expect(mutateVideoHistory.mock.calls.map(([mutate]) => mutate([])).flat())
+  expect(await publishedHistory())
     .toContainEqual(expect.objectContaining({ id: jobId, numFrames: 168, songStartSec: 1, songDurationSec: 6 }));
   expect(applyFilmLookFinish).not.toHaveBeenCalled();
 });

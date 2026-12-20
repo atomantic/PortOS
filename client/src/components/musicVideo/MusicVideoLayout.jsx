@@ -295,7 +295,7 @@ export default function MusicVideoLayout({
                 <span className="truncate">{trackLabel}</span>
               </p>
             )}
-            <RecordThreadsStrip kind="music-video" id={project.id} label={project.name || project.id} className="mt-1" />
+            <RecordThreadsStrip kind="music-video" id={project.id} label={project.name || project.id} className="mt-1" developedFrom />
           </div>
           {status && (
             // With a next action showing, the status is said by that button (and the

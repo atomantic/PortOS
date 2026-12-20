@@ -6,6 +6,8 @@ import ScenePreview from '../creative-director/ScenePreview.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import AddToThreadButton from '../threads/AddToThreadButton.jsx';
+import { Link } from '../../lib/router/index.js';
+import { threadRefUrl } from '../../lib/threadRefKinds.js';
 import { formatUsd } from '../../lib/formatters.js';
 import { selectMusicVideoPreview } from '../../lib/musicVideoPreview.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
@@ -30,6 +32,8 @@ const PILL_TONES = {
 export default function MusicVideoProjectCard({
   project,
   trackLabel,
+  trackLinkable = false,
+  universeNames = null,
   onSelect,
   onReview,
   onClone,
@@ -116,7 +120,7 @@ export default function MusicVideoProjectCard({
       </div>
 
       <MusicVideoCardPreview name={project.name} preview={preview} importedDraft={importedDraft} onDraftMediaChange={setDraftMedia} />
-      <MusicVideoCardDetails project={project} trackLabel={trackLabel} />
+      <MusicVideoCardDetails project={project} trackLabel={trackLabel} trackLinkable={trackLinkable} universeNames={universeNames} />
       {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-port-border mt-auto shrink-0">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -228,6 +232,7 @@ function MusicVideoCardPreview({ name, preview, importedDraft, onDraftMediaChang
               className="w-full h-full object-cover"
               onLoadedData={() => onDraftMediaChange({ src: preview.src, available: true })}
               onError={() => onDraftMediaChange({ src: preview.src, available: false })} /> : <MediaImage
+              thumbnail
               src={preview.poster}
               alt={`${name} preview`}
               loading="lazy"
@@ -251,6 +256,7 @@ function MusicVideoCardPreview({ name, preview, importedDraft, onDraftMediaChang
         <>
           <div className="block w-full h-full">
             <MediaImage
+              thumbnail
               src={preview.src}
               fallbackSrc={preview.fallbackSrc}
               alt={`${name} frame`}
@@ -272,7 +278,7 @@ function MusicVideoCardPreview({ name, preview, importedDraft, onDraftMediaChang
   );
 }
 
-function MusicVideoCardDetails({ project, trackLabel }) {
+function MusicVideoCardDetails({ project, trackLabel, trackLinkable, universeNames }) {
   const scenes = Array.isArray(project.scenes) ? project.scenes : [];
   const sceneCount = project.sceneCount ?? scenes.length;
   const scenesWithClips = project.clipCount ?? scenes.filter((s) => s.videoHistoryId).length;
@@ -306,18 +312,29 @@ function MusicVideoCardDetails({ project, trackLabel }) {
         <span className="px-1.5 py-0.5 rounded bg-port-bg border border-port-border text-port-text-muted">
           Stage: <strong className="text-port-text font-medium">{stageLabel}</strong>
         </span>
-        {project.concept?.universeId && (
-          <span className="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 flex items-center gap-1">
-            <Sparkles size={10} aria-hidden="true" /> {project.concept.universeId}
-          </span>
-        )}
+        {project.concept?.universeId && (() => {
+          const universeId = project.concept.universeId;
+          // A null map means the universe list is still loading; only a loaded list can say a universe is gone.
+          const universeName = universeNames?.get(universeId);
+          const chipText = universeName || (universeNames ? 'Universe unavailable' : 'Universe');
+          const chipClass = 'px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 flex items-center gap-1';
+          return universeName ? (
+            <Link to={threadRefUrl('universe', universeId)} className={`${chipClass} hover:bg-purple-500/25`}>
+              <Sparkles size={10} aria-hidden="true" /> {chipText}
+            </Link>
+          ) : (
+            <span className={chipClass}><Sparkles size={10} aria-hidden="true" /> {chipText}</span>
+          );
+        })()}
       </div>
 
       {/* Audio row */}
       <div className="flex items-center justify-between gap-2 text-port-text-muted">
         <span className="flex items-center gap-1.5 truncate font-medium text-port-text" title={audioTitle || 'No audio track'}>
           <Music size={13} className="text-port-accent shrink-0" aria-hidden="true" />
-          <span className="truncate">{audioTitle || 'No audio track'}</span>
+          {trackLinkable && trackLabel
+            ? <Link to={`/music/tracks/${encodeURIComponent(project.trackId)}`} className="truncate hover:underline">{audioTitle}</Link>
+            : <span className="truncate">{audioTitle || 'No audio track'}</span>}
         </span>
         {project.audioAnalysis?.bpm ? (
           <span className="shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded bg-port-bg border border-port-border">

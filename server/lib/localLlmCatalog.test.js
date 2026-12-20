@@ -87,6 +87,16 @@ describe('localLlmCatalog', () => {
       });
     });
 
+    it('retires the original Muse Glimmer from install suggestions without losing its exact migration mapping', () => {
+      const ollama = 'muse-glimmer:30b';
+      const lmstudio = 'lmstudio-community/Muse-Glimmer-30B-GGUF';
+      expect(searchCatalog('ollama', 'muse-glimmer', [ollama]).map(model => model.id))
+        .toEqual(['muse-glimmer-1.5:30b']);
+      expect(searchCatalog('lmstudio', 'muse-glimmer', [lmstudio])).toEqual([]);
+      expect(mapModelToBackend('ollama', ollama, 'lmstudio')).toEqual({ targetId: lmstudio, exact: true });
+      expect(mapModelToBackend('lmstudio', lmstudio, 'ollama')).toEqual({ targetId: ollama, exact: true });
+    });
+
     it('only includes entries that ship a build for the backend', () => {
       expect(getCatalog('ollama').length).toBe(LOCAL_LLM_CATALOG.filter((e) => e.ollama).length);
     });

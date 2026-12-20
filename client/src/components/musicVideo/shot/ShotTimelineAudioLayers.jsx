@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Crosshair, Trash2, Volume2, VolumeX, X } from '../../icons';
+import { AudioLines, Copy, Crosshair, Mic, Scissors, Trash2, Undo2, Volume2, VolumeX, X } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { clipSoundSummary, songClipSound } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
 import { clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
@@ -125,6 +125,7 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints
   };
 
   const name = layer.label || 'Audio';
+  const voiceOnly = Boolean(layer.originalFilename);
   const left = view.startSec * pxPerSec;
   const trimming = drag && !drag.saving && (drag.inSec !== trim.inSec || drag.outSec !== trim.outSec);
   const handleCls = 'absolute inset-y-1 z-20 w-2 cursor-ew-resize touch-none rounded-sm bg-port-accent/70 opacity-70 hover:opacity-100 focus:outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:w-4';
@@ -136,9 +137,9 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints
           style={{ left: (view.startSec - view.inSec) * pxPerSec, width: fileSec * pxPerSec }} />
       )}
       <div role="slider" tabIndex={0} aria-orientation="horizontal" data-layer-id={layer.id}
-        aria-label={`Audio layer ${name}${layer.muted ? ' (muted)' : ''}`}
+        aria-label={`Audio layer ${name}${voiceOnly ? ' (voice only)' : ''}${layer.muted ? ' (muted)' : ''}`}
         aria-valuemin={0} aria-valuemax={roundMs(maxStart)} aria-valuenow={roundMs(view.startSec)} aria-valuetext={formatTimecode(view.startSec)}
-        title={`${name} · starts ${formatTimecode(view.startSec)} · ${spanSec.toFixed(2)}s${onMove ? ' · drag to move' : ''}${onTrim ? ', drag an end to trim' : ''}`}
+        title={`${name}${voiceOnly ? ' · voice only' : ''} · starts ${formatTimecode(view.startSec)} · ${spanSec.toFixed(2)}s${onMove ? ' · drag to move' : ''}${onTrim ? ', drag an end to trim' : ''}`}
         {...pointerProps('move')} onKeyDown={onKeyDown('move')}
         className={`absolute inset-y-1 flex items-center gap-1 overflow-hidden rounded-sm border px-1 text-[10px] leading-4 touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${drag?.snapped ? 'border-port-success' : selected ? 'z-10 border-port-accent ring-2 ring-port-accent' : 'border-port-accent/60'} ${layer.muted ? 'bg-port-border/40 text-port-text-muted opacity-60' : 'bg-port-accent/20 text-port-text'}`}
         style={{ left, width }}>
@@ -146,6 +147,7 @@ export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints
           <>
             {layer.muted ? <VolumeX size={11} className="shrink-0" aria-hidden="true" /> : <AudioLines size={11} className="shrink-0" aria-hidden="true" />}
             <span className="truncate">{name}</span>
+            {voiceOnly && width >= LABEL_MIN_PX * 2 && <span className="shrink-0 text-port-accent">voice only</span>}
           </>
         )}
       </div>
@@ -173,8 +175,12 @@ const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-po
  * (0–200% of the file), mute, move it to the playhead, undo a trim (Full
  * length), and remove it. Each
  * change saves through `onChange(patch)`; a slider saves once let go.
+ *
+ * With `tools` (the editor's layer edits) it also splits the layer at the playhead, duplicates it there,
+ * and isolates the voice in its file ("Use original" switches back; `tools.isolation` is the job slot).
+ * A layer playing its isolated stem is marked "voice only".
  */
-export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose }) {
+export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose, tools = null }) {
   const [volume, setVolume] = useState(layer.volume);
   const [label, setLabel] = useState(layer.label);
   const [start, setStart] = useState(String(layer.startSec));
@@ -185,6 +191,10 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
   const id = `mv-audio-layer-${layer.id}`;
   const trim = audioLayerTrim(layer);
   const trimmed = trim.inSec > 0 || trim.outSec != null;
+  const voiceOnly = Boolean(layer.originalFilename);
+  const isolation = tools?.isolation || null;
+  const isolating = Boolean(isolation?.active && isolation.context?.layerId === layer.id);
+  const otherJobRunning = Boolean(isolation?.active && !isolating);
   const commitVolume = () => { if (volume !== layer.volume) onChange({ volume }); };
   const commitLabel = () => {
     const next = label.trim();
@@ -223,6 +233,33 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
         title="Start this layer where the playhead is">
         <Crosshair size={13} aria-hidden="true" /> Move to playhead
       </button>
+      {tools && (
+        <>
+          <button type="button" className={buttonCls} onClick={() => tools.onSplit(layer.id, roundMs(playheadSec()))}
+            title="Cut this layer in two at the playhead (inside the layer, at least 0.1s from either end)">
+            <Scissors size={13} aria-hidden="true" /> Split at playhead
+          </button>
+          <button type="button" className={buttonCls} onClick={() => tools.onDuplicate(layer.id, roundMs(playheadSec()))}
+            title="Add a copy of this layer that starts at the playhead">
+            <Copy size={13} aria-hidden="true" /> Duplicate
+          </button>
+          {voiceOnly ? (
+            <button type="button" className={buttonCls} onClick={() => tools.onUseOriginal(layer.id)} title="Play the original recording again">
+              <Undo2 size={13} aria-hidden="true" /> Use original
+            </button>
+          ) : (
+            <button type="button" className={buttonCls} disabled={isolating || otherJobRunning} aria-live="polite" onClick={() => tools.onIsolate(layer.id)}
+              title="Separate the voice from the music and noise under it with demucs. The first run installs it (a few minutes).">
+              <Mic size={13} aria-hidden="true" />
+              {isolating ? `${isolation.stageLabel || 'Isolating the voice…'}${isolation.stage === 'separating' && isolation.percent ? ` ${isolation.percent}%` : ''}` : 'Isolate voice'}
+            </button>
+          )}
+          {isolating && isolation.jobId && (
+            <button type="button" className={buttonCls} onClick={isolation.cancel}>Cancel</button>
+          )}
+          {voiceOnly && <span className="rounded bg-port-accent/20 px-1.5 py-0.5 text-[10px] text-port-accent">voice only</span>}
+        </>
+      )}
       {trimmed && (
         // The opening comes back before the start, so what was heard stays where it was.
         <button type="button" className={buttonCls} title="Play the whole file again"

@@ -53,6 +53,8 @@ describe('threadRefUrl', () => {
     expect(threadRefUrl('writers-room', 'w1')).toBe('/writers-room');
     // path segment
     expect(threadRefUrl('universe', 'u1')).toBe('/universes/u1');
+    // an idea opens on its own deep link, not the Ideas list
+    expect(threadRefUrl('brain.idea', 'idea-1')).toBe('/brain/ideas/ideas/idea-1');
     // segment + suffix (an issue opens on its first stage)
     expect(threadRefUrl('issue', 'i1')).toBe('/pipeline/issues/i1/concept');
     // a Code Animation film opens on its shots, a Story Builder session on the route that picks its step

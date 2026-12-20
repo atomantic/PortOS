@@ -195,6 +195,8 @@ export const musicVideoLyricCueSchema = z.object({
   words: z.array(lyricWordSchema).max(400).optional(),
   matched: z.number().min(0).max(1).optional(),
   suspect: z.boolean().optional(),
+  // The lyric sheet check could not hear this line, so its placement is unconfirmed until a later check or the director clears it.
+  unconfirmed: z.boolean().optional(),
   // Indices into `words` that alignment placed where the vocal stem is silent.
   silentWords: z.array(z.number().int().min(0).max(399)).max(400).optional(),
 }).strict();

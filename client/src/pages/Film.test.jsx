@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, listFilmCuts, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
@@ -23,10 +23,11 @@ vi.mock('../services/socket', () => ({
 const pushWorkChanged = (payload) => act(() => { (socketListeners.get('writers-room:work-changed') || []).forEach((handler) => handler({ workId: 'example', draftId: null, ...payload })); });
 
 vi.mock('../services/apiWritersRoom.js', () => ({
-  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
+  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), listFilmCuts: vi.fn(async () => []), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
-  listFilmStills: vi.fn(async () => ({ jobs: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
+  listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
+  cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
 }));
 const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });
 
@@ -259,6 +260,44 @@ describe('Film', () => {
     });
   });
 
+  describe('renders in flight when the version changes (#24684)', () => {
+    const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
+    const drafts = [baseDraft, { id: 'two', label: 'Unrelated' }, { id: 'three', label: 'Made from one', createdFromVersionId: 'one' }];
+    const work = { ...draft, activeDraftVersionId: 'one', drafts };
+
+    beforeEach(() => {
+      getWritersRoomWork.mockResolvedValue(work);
+      listFilmStills.mockResolvedValueOnce({ jobs: [
+        { jobId: 'a', shotId: 'pier', draftId: 'one', status: 'running' },
+        { jobId: 'b', shotId: 'cabin', draftId: 'one', status: 'queued' },
+      ] });
+    });
+
+    it('asks before switching to a version the renders cannot reach, and cancelling keeps the version', async () => {
+      open('/film/example');
+      const select = await screen.findByLabelText('Active version');
+      await waitFor(() => expect(listFilmStills).toHaveBeenCalled());
+      await act(async () => {});
+      fireEvent.change(select, { target: { value: 'two' } });
+      const confirm = await screen.findByRole('alertdialog', { name: 'Switch version with renders in flight' });
+      expect(confirm).toHaveTextContent('2 renders in flight');
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Active version')).toHaveValue('one');
+      expect(setWritersRoomActiveDraft).not.toHaveBeenCalled();
+    });
+
+    it('switches without asking to a version made from the one the renders were requested on', async () => {
+      open('/film/example');
+      const select = await screen.findByLabelText('Active version');
+      await act(async () => {});
+      setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'three' });
+      fireEvent.change(select, { target: { value: 'three' } });
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      await waitFor(() => expect(setWritersRoomActiveDraft).toHaveBeenCalledWith('example', 'three', { silent: true }));
+    });
+  });
+
   it('keeps a local audition in the gallery as a TAKE note and carries auditions and narration through New version but not a version switch', async () => {
     const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
     const work = { ...draft, status: 'drafting', activeDraftVersionId: 'one', drafts: [baseDraft, { id: 'two', label: 'Second' }] };
@@ -416,7 +455,10 @@ describe('Film', () => {
     saveWritersRoomDraft.mockImplementationOnce(async (_id, body) => ({
       ...active, activeDraftBody: body, drafts: [{ id: 'wr-draft-1', contentHash: 'hash-after' }],
     }));
-    createFilmChapterCut.mockResolvedValueOnce({ id: 'timeline-1' });
+    createFilmChapterCut.mockResolvedValueOnce({
+      id: 'timeline-1', name: 'Journey · Inside', createdAt: '2026-01-02T00:00:00.000Z',
+      source: { kind: 'film', workId: 'example', draftId: 'wr-draft-1', contentHash: 'hash-after', chapterId: 'inside' },
+    });
     open('/film/example/script');
     fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
     fireEvent.change(screen.getByLabelText('Chapter title'), { target: { value: 'Inside' } });
@@ -428,10 +470,30 @@ describe('Film', () => {
     expect(saveWritersRoomDraft.mock.calls.at(-1)[1]).toContain('[[CHAPTER inside | Inside]]\n\nINT. CABIN');
     const inside = screen.getByText('Inside', { selector: 'p' }).closest('li');
     fireEvent.click(within(inside).getByRole('button', { name: 'Prepare cut' }));
-    expect(await screen.findByRole('link', { name: 'Open cut in Video Timeline' })).toHaveAttribute('href', '/media/timeline/timeline-1');
+    expect(await screen.findByRole('link', { name: 'Open Journey · Inside' })).toHaveAttribute('href', '/media/timeline/timeline-1');
+    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
     expect(createFilmChapterCut).toHaveBeenCalledWith('example', {
       target: 'chapter', chapterId: 'inside', draftId: 'wr-draft-1', contentHash: 'hash-after', soundtrackRevision: null,
     }, { silent: true });
+  });
+
+  it('lists the cuts already prepared from the film after a reload and flags one the script has moved past', async () => {
+    getWritersRoomWork.mockResolvedValueOnce({
+      ...draft, activeDraftVersionId: 'wr-draft-2', drafts: [{ id: 'wr-draft-2', contentHash: 'hash-now' }],
+    });
+    const base = { chapterId: null, createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z' };
+    listFilmCuts.mockResolvedValueOnce([
+      { ...base, projectId: 'fresh', name: 'Fresh cut', draftId: 'wr-draft-2', contentHash: 'hash-now', lastRender: { historyId: 'h1', at: '2026-01-03T00:00:00.000Z' } },
+      { ...base, projectId: 'old', name: 'Old cut', draftId: 'wr-draft-1', contentHash: 'hash-before' },
+    ]);
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    expect(await screen.findByRole('link', { name: 'Open Fresh cut' })).toHaveAttribute('href', '/media/timeline/fresh');
+    expect(screen.getByRole('link', { name: 'Open render of Fresh cut' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open render of Old cut' })).not.toBeInTheDocument();
+    const stale = screen.getAllByText('Stale');
+    expect(stale).toHaveLength(1);
+    expect(within(stale[0].closest('li')).getByText(/Old cut/)).toBeInTheDocument();
   });
 
   it('opens a paged Writers Room draft, follows shots on the shared timeline and hands only the edited visual prompt to Video Gen', async () => {
@@ -1292,12 +1354,14 @@ describe('Film changes made elsewhere', () => {
       shotId: 'cabin', number: 2, heading: 'INT. CABIN - DAY', direction: 'Close.', hasTake: false, composed: true,
       prompt: 'A Journey. Close.\nA door opens.', promptAdditions: [{ id: 'scene-title', label: 'Work title', text: 'A Journey.' }],
       sentPrompt: 'A Journey. Close.\nA door opens.',
+      skippedReferences: [{ name: 'Mara', filename: 'mara-sheet.png', reason: 'unsupported' }],
     }] });
     fireEvent.click(screen.getByRole('button', { name: 'Stills for shots without a picture (1)' }));
     const panel = within(await screen.findByRole('region', { name: 'Render stills' }));
     expect(await panel.findByText('Render 1 still on Codex · gpt-image-2. No price estimate for this renderer.')).toBeInTheDocument();
     expect(previewFilmStills).toHaveBeenCalledWith('example', input, { silent: true });
     expect(panel.getByText('Composed from the script')).toBeInTheDocument();
+    expect(panel.getByText("Mara's reference sheet is not sent: this renderer takes no more reference images.")).toBeInTheDocument();
     expect(queueFilmStills).not.toHaveBeenCalled();
 
     queueFilmStills.mockResolvedValueOnce({ draftId: saved.id, mode: 'codex', model: 'gpt-image-2', jobs: [{ jobId: 'new-job', shotId: 'cabin' }] });
@@ -1307,6 +1371,71 @@ describe('Film changes made elsewhere', () => {
     expect(screen.queryByRole('region', { name: 'Render stills' })).toBeNull();
     pushSocket('image-gen:failed', { generationId: 'new-job' });
     expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
+  });
+
+  it('leaves a shot whose still is queued out of the without-a-picture count and shows it failed with Retry failed and Cancel queued', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    listFilmStills.mockResolvedValueOnce({ jobs: [{ jobId: 'cabin-job', shotId: 'cabin', draftId: saved.id, status: 'queued' }], failed: [] });
+    open('/film/example/shot/pier');
+    const list = await screen.findByRole('list', { name: 'Shot list' });
+    const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
+    await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a still')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Stills for shots without a picture (0)' })).toBeDisabled();
+    const strip = within(screen.getByRole('status', { name: 'Stills in the queue' }));
+    expect(strip.getByText('1 rendering')).toBeInTheDocument();
+
+    pushSocket('image-gen:failed', { generationId: 'cabin-job', error: 'Provider said no' });
+    expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
+    expect(within(row('cabin')).getByText('Still failed')).toHaveAttribute('title', 'Provider said no');
+    expect(strip.getByText('1 failed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stills for shots without a picture (1)' })).toBeEnabled();
+
+    retryFailedFilmStills.mockResolvedValueOnce({ retried: 1, skipped: 0, failed: 0, jobs: [{ jobId: 'retry-job', shotId: 'cabin', retriedFrom: 'cabin-job' }] });
+    fireEvent.click(strip.getByRole('button', { name: 'Retry failed' }));
+    await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a still')).toBeInTheDocument());
+    expect(retryFailedFilmStills).toHaveBeenCalledTimes(1);
+    expect(retryFailedFilmStills).toHaveBeenCalledWith('example');
+    expect(within(row('cabin')).queryByText('Still failed')).toBeNull();
+
+    cancelQueuedFilmStills.mockResolvedValueOnce({ canceled: 1 });
+    fireEvent.click(strip.getByRole('button', { name: 'Cancel queued' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel queued' }));
+    await waitFor(() => expect(cancelQueuedFilmStills).toHaveBeenCalledWith('example'));
+    pushSocket('image-gen:canceled', { generationId: 'retry-job' });
+    expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
+    expect(within(row('cabin')).queryByText('Still failed')).toBeNull();
+  });
+
+  it('shows a spinner for every still a partly admitted batch queued, with the queue refusal', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    open('/film/example/shot/pier');
+    const list = await screen.findByRole('list', { name: 'Shot list' });
+    const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
+    previewFilmStills.mockResolvedValue({ draftId: saved.id, mode: 'codex', model: 'gpt-image-2', count: 2, perImageUsd: null, estimateUsd: null, skipped: [], shots: ['pier', 'cabin'].map((shotId) => ({
+      shotId, number: 1, heading: 'INT.', direction: '', hasTake: false, composed: true, prompt: 'A Journey.', promptAdditions: [], sentPrompt: 'A Journey.',
+    })) });
+    fireEvent.click(screen.getByRole('button', { name: 'Selected shots…' }));
+    const panel = within(await screen.findByRole('region', { name: 'Render stills' }));
+    fireEvent.click(panel.getByRole('checkbox', { name: /pier/ }));
+    fireEvent.click(panel.getByRole('checkbox', { name: /cabin/ }));
+    await panel.findByRole('button', { name: 'Render 2 stills' });
+    queueFilmStills.mockRejectedValueOnce(Object.assign(new Error('Queued 2 of 3 stills: the media queue is full'), {
+      context: { jobs: [{ jobId: 'j1', shotId: 'pier' }, { jobId: 'j2', shotId: 'cabin' }] },
+    }));
+    fireEvent.click(panel.getByRole('button', { name: 'Render 2 stills' }));
+    expect(await panel.findByRole('alert')).toHaveTextContent('Queued 2 of 3 stills: the media queue is full');
+    expect(within(row('pier')).getByLabelText('Rendering a still')).toBeInTheDocument();
+    expect(within(row('cabin')).getByLabelText('Rendering a still')).toBeInTheDocument();
+  });
+
+  it('shows a failed read of the stills list as an error instead of nothing rendering', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: saved.id, drafts: [saved] });
+    listFilmStills.mockRejectedValueOnce(new Error('Queue unavailable'));
+    open('/film/example/shot/pier');
+    expect(await screen.findByText(/Could not read the stills in the render queue: Queue unavailable/)).toBeInTheDocument();
   });
 
   it('asks for a saved script before rendering stills', async () => {

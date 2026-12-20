@@ -162,6 +162,24 @@ describe('BoardStage thumbnail media badges', () => {
   });
 });
 
+// Uniquely catches a thumbnail judging a saved failure by the wrong frame slot's render (#24704).
+describe('BoardStage saved failure', () => {
+  const failedShot = (slot) => scene(1, { lastFailure: { lane: 'image', ...(slot ? { slot } : {}), error: 'boom', at: '2026-10-05T00:00:00.000Z' } });
+  const flags = (genScenes, genEndFrameScenes, shot) => {
+    const b = board([shot], { sceneMedia: { genScenes, genEndFrameScenes, genVideoScenes: {}, failedScenes: { frame: {}, video: {} } } });
+    renderBoard(b);
+    const stands = screen.queryAllByText('Last render failed').length > 0;
+    cleanup();
+    return stands;
+  };
+  it('keeps an end-frame failure while the start frame renders, and the reverse', () => {
+    expect(flags({ s1: true }, {}, failedShot('end'))).toBe(true);
+    expect(flags({}, { s1: true }, failedShot('end'))).toBe(false);
+    expect(flags({ s1: true }, {}, failedShot())).toBe(false);
+    expect(flags({}, { s1: true }, failedShot())).toBe(true);
+  });
+});
+
 describe('BoardStage effects', () => {
   // Uniquely catches a badge in the wrong slot, a count that misses a slot, or the effect filter not narrowing the board.
   it('badges each shot\'s start, mid-shot and end effects, counts every option, and shows only the shots using one', () => {

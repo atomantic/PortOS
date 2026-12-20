@@ -23,7 +23,7 @@ import { ServerError, sendErrorResponse } from '../lib/errorHandler.js';
 import { ASSET_ROUTE_PREFIXES, SERVER_OWNED_PREFIXES } from '../lib/assetRoutePrefixes.js';
 import { wrWorksDir, WORK_ID_RE } from './writersRoom/_shared.js';
 import { escapeRegExp } from '../lib/textUtils.js';
-import { ensureImageThumbnail, ensureVideoPosterThumbnail } from '../lib/image/imageThumbnail.js';
+import { ensureImageCover, ensureImageThumbnail, ensureVideoPosterThumbnail } from '../lib/image/imageThumbnail.js';
 import { requireHostControl } from './authGate.js';
 import { PEER_API_SURFACE } from '../lib/apiAccessPolicy.js';
 
@@ -158,6 +158,7 @@ const peerPullGate = (route) => async (req, res, next) => {
 const ASSET_DIRS = {
   '/data/images': () => PATHS.images,
   '/data/image-thumbnails': () => PATHS.imageThumbnails,
+  '/data/image-covers': () => PATHS.imageCovers,
   '/data/image-refs': () => PATHS.imageRefs,
   '/data/lora-datasets': () => PATHS.loraDatasets,
   '/data/videos': () => PATHS.videos,
@@ -190,6 +191,7 @@ const thumbnailGate = (ensure, { hostedRoute, cacheControl }) => async (req, res
   next();
 };
 const imageThumbnailGate = thumbnailGate(ensureImageThumbnail, { hostedRoute: '/data/image-thumbnails', cacheControl: 'public, max-age=86400' });
+const imageCoverGate = thumbnailGate(ensureImageCover, { hostedRoute: '/data/image-covers', cacheControl: 'public, max-age=86400' });
 const videoPosterThumbnailGate = thumbnailGate(ensureVideoPosterThumbnail, {});
 
 // A gallery sidecar carries this machine's own fields (hide state, a pending
@@ -225,6 +227,7 @@ const HOSTED_FALLBACK_ROUTES = new Set(['/data/images', '/data/videos', '/data/v
 const ASSET_GATES = {
   '/data/images': imageSidecarGate,
   '/data/image-thumbnails': imageThumbnailGate,
+  '/data/image-covers': imageCoverGate,
   '/data/video-poster-thumbnails': videoPosterThumbnailGate,
   '/data/voice-profiles': voiceProfilesGate,
   '/data/brain-imports': brainImportsGate,
@@ -273,7 +276,7 @@ function toRouteMatcher(pattern) {
  */
 export function mountAssetRoutes(app, ownedPrefixes = SERVER_OWNED_PREFIXES) {
   ASSET_MOUNTS.forEach(({ route, dir, gate }) => {
-    const options = route === '/data/image-thumbnails' ? IMAGE_THUMBNAIL_STATIC_OPTS : ASSET_STATIC_OPTS;
+    const options = route === '/data/image-thumbnails' || route === '/data/image-covers' ? IMAGE_THUMBNAIL_STATIC_OPTS : ASSET_STATIC_OPTS;
     const peerGate = PEER_DATA_MOUNTS.has(route) ? [peerPullGate(route)] : [];
     app.use(route, ...peerGate, ...(gate ? [gate] : []), markDownloadRequest, express.static(dir(), options));
     // Media a `host`-mode peer keeps: local file absent → stream from the peer.

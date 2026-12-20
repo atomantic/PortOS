@@ -7,6 +7,7 @@ import { detailTabPath, libraryById } from '../../../lib/creativeLibraries';
 import { formatCount } from '../../../lib/formatters';
 import { dependentCount, pinnedLabel } from './castAndSetsRegenerate.js';
 import { normalizeImage } from '../../media/normalize.js';
+import { copyToClipboard } from '../../../lib/clipboard.js';
 import CastAndSetsItemActions from './CastAndSetsItemActions.jsx';
 
 const imageSource = ({ kind, filename }) => `/data/${kind === 'template' ? 'templates' : kind === 'image-ref' ? 'image-refs' : 'images'}/${encodeURIComponent(filename)}`;
@@ -70,6 +71,7 @@ function ReviseLookLink({ ingredientId }) {
 
 function visionHeadline(inspection) {
   if (inspection?.verdict === 'pass') return 'Vision: matches saved prompt';
+  if (inspection?.verdict === 'mismatch' && inspection.lookalikes?.length) return 'Vision: looks like another cast member';
   if (inspection?.verdict === 'mismatch') return inspection.checks?.some((c) => c.id === 'render-quality' && c.status === 'fail') ? 'Vision: rendering defect' : 'Vision: prompt mismatch';
   if (inspection?.verdict === 'pending') return 'Vision: inspecting image…';
   return 'Vision: not checked';
@@ -199,10 +201,27 @@ function ReferenceCard({ item, stage, onOpenPreview, actions, subjects, olderLoo
 export default function CastAndSetsReferenceProgress({ stage, onOpenPreview, actions = null, subjects = [], olderLookKeys = [], onAcknowledgeImage, onReinspectImage = null, busy }) {
   const items = Object.values(stage.plan || {});
   if (!items.length) return null;
+  const lookalike = stage.lookalikeCheck;
   return (
-    <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2" aria-label="Cast and set references">
-      {items.map((item) => <ReferenceCard key={item.key} item={item} stage={stage} onOpenPreview={onOpenPreview} actions={actions}
-        subjects={subjects} olderLook={olderLookKeys.includes(item.key)} onAcknowledgeImage={onAcknowledgeImage} onReinspectImage={onReinspectImage} busy={busy} />)}
-    </div>
+    <>
+      <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-2" aria-label="Cast and set references">
+        {items.map((item) => <ReferenceCard key={item.key} item={item} stage={stage} onOpenPreview={onOpenPreview} actions={actions}
+          subjects={subjects} olderLook={olderLookKeys.includes(item.key)} onAcknowledgeImage={onAcknowledgeImage} onReinspectImage={onReinspectImage} busy={busy} />)}
+      </div>
+      {lookalike && (
+        <details className="min-w-0 text-xs">
+          <summary className="cursor-pointer min-h-[44px] pointer-fine:sm:min-h-0 py-1 text-port-accent">Look-alike check</summary>
+          {lookalike.error
+            ? <p className="mt-1 text-port-warning break-words">Not checked: {lookalike.error}</p>
+            : <p className="mt-1 text-port-text-muted">Compared {formatCount(lookalike.comparedKeys?.length || 0)} cast faces in one vision call{lookalike.notCompared > 0 ? `; ${formatCount(lookalike.notCompared)} were not compared (limit ${formatCount(lookalike.maxFaces)})` : ''}.</p>}
+          {lookalike.prompt && (
+            <div className="mt-1 space-y-1">
+              <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{lookalike.prompt}</p>
+              <button type="button" className="min-h-[44px] rounded border border-port-border px-2 text-port-accent pointer-fine:sm:min-h-0 sm:py-1" onClick={() => copyToClipboard(lookalike.prompt)}>Copy sent prompt</button>
+            </div>
+          )}
+        </details>
+      )}
+    </>
   );
 }

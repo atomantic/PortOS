@@ -41,7 +41,7 @@ import { ensureSseEntry, broadcastTerminalSse, recomputeQueuePositions, resetSse
 import { assertMusicVideoJobPolicy, getGenModuleForJob, installVideoExecutionRecorder } from './execution.js';
 import { prepareQueuedVideos, quiesceMediaJobQueue, runJobNow as runScheduledJobNow, settleQueuedJob, startWorker, wakeWorker } from './scheduler.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
-import { setTransientRetryDelaysForTests } from './transientRetry.js';
+import { setTransientRetryDelaysForTests, transientRetryHoldUntil } from './transientRetry.js';
 
 // The admission contract lives in ./admission.js so producers that cannot
 // import the queue can still recognize a refusal; re-exported where callers
@@ -74,7 +74,8 @@ export { JOB_KINDS, JOB_STATUSES } from '../../lib/mediaRecoveryActivity.js';
 export { getMediaJobEmitter, recordVideoExecution, recordVideoExecutionDiagnostics } from './execution.js';
 export { VISUAL_PROFILE_FINISH_TIMEOUT_MS } from './jobLifecycle.js';
 export { MEDIA_QUEUE_SHUTTING_DOWN, laneConcurrencyFor, quiesceMediaJobQueue } from './scheduler.js';
-export { setTransientRetryDelaysForTests };
+// `transientRetryHoldUntil(job)` is the instant (ms) a parked busy-provider retry waits until, or 0.
+export { setTransientRetryDelaysForTests, transientRetryHoldUntil };
 
 /** True while the job is queued or running; false for a terminal, unknown or pruned id. */
 export function isMediaJobLive(jobId) {
@@ -458,6 +459,14 @@ export function listVideoHolds() {
     if (job.hold) counts.set(job.hold.id, (counts.get(job.hold.id) || 0) + 1);
   }
   return videoHolds.snapshot().map((hold) => ({ ...hold, heldJobCount: counts.get(hold.id) || 0 }));
+}
+
+/**
+ * The hold keeping this waiting job from dispatching, or undefined: a queued job
+ * only, since a running one already got past it.
+ */
+export function holdForJob(job) {
+  return job.status === 'queued' ? videoHolds.holdForJob(job) : undefined;
 }
 
 export function isVideoModelHeld(modelId, runtime) {
