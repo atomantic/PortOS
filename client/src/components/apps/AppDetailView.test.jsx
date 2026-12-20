@@ -314,6 +314,17 @@ describe('AppDetailView managed-app feature tabs', () => {
     getApp.mockResolvedValue(APP);
   });
 
+  it('hides Update for a repository-backed managed app and redirects its legacy link', async () => {
+    getApp.mockResolvedValue({ ...APP, dependencyState: [{ path: 'client', status: 'stale' }] });
+    renderDetail('/apps/app-1/update?test=keep');
+    expect(await screen.findByText(APP.repoPath)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/apps/app-1/overview?test=keep'));
+    expect(screen.queryByRole('tab', { name: 'Update', exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install packages' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Git' }));
+    expect(await screen.findByRole('button', { name: 'Install packages' })).toBeInTheDocument();
+  });
+
   it('hides globally disabled feature tabs', async () => {
     features = [
       { id: 'datadog', enabled: false },
