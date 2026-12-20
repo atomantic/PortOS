@@ -27,6 +27,7 @@ export const AI_SKIP_LABELS = {
   'llm-failed': 'the AI call failed',
   'unparsable-response': 'the AI answer was unusable',
   'too-many-shots': 'too many shots for one AI pass',
+  'no-shots': 'no new shots to write prompts for',
 };
 
 /** Friendly text for an AI skip code, falling back to the raw code. */
