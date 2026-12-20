@@ -17,6 +17,7 @@
  *     plan:   { [key]: { key, kind, label, prompt, deps, refKeys, refImages?, setId?, testIndex? } },
  *     images: { [key]: { status, jobId, imageId, history, failures, error, updatedAt,
  *       submittedPrompt?, submittedPromptTruncated?, submittedReferences?, submittedRevision?,
+ *       promptCorrection?,    // { from, to }: a words-only edit reworded this image's plan prompt `from` -> `to`; the image keeps its render and inspection
  *       inspection?, inspectionAcknowledgement? } },
  *     artifactId, artifactVersion, notesApplied,
  *     feedback,             // [{ id, text, at, revision }]: standing sheet feedback every direction call honors

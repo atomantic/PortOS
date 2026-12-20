@@ -35,6 +35,7 @@ import {
   CAST_SETS_REF_PREFIX,
   buildCastAndSetsImagePlan,
   castAndSetsReferences,
+  castAndSetsSubjects,
   noteImageKeys,
   plannedTests,
 } from './castAndSetsPlan.js';
@@ -52,6 +53,7 @@ import {
   castAndSetsDeps,
   keyNotesText,
   currentImagePlan,
+  withoutBoardLook,
   writePlan,
   runDirection,
   refundUnusedCheckinSteps,
@@ -451,18 +453,69 @@ export async function editCastAndSetsDirection(projectId, edits) {
 }
 
 /**
- * Save a text-only edit to a catalog check-in's stored direction (look line,
- * protagonist signature/rules/expressions, props, overlay concept). When a
- * catalog-first check-in has no stored direction yet, creates a text-only
- * direction from the submitted fields. The catalog owns the cast, environments
- * and objects, so nothing re-renders, the revision and status stay put, and the
- * catalog approval (bound to the catalog, not this text) is untouched. Returns
- * `{ project, stage }`.
+ * Correct the words of a rendering check-in (look, protagonist signature/rules/
+ * expressions, props, overlay concept) without re-rendering anything. The edit
+ * is applied to the direction and the plan prompts it changes are rewritten,
+ * but every image is kept as it is: no key goes pending, and each kept image
+ * remembers the plan prompt it was rendered from (`promptCorrection`) so its
+ * inspection and acknowledgement stay current. A prompt that moved for another reason (a
+ * style or Casting change) keeps its stored text, so a later Regenerate still
+ * notices it. An approved check-in whose derived subjects (the production
+ * bible) move with the words goes back to review, as any approval input does.
+ */
+async function correctRenderedDirectionWords(current, edits) {
+  const stage = current.castAndSets;
+  if (!stage?.direction) throw new ServerError('There is no Cast & Sets direction to edit yet', { status: 409, code: 'CAST_SETS_NO_DIRECTION' });
+  if (!['review', 'approved'].includes(stage.status)) throw new ServerError('The Cast & Sets check-in is not ready to edit.', { status: 409, code: 'CAST_SETS_NOT_IN_REVIEW' });
+  if (stage.feedbackRenderPlan) throw new ServerError('Finish the feedback plan before editing the direction', { status: 409, code: 'CAST_SETS_FEEDBACK_PENDING' });
+  const edited = applyCastAndSetsDirectionTextEdits(stage.direction, edits);
+  if (!edited.changed.length) throw new ServerError('Nothing changed — edit a field first', { status: 422, code: 'CAST_SETS_NO_EDITS' });
+  const [before, after] = await Promise.all([stage.direction, edited.direction].map(async (direction) => (await currentImagePlan(current, await withoutBoardLook(current, direction))).plan));
+  const now = new Date().toISOString();
+  const plan = {};
+  const images = { ...stage.images };
+  for (const [key, item] of Object.entries(stage.plan || {})) {
+    const reworded = after[key] && before[key]?.prompt !== after[key].prompt && stage.images?.[key]?.status === 'done';
+    plan[key] = reworded ? { ...item, prompt: after[key].prompt } : item;
+    if (reworded) {
+      const prior = stage.images[key].promptCorrection;
+      images[key] = { ...stage.images[key], promptCorrection: { from: prior?.to === item.prompt ? prior.from : item.prompt, to: after[key].prompt } };
+    }
+  }
+  let nextStage = { ...stage, direction: edited.direction, plan, images, updatedAt: now,
+    changeSummary: { revision: stage.revision, changes: [`Words corrected; images kept: ${edited.changed.join(', ')}`], rerendered: 0, at: now } };
+  let project = { ...current, castAndSets: nextStage };
+  if (stage.status === 'approved') {
+    // The approved subjects are what every later frame prompt reads (the production bible).
+    const subjects = castAndSetsSubjects(current, nextStage);
+    if (JSON.stringify(subjects) !== JSON.stringify(castAndSetsSubjects(current, stage))) {
+      nextStage = { ...nextStage, status: 'review', approvedAt: null, approvedInputs: null, approvedValues: null };
+      project = { ...current, concept: { ...current.concept, subjects }, castAndSets: nextStage };
+    }
+  }
+  return { project, stage: nextStage, changed: edited.changed };
+}
+
+/**
+ * Save a text-only edit to a check-in's stored direction (look line, protagonist
+ * signature/rules/expressions, props, overlay concept). A catalog check-in owns
+ * its cast, environments and objects, so nothing re-renders, the revision and
+ * status stay put, and the catalog approval (bound to the catalog, not this
+ * text) is untouched; a catalog-first check-in with no stored direction gets a
+ * text-only direction from the submitted fields. A rendering check-in in review
+ * or approved corrects its words and keeps every image (see
+ * correctRenderedDirectionWords). Returns `{ project, stage }`.
  */
 export async function editCastAndSetsDirectionText(projectId, edits) {
   let changed = [];
-  const out = await mutateProjectRecord(projectId, (current) => {
-    if (!isCatalogCheckin(current)) throw new ServerError('This check-in renders from its direction. Edit it through the direction editor.', { status: 409, code: 'CAST_SETS_NOT_CATALOG' });
+  let catalog = false;
+  const out = await mutateProjectRecord(projectId, async (current) => {
+    catalog = isCatalogCheckin(current);
+    if (!catalog) {
+      const corrected = await correctRenderedDirectionWords(current, edits);
+      changed = corrected.changed;
+      return { project: corrected.project, stage: corrected.stage };
+    }
     const stage = current.castAndSets;
     const edited = applyCastAndSetsDirectionTextEdits(stage.direction || {}, edits);
     if (!edited.changed.length) throw new ServerError('Nothing changed — edit a field first', { status: 422, code: 'CAST_SETS_NO_EDITS' });
@@ -470,7 +523,7 @@ export async function editCastAndSetsDirectionText(projectId, edits) {
     const next = { ...current, castAndSets: { ...stage, direction: edited.direction, updatedAt: new Date().toISOString() } };
     return { project: next, stage: next.castAndSets };
   });
-  console.log(`🎭 Music Video Cast & Sets ${short(projectId)} catalog direction text edited (${changed.join(', ')})`);
+  console.log(`🎭 Music Video Cast & Sets ${short(projectId)} ${catalog ? 'catalog direction text edited' : 'words corrected, images kept'} (${changed.join(', ')})`);
   publish(projectId, out.project);
   return { project: out.project, stage: presentCastAndSets(out.stage, PROCESS_ID) };
 }
