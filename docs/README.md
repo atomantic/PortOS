@@ -10,6 +10,7 @@ Start with the [quick start](../README.md) and [product surface map](features/pr
 - [Digital Twin](features/digital-twin.md), [Brain](features/brain-system.md), [Privacy Center](features/privacy-center.md), and [operational goals](GOALS_OPERATIONAL.md) cover personal context, capture, privacy, and briefings.
 - [Voice Mode](features/voice.md) covers voice setup, the call console, realtime calls, and FaceTime Audio.
 - [Messages security](features/messages-security.md) and [Stacker News](features/stacker-news.md) cover comms channels and community moderation.
+- [Film implementation](internal/film-implementation.md) maps where a film's state, saves and cut handoff live.
 - [Writers Room](features/writers-room.md), [Film](features/film.md), [Blender Models](features/blender-models.md), and [HTML compositions](HTML_COMPOSITIONS.md) cover drafting and reusable assets.
 - [HTML Pages and Code Animation benchmarks](features/html-pages.md) covers model comparisons, the task library, and creative provider policy.
 - [Catalog primitives](features/catalog-primitives.md) and [catalog ingest](features/catalog-ingest.md) cover shared creative entities.

@@ -133,3 +133,5 @@ A file from another work, an invalid ID or path and a file whose bytes are missi
 Writers Room owns the text, versions and story links. Film derives a seconds-based shot list without writing a second script. The Music Video shot timeline, ruler, zoom, transport and text tracks accept that projection. Music Video continues to own beats, lyrics and master-track analysis. Neither path needs to pretend a timed screenplay is a song.
 
 This view is a script rehearsal and take comparison workspace. The separate [Video Timeline](./video-generation.md) handles persistent clip assembly, overlays and audio beds. A production cut should reference the work, draft version, content hash and shot ID so editing a draft cannot silently replace the basis for an accepted take. Keep review decisions tied to the chosen assets. Public posting remains a separate action.
+
+Maintainers: the [Film implementation map](../internal/film-implementation.md) lists where a film's state, saves and cut handoff live.

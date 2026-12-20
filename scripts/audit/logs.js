@@ -29,6 +29,9 @@ const DIAGNOSTIC_WORDS = new Set(`
   no not to for from in at on of with while by is was
 `.trim().split(/\s+/));
 const PLACEHOLDERS = new Set(['<quoted>', '<path>', '<uuid>', '<id>', '<sha>', '<n>', '<time>', '<redacted>']);
+// `❌ media-job [<short id>] <renderer> <kind> failed: <error>` (server/services/mediaJobQueue/persistence.js).
+// The label is `<renderer> <kind>` or a bare kind; other `failed:` messages (persistence steps) keep their attribution.
+const MEDIA_JOB_FAILURE = /^❌ media-job \[[^\]\s]{1,64}\] ((?:[a-z][a-z0-9-]{0,31} )?[a-z][a-z0-9-]{0,31}) failed: ([\s\S]*)$/;
 
 function shapeOf(body) {
   const head = body.replace(QUOTED, '<quoted>').replace(ABSOLUTE_PATH, '<path>');
@@ -42,6 +45,14 @@ function shapeOf(body) {
     if (safe !== '<text>' || shape.at(-1) !== safe) shape.push(safe);
   }
   return shape.join(' ') || '<text>';
+}
+
+/** Kind, renderer and scrubbed reason of a media job failure line, or null for any other line. */
+function mediaFailureKey(body) {
+  const match = MEDIA_JOB_FAILURE.exec(body);
+  if (!match) return null;
+  const [kind, renderer = '-'] = match[1].split(' ').reverse();
+  return { kind, renderer, reason: shapeOf(match[2]) };
 }
 
 function countEntry(groups, key, details, timestamp) {
@@ -61,6 +72,7 @@ async function collect({ since, now }) {
   const countsByProcess = new Map();
   const sourceGroups = new Map();
   const shapeGroups = new Map();
+  const mediaGroups = new Map();
   // Probe tests index a fixture tree instead of this checkout's call sites.
   const fixtureFiles = process.env.PORTOS_AUDIT_SOURCE_FILES;
   const sourceOptions = fixtureFiles ? { root: process.cwd(), files: fixtureFiles.split(',') } : undefined;
@@ -110,6 +122,11 @@ async function collect({ since, now }) {
         const time = Date.parse(timestamp);
         if (time < since || time > now) continue;
         processCounts.entries++;
+        const failure = mediaFailureKey(body);
+        if (failure) {
+          group = countEntry(mediaGroups, JSON.stringify(failure), failure, timestamp);
+          continue;
+        }
         const site = findSource(body);
         if (site && !site.bare) {
           group = countEntry(sourceGroups, JSON.stringify(site), site, timestamp);
@@ -129,7 +146,9 @@ async function collect({ since, now }) {
   const attributed = [...sourceGroups.values()]
     .sort((a, b) => b.count - a.count || a.head.localeCompare(b.head) || a.locations[0].localeCompare(b.locations[0]));
   const shapes = [...shapeGroups.values()].sort((a, b) => b.count - a.count || a.shape.localeCompare(b.shape));
-  const status = !files.length ? 'missing' : attributed.length || shapes.length ? 'ok' : unreadableLogs ? 'unreadable' : 'no-matches';
+  const mediaFailures = [...mediaGroups.values()].sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind)
+    || a.renderer.localeCompare(b.renderer) || a.reason.localeCompare(b.reason));
+  const status = !files.length ? 'missing' : attributed.length || shapes.length || mediaFailures.length ? 'ok' : unreadableLogs ? 'unreadable' : 'no-matches';
   const message = {
     missing: NO_LOGS,
     unreadable: 'No readable timestamped stderr entries in the window.',
@@ -137,7 +156,7 @@ async function collect({ since, now }) {
   }[status];
   return {
     status, ...(message && { message }), entriesWithStack, linesWithoutTimestamp, unreadableLogs,
-    attributed, shapes, variableFirstCalls: findSource.variableFirst ?? [], processes: [...countsByProcess.values()],
+    attributed, shapes, mediaFailures, variableFirstCalls: findSource.variableFirst ?? [], processes: [...countsByProcess.values()],
   };
 }
 
@@ -149,13 +168,16 @@ function markdown(report) {
   const isPortos = ({ process, entries }) => entries > 0 || process.startsWith('portos-');
   const shown = report.processes.filter(isPortos);
   const folded = report.processes.filter(p => !isPortos(p));
+  const mediaRows = report.mediaFailures.slice(0, 25);
   return [
     report.message,
+    mediaRows.length ? `## Media job failures\n\n${table(['Kind', 'Renderer', 'Reason shape', ...columns],
+      mediaRows.map(entry => [entry.kind, entry.renderer, entry.reason, ...counts(entry)]))}` : '',
     topSites.length ? `## Attributed entries\n\n${table(['Source head', 'File:line', ...columns],
       topSites.map(entry => [entry.head, entry.locations.join(', '), ...counts(entry)]))}` : '',
     topShapes.length ? `## Unattributed entries\n\n${table(['Shape', 'Candidate statements', ...columns],
       topShapes.map(entry => [entry.shape, entry.candidates || '', ...counts(entry)]))}` : '',
-    report.attributed.length > topSites.length || report.shapes.length > topShapes.length
+    report.attributed.length > topSites.length || report.shapes.length > topShapes.length || report.mediaFailures.length > mediaRows.length
       ? 'Showing up to 25 rows per group table. Use --json for all rows.' : '',
     shown.length ? `## PM2 processes\n\n${table(['Process', 'Entries in window', 'Untimestamped lines skipped'],
       shown.map(({ process, entries, linesWithoutTimestamp }) => [process, entries, linesWithoutTimestamp]))}` : '',

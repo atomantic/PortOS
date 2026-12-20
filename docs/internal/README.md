@@ -11,6 +11,7 @@ Engineering workflows for PortOS contributors and agents. See the [documentation
 ## Implementation contracts
 
 - [Music Video implementation](music-video-implementation.md) covers autonomous runs, review payloads, composition playback, Blender authoring and delivery.
+- [Film implementation](film-implementation.md) maps where a film's state, saves, change events and cut handoff live.
 - [Code Animation packages](CODE_ANIMATION_PACKAGES.md) defines the package envelope, execution adapters and film workflow.
 - [Sprite export contract](sprite-export-contract.md) defines atlas geometry, publication and consumer compatibility.
 - [Local catalog consolidation](CATALOG_LOCAL_MERGE.md) defines preview, apply and owner-local compatibility.
