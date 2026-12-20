@@ -8,12 +8,14 @@ import { formatCount } from '../../../lib/formatters';
 import { sheetRegenerateCounts } from './castAndSetsRegenerate.js';
 
 export default function CastAndSetsActionBar({
-  project, stage, busy, working, feedbackPending, queuedImages, staleText, approvalBlockedReason = null, sheetActions, onEditDirection,
+  project, stage, busy, working, feedbackPending, queuedImages, staleText, approvalBlockedReason = null, sheetActions, onEditDirection, onEditDirectionText,
 }) {
   const { onOpenSheet, onRegenerate, onApprove, onResume, onRebuild, onDiscard, onSkip } = sheetActions;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const sheet = stage.artifactId ? (project.devArtifacts || []).find((a) => a.id === stage.artifactId && !a.deleted) : null;
+  // Saved words keep the revision, so the draft also resets when the direction itself changes.
+  const directionKey = `${stage.revision}:${JSON.stringify(stage.direction)}`;
   const counts = sheetRegenerateCounts(stage);
   const openNotes = (sheet?.notes || []).filter((n) => !n.resolvedAt).length;
   return (
@@ -36,7 +38,7 @@ export default function CastAndSetsActionBar({
             </button>
           )}
           {onEditDirection && stage.direction && (
-            <CastAndSetsDirectionEditor key={stage.revision} project={project} direction={stage.direction} busy={busy} onSave={onEditDirection} />
+            <CastAndSetsDirectionEditor key={directionKey} project={project} direction={stage.direction} busy={busy} onSave={onEditDirection} onSaveWords={onEditDirectionText} />
           )}
           <button type="button" disabled={busy || !!approvalBlockedReason} onClick={onApprove} aria-describedby={approvalBlockedReason ? 'cast-sets-approve-blocked' : undefined}
             className={`${buttonClass} bg-port-accent text-port-on-accent`}>
@@ -44,6 +46,9 @@ export default function CastAndSetsActionBar({
           </button>
           {approvalBlockedReason && <p id="cast-sets-approve-blocked" className="basis-full text-xs text-port-warning">{approvalBlockedReason}</p>}
         </>
+      )}
+      {stage.status === 'approved' && !feedbackPending && onEditDirectionText && stage.direction && (
+        <CastAndSetsDirectionEditor key={directionKey} project={project} direction={stage.direction} busy={busy} onSave={onEditDirection} onSaveWords={onEditDirectionText} wordsOnly />
       )}
       {(stage.interrupted || stage.status === 'failed') && (
         <button type="button" disabled={busy} onClick={onResume} className={`${buttonClass} border border-port-border`}>

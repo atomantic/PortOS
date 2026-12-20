@@ -138,7 +138,7 @@ export default function CastAndSetsCheckin({
   const greyboxPending = greyboxNeedsRender(project, stage, sets, greyboxPlaces);
   const blockers = castSetsInspectionBlockers(stage).length;
   const staleText = stage.status === 'approved' ? staleApprovalText(readiness.stale) : null;
-  const { onEditDirection, onOpenPreview, onAcknowledgeImage, onAcknowledgeImages, onReinspectImages, onRegenerateImages } = imageActions;
+  const { onEditDirection, onEditDirectionText, onOpenPreview, onAcknowledgeImage, onAcknowledgeImages, onReinspectImages, onRegenerateImages } = imageActions;
   const reviewable = REVIEWABLE.has(stage.status);
   // Images vision never answered for (provider down, incomplete reply) can be checked again (#14794).
   const canRetryVision = !!onReinspectImages && !working && !feedbackPending && reviewable;
@@ -162,7 +162,7 @@ export default function CastAndSetsCheckin({
         subjects={project.concept?.subjects || []} olderLookKeys={(casting.changes?.images || []).map((i) => i.key)}
         actions={referenceActions(project, stage, working, feedbackPending, busy, imageActions)} />
       <CastAndSetsActionBar project={project} stage={stage} busy={busy} working={working} feedbackPending={feedbackPending}
-        queuedImages={queuedImages} staleText={staleText} approvalBlockedReason={castSetsApprovalBlockedReason({ greyboxPending, blockers })} sheetActions={sheetActions} onEditDirection={onEditDirection} />
+        queuedImages={queuedImages} staleText={staleText} approvalBlockedReason={castSetsApprovalBlockedReason({ greyboxPending, blockers })} sheetActions={sheetActions} onEditDirection={onEditDirection} onEditDirectionText={onEditDirectionText} />
       <CheckinFeedback stage={stage} working={working} feedbackPending={feedbackPending} busy={busy} feedbackActions={feedbackActions} />
     </div>
   );
