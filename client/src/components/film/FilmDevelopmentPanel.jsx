@@ -111,6 +111,15 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
     const next = new URLSearchParams(prev);
     if (id) next.set('dev', id); else next.delete('dev');
     if (version) next.set('v', String(version)); else next.delete('v');
+    // A comparison belongs to the open file and survives only version switches within it.
+    if (!id || id !== prev.get('dev')) next.delete('vs');
+    return next;
+  }, { replace: true });
+  const compareVersion = Number(params.get('vs')) || null;
+  const setCompare = (vs, version) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    if (vs) next.set('vs', String(vs)); else next.delete('vs');
+    if (version) next.set('v', String(version));
     return next;
   }, { replace: true });
 
@@ -168,6 +177,8 @@ export default function FilmDevelopmentPanel({ workId, title, development, plan,
         artifact={openArtifact}
         version={openVersion}
         onVersionChange={(v) => setOpen(openId, v)}
+        compareVersion={compareVersion}
+        onCompareChange={setCompare}
         ops={{
           ...development,
           // The restored copy becomes the current version: show it, not the old one.

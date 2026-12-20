@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { CheckCircle2, Download, History, RotateCcw, Trash2, ExternalLink, MessageSquarePlus } from '../icons';
 import Drawer from '../Drawer.jsx';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
+import DevArtifactCompare from '../devArtifacts/DevArtifactCompare.jsx';
 import Pill from '../ui/Pill.jsx';
 import { timeAgo } from '../../lib/formatters.js';
 import { isStandalonePwa } from '../../lib/standaloneDownload.js';
@@ -39,7 +40,7 @@ function castAndSetsTargets(stage) {
  * version current again. `children` render in the side rail (owner metadata).
  */
 export default function DevArtifactDrawer({
-  open, onClose, project, artifact, version, onVersionChange, ops, busy, castAndSets, adapter = null, children = null,
+  open, onClose, project, artifact, version, onVersionChange, compareVersion = null, onCompareChange = null, ops, busy, castAndSets, adapter = null, children = null,
 }) {
   const [noteText, setNoteText] = useState('');
   const [noteTarget, setNoteTarget] = useState('');
@@ -58,6 +59,10 @@ export default function DevArtifactDrawer({
   const stageWorking = isStageSheet && ['directing', 'imaging', 'assembling'].includes(stage.status);
   const shown = (artifact.versions || []).some((v) => v.version === version) ? version : artifact.version;
   const shownEntry = (artifact.versions || []).find((v) => v.version === shown) || null;
+  const versionList = artifact.versions || [];
+  const canCompare = !!onCompareChange && versionList.length >= 2;
+  const compareEntry = canCompare && compareVersion !== shown ? versionList.find((v) => v.version === compareVersion) || null : null;
+  const previousOf = (n) => versionList.map((v) => v.version).filter((x) => x < n).sort((a, b) => b - a)[0] ?? null;
   const openNotes = (artifact.notes || []).filter((n) => !n.resolvedAt);
   const status = owner.versionReview
     ? devArtifactStatus({ ...artifact, status: shownEntry?.status || 'pending' }, stage)
@@ -89,6 +94,19 @@ export default function DevArtifactDrawer({
                 <option key={v.version} value={v.version}>v{v.version}{v.version === artifact.version ? ' (current)' : ''} · {timeAgo(v.createdAt)}</option>
               ))}
             </select>
+            {canCompare && (
+              <>
+                <label htmlFor={`${idPrefix}-compare`} className="text-port-text-muted">Compare with</label>
+                <select id={`${idPrefix}-compare`} value={compareEntry ? compareEntry.version : ''}
+                  onChange={(e) => onCompareChange(e.target.value ? Number(e.target.value) : null)}
+                  className="bg-port-bg border border-port-border rounded px-2 py-1 min-h-[44px] pointer-fine:sm:min-h-0">
+                  <option value="">Off</option>
+                  {[...versionList].reverse().filter((v) => v.version !== shown).map((v) => (
+                    <option key={v.version} value={v.version}>v{v.version}</option>
+                  ))}
+                </select>
+              </>
+            )}
             {/* A Home Screen app opens same-origin links in place with no back control. */}
             {!isStandalonePwa() && (
               <a href={owner.fileUrl(artifact.id, shown === artifact.version ? null : shown)} target="_blank" rel="noreferrer noopener"
@@ -110,7 +128,9 @@ export default function DevArtifactDrawer({
             )}
           </div>
           {shownEntry?.missing && <p role="alert" className="text-xs text-port-warning">v{shown} is not on this machine. Its notes and review are kept; import the file again as a new version to replace it.</p>}
-          <DevArtifactPreview projectId={project.id} artifact={artifact} version={shown} adapter={owner} />
+          {compareEntry && shownEntry
+            ? <DevArtifactCompare projectId={project.id} artifact={artifact} left={compareEntry.version < shown ? compareEntry : shownEntry} right={compareEntry.version < shown ? shownEntry : compareEntry} adapter={owner} />
+            : <DevArtifactPreview projectId={project.id} artifact={artifact} version={shown} adapter={owner} />}
         </div>
 
         <aside className="lg:w-80 shrink-0 space-y-3 min-w-0" aria-label="Review">
@@ -196,7 +216,7 @@ export default function DevArtifactDrawer({
             <div role="group" aria-label="Version history">
               <ol className="space-y-1 text-xs">
                 {[...(artifact.versions || [])].reverse().map((v) => (
-                  <li key={v.version}>
+                  <li key={v.version} className="flex flex-wrap items-center gap-2">
                     <button type="button" onClick={() => onVersionChange(v.version)}
                       aria-current={v.version === shown ? 'true' : undefined}
                       className={`min-h-[44px] pointer-fine:sm:min-h-0 ${v.version === shown ? 'text-port-accent' : 'text-port-text'}`}>
@@ -204,6 +224,12 @@ export default function DevArtifactDrawer({
                       {owner.versionReview && v.status && v.status !== 'pending' ? ` · ${v.status === 'approved' ? 'approved' : 'changes requested'}` : ''}
                       {v.missing ? ' · missing' : ''}
                     </button>
+                    {canCompare && previousOf(v.version) !== null && (
+                      <button type="button" onClick={() => onCompareChange(previousOf(v.version), v.version)}
+                        className="text-port-accent min-h-[44px] pointer-fine:sm:min-h-0">
+                        Compare v{v.version} with previous
+                      </button>
+                    )}
                   </li>
                 ))}
               </ol>
