@@ -6,14 +6,16 @@ import { request } from './apiCore.js';
 // offline beat/tempo/section analysis. `options` lets a caller suppress
 // request()'s auto-toast with `{ silent: true }` when it owns its own error UI.
 
-// Bounded, newest-first summary page (#10169) — `{ items, total, nextCursor }`
+// Bounded summary page (#10169), newest-created first unless `sort` is 'updated' or
+// 'name': `{ items, total, nextCursor }`
 // for the index and header picker, never the full project records.
-export const listMusicVideoProjectSummaries = ({ cursor, limit, statusFilter, q } = {}, options = {}) => {
+export const listMusicVideoProjectSummaries = ({ cursor, limit, statusFilter, q, sort } = {}, options = {}) => {
   const query = new URLSearchParams({ summary: '1' });
   if (limit != null) query.set('limit', String(limit));
   if (cursor != null) query.set('cursor', String(cursor));
   if (statusFilter) query.set('statusFilter', statusFilter);
   if (q) query.set('q', q);
+  if (sort) query.set('sort', sort);
   return request(`/music-video?${query}`, options);
 };
 /** Newest-first project identities for pickers that do not render card state. */

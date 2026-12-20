@@ -1,5 +1,5 @@
 /** Assemble Music Video index pages from project headers and reuse unchanged card presentations. */
-import { compareMusicVideoProjectsNewestFirst, summarizeMusicVideoProject } from '../../../lib/musicVideo/musicVideoSummary.js';
+import { compareMusicVideoProjectsBy, summarizeMusicVideoProject } from '../../../lib/musicVideo/musicVideoSummary.js';
 import { musicVideoCompletionOverride } from '../../../lib/musicVideo/musicVideoCompletion.js';
 import { createCatalogReads } from '../catalogCheckin.js';
 import { invalidateProjectCards, pruneProjectCards, readProjectCardValues } from './projectCardCache.js';
@@ -75,14 +75,14 @@ export async function listProjectNavRows({ excludeArchived = true } = {}) {
   }));
 }
 
-export async function listProjectCardPage({ limit, offset, q, statusFilter }) {
+export async function listProjectCardPage({ limit, offset, q, statusFilter, sort }) {
   const completion = statusFilter === 'completed' || statusFilter === 'in-progress';
   const all = await listProjectCardHeaders({ completion, archive: Boolean(statusFilter) });
   pruneProjectCards(all);
   const needle = (q || '').trim().toLowerCase();
   const named = all.filter(project => (!statusFilter || (project.libraryArchived === true) === (statusFilter === 'archived'))
     && (!needle || String(project.name || '').toLowerCase().includes(needle)));
-  named.sort(compareMusicVideoProjectsNewestFirst);
+  named.sort(compareMusicVideoProjectsBy(sort));
   if (!completion) return { items: await readCards(named.slice(offset, offset + limit)), total: named.length, limit, offset };
 
   // Reuse cold classification reads for the page, retaining only a bounded
