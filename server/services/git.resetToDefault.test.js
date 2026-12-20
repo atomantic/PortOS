@@ -172,6 +172,17 @@ describe('resetToDefaultBranch', () => {
     expect(calledCommands().some((cmd) => cmd.includes('--quit'))).toBe(false);
   });
 
+  it('reports a refused forced checkout as a typed 409', async () => {
+    routeGit({
+      ...HAPPY_PATH,
+      'checkout --force -B main origin/main': { stdout: '', stderr: "fatal: 'main' is already used by worktree", exitCode: 128 }
+    });
+
+    await expect(resetToDefaultBranch('/repo')).rejects.toMatchObject({
+      status: 409, code: 'GIT_RESET_FAILED', message: expect.stringContaining('already used by worktree')
+    });
+  });
+
   it('refuses to reset a linked worktree', async () => {
     routeGit({
       ...HAPPY_PATH,

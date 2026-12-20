@@ -9,6 +9,7 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
 import { execGit, execGitSafe } from '../lib/execGit.js';
+import { execGitMutation } from './git/mutationRefusal.js';
 import { clearStaleGitLock } from '../lib/gitStaleLock.js';
 import { parseSubmoduleStatusLine } from '../lib/gitOutputParsers.js';
 import { toLiteralPathspec } from '../lib/gitArgs.js';
@@ -228,9 +229,10 @@ export async function updateSubmodule(subPath, { repoPath, commit: shouldCommit 
   // long ago. Clear the abandoned lock and retry ONCE; a lock too young to call
   // stale, or a failure that names no lock, rethrows untouched so a genuinely
   // concurrent update still reports contention rather than racing it.
-  await execGit(updateArgs, root, { timeout: 60000 }).catch(async (err) => {
+  const update = () => execGitMutation(updateArgs, root, 'GIT_SUBMODULE_UPDATE_FAILED', { timeout: 60000 });
+  await update().catch(async (err) => {
     if (!clearStaleGitLock(err.message)) throw err;
-    await execGit(updateArgs, root, { timeout: 60000 });
+    await update();
   });
   console.log(`✅ Submodule ${subPath} updated`);
   const statusResult = await execGit(['submodule', 'status', subPath], root);
