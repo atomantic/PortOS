@@ -1,6 +1,6 @@
 import { TREE, keyOf, options } from './testMemo.testFixtures.js';
 import { describe, expect, it } from 'vitest';
-import { WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createTestMemoAnalyzer } from './testMemo.js';
+import { WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createTestMemoAnalyzer, relatedTests } from './testMemo.js';
 
 // #18634: a suite that spawns git was refused whatever it did with it, since
 // repository state is in no key. One that only drives git inside repositories
@@ -275,5 +275,25 @@ describe('Git reached through a product module', () => {
     const tree = { ...files, [script]: files[gitModule], [test]: `import '../../${script}';\n${files[test]}` };
     const { floor, recorded } = analyze('git version 2.52.0 settings config-a', { tree, recorded: [test, gitModule, script] });
     for (const verdict of [floor, recorded]) expect(verdict).toMatchObject({ memoizable: false, reason: 'spawns git' });
+  });
+});
+
+// #24827: a git pathspec naming a JS file is not a spawned module.
+describe('git pathspec literals', () => {
+  const test = 'server/lib/pathspec.test.js';
+  const app = 'client/src/App.jsx';
+  const selected = (call) => {
+    const tree = { ...TREE, [app]: 'export default 1;\n', [test]: ["// test-memo: git-fixture", "import { execFileSync } from 'node:child_process';", call].join('\n') };
+    const analyzer = createTestMemoAnalyzer({ ...options(tree), workspaceRel: 'server', toolVersion: () => 'git version 2.50.1' });
+    const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS.server, WORKSPACE_SETUP_ENTRIES.server);
+    return relatedTests(new Map([[test, analyzer.analyzeTest(test, { baseClosure })]]), [app]);
+  };
+
+  it('does not pull the named JS file into the closure of a git call', () => {
+    expect(selected("execFileSync('git', ['diff', '--', 'client/src/App.jsx'], { cwd: '.' });")).toEqual([]);
+  });
+
+  it('still treats the same literal as a spawned module for a JS runner', () => {
+    expect(selected("execFileSync('node', ['client/src/App.jsx'], { cwd: '.' });")).toEqual([test]);
   });
 });

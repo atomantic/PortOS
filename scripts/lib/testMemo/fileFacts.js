@@ -404,6 +404,8 @@ function scanSpawn(x, name, open) {
   const arg = literalArg(tokens, match, open);
   if (arg.kind === 'literal') noteLiteralProgram(facts, arg.value);
   else if (arg.kind === 'expr') scanSpawnedProgram(x, name, open, arg.index);
+  // git takes pathspecs, never executes them: `git diff -- client/src/App.jsx` runs no JS.
+  if (arg.kind === 'literal' && posix.basename(arg.value.split(/\s+/)[0]) === 'git') return;
   for (let j = open + 1; j < match[open]; j += 1) {
     const literal = tokens[j].t === 's' ? tokens[j].v : tokens[j].t === 'tpl' && tokens[j].exprs.length === 0 ? tokens[j].quasis[0] : null;
     if (literal !== null && JS_EXT.test(literal) && PATH_LIKE_LITERAL.test(literal)) facts.cwdLiterals.push({ value: literal, walk: true, dir: false });
