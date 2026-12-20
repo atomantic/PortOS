@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { findFfmpeg } from '../../lib/ffmpeg.js';
+import { findFfmpeg, __setPlatformCandidatesForTest } from '../../lib/ffmpeg.js';
 import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
@@ -15,6 +15,7 @@ import { loadHistory } from '../../services/videoGen/history.js';
 import { detectMotionSkills } from '../../lib/motionSkills.js';
 import { resolveMusicTrackPath } from '../../services/pipeline/audioMux.js';
 import { getBeatGrid } from '../../lib/beatGrid.js';
+import { encodeReferenceContactSheet } from '../../services/htmlComposition/encode.js';
 import router from './launchVideos.js';
 
 const ffmpeg = await findFfmpeg();
@@ -29,6 +30,11 @@ vi.mock('../../services/pipeline/audioMux.js', () => ({ resolveMusicTrackPath: v
 vi.mock('../../lib/beatGrid.js', () => ({ getBeatGrid: vi.fn(async () => null) }));
 vi.mock('../../services/videoGen/history.js', () => ({ loadHistory: vi.fn() }));
 vi.mock('../../lib/motionSkills.js', () => ({ detectMotionSkills: vi.fn(() => []) }));
+// Pass-through so one test can make the real ffmpeg contact-sheet step fail.
+vi.mock('../../services/htmlComposition/encode.js', async original => {
+  const actual = await original();
+  return { ...actual, encodeReferenceContactSheet: vi.fn(actual.encodeReferenceContactSheet) };
+});
 const app = express();
 app.use(express.json());
 app.use('/api/apps', router);
@@ -310,6 +316,43 @@ describe('style reference (#8961)', () => {
     expect(prompt).toContain(join(runRoot, 'reference', 'style-reference.mp4').replaceAll('\\', '\\\\'));
     expect(prompt).toContain(join(runRoot, 'reference', 'style-reference-contact-sheet.png').replaceAll('\\', '\\\\'));
     expect(prompt).toContain('read it as a still image');
+  }, 20000);
+
+  it.skipIf(!ffmpeg)('refuses a non-video file offered as a video reference with 400 INVALID_STYLE_REFERENCE (#24519)', async () => {
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'fake.mp4'), 'not a video at all');
+    const response = await submit({ styleReference: { kind: 'video', source: 'gallery', filename: 'fake.mp4' } });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_STYLE_REFERENCE');
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 FFMPEG_UNAVAILABLE when no ffmpeg is on the discovery path for a video reference (#24519)', async () => {
+    await mkdir(PATHS.videos, { recursive: true });
+    await writeFile(join(PATHS.videos, 'any.mp4'), 'bytes');
+    __setPlatformCandidatesForTest([]);
+    try {
+      const response = await submit({ styleReference: { kind: 'video', source: 'gallery', filename: 'any.mp4' } });
+      expect(response.status).toBe(503);
+      expect(response.body.code).toBe('FFMPEG_UNAVAILABLE');
+    } finally {
+      __setPlatformCandidatesForTest(null);
+    }
+    expect(addTask).not.toHaveBeenCalled();
+  });
+
+  it.skipIf(!ffmpeg)('answers 400 STYLE_REFERENCE_ENCODE_FAILED when the contact-sheet extraction fails (#24519)', async () => {
+    const real = await vi.importActual('../../services/htmlComposition/encode.js');
+    await mkdir(PATHS.videos, { recursive: true });
+    const videoPath = join(PATHS.videos, 'sheet-fail.mp4');
+    execFileSync(ffmpeg, ['-y', '-f', 'lavfi', '-i', 'color=c=red:s=64x64:d=2', '-frames:v', '48', videoPath], { stdio: 'ignore' });
+    // A sheet path in a directory that does not exist makes the real ffmpeg step fail.
+    encodeReferenceContactSheet.mockImplementationOnce((video, _out, opts) =>
+      real.encodeReferenceContactSheet(video, join(PATHS.data, 'no-such-dir', 'sheet.png'), opts));
+    const response = await submit({ styleReference: { kind: 'video', source: 'gallery', filename: 'sheet-fail.mp4' } });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('STYLE_REFERENCE_ENCODE_FAILED');
+    expect(addTask).not.toHaveBeenCalled();
   }, 20000);
 
   it('omits the style-reference prompt block and reference/ directory when none is supplied', async () => {

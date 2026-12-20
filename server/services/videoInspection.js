@@ -129,8 +129,9 @@ export async function inspectVideoVisuals(videoPath, {
     for (let i = 0; i < keyframeFractions.length; i++) {
       await extractFrame(ffmpeg, videoPath, durationSec * keyframeFractions[i], at(keyframeNames[i]), { inputOptions });
     }
-  } catch (err) {
-    if (err instanceof ServerError) throw err;
+  } catch {
+    // Every failure here, including the typed encoder errors, maps to the
+    // caller's own unreadable message: the reference-video callers own that copy.
     throw new ServerError(unreadableMessage, { status: unreadableStatus, code: unreadableCode });
   }
   const { columns, rows, times } = sheetResult;
