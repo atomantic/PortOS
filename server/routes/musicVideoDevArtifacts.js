@@ -20,7 +20,7 @@ import { uploadSingle } from '../lib/multipart.js';
 import { importDevArtifact, resolveDevArtifactDownload, addNote as addDevArtifactNote, setNoteResolved as setDevArtifactNoteResolved, reviewArtifact as reviewDevArtifact, removeDevArtifact } from '../services/musicVideo/devArtifactService.js';
 import { devArtifactTypeFor } from '../services/musicVideo/devArtifacts.js';
 import { devArtifactPdfAvailability, renderDevArtifactPdf } from '../services/musicVideo/devArtifactPdf.js';
-import { resolveDevArtifactThumbnail } from '../lib/devArtifactThumbnail.js';
+import { resolveDevArtifactThumbnail } from '../lib/devArtifacts/devArtifactThumbnail.js';
 import { sendExportDownload } from '../lib/pdfDownload.js';
 
 const router = Router();

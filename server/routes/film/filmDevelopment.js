@@ -12,7 +12,7 @@ import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { uploadSingle } from '../../lib/multipart.js';
-import { resolveDevArtifactThumbnail } from '../../lib/devArtifactThumbnail.js';
+import { resolveDevArtifactThumbnail } from '../../lib/devArtifacts/devArtifactThumbnail.js';
 import {
   FILM_DEVELOPMENT_TYPES,
   filmDevelopmentFileQuerySchema,

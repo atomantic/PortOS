@@ -1,15 +1,15 @@
 /**
- * `?size=thumb` previews for development-artifact files (Music Video dev artifacts and Film development files).
- * Images become a 512px WebP in the image-thumbnail directory; MP4s become one poster JPEG made once with
- * `generateThumbnail`. Derivatives are keyed on the source path, size and mtime, so each artifact version has its own.
+ * Small `?size=thumb` previews of development-artifact files: a 512px WebP for images, one poster JPEG for MP4s.
+ *
+ * Derivatives are keyed on source path, size and mtime, so each artifact version has its own.
  */
 
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createConcurrencyGate } from './concurrencyGate.js';
-import { atomicWrite, PATHS, pathExists } from './fileUtils.js';
-import { generateThumbnail } from './ffmpeg.js';
+import { createConcurrencyGate } from '../concurrencyGate.js';
+import { atomicWrite, PATHS, pathExists } from '../fileUtils.js';
+import { generateThumbnail } from '../ffmpeg.js';
 
 const pending = new Map();
 // Same cap as the gallery thumbnails: a cold grid of tiles must not flood libvips or spawn a burst of ffmpegs.
