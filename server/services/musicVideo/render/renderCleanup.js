@@ -175,12 +175,22 @@ async function finalInventory(project, history, pending, observed, boardOwners =
   return finals;
 }
 
+// A project deleted mid-cleanup leaves nothing to retire: a handled degraded state, not a failure.
+// Only requireProject's own 404 is absorbed; any other error still rejects.
+const liveProject = projectId => requireProject(projectId).catch(error => {
+  if (error?.status === 404 && error.code === 'NOT_FOUND') {
+    console.log(`⏭️ Music-video superseded render cleanup skipped: project ${projectId} no longer exists`);
+    return null;
+  }
+  throw error;
+});
+
 /** Called only after the replacement has been published. Failed writes keep old renders. The previous final stays unless `includePrevious`. */
 export async function cleanupSupersededFinals(projectId, { replacementId = null, reserved = false, includePrevious = false } = {}) {
   // One writer owns the shared journal across history commits and file retirement.
   const retire = () => cleanupWrites(() => withBackupAssetPublication(async () => {
-    const [project, snapshot, journal] = await Promise.all([requireProject(projectId), loadHistory(), readPending()]);
-    if (replacementId && project.renderHistoryId !== replacementId) return 0;
+    const [project, snapshot, journal] = await Promise.all([liveProject(projectId), loadHistory(), readPending()]);
+    if (!project || (replacementId && project.renderHistoryId !== replacementId)) return 0;
     const observed = await inspectFinalFiles(project, snapshot, journal);
     const { withBoardMediaReferences } = await import('../../moodBoard/db.js');
     const { withLoomMediaReferences } = await import('../../fableLoom/store.js');
@@ -192,7 +202,8 @@ export async function cleanupSupersededFinals(projectId, { replacementId = null,
     try {
       await withProjectMediaMutation(() => withBoardMediaReferences(boardOwners => withLoomMediaReferences(loomOwners =>
         mutateVideoHistory(async history => {
-          if (!isDeepStrictEqual(project, await requireProject(projectId))) return HISTORY_UNCHANGED;
+          const latest = await liveProject(projectId);
+          if (!latest || !isDeepStrictEqual(project, latest)) return HISTORY_UNCHANGED;
           const entries = retirementEntries(history, pending);
           const finals = await finalInventory(project, history, pending, observed, boardOwners, loomOwners, { includePrevious });
           const recoverable = new Set(finals.filter(entry => entry.recoverable).map(entry => entry.id));
