@@ -19,7 +19,7 @@ const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null, clips = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onOpenEditor, rendering = NO_SHOTS, stills = null, clips = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -64,7 +64,12 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, su
         </p>
       )}
 
-      <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
+      <div className="mx-2 my-1 flex flex-wrap items-center gap-1.5">
+        <button type="button" className="port-studio-btn" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
+        {onAdd && (
+          <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} title="Insert a new 5s shot after this one and open it for editing">Add shot</button>
+        )}
+      </div>
       {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
       {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} />}
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots

@@ -32,7 +32,7 @@ import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, reorderFilmShot, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -290,6 +290,25 @@ export default function FilmWorkspace({
     }
     onReplaceBody(next);
   };
+  // Reordering moves a whole explicit shot block inside one scene; the open shot keeps its ID, so it stays selected.
+  const reorderShot = (fromIndex, toIndex) => {
+    const next = reorderFilmShot(bodyRef.current, fromIndex, toIndex);
+    if (next === null) {
+      toast.error('Only explicit [[SHOT]] notes within the same scene can be reordered here. Add notes in Script, or move text across scenes there.');
+      return;
+    }
+    onReplaceBody(next);
+  };
+  // A new explicit 5s shot follows the open one, then opens in Script for editing.
+  const addShot = (afterSceneId) => {
+    const added = insertFilmShotAfter(bodyRef.current, afterSceneId, { id: `shot-${plan.scenes.length + 1}` });
+    if (added === null) {
+      toast.error(`Could not add a shot after ${afterSceneId}. Check that the Script has one shot with that ID.`);
+      return;
+    }
+    onReplaceBody(added.body);
+    editShot(added.sceneId);
+  };
   const openEffects = () => onDockLayoutChange((prev) => focusDockPanel(prev, 'effects'));
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
@@ -364,6 +383,7 @@ export default function FilmWorkspace({
           blockedShots={blockedShots}
           posters={posters}
           onEdit={editShot}
+          onAdd={disabled ? null : addShot}
           onOpenEditor={reviewShot}
           rendering={stillJobs.rendering}
           stills={{
@@ -497,6 +517,7 @@ export default function FilmWorkspace({
             onEditShot={finishing.available ? finishing.patchShot : null}
             onMoveCut={disabled ? null : moveCut}
             onSplitShot={disabled ? null : splitShot}
+            onReorder={disabled ? null : reorderShot}
             onOpenEffects={openEffects}
             libraryEl={effectsVisible ? effectsEl : null}
           />

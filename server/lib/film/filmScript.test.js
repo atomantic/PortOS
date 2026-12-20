@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmTake, moveFilmShotCut, splitFilmShot } from './filmScript.js';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, reorderFilmShot, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -112,5 +112,90 @@ describe('splitFilmShot', () => {
   it('keeps CRLF scripts consistent', () => {
     const next = splitFilmShot('[[SHOT a 4s]]\r\nHi.', 'a', 1);
     expect(next).toBe('[[SHOT a 1s]]\r\nHi.\r\n\r\n[[SHOT a-2 3s]]');
+  });
+});
+
+const ids = (text) => filmScript(text).scenes.map(shot => shot.sceneId);
+const chapterScript = [
+  '[[CHAPTER one | One]]', 'INT. LAB', '', '[[SHOT a 4s]]', 'She works.', '[[TAKE a.png]]', '[[SOUND hum]]', '',
+  '[[SHOT b 6s]]', 'NINA', 'Hello.', '[[TAKE b.png | Wide]]', '', '[[SHOT c 2s]]', 'Silence.', '',
+  'EXT. YARD', '', '[[SHOT d 3s]]', 'Wind.', '', '[[CHAPTER two | Two]]', 'INT. HALL', '', '[[SHOT e 1s]]', 'Steps.',
+].join('\n');
+
+describe('insertFilmShotAfter', () => {
+  it('inserts a 5s explicit shot after the named shot, past its takes and sound, in the same scene', () => {
+    const { body: next, sceneId } = insertFilmShotAfter(chapterScript, 'a', { id: 'beat' });
+    expect(sceneId).toBe('beat');
+    expect(ids(next)).toEqual(['a', 'beat', 'b', 'c', 'd', 'e']);
+    const plan = filmScript(next);
+    expect(plan.issues).toEqual([]);
+    expect(plan.scenes[0].takes).toHaveLength(1);
+    expect(plan.scenes[0].sound).toBe('hum');
+    expect(plan.scenes[1]).toMatchObject({ seconds: '5', section: plan.scenes[0].section, chapterId: 'one', takes: [] });
+    expect(plan.scenes[2].takes).toHaveLength(1);
+    expect(plan.duration).toBe(filmScript(chapterScript).duration + 5);
+    expect(next.replace('\n\n[[SHOT beat 5s]]', '')).toBe(chapterScript);
+  });
+  it('keeps the last shot of a scene or chapter inside it', () => {
+    const afterC = filmScript(insertFilmShotAfter(chapterScript, 'c').body);
+    expect(afterC.scenes.map(shot => [shot.sceneId, shot.heading])).toEqual([
+      ['a', 'INT. LAB'], ['b', 'INT. LAB'], ['c', 'INT. LAB'], ['shot', 'INT. LAB'], ['d', 'EXT. YARD'], ['e', 'INT. HALL'],
+    ]);
+    const afterD = filmScript(insertFilmShotAfter(chapterScript, 'd').body);
+    expect(afterD.scenes[4]).toMatchObject({ sceneId: 'shot', chapterId: 'one', heading: 'EXT. YARD' });
+    expect(afterD.chapters.map(chapter => [chapter.id, chapter.shotCount])).toEqual([['one', 5], ['two', 1]]);
+  });
+  it('appends at the end of the script with no selection, and names a clash with a suffix', () => {
+    const { body: next, sceneId } = insertFilmShotAfter(`${chapterScript}\n`, null, { id: 'e', seconds: 2.5, direction: 'close [up]' });
+    expect(sceneId).toBe('e-2');
+    expect(next).toBe(`${chapterScript}\n\n[[SHOT e-2 2.5s | close up]]\n`);
+    expect(filmScript(next).issues).toEqual([]);
+    expect(insertFilmShotAfter('', null).body).toBe('[[SHOT shot 5s]]');
+  });
+  it('follows a provisional shot and keeps CRLF and indentation', () => {
+    expect(ids(insertFilmShotAfter('INT. LAB\n\nHe waits.', 'auto-1').body)).toEqual(['auto-1', 'shot']);
+    const crlf = '  [[SHOT a 4s]]\r\n  Hi.\r\n\r\n[[SHOT b 1s]]';
+    expect(insertFilmShotAfter(crlf, 'a', { id: 'x' }).body).toBe('  [[SHOT a 4s]]\r\n  Hi.\r\n\r\n  [[SHOT x 5s]]\r\n\r\n[[SHOT b 1s]]');
+  });
+  it('refuses an unknown or duplicated anchor, a bad id and a bad length', () => {
+    expect(insertFilmShotAfter(chapterScript, 'nope')).toBeNull();
+    expect(insertFilmShotAfter(`${chapterScript}\n\n[[SHOT a 1s]]`, 'a')).toBeNull();
+    expect(insertFilmShotAfter(chapterScript, 'a', { id: 'bad id' })).toBeNull();
+    expect(insertFilmShotAfter(chapterScript, 'a', { seconds: 0 })).toBeNull();
+    expect(insertFilmShotAfter(chapterScript, 'a', { seconds: 4000 })).toBeNull();
+  });
+});
+
+describe('reorderFilmShot', () => {
+  it('moves a shot with its takes, sound, action and dialogue and leaves headings and chapters in place', () => {
+    const next = reorderFilmShot(chapterScript, 0, 1);
+    expect(ids(next)).toEqual(['b', 'a', 'c', 'd', 'e']);
+    const plan = filmScript(next);
+    expect(plan.issues).toEqual([]);
+    expect(plan.scenes[0]).toMatchObject({ sceneId: 'b', dialogue: [{ name: 'NINA', text: 'Hello.' }], takes: [{ filename: 'b.png', label: 'Wide' }] });
+    expect(plan.scenes[1]).toMatchObject({ sceneId: 'a', sound: 'hum', action: 'She works.', takes: [{ filename: 'a.png' }] });
+    expect(plan.sections.map(section => section.label)).toEqual(['INT. LAB', 'EXT. YARD', 'INT. HALL']);
+    expect(plan.chapters.map(chapter => chapter.id)).toEqual(['one', 'two']);
+    expect(plan.scenes.map(shot => shot.heading)).toEqual(['INT. LAB', 'INT. LAB', 'INT. LAB', 'EXT. YARD', 'INT. HALL']);
+    expect(next.length).toBe(chapterScript.length);
+  });
+  it('moves across several shots, in either direction, and round-trips', () => {
+    expect(ids(reorderFilmShot(chapterScript, 0, 2))).toEqual(['b', 'c', 'a', 'd', 'e']);
+    const back = reorderFilmShot(reorderFilmShot(chapterScript, 2, 0), 0, 2);
+    expect(back).toBe(chapterScript);
+    expect(reorderFilmShot(chapterScript, 1, 1)).toBe(chapterScript);
+  });
+  it('moves the last shot of a script without a trailing newline and keeps CRLF', () => {
+    const crlf = '[[SHOT a 1s]]\r\nOne.\r\n\r\n[[SHOT b 2s]]\r\nTwo.';
+    expect(reorderFilmShot(crlf, 1, 0)).toBe('[[SHOT b 2s]]\r\nTwo.\r\n\r\n[[SHOT a 1s]]\r\nOne.');
+  });
+  it('refuses provisional shots, moves across a scene heading or chapter, and bad indices', () => {
+    expect(reorderFilmShot('INT. LAB\n\nHe waits.\n\n[[SHOT a 1s]]\nHi.', 0, 1)).toBeNull();
+    expect(reorderFilmShot(chapterScript, 2, 3)).toBeNull();
+    expect(reorderFilmShot(chapterScript, 3, 4)).toBeNull();
+    expect(reorderFilmShot(chapterScript, 0, 4)).toBeNull();
+    expect(reorderFilmShot(chapterScript, -1, 0)).toBeNull();
+    expect(reorderFilmShot(chapterScript, 0, 9)).toBeNull();
+    expect(reorderFilmShot(chapterScript, 0.5, 1)).toBeNull();
   });
 });
