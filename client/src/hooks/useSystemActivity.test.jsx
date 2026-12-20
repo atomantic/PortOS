@@ -7,6 +7,7 @@ import {
 } from './useSystemActivity';
 
 const handlers = new Map();
+const reconnectHandlers = new Set();
 vi.mock('../services/socket', () => ({
   default: {
     on: (event, fn) => {
@@ -17,6 +18,11 @@ vi.mock('../services/socket', () => ({
     off: (event, fn) => {
       handlers.set(event, (handlers.get(event) || []).filter((item) => item !== fn));
     },
+  },
+  // Mirrors services/socket.js: reconnect handlers run only after the page's first connect.
+  onSocketReconnect: (handler) => {
+    reconnectHandlers.add(handler);
+    return () => reconnectHandlers.delete(handler);
   },
 }));
 
@@ -31,9 +37,13 @@ const busy = { activity: { idle: false, activeCount: 1, queuedCount: 0, blockers
 const fire = (event) => {
   for (const handler of handlers.get(event) || []) handler();
 };
+const fireReconnect = () => {
+  for (const handler of [...reconnectHandlers]) handler();
+};
 
 beforeEach(() => {
   handlers.clear();
+  reconnectHandlers.clear();
   getSystemActivity.mockReset();
   getSystemActivity.mockResolvedValue(idle);
 });
@@ -94,9 +104,17 @@ describe('useSystemActivity', () => {
     const { result } = renderHook(() => useSystemActivity());
     await act(async () => { await Promise.resolve(); });
     getSystemActivity.mockResolvedValue(busy);
-    await act(async () => { fire('connect'); });
+    await act(async () => { fireReconnect(); });
     expect(getSystemActivity).toHaveBeenCalledTimes(2);
     expect(result.current.snapshot.jobs).toHaveLength(1);
+  });
+
+  it('does not re-read on the initial socket connect that follows mount', async () => {
+    renderHook(() => useSystemActivity());
+    await act(async () => { await Promise.resolve(); });
+    expect(getSystemActivity).toHaveBeenCalledTimes(1);
+    await act(async () => { fire('connect'); await Promise.resolve(); });
+    expect(getSystemActivity).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the previous snapshot and refuses idle when a read fails', async () => {

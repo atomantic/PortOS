@@ -4,6 +4,9 @@ const handlers = vi.hoisted(() => ({}));
 vi.mock('../hooks/useSocketEvent', () => ({
   subscribeSocketEvent: (event, handler) => { handlers[event] = handler; return () => {}; },
 }));
+vi.mock('./socket', () => ({
+  onSocketReconnect: (handler) => { handlers.reconnect = handler; return () => {}; },
+}));
 vi.mock('../components/ui/Toast', () => {
   const toastFn = vi.fn();
   toastFn.error = vi.fn();
@@ -44,6 +47,16 @@ describe('shared nav reads', () => {
     vi.advanceTimersByTime(2100);
     await listUniverseNames({ silent: true });
     expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('a socket reconnect invalidates both nav reads so they refetch fresh', async () => {
+    await listUniverseNames({ silent: true });
+    await getApps();
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    handlers.reconnect();
+    await listUniverseNames({ silent: true });
+    await getApps();
+    expect(global.fetch).toHaveBeenCalledTimes(4);
   });
 
   it('universe:changed and apps:changed invalidate immediately', async () => {
