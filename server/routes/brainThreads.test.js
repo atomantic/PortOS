@@ -249,6 +249,19 @@ describe('Brain Threads routes', () => {
     expect(await ids('?refKind=github.issue')).toEqual(['a']);
   });
 
+  it('filters to one record with refKind + refId and rejects refId alone', async () => {
+    seedThreads([
+      baseThread({ id: 'a', refs: [{ kind: 'music-video', id: 'X' }] }),
+      baseThread({ id: 'b', refs: [{ kind: 'music-video', id: 'Y' }] }),
+      baseThread({ id: 'c', refs: [{ kind: 'film', id: 'X' }] }),
+      baseThread({ id: 'd', refs: [] }),
+    ]);
+    const ids = async (qs) => (await request(app).get(`/api/brain/threads${qs}`)).body.threads.map((t) => t.id);
+    expect(await ids('?refKind=music-video&refId=X')).toEqual(['a']);
+    const alone = await request(app).get('/api/brain/threads?refId=X');
+    expect(alone.status).toBe(400);
+  });
+
   it('searches title, next action and notes with ?q=', async () => {
     seedThreads([
       baseThread({ id: 'a', title: 'Renew the domain', notes: '' }),
