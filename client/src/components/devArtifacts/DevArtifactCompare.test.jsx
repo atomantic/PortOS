@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, useSearchParams } from '../../lib/router/index.js';
-import DevArtifactDrawer from './DevArtifactDrawer';
+import DevArtifactDrawer from '../musicVideo/DevArtifactDrawer';
 
 const makeArtifact = (mimeType, extra = {}) => ({
   id: 'artifact', title: 'Plan', kind: 'treatment', version: 3, mimeType,

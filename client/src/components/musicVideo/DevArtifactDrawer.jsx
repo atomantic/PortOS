@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { CheckCircle2, Download, History, RotateCcw, Trash2, ExternalLink, MessageSquarePlus } from '../icons';
 import Drawer from '../Drawer.jsx';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
-import DevArtifactCompare from './DevArtifactCompare.jsx';
+import DevArtifactCompare from '../devArtifacts/DevArtifactCompare.jsx';
 import Pill from '../ui/Pill.jsx';
 import { timeAgo } from '../../lib/formatters.js';
 import { isStandalonePwa } from '../../lib/standaloneDownload.js';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import DevArtifactPreview from './DevArtifactPreview.jsx';
+import DevArtifactPreview from '../musicVideo/DevArtifactPreview.jsx';
 import SideBySideDiff from '../ui/SideBySideDiff.jsx';
 
 const isTextMime = (mime) => mime === 'text/markdown' || mime === 'text/plain';
