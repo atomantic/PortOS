@@ -25,13 +25,11 @@ import { logCosScheduleUpdate } from '../../services/userActionScheduleLog.js';
 import * as appsService from '../../services/apps.js';
 import { PORTOS_APP_ID } from '../../services/apps.js';
 import { qualitySchedulePlanSchema } from '../../lib/cos/cosValidation.js';
-import { sanitizeTaskMetadata, ISSUE_AUTHOR_FILTERS } from '../../lib/cos/cosTaskMetadata.js';
+import { ISSUE_AUTHOR_FILTERS } from '../../lib/cos/cosTaskMetadata.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import { buildQualitySchedulePlan, applyQualitySchedulePlan } from '../../services/appQualitySchedule.js';
 import { listWorkItems } from '../../services/workItems.js';
 import { resolveClaimWorkMetadata, resolveClaimAuthorFilter, resolveAppClaimReviewers } from '../../services/cos/cosTaskClaimWork.js';
-import { INTERVAL_TYPES, decodeIntervalType, isCronExpression, isKnownIntervalType } from '../../services/taskScheduleConstants.js';
-import { findCronExpressionError } from '../../lib/cronValidation.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { SELF_IMPROVEMENT_TASK_TYPES } from '../../services/taskScheduleRegistry.js';
 import { summarizeOutcomeStats, computePostApprovalCompletion, computeProposalOutcomeMetrics, computeApprovalFunnel } from '../../services/layeredIntelligence.js';
@@ -291,54 +289,11 @@ router.put('/:id/task-types/:taskType', asyncHandler(async (req, res) => {
   }
   // Per-app scheduling fields for handler-backed tasks (layered-intelligence).
   // A null intervalMs inherits the cadence. A null or empty providerId clears the pin.
-  const { enabled, intervalMs, providerId, model, taskMetadata, interval: requestedInterval } =
+  // appTaskTypeOverrideBodySchema normalizes interval and sanitizes taskMetadata.
+  const { enabled, intervalMs, providerId, model, taskMetadata, interval } =
     validateRequest(appTaskTypeOverrideBodySchema, req.body);
-  let interval = requestedInterval;
 
-  // Sanitize taskMetadata to allowed agent-option keys only
-  let sanitizedTaskMetadata;
-  if (taskMetadata === undefined) {
-    sanitizedTaskMetadata = undefined;
-  } else if (taskMetadata === null) {
-    sanitizedTaskMetadata = null;
-  } else {
-    sanitizedTaskMetadata = sanitizeTaskMetadata(taskMetadata);
-    if (sanitizedTaskMetadata === null) {
-      throw new ServerError('Invalid taskMetadata: unrecognized keys or values', { status: 400, code: 'VALIDATION_ERROR' });
-    }
-  }
-
-  // A per-app cadence override is 'on-demand', a 5-field cron expression, or
-  // null (inherit the global). A retired name (rotation/daily/weekly/once/
-  // custom) from an older client is rewritten onto that model rather than
-  // rejected, so an install upgrading mid-session keeps working.
-  if (interval !== undefined) {
-    if (typeof interval === 'string') {
-      if (isCronExpression(interval)) {
-        // Syntax + field ranges only. The walker returns null (never throws) for
-        // an out-of-range field, so the old `parseCronToNextRun` call could not
-        // reject one; and a null result also means 'no occurrence in the bounded
-        // search window' (a leap-day cron), which is still valid syntax (#6634).
-        const cronError = findCronExpressionError(interval);
-        if (cronError) {
-          throw new ServerError(`interval is invalid: ${cronError}`, { status: 400, code: 'VALIDATION_ERROR' });
-        }
-        interval = interval.trim();
-      } else {
-        // An unrecognized string is rejected rather than decoded — silently
-        // reading it as 'on-demand' would stop the task running for this app.
-        if (!isKnownIntervalType(interval)) {
-          throw new ServerError(`interval must be '${INTERVAL_TYPES.ON_DEMAND}', a 5-field cron expression, or null`, { status: 400, code: 'VALIDATION_ERROR' });
-        }
-        const decoded = decodeIntervalType(interval, { intervalMs });
-        interval = decoded.type === INTERVAL_TYPES.CRON
-          ? decoded.cronExpression
-          : INTERVAL_TYPES.ON_DEMAND;
-      }
-    }
-  }
-
-  const override = { enabled, interval, intervalMs, providerId, model, taskMetadata: sanitizedTaskMetadata };
+  const override = { enabled, interval, intervalMs, providerId, model, taskMetadata };
   const result = await appsService.updateAppTaskTypeOverride(req.params.id, req.params.taskType, override);
   if (!result) {
     throw new ServerError('App not found', { status: 404, code: 'NOT_FOUND' });
