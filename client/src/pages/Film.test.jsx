@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js
 import Film from './Film.jsx';
 import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
+import { uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 import { filmLookPreset } from '../lib/filmLook.js';
@@ -45,6 +46,11 @@ vi.mock('../services/apiFilmDevelopment.js', () => ({
   updateFilmDevelopmentFile: vi.fn(), restoreFilmDevelopmentVersion: vi.fn(), addFilmDevelopmentNote: vi.fn(),
   resolveFilmDevelopmentNote: vi.fn(), reviewFilmDevelopmentFile: vi.fn(), deleteFilmDevelopmentFile: vi.fn(),
   filmDevelopmentFileUrl: (workId, artifactId, version = null) => `/api/writers-room/works/${workId}/development/${artifactId}/file${version ? `?version=${version}` : ''}`,
+}));
+
+vi.mock('../services/apiImageVideo.js', async importOriginal => ({
+  ...await importOriginal(),
+  uploadGalleryVideo: vi.fn(), uploadGalleryImage: vi.fn(),
 }));
 
 vi.mock('../services/apiSystem.js', () => ({
@@ -145,6 +151,60 @@ describe('Film', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review takes for shot 2' }));
     expect(await screen.findByText('Shot editor · cabin')).toBeVisible();
     expect(within(screen.getByRole('dialog')).getByLabelText('Other shot')).toBeInTheDocument();
+  });
+
+  it('keeps a previewed take only when it is made the default and saved, and says what the cut uses until then', async () => {
+    const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
+    const work = { ...draft, activeDraftVersionId: 'one', drafts: [baseDraft] };
+    getWritersRoomWork.mockResolvedValue(work);
+    open('/film/example/shot/pier');
+    const hint = "The cut uses each shot's default take.";
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText('Take'), { target: { value: '1' } });
+    expect(screen.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save script' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Use as default' }));
+    expect(screen.queryByRole('button', { name: 'Use as default' })).not.toBeInTheDocument();
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    const changed = work.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE pier.png | Frame]]');
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: changed });
+    fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
+    expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', changed, { silent: true, baseDraft });
+    await screen.findByText('Saved in Writers Room');
+  });
+
+  it('keeps a local audition in the gallery as a TAKE note and carries auditions and narration through New version but not a version switch', async () => {
+    const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
+    const work = { ...draft, status: 'drafting', activeDraftVersionId: 'one', drafts: [baseDraft, { id: 'two', label: 'Second' }] };
+    getWritersRoomWork.mockResolvedValue(work);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:local', revokeObjectURL: () => {} }));
+    open('/film/example/shot/pier');
+    const clip = new File(['x'], 'rehearsal.mp4', { type: 'video/mp4' });
+    fireEvent.change(await screen.findByLabelText('Try frames or clips'), { target: { files: [clip] } });
+    fireEvent.change(screen.getByLabelText('Try narration'), { target: { files: [new File(['a'], 'voice.webm', { type: 'audio/webm' })] } });
+    uploadGalleryVideo.mockResolvedValueOnce({ id: 'upload-1234ab56', filename: 'upload-1234ab56.mp4' });
+    fireEvent.click(screen.getByRole('button', { name: 'Keep this take' }));
+    expect(uploadGalleryVideo).toHaveBeenCalledWith(clip, 'rehearsal.mp4', { silent: true });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep this take' })).not.toBeInTheDocument());
+    const kept = work.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE upload-1234ab56.mp4 | rehearsal.mp4]]');
+    expect(screen.getByLabelText('rehearsal.mp4')).toHaveAttribute('src', '/data/videos/upload-1234ab56.mp4');
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftBody: kept });
+    fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
+    expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', kept, { silent: true, baseDraft });
+    await screen.findByText('Saved in Writers Room');
+    fireEvent.change(await screen.findByLabelText('Try frames or clips'), { target: { files: [new File(['y'], 'later.mp4', { type: 'video/mp4' })] } });
+    snapshotWritersRoomDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'three', drafts: [baseDraft, { id: 'three', label: 'Draft 3' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'New version' }));
+    await waitFor(() => expect(screen.getByLabelText('Active version')).toHaveValue('three'));
+    expect(screen.getByRole('option', { name: 'later.mp4' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove voice.webm' })).toBeInTheDocument();
+    setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'one' });
+    fireEvent.change(screen.getByLabelText('Active version'), { target: { value: 'one' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove voice.webm' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('option', { name: 'later.mp4' })).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 
   it('features one screenplay and searches the paged library', async () => {

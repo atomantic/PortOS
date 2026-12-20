@@ -33,7 +33,7 @@ const keyOf = item => item.file || item.src;
 const matches = (item, group) => group === 'all' || item.video === (group === 'clip');
 
 export default function FilmShotEditor({
-  shot, scenes, choices, onSelect, onClose, onChoose, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  shot, scenes, choices, onSelect, onClose, onChoose, onKeep, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -99,7 +99,7 @@ export default function FilmShotEditor({
               Try local files
             </FilePickerButton>
             <button type="button" className="port-studio-btn ml-2" onClick={onEditText} disabled={busy}>Edit shot text</button>
-            {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit. Link a gallery take in Script to keep it.</p>}
+            {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
           </section>
         </div>
       </div>
@@ -109,6 +109,9 @@ export default function FilmShotEditor({
         </span>
         <button type="button" className="port-btn port-btn-secondary" disabled={!preview || busy || (selected && preview === choices[0])}
           onClick={() => onChoose(preview)}>{preview?.file ? 'Try on stage' : 'Use in draft'}</button>
+        {preview?.file && onKeep && (
+          <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(preview)}>Keep this take</button>
+        )}
         <button type="button" className="port-btn port-btn-primary" disabled={!dirty || busy}
           onClick={() => onSave()}>{busy ? 'Saving…' : 'Save draft'}</button>
       </footer>
