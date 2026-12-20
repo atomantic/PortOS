@@ -165,6 +165,23 @@ describe('Film', () => {
     expect(within(screen.getByRole('dialog')).getByLabelText('Other shot')).toBeInTheDocument();
   });
 
+  it('lets the rehearsal rail and shot editor step shots with the arrows', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody: draft.activeDraftBody + '\n[[SHOT end 4s]]\nFade out.' });
+    open('/film/example/shot/pier');
+    await screen.findByRole('button', { name: 'Review takes for shot 2' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Shot editor' }));
+    expect(await screen.findByText('Shot editor · cabin')).toBeVisible();
+    fireEvent.keyDown(within(screen.getByRole('dialog', { name: 'Shot editor' })).getByRole('button', { name: 'Close' }), { key: 'ArrowLeft' });
+    expect(await screen.findByText('Shot editor · pier')).toBeVisible();
+    fireEvent.keyDown(within(screen.getByRole('dialog', { name: 'Shot editor' })).getByRole('button', { name: 'Close' }), { key: 'ArrowRight' });
+    expect(await screen.findByText('Shot editor · cabin')).toBeVisible();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Shot editor' })).getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.click(screen.getByRole('button', { name: 'Shot editor' }));
+    expect(await screen.findByText('Shot editor · end')).toBeVisible();
+  });
+
   it('rejects a saved take from the shot editor through the same script edit as the Takes panel', async () => {
     const work = { ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'a'.repeat(64) }] };
     getWritersRoomWork.mockResolvedValue(work);
@@ -258,6 +275,26 @@ describe('Film', () => {
       expect(screen.getByLabelText('Shot pier text')).toBe(field);
       typeOne(field);
       expect(await savedBody()).toBe(typed(reordered));
+    });
+
+    it.each(['panel', 'dialog'])('removes a take from the %s and keeps the open script editor intact', async source => {
+      const field = await openShotEditor();
+      if (source === 'dialog') {
+        fireEvent.click(screen.getByRole('button', { name: 'Shot editor' }));
+        const dialog = within(screen.getByRole('dialog', { name: 'Shot editor' }));
+        fireEvent.click(dialog.getByRole('button', { name: 'Compare' }));
+        fireEvent.click(within(dialog.getByRole('region', { name: 'Right take' })).getByRole('button', { name: 'Remove from shot' }));
+        expect(dialog.getByRole('button', { name: 'Compare' })).toBeDisabled();
+        expect(dialog.queryByRole('region', { name: 'Right take' })).not.toBeInTheDocument();
+        fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+      } else {
+        fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Remove from shot' }));
+      }
+      expect(screen.getByLabelText('Shot pier text')).toBe(field);
+      expect(screen.getByLabelText('Take')).not.toHaveTextContent('Motion');
+      typeOne(field);
+      expect(await savedBody()).toBe(typed(draft.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]\n', '')));
     });
 
     it('keeps "Keep this take" when the next keystroke lands in the open editor', async () => {

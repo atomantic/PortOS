@@ -19,7 +19,7 @@ const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onOpenEditor, rendering = NO_SHOTS, stills = null, clips = null }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onOpenEditor, rendering = NO_SHOTS, stills = null, clips = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -51,6 +51,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, su
         <ShotStepper
           scenes={scenes}
           time={position.t}
+          keys={keys}
           onSeek={(t) => {
             const next = scenes.findLast((scene) => scene.startSec <= t);
             if (next) select(next);

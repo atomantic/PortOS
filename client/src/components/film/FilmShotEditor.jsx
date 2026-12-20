@@ -35,17 +35,81 @@ const REVIEWS = [['approved', 'Approve'], ['rejected', 'Reject']];
 const keyOf = item => item.file || item.src;
 const matches = (item, group) => group === 'all' || item.video === (group === 'clip');
 
+function TakeActions({ take, current, first, busy, onChoose, onReview, onKeep, onRemove }) {
+  const selected = take && !take.file && take.src === current?.src;
+  // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
+  const rejected = Boolean(take && !take.file && take.review === 'rejected');
+  return (
+    <>
+      {take && !take.file && take.filename && onReview && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Review ${take.name}`}>
+          {REVIEWS.map(([review, label]) => (
+            <button key={review} type="button" aria-pressed={take.review === review} disabled={busy}
+              className={`port-btn ${take.review === review ? 'port-btn-primary' : 'port-btn-secondary'}`}
+              onClick={() => onReview(take, take.review === review ? null : review)}>{label}</button>
+          ))}
+        </div>
+      )}
+      <button type="button" className="port-btn port-btn-secondary" disabled={!take || busy || rejected || (selected && take === first)}
+        title={rejected ? 'Clear the rejection first to use this take as default.' : undefined}
+        onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use as default'}</button>
+      {take?.file && onKeep && (
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
+      )}
+      {take && !take.file && onRemove && (
+        <button type="button" className="port-btn port-btn-secondary" disabled={busy}
+          onClick={() => onRemove(take)}>Remove from shot</button>
+      )}
+    </>
+  );
+}
+
+function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, actions }) {
+  return (
+    <section aria-label={`${side} take`} className="min-w-0 space-y-2 rounded-lg border border-port-border p-2">
+      <label className="flex items-center gap-2 text-xs" htmlFor={`film-compare-${side.toLowerCase()}`}>
+        {side} take
+        <select id={`film-compare-${side.toLowerCase()}`} className="min-w-0 flex-1 rounded border border-port-border bg-port-bg p-1 text-sm"
+          value={choices.indexOf(take)} onChange={event => onPick(choices[Number(event.target.value)])}>
+          {choices.map((item, index) => (
+            <option key={index} value={index} disabled={item === other}>{item.name} · {item.video ? 'Clip' : 'Frame'}</option>
+          ))}
+        </select>
+      </label>
+      <div style={{ aspectRatio: frameRatio(frameAspect), maxWidth: `${60 * frameRatio(frameAspect)}vh` }} className="mx-auto grid w-full min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black">
+        <Picture take={take} />
+      </div>
+      {take.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
+      <div className="flex flex-wrap gap-1.5">
+        <TakeActions take={take} {...actions} />
+      </div>
+    </section>
+  );
+}
+
 export default function FilmShotEditor({
-  shot, scenes, choices, shortfalls, onSelect, onClose, onChoose, onKeep, onReview, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  shot, scenes, choices, shortfalls, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
+  const [compare, setCompare] = useState(false);
+  const [otherCandidate, setOtherCandidate] = useState(null);
   const visible = choices.filter(item => matches(item, group));
   const preview = visible.find(item => keyOf(item) === candidate) ?? visible[0];
   const current = filmDefaultTake(shot);
-  const selected = preview && !preview.file && preview.src === current?.src;
-  // A rejected saved take is skipped by filmDefaultTake, so it cannot become the default until the rejection is cleared.
-  const rejected = Boolean(preview && !preview.file && preview.review === 'rejected');
+  const comparing = compare && choices.length >= 2;
+  const left = preview ?? choices[0];
+  const nextChoice = choices[choices.indexOf(left) + 1] ?? choices[0];
+  const right = choices.find(item => item !== left && keyOf(item) === otherCandidate) ?? nextChoice;
+  const actions = { current, first: choices[0], busy, onChoose, onReview, onKeep, onRemove };
+  const toggleCompare = () => {
+    if (!comparing) {
+      setCandidate(left ? keyOf(left) : null);
+      setOtherCandidate(nextChoice ? keyOf(nextChoice) : null);
+      setGroup('all');
+    }
+    setCompare(!comparing);
+  };
   const skip = t => {
     const next = scenes.findLast(scene => scene.startSec <= t);
     if (next) onSelect(next);
@@ -56,80 +120,81 @@ export default function FilmShotEditor({
       panelClassName="flex min-w-0 flex-col overflow-hidden rounded-xl border border-port-border bg-port-card text-port-text shadow-xl">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border px-3 py-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">Shot editor · {shot.sceneId}</h2>
-        <ShotStepper scenes={scenes} time={shot.startSec} onSeek={skip} disabled={busy} />
+        <ShotStepper scenes={scenes} time={shot.startSec} onSeek={skip} disabled={busy} keys />
+        <button type="button" className="port-btn port-btn-secondary" aria-pressed={comparing}
+          disabled={choices.length < 2} onClick={toggleCompare}>Compare</button>
         <button type="button" className="port-btn port-btn-secondary" onClick={onClose}>Close</button>
       </header>
       <div className="@container min-h-0 overflow-auto">
-        <div className="grid min-w-0 gap-3 p-3 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
-          <section className="min-w-0">
-            <div style={{ aspectRatio: frameRatio(frameAspect) }} className="grid max-h-[70vh] min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted">
-              {preview
-                ? <Picture key={choices.indexOf(preview)} take={preview} />
-                : <p className="p-2 text-sm text-white">{choices.length ? 'No takes in this view.' : 'No takes linked to this shot.'}</p>}
+        {comparing ? (
+          <div className="space-y-2 p-3">
+            <div className="grid min-w-0 gap-3 @lg:grid-cols-2">
+              <ComparisonPane side="Left" take={left} other={right} choices={choices} onPick={item => setCandidate(keyOf(item))}
+                frameAspect={frameAspect} shortfalls={shortfalls} actions={actions} />
+              <ComparisonPane side="Right" take={right} other={left} choices={choices} onPick={item => setOtherCandidate(keyOf(item))}
+                frameAspect={frameAspect} shortfalls={shortfalls} actions={actions} />
             </div>
-            {preview && <p className="mt-2 break-words text-sm font-medium">{preview.name}</p>}
-            {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} className="mt-1" />}
-            <p className="mt-1 text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
-            <p className="mt-1 whitespace-pre-line text-sm">{shot.action}</p>
-          </section>
-          <section aria-label="Shot takes" className="min-w-0 space-y-2">
-            <div role="group" aria-label="Media type" className="flex flex-wrap gap-1">
-              {groups.map(([id, label]) => (
-                <button type="button" key={id} aria-pressed={group === id}
-                  className={`port-studio-btn ${group === id ? 'port-studio-btn-primary' : ''}`}
-                  onClick={() => setGroup(id)}>
-                  {label} · {formatCount(choices.filter(item => matches(item, id)).length, { fallback: '0' })}
-                </button>
-              ))}
-            </div>
-            <div className="grid max-h-96 grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))] gap-2 overflow-y-auto p-1">
-              {visible.map(item => {
-                const linked = !item.file && current?.src === item.src;
-                return (
-                  <button type="button" key={choices.indexOf(item)} aria-pressed={preview === item}
-                    className="min-w-0 rounded-lg border border-port-border p-1 text-left hover:bg-port-bg aria-pressed:border-port-accent aria-pressed:ring-1 aria-pressed:ring-port-accent"
-                    onClick={() => setCandidate(keyOf(item))}>
-                    <span style={{ aspectRatio: frameRatio(frameAspect) }} className="pointer-events-none grid w-full grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded bg-black">
-                      <Picture take={item} thumbnail />
-                    </span>
-                    <span className="mt-1 block break-words px-1 text-xs">{item.name}</span>
-                    {item.filename && <FilmTakeShortfall shortfall={shortfalls?.get(item.filename)} className="px-1" />}
-                    <span className={`block px-1 text-[11px] ${linked ? 'text-port-accent' : 'text-port-text-muted'}`}>
-                      {item.video ? 'Clip' : 'Frame'}{linked ? ' · In draft' : item.file ? ' · Local' : ''}
-                      {item.review ? ` · ${item.review === 'approved' ? 'Approved' : 'Rejected'}` : ''}
-                    </span>
+            <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
+            <p className="whitespace-pre-line text-sm">{shot.action}</p>
+          </div>
+        ) : (
+          <div className="grid min-w-0 gap-3 p-3 @3xl:grid-cols-[minmax(0,1fr)_20rem]">
+            <section className="min-w-0">
+              <div style={{ aspectRatio: frameRatio(frameAspect) }} className="grid max-h-[70vh] min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg bg-black text-port-text-muted">
+                {preview
+                  ? <Picture key={choices.indexOf(preview)} take={preview} />
+                  : <p className="p-2 text-sm text-white">{choices.length ? 'No takes in this view.' : 'No takes linked to this shot.'}</p>}
+              </div>
+              {preview && <p className="mt-2 break-words text-sm font-medium">{preview.name}</p>}
+              {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} className="mt-1" />}
+              <p className="mt-1 text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
+              <p className="mt-1 whitespace-pre-line text-sm">{shot.action}</p>
+            </section>
+            <section aria-label="Shot takes" className="min-w-0 space-y-2">
+              <div role="group" aria-label="Media type" className="flex flex-wrap gap-1">
+                {groups.map(([id, label]) => (
+                  <button type="button" key={id} aria-pressed={group === id}
+                    className={`port-studio-btn ${group === id ? 'port-studio-btn-primary' : ''}`}
+                    onClick={() => setGroup(id)}>
+                    {label} · {formatCount(choices.filter(item => matches(item, id)).length, { fallback: '0' })}
                   </button>
-                );
-              })}
-            </div>
-            <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
-              onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
-              Try local files
-            </FilePickerButton>
-            <button type="button" className="port-studio-btn ml-2" onClick={onEditText} disabled={busy}>Edit shot text</button>
-            {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
-          </section>
-        </div>
+                ))}
+              </div>
+              <div className="grid max-h-96 grid-cols-[repeat(auto-fit,minmax(min(8rem,100%),1fr))] gap-2 overflow-y-auto p-1">
+                {visible.map(item => {
+                  const linked = !item.file && current?.src === item.src;
+                  return (
+                    <button type="button" key={choices.indexOf(item)} aria-pressed={preview === item}
+                      className="min-w-0 rounded-lg border border-port-border p-1 text-left hover:bg-port-bg aria-pressed:border-port-accent aria-pressed:ring-1 aria-pressed:ring-port-accent"
+                      onClick={() => setCandidate(keyOf(item))}>
+                      <span style={{ aspectRatio: frameRatio(frameAspect) }} className="pointer-events-none grid w-full grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded bg-black">
+                        <Picture take={item} thumbnail />
+                      </span>
+                      <span className="mt-1 block break-words px-1 text-xs">{item.name}</span>
+                      {item.filename && <FilmTakeShortfall shortfall={shortfalls?.get(item.filename)} className="px-1" />}
+                      <span className={`block px-1 text-[11px] ${linked ? 'text-port-accent' : 'text-port-text-muted'}`}>
+                        {item.video ? 'Clip' : 'Frame'}{linked ? ' · In draft' : item.file ? ' · Local' : ''}
+                        {item.review ? ` · ${item.review === 'approved' ? 'Approved' : 'Rejected'}` : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <FilePickerButton className="port-studio-btn" multiple accept="video/*,image/*"
+                onChange={event => { setCandidate(null); setGroup('all'); onTryFiles(event); }}>
+                Try local files
+              </FilePickerButton>
+              <button type="button" className="port-studio-btn ml-2" onClick={onEditText} disabled={busy}>Edit shot text</button>
+              {preview?.file && <p className="text-xs text-port-text-muted">Local previews last for this visit unless you keep them.</p>}
+            </section>
+          </div>
+        )}
       </div>
       <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-port-border px-3 py-2">
         <span className="mr-auto min-w-0 truncate text-xs text-port-text-muted" role="status">
           {dirty ? 'Unsaved draft changes' : 'In draft'} · {current?.name || 'No linked take'}
         </span>
-        {preview && !preview.file && preview.filename && onReview && (
-          <div className="flex items-center gap-1.5" role="group" aria-label={`Review ${preview.name}`}>
-            {REVIEWS.map(([review, label]) => (
-              <button key={review} type="button" aria-pressed={preview.review === review} disabled={busy}
-                className={`port-btn ${preview.review === review ? 'port-btn-primary' : 'port-btn-secondary'}`}
-                onClick={() => onReview(preview, preview.review === review ? null : review)}>{label}</button>
-            ))}
-          </div>
-        )}
-        <button type="button" className="port-btn port-btn-secondary" disabled={!preview || busy || rejected || (selected && preview === choices[0])}
-          title={rejected ? 'Clear the rejection first to use this take as default.' : undefined}
-          onClick={() => onChoose(preview)}>{preview?.file ? 'Try on stage' : 'Use as default'}</button>
-        {preview?.file && onKeep && (
-          <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(preview)}>Keep this take</button>
-        )}
+        {!comparing && <TakeActions take={preview} {...actions} />}
         <button type="button" className="port-btn port-btn-primary" disabled={!dirty || busy}
           onClick={() => onSave()}>{busy ? 'Saving…' : 'Save draft'}</button>
       </footer>

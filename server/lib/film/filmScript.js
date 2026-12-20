@@ -257,6 +257,18 @@ export function setFilmTakeReview(body, saved, review) {
   return body.slice(0, saved.start) + note + body.slice(saved.end);
 }
 
+/** Remove one parsed TAKE line, including its indentation and line ending. A stale span returns null. */
+export function removeFilmTake(body, saved) {
+  const current = filmScript(body).scenes.flatMap(shot => shot.takes).find(item => (
+    item.start === saved.start && item.end === saved.end && item.filename === saved.filename
+    && item.label === saved.label && item.review === saved.review
+  ));
+  if (!current) return null;
+  const start = body.lastIndexOf('\n', current.start - 1) + 1;
+  const end = body.indexOf('\n', current.end);
+  return body.slice(0, start) + (end === -1 ? '' : body.slice(end + 1));
+}
+
 const FILM_MIN_SHOT_SEC = 0.1;
 const FILM_MAX_SHOT_SEC = 3600;
 const roundMs = (value) => Math.round(value * 1000) / 1000;

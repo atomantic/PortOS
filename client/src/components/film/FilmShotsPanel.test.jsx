@@ -70,3 +70,19 @@ describe('FilmShotsPanel Add shot', () => {
     expect(screen.queryByRole('button', { name: 'Add shot' })).toBeNull();
   });
 });
+
+it('steps from the rehearsal rail only when its keys are enabled', () => {
+  const select = vi.fn();
+  renderRail(new Map(), { select, keys: true });
+  fireEvent.keyDown(screen.getByLabelText('Filter shots'), { key: 'ArrowRight' });
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(select).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sceneId: 'table' }));
+});
+
+it('leaves arrows to the open review or script editor when its keys are disabled', () => {
+  const select = vi.fn();
+  renderRail(new Map(), { select, keys: false });
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(select).not.toHaveBeenCalled();
+});
