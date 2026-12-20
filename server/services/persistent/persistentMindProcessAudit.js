@@ -307,6 +307,8 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
     if (receipt.outcome) return { ok: true, duplicate: true, outcome: receipt.outcome, issue: receipt.issue || null };
     let outcome = args.outcome;
     let issue = null;
+    // Recurrence is counted only when this receipt's outcome commits, so a failed or ambiguous filing never persists it.
+    let recurredFix = null;
     if (outcome === 'finding') {
       if (!args.template || !receipt.signals.includes(args.template) || !['available', 'truncated'].includes(receipt.evidenceState)) throw new Error('Finding lacks bounded observed evidence');
       if (receipt.followUp?.issue || receipt.followUp?.taskId) {
@@ -318,7 +320,7 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
         let fingerprint = processAuditFingerprint([app.fullName, args.template, anchors]);
         let previous = store.findings[fingerprint];
         if (previous?.fix && previous.workflowKey && previous.workflowKey === receipt.workflowKey && await revisionContains(app, previous.fix.revision, receipt.revision)) {
-          previous.fix.recurrences = (previous.fix.recurrences || 0) + 1;
+          recurredFix = previous.fix;
           fingerprint = processAuditFingerprint([fingerprint, previous.fix.revision]);
           previous = store.findings[fingerprint];
         }
@@ -337,6 +339,7 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
             ? await cleanupFixState(app, await getAgentRecord(receipt.agentId)) : null;
           if (cleanupState === 'unknown') {
             receipt.outcome = 'insufficient-evidence'; receipt.reviewedAt = new Date().toISOString();
+            if (recurredFix) recurredFix.recurrences = (recurredFix.recurrences || 0) + 1;
             await atomicWrite(STORE, store);
             return { ok: true, outcome: receipt.outcome, reason: 'Known cleanup fix exists; run revision is not comparable' };
           }
@@ -349,9 +352,10 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
             issue = { url: 'https://github.com/atomantic/PortOS/pull/7817', fixRevision: KNOWN_CLEANUP_FIX };
             outcome = 'known-issue';
           } else {
+            // Grants are rechecked after the tracker read so a revocation mid-flight never leaves a stranded pending marker.
+            await authorize(args.appId); await authorize(args.targetAppId || args.appId);
             store.findings[fingerprint] = { status: 'pending', template: args.template, anchors, receiptId: receipt.id };
             await atomicWrite(STORE, store);
-            await authorize(args.appId); await authorize(args.targetAppId || args.appId);
             const { filePersistentMindIssue } = await import('./persistentMindIssueCapability.js');
             const filed = await filePersistentMindIssue({ appId: app.id, ...rendered, model: 'heavy', effort: 'high', labels: ['bug'] });
             if (!filed.ok) { store.findings[fingerprint].status = 'ambiguous'; await atomicWrite(STORE, store); return filed; }
@@ -371,6 +375,7 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
       }
     }
     receipt.outcome = outcome; receipt.issue = issue; receipt.reviewedAt = new Date().toISOString();
+    if (recurredFix) recurredFix.recurrences = (recurredFix.recurrences || 0) + 1;
     store.checkpoints[args.appId] = { ...store.checkpoints[args.appId], lastReviewedReceipt: receipt.id, lastReviewedAt: receipt.reviewedAt };
     await atomicWrite(STORE, store);
     return { ok: true, outcome, issue, fingerprint: receipt.findingFingerprint || null };
