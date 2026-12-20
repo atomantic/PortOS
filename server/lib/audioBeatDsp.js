@@ -102,13 +102,21 @@ export const fftPlan = (size) => {
   return plan;
 };
 
+// Radix-2 FFT. Hot path of every STFT: plain temporaries (no destructuring
+// swaps) and hoisted plan tables keep it allocation-free; the arithmetic order
+// is unchanged so results are bit-identical.
 export function fftInPlace(real, imaginary, plan) {
   const n = real.length;
+  const { reverse, cos, sin } = plan;
   for (let i = 0; i < n; i++) {
-    const j = plan.reverse[i];
+    const j = reverse[i];
     if (j <= i) continue;
-    [real[i], real[j]] = [real[j], real[i]];
-    [imaginary[i], imaginary[j]] = [imaginary[j], imaginary[i]];
+    const tr = real[i];
+    real[i] = real[j];
+    real[j] = tr;
+    const ti = imaginary[i];
+    imaginary[i] = imaginary[j];
+    imaginary[j] = ti;
   }
   for (let size = 2; size <= n; size *= 2) {
     const half = size / 2;
@@ -116,10 +124,12 @@ export function fftInPlace(real, imaginary, plan) {
     for (let start = 0; start < n; start += size) {
       for (let offset = 0; offset < half; offset++) {
         const twiddle = offset * twiddleStep;
+        const wr = cos[twiddle];
+        const wi = sin[twiddle];
         const even = start + offset;
         const odd = even + half;
-        const oddReal = real[odd] * plan.cos[twiddle] - imaginary[odd] * plan.sin[twiddle];
-        const oddImaginary = real[odd] * plan.sin[twiddle] + imaginary[odd] * plan.cos[twiddle];
+        const oddReal = real[odd] * wr - imaginary[odd] * wi;
+        const oddImaginary = real[odd] * wi + imaginary[odd] * wr;
         real[odd] = real[even] - oddReal;
         imaginary[odd] = imaginary[even] - oddImaginary;
         real[even] += oddReal;
