@@ -34,9 +34,9 @@ async function filmWork(body = SCRIPT) {
   return { workId: work.id, draftId: manifest.activeDraftVersionId };
 }
 
-const completed = (kind, filmShot, { id = `job-${kind}`, result } = {}) => {
+const completed = (kind, filmShot, { id = `job-${kind}`, result, modelId } = {}) => {
   mediaJobEvents.emit('completed', {
-    kind, id, params: { prompt: 'a shot', filmShot },
+    kind, id, params: { prompt: 'a shot', filmShot, ...(modelId ? { modelId } : {}) },
     result: result ?? (kind === 'image' ? { filename: `${id}.png` } : { generationId: id, filename: `${id}.mp4` }),
   });
   return hook.__testing.settled();
@@ -63,10 +63,21 @@ describe('filmTakeHook', () => {
   it('appends one clip take under the shot and keeps its first take', async () => {
     const { workId, draftId } = await filmWork();
     await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'clip-1' });
-    expect(await savedBody(workId)).toBe(SCRIPT.replace('[[TAKE pier.png | Frame]]', '[[TAKE pier.png | Frame]]\n[[TAKE clip-1.mp4 | Video Gen clip]]'));
+    expect(await savedBody(workId)).toBe(SCRIPT.replace('[[TAKE pier.png | Frame]]', '[[TAKE pier.png | Frame]]\n[[TAKE clip-1.mp4 | Clip 1]]'));
     // The same completion delivered twice files nothing new.
     await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'clip-1' });
     expect((await savedBody(workId)).match(/clip-1\.mp4/g)).toHaveLength(1);
+  });
+
+  it('labels each render with its kind, its number among the shot\'s takes and the model id tail', async () => {
+    const { workId, draftId } = await filmWork();
+    await completed('image', { workId, draftId, shotId: 'pier' }, { id: 'a', modelId: 'org/flux2-example' });
+    await completed('image', { workId, draftId, shotId: 'pier' }, { id: 'b', modelId: 'org/flux2-example' });
+    await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'c' });
+    const body = await savedBody(workId);
+    expect(body).toContain('[[TAKE a.png | Still 2 · flux2-example]]');
+    expect(body).toContain('[[TAKE b.png | Still 3 · flux2-example]]');
+    expect(body).toContain('[[TAKE c.mp4 | Clip 1]]');
   });
 
   it('names a clip from its history entry when the result carries no filename', async () => {
@@ -74,14 +85,14 @@ describe('filmTakeHook', () => {
     getHistoryItem.mockResolvedValueOnce({ id: 'clip-2', filename: 'clip-2-final.mp4' });
     await completed('video', { workId, draftId, shotId: 'cabin' }, { id: 'clip-2', result: { generationId: 'clip-2' } });
     expect(getHistoryItem).toHaveBeenCalledWith('clip-2');
-    expect(await savedBody(workId)).toContain('[[SHOT cabin 2s]]\n[[TAKE clip-2-final.mp4 | Video Gen clip]]\nA door opens.');
+    expect(await savedBody(workId)).toContain('[[SHOT cabin 2s]]\n[[TAKE clip-2-final.mp4 | Clip 1]]\nA door opens.');
   });
 
   it('files a still on a shot with no takes so Prepare cut can use it right away', async () => {
     const { workId, draftId } = await filmWork();
     await completed('image', { workId, draftId, shotId: 'cabin' }, { id: 'still-1' });
     const { manifest, body } = await getWorkWithBody(workId);
-    expect(body).toContain('[[SHOT cabin 2s]]\n[[TAKE still-1.png | Image Gen still]]\nA door opens.');
+    expect(body).toContain('[[SHOT cabin 2s]]\n[[TAKE still-1.png | Still 1]]\nA door opens.');
     const active = manifest.drafts.find((draft) => draft.id === draftId);
     const cut = filmChapterCutPlan(manifest, body, { target: 'film', draftId, contentHash: active.contentHash, soundtrackRevision: null }, []);
     expect(cut.segments).toMatchObject([{ type: 'still', assetFile: 'pier.png' }, { type: 'still', assetFile: 'still-1.png' }]);
@@ -105,8 +116,8 @@ describe('filmTakeHook', () => {
     watch.stop();
     const after = await getWorkWithBody(workId);
     expect(after.manifest.activeDraftVersionId).toBe(descendantId);
-    expect(after.body).toContain('[[SHOT cabin 2s]]\n[[TAKE late-still.png | Image Gen still]]');
-    expect(after.body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE late-clip.mp4 | Video Gen clip]]');
+    expect(after.body).toContain('[[SHOT cabin 2s]]\n[[TAKE late-still.png | Still 1]]');
+    expect(after.body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE late-clip.mp4 | Clip 1]]');
     expect(watch.events).toEqual([]);
   });
 
@@ -115,7 +126,7 @@ describe('filmTakeHook', () => {
     await snapshotDraft(workId);
     await snapshotDraft(workId);
     await completed('image', { workId, draftId, shotId: 'cabin' }, { id: 'chain-still' });
-    expect(await savedBody(workId)).toContain('[[TAKE chain-still.png | Image Gen still]]');
+    expect(await savedBody(workId)).toContain('[[TAKE chain-still.png | Still 1]]');
   });
 
   it('files nothing and announces one skip when the active version is not a descendant', async () => {
@@ -151,7 +162,7 @@ describe('filmTakeHook', () => {
     await completed('image', { workId, draftId, shotId: 'cabin', onlyWithoutTake: true }, { id: 'batch-cabin' });
     const body = await savedBody(workId);
     expect(body).not.toContain('batch-pier');
-    expect(body).toBe(SCRIPT.replace('[[SHOT cabin 2s]]', '[[SHOT cabin 2s]]\n[[TAKE batch-cabin.png | Image Gen still]]'));
+    expect(body).toBe(SCRIPT.replace('[[SHOT cabin 2s]]', '[[SHOT cabin 2s]]\n[[TAKE batch-cabin.png | Still 1]]'));
   });
 
   it('lands both takes when two renders for one work finish together', async () => {
@@ -160,7 +171,7 @@ describe('filmTakeHook', () => {
     mediaJobEvents.emit('completed', { kind: 'video', id: 'b', params: { filmShot: { workId, draftId, shotId: 'cabin' } }, result: { generationId: 'b', filename: 'b.mp4' } });
     await hook.__testing.settled();
     const body = await savedBody(workId);
-    expect(body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE a.png | Image Gen still]]');
-    expect(body).toContain('[[SHOT cabin 2s]]\n[[TAKE b.mp4 | Video Gen clip]]');
+    expect(body).toContain('[[TAKE pier.png | Frame]]\n[[TAKE a.png | Still 2]]');
+    expect(body).toContain('[[SHOT cabin 2s]]\n[[TAKE b.mp4 | Clip 1]]');
   });
 });

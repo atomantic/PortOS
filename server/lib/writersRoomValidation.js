@@ -178,6 +178,15 @@ export const writersRoomSnapshotSchema = z.object({
 
 // Film soundtrack bindings for one draft version. A full-length master replaces
 // the score and effects stems; a separate dialogue track may accompany either.
+// One spoken line of a rendered Dialogue stem with its exact place on the film clock.
+const dialogueLine = z.object({
+  shotId: z.string().min(1).max(128),
+  speaker: z.string().min(1).max(80),
+  text: z.string().min(1).max(2000),
+  startSec: z.number().min(0).max(36_000),
+  durationSec: z.number().min(0).max(36_000),
+}).strict();
+
 const soundtrackTrack = z.object({
   role: z.enum(['master', 'score', 'effects', 'dialogue']),
   filename: z.string().max(255).refine(isSafeMusicFilename, 'Invalid audio filename'),
@@ -185,6 +194,10 @@ const soundtrackTrack = z.object({
   offsetSec: z.number().min(0).max(36_000).default(0),
   gain: z.number().min(0).max(1).default(1),
   muted: z.boolean().default(false),
+  // Dialogue only: the signature of the script and voices it was spoken from, and its lines.
+  // Tracks from before these existed have neither and count as unknown, not stale.
+  source: z.string().regex(/^[a-f0-9]{1,32}$/).optional(),
+  lines: z.array(dialogueLine).max(600).optional(),
 }).strict();
 
 // Speaker (parentheticals stripped) → catalog voice for the rendered Dialogue stem.

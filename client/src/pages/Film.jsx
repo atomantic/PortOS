@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RecordThreadsStrip from '../components/threads/RecordThreadsStrip.jsx';
-import { Link, useNavigate, useParams } from '../lib/router/index.js';
+import { Link, useLocation, useNavigate, useParams } from '../lib/router/index.js';
 import { Aperture, BookOpen, Box, ChevronLeft, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
@@ -132,7 +132,14 @@ function FilmLibrary() {
   );
 }
 
+// The library's query string, carried in router state by the library's links, so "All drafts" keeps its filters.
+function useLibraryPath() {
+  const search = useLocation().state?.filmLibrary;
+  return typeof search === 'string' && search.startsWith('?') ? `/film${search}` : '/film';
+}
+
 function FilmWork({ workId, shotId, script }) {
+  const libraryPath = useLibraryPath();
   // Changes made elsewhere reach FilmDraft through useFilmWorkSync, which merges them without moving unsaved text; this read only opens the work.
   const { data, error, refetch, updateData } = useSocketResource(
     ({ signal }) => getWritersRoomWork(workId, { signal, silent: true }),
@@ -154,7 +161,7 @@ function FilmWork({ workId, shotId, script }) {
             compact
             icon={Clapperboard}
             title="Film"
-            actions={<Link to="/film" className="port-studio-btn">All drafts</Link>}
+            actions={<Link to={libraryPath} className="port-studio-btn">All drafts</Link>}
           />
         }
         bodyClassName="p-4"
@@ -167,6 +174,7 @@ function FilmWork({ workId, shotId, script }) {
 }
 
 function FilmDraft({ work: data, onChange, shotId, script }) {
+  const libraryPath = useLibraryPath();
   const navigate = useNavigate();
   const [castLoaded, setCastLoaded] = useState(false);
   const [rename, setRename] = useState(false);
@@ -246,7 +254,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
           compact
           leading={
             <Link
-              to="/film"
+              to={libraryPath}
               className="port-studio-btn px-1.5"
               title="Back to all drafts"
             >

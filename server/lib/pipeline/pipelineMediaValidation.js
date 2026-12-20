@@ -155,6 +155,15 @@ export const issuesListQuerySchema = z.object({
   limit: optionalQueryInt(z.number().int().min(1).max(1000)),
 });
 
+// Query params for GET /api/pipeline/issues: the most recently edited issues across every series. `status` is a
+// comma list of issue statuses, so a caller can ask only for unshipped work; `limit` bounds the head returned.
+export const recentIssuesQuerySchema = z.object({
+  limit: optionalQueryInt(z.number().int().min(1).max(100)),
+  sort: z.enum(['updated']),
+  status: z.string().optional().transform((value) => (value ? value.split(',').map((part) => part.trim()).filter(Boolean) : undefined))
+    .pipe(z.array(z.enum(ISSUE_STATUSES)).min(1).optional()),
+});
+
 export const issueCreateSchema = z.object({
   title: z.string().trim().min(1).max(ISSUE_TITLE_MAX),
   number: z.number().int().min(1).max(9999).optional(),

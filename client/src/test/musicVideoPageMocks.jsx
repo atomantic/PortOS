@@ -399,7 +399,9 @@ const STAGE_TABS = {
 const openSettings = async (tab = 'Project') => {
   fireEvent.click(screen.getByRole('button', { name: 'Project settings' }));
   const drawerTab = await screen.findByRole('tab', { name: new RegExp(`^${tab}`) });
-  fireEvent.click(drawerTab);
+  // Opening a drawer tab mounts panels whose mount effects read resolved mocks (TrackPanel's
+  // `useTrackRecord`); settle them inside act so the update cannot land after the test body (#24767).
+  await act(async () => { fireEvent.click(drawerTab); });
 };
 const closeSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Close project settings' }));
 const openStage = async (stage, selectFirstScene = true) => {

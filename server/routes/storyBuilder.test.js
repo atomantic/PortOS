@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { STEP_IDS } from '../lib/story/storyBuilderSteps.js';
 
 // Stub the conductor service — this test verifies routing, validation, and
 // service dispatch, not the service logic (covered by storyBuilder.test.js).
@@ -100,6 +101,26 @@ describe('GET /api/story-builder', () => {
     expect(res.body.total).toBe(5);
     expect(res.body.limit).toBe(2);
     expect(res.body.offset).toBe(1);
+  });
+});
+
+describe('GET /api/story-builder?status=in-progress', () => {
+  const locked = Object.fromEntries(STEP_IDS.map((id) => [id, { locked: true }]));
+
+  it('drops finished sessions before paging so the total counts only work in progress', async () => {
+    svc.listStorySessions.mockResolvedValueOnce([
+      { id: 'stb-done', steps: locked },
+      { id: 'stb-open', steps: { ...locked, production: { locked: false } } },
+      { id: 'stb-new', steps: {} },
+    ]);
+    const res = await request(makeApp()).get('/api/story-builder?status=in-progress&limit=1');
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((s) => s.id)).toEqual(['stb-open']);
+    expect(res.body.total).toBe(2);
+  });
+
+  it('rejects an unknown status', async () => {
+    expect((await request(makeApp()).get('/api/story-builder?status=bogus')).status).toBe(400);
   });
 });
 
