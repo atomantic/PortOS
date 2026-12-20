@@ -460,7 +460,10 @@ export async function deleteMergedBranches(dir, { excludeBranches, activeAgentId
       const retired = await cleanupMerged(scope.app.repoPath, targetSha, [{ branch: name }], {
         activeAgentIds, appId: scope.app.id, forgeAccount: scope.app.forgeAccount ?? null,
       });
-      if (retired.cleaned.includes(name)) record.local = 'deleted';
+      if (retired.cleaned.includes(name)) {
+        record.local = 'deleted';
+        if (retired.worktreesRemoved?.includes(name)) record.worktree = 'removed';
+      }
       else {
         for (const hold of retired.skipped) skipped.push(`${name} (local: ${worktreeHoldReason(hold.reason)}${hold.detail ? `: ${hold.detail}` : ''})`);
         // Retention is a whole-branch outcome. In particular, archive failure

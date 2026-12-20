@@ -222,6 +222,18 @@ describe('git routes — active agent branch exclusion', () => {
       expect(excludeBranches.has('feature/done-work')).toBe(false);
     });
 
+    it('returns the worktree removal marker from the service unchanged', async () => {
+      cosAgentLifecycleService.getAgents.mockResolvedValue([]);
+      const deleted = [
+        { name: 'feature/a', local: 'deleted', remote: null, worktree: 'removed' },
+        { name: 'feature/b', local: 'deleted', remote: null }
+      ];
+      gitService.deleteMergedBranches.mockResolvedValue({ deleted });
+      const res = await request(makeApp()).post('/api/git/cleanup-merged').send({ path: WORKSPACE });
+      expect(res.status).toBe(200);
+      expect(res.body.deleted).toEqual(deleted);
+    });
+
     it('validates and forwards an explicit branch selection while retaining active-owner protection', async () => {
       cosAgentLifecycleService.getAgents.mockResolvedValue([{ status: 'running', metadata: { worktreeBranch: 'feature/live' } }]);
       gitService.deleteMergedBranches.mockResolvedValue({ deleted: [] });

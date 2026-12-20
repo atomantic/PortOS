@@ -149,6 +149,7 @@ export async function cleanupMerged(repoPath, defaultBranch, merged, { activeAge
   const cleaned = [];
   const skipped = [];
   const claimMarkersHeld = [];
+  const worktreesRemoved = [];
   for (const b of merged) {
     const retired = await retireBranch(repoPath, b, {
       activeAgentIds,
@@ -172,8 +173,9 @@ export async function cleanupMerged(repoPath, defaultBranch, merged, { activeAge
     const markerHold = await retainedClaimMarkers(repoPath, b.branch, { origin, forgeExec });
     if (markerHold) claimMarkersHeld.push(markerHold);
     cleaned.push(b.branch);
+    if (retired.worktreeRemoved) worktreesRemoved.push(b.branch);
   }
-  return { cleaned, skipped, claimMarkersHeld };
+  return { cleaned, worktreesRemoved, skipped, claimMarkersHeld };
 }
 
 /**
@@ -503,7 +505,7 @@ async function finishBranchRetirement(repoPath, { b, expectedHead, readPolicyHol
     },
   }).catch(() => false);
   if (!deleted) return { ok: false, reason: 'branch-ref-changed-or-delete-failed' };
-  return { ok: true };
+  return { ok: true, worktreeRemoved: Boolean(removal?.removed) };
 }
 
 /**
