@@ -26,6 +26,12 @@ export function redactStoredPrivacyPrompt(prompt) {
   return prompt.replace(section, (_facts, start) => start + STORED_NOTICE);
 }
 
+// Scrub the prompt text around the stored-facts notice without touching the
+// notice itself, so hasStoredPrivacyFacts() still recognizes the provenance marker.
+export function scrubOutsideStoredNotice(prompt, scrubValue) {
+  return prompt.split(STORED_NOTICE).map(scrubValue).join(STORED_NOTICE);
+}
+
 export function hasStoredPrivacyFacts(prompt) {
   return recordedSection.test(prompt) || generatedSection.test(prompt) || postureSection.test(prompt);
 }
