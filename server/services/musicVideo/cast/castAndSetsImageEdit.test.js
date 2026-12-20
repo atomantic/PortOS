@@ -40,7 +40,8 @@ beforeEach(() => {
   deps = {
     processId: 'process-1',
     getSettings: vi.fn(async () => ({})),
-    imageParams: vi.fn(async (_settings, _route, params) => params),
+    resolveEditRoute: vi.fn(async (_project, _settings) => ({ mode: 'codex', model: null })),
+    imageParams: vi.fn(async (_settings, route, params) => ({ ...params, mode: route.mode })),
     previewPrompt: vi.fn(async () => modelInput),
     enqueue: vi.fn(async () => ({ jobId: 'edit-job' })),
     publish: vi.fn(),
@@ -58,6 +59,26 @@ describe('Cast & Sets image edits', () => {
     });
     expect(mutateProjectRecord).not.toHaveBeenCalled();
     expect(deps.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('sends the edit on the resolved renderer, records it, and leaves the stored route alone', async () => {
+    deps.resolveEditRoute.mockResolvedValueOnce({ mode: 'fal', model: 'example-model' });
+    await request();
+    expect(deps.enqueue).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ mode: 'fal' }) }));
+    expect(deps.previewPrompt).toHaveBeenCalledWith(expect.objectContaining({ mode: 'fal' }));
+    expect(image().edit.modelInput.route).toEqual({ mode: 'fal', model: 'example-model' });
+    expect(project.castAndSets.route).toEqual({ mode: 'codex' });
+  });
+
+  it('refuses with CAST_SETS_EDIT_UNSUPPORTED naming the enabled tools when no allowed renderer can edit', async () => {
+    project.automation = { tools: ['image:external'] };
+    deps.resolveEditRoute.mockResolvedValue(null);
+    for (const run of [request, () => previewCastSetsImageEdit(projectId, input, deps)]) {
+      await expect(run()).rejects.toMatchObject({ status: 409, code: 'CAST_SETS_EDIT_UNSUPPORTED', message: expect.stringContaining('external') });
+    }
+    expect(deps.enqueue).not.toHaveBeenCalled();
+    expect(mutateProjectRecord).not.toHaveBeenCalled();
+    expect(image().edit).toBeUndefined();
   });
 
   it('reserves, settles and accepts the candidate with its exact prompt and source provenance', async () => {

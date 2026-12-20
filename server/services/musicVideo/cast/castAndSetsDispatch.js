@@ -18,7 +18,7 @@ import { atomicWrite } from '../../../lib/fileCore.js';
 import { basename, extname } from 'path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../../lib/generationModes.js';
-import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
+import { I2I_CAPABLE_MODES, isEditCapableMode, maxInputImages, requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
 import { resolveGalleryImage, resolveImageRef, resolveTemplateAsset } from '../../../lib/pathSafety.js';
 import { musicVideoReferenceCapacity } from '../../../lib/musicVideo/musicVideoConditioning.js';
 import { mediaRecoveryPending } from '../../../lib/mediaRecoveryActivity.js';
@@ -102,6 +102,7 @@ const defaults = {
   sheetImage: (path) => sheetImage(path),
   imageParams: (settings, route, common) => imageJobParams(settings, route, common),
   resolveRoute: null,
+  resolveEditRoute: (project, settings) => resolveEditRoute(project, settings),
   // getIngredient/listMediaForIngredient; null = the live catalog.
   catalog: null,
 };
@@ -280,10 +281,29 @@ export async function currentImagePlan(project, direction) {
  * tools still allow its mode (no image tools = no restriction). A disallowed
  * route yields null so the route is re-resolved from the current tools (#21494).
  */
-function routeAllowedByTools(project, route) {
+export function routeAllowedByTools(project, route) {
   if (!route?.mode) return null;
   const tools = (project?.automation?.tools || []).filter((t) => typeof t === 'string' && t.startsWith('image:'));
   return !tools.length || tools.includes(`image:${route.mode}`) ? route : null;
+}
+
+const canEditOn = (route) => !!route?.mode && isEditCapableMode(route.mode) && maxInputImages(route.mode, route.model) !== 0;
+
+/**
+ * The route one image edit is sent on: the stored route while the project's
+ * image tools still allow it and it can edit an input image, else the first
+ * allowed, enabled, edit-capable renderer. The stage's stored route is left
+ * alone; null means no allowed renderer can edit (#24608).
+ */
+export async function resolveEditRoute(project, settings) {
+  const stored = routeAllowedByTools(project, project?.castAndSets?.route);
+  if (canEditOn(stored)) return stored;
+  for (const mode of I2I_CAPABLE_MODES) {
+    if (!routeAllowedByTools(project, { mode })) continue;
+    const route = await chooseCastAndSetsRoute(project, { preferred: { mode }, settings });
+    if (canEditOn(route)) return route;
+  }
+  return null;
 }
 
 /** (Re)build the plan from the stage's direction + accumulated per-image notes, then dispatch. */

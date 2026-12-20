@@ -2,7 +2,6 @@
 import { CAST_SETS_MAX_KEY_NOTES, CAST_SETS_MAX_IMAGE_HISTORY } from './castAndSets.js';
 import { randomUUID } from 'node:crypto';
 import { buildCastSetsImageEditPrompt } from '../../../lib/musicVideo/musicVideoCastSetsImageEdit.js';
-import { isEditCapableMode, maxInputImages } from '../../../lib/image/imageGenCapabilities.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { castSetsInspectionInputs, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
@@ -20,34 +19,40 @@ const currentCandidate = (stage, key, id) => {
 const withEdit = (project, key, edit) => ({ ...project, castAndSets: { ...project.castAndSets,
   images: { ...project.castAndSets.images, [key]: { ...project.castAndSets.images[key], edit } } } });
 
-async function prepareImageEdit(projectId, input, { getSettings, imageParams }) {
+/** The stored model input names the renderer the edit was sent on. */
+const withRenderer = (record, route) => ({ ...record, route: { mode: route.mode, model: route.model || null } });
+
+async function prepareImageEdit(projectId, input, { getSettings, imageParams, resolveEditRoute }) {
   const project = await requireProject(projectId);
   const stage = project.castAndSets;
   if (!editable(stage) || stage.revision !== input.revision || stage.images?.[input.key]?.imageId !== input.imageId
     || !castSetsInspectionInputs(stage, input.key)) throw editError('This image changed. Refresh the check-in before editing it.');
-  if (!stage.route || !isEditCapableMode(stage.route.mode) || maxInputImages(stage.route.mode, stage.route.model) === 0) {
-    throw new ServerError('This image renderer cannot edit an input image. Choose an image-edit renderer and rebuild the check-in.', { status: 409, code: 'CAST_SETS_EDIT_UNSUPPORTED' });
-  }
   const path = resolveGalleryImage(input.imageId);
   if (!path) throw editError('The source image is missing. Restore it before editing.');
   const settings = await getSettings();
+  // A tool the director switched off since the check-in was built is not used; the stored route stays as built.
+  const route = await resolveEditRoute(project, settings);
+  if (!route) {
+    const tools = (project.automation?.tools || []).filter((t) => typeof t === 'string' && t.startsWith('image:')).map((t) => t.slice('image:'.length));
+    throw new ServerError(`None of this project's enabled image tools (${tools.join(', ') || 'default renderers'}) can edit an input image. Enable an image-edit renderer in the project's tools and try again.`, { status: 409, code: 'CAST_SETS_EDIT_UNSUPPORTED' });
+  }
   const composed = buildCastSetsImageEditPrompt(input.instruction);
   const requestId = randomUUID();
-  const params = await imageParams(settings, stage.route, { ...composed, width: 1536, height: 1024,
+  const params = await imageParams(settings, route, { ...composed, width: 1536, height: 1024,
     initImagePath: path, initImageStrength: 0.15,
     musicVideo: { projectId, castAndSets: { key: input.key, revision: stage.revision, editRequestId: requestId } } });
-  return { stage, settings, composed, requestId, params };
+  return { stage, settings, composed, requestId, params, route };
 }
 
 export async function previewCastSetsImageEdit(projectId, input, deps) {
-  const { stage, settings, params } = await prepareImageEdit(projectId, input, deps);
-  return deps.previewPrompt({ params, mode: stage.route.mode, settings });
+  const { settings, params, route } = await prepareImageEdit(projectId, input, deps);
+  return deps.previewPrompt({ params, mode: route.mode, settings });
 }
 
 export async function requestCastSetsImageEdit(projectId, input, deps) {
   const { processId, enqueue, publish } = deps;
-  const { stage, settings, composed, requestId, params } = await prepareImageEdit(projectId, input, deps);
-  const modelInput = await deps.previewPrompt({ params, mode: stage.route.mode, settings });
+  const { stage, settings, composed, requestId, params, route } = await prepareImageEdit(projectId, input, deps);
+  const modelInput = withRenderer(await deps.previewPrompt({ params, mode: route.mode, settings }), route);
   const reserved = await mutateProjectRecord(projectId, (current) => {
     const live = current.castAndSets;
     if (!editable(live) || live.revision !== input.revision
@@ -61,7 +66,7 @@ export async function requestCastSetsImageEdit(projectId, input, deps) {
     const run = live.productionRunId ? findProductionRun(current, live.productionRunId) : null;
     if (run?.status === 'running') {
       const reserved = reserveProductionStep(current, run.id, { kind: 'checkin', sceneId: input.key,
-        revisionId: `image-edit:${requestId}`, route: { kind: 'image', ...live.route }, processId: run.processId });
+        revisionId: `image-edit:${requestId}`, route: { kind: 'image', ...route }, processId: run.processId });
       next = reserved.project;
       productionRunId = run.id;
       productionStepKey = reserved.step.key;
