@@ -24,6 +24,12 @@ import { applyBoardUndoEntry, peekBoardUndo, popBoardUndo, recordBoardUndo, rest
 
 const presentEdit = async ({ before, after, beforeBoardUndo }) => (await import('../editResult.js')).presentEditResult({ before, after, beforeBoardUndo });
 
+// A board that mirrors a linked storyboard is not undoable here: its shots follow the storyboard.
+function recordEditUndo(id, label, edit) {
+  if (!label || !edit.before || (edit.before.storyboardId && edit.before.storyboardSync === true)) return;
+  recordBoardUndo(id, { label, before: edit.before, after: edit.after });
+}
+
 // The write fills `edit` with the record before and after it (mutateProjectRecord's `edit` option);
 // `after` replaces its saved record when a board write followed. When `undoLabel` is given on a
 // board that does not mirror a linked storyboard, the pre-edit snapshot is pushed onto the undo stack.
@@ -32,9 +38,7 @@ async function editWrite(id, transform, options = {}) {
   const beforeBoardUndo = peekBoardUndo(id);
   const edit = {};
   const outcome = await mutateProjectRecord(id, transform, { ...mutateOptions, presentProject: false, edit });
-  if (undoLabel && edit.before && !(edit.before.storyboardId && edit.before.storyboardSync === true)) {
-    recordBoardUndo(id, { label: undoLabel, before: edit.before, after: edit.after });
-  }
+  recordEditUndo(id, undoLabel, edit);
   edit.beforeBoardUndo = beforeBoardUndo;
   return { outcome, edit };
 }
@@ -179,9 +183,7 @@ export async function recutProjectToPacing(id, revision) {
     const { project, added, from } = applyPacingRecut(current, revision);
     return { project: carryShotLocks(current, project, { from }), added };
   }, { edit });
-  if (edit.before && !(edit.before.storyboardId && edit.before.storyboardSync === true)) {
-    recordBoardUndo(id, { label: 'recut to pacing', before: edit.before });
-  }
+  recordEditUndo(id, 'recut to pacing', edit);
   return outcome;
 }
 

@@ -418,6 +418,32 @@ describe('board edit undo restores prior shots and keeps reload parity', () => {
     expect(board.scenes[1]).toMatchObject({ sceneId: 'b', startSec: 5, endSec: 10 });
   });
 
+  // Catches an undo entry without its post-edit board: it would replace every shot with the pre-recut snapshot.
+  it('recut to pacing, a take lands on an untouched shot, undo: the take stays and the recut shots return to their spans', async () => {
+    await projects.updateProject(project.id, { pacing: { minShotSec: 1, maxShotSec: 3 } });
+    await projects.updateScene(project.id, 'c', { startSec: 10, endSec: 12 });
+    const initial = await read();
+    const proposal = await request(app).get(`${base()}/pacing-recut`);
+    expect(proposal.body.changes.map((change) => change.sceneId)).toEqual(['a', 'b']);
+    const recut = await request(app).post(`${base()}/pacing-recut`).send({ revision: proposal.body.revision });
+    expect(recut.status).toBe(200);
+    const recutBoard = await read();
+    expect(recutBoard.scenes.length).toBeGreaterThan(initial.scenes.length);
+    expect(recutBoard.boardUndo).toEqual({ count: 1, label: 'recut to pacing' });
+
+    const landed = await request(app).post(`${base()}/scenes/c/takes`).send({ kind: 'image', assetId: 'spare.png', source: 'imported' });
+    expect(landed.status).toBeLessThan(300);
+    const withTake = await read();
+    const takeCount = (board, id) => board.scenes.find((s) => s.sceneId === id).takes.length;
+    expect(takeCount(withTake, 'c')).toBe(takeCount(initial, 'c') + 1);
+
+    const undone = await request(app).post(`${base()}/scenes/undo`).send();
+    expect(undone.status).toBe(200);
+    const board = await read();
+    expect(board.scenes.map((s) => [s.sceneId, s.startSec, s.endSec])).toEqual(initial.scenes.map((s) => [s.sceneId, s.startSec, s.endSec]));
+    expect(takeCount(board, 'c')).toBe(takeCount(withTake, 'c'));
+    expect(board.boardUndo).toBeUndefined();
+  });
   it('split shot A, a take lands on the new half, undo is refused naming that shot and keeps the entry', async () => {
     const split = await request(app).post(`${base()}/scenes/a/split`).send({ atSec: 2.5 });
     const half = split.body.scenes[1].sceneId;

@@ -10,7 +10,8 @@
  *
  * Undo is a per-shot three-way merge (before the edit, after it, now): fields
  * the edit changed go back, everything else (takes that landed, prompt edits
- * on other fields or shots) is kept.
+ * on other fields or shots, approvals given since) is kept. Entries recorded
+ * without an `after` board restore the whole snapshot.
  */
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -19,8 +20,12 @@ const MAX_ENTRIES_PER_PROJECT = 20;
 
 const stacks = new Map();
 
+// A board field as a value, `undefined` when the record does not carry it.
+const reviewField = (project, field) => project?.productionReview?.[field];
+
 function snapshotForUndo(project, label, after) {
   const productionReview = project?.productionReview || null;
+  const hasAfter = Boolean(after) && typeof after === 'object';
   return {
     label,
     scenes: structuredClone(project?.scenes || []),
@@ -31,6 +36,11 @@ function snapshotForUndo(project, label, after) {
     approvals: productionReview?.approvals !== undefined ? structuredClone(productionReview.approvals) : undefined,
     hasShotApprovals: Boolean(productionReview && Object.hasOwn(productionReview, 'shotApprovals')),
     shotApprovals: productionReview?.shotApprovals !== undefined ? structuredClone(productionReview.shotApprovals) : undefined,
+    // The post-edit values of the whole-board fields, so undo can tell whether the edit itself changed them.
+    hasAfterBoard: hasAfter,
+    afterSongRevision: hasAfter && after.songRevision !== undefined ? structuredClone(after.songRevision) : undefined,
+    afterApprovals: hasAfter && reviewField(after, 'approvals') !== undefined ? structuredClone(reviewField(after, 'approvals')) : undefined,
+    afterShotApprovals: hasAfter && reviewField(after, 'shotApprovals') !== undefined ? structuredClone(reviewField(after, 'shotApprovals')) : undefined,
   };
 }
 
@@ -116,18 +126,45 @@ function undoScenes(currentScenes, entry) {
   return result;
 }
 
+// Per shot: a shot approval the edit changed (or created, or removed) goes back; every other shot keeps its current approval.
+function undoShotApprovals(entry, current) {
+  const before = entry.shotApprovals || {};
+  const after = entry.afterShotApprovals || {};
+  const merged = { ...current };
+  for (const sceneId of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (isDeepStrictEqual(before[sceneId], after[sceneId])) continue;
+    if (Object.hasOwn(before, sceneId)) merged[sceneId] = structuredClone(before[sceneId]);
+    else delete merged[sceneId];
+  }
+  return merged;
+}
+
+// The edit's own change to a whole-board field goes back; a field it left alone keeps its current value.
+const editChanged = (entry, field, afterField) => !isDeepStrictEqual(entry[field], entry[afterField]);
+
 /** Apply a saved undo entry onto the current stored project record without touching review history. */
 export function applyBoardUndoEntry(current, entry) {
+  const merging = Boolean(entry.hasAfterBoard);
   const scenes = entry.afterScenes ? undoScenes(current.scenes || [], entry) : structuredClone(entry.scenes);
   const next = { ...current, scenes };
-  if (entry.hasSongRevision) next.songRevision = structuredClone(entry.songRevision);
-  else delete next.songRevision;
+  if (!merging || editChanged(entry, 'songRevision', 'afterSongRevision')) {
+    if (entry.hasSongRevision) next.songRevision = structuredClone(entry.songRevision);
+    else delete next.songRevision;
+  }
   if (entry.hasApprovals || entry.hasShotApprovals || current.productionReview) {
     const productionReview = { ...(current.productionReview || {}) };
-    if (entry.hasApprovals) productionReview.approvals = structuredClone(entry.approvals);
-    else delete productionReview.approvals;
-    if (entry.hasShotApprovals) productionReview.shotApprovals = structuredClone(entry.shotApprovals);
-    else delete productionReview.shotApprovals;
+    if (!merging || editChanged(entry, 'approvals', 'afterApprovals')) {
+      if (entry.hasApprovals) productionReview.approvals = structuredClone(entry.approvals);
+      else delete productionReview.approvals;
+    }
+    if (!merging) {
+      if (entry.hasShotApprovals) productionReview.shotApprovals = structuredClone(entry.shotApprovals);
+      else delete productionReview.shotApprovals;
+    } else if (editChanged(entry, 'shotApprovals', 'afterShotApprovals')) {
+      const merged = undoShotApprovals(entry, productionReview.shotApprovals);
+      if (!entry.hasShotApprovals && !Object.keys(merged).length) delete productionReview.shotApprovals;
+      else productionReview.shotApprovals = merged;
+    }
     next.productionReview = productionReview;
   }
   return next;
