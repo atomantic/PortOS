@@ -16,7 +16,15 @@ const { LEDGER_DIR } = await vi.hoisted(async () => {
 
 // Interleaving barriers: `beforeRead` runs ahead of every JSONL read, `afterRename`
 // after every rotation rename. Both are inert unless a test installs a hook.
-const barriers = vi.hoisted(() => ({ beforeRead: null, afterRename: null }));
+// `readFailures` holds paths whose reads fail like a transient EACCES: the real
+// lenient reader swallows that into [], the strict reader rethrows it.
+// `renameFailure` makes the next rotation rename fail like a Windows EBUSY.
+const barriers = vi.hoisted(() => ({
+  beforeRead: null,
+  afterRename: null,
+  readFailures: new Set(),
+  renameFailure: false,
+}));
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -25,6 +33,10 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
     PATHS: { ...actual.PATHS, cos: LEDGER_DIR },
     readJSONLFile: async (path, ...rest) => {
       await barriers.beforeRead?.(path);
+      if (barriers.readFailures.has(path)) {
+        if (rest[0]?.strict) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        return [];
+      }
       return actual.readJSONLFile(path, ...rest);
     },
   };
@@ -35,6 +47,7 @@ vi.mock('fs/promises', async (importOriginal) => {
   return {
     ...actual,
     rename: async (...args) => {
+      if (barriers.renameFailure) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
       const result = await actual.rename(...args);
       barriers.afterRename?.();
       return result;
@@ -90,7 +103,11 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  barriers.readFailures.clear();
+  barriers.renameFailure = false;
+});
 
 afterAll(() => rmSync(LEDGER_DIR, { recursive: true, force: true }));
 
@@ -765,5 +782,109 @@ describe('history reads versus generation rotation', () => {
   it('counts a complete generation pair in ledger stats while a rotation is racing it', async () => {
     const { result, active } = await readAcrossRotation(() => getRunEventLedgerStats());
     expect(result.mindArchivedEvents + result.mindActiveEvents).toBe(active.length + 1);
+  });
+});
+
+describe('transient read and rename failures never destroy retained generations', () => {
+  const recent = '2026-08-18T12:00:00.000Z';
+  const seedLines = (events) => events.map((e) => `${JSON.stringify(buildRunEvent(e))}\n`).join('');
+  const mindLine = (n) => ({
+    kind: 'mind.message.accepted',
+    mindId: 'cos-persistent-mind',
+    sequence: n,
+    eventId: `mind-message:m${n}`,
+    at: recent,
+    data: { messageId: `m${n}`, displayText: `message ${n}` },
+  });
+  const failReads = (...paths) => paths.forEach((path) => barriers.readFailures.add(path));
+  const hoursLater = (hours) => vi.setSystemTime(new Date(Date.parse(NOW) + hours * 60 * 60 * 1000));
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('keeps the archive when it cannot be read while the prune drops an expired active line', async () => {
+    writeFileSync(ARCHIVE, seedLines([{ kind: 'run.spawned', runId: 'kept', at: recent }]));
+    await appendRunEvent({ kind: 'run.spawned', runId: 'first', at: recent });
+    const archiveBefore = readFileSync(ARCHIVE, 'utf8');
+
+    // Past the prune throttle, with an expired line the prune would rewrite for.
+    hoursLater(2);
+    writeFileSync(ACTIVE, seedLines([{ kind: 'run.spawned', runId: 'ancient', at: '2026-01-01T00:00:00.000Z' }]));
+    failReads(ARCHIVE);
+
+    expect(await appendRunEvent({ kind: 'run.spawned', runId: 'second', at: recent }))
+      .toMatchObject({ appended: false });
+    expect(readFileSync(ARCHIVE, 'utf8')).toBe(archiveBefore);
+  });
+
+  it('rejects a mind history clear without wiping or unlinking the generations', async () => {
+    writeFileSync(MIND_ARCHIVE, seedLines([mindLine(1)]));
+    writeFileSync(MIND_ACTIVE, seedLines([mindLine(2), mindLine(3)]));
+    restartServer();
+    await readPersistentMindHistory(); // hydrate while disk is healthy
+    const archiveBefore = readFileSync(MIND_ARCHIVE, 'utf8');
+    const activeBefore = readFileSync(MIND_ACTIVE, 'utf8');
+    failReads(MIND_ARCHIVE);
+
+    await expect(clearPersistentMindHistory({ preserveTurnId: 'none' })).rejects.toThrow(/EACCES/);
+    expect(readFileSync(MIND_ARCHIVE, 'utf8')).toBe(archiveBefore);
+    expect(readFileSync(MIND_ACTIVE, 'utf8')).toBe(activeBefore);
+  });
+
+  it('does not cache empty dedup state when hydration cannot read the active generation', async () => {
+    const event = { kind: 'run.spawned', runId: 'r1', agentId: 'a1', at: recent };
+    writeFileSync(ACTIVE, seedLines([event]));
+    restartServer();
+    failReads(ACTIVE);
+
+    expect(await appendRunEvent(event)).toMatchObject({ appended: false });
+    expect(countLines(ACTIVE)).toBe(1);
+
+    // Hydration retries on the next call and sees the stored copy.
+    barriers.readFailures.clear();
+    expect(await appendRunEvent(event)).toMatchObject({ appended: false, duplicate: true });
+    expect(countLines(ACTIVE)).toBe(1);
+  });
+
+  it('does not overwrite mind generations with rollback events when hydration cannot read them', async () => {
+    writeFileSync(MIND_ARCHIVE, seedLines([mindLine(1)]));
+    writeFileSync(MIND_ACTIVE, seedLines([mindLine(2)]));
+    writeFileSync(ACTIVE, seedLines([mindLine(3)]));
+    restartServer();
+    const archiveBefore = readFileSync(MIND_ARCHIVE, 'utf8');
+    const activeBefore = readFileSync(MIND_ACTIVE, 'utf8');
+    failReads(MIND_ARCHIVE, MIND_ACTIVE);
+
+    expect(await appendRunEvent({ kind: 'run.spawned', runId: 'r1', at: recent })).toMatchObject({ appended: false });
+    expect(readFileSync(MIND_ARCHIVE, 'utf8')).toBe(archiveBefore);
+    expect(readFileSync(MIND_ACTIVE, 'utf8')).toBe(activeBefore);
+  });
+
+  it('rejects reads and stats instead of reporting a failing generation as empty', async () => {
+    await appendRunEvent({ kind: 'run.spawned', runId: 'r1', at: recent });
+    failReads(ARCHIVE);
+    await expect(readRunEvents()).rejects.toThrow(/EACCES/);
+    await expect(getRunEventLedgerStats()).rejects.toThrow(/EACCES/);
+    barriers.readFailures.clear();
+    expect(await readRunEvents()).toHaveLength(1);
+  });
+
+  it('keeps the previous archive when the rotation rename fails', async () => {
+    const seed = (offset) => seedLines(Array.from({ length: MAX_ACTIVE_EVENTS }, (_, i) => (
+      { kind: 'run.spawned', runId: `r${offset + i}`, at: recent }
+    )));
+    writeFileSync(ACTIVE, seed(0));
+    writeFileSync(ARCHIVE, seed(MAX_ACTIVE_EVENTS));
+    restartServer();
+    const archiveBefore = readFileSync(ARCHIVE, 'utf8');
+    const activeBefore = readFileSync(ACTIVE, 'utf8');
+    barriers.renameFailure = true;
+
+    expect(await appendRunEvent({ kind: 'run.spawned', runId: 'fresh', at: recent }))
+      .toMatchObject({ appended: false });
+    expect(readFileSync(ARCHIVE, 'utf8')).toBe(archiveBefore);
+    expect(readFileSync(ACTIVE, 'utf8')).toBe(activeBefore);
   });
 });

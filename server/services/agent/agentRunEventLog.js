@@ -73,6 +73,9 @@ const MIND_ACTIVE_PATH = join(PATHS.cos, 'mind-events.jsonl');
 const MIND_ARCHIVE_PATH = join(PATHS.cos, 'mind-events.1.jsonl');
 const MIND_SEQUENCE_PATH = join(PATHS.cos, 'persistent-mind-sequences.json');
 const MIND_SEQUENCE_SCHEMA_VERSION = 1;
+// Every read here feeds a rewrite, an unlink or the cached dedup/count state, so
+// a transient non-ENOENT failure must reject rather than read as an empty file.
+const STRICT_READ = { strict: true };
 
 // Live delivery is only a hint that a cursor-aware client should backfill from
 // the durable ledger. The event itself is already redacted at construction.
@@ -215,10 +218,10 @@ async function hydrate() {
   if (hydrationPromise) return hydrationPromise;
   const pending = (async () => {
     let [active, archive, mindActive, mindArchive, sequenceStore] = await Promise.all([
-      readJSONLFile(ACTIVE_PATH),
-      readJSONLFile(ARCHIVE_PATH),
-      readJSONLFile(MIND_ACTIVE_PATH),
-      readJSONLFile(MIND_ARCHIVE_PATH),
+      readJSONLFile(ACTIVE_PATH, STRICT_READ),
+      readJSONLFile(ARCHIVE_PATH, STRICT_READ),
+      readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
+      readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
       readJSONFileStrict(MIND_SEQUENCE_PATH, { schemaVersion: MIND_SEQUENCE_SCHEMA_VERSION, minds: {} }),
     ]);
     const legacyArchive = archive.filter((event) => isPersistentMindEventKind(event?.kind));
@@ -300,7 +303,8 @@ async function rotateIfFull(mindEvent) {
   if (count < limit) return;
   const activePath = mindEvent ? MIND_ACTIVE_PATH : ACTIVE_PATH;
   const archivePath = mindEvent ? MIND_ARCHIVE_PATH : ARCHIVE_PATH;
-  if (await pathExists(archivePath)) await unlink(archivePath);
+  // rename replaces an existing archive atomically on POSIX and Windows; a
+  // pre-unlink would destroy the retained generation if the rename then failed.
   await rename(activePath, archivePath);
   if (mindEvent) {
     mindArchiveIds = mindActiveIds;
@@ -353,8 +357,8 @@ async function pruneExpired({ now = Date.now(), force = false } = {}) {
   const cutoff = expiryCutoff(now);
 
   const [archive, active] = await Promise.all([
-    readJSONLFile(ARCHIVE_PATH),
-    readJSONLFile(ACTIVE_PATH)
+    readJSONLFile(ARCHIVE_PATH, STRICT_READ),
+    readJSONLFile(ACTIVE_PATH, STRICT_READ)
   ]);
 
   const keptArchive = archive.filter((e) => isRetained(e, cutoff));
@@ -498,8 +502,8 @@ function readRetainedEvents() {
     await hydrate();
     await pruneWithinTurn();
     const [archive, active] = await Promise.all([
-      readJSONLFile(ARCHIVE_PATH),
-      readJSONLFile(ACTIVE_PATH),
+      readJSONLFile(ARCHIVE_PATH, STRICT_READ),
+      readJSONLFile(ACTIVE_PATH, STRICT_READ),
     ]);
     // The age bound is enforced on read as well as on disk, so it holds in the
     // window between prunes — a reader must never see an event the retention
@@ -532,8 +536,8 @@ export function readPersistentMindHistory(mindId = PERSISTENT_MIND_ID) {
   return withLedgerTurn(async () => {
     await hydrate();
     const [archive, active] = await Promise.all([
-      readJSONLFile(MIND_ARCHIVE_PATH),
-      readJSONLFile(MIND_ACTIVE_PATH),
+      readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
+      readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
     ]);
     return [...archive, ...active]
       // Preserve structurally valid future kinds in the physical mind stream.
@@ -556,8 +560,8 @@ export function clearPersistentMindHistory({
   const operation = queueLedger(async () => {
     await hydrate();
     const [archive, active] = await Promise.all([
-      readJSONLFile(MIND_ARCHIVE_PATH),
-      readJSONLFile(MIND_ACTIVE_PATH),
+      readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
+      readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
     ]);
     const stored = [...archive, ...active].filter(isMindShapedEvent);
     const shouldPreserve = (event) => event.mindId !== mindId
@@ -671,10 +675,10 @@ export async function getRunEventLedgerStats() {
     await hydrate();
     await pruneWithinTurn();
     return Promise.all([
-      readJSONLFile(ARCHIVE_PATH),
-      readJSONLFile(ACTIVE_PATH),
-      readJSONLFile(MIND_ARCHIVE_PATH),
-      readJSONLFile(MIND_ACTIVE_PATH),
+      readJSONLFile(ARCHIVE_PATH, STRICT_READ),
+      readJSONLFile(ACTIVE_PATH, STRICT_READ),
+      readJSONLFile(MIND_ARCHIVE_PATH, STRICT_READ),
+      readJSONLFile(MIND_ACTIVE_PATH, STRICT_READ),
     ]);
   });
   // Counted through the SAME predicate the read path uses, so "stats say 40
