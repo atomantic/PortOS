@@ -103,7 +103,7 @@ const seedDailyActions = (layout) => {
 };
 
 // Creative work in flight beside the Brain's open loops and the review queue.
-// Existing installs get the shipped (post-mapping) entry from migration 502.
+// Migration 502 ships a frozen copy of the post-mapping entry to existing installs.
 const STUDIO_LAYOUT = {
   id: 'studio',
   name: 'Studio',
@@ -116,7 +116,7 @@ const STUDIO_LAYOUT = {
   ],
 };
 
-export const DEFAULT_LAYOUTS = [
+const DEFAULT_LAYOUTS = [
   {
     id: 'default',
     name: 'Everything',
