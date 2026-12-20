@@ -238,6 +238,38 @@ describe('useMusicVideoSceneMedia socket reconnect reconcile (#15166)', () => {
   });
 });
 
+describe('useMusicVideoSceneMedia queue changes from other clients (#24568)', () => {
+  beforeEach(() => { handlers.clear(); renderMusicVideoSceneFrame.mockClear(); getMusicVideoSceneJobs.mockReset(); vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => { vi.useRealTimers(); cleanup(); });
+
+  it('lights a spinner for a job queued elsewhere, skips it in the batch, and collapses a burst into one read', async () => {
+    getMusicVideoSceneJobs.mockResolvedValueOnce({ jobs: [] });
+    const { result } = setup();
+    await waitFor(() => expect(getMusicVideoSceneJobs).toHaveBeenCalledTimes(1));
+    getMusicVideoSceneJobs.mockResolvedValue({ jobs: [{ jobId: 'ext-job', lane: 'image', sceneId: 's1', status: 'queued' }] });
+    act(() => { for (let i = 0; i < 10; i += 1) handlers.get('media-jobs:changed')({}); });
+    expect(getMusicVideoSceneJobs).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    expect(getMusicVideoSceneJobs).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(result.current.genScenes.s1).toBe(true));
+    act(() => { result.current.generateMissingFrames(); });
+    await waitFor(() => expect(renderMusicVideoSceneFrame).toHaveBeenCalledTimes(1));
+    expect(renderMusicVideoSceneFrame.mock.calls[0][1]).toBe('s2');
+  });
+
+  it('skips a clip job queued elsewhere in the Videos batch and stops listening on unmount', async () => {
+    getMusicVideoSceneJobs.mockResolvedValue({ jobs: [] });
+    const { result, unmount } = setup();
+    await waitFor(() => expect(getMusicVideoSceneJobs).toHaveBeenCalledTimes(1));
+    getMusicVideoSceneJobs.mockResolvedValue({ jobs: [{ jobId: 'ext-clip', lane: 'video', sceneId: 's1', status: 'running' }] });
+    act(() => handlers.get('media-jobs:changed')({}));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    await waitFor(() => expect(result.current.genVideoScenes.s1).toBe(true));
+    unmount();
+    expect(listeners.get('media-jobs:changed')?.size ?? 0).toBe(0);
+  });
+});
+
 describe('useMusicVideoSceneMedia Casting guides (#12763)', () => {
   beforeEach(() => {
     handlers.clear();
