@@ -9,7 +9,7 @@ import { plateRequirements, selectedPlatePasses } from '../../../lib/musicVideo/
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -543,5 +543,24 @@ const { startProductionOnProject } = await import('../production/productionRun.j
   it('plans an empty board once Cast & Sets is settled', async () => {
     const { project, run } = await startedRun({ scenes: [], castAndSets: { status: 'approved' } });
     expect(await step(project, run)).toEqual({ type: 'plan' });
+  });
+});
+
+describe('projectsFile backend search rows', () => {
+  it('returns only the searchable text of live projects, reading a legacy string concept as the prompt', async () => {
+    const a = await file.createProject({ name: 'Rink', concept: { prompt: 'Roller rink at night', style: 'Neon' } });
+    const b = await file.createProject({ name: 'Legacy' });
+    const gone = await file.createProject({ name: 'Gone' });
+    await file.deleteProject(gone.id);
+    const stored = JSON.parse(readFileSync(join(TEST_DATA_ROOT, 'music-video-projects.json'), 'utf8'));
+    stored.find(p => p.id === a.id).description = 'Fictional';
+    stored.find(p => p.id === b.id).concept = 'Old treatment text';
+    writeFileSync(join(TEST_DATA_ROOT, 'music-video-projects.json'), JSON.stringify(stored));
+
+    const rows = await file.listProjectSearchRows();
+    expect(rows.map(r => r.id)).toEqual([a.id, b.id]);
+    expect(rows[0]).toMatchObject({ name: 'Rink', conceptPrompt: 'Roller rink at night', conceptStyle: 'Neon', description: 'Fictional' });
+    expect(rows[1]).toMatchObject({ name: 'Legacy', conceptPrompt: 'Old treatment text', conceptStyle: '' });
+    expect(Object.keys(rows[0]).sort()).toEqual(['conceptPrompt', 'conceptStyle', 'description', 'id', 'name', 'updatedAt']);
   });
 });

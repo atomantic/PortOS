@@ -120,6 +120,12 @@ function shotSummary(project) {
   return `${count} ${document ? 'document shot' : 'scene'}${count === 1 ? '' : 's'}`;
 }
 
+/** Searchable text of a project for ⌘K; a legacy string concept reads as the prompt. */
+export function toProjectSearchRow({ id, name, conceptPrompt, conceptStyle, legacyConcept, description, updatedAt }) {
+  const text = (value) => (typeof value === 'string' ? value : '');
+  return { id, name: text(name), conceptPrompt: text(conceptPrompt) || text(legacyConcept), conceptStyle: text(conceptStyle), description: text(description), updatedAt };
+}
+
 /** The identity and song fields shared by cards and the header-only pickers. */
 export function projectPickerHeader(project) {
   return {
