@@ -10,12 +10,16 @@
  * changes when the tagged draft is no longer the active version or the shot left
  * the script. Every image and video render rides the media job queue (no
  * synchronous lane), so this completion listener covers them all.
+ *
+ * A Film stills batch (#24606) tags a shot that had no picture with
+ * `onlyWithoutTake`: if the shot gained a take while the still rendered, the
+ * shot is left alone and the still stays in the gallery only.
  */
 
 import { createMediaJobImageHook } from '../mediaJobImageHook.js';
 import { editActiveDraftBody } from '../writersRoom/local.js';
 import { getHistoryItem } from '../videoGen/history.js';
-import { insertFilmTake } from '../../lib/film/filmScript.js';
+import { filmScript, insertFilmTake } from '../../lib/film/filmScript.js';
 
 const TAKE_LABELS = { image: 'Image Gen still', video: 'Video Gen clip' };
 
@@ -25,7 +29,7 @@ const hook = createMediaJobImageHook({
   kind: ['image', 'video'],
   tagKey: 'filmShot',
   identify: (tag) => (tag?.workId && tag.draftId && tag.shotId
-    ? { workId: tag.workId, draftId: tag.draftId, shotId: tag.shotId }
+    ? { workId: tag.workId, draftId: tag.draftId, shotId: tag.shotId, onlyWithoutTake: tag.onlyWithoutTake === true }
     : null),
   // A video's history id is its job id; its file is `<id>.mp4` unless the history says otherwise.
   extractResult: (job) => {
@@ -37,11 +41,17 @@ const hook = createMediaJobImageHook({
   // Takes for one work share one draft file.
   serializeKey: ({ workId }) => workId,
   describe: ({ workId, shotId }) => `${workId}/${shotId}`,
-  attach: async ({ workId, draftId, shotId, filename, videoHistoryId, job }) => {
+  attach: async ({ workId, draftId, shotId, onlyWithoutTake, filename, videoHistoryId, job }) => {
     const file = filename || (await getHistoryItem(videoHistoryId))?.filename || `${videoHistoryId}.mp4`;
-    const result = await editActiveDraftBody(workId, draftId, (body) => insertFilmTake(body, shotId, file, TAKE_LABELS[job.kind]));
+    let gainedTake = false;
+    const result = await editActiveDraftBody(workId, draftId, (body) => {
+      gainedTake = onlyWithoutTake && filmScript(body).scenes.some(shot => shot.sceneId === shotId && shot.takes.length > 0);
+      return gainedTake ? body : insertFilmTake(body, shotId, file, TAKE_LABELS[job.kind]);
+    });
     if (result.status !== 'saved') {
-      console.log(`🎬 film take ${file} not filed on ${workId}/${shotId}: ${result.status === 'inactive' ? 'draft is no longer the active version' : 'shot is gone or already lists it'}`);
+      const reason = result.status === 'inactive' ? 'draft is no longer the active version'
+        : gainedTake ? 'shot gained a take meanwhile; the still stays in the gallery' : 'shot is gone or already lists it';
+      console.log(`🎬 film take ${file} not filed on ${workId}/${shotId}: ${reason}`);
       return null;
     }
     return { file };

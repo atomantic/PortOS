@@ -99,6 +99,8 @@ export function authoredFramePrompt(project, prompt) {
   if (!line || isQuickEditPrompt(line)) return null;
   const look = [
     project?.concept?.style?.trim(),
+    // The frame names its camera only by prompt, so any camera's style may have been appended.
+    ...(project?.cameras || []).map((camera) => (typeof camera?.style === 'string' ? camera.style.trim() : '')),
     musicVideoCreativeContext(project?.concept, { look: musicVideoDirectorLook(project) }),
     visualDirection(project?.visualSpec),
   ].filter(Boolean);

@@ -26,6 +26,8 @@ import {
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
+import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
+import { IMAGE_GEN_MODES } from './generationModes.js';
 import { nullishString } from './sharedSchemas.js';
 
 export const writersRoomWorkKindSchema = z.enum(WORK_KINDS);
@@ -216,6 +218,17 @@ export const writersRoomFinishingSchema = z.object({
     .refine((shots) => Object.keys(shots).length <= 500, 'At most 500 shots')
     .optional()
     .default({}),
+}).strict();
+
+// Film stills batch (#24606): the saved draft the confirm panel read, the shots to render
+// (absent: every timed shot without a picture) and the renderer and model the director chose
+// (absent: the install's Image Gen default).
+export const writersRoomFilmStillsSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
+  mode: z.enum(IMAGE_GEN_MODES).nullable().optional(),
+  model: z.string().trim().min(1).max(128).nullable().optional(),
 }).strict();
 
 export const writersRoomExerciseCreateSchema = z.object({
