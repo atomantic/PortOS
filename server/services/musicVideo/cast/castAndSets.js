@@ -17,7 +17,8 @@
  *     plan:   { [key]: { key, kind, label, prompt, deps, refKeys, refImages?, setId?, testIndex? } },
  *     images: { [key]: { status, jobId, imageId, history, failures, error, updatedAt,
  *       submittedPrompt?, submittedPromptTruncated?, submittedReferences?, submittedRevision?,
- *       inspection?, inspectionAcknowledgement? } },
+ *       inspection?, inspectionAcknowledgement?,
+ *       pinned? } },   // `pinned`: 'edit' | 'picked' = the director's accepted edit / chosen image; Regenerate with no target keeps it
  *     artifactId, artifactVersion, notesApplied,
  *     feedback,             // [{ id, text, at, revision }]: standing sheet feedback every direction call honors
  *     feedbackRenderPlan,   // paused feedback revision and image keys awaiting explicit render
@@ -272,8 +273,9 @@ export function setCastAndSetsDirection(project, { direction, plan, route, rende
   const images = {};
   for (const key of Object.keys(plan)) {
     const prev = stage.images?.[key];
+    // A new render replaces what the director edited or chose, so it drops the pin.
     images[key] = !prev || rerender.has(key)
-      ? { ...(stage.feedbackRenderPlan && prev ? prev : {}), status: 'pending', jobId: stage.feedbackRenderPlan ? (prev?.jobId || null) : null, imageId: prev?.imageId || null, history: prev?.history || [], failures: 0, error: null, updatedAt: now }
+      ? { ...(stage.feedbackRenderPlan && prev ? { ...prev, pinned: undefined } : {}), status: 'pending', jobId: stage.feedbackRenderPlan ? (prev?.jobId || null) : null, imageId: prev?.imageId || null, history: prev?.history || [], failures: 0, error: null, updatedAt: now }
       : prev;
   }
   return write(project, {

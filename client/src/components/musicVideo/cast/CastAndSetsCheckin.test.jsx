@@ -835,14 +835,36 @@ describe('Cast & Sets tab: undo, regenerate and guide import', () => {
     expect(screen.queryByRole('button', { name: 'Rebuild' })).toBeNull();
   });
 
-  it('offers Regenerate without a note and no Rebuild while the sheet awaits review', async () => {
+  it('confirms Regenerate with what it re-renders and keeps, and sends nothing until confirmed (#24571)', async () => {
     api.regenerateMusicVideoCastAndSets.mockResolvedValue({ project: withStatus('imaging', { revision: 2 }) });
-    open(withStatus('review'));
+    const done = { status: 'done', imageId: 'a.png', history: [] };
+    open(withStatus('review', {
+      plan: { character: { key: 'character', kind: 'character', label: 'Hero', prompt: 'p', deps: [], refKeys: [] },
+        looks: { key: 'looks', kind: 'looks', label: 'Looks', prompt: 'p', deps: ['character'], refKeys: ['character'] },
+        expressions: { key: 'expressions', kind: 'expressions', label: 'Faces', prompt: 'p', deps: [], refKeys: [] } },
+      images: { character: { ...done, pinned: 'edit' }, looks: done, expressions: { ...done, pinned: 'picked' } },
+    }));
     expect(screen.queryByRole('button', { name: 'Rebuild' })).toBeNull();
-    const regenerate = screen.getByRole('button', { name: /Regenerate/ });
-    expect(regenerate).not.toBeDisabled();
-    await act(async () => { fireEvent.click(regenerate); });
+    expect(screen.getByText('Kept: your edit')).toBeInTheDocument();
+    expect(screen.getByText('Kept: your pick')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Regenerate' })); });
+    expect(api.regenerateMusicVideoCastAndSets).not.toHaveBeenCalled();
+    expect(screen.getByText('Re-renders 1 image. Keeps 2 you edited or chose.')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm regenerate' })); });
     expect(api.regenerateMusicVideoCastAndSets).toHaveBeenCalledWith('example-project', {}, { silent: true });
+  });
+
+  it('names the dependents a per-image Regenerate also re-renders', async () => {
+    const done = { status: 'done', imageId: 'a.png', history: [] };
+    open(withStatus('review', {
+      direction: { protagonist: { name: 'Hero' } },
+      plan: { character: { key: 'character', kind: 'character', label: 'Hero', prompt: 'p', deps: [], refKeys: [] },
+        looks: { key: 'looks', kind: 'looks', label: 'Looks', prompt: 'p', deps: ['character'], refKeys: ['character'] } },
+      images: { character: done, looks: done },
+    }));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Regenerate Hero' })).toHaveTextContent('Regenerate (+1 dependent)');
+    expect(screen.getByRole('button', { name: 'Regenerate Looks' })).toHaveTextContent(/^Regenerate$/);
   });
 
   it('imports a guide here and chooses it as the visual guide, only for usable files', () => {
