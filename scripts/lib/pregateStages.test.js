@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { pinPlatform } from '../../server/lib/testHelper.js';
+import { EXCLUSIVE_TESTS, GUARD_AGGREGATE_RUNNERS } from '../vitestCiPool.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
 import {
   hygieneAffected, planPregateStages, resolvePlanStages, describeBrowserSelection, describeStageCommand, suiteSelected,
-  uncoveredSuites, workflowLintSelected, UNCOVERED_SUITES,
+  uncoveredSuites, workflowLintSelected, UNCOVERED_SUITES, SHARED_SLOT_GUARD_RUNNERS,
 } from './pregateStages.js';
 import { downgradeFullPlan } from './pregateFocusedPlan.js';
 import { stageSpawnEnv } from './pregateProcessGroup.js';
@@ -111,6 +112,7 @@ describe('resolvePlanStages', () => {
   describe('shared local guard slot', () => {
     const REPO_GUARD = 'server/test/guards/repo.guard.test.js';
     const RUNTIME_GUARD = 'server/test/guards/runtime.guard.test.js';
+    const MODULES_GUARD = 'server/test/guards/modules.guard.test.js';
     const ORDINARY = 'server/lib/a.test.js';
     const ci = process.env.CI;
     const planLocal = (platformName, files) => {
@@ -137,6 +139,19 @@ describe('resolvePlanStages', () => {
     it('queues only the aggregate guard a macOS plan selected', () => {
       expect(selections(planLocal('darwin', [ORDINARY, RUNTIME_GUARD]))).toEqual([
         { name: 'server structural guards', sharedTestSlot: true, files: [RUNTIME_GUARD] },
+        { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY] },
+      ]);
+    });
+
+    it('shares all three aggregate guard runners with the exclusive worker list', () => {
+      expect(SHARED_SLOT_GUARD_RUNNERS).toEqual(GUARD_AGGREGATE_RUNNERS.map(file => `server/${file}`));
+      expect(SHARED_SLOT_GUARD_RUNNERS).toContain(MODULES_GUARD);
+      expect(EXCLUSIVE_TESTS).toEqual(expect.arrayContaining(GUARD_AGGREGATE_RUNNERS));
+    });
+
+    it('queues the modules guard in the shared slot with the other aggregate guards on macOS', () => {
+      expect(selections(planLocal('darwin', [ORDINARY, MODULES_GUARD, RUNTIME_GUARD, REPO_GUARD]))).toEqual([
+        { name: 'server structural guards', sharedTestSlot: true, files: [MODULES_GUARD, REPO_GUARD, RUNTIME_GUARD] },
         { name: 'server tests', sharedTestSlot: undefined, files: [ORDINARY] },
       ]);
     });

@@ -5,14 +5,12 @@ import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
 import { runStage } from './pregateProcessGroup.js';
+import { GUARD_AGGREGATE_RUNNERS } from '../vitestCiPool.js';
 
 // Aggregate guards that scan the whole checkout. On macOS, linked worktrees'
 // pregates queue these runners for one shared slot instead of overlapping
 // their scans (#22766, #22952).
-const SHARED_SLOT_GUARD_RUNNERS = Object.freeze([
-  'server/test/guards/repo.guard.test.js',
-  'server/test/guards/runtime.guard.test.js',
-]);
+export const SHARED_SLOT_GUARD_RUNNERS = Object.freeze(GUARD_AGGREGATE_RUNNERS.map(file => `server/${file}`));
 
 // Repository hygiene reads these workspaces' sources and the loaders that name
 // them; a diff elsewhere cannot change its verdict.

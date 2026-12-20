@@ -55,20 +55,23 @@ export function browserShardsRemaining({
   const repoFiles = serverTestSelectors(browserTestProfileFiles(profile, browserFiles), env);
   if (repoFiles.length === 0) return null;
   const factsCache = loadFactsCache(memoDir, 'server');
+  // One planner call over the union of every requested shard's slice: the planner's
+  // git listing and cache loads then run once instead of once per shard.
+  const slices = new Map(shards.map((index) => [index, browserShardSlice(repoFiles, { index, count: shardCount }, profile)]));
+  const unionFiles = [...new Set([...slices.values()].flat())];
+  const { run } = plan({
+    scope: 'server', mode: 'files', repoFiles: unionFiles, repoRoot, memoDir, env, toolVersion,
+    requireToolVersions: true,
+    planBeforeClientSetup: true,
+    planBeforeServerSetup: true,
+    caseFilter: browserTestProfileArgs(profile),
+    acceptVerdictsFrom: browserProfileAcceptedVerdicts(profile),
+    factsCache,
+  });
+  const runSet = new Set(run);
   const remaining = new Map();
-  for (const index of shards) {
-    const { run } = plan({
-      scope: 'server', mode: 'files', repoFiles, repoRoot, memoDir, env, toolVersion,
-      shard: { index, count: shardCount },
-      shardSlice: (files, slice) => browserShardSlice(files, slice, profile),
-      requireToolVersions: true,
-      planBeforeClientSetup: true,
-      planBeforeServerSetup: true,
-      caseFilter: browserTestProfileArgs(profile),
-      acceptVerdictsFrom: browserProfileAcceptedVerdicts(profile),
-      factsCache,
-    });
-    remaining.set(index, run.length);
+  for (const [index, slice] of slices) {
+    remaining.set(index, slice.filter((file) => runSet.has(file)).length);
   }
   return remaining;
 }
