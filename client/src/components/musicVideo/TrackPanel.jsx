@@ -30,6 +30,14 @@ function timedDataLabels(project) {
   if (project.midiTranscription) labels.push('MIDI transcription');
   if (project.vocalStemFilename) labels.push('vocal stem');
   if ((project.scenes || []).some((s) => s.beatAligned)) labels.push('beat-aligned shot timing');
+  const composition = project.composition;
+  if (composition && ((composition.textCues || []).some(hasTime) || composition.posterSec != null)) {
+    labels.push('composition cue times and poster frame');
+  }
+  // The approvals stay recorded but read as stale until re-approved after re-timing.
+  if (project.productionReview?.approvals?.storyboard || project.productionReview?.approvals?.proof) {
+    labels.push('storyboard and proof approvals (approve again after re-timing)');
+  }
   return labels;
 }
 

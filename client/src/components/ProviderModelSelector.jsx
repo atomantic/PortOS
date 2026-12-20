@@ -319,7 +319,7 @@ export default function ProviderModelSelector(props) {
   // A blank model ("Default model") runs the provider's own defaultModel, which
   // can be a non-tool model, so warnings and the effort ladder use the EFFECTIVE model.
   const effectiveModel = effectiveModelFor(selectedProvider, selectedModel);
-  const { beginSelection, handleCompose, composingSelection, handlePresetSaved, changeExecutionOptions, executionOptionsSaving } =
+  const { beginSelection, selectPreset, handleCompose, composingSelection, handlePresetSaved, changeExecutionOptions, executionOptionsSaving } =
     useProviderSelectorRouting({
       selectedProviderId, lookupId, selectedModel, effectiveModel, effort, executionOptions, selectedProvider, rememberPreset,
       onProviderChange, onModelChange, onEffortChange, onExecutionOptionsChange,
@@ -346,8 +346,7 @@ export default function ProviderModelSelector(props) {
   // controlled value untouched, so cancelling restores the previous selection.
   const handleProviderSelect = (value) => {
     if (value === COMPOSE_OPTION_VALUE) { setComposeOpen(true); return; }
-    beginSelection();
-    onProviderChange(value);
+    selectPreset(value);
   };
 
   // Compact selects wrap by their own container's width, never the viewport: a

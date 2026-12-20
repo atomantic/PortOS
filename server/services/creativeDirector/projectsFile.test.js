@@ -344,3 +344,10 @@ describe('createProject collection', () => {
     expect(createCollection).not.toHaveBeenCalled();
   });
 });
+
+describe('listProjectNames', () => {
+  it('lists live projects as id and name only, leaving out tombstones', async () => {
+    await file.mergeProjectsFromSync([project('cd-live'), project('cd-gone', { deleted: true, deletedAt: '2026-06-24T00:00:00.000Z' })]);
+    expect(await file.listProjectNames()).toEqual([{ id: 'cd-live', name: 'P-cd-live' }]);
+  });
+});

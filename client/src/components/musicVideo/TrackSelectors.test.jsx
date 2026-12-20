@@ -138,6 +138,22 @@ describe('Music Video track choices', () => {
     expect(onChangeTrack).toHaveBeenLastCalledWith(tracks[1].id, { cleared: [] });
   });
 
+  // Uniquely catches the confirm omitting the approvals and cue times a track change resets (#24591).
+  it('lists the approvals and cue times a track change resets, and omits them when absent', () => {
+    const timed = { ...project, composition: { textCues: [{ text: 'a', startSec: 1, endSec: 2 }], posterSec: 3 },
+      productionReview: { approvals: { storyboard: { basis: 'x' }, proof: { basis: 'y' } } } };
+    const props = { tracks, trackName, youtube, onChangeTrack: vi.fn(), onProjectUpdated: vi.fn() };
+    const { rerender } = render(<TrackPanel {...props} project={timed} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Change track' }), { target: { value: tracks[1].id } });
+    const text = screen.getByRole('alertdialog').textContent;
+    expect(text).toContain('composition cue times and poster frame');
+    expect(text).toContain('storyboard and proof approvals');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    rerender(<TrackPanel {...props} project={{ id: 'p', trackId: tracks[0].id, composition: { textCues: [{ text: 'a' }] } }} />);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Change track' }), { target: { value: tracks[1].id } });
+    expect(props.onChangeTrack).toHaveBeenLastCalledWith(tracks[1].id, { cleared: [] });
+  });
+
   // Uniquely catches the destructive alertdialog opening silently with focus stranded on the trigger.
   it('moves focus to Cancel in the track-change alertdialog, traps Tab, and restores focus on Escape', async () => {
     const rich = { ...project, midiTranscription: { filename: 'x.mid' } };

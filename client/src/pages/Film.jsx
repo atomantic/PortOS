@@ -173,6 +173,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     if (meta?.fields) onChange(previous => ({ ...previous, ...Object.fromEntries(meta.fields.map(field => [field, updated[field]])), updatedAt: updated.updatedAt }));
     else onChange(updated);
   } });
+  // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
+  const replaceBody = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
   const { trackWrite, syncSlot, request } = sync;
   const soundtrack = useFilmSoundtrack({ work: data, onChange: trackWrite, onConflict: () => syncSlot('soundtrack') });
@@ -328,7 +330,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
               </button>
               <FilmChapters key={revision?.id} workId={workId} workTitle={data.title} body={draft.body} plan={plan} disabled={busy}
                 revision={revision} cutDisabled={draft.dirty || busy || soundtrack.busy}
-                onChange={(body) => { draft.setBody(body); setScriptEditReset(value => value + 1); }} onJump={(id) => onView(id, script)} />
+                onChange={replaceBody} onJump={(id) => onView(id, script)} />
               <details className="relative">
                 <summary className="port-studio-btn cursor-pointer">Export bundle</summary>
                 <div className="absolute right-0 z-30 mt-1 w-64 max-w-[calc(100vw-1rem)] rounded border border-port-border bg-port-card p-3 shadow-lg">
@@ -419,6 +421,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         onSave={draft.handleSave}
         dirty={draft.dirty}
         onChange={draft.setBody}
+        onReplaceBody={replaceBody}
         onView={onView}
         playingShotRef={playingShotRef}
         dockLayout={dock.layout}

@@ -24,6 +24,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Replace the Babel floating-async guard with Biome `noFloatingPromises` | 2026-12-04: only tried on a toy fixture | Needs a real-tree experiment first | Someone runs that experiment |
 | Run the DB suites in the default pregate | 2026-12-11: 11 of the last 120 failed CI runs had DB test failures; 10 were real branch breakages and `pregate -- --full` already runs them | Keep DB suites in the full plan | Re-open when the share passes one in five |
 | Rename test fixtures to one suffix | 2026-12-11: about 120 files use six patterns | Path churn without behavior; the audit classifies them | - |
+| Split or move the CI-tooling test files to shorten server shards | 2026-12-19 (`audit:ci`, 29 runs): PR wall p50 197 s, p90 275 s; push p50 326 s; queue wait p50 10 s; server shard medians 66 to 94 s (ratio 1.42); slowest file `scripts/ci-test-plan.test.js` 55 s | PR wall time is under four minutes and no shard is bound by one file | Shard median ratio passes 1.8, or PR wall p50 passes 300 s |
 
 ## Server and data
 
@@ -55,6 +56,10 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Derive feature-area ownership from paths instead of `featureAreas.js` | 2026-12-18: no consistent path rule maps files to areas (shared `lib`, `services` and `components` directories hold several areas each) | A derived rule would need as many exceptions as the table has rows; coverage gaps are handled in #24210 | Families move into per-area directories (#24214 and successors) |
 | Split `server/lib/film/filmLook.js` | 2026-12-18: one cohesive table-and-math module, no fix churn in 10 days | Size alone is not a cost | It starts collecting unrelated helpers |
 | Merge Film previz and Music Video previz | 2026-12-18: the shared parts are already shared modules; the rest differs by data model | Nothing duplicated left to merge | - |
+| Quiet the development watchdog's "could not inspect app" stderr line | 2026-12-19 (`audit:logs`, 3 days): 51 entries, all from `gh` or `ssh` failing on the host | A real failure that needs the host fixed; quota waits and cancels already log below stderr (`server/services/developmentWatchdog.js`) | The line fires for a handled state |
+| Cache or pre-warm the media status endpoints the page walk flagged as slow | 2026-12-19: `/api/video-gen/status` 22 s and `/api/image-gen/setup/flux2-status` 11.7 s in the walk; read alone 0.1 to 5 s (first read) and under 0.2 s after | The walk's own load caused the long reads; the first-read cost is paid once per cache window | A read alone stays over 3 s on repeat |
+| Merge the idea stores (Brain ideas, Catalog ideas, IdeaLoom lists, Workbench drafts) | 2026-12-19: four stores with different fields and lifecycles; no shared consumer | A merge needs a migration for no shared reader; promotion into a project is filed instead | Two stores gain the same consumer |
+| One status vocabulary across Music Video, Film and Creative Director | 2026-12-19: three status sets, each read by its own stage logic | A rename is a migration in three suites; one pure mapper serves the only cross-suite reader (the dashboard widget) | A second cross-suite reader needs the same mapping |
 
 ## Process
 
@@ -96,3 +101,10 @@ Structural proposals that were measured and declined, so the same ones are not m
 |---|---|---|---|
 | Store storyboard rows once instead of scene plus draft row | 2026-12-04: 4 drift fixes in 7 weeks, 28 readers, approval hashes include the row | Migration risk outweighs it | Drift fixes continue |
 | Remove the code-rendered style or the manual production gates | 2026-12-04 | Existing projects render through them; the gates are documented as deliberate | Owner decision |
+| Remove the cinema DCP export | 2026-12-19: about 410 source lines and 450 test lines; needs one exact DCP-o-matic version; no saved DCP export on the audited install | The owner's brief for this audit ruled out removing features; the card is folded by default instead | The owner asks for it, or the pinned toolchain version is no longer obtainable |
+| Retire Creative Director | 2026-12-19: about 13k source lines in 65 files; coupled to Writers Room live direction, the pipeline video bridge, commissions and collections; no project created on the audited install since September | Feature removal is outside this audit's brief, and the coupling makes it a multi-suite change | The owner asks for it |
+| Collapse the Music Video run engines (autopilot scheduler, autonomous runs, production runs, auto-review, orchestrator review) | 2026-12-19: each layer hands to the next and all were used in December on the audited install | Layered, not duplicated | Two layers gain the same responsibility |
+| A cross-sheet check that flags Cast & Sets images showing the same person | 2026-12-19: inspection is per image (`server/services/musicVideo/cast/castAndSetsInspection.js`); no reported look-alike failure | Adds a vision call to every check-in with no measured failure | A look-alike pair reaches a shot |
+| A per-beat look on the linked storyboard | 2026-12-19: storyboard beats have no look field; cameras already carry a per-group rule and film look | A camera picture style covers the two-era case without a new federated storyboard field | A look must change inside one camera's shots |
+| Classify provider content refusals in the media queue | 2026-12-19: the existing row stands; the requeue and lane-hold issues classify only transient, auth and tool-missing failures | Still no reliable refusal signal | A provider reports refusals with a code |
+| Move footage excerpts onto the shot-segment path | 2026-12-19: footage excerpts re-plan the whole song; composed excerpts already cut from shot segments | Behaviour parity is unchecked and footage mode is the minority (2 projects on the audited install) | Footage excerpt time becomes a complaint, or concat mode is retired |

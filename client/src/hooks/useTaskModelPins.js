@@ -2,7 +2,7 @@
  * Hook managing provider/model/effort pins for one CoS scheduled task with optimistic writes and
  * cascading clears when the provider or model changes.
  *
- * Provider/model/effort pins for one CoS scheduled task: optimistic write per change (`'' → null` clears; a provider pick clears model+effort, a model pick clears the effort only when the model has no tiers at all), rollback when
+ * Provider/model/effort pins for one CoS scheduled task: optimistic write per change (`'' → null` clears; a provider pick clears model, effort and speed, a model pick clears the effort only when the model has no tiers at all), rollback when
  * `onUpdate` resolves falsy, a `saving` flag to gate "Run Now", plus the derived `availableModels`, `effectiveProviderId` and `defaultProviderLabel` a `ProviderModelSelector` needs. Use for any surface that retargets a scheduled task's model.
  */
 
@@ -18,7 +18,7 @@ import { resolveEffectiveProvider } from '../lib/providers/providerAssignments';
  *
  * Changes apply optimistically (`'' → null` clears the pin) and roll back to
  * the last persisted values when a write fails. Picking a provider also
- * clears model + effort in the same PUT — a model from the previous provider
+ * clears model, effort and any saved speed in the same PUT — a model from the previous provider
  * would not resolve. Picking a model clears the effort in the same PUT only when
  * that model has no effort tiers at all (see `changeModel`).
  *
@@ -117,8 +117,11 @@ export function useTaskModelPins({ taskType, config, providers, activeProviderId
   );
 
   // Provider is the only one that clears its siblings outright: a model (and the
-  // effort ladder behind it) belongs to the provider it came from.
-  const changeProvider = useCallback((next) => change({ providerId: next, model: '', effort: '' }), [change]);
+  // effort ladder behind it) and any speed pin belong to the previous route.
+  const changeProvider = useCallback((next) => change({
+    providerId: next, model: '', effort: '',
+    ...((next || '') !== pins.providerId && Object.keys(pins.executionOptions || {}).length ? { executionOptions: {} } : {}),
+  }), [change, pins.providerId, pins.executionOptions]);
   // Model clears the effort CONDITIONALLY, in the same write: picking a model with
   // no effort tiers (Antigravity's ladder is per-model) hides the effort select,
   // and a stored level with no UI left to change it would keep being sent on every

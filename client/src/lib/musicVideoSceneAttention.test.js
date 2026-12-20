@@ -59,6 +59,16 @@ describe('sceneAttention', () => {
     expect(sceneAttention(withIntent)).toContain('plate-unverified');
   });
 
+  it('flags a saved render failure until its lane is rendering again', () => {
+    const failed = { ...ready, lastFailure: { lane: 'video', error: 'boom' } };
+    expect(sceneAttention(failed, { failed: {} })).toEqual(['last-failure']);
+    expect(sceneAttention(failed, { inFlight: { video: { s: true } } })).toEqual([]);
+    expect(sceneAttention(failed, { inFlight: { frame: { s: true } } })).toEqual(['last-failure']);
+    const frameFailed = { ...ready, lastFailure: { lane: 'image', error: 'boom' } };
+    expect(sceneAttention(frameFailed)).toEqual(['last-failure']);
+    expect(sceneAttention(frameFailed, { inFlight: { frame: { s: true } } })).toEqual([]);
+  });
+
   // Uniquely catches a still or image-effect shot waiting on clip takes it no longer uses.
   it('only reviews the takes a still shot uses', () => {
     const still = { ...ready, videoHistoryId: null, visualLayer: 'still', imageEffect: 'flash-develop',

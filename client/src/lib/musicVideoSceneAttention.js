@@ -75,6 +75,16 @@ function takeKindsInUse(scene, layer) {
   return isEndFrameImageEffect(scene.imageEffect) && scene.endFrameOff !== true ? ['image', 'endImage'] : ['image'];
 }
 
+/**
+ * Does a saved render failure (`scene.lastFailure`, #10154) still stand? It clears while its lane
+ * is rendering again (the retry's own progress replaces it) and the server clears it when a take lands.
+ * `generating`: `{ frame, video }` in-flight flags for the scene.
+ */
+export function lastFailureStands(failure, generating = {}) {
+  if (!failure) return false;
+  return !(failure.lane === 'video' ? generating.video : generating.frame);
+}
+
 /** The `?scenes=` value as a filter id; anything unknown is `all`. */
 export const parseSceneFilter = (value) => (SCENE_FILTERS.includes(value) ? value : 'all');
 
@@ -93,11 +103,13 @@ function performanceBlocked(scene, { lipSyncBackend, songDurationSec, videoSetti
  * and `failed: { frame: {sceneId: true}, video: {sceneId: true} }` for renders
  * that failed this session, and `songReview` (the project's revised-song
  * verdicts by sceneId) so a shot the new lyrics changed is flagged until acted on.
+ * `inFlight: { frame: {sceneId: true}, video: {sceneId: true} }` for renders running now, so a
+ * saved `scene.lastFailure` is not flagged while its retry is running.
  * `locked`: the director locked this shot, so its other takes are not waiting on review.
  */
 export function sceneAttention(scene, ctx = {}) {
   if (!scene) return [];
-  const { layered = false, footageOptional = false, lipSyncBackend = '', songDurationSec = null, clipSec = null, failed = {}, songReview = null, videoSettings = null, locked = false, spanExtraSec = 0, scenes = null } = ctx;
+  const { layered = false, footageOptional = false, lipSyncBackend = '', songDurationSec = null, clipSec = null, failed = {}, inFlight = {}, songReview = null, videoSettings = null, locked = false, spanExtraSec = 0, scenes = null } = ctx;
   const layer = sceneVisualLayer(scene, { layered });
   const resolved = resolveSourceTake(scene, scenes);
   const playableClipId = scenePlayableClipId(scene, scenes);
@@ -135,7 +147,8 @@ export function sceneAttention(scene, ctx = {}) {
     const selected = sceneTakeList(scene, 'image').find((take) => take.assetId === scene.referenceImageId);
     if (currentPlateEvidence(scene, selected, ctx.project)?.verdict !== 'pass') codes.push('plate-unverified');
   }
-  if (failed.frame?.[scene.sceneId] || failed.video?.[scene.sceneId]) codes.push('last-failure');
+  const sceneFlight = { frame: inFlight.frame?.[scene.sceneId], video: inFlight.video?.[scene.sceneId] };
+  if (failed.frame?.[scene.sceneId] || failed.video?.[scene.sceneId] || lastFailureStands(scene.lastFailure, sceneFlight)) codes.push('last-failure');
   const takeProblems = sceneTakeProblems(scene, ctx);
   if (takeProblems.bad) codes.push('bad-take');
   if (takeProblems.clipFrameMismatch) codes.push('clip-frame-mismatch');

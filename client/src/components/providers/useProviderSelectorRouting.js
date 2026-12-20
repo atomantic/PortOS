@@ -91,16 +91,30 @@ export function useProviderSelectorRouting({
   // reflects the id simply never gets the model/effort.
   const selectRoute = (id, model, routeEffort, options) => {
     beginSelection();
-    setPendingRoute({ id, model: model || '', effort: routeEffort || '', options });
+    setPendingRoute({ id, model: model || '', effort: routeEffort || '', options, resetOptions: id !== (selectedProviderId || '') });
+    callbacksRef.current.onProviderChange(id);
+  };
+  const selectPreset = (id) => {
+    beginSelection();
+    if (id !== (selectedProviderId || '') && onExecutionOptionsChange && Object.keys(executionOptions || {}).length) {
+      setPendingRoute({ id, presetOnly: true, resetOptions: true });
+    }
     callbacksRef.current.onProviderChange(id);
   };
   useEffect(() => {
-    if (!pendingRoute || pendingRoute.id !== selectedProviderId) return;
-    callbacksRef.current.onModelChange?.(pendingRoute.model);
-    callbacksRef.current.onEffortChange?.(pendingRoute.effort);
+    if (!pendingRoute || pendingRoute.id !== (selectedProviderId || '')) return;
+    if (!pendingRoute.presetOnly) {
+      callbacksRef.current.onModelChange?.(pendingRoute.model);
+      callbacksRef.current.onEffortChange?.(pendingRoute.effort);
+    }
     if (pendingRoute.options !== undefined) callbacksRef.current.onExecutionOptionsChange?.(pendingRoute.options);
+    // Storage-owning callers can clear with their provider write. Otherwise
+    // clear after the new ID is reflected, not through a stale route callback.
+    else if (pendingRoute.resetOptions && Object.keys(executionOptions || {}).length) {
+      callbacksRef.current.onExecutionOptionsChange?.({});
+    }
     setPendingRoute(null);
-  }, [pendingRoute, selectedProviderId]);
+  }, [pendingRoute, selectedProviderId, executionOptions]);
   // "Use once" passes the composite id; "Save as preset" passes the minted
   // preset (whose defaults are the composed model and effort).
   const [handleCompose, composingSelection] = useAsyncAction(async (compositeId, { model, effort: composedEffort, executionOptions: options }) => {
@@ -125,5 +139,5 @@ export function useProviderSelectorRouting({
     rememberPreset(selection);
     selectRoute(selection.id, selectedModel, effort);
   }, { errorMessage: 'Could not save execution options' });
-  return { beginSelection, handleCompose, composingSelection, handlePresetSaved, changeExecutionOptions, executionOptionsSaving };
+  return { beginSelection, selectPreset, handleCompose, composingSelection, handlePresetSaved, changeExecutionOptions, executionOptionsSaving };
 }

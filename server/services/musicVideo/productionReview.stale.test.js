@@ -33,11 +33,27 @@ describe('Cast & Sets approval basis', () => {
     visualSpec: { palette: ['#000000'], references: [{ id: 'r1', imageId: 'a.png', role: 'character' }] } };
   const approved = (p) => ({ ...p, castAndSets: { status: 'approved', approvedAt: '2026-01-01T00:00:00.000Z', approvedInputs: castAndSetsApprovalInputs(p) } });
 
-  it('names concept, style, subject and song changes separately', () => {
+  it('names concept, style and subject changes separately', () => {
     const base = approved(project);
     expect(castAndSetsApproval(base)).toEqual({ approved: true, stale: null, storyStale: null });
-    const edited = { ...base, trackId: 't2', concept: { ...project.concept, style: 'oil' }, visualSpec: { ...project.visualSpec, references: [] } };
-    expect(castAndSetsApproval(edited).stale.changedFields).toEqual(['style', 'subjects', 'song']);
+    const edited = { ...base, concept: { ...project.concept, style: 'oil' }, visualSpec: { ...project.visualSpec, references: [] } };
+    expect(castAndSetsApproval(edited).stale.changedFields).toEqual(['style', 'subjects']);
+  });
+
+  it('keeps the Cast & Sets approval current across a track change, while the storyboard approval goes stale', () => {
+    const base = approved(project);
+    const changedTrack = { ...base, trackId: 't2' };
+    expect(castAndSetsApproval(changedTrack).stale).toBeNull();
+    const storyboardApproved = { ...base, productionReview: { approvals: { storyboard: { basis: productionReadiness(base).basis.storyboard, inputs: productionReadiness(base).inputs.storyboard, approvedAt: '2026-01-01T00:00:00.000Z' } } } };
+    expect(productionReadiness(storyboardApproved).storyboard.stale).toBeNull();
+    const retracked = { ...storyboardApproved, trackId: 't2' };
+    expect(productionReadiness(retracked).storyboard.stale.changedFields).toContain('song');
+  });
+
+  it('ignores a retired song input on a stored approval', () => {
+    const base = approved(project);
+    const withSong = { ...base, castAndSets: { ...base.castAndSets, approvedInputs: { ...base.castAndSets.approvedInputs, song: 'retired-hash' } } };
+    expect(castAndSetsApproval(withSong).stale).toBeNull();
   });
 
   it('ignores a reference re-normalized with default fields, and never flags a legacy approval without recorded inputs', () => {

@@ -22,7 +22,7 @@ vi.mock('../services/videoGen/fal.js', () => ({ verifyFalRefinementSource: stub.
 
 const { PATHS } = await import('../lib/paths.js');
 const { default: routes } = await import('./musicVideoScenes.js');
-const { createProject, getStoredProjectRecord } = await import('../services/musicVideo/projects.js');
+const { createProject, getStoredProjectRecord, mutateProjectRecord } = await import('../services/musicVideo/projects.js');
 const app = express();
 app.use(express.json());
 app.use('/api/music-video', routes);
@@ -120,4 +120,25 @@ it('queues Kling O3 Pro dedicated video-to-video edit on the fal lane with its l
     modelId: 'fal-ai/kling-video/o3/pro/video-to-video/edit',
     castReferences: [{ path: join(PATHS.images, 'a.png'), label: 'Shot start frame' }],
   });
+});
+
+it('refuses to refine on a project whose generated-video allowance rules footage out, as the Board does', async () => {
+  const action = { backend: 'gemini', prompt: 'Change the bike.' };
+  const setPolicy = (productionPolicy) => mutateProjectRecord(projectId, (current) => ({
+    project: { ...current, productionPolicy },
+  }));
+  try {
+    await setPolicy({ strategy: 'code-first', maxGeneratedVideoPercent: 0 });
+    const refused = await request(app).post(clipUrl).send(action);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('MUSIC_VIDEO_NO_VIDEO_TOOL');
+    expect(refused.body.error).toContain('allows no generated video');
+    expect(stub.enqueueJob).not.toHaveBeenCalled();
+
+    await setPolicy({ strategy: 'code-first', maxGeneratedVideoPercent: 30 });
+    expect((await request(app).post(clipUrl).send(action)).status).toBe(202);
+  } finally {
+    await setPolicy(undefined);
+  }
+  expect((await request(app).post(clipUrl).send(action)).status).toBe(202);
 });

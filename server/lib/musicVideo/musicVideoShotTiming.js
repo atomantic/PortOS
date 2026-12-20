@@ -60,10 +60,14 @@ import {
   getFalVideoModel,
   resolveFalVideoResolution,
 } from '../falVideoModels.js';
-import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldVideoLengths } from '../higgsfieldVideoModels.js';
+import {
+  HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields, higgsfieldVideoClipQuote, higgsfieldVideoLengths,
+} from '../higgsfieldVideoModels.js';
 import {
   GOOGLE_DEFAULT_VIDEO_MODEL,
   getGoogleVideoModel,
+  googleShotRequestFields,
+  googleVideoClipQuote,
   googleVideoLengths,
   coerceGoogleVideoSeconds,
 } from '../googleVideoModels.js';
@@ -753,18 +757,78 @@ export const runwayTakeRequestFields = (take) => hostedClipSetFields('runway', {
 });
 
 /**
- * The priced take of `scene` on a paid lane (`fal` or `runway`), or null for a
- * lane PortOS cannot price (local, Grok): the one answer the board's cost line,
- * the batch estimate, the submit path and the autopilot's cap read.
+ * The Google Veo take of a cutaway: the request `googleShotRequestFields` sends
+ * for the shot's span, priced at the silent list rate (the lane sends no audio
+ * switch). Veo takes a start frame on its image route, which is the route every
+ * renderable shot uses, so that route's (route-independent) rate applies.
+ * Returns `{ performance, modelId, seconds, resolution, costUsd }`; Veo has no
+ * performance lane, so a performance scene is priced as nothing (null).
+ */
+export function googleSceneTake({ scene, videoSettings = {}, scenes = null } = {}) {
+  const settings = videoSettings || {};
+  const sent = hostedClipRequest('google', googleShotRequestFields(settings, shotRequestSpanSec(scene, scenes)));
+  const modelId = sent.modelId || GOOGLE_DEFAULT_VIDEO_MODEL;
+  const model = getGoogleVideoModel(modelId);
+  const performance = isPerformanceScene(scene);
+  if (performance || !model) return { performance, modelId, seconds: null, resolution: null, costUsd: null };
+  const resolution = model.resolutions.includes(sent.resolution) ? sent.resolution : model.defaultResolution;
+  return {
+    performance, modelId, seconds: sent.duration ?? null, resolution,
+    costUsd: googleVideoClipQuote({ modelId, seconds: sent.duration, resolution })?.costUsd ?? null,
+  };
+}
+
+/**
+ * The Higgsfield take of a cutaway: the request `higgsfieldShotRequestFields`
+ * sends for the shot's span, priced on the image route (a renderable shot has
+ * a start frame) at the silent rate. A shot longer than the family allows is
+ * refused at submit, so it is reported as unpriced here rather than thrown.
+ * Returns `{ performance, modelId, seconds, resolution, costUsd }`; Higgsfield
+ * has no performance lane, so a performance scene is priced as nothing (null).
+ */
+export function higgsfieldSceneTake({ scene, videoSettings = {}, scenes = null } = {}) {
+  const settings = videoSettings || {};
+  const performance = isPerformanceScene(scene);
+  let sent;
+  try {
+    sent = hostedClipRequest('higgsfield', higgsfieldShotRequestFields(settings, shotRequestSpanSec(scene, scenes)));
+  } catch {
+    // Over the family's maximum length: the submit refuses it with that message.
+    return { performance, modelId: settings.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL, seconds: null, resolution: null, costUsd: null };
+  }
+  const modelId = sent.modelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL;
+  const model = getHiggsfieldVideoModel(modelId);
+  if (performance || !model) return { performance, modelId, seconds: null, resolution: null, costUsd: null };
+  const resolution = model.resolutions ? (model.resolutions.includes(sent.resolution) ? sent.resolution : model.defaultResolution) : null;
+  return {
+    performance, modelId, seconds: sent.duration ?? null, resolution,
+    costUsd: higgsfieldVideoClipQuote({ modelId, route: 'image', seconds: sent.duration, resolution })?.costUsd ?? null,
+  };
+}
+
+// The paid lanes a cutaway take is priced on. Each takes (scene, videoSettings, scenes).
+const METERED_SCENE_TAKES = Object.freeze({
+  fal: falSceneTake,
+  runway: runwaySceneTake,
+  google: googleSceneTake,
+  higgsfield: higgsfieldSceneTake,
+});
+
+/** The backends whose cutaway takes PortOS prices. Local and Grok are never listed: they are count-only. */
+export const METERED_TAKE_BACKENDS = Object.freeze(Object.keys(METERED_SCENE_TAKES));
+
+/**
+ * The priced take of `scene` on a paid lane (see METERED_TAKE_BACKENDS), or null
+ * for a lane PortOS cannot price (local, Grok): the one answer the board's cost
+ * line, the batch estimate, the submit path and the autopilot's cap read.
  */
 export function meteredSceneTake(backend, options = {}) {
-  if (backend === 'fal') return falSceneTake(options);
-  if (backend === 'runway') return runwaySceneTake(options);
-  return null;
+  return Object.hasOwn(METERED_SCENE_TAKES, backend) ? METERED_SCENE_TAKES[backend](options) : null;
 }
 
 /** The label of a paid take's model, from whichever catalog holds it. */
-export const meteredModelLabel = (modelId) => getFalVideoModel(modelId)?.label || getRunwayVideoModel(modelId)?.label || null;
+export const meteredModelLabel = (modelId) => getFalVideoModel(modelId)?.label || getRunwayVideoModel(modelId)?.label
+  || getHiggsfieldVideoModel(modelId)?.label || getGoogleVideoModel(modelId)?.label || null;
 
 /** A repair needs measured complete coverage and a genuine pause between words.
  * Returned times distinguish song, excerpt and provider-clip timebases.

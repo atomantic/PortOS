@@ -35,6 +35,7 @@ import FilmPrevizView from './FilmPrevizView.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
+import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -96,7 +97,7 @@ function FilmGuidePanel() {
         Add <code>[[SOUND Floorboards creak]]</code> for sound direction. Put a speaker in capitals above their lines and add <code>(V.O.)</code> for narration.
       </p>
       <p>
-        Keep gallery takes across visits with <code>[[TAKE doorway.mp4 | First pass]]</code> under the shot note.
+        Keep gallery takes across visits with <code>[[TAKE doorway.mp4 | First pass]]</code> under the shot note. Add <code>| approved</code> or <code>| rejected</code> after the label to record your review.
       </p>
       <p>
         Use the <strong>Film Look</strong> and <strong>Effects</strong> tabs to grade the whole film or individual shots, and add start/end transitions, wipes, fades, or mid-shot effects.
@@ -235,7 +236,7 @@ function FilmStagePanel({
   );
 }
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, takes, onEdit, onOpenEditor }) {
+export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -247,8 +248,15 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
     if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
     else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
   }, [shot.sceneId, filter]);
-  const withTakes = item => item.takes.length || takes[item.sceneId]?.some(take => take.file);
-  const matches = scenes.filter(item => filter === 'picture' ? withTakes(item) : filter === 'missing' ? !withTakes(item) : filter === 'voice' ? item.narration.length || item.dialogue.length : true);
+  // Status counts saved takes only, so the filter, the chip and the library bar agree. Local auditions never count.
+  const statuses = useMemo(() => new Map(scenes.map(item => [item.sceneId, filmShotStatus(item)])), [scenes]);
+  const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
+  const matches = scenes.filter(item => {
+    const status = statuses.get(item.sceneId);
+    if (filter === 'picture') return status !== 'none';
+    if (filter === 'voice') return item.narration.length || item.dialogue.length;
+    return filter === 'all' || filter === status;
+  });
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
@@ -274,13 +282,16 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
       <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
       <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
         <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
-          <option value="all">All shots</option><option value="picture">With takes</option><option value="missing">No takes</option><option value="voice">Voice</option>
+          <option value="all">All shots ({scenes.length})</option>
+          <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
+          {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
+          <option value="voice">Voice</option>
         </select>
       </label>
       <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
         {matches.map((item) => {
           const active = item.sceneId === shot.sceneId;
-          const hasTakes = item.takes?.length > 0;
+          const status = statuses.get(item.sceneId);
           const fxCount = shotEffects(item, FILM_EFFECT_OPTIONS).length;
           const hasOwnLook = item.filmLook != null;
           return (
@@ -313,9 +324,9 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
                   {blockedShots.has(item.sceneId) && (
                     <Box size={10} className="text-port-accent" title="Blocked in 3D" aria-label="Blocked in 3D" />
                   )}
-                  {hasTakes && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-port-success" title="Has linked takes" aria-hidden="true" />
-                  )}
+                  <span className={`rounded px-1 text-[10px] ${status === 'none' ? 'bg-port-border/40 text-port-text-muted' : status.endsWith('approved') ? 'bg-port-success/15 text-port-success' : 'bg-port-accent/15 text-port-accent'}`}>
+                    {filmShotStatusLabel(status)}
+                  </span>
                 </span>
               </button>
               <button type="button" className="port-studio-btn mr-1 shrink-0" onClick={() => onOpenEditor(item)}
@@ -361,7 +372,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
   );
 }
 
-function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate }) {
+function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, onReview }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -401,6 +412,22 @@ function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, on
             ))}
           </div>
         )}
+        {take && !take.file && take.filename && onReview && (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Review ${take.name}`}>
+            {['approved', 'rejected'].map((review) => (
+              <button
+                key={review}
+                type="button"
+                aria-pressed={take.review === review}
+                className={`port-studio-btn text-[11px] ${take.review === review ? 'port-studio-btn-primary' : ''}`}
+                onClick={() => onReview(take, take.review === review ? null : review)}
+              >
+                {review === 'approved' ? 'Approve' : 'Reject'}
+              </button>
+            ))}
+            {take.review && <span className="text-[11px] text-port-text-muted">Marked {take.review} in the script.</span>}
+          </div>
+        )}
         <p className="text-[11px] text-port-text-subtle">
           Local files stay for this visit; short clips hold their final frame.
         </p>
@@ -428,7 +455,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 }
 
 export default function FilmWorkspace({
-  workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onSave, saving, onView, onGenerate,
+  workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate,
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
@@ -561,6 +588,10 @@ export default function FilmWorkspace({
     const files = Array.from(event.target.files, (file) => ({ file, name: file.name, video: file.type.startsWith('video/') }));
     if (files.length) changeTakes([...files, ...choices]);
   };
+  const reviewTake = (saved, review) => {
+    const next = setFilmTakeReview(body, saved, review);
+    if (next !== null && next !== body) onReplaceBody(next);
+  };
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
@@ -628,7 +659,6 @@ export default function FilmWorkspace({
           read={playback.read}
           blockedShots={blockedShots}
           posters={posters}
-          takes={takes}
           onEdit={editShot}
           onOpenEditor={reviewShot}
         />
@@ -770,6 +800,7 @@ export default function FilmWorkspace({
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
           onGenerate={onGenerate}
+          onReview={disabled ? null : reviewTake}
         />
       ) : (
         <p className="text-xs text-port-text-muted">Select a shot to audition takes or craft a visual prompt.</p>

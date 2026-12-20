@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   clipLengthChoices, clipLengthShortfall, falSceneTake, falTakeRequestFields, runwaySceneTake, performanceBlockedReason, performanceCapability, planPerformanceWindow, planShotSplit, shotSplitLimit,
-  SOURCE_AUDIO_LIPSYNC, PERFORMANCE_WINDOW_MARGIN_SEC,
+  SOURCE_AUDIO_LIPSYNC, PERFORMANCE_WINDOW_MARGIN_SEC, METERED_TAKE_BACKENDS, meteredSceneTake, meteredModelLabel,
 } from './musicVideoShotTiming.js';
+import { METERED_RENDER_LANES } from './musicVideoSpend.js';
 
 // The split planner is an algorithm with a real input matrix (#8977): which
 // boundary wins, how many pieces, and exact coverage are each ambiguous when
@@ -270,3 +271,43 @@ describe('per-shot source clip length', () => {
     expect(clipLengthShortfall(source, 'fal', { falDuration: 10 }, null, scenes)).toBeNull();
   });
 });
+
+describe('meteredSceneTake on the Google and Higgsfield lanes', () => {
+  const shot = { sceneId: 'shot', startSec: 0, endSec: 5 };
+
+  it('prices a Veo cutaway at the silent list rate for the length that covers the shot', () => {
+    const take = meteredSceneTake('google', { scene: shot, videoSettings: {} });
+    expect(take).toMatchObject({ performance: false, modelId: 'veo-3.1-generate-001', seconds: 6, resolution: '720p', costUsd: 1.2 });
+    expect(meteredModelLabel(take.modelId)).toEqual(expect.any(String));
+  });
+
+  it('prices a Higgsfield cutaway on its image route for the shot span', () => {
+    const take = meteredSceneTake('higgsfield', { scene: shot, videoSettings: {} });
+    expect(take).toMatchObject({ performance: false, modelId: 'bytedance/seedance-2.5', seconds: 5, resolution: '720p', costUsd: 1.3235 });
+  });
+
+  it('leaves a Higgsfield shot longer than its family allows unpriced instead of throwing', () => {
+    expect(meteredSceneTake('higgsfield', { scene: { ...shot, endSec: 90 }, videoSettings: {} })).toMatchObject({ seconds: null, costUsd: null });
+  });
+
+  it('prices a performance scene on these lanes as nothing, since they have no lip-sync lane', () => {
+    const singer = { ...shot, shotMode: 'performance' };
+    expect(meteredSceneTake('google', { scene: singer, videoSettings: {} }).costUsd).toBeNull();
+    expect(meteredSceneTake('higgsfield', { scene: singer, videoSettings: {} }).costUsd).toBeNull();
+  });
+
+  it('returns no take for local and Grok, which are count-only', () => {
+    expect(meteredSceneTake('local', { scene: shot })).toBeNull();
+    expect(meteredSceneTake('grok', { scene: shot })).toBeNull();
+  });
+
+  // A lane that renders shots must be priced here; a new metered lane fails until it is.
+  it('prices or explicitly excludes every metered render lane', () => {
+    const NOT_A_SHOT_BACKEND = ['reactor', 'topaz'];
+    for (const lane of METERED_RENDER_LANES) {
+      const priced = METERED_TAKE_BACKENDS.includes(lane);
+      expect(priced || NOT_A_SHOT_BACKEND.includes(lane), `lane ${lane} has no shot-take pricing`).toBe(true);
+    }
+  });
+});
+

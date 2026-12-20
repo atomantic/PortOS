@@ -104,6 +104,7 @@ vi.mock('../services/apiMusicVideo.js', async (importOriginal) => {
     musicVideoVocalSeparationEventsUrl: (jobId) => `/api/music-video/vocal-stem/separate/${jobId}/events`,
     cancelMusicVideoVocalSeparation: vi.fn(async () => ({ ok: true })),
     getMusicVideoActiveRender: vi.fn(async () => ({ jobId: null })),
+    getMusicVideoPreviousFinal: vi.fn(async () => ({ previous: null })),
     // Composed views read these after a debounce; slower runs must still have a valid transport.
   getMusicVideoFilmLooks: vi.fn(async () => ({ available: false, total: 0, looks: [] })),
     getMusicVideoShotRenders: vi.fn(async () => ({ available: false, shots: [], outro: null, ready: 0, total: 0 })),

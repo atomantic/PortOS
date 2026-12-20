@@ -201,6 +201,10 @@ router.patch('/:id', asyncHandler(async (req, res) => {
           code: 'MUSIC_VIDEO_RENDER_NOT_FOUND',
         });
       }
+      // Staleness is judged against the evidence the swapped-in final was rendered from; a final
+      // with none recorded (rendered before evidence travelled with it) reads as unflagged, not stale.
+      const own = resolved.entry.musicVideoProjectId === req.params.id;
+      data.renderDependencies = (own && resolved.entry.musicVideoRenderDependencies) || null;
     }
   }
   const answerEdit = validateRequest(musicVideoProjectPatchQuerySchema, req.query).edit === '1';

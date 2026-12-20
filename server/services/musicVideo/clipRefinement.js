@@ -8,6 +8,7 @@ import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT } from '../../lib/geminiWebVideo.js';
 import { musicVideoClipReferenceChoices, musicVideoOfferedReferences } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
+import { musicVideoGenerationAllowance, musicVideoNoVideoMessage } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { getSettings } from '../settings.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { isVideoModeUsable } from '../videoGen/modes.js';
@@ -93,6 +94,11 @@ export async function getClipRefinementOptions(projectId, sceneId, sourceId) {
 
 export async function refineClip(projectId, sceneId, sourceId, { backend, prompt, referenceImages }) {
   const [{ project, scene, sourcePath, sourceFilename, take }, settings] = await Promise.all([requireClip(projectId, sceneId, sourceId), getSettings()]);
+  // Refining generates new footage, so it answers to the same allowance as Board dispatch
+  // (submissionGuards.js); the media mode alone (requireClip) misses a zero allowance or a toolless brief.
+  const allowance = musicVideoGenerationAllowance(project);
+  if (!allowance.video) throw new ServerError(musicVideoNoVideoMessage(allowance, { remedy: true }),
+    { status: 409, code: 'MUSIC_VIDEO_NO_VIDEO_TOOL' });
   const model = refinementModels(settings).find((entry) => entry.id === backend);
   if (!model?.enabled) throw new ServerError('Enable the selected video backend in Settings before refining clips.',
     { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });

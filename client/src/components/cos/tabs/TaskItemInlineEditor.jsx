@@ -52,7 +52,10 @@ export default function TaskItemInlineEditor({ task, idScope, editData, setEditD
         selectedProviderId={editData.provider}
         selectedModel={editData.model}
         availableModels={editModels}
-        onProviderChange={provider => setEditData(d => ({ ...d, provider, model: '', effort: '' }))}
+        onProviderChange={provider => setEditData(d => ({
+          ...d, provider, model: '', effort: '',
+          ...(provider !== d.provider && Object.keys(d.executionOptions || {}).length ? { executionOptions: {} } : {}),
+        }))}
         onModelChange={model => setEditData(d => ({ ...d, model }))}
         effort={editData.effort}
         onEffortChange={effort => setEditData(d => ({ ...d, effort }))}

@@ -38,3 +38,13 @@ it('offers one tap that fixes the shots a render refusal names', async () => {
   rerender(<RenderFailure project={project} renderJob={{ failure: { ...failure, code: 'MISSING_CLIPS' } }} onPatchShots={onPatchShots} />);
   expect(screen.queryByRole('button')).not.toBeInTheDocument();
 });
+
+it('offers the previous final with its date and switches to it on request', async () => {
+  const onUsePreviousFinal = vi.fn(async () => {});
+  const { rerender } = render(<RenderStatusPanel renderHistoryId="rh-2" />);
+  expect(screen.queryByRole('button', { name: 'Use previous final' })).not.toBeInTheDocument();
+  rerender(<RenderStatusPanel renderHistoryId="rh-2" previousFinal={{ id: 'rh-1', createdAt: '2026-01-02T03:04:05Z' }} onUsePreviousFinal={onUsePreviousFinal} />);
+  expect(screen.getByText(/^Previous final · /)).toBeInTheDocument();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Use previous final' })); });
+  expect(onUsePreviousFinal).toHaveBeenCalledTimes(1);
+});
