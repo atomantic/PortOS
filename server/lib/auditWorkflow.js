@@ -5,18 +5,27 @@
 /** Deep execution policy; absent markers on saved Deep records remain historical. */
 export const EXTENDED_AUDIT_WORKFLOW = 'extended-v1';
 
+/**
+ * Non-throwing contract check for auditDepth/auditWorkflow/deepAuditId.
+ * Returns an error message, or null when the combination is valid. Historical
+ * checkpoints (Deep + deepAuditId without a workflow) are only valid when
+ * `allowHistoricalCheckpoint` is set (reading saved work, never creating).
+ */
+export function findAuditMetadataError(meta, { allowHistoricalCheckpoint = false } = {}) {
+  meta ??= {};
+  if (meta.auditWorkflow != null && meta.auditWorkflow !== EXTENDED_AUDIT_WORKFLOW) return 'Unsupported audit workflow version';
+  if (meta.auditDepth !== 'deep') return meta.auditWorkflow != null ? 'Audit workflow requires Deep depth' : null;
+  if (meta.auditWorkflow === EXTENDED_AUDIT_WORKFLOW && meta.deepAuditId) return 'Extended Deep cannot reuse a historical certification checkpoint';
+  if (!allowHistoricalCheckpoint && meta.deepAuditId) return 'Historical Deep checkpoints are read-only; start a new Deep audit';
+  return null;
+}
+
 export function auditWorkflow(meta = {}) {
   meta ??= {};
-  if (meta.auditWorkflow != null && meta.auditWorkflow !== EXTENDED_AUDIT_WORKFLOW) throw new Error('Unsupported audit workflow version');
-  if (meta.auditDepth !== 'deep') {
-    if (meta.auditWorkflow != null) throw new Error('Audit workflow requires Deep depth');
-    return 'quick';
-  }
-  if (meta.auditWorkflow === EXTENDED_AUDIT_WORKFLOW) {
-    if (meta.deepAuditId) throw new Error('Extended Deep cannot reuse a historical certification checkpoint');
-    return EXTENDED_AUDIT_WORKFLOW;
-  }
-  return 'legacy';
+  const error = findAuditMetadataError(meta, { allowHistoricalCheckpoint: true });
+  if (error) throw new Error(error);
+  if (meta.auditDepth !== 'deep') return 'quick';
+  return meta.auditWorkflow === EXTENDED_AUDIT_WORKFLOW ? EXTENDED_AUDIT_WORKFLOW : 'legacy';
 }
 export const isLegacyDeepAudit = (meta) => auditWorkflow(meta) === 'legacy';
 /** A historical Deep agent's certification proof, from its result or metadata. */
@@ -24,9 +33,9 @@ export const deepAuditProof = (agent) => agent?.result?.deepAudit || agent?.meta
 
 /** Only call at creation boundaries, never when loading or resuming saved work. */
 export function newAuditMetadata(meta = {}) {
-  auditWorkflow(meta);
+  const error = findAuditMetadataError(meta);
+  if (error) throw new Error(error);
   if (meta.auditDepth !== 'deep') return meta;
-  if (meta.deepAuditId) throw new Error('Historical Deep checkpoints are read-only; start a new Deep audit');
   return { ...meta, auditWorkflow: EXTENDED_AUDIT_WORKFLOW };
 }
 

@@ -6,6 +6,7 @@
  */
 
 import { validateCommand } from '../../lib/commandSecurity.js'
+import { findAuditMetadataError } from '../../lib/auditWorkflow.js'
 import { ServerError } from '../../lib/http/serverError.js'
 import { parseCronToNextRun, isValidRecurrence } from '../eventScheduler.js'
 
@@ -71,4 +72,6 @@ export function assertValidJob(job, { creating = false } = {}) {
   if (job.cronSchedule) {
     assertValidRecurrenceRule(job.cronSchedule)
   }
+  const auditError = job.taskMetadata && findAuditMetadataError(job.taskMetadata)
+  if (auditError) throw validationError(auditError)
 }

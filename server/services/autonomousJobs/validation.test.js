@@ -133,4 +133,18 @@ describe('service-level job validation without HTTP', () => {
     expect(updated).toMatchObject({ type: 'agent', promptTemplate: 'Now an agent job', command: null });
     expect(saveJobs).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { auditWorkflow: 'extended-v1' },
+    { auditDepth: 'quick', auditWorkflow: 'extended-v1' },
+    { auditDepth: 'deep', deepAuditId: 'old-checkpoint' },
+    { auditDepth: 'deep', auditWorkflow: 'extended-v1', deepAuditId: 'old-checkpoint' },
+  ])('assertValidJob rejects invalid audit taskMetadata %j', (taskMetadata) => {
+    expectValidationError(() => assertValidJob(validAgent({ taskMetadata })));
+  });
+
+  it.each([{ auditDepth: 'deep', auditWorkflow: 'extended-v1' }, { auditDepth: 'deep' }, { auditDepth: 'quick' }])(
+    'assertValidJob accepts valid audit taskMetadata %j', (taskMetadata) => {
+      expect(() => assertValidJob(validAgent({ taskMetadata }))).not.toThrow();
+    });
 });

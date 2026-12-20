@@ -4,7 +4,7 @@
 
 import { z } from '../schema/index.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
-import { auditWorkflow } from '../auditWorkflow.js';
+import { findAuditMetadataError } from '../auditWorkflow.js';
 import { isPlainObject } from '../objects.js';
 import { isValidSelfManagedPrStaleMinutes, normalizeSelfManagedPrAuthors } from '../selfManagedPrAuthors.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
@@ -291,8 +291,10 @@ export function sanitizeTaskMetadata(raw) {
   for (const [key, valid] of BOUNDED_INT_METADATA_RULES) {
     if (Object.hasOwn(raw, key) && Number.isInteger(raw[key]) && valid(raw[key])) clean[key] = raw[key];
   }
-  if (raw.auditWorkflow != null) { auditWorkflow(raw); clean.auditWorkflow = raw.auditWorkflow; }
+  if (raw.auditWorkflow != null) clean.auditWorkflow = raw.auditWorkflow;
   if (typeof raw.deepAuditId === 'string' && /^[a-zA-Z0-9_-]{1,160}$/.test(raw.deepAuditId)) clean.deepAuditId = raw.deepAuditId;
+  // Invalid audit combinations would throw at generation time; reject here.
+  if (findAuditMetadataError(clean)) return null;
   // Schedule dispatch must preserve the workflow and its reviewer pin. Reuse
   // the task-input schemas so command paths and argument bounds stay identical.
   for (const [key, schema] of [['slashdoCommand', slashdoCommandInputSchema], ['slashdoArgs', slashdoArgsInputSchema]]) {
