@@ -49,4 +49,27 @@ describe('TransitionGlitch', () => {
     expect(canvas.style.visibility).toBe('visible');
     vi.restoreAllMocks();
   });
+
+  // Uniquely catches the glitch redrawing a mirrored shot unflipped: drawImage ignores the CSS flip the animatic puts on the shot.
+  it.each([[true, 1], [false, 0]])('flips the drawn clip for a mirrored shot only (mirror %s)', (mirror, flips) => {
+    const figure = document.createElement('div');
+    const clip = document.createElement('video');
+    clip.dataset.ready = 'true';
+    if (mirror) clip.style.transform = 'scaleX(-1)';
+    Object.defineProperties(clip, { seeking: { value: false }, readyState: { value: 4 }, videoWidth: { value: 16 }, videoHeight: { value: 9 } });
+    figure.append(clip);
+    const calls = [];
+    const ctx = {
+      fillStyle: '', fillRect() {}, save: () => calls.push('save'), restore: () => calls.push('restore'),
+      translate: (x) => calls.push(`translate:${x}`), scale: (x) => calls.push(`scale:${x}`), drawImage: () => calls.push('draw'),
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 320, height: 180 });
+    const audio = { paused: true, currentTime: 1, addEventListener() {}, removeEventListener() {} };
+    const scenes = [{ sceneId: 'a', startSec: 0, endSec: 4, mirror, glitches: [{ atSec: 1, style: 'light-leak' }] }];
+    render(<TransitionGlitch figureRef={{ current: figure }} audioRef={{ current: audio }} time={1} endSec={4} fps={24} scenes={scenes} />);
+    expect(calls.filter((c) => c === 'scale:-1')).toHaveLength(flips);
+    if (mirror) expect(calls).toEqual(['save', 'translate:320', 'scale:-1', 'draw', 'restore']);
+    vi.restoreAllMocks();
+  });
 });
