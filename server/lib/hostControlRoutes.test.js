@@ -16,6 +16,15 @@ describe('isHostControlRoute (#16018)', () => {
     expect(isHostControlRoute('HEAD', path)).toBe(true);
   });
 
+  it('gates the MTPLX catalog search, which spawns the host mtplx CLI per request (#24476)', () => {
+    const path = '/api/local-llm/mtplx/models/search';
+    expect(hostControlGetRouteFor('GET', path)).toBe('GET /api/local-llm/mtplx/models/search');
+    expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`)).toBe(true);
+    // Sibling local-llm reads stay open; the pull/POST side is gated by method.
+    expect(isHostControlRoute('GET', '/api/local-llm/mtplx/models')).toBe(false);
+    expect(isHostControlRoute('OPTIONS', path)).toBe(false);
+  });
+
   it('matches nested repository document paths on GET and HEAD (#19495)', () => {
     const route = 'GET /api/apps/:id/documents/*docPath';
     const path = '/API/Apps/example-app/Documents/docs/guide.md';

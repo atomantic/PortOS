@@ -442,6 +442,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Nine host filesystem checks under the Auk runtime home (#24422).
   'GET /api/voice/studio/status',
   'GET /api/local-llm/conversational-gemma/status',
+  // Spawns the host `mtplx forge discover` CLI and makes outbound Hugging Face lookups per request.
+  'GET /api/local-llm/mtplx/models/search',
   // Spawns bun/pm2 probes and fans out credentialed peer probes (#21365).
   'GET /api/eidoverse/world/status',
   // Host-probing, directory-creating, and path-disclosing GET routes (#21919).
