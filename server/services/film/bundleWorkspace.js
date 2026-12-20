@@ -1,9 +1,10 @@
 /** Validate and publish staged film workspace files without executing their source. */
 import { isUtf8 } from 'node:buffer';
-import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, statfs } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { assertInsideWithoutSymlinks } from './workspace.js';
 
@@ -79,8 +80,7 @@ export async function publishWorkspace(root, workspace, sources, { conflict }) {
     await assertInsideWithoutSymlinks(root, target);
     if (!await copyCheckedFile(target, file.sha256, file.size, undefined, { error: conflict })) { missing.push({ ...file, target }); needed += file.size; }
   }
-  const space = await statfs(root), free = space.bavail * space.bsize;
-  if (needed > free - Math.max(256 * 1024 * 1024, Math.floor(free * 0.05))) throw new ServerError('Insufficient space for Film workspace', { status: 507, code: 'BUNDLE_NO_SPACE' });
+  await assertBundleSpace(root, needed, 'Insufficient space for Film workspace');
   const scratch = await mkdtemp(join(base, '.film-import-'));
   try {
     for (const [index, file] of missing.entries()) {
