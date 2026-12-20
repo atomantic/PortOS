@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link2, X } from '../icons';
+import { useMemo } from 'react';
+import { ExternalLink, Link2, X } from '../icons';
 import Modal from '../ui/Modal';
 import CassettePlayer from '../media/CassettePlayer';
 import PagePrompts from './PagePrompts';
 import PageFileActions from './PageFileActions';
-import { getHtmlPageRun } from '../../services/apiHtmlPages.js';
+import useSavedHtmlPage, { pageTitle } from './useSavedHtmlPage.js';
 import { previewDocument } from '../../lib/htmlPreviewDoc.js';
 import usePagePlayer from './usePagePlayer.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
@@ -12,19 +12,13 @@ import { formatCount, formatDateTime, formatDurationMs } from '../../lib/formatt
 import { htmlPagesToolLabel } from '../../../../server/lib/htmlPagesToolAccess.js';
 import { htmlStoryChallenge, htmlStoryMusicChoice } from '../../../../server/lib/htmlStoryBench.js';
 
-/** The page's own <title>, as plain text, when it has one. */
-export const pageTitle = (html) => {
-  const raw = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(String(html || ''))?.[1] || '';
-  const text = raw.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
-  return text || null;
-};
-
 function PlayerBody({ run, page, index, link }) {
   // A custom task's length and title travel on the run, so a later edit or delete of the task never changes the player.
   const challenge = htmlStoryChallenge(run.storyChallenge) || run.storyTask || null;
   const duration = challenge?.durationSec ?? null;
   const player = usePagePlayer(duration);
-  const srcDoc = useMemo(() => previewDocument(page.html, { player: true }), [page.html]);
+  const srcDoc = useMemo(() => previewDocument(page.html, { player: true, legacyAnimation: Boolean(challenge) }), [page.html, challenge]);
+  const hasTransport = player.mode === 'film' || player.mode === 'page';
   const title = pageTitle(page.html) || challenge?.runLabel || `Page ${index + 1}`;
   const label = `${run.modelId} — page ${index + 1}`;
   const music = page.musicChoice || htmlStoryMusicChoice(page.html);
@@ -32,7 +26,7 @@ function PlayerBody({ run, page, index, link }) {
   const totalMs = Number.isFinite(page.elapsedMs) ? page.elapsedMs + (page.planElapsedMs ?? 0) : null;
   const failed = (page.checks || []).filter((check) => !check.ok).map((check) => check.label);
   const tools = htmlPagesToolLabel(run);
-  // Every fact about the run is printed on the cassette.
+  // Keep the run details in both views; only animations need a transport.
   const details = [
     challenge && { label: 'Task', value: challenge.runLabel },
     tools && { label: 'Tools', value: tools },
@@ -58,25 +52,43 @@ function PlayerBody({ run, page, index, link }) {
             allow="autoplay; fullscreen"
             referrerPolicy="no-referrer"
             srcDoc={srcDoc}
-            onLoad={player.onFrameLoad}
             className="block aspect-video w-full border-0 bg-black"
           />
         </div>
       </div>
       <aside className="min-w-0 space-y-3" aria-label="About this page">
-        <CassettePlayer
-          title={title}
-          subtitle={`${run.modelId} · ${provider}`}
-          playing={player.playing}
-          elapsed={player.elapsed}
-          duration={player.duration}
-          status={player.status}
-          details={details}
-          onPlay={player.play}
-          onPause={player.film ? player.pause : undefined}
-          onStop={player.film ? undefined : player.stop}
-          onRestart={player.restart}
-        />
+        {hasTransport ? (
+          <CassettePlayer
+            title={title}
+            subtitle={`${run.modelId} · ${provider}`}
+            playing={player.playing}
+            elapsed={player.elapsed}
+            duration={player.duration}
+            status={player.status}
+            details={details}
+            onPlay={player.play}
+            onPause={player.mode === 'film' ? player.pause : undefined}
+            onStop={player.mode === 'page' ? player.stop : undefined}
+            onRestart={player.restart}
+          />
+        ) : (
+          <section className="space-y-3 rounded-xl border border-port-border p-3">
+            {player.mode === 'interactive' && (
+              <a href={`${link}/launch`} target="_blank" rel="noopener noreferrer" className="port-btn port-btn-primary min-h-[44px] gap-2">
+                <ExternalLink size={16} aria-hidden="true" /> Open full page
+              </a>
+            )}
+            <h3 className="break-words text-sm font-medium text-white">{run.modelId} · {provider}</h3>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
+              {details.map(({ label: name, value }) => (
+                <div key={name} className="contents">
+                  <dt className="text-gray-400">{name}</dt>
+                  <dd className="break-words text-gray-200">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <PageFileActions runId={run.id} index={index} label={label} />
           <button
@@ -94,23 +106,9 @@ function PlayerBody({ run, page, index, link }) {
   );
 }
 
-/**
- * The standard player for one generated page, opened from its deep link: the page in a sandboxed frame
- * with the cassette transport (model, timing, checks) at the top of the column beside it and the prompt and plan below.
- * `link` is this player's own path, for Copy link.
- */
+/** Preview a saved page at its gallery link with playback controls only when supported. */
 export default function HtmlPagePlayer({ runId, index, link, onClose }) {
-  const [state, setState] = useState({ runId, run: null, error: null });
-  useEffect(() => {
-    let active = true;
-    setState({ runId, run: null, error: null });
-    getHtmlPageRun(runId, { silent: true })
-      .then((run) => { if (active) setState({ runId, run, error: null }); })
-      .catch((error) => { if (active) setState({ runId, run: null, error }); });
-    return () => { active = false; };
-  }, [runId]);
-  const run = state.runId === runId ? state.run : null;
-  const page = run?.pages?.[index];
+  const { run, page, status } = useSavedHtmlPage(runId, index);
   const heading = page ? (pageTitle(page.html) || `${run.modelId} — page ${index + 1}`) : 'Player';
 
   return (
@@ -125,9 +123,7 @@ export default function HtmlPagePlayer({ runId, index, link, onClose }) {
         ? <PlayerBody key={`${runId}:${index}`} run={run} page={page} index={index} link={link} />
         : (
           <p role="status" className="p-6 text-center text-sm text-gray-400">
-            {state.error
-              ? (state.error.status === 404 ? 'That run no longer exists.' : `Could not load this page: ${state.error.message}`)
-              : run ? 'That page has no HTML to play.' : 'Loading…'}
+            {status}
           </p>
         )}
     </Modal>

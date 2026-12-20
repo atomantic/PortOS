@@ -3,7 +3,7 @@
  *
  * A film (a page with renderAt and renderAudio) is driven entirely from here: its soundtrack plays in this
  * window's AudioContext, created inside the Play click so every browser lets it sound, and the frame draws
- * renderAt from that clock. Any other page falls back to pressing its own Play control, with a clock that
+ * renderAt from that clock. A legacy animation falls back to pressing its own Play control, with a clock that
  * starts when the page's sound starts; Stop reloads the frame, the only stop every page honours.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,7 +26,6 @@ export default function usePagePlayer(duration) {
   const audio = useRef({ ctx: null, buffer: null, source: null, anchor: 0, offset: 0, fetching: null, loading: null, waiting: null });
   const wantPlay = useRef(false);
   const startedAt = useRef(0);
-  const playOnLoad = useRef(false);
   const hintTimer = useRef(null);
   const length = duration > 0 ? duration : soundLength;
 
@@ -129,9 +128,13 @@ export default function usePagePlayer(duration) {
         setStatus(null);
       } else if (data.type === 'pressed' && modeRef.current === 'page') {
         setStatus((current) => current || 'Starting…');
-      } else if (data.type === 'no-control') {
+      } else if (data.type === 'interactive' || (data.type === 'no-control' && modeRef.current === 'page')) {
         clearHint();
-        setStatus('This page has no Play control. It plays on its own.');
+        wantPlay.current = false;
+        modeRef.current = 'interactive';
+        setMode('interactive');
+        setPlaying(false);
+        setStatus(null);
       }
     };
     window.addEventListener('message', onMessage);
@@ -163,6 +166,7 @@ export default function usePagePlayer(duration) {
   }, [playing, length, holdAt, send]);
 
   const play = useCallback(() => {
+    if (modeRef.current === 'interactive') return;
     // The AudioContext is made inside the click, so it may sound once the soundtrack is ready.
     const a = audio.current;
     if (!a.ctx) a.ctx = new AudioContext();
@@ -189,17 +193,11 @@ export default function usePagePlayer(duration) {
       play();
       return;
     }
-    reload();
-    playOnLoad.current = true;
-  }, [play]);
-  const onFrameLoad = useCallback(() => {
-    if (!playOnLoad.current) return;
-    playOnLoad.current = false;
     wantPlay.current = true;
-  }, []);
-
+    reload();
+  }, [play]);
   return {
-    frameRef, frameKey, film: mode === 'film', playing, elapsed, duration: length, status,
-    play, pause, stop, restart, onFrameLoad,
+    frameRef, frameKey, mode, playing, elapsed, duration: length, status,
+    play, pause, stop, restart,
   };
 }
