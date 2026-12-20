@@ -152,6 +152,7 @@ const Goals = lazyWithReload(() => import('./pages/Goals'));
 const ChiefOfStaff = lazyWithReload(() => import('./pages/ChiefOfStaff'));
 const Ask = lazyWithReload(() => import('./pages/Ask'));
 const HtmlPages = lazyWithReload(() => import('./pages/HtmlPages'));
+const HtmlPageLaunch = lazyWithReload(() => import('./pages/HtmlPageLaunch'));
 const Authors = lazyWithReload(() => import('./pages/Authors'));
 const Music = lazyWithReload(() => import('./pages/Music'));
 const CatalogIngredient = lazyWithReload(() => import('./pages/CatalogIngredient'));
@@ -310,6 +311,7 @@ const routeContent = (
           a Safari top-level navigation to /eidoverse-host/ (stuck splash). */}
       <Route path="/eidoverse/solo" element={<Eidoverse />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/html-pages/gallery/:runId/:page/launch" element={<HtmlPageLaunch />} />
       <Route path="/ambient" element={<Ambient />} />
       {/* Hosted audience devices need the full dynamic viewport, without the
           app chrome consuming part of the height or clipping the controls. */}

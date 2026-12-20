@@ -31,17 +31,19 @@ export const PLAYER_BRIDGE_SOURCE = 'portos-player';
 // every button), lets a lone canvas or video fill the frame, hands the soundtrack to the player on 'audio', and on 'seek' draws renderAt from the
 // player's clock: the player owns the sound, so its clock is the film's.
 //
-// Any other page gets 'page', and the player falls back to pressing the page's own Play or Replay
-// control. The bridge then tells the player when sound or media actually starts. Only a start that
+// A legacy animation with a visible playback control gets 'page'; everything else is interactive.
+// The bridge can press the legacy animation's own control. The bridge then tells the player when sound or media actually starts. Only a start that
 // plays counts: a media play() that settles, or a source on a running audio context. An offline render
 // or a start the browser's autoplay policy refuses does not, so the player keeps its manual-Play hint.
-const PLAYER_BRIDGE = `<script>(()=>{
+const playerBridge = ({ legacyAnimation, waitForFilm }) => `<script>(()=>{
 const P=${JSON.stringify(PLAYER_BRIDGE_SOURCE)};let asked=false,told=false,film=false,base=0,baseAt=0,running=false,frame=0;
 const tell=(type,extra,transfer)=>parent.postMessage({source:P,type,...extra},'*',transfer||[]);
 const label=(el)=>(el.getAttribute('aria-label')||el.textContent||'').trim();
 const area=(el)=>{const r=el.getBoundingClientRect();return r.width*r.height;};
 const shown=(el)=>area(el)>0;
 const find=(re)=>[...document.querySelectorAll('button,[role=button],a,input[type=button]')].find((el)=>shown(el)&&!el.disabled&&re.test(label(el)||el.value||''));
+const legacy=${legacyAnimation};const waitForFilm=${waitForFilm};
+const playback=legacy?/play|start/i:/^(?:play|replay|restart|start (?:animation|film|playback)|(?:play|replay) (?:animation|film|with sound))$/i;
 const started=()=>{if(asked&&!told){told=true;tell('started');}};
 const audible=(c)=>{if(!c||(window.OfflineAudioContext&&c instanceof OfflineAudioContext))return;if(c.state==='running')started();else c.addEventListener('statechange',function on(){if(c.state==='running'){c.removeEventListener('statechange',on);started();}});};
 for(const C of [window.AudioScheduledSourceNode,window.AudioBufferSourceNode]){if(!C||!Object.hasOwn(C.prototype,'start'))continue;const s=C.prototype.start;C.prototype.start=function(...a){const r=s.apply(this,a);audible(this.context);return r;};}
@@ -56,19 +58,22 @@ if(pic&&/^(CANVAS|VIDEO)$/.test(pic.tagName)&&![...pic.parentElement.children].s
 dispatchEvent(new Event('resize'));};
 const at=()=>Math.max(0,base+(running?(performance.now()-baseAt)/1000:0));
 const draw=()=>{try{window.renderAt(at());}catch{}if(running)frame=requestAnimationFrame(draw);};
-const announce=(tries)=>{if(typeof window.renderAt==='function'&&typeof window.renderAudio==='function'){film=true;hideControls();tell('film');}else if(tries>0)setTimeout(()=>announce(tries-1),200);else tell('page');};
-addEventListener('load',()=>announce(25));
+const announce=(tries)=>{if(typeof window.renderAt==='function'&&typeof window.renderAudio==='function'){film=true;hideControls();tell('film');}else if(tries>0)setTimeout(()=>announce(tries-1),200);else tell(find(playback)?'page':'interactive');};
+addEventListener('load',()=>announce(waitForFilm?25:0));
 const soundtrack=async()=>{let b=await window.renderAudio();if(b&&typeof b.arrayBuffer==='function'&&!(b instanceof ArrayBuffer))b=await b.arrayBuffer();if(ArrayBuffer.isView(b))b=b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);if(!(b instanceof ArrayBuffer))throw new Error('renderAudio() returned no audio');return b;};
 addEventListener('message',(e)=>{const d=e.data;if(!d||d.source!==P||e.source!==parent)return;
 if(film&&d.type==='audio'){soundtrack().then((b)=>tell('audio',{data:b},[b]),(err)=>tell('audio-error',{message:String(err&&err.message||err).slice(0,200)}));return;}
 if(film&&d.type==='seek'){base=Number(d.t)||0;baseAt=performance.now();running=d.playing===true;cancelAnimationFrame(frame);draw();return;}
-if(d.type==='play'||d.type==='replay'){const el=(d.type==='replay'&&find(/replay|restart|from zero|again/i))||find(/play|start/i);if(el)el.click();else tell('no-control');}});
+if(d.type==='play'||d.type==='replay'){const el=(d.type==='replay'&&find(/replay|restart|from zero|again/i))||find(playback);if(el)el.click();else tell('no-control');}});
 })();</script>`;
 
 /**
  * `html` with the policy inserted as early as the markup allows, leaving a doctype first so the page keeps standards mode.
  * With `player`, a small trusted bridge follows the policy so a player outside the frame can start the page.
  */
-export function previewDocument(html, { player = false } = {}) {
-  return injectPreviewHead(String(html || ''), player ? `${META}${PLAYER_BRIDGE}` : META);
+export function previewDocument(html, { player = false, legacyAnimation = false } = {}) {
+  const text = String(html || '');
+  // Most pages can announce on load; a known film may install its hooks asynchronously.
+  const waitForFilm = legacyAnimation || (/\brenderAt\b/.test(text) && /\brenderAudio\b/.test(text));
+  return injectPreviewHead(text, player ? `${META}${playerBridge({ legacyAnimation, waitForFilm })}` : META);
 }

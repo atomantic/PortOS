@@ -84,6 +84,8 @@ vi.mock('../components/ProviderModelSelector', () => ({
 }));
 
 import HtmlPages from './HtmlPages';
+import HtmlPageLaunch from './HtmlPageLaunch';
+import { PLAYER_BRIDGE_SOURCE } from '../lib/htmlPreviewDoc';
 import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HTML_STORY_DIRECTOR, HTML_STORY_LAST_RESORT_VARIATIONS, HTML_STORY_CHALLENGES } from '../../../server/lib/htmlStoryBench.js';
 import { createHtmlStoryTask, deleteHtmlPageRun, deleteHtmlStoryTask, getHtmlPageFilePath, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns, updateHtmlStoryTask } from '../services/apiHtmlPages.js';
 import { copyToClipboard } from '../lib/clipboard.js';
@@ -356,7 +358,10 @@ describe('HtmlPages', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open example-a:7b — page 1 full size' }));
     expect(screen.getByLabelText('path')).toHaveTextContent('/html-pages/gallery/film/1');
     const player = await screen.findByRole('dialog', { name: 'Example Film' });
+    const frame = await within(player).findByTitle('Example Film (example-a:7b — page 1)');
+    fireEvent(window, new MessageEvent('message', { source: frame.contentWindow, data: { source: PLAYER_BRIDGE_SOURCE, type: 'film' } }));
     expect(within(player).getByRole('region', { name: 'Cassette player: Example Film' })).toBeInTheDocument();
+    expect(within(player).queryByRole('link', { name: 'Open full page' })).toBeNull();
     expect(within(player).getByText('1m 5s')).toBeInTheDocument();
     expect(within(player).getByText('1,200')).toBeInTheDocument();
     expect(within(player).getByLabelText('0:00 of 2:30')).toBeInTheDocument();
@@ -370,6 +375,43 @@ describe('HtmlPages', () => {
     expect(screen.getByLabelText('path')).toHaveTextContent(/^\/html-pages\/gallery$/);
     expect(screen.queryByRole('dialog')).toBeNull();
     vi.unstubAllGlobals();
+  });
+
+  it('opens an interactive page without a transport in a separate sandboxed full-page tab', async () => {
+    const html = '<title>Example garden</title><button>Plant a seed</button>';
+    getHtmlPageRun.mockResolvedValue({ ...run('garden', 'example-a:7b'), pages: [{ html, bytes: html.length, checks: [] }] });
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/html-pages/gallery/garden/1']}>
+        <Routes><Route path="/html-pages/gallery/:runId/:page" element={<HtmlPages />} /></Routes>
+      </MemoryRouter>,
+    );
+    const frame = await screen.findByTitle('Example garden (example-a:7b — page 1)');
+    const interactive = { source: PLAYER_BRIDGE_SOURCE, type: 'interactive' };
+    fireEvent(window, new MessageEvent('message', { source: window, data: interactive }));
+    expect(screen.queryByRole('link', { name: 'Open full page' })).toBeNull();
+    fireEvent(window, new MessageEvent('message', { source: frame.contentWindow, data: interactive }));
+    const launch = screen.getByRole('link', { name: 'Open full page' });
+    expect(launch).toHaveAttribute('target', '_blank');
+    expect(launch).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.queryByRole('region', { name: /^Cassette player/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+
+    const href = launch.getAttribute('href');
+    expect(href).toBe('/html-pages/gallery/garden/1/launch');
+    unmount();
+    listHtmlPageRuns.mockClear();
+    render(
+      <MemoryRouter initialEntries={[href]}>
+        <Routes><Route path="/html-pages/gallery/:runId/:page/launch" element={<HtmlPageLaunch />} /></Routes>
+      </MemoryRouter>,
+    );
+    const launched = await screen.findByTitle('Example garden');
+    expect(launched).toHaveAttribute('sandbox', 'allow-scripts');
+    expect(launched).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(launched.srcdoc).toContain("default-src 'none'");
+    expect(launched.srcdoc).toContain('Plant a seed');
+    expect(launched.srcdoc).not.toContain(PLAYER_BRIDGE_SOURCE);
+    expect(listHtmlPageRuns).not.toHaveBeenCalled();
   });
 
   it('retries a page that failed a check from its gallery card', async () => {

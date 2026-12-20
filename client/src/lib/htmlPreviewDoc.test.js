@@ -48,6 +48,31 @@ describe('previewDocument', () => {
     expect(out.indexOf(PLAYER_BRIDGE_SOURCE)).toBeLessThan(out.indexOf('<title>'));
     expect(out.replace(/<meta http-equiv="Content-Security-Policy"[^>]*><script>[\s\S]*?<\/script>/, '')).toBe(page);
   });
+  it.each([
+    ['Plant a Seed', 'interactive'],
+    ['Display options', 'interactive'],
+    ['Start a game', 'interactive'],
+    ['Play', 'page'],
+    ['Play with sound', 'page'],
+  ])('identifies a visible %s button as %s before showing any transport', (label, expected) => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(previewDocument('<p></p>', { player: true }))[1];
+    const sent = [];
+    const listeners = {};
+    const button = {
+      textContent: label,
+      getAttribute: () => null,
+      getBoundingClientRect: () => ({ width: 40, height: 20 }),
+    };
+    function Media() {}
+    Media.prototype.play = function play() {};
+    new Function('window', 'HTMLMediaElement', 'addEventListener', 'parent', 'document', script)(
+      {}, Media, (type, fn) => { listeners[type] = fn; },
+      { postMessage: (data) => sent.push(data.type) }, { querySelectorAll: () => [button] },
+    );
+    listeners.load();
+    expect(sent).toEqual([expected]);
+  });
+
   it('reports started only when playback actually begins, not when a start is refused', async () => {
     const script = /<script>([\s\S]*?)<\/script>/.exec(previewDocument('<p></p>', { player: true }))[1];
     const sent = [];
