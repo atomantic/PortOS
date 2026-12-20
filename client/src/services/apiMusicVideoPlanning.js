@@ -206,6 +206,8 @@ export const startMusicVideoDependencyRepair = (id, basis, options = {}) =>
 
 // Human-reviewed production planning and proof. These never accept approval state in a project PATCH.
 export const getMusicVideoProductionReview = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/production-review`, options);
+// `{ reviewedRevisions, approvalHistory }`: the archived evidence the open-project read leaves out.
+export const getMusicVideoReviewHistory = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/review-history`, options);
 // `{ readiness }` alone, for a board holding the project without it.
 export const getMusicVideoProductionReadiness = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/production-review/readiness`, options);
 export const checkMusicVideoOverlayText = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/production-review/text-check`, { method: 'POST', ...options });
