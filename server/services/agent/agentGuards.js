@@ -1,11 +1,12 @@
-import { assertDatabaseAdmission } from '../../lib/databaseMaintenanceJournal.js';
-import { dropRunnerAgent } from './agentState.js';
 /**
  * Agent lifecycle guard primitives: small dependency-injected helpers carved out of
  * `spawnAgentForTask` / `handleAgentCompletion` (agentLifecycle.js) so their concurrency
  * contracts are testable against the real code (#2548). Spawn admission also consults the
  * persistent database fence.
  */
+
+import { assertDatabaseAdmission } from '../../lib/databaseMaintenanceJournal.js';
+import { dropRunnerAgent } from './agentState.js';
 
 /** Returned by `withSpawnDedupGuard` when a spawn for `taskId` is already in flight. A Symbol so it differs from a legitimate `null` result. */
 export const SPAWN_DEDUP_SKIP = Symbol('spawn-dedup-skip');

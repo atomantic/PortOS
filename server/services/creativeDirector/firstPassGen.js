@@ -1,4 +1,3 @@
-import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 /**
  * Creative Director — first-pass asset generation.
  *
@@ -17,6 +16,8 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
  * image-gen is external SD-API, codex is disabled, etc., first-pass gen skips gracefully
  * (recorded in the returned summary) rather than failing the auto-cast request.
  */
+
+import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 
 import { enqueueUnattendedMediaJob, hasConfiguredMediaRoute } from '../federatedMedia/defaultRouting.js';
 import { getSettings } from '../settings.js';

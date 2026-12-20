@@ -1,7 +1,3 @@
-import { listVideoModels, resolveVideoModel, defaultVideoModelId } from './modelCatalog.js';
-import { prepareVideoConditioningMedia } from './conditioningMedia.js';
-import { planVideoBatch, validateVideoBatch } from './batch.js';
-import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 /**
  * Video Gen — local render runner (mlx_video on macOS, diffusers on Windows).
  *
@@ -13,6 +9,11 @@ import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
  * or an upload — both get resized via ffmpeg to match target resolution before
  * the model sees them.
  */
+
+import { listVideoModels, resolveVideoModel, defaultVideoModelId } from './modelCatalog.js';
+import { prepareVideoConditioningMedia } from './conditioningMedia.js';
+import { planVideoBatch, validateVideoBatch } from './batch.js';
+import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 
 import { existsSync } from 'fs';
 import { mkdtemp } from 'fs/promises';

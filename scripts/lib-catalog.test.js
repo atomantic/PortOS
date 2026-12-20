@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
+import { catalogModuleNames, discoverSearchDirs, exportedNames, formatEntry, moduleSummary, runCli, searchCatalog, summaryProblems, SUMMARY_MAX } from './lib-catalog.js';
 
 const SCRIPT = fileURLToPath(new URL('./lib-catalog.js', import.meta.url));
 
@@ -22,6 +22,22 @@ async function execCli(...args) {
     stderr: err.length ? `${err.join('\n')}\n` : '',
   };
 }
+
+describe('catalogModuleNames', () => {
+  it('leaves tests, fixtures and mock factories out of the catalog', () => {
+    const root = mkdtempSync(join(tmpdir(), 'catalog-names-'));
+    try {
+      const dir = 'server/services';
+      mkdirSync(join(root, dir), { recursive: true });
+      for (const name of ['real.js', 'helperMocks.jsx', 'x.testFixtures.js', 'y.test.js', 'z.fixture.js', '__barFixture.jsx', '_heldMocks.js']) {
+        writeFileSync(join(root, dir, name), '// Summary.\n');
+      }
+      expect(catalogModuleNames(dir, root).sort()).toEqual(['helperMocks.jsx', 'real.js']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('moduleSummary', () => {
   it.each([

@@ -1,5 +1,6 @@
 /** Report unowned source files grouped by top-level directory against server/lib/featureAreas.js. */
 import { parseArgs } from 'node:util';
+import { isDirectlyInvoked } from '../lib/directInvocation.js';
 import { REPO_ROOT, trackedFiles } from '../lib/guardCorpus.js';
 import { SHARED_CODE_DIRS, SHARED_CODE_FILES, areasForFile } from '../../server/lib/featureAreas.js';
 
@@ -57,22 +58,26 @@ export function formatAreaDrift({ directories }) {
   }).join('\n');
 }
 
-let values;
-try {
-  ({ values } = parseArgs({
-    options: {
-      json: { type: 'boolean' },
-      help: { type: 'boolean' },
-    },
-  }));
-} catch {
-  console.error('Expected --json or --help.');
-  process.exitCode = 1;
-}
-
-if (values?.help) {
-  console.log('Feature area drift: --json');
-} else if (values) {
+function runCli() {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      options: {
+        json: { type: 'boolean' },
+        help: { type: 'boolean' },
+      },
+    }));
+  } catch {
+    console.error('Expected --json or --help.');
+    process.exitCode = 1;
+    return;
+  }
+  if (values.help) {
+    console.log('Feature area drift: --json');
+    return;
+  }
   const report = collectAreaDrift();
   console.log(values.json ? JSON.stringify(report, null, 2) : formatAreaDrift(report));
 }
+
+if (isDirectlyInvoked(import.meta.url)) runCli();

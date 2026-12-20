@@ -1,6 +1,3 @@
-import { publishImageFiles } from './publication.js';
-import { rejectDegenerateFrame } from './frameGuard.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 /**
  * Image Gen — External provider.
  *
@@ -8,6 +5,10 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
  * Used when settings.imageGen.mode === 'external' and a sdapiUrl is configured.
  * Streams diffusion progress to imageGenEvents (bridged to Socket.IO).
  */
+
+import { publishImageFiles } from './publication.js';
+import { rejectDegenerateFrame } from './frameGuard.js';
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 
 import { join } from 'path';
 import { createHash, randomUUID } from 'crypto';

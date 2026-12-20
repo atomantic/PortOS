@@ -1,4 +1,3 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Runner agent recovery.
  *
@@ -11,6 +10,8 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * Leaf with respect to the agent cluster — must not import `agentLifecycle.js`
  * or `agentManagement.js` (enforced by `server/test/guards/modules/serviceImportCycles.test.js`).
  */
+
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { connectTuiSessionViaRunner, getActiveAgentsFromRunner, terminateAgentViaRunner } from '../cos/cosRunnerClient.js';
 import { runnerEntryShieldsRunningRecord } from '../../lib/runnerAgentLiveness.js';

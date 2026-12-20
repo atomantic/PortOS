@@ -1,4 +1,3 @@
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 /**
  * Agent TUI output spooler
  *
@@ -16,6 +15,8 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
  * Raw output is not the live shell stream; batching it coarsely reduces that
  * overhead, while finalization and startup failure still flush immediately.
  */
+
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 
 import { appendFile } from 'fs/promises';
 import { appendAgentOutputLines, updateAgent } from '../cos/cosAgentLifecycle.js';

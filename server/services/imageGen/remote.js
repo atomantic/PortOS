@@ -1,5 +1,3 @@
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { publishImageFiles } from './publication.js';
 /**
  * Durable consumer-side adapter for federated image jobs.
  *
@@ -13,6 +11,9 @@ import { publishImageFiles } from './publication.js';
  * hook re-reads it to build the gallery row, so a remote render with no
  * sidecar would land on disk and never appear in the gallery.
  */
+
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { publishImageFiles } from './publication.js';
 
 import { basename, join } from 'node:path';
 import { z } from '../../lib/schema/index.js';

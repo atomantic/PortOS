@@ -1,6 +1,3 @@
-import { getAgentLaunchPreparer } from '../../lib/windowsAgentProcess.js';
-import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Agent TUI Spawning
  *
@@ -25,6 +22,10 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * Output spooling (`outputSpooler.js`) and failure analysis
  * (`finalizeHelpers.js`) are the earlier extractions from #2833.
  */
+
+import { getAgentLaunchPreparer } from '../../lib/windowsAgentProcess.js';
+import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { join } from 'path';
 import * as shellService from '../shell.js';

@@ -1,11 +1,12 @@
-import { canUseCosRunner, RUNNER_ISOLATED_REASON } from '../../lib/runtimeEnv.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * CoS Runner Client
  *
  * Communicates with the standalone portos-cos PM2 process
  * that manages agent spawning to prevent orphaned processes.
  */
+
+import { canUseCosRunner, RUNNER_ISOLATED_REASON } from '../../lib/runtimeEnv.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import http from 'node:http';
 import https from 'node:https';

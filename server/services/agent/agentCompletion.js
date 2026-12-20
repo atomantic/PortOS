@@ -1,11 +1,12 @@
-import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
-import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 /**
  * Agent Completion Helpers
  *
  * Post-completion tasks shared between runner mode (handleAgentCompletion)
  * and direct mode (spawnDirectly): memory extraction and app cooldown.
  */
+
+import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
+import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
 
 import { updateAgent } from '../cos/cosAgentLifecycle.js';
 import { getAgentRecord } from '../cos/cosAgentRecord.js';

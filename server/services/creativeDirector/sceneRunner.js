@@ -1,4 +1,3 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Creative Director — server-side scene render orchestrator.
  *
@@ -28,6 +27,8 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * renders) but the listener is jobId-scoped so concurrent calls would be
  * isolated anyway.
  */
+
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { join } from 'path';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';

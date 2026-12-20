@@ -1,4 +1,3 @@
-import { selectPersistentMindContextEvents } from '../../lib/persistent/persistentMindContextEvents.js';
 /**
  * Persistent-mind context rollups and explicit Brain promotion.
  *
@@ -13,6 +12,8 @@ import { selectPersistentMindContextEvents } from '../../lib/persistent/persiste
  * privacy ADR). Not regenerable once raw events leave retention, hence fail-closed.
  * Bounded at 100 rollups, backed up with `data/cos/`; absent is empty, no seed.
  */
+
+import { selectPersistentMindContextEvents } from '../../lib/persistent/persistentMindContextEvents.js';
 
 import { join } from 'path';
 import { isRuntimeBudgetError } from '../../lib/aiToolkit/errorDetection.js';

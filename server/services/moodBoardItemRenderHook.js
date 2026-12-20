@@ -1,4 +1,3 @@
-import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
 /**
  * Mood board note render completion hook (#10531).
  *
@@ -8,6 +7,8 @@ import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
  * failed or canceled job returns the note to text with the reason. Serialized
  * per board; the row lock and the job-id check in logic.js drop a stale render.
  */
+
+import { effectiveJobPrompt } from '../lib/federatedMediaWire.js';
 
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
 import { MOOD_BOARD_RENDER_TAG, attachRenderedItem, failRenderedItem } from './moodBoard/renderItem.js';

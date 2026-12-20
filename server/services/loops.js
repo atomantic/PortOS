@@ -1,6 +1,3 @@
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { removeLegacyLoopOutput } from '../lib/loops/legacyOutput.js';
 /**
  * Loops Service
  *
@@ -9,6 +6,10 @@ import { removeLegacyLoopOutput } from '../lib/loops/legacyOutput.js';
  * so any configured provider (Claude, Antigravity, Codex, etc.) can power loops.
  * Output streams in real-time via EventEmitter → Socket.IO.
  */
+
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { removeLegacyLoopOutput } from '../lib/loops/legacyOutput.js';
 
 import { loopEvents } from './socket/loopEvents.js';
 import { join } from 'path';

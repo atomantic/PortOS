@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { catalogModuleNames, discoverSearchDirs, serviceSummaryProblems, summaryProblems, SUMMARY_MAX } from '../../../../scripts/lib-catalog.js';
+import { displacedHeaderLine, isCatalogModuleFile } from '../../../../scripts/lib/moduleCatalog.js';
 
 // The module catalog (`node scripts/lib-catalog.js <term>`) is derived from each module's header, so a
 // module without a short summary is invisible to discovery. The directories come from disk: adding or
@@ -84,6 +85,19 @@ describe('module summaries', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('keeps every server service file header above its imports', () => {
+    const files = execFileSync('git', ['ls-files', '-z', '--', 'server/services'], { cwd: REPO_ROOT, encoding: 'utf8' })
+      .split('\0').filter((rel) => isCatalogModuleFile(rel.split('/').pop()));
+    const displaced = files.filter((rel) => displacedHeaderLine(readFileSync(join(REPO_ROOT, rel), 'utf8')));
+    expect(displaced).toEqual([]);
+  });
+
+  it('flags a file header that sits below the leading imports, and accepts a declaration doc there', () => {
+    expect(displacedHeaderLine('import a from "a";\n/**\n * Header.\n */\n\nimport b from "b";\n')).toBe(2);
+    expect(displacedHeaderLine('/**\n * Header.\n */\nimport a from "a";\n')).toBe(0);
+    expect(displacedHeaderLine('import a from "a";\n/** Doc for f. */\nexport const f = a;\n')).toBe(0);
   });
 
   it('keeps every tracked module README headed and free of a repeated line prefix', () => {

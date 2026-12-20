@@ -1,5 +1,3 @@
-import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
-import { assertRunwayCatalogModel } from './runwayModelCatalog.js';
 /**
  * Runway developer API — the shared task transport for image and video backends.
  *
@@ -14,6 +12,9 @@ import { assertRunwayCatalogModel } from './runwayModelCatalog.js';
  * on the poll cadence without resubmitting, and every abandonment path sends
  * the remote cancel once.
  */
+
+import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
+import { assertRunwayCatalogModel } from './runwayModelCatalog.js';
 
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';

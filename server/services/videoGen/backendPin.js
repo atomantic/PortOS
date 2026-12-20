@@ -1,4 +1,3 @@
-import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 /**
  * Video Gen — creative-surface backend pin → job params (#3135 / #3231 Phase 4).
  *
@@ -27,6 +26,8 @@ import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation
  * The helpers take `settings` rather than reading them, so the callers keep
  * their existing single settings read per enqueue.
  */
+
+import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
 
 import { RENDER_TARGET, normalizeRenderPinValue } from '../../lib/renderTargets.js';
 import { grokVideoClipParams } from '../../lib/grokVideoClip.js';

@@ -242,8 +242,9 @@ describe('local audit CLI probes', () => {
     git('merge', '--no-ff', '-m', 'fix: merge fixture', 'feature');
 
     expect(JSON.parse(cli('fixes', '--json', '--days', '10'))).toEqual({
-      days: 10, fixCommits: 3, featureCommits: 2, featuresTouchingRegistry: 1, registryShare: 0.5,
+      days: 10, area: null, fixCommits: 3, featureCommits: 2, featuresTouchingRegistry: 1, registryShare: 0.5,
       areas: [{ area: 'client', count: 3 }, { area: 'server', count: 3 }],
+      featureAreas: [{ area: '(unowned)', count: 3 }],
       files: [{ path: 'client/component.js', count: 3 }, { path: 'server/widget.jsx', count: 3 }],
       pairs: [{ paths: ['client/component.js', 'server/widget.jsx'], count: 3 }],
     });

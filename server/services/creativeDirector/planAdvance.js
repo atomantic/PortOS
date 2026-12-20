@@ -1,4 +1,3 @@
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Creative Director — production-plan advance loop (CDO Phase 2, #2184).
  *
@@ -23,6 +22,8 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * completions (the planner task), media-job events (long-running steps), and boot
  * recovery — the same shape as the scene loop.
  */
+
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { getProject, updateProject, updatePlanStep, recordRun, updateRun } from './local.js';
 import { enqueuePlanTask } from './agentBridge.js';

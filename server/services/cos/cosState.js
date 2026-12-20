@@ -1,10 +1,11 @@
-import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
-import { RETIRED_CONFIG_KEYS } from '../../lib/cos/cosRetiredConfigKeys.js';
 /**
  * CoS State Module
  *
  * Shared state management for Chief of Staff services.
  */
+
+import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
+import { RETIRED_CONFIG_KEYS } from '../../lib/cos/cosRetiredConfigKeys.js';
 
 import { readFile, readdir, rm, rename } from 'fs/promises';
 import { existsSync } from 'fs';

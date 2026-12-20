@@ -1,4 +1,3 @@
-import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Autonomous Jobs — direct execution paths.
  *
@@ -9,6 +8,8 @@ import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.j
  * handlers that log via emoji-prefixed `console.error` so a persist failure can't
  * reject into the void. Behavior is preserved verbatim from the pre-split module.
  */
+
+import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { spawn } from '../../lib/childProcess.js'
 import { PATHS } from '../../lib/fileUtils.js'

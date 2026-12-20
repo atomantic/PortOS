@@ -1,4 +1,3 @@
-import { selectPersistentMindContextEvents } from '../../lib/persistent/persistentMindContextEvents.js';
 /**
  * The persistent mind's decision journal — store and extraction.
  *
@@ -21,6 +20,8 @@ import { selectPersistentMindContextEvents } from '../../lib/persistent/persiste
  * events behind it have left retention, and a silent reset would quietly
  * discharge every outstanding commitment.
  */
+
+import { selectPersistentMindContextEvents } from '../../lib/persistent/persistentMindContextEvents.js';
 
 import { join } from 'path';
 import { isRuntimeBudgetError } from '../../lib/aiToolkit/errorDetection.js';

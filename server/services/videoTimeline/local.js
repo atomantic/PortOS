@@ -1,8 +1,3 @@
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
-import { fileOwnedMediaBestEffort, videoItem } from '../mediaCollectionRules.js';
-import { discardUnpublishedVideo } from '../videoGen/generateVideoHelpers.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Video Timeline — non-linear editor backend.
  *
@@ -19,6 +14,12 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  * existing data/video-history.json with a `timelineProjectId` flag so
  * Media History shows them alongside generated clips.
  */
+
+import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
+import { fileOwnedMediaBestEffort, videoItem } from '../mediaCollectionRules.js';
+import { discardUnpublishedVideo } from '../videoGen/generateVideoHelpers.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
 
 import { spawn } from '../../lib/childProcess.js';
 import { existsSync } from 'fs';

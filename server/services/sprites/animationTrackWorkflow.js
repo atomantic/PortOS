@@ -1,4 +1,3 @@
-import { emitSpriteChanged } from './events.js';
 /**
  * The generic per-track animation workflow (#3136).
  *
@@ -37,6 +36,8 @@ import { emitSpriteChanged } from './events.js';
  * deterministic local packing, review, approval, and atlas input; no boot path
  * or read endpoint calls a provider.
  */
+
+import { emitSpriteChanged } from './events.js';
 
 import { join } from 'path';
 import { readdir } from 'fs/promises';

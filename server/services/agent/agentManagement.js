@@ -1,7 +1,8 @@
-import { AGENT_KILL_GRACE_MS } from '../../lib/windowsAgentProcess.js';
 /**
  * Handles agent pause, resume, relaunch, and termination.
  */
+
+import { AGENT_KILL_GRACE_MS } from '../../lib/windowsAgentProcess.js';
 
 import { taskExecutionOptions } from '../../lib/executionOptions.js';
 import { reconcileAssignmentForTask } from '../../lib/claimContinuation.js';

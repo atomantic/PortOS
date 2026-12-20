@@ -1,7 +1,3 @@
-import { canUseCosRunner } from '../lib/runtimeEnv.js';
-import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { maintenance, isMaintenanceHold } from '../lib/maintenanceAdmission.js';
-import { isHostShuttingDown } from '../lib/hostShutdown.js';
 /**
  * Sub-Agent Spawner Service — the agent cluster's EVENT WIRING.
  *
@@ -17,6 +13,11 @@ import { isHostShuttingDown } from '../lib/hostShutdown.js';
  * NOTE: importing this module is side-effect-free — `initSpawner()` must be called explicitly (see
  * `server/index.js`), so test imports don't re-arm event listeners and timers on every suite.
  */
+
+import { canUseCosRunner } from '../lib/runtimeEnv.js';
+import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
+import { maintenance, isMaintenanceHold } from '../lib/maintenanceAdmission.js';
+import { isHostShuttingDown } from '../lib/hostShutdown.js';
 
 import { join } from 'path';
 import { readdir, stat } from 'fs/promises';

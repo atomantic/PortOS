@@ -1,8 +1,9 @@
-import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.js';
 /**
  * arcPlanner/manuscriptDerive.js — derive an arc from existing manuscript /
  * source text and commit the derived plan. Built on ./context.js + ./arcCore.js.
  */
+
+import { compareIssuesInSeries } from '../../../lib/pipeline/pipelineIssueOrder.js';
 
 import { runStagedLLM } from '../../stageRunner.js';
 import { getSeries, updateSeries } from '../series.js';

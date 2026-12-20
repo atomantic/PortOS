@@ -1,5 +1,3 @@
-import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
-import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
 /**
  * Mood board composite style prompt.
  *
@@ -9,6 +7,9 @@ import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
  * canonical look — and the board page renders that prompt on whatever image
  * service the user picks. Nothing here calls a vision model.
  */
+
+import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
+import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
 
 import { parseLLMJSON, resolveAPIProvider } from './aiProvider.js';
 import { getProviderById } from './provider/providers.js';
