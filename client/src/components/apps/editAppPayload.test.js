@@ -24,3 +24,24 @@ describe('buildAppSavePayload mergeHandoffMinQueuedRuns', () => {
     expect(save(app, {})).not.toHaveProperty('mergeHandoffMinQueuedRuns');
   });
 });
+
+describe('buildAppSavePayload description', () => {
+  const app = { ...BASE_APP, description: 'Old text' };
+
+  it('loads the stored description into the form', () => {
+    expect(buildInitialAppForm(app).description).toBe('Old text');
+    expect(buildInitialAppForm({ ...BASE_APP, description: 5 }).description).toBe('');
+  });
+
+  it('sends the trimmed description when edited', () => {
+    expect(save(app, { description: '  New text ' })).toEqual({ description: 'New text' });
+  });
+
+  it('sends an empty string when cleared', () => {
+    expect(save(app, { description: '' })).toEqual({ description: '' });
+  });
+
+  it('omits the key when unchanged', () => {
+    expect(save(app, {})).not.toHaveProperty('description');
+  });
+});

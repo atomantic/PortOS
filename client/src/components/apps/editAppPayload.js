@@ -14,6 +14,7 @@ const splitList = (value, separator) => value.split(separator).map(trim).filter(
 const PAYLOAD_FIELDS = [
   ['name', ['name'], f => f.name],
   ['icon', ['icon'], f => f.icon],
+  ['description', ['description'], f => trim(f.description)],
   ['repoPath', ['repoPath'], f => f.repoPath],
   ['uiPort', ['uiPort'], f => parsePort(f.uiPort)],
   ['devUiPort', ['devUiPort'], f => parsePort(f.devUiPort)],

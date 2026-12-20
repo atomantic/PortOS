@@ -315,3 +315,17 @@ describe('OverviewTab preserved ecosystem config notice', () => {
     expect(screen.queryByText(/was preserved and not modified/)).toBeNull();
   });
 });
+
+describe('OverviewTab description', () => {
+  it('shows a non-empty description', async () => {
+    renderOverview({ ...APP, description: 'Tracks my reading list' });
+    await act(async () => {});
+    expect(screen.getByText('Tracks my reading list')).toBeInTheDocument();
+  });
+
+  it('renders no description block when empty', async () => {
+    renderOverview({ ...APP, description: '   ' });
+    await act(async () => {});
+    expect(screen.queryByRole('heading', { name: 'Description' })).toBeNull();
+  });
+});

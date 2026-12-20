@@ -21,6 +21,17 @@ export default function GeneralTab({ formData, setFormData }) {
       </div>
 
       <div>
+        <label htmlFor="edit-app-description" className="block text-sm text-gray-400 mb-1">Description</label>
+        <textarea
+          id="edit-app-description"
+          rows={3}
+          value={formData.description ?? ''}
+          onChange={e => setFormData({ ...formData, description: e.target.value })}
+          className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white focus:border-port-accent focus:outline-hidden"
+        />
+      </div>
+
+      <div>
         <label htmlFor="edit-app-repo-path" className="block text-sm text-gray-400 mb-1">Repository Path</label>
         <input
           id="edit-app-repo-path"
