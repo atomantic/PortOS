@@ -493,6 +493,49 @@ describe('Autonomous Cast & Sets rendering-defect retake (#14641)', () => {
       expect(after.calls).toHaveLength(1);
     });
 
+    const inspect = (project, body = {}) => request(app).post(`/api/music-video/${project.id}/cast-and-sets/inspect`).send(body);
+
+    it('re-runs the look-alike check on a vision retry after the check failed, even when every image already passed (#24825)', async () => {
+      let attempt = 0;
+      const { project } = await reviewed(TWO_CAST, [], async ({ beforeExecute }) => {
+        await beforeExecute();
+        attempt += 1;
+        if (attempt === 1) throw new Error('vision provider offline');
+        return { pairs: [{ a: 'face:dad', b: 'face:mum', reason: 'Same jaw.' }], prompt: 'exact sent prompt', providerId: 'vision-example', model: 'vision-example' };
+      });
+      expect((await current(project.id)).castAndSets.lookalikeCheck).toMatchObject({ error: expect.stringContaining('offline') });
+      expect((await inspect(project)).status).toBe(200);
+      const stage = (await current(project.id)).castAndSets;
+      expect(attempt).toBe(2);
+      expect(stage.lookalikeCheck.error).toBeUndefined();
+      expect(stage.status).toBe('review');
+      expect(stage.images['face:dad'].inspection.lookalikes).toHaveLength(1);
+      expect(stage.images['face:mum'].inspection.lookalikes).toHaveLength(1);
+    });
+
+    it('keeps look-alike flags symmetric when one cast face is re-inspected (#24825)', async () => {
+      let attempt = 0;
+      const { project } = await reviewed(TWO_CAST, [], async ({ beforeExecute }) => {
+        await beforeExecute();
+        attempt += 1;
+        return { pairs: [{ a: 'face:dad', b: 'face:mum', reason: 'Same jaw.' }], prompt: 'exact sent prompt', providerId: 'vision-example', model: 'vision-example' };
+      });
+      const flagged = (await current(project.id)).castAndSets;
+      expect(flagged.images['face:mum'].inspection.lookalikes).toHaveLength(1);
+      expect((await inspect(project, { keys: ['face:dad'] })).status).toBe(200);
+      const stage = (await current(project.id)).castAndSets;
+      expect(attempt).toBe(2);
+      expect(stage.images['face:dad'].inspection).toMatchObject({ verdict: 'mismatch', lookalikes: [expect.objectContaining({ key: 'face:mum' })] });
+      expect(stage.images['face:mum'].inspection).toMatchObject({ verdict: 'mismatch', lookalikes: [expect.objectContaining({ key: 'face:dad' })] });
+    });
+
+    it('makes no extra look-alike call when only a set image is re-inspected and the check succeeded (#24825)', async () => {
+      const { project, calls } = await reviewed(TWO_CAST, []);
+      expect(calls).toHaveLength(1);
+      expect((await inspect(project, { keys: ['set:lab'] })).status).toBe(200);
+      expect(calls).toHaveLength(1);
+    });
+
     it('does not raise an acknowledged pair again until one of its images changes', async () => {
       const { project, calls } = await reviewed(TWO_CAST, [{ a: 'face:dad', b: 'face:mum', reason: 'Same jaw.' }]);
       const stage = (await current(project.id)).castAndSets;
