@@ -573,7 +573,7 @@ describe('domain validation schemas', () => {
         taskTypeOverrides: {
           'layered-intelligence': {
             enabled: true,
-            interval: '6h',
+            interval: '0 */6 * * *',
             intervalMs: 21600000,
             providerId: 'ollama',
             model: 'qwen2.5-coder:32b',
@@ -599,7 +599,7 @@ describe('domain validation schemas', () => {
     });
 
     it('rejects a cron-shaped taskTypeOverrides interval that is out of range', () => {
-      // #6634: this generic entry point accepted any string, so an out-of-range
+      // #6634: this generic entry point accepted any string (it now rejects unknown cadence names too), so an out-of-range
       // cron could be persisted here even after the dedicated per-app route
       // learned to reject it. A non-cron-shaped cadence name and a null clear
       // still pass through untouched.
@@ -609,7 +609,7 @@ describe('domain validation schemas', () => {
         });
         expect(result.success, interval).toBe(false);
       }
-      for (const interval of ['0 7 * * *', '0 0 29 2 *', '6h', 'on-demand', null]) {
+      for (const interval of ['0 7 * * *', '0 0 29 2 *', 'daily', 'on-demand', null]) {
         const result = appUpdateSchema.safeParse({
           taskTypeOverrides: { 'layered-intelligence': { interval } }
         });
