@@ -18,6 +18,13 @@ export function imageThumbnailSrc(src) {
   return poster ? `/data/video-poster-thumbnails/${poster[1]}.webp` : null;
 }
 
+// `imageCoverSrc(src)` maps a gallery PNG to its on-demand 1920px WebP cover for full-bleed
+// display (`/data/images/x.png` → `/data/image-covers/x.webp`), else null. Callers keep the original as the fallback.
+export function imageCoverSrc(src) {
+  const image = /^\/data\/images\/([^/?#]+)\.png$/i.exec(typeof src === 'string' ? src : '');
+  return image ? `/data/image-covers/${image[1]}.webp` : null;
+}
+
 // Load order for gallery filenames shown as small tiles: each file's WebP
 // derivative, then its original, before moving on to the next filename.
 export function galleryTileSources(filenames) {

@@ -1,0 +1,165 @@
+// Shots rail panel, split out of FilmBoard.jsx.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatDurationSec, plural } from '../../lib/formatters.js';
+import { downloadBlob } from '../../lib/downloadBlob.js';
+import { shotEffects } from '../../lib/musicVideoShotEffects.js';
+import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../icons';
+import MediaImage from '../MediaImage.jsx';
+import ShotStepper from '../musicVideo/shot/ShotStepper';
+import FilePickerButton from '../ui/FilePickerButton';
+import { failedStillShots } from './filmTakes.js';
+import FilmStillsBatch from './FilmStillsBatch.jsx';
+import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
+
+const time = formatDurationSec;
+const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
+const NO_SHOTS = Object.freeze(new Set());
+const NO_FAILED_STILLS = Object.freeze(new Map());
+
+export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, recording, setRecording, preview, read, blockedShots, posters, onEdit, onOpenEditor, rendering = NO_SHOTS, stills = null }) {
+  const [filter, setFilter] = useState('all');
+  const current = useRef(null);
+  useEffect(() => {
+    const row = current.current;
+    const list = row?.closest('ol');
+    if (!list) return;
+    const bounds = list.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.top < bounds.top) list.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom;
+  }, [shot.sceneId, filter]);
+  // Status counts saved takes only, so the filter, the chip and the library bar agree. Local auditions never count.
+  const statuses = useMemo(() => new Map(scenes.map(item => [item.sceneId, filmShotStatus(item)])), [scenes]);
+  const statusCount = id => scenes.filter(item => statuses.get(item.sceneId) === id).length;
+  const failedStills = useMemo(() => failedStillShots(scenes, rendering, stills?.failed ?? NO_FAILED_STILLS), [scenes, rendering, stills?.failed]);
+  const matches = scenes.filter(item => {
+    const status = statuses.get(item.sceneId);
+    if (filter === 'picture') return status !== 'none';
+    if (filter === 'voice') return item.narration.length || item.dialogue.length;
+    return filter === 'all' || filter === status;
+  });
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
+        <span className="text-[11px] tabular-nums text-port-text-muted">
+          {plural(plan.sections.length, 'scene')} · {plural(scenes.length, 'shot')} · {time(plan.duration)}
+        </span>
+        <ShotStepper
+          scenes={scenes}
+          time={position.t}
+          onSeek={(t) => {
+            const next = scenes.findLast((scene) => scene.startSec <= t);
+            if (next) select(next);
+          }}
+        />
+      </div>
+
+      {scenes.some((scene) => scene.estimated) && (
+        <p className="shrink-0 border-b border-port-warning/30 bg-port-warning/10 px-2 py-1 text-[11px] text-port-warning">
+          Provisional 8s timing on unnoted scenes.
+        </p>
+      )}
+
+      <button type="button" className="port-studio-btn mx-2 my-1" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
+      {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} />}
+      <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
+        <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">All shots ({scenes.length})</option>
+          <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
+          {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
+          <option value="voice">Voice</option>
+        </select>
+      </label>
+      <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
+        {matches.map((item) => {
+          const active = item.sceneId === shot.sceneId;
+          const status = statuses.get(item.sceneId);
+          const fxCount = shotEffects(item, FILM_EFFECT_OPTIONS).length;
+          const hasOwnLook = item.filmLook != null;
+          return (
+            <li key={item.sceneId} className="flex min-w-0 items-center">
+              <button
+                type="button"
+                ref={active ? current : null}
+                onClick={() => select(item)}
+                aria-current={active ? 'true' : undefined}
+                className={`grid min-h-8 min-w-0 flex-1 grid-cols-[auto_auto_1fr_auto] items-center gap-2 px-2 py-1 text-left text-xs transition-colors pointer-coarse:min-h-11 ${
+                  active ? 'bg-port-accent/15 text-port-text' : 'hover:bg-port-border/30 text-port-text'
+                }`}
+              >
+                <span className="grid h-7 w-10 place-items-center overflow-hidden rounded bg-port-bg">
+                  {posters.has(item.sceneId) ? <MediaImage thumbnail src={posters.get(item.sceneId)} loading="lazy" alt="" className="h-full w-full object-cover" /> : <Clapperboard size={14} aria-hidden="true" />}
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-port-accent">{time(item.startSec)}</span>
+                <span className="min-w-0 truncate" title={`${item.sceneId} · ${item.direction || item.heading}`}>
+                  <strong className="font-semibold">{item.sceneId}</strong> · {item.direction || item.heading}
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  {rendering.has(item.sceneId) && (
+                    <Loader2 size={11} className="animate-spin text-port-accent" title="Rendering a still" aria-label="Rendering a still" />
+                  )}
+                  {failedStills.has(item.sceneId) && (
+                    <span className="rounded bg-port-error/15 px-1 text-[10px] text-port-error" title={failedStills.get(item.sceneId).error || 'The still failed'}>
+                      Still failed
+                    </span>
+                  )}
+                  {fxCount > 0 && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-port-accent/15 px-1 text-[10px] text-port-accent" title={`${plural(fxCount, 'effect')}`}>
+                      <Zap size={9} aria-hidden="true" />{fxCount}
+                    </span>
+                  )}
+                  {hasOwnLook && (
+                    <Aperture size={10} className="text-port-accent" title="Custom shot film look" aria-hidden="true" />
+                  )}
+                  {blockedShots.has(item.sceneId) && (
+                    <Box size={10} className="text-port-accent" title="Blocked in 3D" aria-label="Blocked in 3D" />
+                  )}
+                  <span className={`rounded px-1 text-[10px] ${status === 'none' ? 'bg-port-border/40 text-port-text-muted' : status.endsWith('approved') ? 'bg-port-success/15 text-port-success' : 'bg-port-accent/15 text-port-accent'}`}>
+                    {filmShotStatusLabel(status)}
+                  </span>
+                </span>
+              </button>
+              <button type="button" className="port-studio-btn mr-1 shrink-0" onClick={() => onOpenEditor(item)}
+                title="Open shot editor" aria-label={`Review takes for shot ${item.number}`}>
+                <FilmIcon size={13} aria-hidden="true" />{plural(item.takes.length, 'take')}
+              </button>
+            </li>
+          );
+        })}
+        {!matches.length && <li className="p-2 text-xs text-port-text-muted">No shots match this filter.</li>}
+      </ol>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-t border-port-border/60 p-1.5">
+        {lines && (
+          <button type="button" className="port-studio-btn" onClick={() => downloadBlob(lines, 'Read-through.txt', 'text/plain')}>
+            Voice cues
+          </button>
+        )}
+        <FilePickerButton
+          className="port-studio-btn"
+          accept="audio/*"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            preview(0);
+            setRecording(file);
+          }}
+        >
+          Try narration
+        </FilePickerButton>
+        {recording && (
+          <button
+            className="port-studio-btn max-w-full truncate"
+            type="button"
+            title={`Remove ${recording.name}`}
+            onClick={() => { preview(read().t); setRecording(null); }}
+          >
+            Remove {recording.name}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+

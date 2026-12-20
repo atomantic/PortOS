@@ -471,6 +471,14 @@ const submitPreparedVideoGenJob = async (body, uploads, inputs, fableLoomRenderS
   ({ body, prepared } = await prepareVideoSubmissionInputs(continuity.body, uploads, inputs));
   const { backend } = prepared;
   if (backend === VIDEO_GEN_MODE.LOCAL) await requirePinnedVideoModelCache(prepared.effectiveModel);
+  if (backend === VIDEO_GEN_MODE.GROK && body.musicVideo) {
+    // An automated Music Video clip this Grok build is known to refuse is not queued (#24727).
+    const { assertGrokUnattendedClipAllowed } = await import('../imageGen/grokCapability.js');
+    await assertGrokUnattendedClipAllowed({
+      bin: prepared.grok?.grokPath, hasSourceImage: !!prepared.sourceImagePath,
+      operator: grokOperatorRender === true && !mindResearch,
+    });
+  }
   if (body.fableLoom) await applyFableLoomConditioning({ body, prepared, backend, renderSettings: fableLoomRenderSettings });
 
   const { performance, localPerformanceParams, performanceParams } = await preparePerformanceSubmission({ body, prepared, backend, inputs });

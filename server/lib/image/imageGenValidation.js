@@ -178,6 +178,8 @@ export const generateSchema = z.object({
     fromFrame: z.boolean().optional(),
     refine: z.boolean().optional(),
     includeReferences: z.boolean().optional(),
+    // false leaves the slot's last-take note out of this render (#24704); absent sends it.
+    takeNote: z.boolean().optional(),
     greyboxImageId: galleryImageFilenameSchema('greybox capture').optional(),
     greyboxBlockingImageId: galleryImageFilenameSchema('greybox blocking capture').optional(),
     // The frame a from-frame or refine reworks, when the caller did not put it
