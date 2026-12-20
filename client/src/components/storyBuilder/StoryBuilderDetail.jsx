@@ -98,7 +98,6 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
       <div className="flex-1 min-h-0 overflow-hidden">
         <div className="max-w-5xl mx-auto w-full min-w-0 min-h-0 h-full flex flex-col p-3">
         {readNotice}
-        <RecordThreadsStrip kind="story-builder" id={session.id} label={session.title} className="mb-3" />
 
         {/* Live runs — own kickoffs and ones adopted after a reload / second tab —
             stay visible whichever step is open, with a way back to the step. */}
@@ -276,6 +275,8 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                 onSessionFields={applySessionFields}
                 onUniverseUpdate={setUniverse}
               />
+              {/* After the step panel so the persistent stage keeps its height. */}
+              <RecordThreadsStrip kind="story-builder" id={session.id} label={session.title} className="mt-4" />
             </div>
           </TabPanel>
         </div>
