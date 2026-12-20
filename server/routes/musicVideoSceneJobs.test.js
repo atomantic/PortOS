@@ -134,9 +134,9 @@ describe('POST /scene-jobs/retry-failed', () => {
     expect((await request(app).post('/api/music-video/p1/scene-jobs/retry-failed')).body).toEqual({ retried: 1, skipped: 0, failed: 0 });
   });
 
-  it('retries only the newest of two failures for one shot slot and drops the older archived row', async () => {
-    seed('older', { kind: 'video', completedAt: '2026-12-01T10:05:00.000Z' });
-    seed('newer', { kind: 'video', completedAt: '2026-12-01T10:20:00.000Z' });
+  it('retries only the newest of two failed renders for one shot slot and drops the older archived row', async () => {
+    seed('older', { completedAt: '2026-12-01T10:05:00.000Z' });
+    seed('newer', { completedAt: '2026-12-01T10:20:00.000Z' });
     const res = await request(app).post('/api/music-video/p1/scene-jobs/retry-failed');
     expect(res.body).toEqual({ retried: 1, skipped: 1, failed: 0 });
     expect(enqueueJob).toHaveBeenCalledTimes(1);
