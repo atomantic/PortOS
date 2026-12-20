@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { catalogModuleNames, discoverSearchDirs, serviceSummaryProblems, summaryProblems, SUMMARY_MAX } from '../../../../scripts/lib-catalog.js';
 
 // The module catalog (`node scripts/lib-catalog.js <term>`) is derived from each module's header, so a
@@ -10,6 +11,29 @@ import { catalogModuleNames, discoverSearchDirs, serviceSummaryProblems, summary
 const problemsFor = (root) => discoverSearchDirs(root)
   .filter((dir) => catalogModuleNames(dir, root).length)
   .flatMap((dir) => summaryProblems(dir, root));
+
+const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
+const README_PREFIX_LENGTH = 20;
+const README_ROOTS = ['server/services', 'server/lib', 'client/src'];
+
+// A scripted edit once prepended the same table row to every line of a module README, so each one must
+// open with a heading and never repeat one line prefix across more than half of its lines.
+const readmeProblems = (relPath, text) => {
+  const problems = [];
+  if (!text.startsWith('# ')) problems.push(`${relPath}: must start with a "# " heading`);
+  const lines = text.split('\n').filter((line) => line.trim().length >= README_PREFIX_LENGTH);
+  const counts = new Map();
+  for (const line of lines) {
+    const prefix = line.slice(0, README_PREFIX_LENGTH);
+    counts.set(prefix, (counts.get(prefix) || 0) + 1);
+  }
+  const [prefix, count] = [...counts].sort((a, b) => b[1] - a[1])[0] || [];
+  if (count > lines.length / 2) problems.push(`${relPath}: line prefix "${prefix}" repeats on ${count} of ${lines.length} lines`);
+  return problems;
+};
+
+const trackedModuleReadmes = (root) => execFileSync('git', ['ls-files', '-z', '--', ...README_ROOTS.map((dir) => `${dir}/**/README.md`)], { cwd: root, encoding: 'utf8' })
+  .split('\0').filter(Boolean);
 
 describe('module summaries', () => {
   it(`opens every catalog module with a summary paragraph of at most ${SUMMARY_MAX} characters`, () => {
@@ -60,5 +84,21 @@ describe('module summaries', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('keeps every tracked module README headed and free of a repeated line prefix', () => {
+    const readmes = trackedModuleReadmes(REPO_ROOT);
+    expect(readmes.length).toBeGreaterThan(0);
+    expect(readmes.flatMap((rel) => readmeProblems(rel, readFileSync(join(REPO_ROOT, rel), 'utf8')))).toEqual([]);
+  });
+
+  it('flags a README with a stray prefix on every line or no heading, and accepts a normal folder table', () => {
+    const stray = '| `bundles/` | Bundle documents for project export and import. |';
+    const garbled = [`${stray}# Title`, stray, `${stray}Prose line one.`, `${stray}| Directory | Scope |`].join('\n');
+    const found = readmeProblems('x/README.md', garbled);
+    expect(found).toHaveLength(2);
+    expect(found[0]).toContain('must start with a "# " heading');
+    expect(found[1]).toContain('repeats on 4 of 4 lines');
+    expect(readmeProblems('x/README.md', '# Title\n\nProse that explains the folder layout.\n\n| Directory | Scope |\n| --- | --- |\n| `a/` | Alpha things go here. |\n| `b/` | Beta things go here. |\n')).toEqual([]);
   });
 });
