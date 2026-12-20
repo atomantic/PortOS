@@ -811,6 +811,19 @@ describe('library snapshot pages', () => {
     expect((await local.listWorksPage({ q: 'AUTUMN' })).items.map(item => item.kind)).toEqual(['essay']);
   });
 
+  it('filters by status before paging: active excludes complete and archived', async () => {
+    const drafting = await createWork({ title: 'Drafting', kind: 'screenplay' });
+    const done = await createWork({ title: 'Done', kind: 'screenplay' });
+    const shelved = await createWork({ title: 'Shelved', kind: 'screenplay' });
+    await updateWork(done.id, { status: 'complete' });
+    await updateWork(shelved.id, { status: 'archived' });
+    const titles = async status => (await local.listWorksPage({ status, sort: 'title' })).items.map(item => item.title);
+    expect(await titles('active')).toEqual([drafting.title]);
+    expect(await titles('complete')).toEqual(['Done']);
+    expect(await titles('complete,archived')).toEqual(['Done', 'Shelved']);
+    expect((await local.listWorksPage({ status: 'archived' })).total).toBe(1);
+  });
+
   it('holds membership across equal timestamps, edits, inserts and deletions; expires with restart guidance', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));

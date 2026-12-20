@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import SetupStage from './SetupStage.jsx';
 
+// The linked track's provenance read is out of scope here: leave it pending.
+vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({ ...(await importOriginal()), getTrack: vi.fn(() => new Promise(() => {})) }));
 vi.mock('../../songs/MidiVisualization.jsx', () => ({ default: () => null }));
 vi.mock('../CompositionPreviewPlayer.jsx', () => ({ default: ({ lyrics, seekRequest }) => <div data-testid="playthrough" data-seek={JSON.stringify(seekRequest)}>{lyrics ? 'lyrics' : 'document'}</div> }));
 

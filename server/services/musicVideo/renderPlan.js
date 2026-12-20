@@ -276,13 +276,14 @@ async function prepareFootageProbes(footage, getHistoryMap, probeCache, roughCut
 // in scene order. Neither needs footage: a still needs its selected reference
 // frame (404 MISSING_STILLS when it is gone), and both need an authored span
 // (422 UNTIMED_SECTIONS), since there is no clip to take a length from.
-export async function resolveSceneClips(project, { layered = false, stillForMissingClip = false, sceneId = null, getHistoryMap = loadRenderHistory, probeCache = newProbeCache(), roughCut = null } = {}) {
-  // A draft shows a footage shot that has no clip yet as its still (layered renders only).
+export async function resolveSceneClips(project, { layered = false, stillForMissingClip = false, sceneId = null, getHistoryMap = loadRenderHistory, probeCache = newProbeCache(), roughCut = null, report = null } = {}) {
+  // A draft shows a footage shot that has no clip yet as its still, footage or composed.
+  // `report` (a draft's problems list) also hears of each stand-in and each shot left as a gap.
   const allScenes = Array.isArray(project.scenes) ? project.scenes : [];
   const sourceScenes = roughCut?.sourceScenes || allScenes;
   const playableId = (s) => scenePlayableClipId(s, sourceScenes);
   const standIn = (s) => {
-    if (!stillForMissingClip || !layered || playableId(s)) return false;
+    if (!stillForMissingClip || playableId(s)) return false;
     const resolved = resolveSourceTake(s, sourceScenes);
     return Boolean(resolved?.referenceImageId || s.referenceImageId) && sceneVisualLayer(s, { layered }) === 'footage';
   };
@@ -291,6 +292,12 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .filter((s) => s && (!sceneId || s.sceneId === sceneId) && (roughCut || playableId(s) || sceneVisualLayer(s, { layered }) !== 'footage' || standIn(s)));
   if (roughCut && !scenes.length) return [];
+  if (report) {
+    const kept = new Set(scenes);
+    for (const s of allScenes) {
+      if (s && (!sceneId || s.sceneId === sceneId) && !kept.has(s)) report.push({ sceneId: s.sceneId, kind: 'missing' });
+    }
+  }
   if (scenes.length === 0) {
     throw new ServerError('No scene videos to render — generate at least one scene clip first', {
       status: 400, code: 'NO_SCENE_CLIPS',
@@ -330,6 +337,11 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
         else if (reason !== 'untimed') roughCut.problems.push({ sceneId: scene.sceneId, reason: 'untimed' });
         continue;
       }
+    }
+    if (report && layer === 'still' && standIn(scene)) {
+      // A stand-in that cannot be drawn (no timed span, still gone) leaves a gap, not a refusal.
+      report.push({ sceneId: scene.sceneId, kind: cut.clip ? 'still' : 'missing' });
+      if (!cut.clip) continue;
     }
     if (cut.clip) clips.push(withMirror(withCameraPicture(cut.clip, played, project), played));
     else problems[cut.problem].push(scene);
@@ -557,17 +569,27 @@ async function planRenderPicture(project, { composed, draft, roughCut = null }) 
   // Still/card-only renders can proceed without a video history file.
   let history;
   const getHistoryMap = () => (history ??= loadRenderHistory());
-  const clipOptions = { layered: composed, stillForMissingClip: draft, getHistoryMap, probeCache: newProbeCache(), roughCut };
+  // A draft reports what it held or stood in for instead of refusing (a final still refuses).
+  const report = draft && !roughCut ? [] : null;
+  const clipOptions = { layered: composed, stillForMissingClip: draft, getHistoryMap, probeCache: newProbeCache(), roughCut, report };
   const coldOpen = await resolveColdOpenClips(project, clipOptions);
   const rawClips = await resolveSceneClips(song, clipOptions);
   const gridDecision = project.audioAnalysis?.gridDecision;
   // #14240: an untrustworthy automatic grid must not move cuts either.
   const beats = gridDecision === 'ignore' ? [] : project.audioAnalysis?.beats;
-  const snapped = beatSnapClips(rawClips, beats, { scenes: song.scenes });
+  let snapped = beatSnapClips(rawClips, beats, { scenes: song.scenes });
+  let coldOpenPlan = coldOpen;
   // #8964: a new (non-looping) shot must never silently repeat footage to
   // fill its span. Refuse the render and name the shots that need a trim,
   // a continuation, a replacement clip, an explicit loop, or a held last frame.
-  if (!roughCut) assertClipCoverage(project, [...(coldOpen?.clips || []), ...snapped]);
+  if (report) {
+    // A draft holds the last frame of a short clip for the shortfall.
+    const held = new Map(findCoverageShortfalls([...(coldOpen?.clips || []), ...snapped]).map((entry) => [entry.sceneId, entry]));
+    const hold = (clip) => (held.has(clip.sceneId) && !clip.layer ? { ...clip, holdLastFrame: true } : clip);
+    snapped = snapped.map(hold);
+    if (coldOpen) coldOpenPlan = { ...coldOpen, clips: coldOpen.clips.map(hold) };
+    report.push(...[...held.values()].map(({ sceneId, shortBySec }) => ({ sceneId, kind: 'held', shortBySec })));
+  } else if (!roughCut) assertClipCoverage(project, [...(coldOpen?.clips || []), ...snapped]);
   // #9290: an intercut project re-cuts the covered shots on the song's energy
   // and sung words, reusing cutaway footage — no extra generation.
   // Lazy: only an intercut project loads the re-cutter.
@@ -585,7 +607,7 @@ async function planRenderPicture(project, { composed, draft, roughCut = null }) 
       loudTierEverywhere: usesLoudTierEverywhere(project),
     })
     : snapped;
-  return { clips, coldOpen };
+  return { clips, coldOpen: coldOpenPlan, ...(report ? { problems: report } : {}) };
 }
 
 function assertClipCoverage(project, clips) {
@@ -604,14 +626,14 @@ function assertClipCoverage(project, clips) {
  * none of them has anything to show yet. Never beat-snapped: there is no song
  * under it.
  */
-export async function resolveColdOpenClips(project, { layered = false, stillForMissingClip = false, getHistoryMap, probeCache, roughCut } = {}) {
+export async function resolveColdOpenClips(project, { layered = false, stillForMissingClip = false, getHistoryMap, probeCache, roughCut, report = null } = {}) {
   const plan = coldOpenPlan(project);
   if (!plan.length) return null;
   // Each shot is laid on a span of its own length so the shared resolver and
   // span honoring treat it like any authored shot.
   const scenes = plan.map(({ scene, preMusic }, order) => ({ ...scene, order, startSec: 0, endSec: preMusic.durationSec, beatAligned: true }));
   const shadow = { ...project, scenes };
-  const resolved = await resolveSceneClips(shadow, { layered, stillForMissingClip, getHistoryMap, probeCache, roughCut }).catch((err) => {
+  const resolved = await resolveSceneClips(shadow, { layered, stillForMissingClip, getHistoryMap, probeCache, roughCut, report }).catch((err) => {
     if (err?.code === 'NO_SCENE_CLIPS') return [];
     throw err;
   });

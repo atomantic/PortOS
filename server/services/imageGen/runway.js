@@ -168,7 +168,7 @@ async function runRunway(job, jobId, {
     });
     if (job.status === 'complete') void autoDeleteHostedCopy('runway', 'image', meta.filename, { apiKey });
   } catch (err) {
-    await runner.failRun(job, entry, `Runway image generation failed: ${err?.message || err}`);
+    await runner.failRun(job, entry, `Runway image generation failed: ${err?.message || err}`, err);
   }
 }
 

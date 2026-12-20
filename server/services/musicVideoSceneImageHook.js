@@ -87,9 +87,8 @@ const hook = createMediaJobImageHook({
   },
   // A render that FAILED (a cancel is not a failure) is recorded on the scene
   // so the board can say which scene failed and why, including after a reload.
-  // An end-frame render's failure is only toasted: the scene's failure chip
-  // retries the start frame, which is not what failed.
-  onTerminal: (ctx, status, job) => (job?.params?.musicVideo?.slot === 'end' ? undefined : recordSceneLastFailure(ctx, status, job, 'image')),
+  // An end-frame failure is tagged `slot: 'end'` so its Retry renders that frame.
+  onTerminal: (ctx, status, job) => recordSceneLastFailure(ctx, status, job, 'image'),
 });
 
 /**

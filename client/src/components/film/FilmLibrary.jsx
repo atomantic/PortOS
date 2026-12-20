@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { ArrowRight, ArrowUpRight, BookOpen, ChevronRight, Clapperboard, Clock3, Film, PencilLine, Search, X } from '../icons';
+import { ArrowRight, ArrowUpRight, BookOpen, ChevronRight, Clapperboard, Clock3, Film, PencilLine } from '../icons';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import SearchField from '../ui/SearchField';
 import MediaImage from '../MediaImage.jsx';
 import { KIND_LABELS, STATUS_LABELS } from '../writers-room/labels.js';
 import useWritingLibrary from '../../hooks/useWritingLibrary';
 import useCancelableDebounce from '../../hooks/useCancelableDebounce';
+import useUrlParams from '../../hooks/useUrlParams';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
 import { filmScript, filmShotStatus } from '../../lib/filmScript.js';
@@ -13,6 +15,16 @@ import { formatDateShort, formatDurationSec, plural, formatCount } from '../../l
 import { safeReadJsonStorage } from '../../lib/safeStorage.js';
 
 const events = [];
+
+// Library filters live in the URL so opening a film and pressing Back restores them. A missing
+// parameter means the default: screenplays, still in progress, most recently updated.
+const STATUS_FILTERS = {
+  'in-progress': { label: 'In progress', status: 'active' },
+  completed: { label: 'Completed', status: 'complete' },
+  archived: { label: 'Archived', status: 'archived' },
+  all: { label: 'All statuses', status: undefined },
+};
+const ALL_KINDS = 'all';
 const filmPath = work => `/film/${encodeURIComponent(work.id)}`;
 
 // Only the featured project needs a body. The rest of the library stays on
@@ -98,29 +110,40 @@ function ProjectRow({ work }) {
 }
 
 export default function FilmLibrary() {
-  const [term, setTerm] = useState('');
-  const [q, setQuery] = useState('');
-  const [sort, setSort] = useState('recent');
-  const [kind, setKind] = useState('screenplay');
+  const [params, updateParams] = useUrlParams();
+  const q = params.get('q') || '';
+  const requestedKind = params.get('kind');
+  const kind = requestedKind === ALL_KINDS ? '' : Object.hasOwn(KIND_LABELS, requestedKind) ? requestedKind : 'screenplay';
+  const sort = params.get('sort') === 'title' ? 'title' : 'recent';
+  const statusKey = Object.hasOwn(STATUS_FILTERS, params.get('status')) ? params.get('status') : 'in-progress';
+  const [term, setTerm] = useState(q);
   const [schedule, cancel] = useCancelableDebounce();
   const [last] = useState(() => safeReadJsonStorage('film.lastShot'));
-  const library = useWritingLibrary({ kind: kind || undefined, q: q || undefined, sort });
+  const library = useWritingLibrary({ kind: kind || undefined, q: q || undefined, sort, status: STATUS_FILTERS[statusKey].status });
+  // Back/forward or "Browse all writing" change the URL query without typing.
+  useEffect(() => { setTerm(prev => (prev.trim() === q ? prev : q)); }, [q]);
+  const changeTerm = value => { setTerm(value); schedule(() => updateParams({ q: value.trim() }, { replace: true }), 220); };
   const empty = library.loaded && !library.items.length && !library.error;
-  const initial = !term && !q && kind === 'screenplay' && sort === 'recent';
+  const initial = !term && !q && kind === 'screenplay' && sort === 'recent' && statusKey === 'in-progress';
   const feature = initial && (library.items.find(item => item.id === last?.work) || library.items[0]);
   return <div className="film-library mx-auto max-w-7xl">
     {feature && <FeaturedFilm key={feature.id} work={feature} resume={last?.work === feature.id ? last : null} />}
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="mr-auto flex items-center gap-2 text-lg font-semibold">Projects {library.total != null && <span className="film-count">{formatCount(library.total)}</span>}</h2>
-      <div className="film-search"><Search size={16} /><input id="film-query" type="text" maxLength={300} aria-label="Search projects" placeholder="Search titles"
-        value={term} onChange={event => { const value = event.target.value; setTerm(value); schedule(() => setQuery(value.trim()), 220); }} />
-        {term && <button type="button" className="grid place-items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="Clear search" onClick={() => { cancel(); setTerm(''); setQuery(''); }}><X size={15} /></button>}
+      <div className="min-w-40 flex-1 sm:w-64 sm:flex-none">
+        <SearchField label="Search projects" placeholder="Search titles" value={term} onChange={value => {
+          if (value) changeTerm(value);
+          else { cancel(); setTerm(''); updateParams({ q: null }, { replace: true }); }
+        }} />
       </div>
-      <select className="film-field" aria-label="Project type" value={kind} onChange={e => setKind(e.target.value)}>
-        <option value="screenplay">Screenplays</option><option value="">All writing</option>
+      <select className="film-field" aria-label="Project type" value={kind || ALL_KINDS} onChange={e => updateParams({ kind: e.target.value === 'screenplay' ? null : e.target.value })}>
+        <option value="screenplay">Screenplays</option><option value={ALL_KINDS}>All writing</option>
         {Object.entries(KIND_LABELS).filter(([key]) => key !== 'screenplay').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <select className="film-field" aria-label="Sort projects" value={sort} onChange={e => setSort(e.target.value)}>
+      <select className="film-field" aria-label="Project status" value={statusKey} onChange={e => updateParams({ status: e.target.value === 'in-progress' ? null : e.target.value })}>
+        {Object.entries(STATUS_FILTERS).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
+      </select>
+      <select className="film-field" aria-label="Sort projects" value={sort} onChange={e => updateParams({ sort: e.target.value === 'recent' ? null : e.target.value })}>
         <option value="recent">Last updated</option><option value="title">Title A–Z</option>
       </select>
     </div>
@@ -131,7 +154,7 @@ export default function FilmLibrary() {
     {empty && <div className="film-panel py-10 text-center">
       <Clapperboard className="mx-auto mb-3 text-port-text-muted" size={32} />
       <h3 className="font-medium">{initial ? 'Start a screenplay or adapt existing writing' : 'No matching projects'}</h3>
-      <button type="button" className="film-btn mt-4" onClick={() => { cancel(); setTerm(''); setQuery(''); setKind(''); }}>Browse all writing</button>
+      <button type="button" className="film-btn mt-4" onClick={() => { cancel(); setTerm(''); updateParams({ q: null, kind: ALL_KINDS, status: 'all' }); }}>Browse all writing</button>
     </div>}
     {(library.hasMore || library.loading || library.error) && <InfiniteScrollFooter hasMore={library.hasMore} loading={library.loading} error={library.error}
       onLoadMore={library.error?.code === 'CURSOR_EXPIRED' ? library.reload : library.loadMore} />}

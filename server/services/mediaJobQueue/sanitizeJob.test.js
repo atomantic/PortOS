@@ -324,4 +324,14 @@ describe('sanitizeJob', () => {
     expect(running).not.toHaveProperty('peerHold');
     expect(running.statusMsg).toBe('Starting');
   });
+
+  it('projects a provider lane hold and drops one that fails its schema', () => {
+    const hold = { id: '3f2b8c1e-5a4d-4e9b-8c1f-0a1b2c3d4e5f', scope: 'lane', lane: 'cloud:image:grok', kind: 'image', mode: 'grok',
+      classification: 'auth-required', cause: 'not logged in', heldAt: '2026-12-20T00:00:00.000Z', signature: 'never-projected' };
+    const projected = sanitizeJob({ id: 'example', kind: 'image', status: 'queued', params: { mode: 'grok' }, hold: { ...hold, heldJobCount: 3 } });
+    expect(projected.hold).toMatchObject({ scope: 'lane', lane: 'cloud:image:grok', classification: 'auth-required', heldJobCount: 3 });
+    expect(projected.hold).not.toHaveProperty('signature');
+    const damaged = sanitizeJob({ id: 'example', kind: 'image', status: 'queued', params: { mode: 'grok' }, hold: { ...hold, classification: 'invented' } });
+    expect(damaged).not.toHaveProperty('hold');
+  });
 });

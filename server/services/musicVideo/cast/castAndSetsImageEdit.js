@@ -4,17 +4,22 @@ import { randomUUID } from 'node:crypto';
 import { buildCastSetsImageEditPrompt } from '../../../lib/musicVideo/musicVideoCastSetsImageEdit.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
-import { castSetsInspectionInputs, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
+import { castSetsInspectionInputs, castSetsImageEditInputs, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { mutateProjectRecord } from '../projects.js';
 import { requireProject } from '../requireProject.js';
 import { findProductionRun, reserveProductionStep, settleProductionStep } from '../production/production.js';
 
 const editError = (message) => new ServerError(message, { status: 409, code: 'CAST_SETS_EDIT_STALE' });
 const editable = (stage) => stage && stage.source !== 'catalog' && !stage.feedbackRenderPlan && ['review', 'approved'].includes(stage.status);
-const currentCandidate = (stage, key, id) => {
+const ownEdit = (stage, key, id) => {
   const edit = stage?.images?.[key]?.edit;
-  return edit?.requestId === id && stage.revision === edit.revision
-    && sameCastSetsInspectionInputs(edit.inputs, castSetsInspectionInputs(stage, key)) ? edit : null;
+  return edit?.requestId === id ? edit : null;
+};
+/** An edit is current while its own slot is unchanged; another slot's accept bumps the stage revision without staling it. */
+const slotUnchanged = (stage, key, edit) => sameCastSetsInspectionInputs(edit.inputs, castSetsImageEditInputs(stage, key));
+const currentCandidate = (stage, key, id) => {
+  const edit = ownEdit(stage, key, id);
+  return edit && slotUnchanged(stage, key, edit) ? edit : null;
 };
 const withEdit = (project, key, edit) => ({ ...project, castAndSets: { ...project.castAndSets,
   images: { ...project.castAndSets.images, [key]: { ...project.castAndSets.images[key], edit } } } });
@@ -55,8 +60,8 @@ export async function requestCastSetsImageEdit(projectId, input, deps) {
   const modelInput = withRenderer(await deps.previewPrompt({ params, mode: route.mode, settings }), route);
   const reserved = await mutateProjectRecord(projectId, (current) => {
     const live = current.castAndSets;
-    if (!editable(live) || live.revision !== input.revision
-      || !sameCastSetsInspectionInputs(castSetsInspectionInputs(stage, input.key), castSetsInspectionInputs(live, input.key))) throw editError('This image changed. Refresh the check-in before editing it.');
+    if (!editable(live)
+      || !sameCastSetsInspectionInputs(castSetsImageEditInputs(stage, input.key), castSetsImageEditInputs(live, input.key))) throw editError('This image changed. Refresh the check-in before editing it.');
     if (live.images[input.key].edit?.status === 'queued' && live.images[input.key].edit.processId === processId) {
       throw editError('An edit of this image is already rendering. Discard it before requesting another.');
     }
@@ -71,7 +76,7 @@ export async function requestCastSetsImageEdit(projectId, input, deps) {
       productionRunId = run.id;
       productionStepKey = reserved.step.key;
     }
-    const edit = { requestId, processId, revision: live.revision, inputs: castSetsInspectionInputs(live, input.key),
+    const edit = { requestId, processId, revision: live.revision, inputs: castSetsImageEditInputs(live, input.key),
       instruction: input.instruction, ...composed, modelInput, status: 'queued', jobId: null, imageId: null, error: null,
       productionRunId, productionStepKey };
     return { project: withEdit(next, input.key, edit), edit };
@@ -98,7 +103,8 @@ export async function requestCastSetsImageEdit(projectId, input, deps) {
 export async function settleCastSetsImageEdit({ projectId, key, editRequestId, jobId, filename, error, status, productionRunId, productionStepKey }, publish) {
   const out = await mutateProjectRecord(projectId, (current) => {
     if (current.castAndSets?.source === 'catalog') return { project: current, changed: false };
-    const candidate = currentCandidate(current.castAndSets, key, editRequestId);
+    const queued = ownEdit(current.castAndSets, key, editRequestId);
+    const candidate = queued && slotUnchanged(current.castAndSets, key, queued) ? queued : null;
     const available = filename && resolveGalleryImage(filename);
     let next = current;
     const step = productionRunId ? (current.productionRuns || []).find((run) => run.id === productionRunId)?.steps?.find((step) => step.key === productionStepKey) : null;
@@ -106,7 +112,9 @@ export async function settleCastSetsImageEdit({ projectId, key, editRequestId, j
       next = settleProductionStep(next, productionRunId, productionStepKey, {
         status: available ? 'completed' : status === 'canceled' ? 'canceled' : 'failed', jobId, error: error || (filename && !available ? 'Image edit output is missing' : null) }).project;
     }
-    if (!candidate || candidate.status !== 'queued' || (candidate.jobId && candidate.jobId !== jobId)) return { project: next, changed: next !== current };
+    if (!queued || queued.status !== 'queued' || (queued.jobId && queued.jobId !== jobId)) return { project: next, changed: next !== current };
+    // The slot changed while this edit rendered (e.g. another image was chosen): fail it instead of leaving it queued forever.
+    if (!candidate) return { project: withEdit(next, key, { ...queued, jobId, status: 'failed', imageId: null, error: 'The image changed while this edit rendered.' }), changed: true };
     return { project: withEdit(next, key, { ...candidate, jobId, status: available ? 'done' : 'failed', imageId: available ? filename : null,
       error: available ? null : 'The image edit failed or its output is missing. Try again.' }), changed: true };
   });
@@ -124,16 +132,34 @@ export async function discardCastSetsImageEdit(projectId, { key, requestId }, pu
   return { project: out.project };
 }
 
-export async function acceptCastSetsImageEdit(projectId, { key, requestId }, processId) {
+/**
+ * The plan entry a later rebuild will carry for this slot: key notes (the edit
+ * instruction included) feed the prompt as `Revision: …`, so storing it keeps
+ * the accepted slot out of every later render comparison (#24571).
+ */
+async function rebuiltEditItem(projectId, key, requestId, planFor) {
+  const project = await requireProject(projectId);
+  const stage = project.castAndSets;
+  const edit = currentCandidate(stage, key, requestId);
+  if (!edit || !stage?.direction) return null;
+  const keyNotes = { ...stage.keyNotes, [key]: [...(stage.keyNotes?.[key] || []), edit.instruction].slice(-CAST_SETS_MAX_KEY_NOTES) };
+  const { plan } = await planFor({ ...project, castAndSets: { ...stage, keyNotes } }, stage.direction);
+  return plan[key] ? { item: plan[key], basis: JSON.stringify(stage.keyNotes?.[key] || []) } : null;
+}
+
+/** `planFor(project, direction)` is the dispatcher's `currentImagePlan`; it is injected because the dispatcher imports this module. */
+export async function acceptCastSetsImageEdit(projectId, { key, requestId }, processId, planFor = null) {
+  const rebuilt = planFor ? await rebuiltEditItem(projectId, key, requestId, planFor) : null;
   return mutateProjectRecord(projectId, (current) => {
     const stage = current.castAndSets;
     const edit = currentCandidate(stage, key, requestId);
     if (!editable(stage) || edit?.status !== 'done' || !resolveGalleryImage(edit.imageId)) throw editError('This edit or its source changed. Render and review a new edit.');
+    if (rebuilt && rebuilt.basis !== JSON.stringify(stage.keyNotes?.[key] || [])) throw editError('This image changed. Refresh the check-in before accepting the edit.');
     const old = stage.images[key];
     const revision = stage.revision + 1;
     // `updatedAt` is when this slot took its image: a frame rendered before it did not use it (#16473).
     const image = { ...old, edit: null, imageId: edit.imageId, jobId: edit.jobId, status: 'done', error: null, updatedAt: new Date().toISOString(),
-      inspection: null, inspectionAcknowledgement: null,
+      pinned: 'edit', inspection: null, inspectionAcknowledgement: null,
       history: [...(old.history || []).filter((id) => id !== old.imageId), old.imageId].slice(-CAST_SETS_MAX_IMAGE_HISTORY),
       submittedRevision: revision, submittedPrompt: edit.modelInput.sentPrompt, promptAdditions: edit.modelInput.promptAdditions || [], submittedPromptTruncated: false,
       submittedReferences: [{ kind: 'image', filename: old.imageId }], submittedReferencesTruncated: false };
@@ -141,7 +167,7 @@ export async function acceptCastSetsImageEdit(projectId, { key, requestId }, pro
       productionRunId: edit.productionRunId,
       approvedAt: null, approvedInputs: null, approvedValues: null,
       images: { ...stage.images, [key]: image },
-      plan: { ...stage.plan, [key]: { ...stage.plan[key], prompt: `${stage.plan[key].prompt}\n\nAccepted image edit (overrides conflicting details): ${edit.instruction}` } },
+      plan: { ...stage.plan, [key]: rebuilt?.item || stage.plan[key] },
       keyNotes: { ...stage.keyNotes, [key]: [...(stage.keyNotes?.[key] || []), edit.instruction].slice(-CAST_SETS_MAX_KEY_NOTES) },
       changeSummary: { revision, changes: [`Edited ${stage.plan[key].label || key} image`], rerendered: [key], at: new Date().toISOString() } };
     return { project: { ...current, castAndSets: next }, stage: next };

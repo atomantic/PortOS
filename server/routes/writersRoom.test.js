@@ -146,6 +146,17 @@ describe('writersRoom routes', () => {
       expect(svc.listWorksPage).toHaveBeenCalledWith({ limit: 50, offset: 0, kind: 'screenplay', q: 'seaside', sort: 'title' });
     });
 
+    it('validates the status filter and forwards it to the library page', async () => {
+      const path = '/api/writers-room/works';
+      expect((await request(app).get(path + '?status=bogus')).status).toBe(400);
+      expect((await request(app).get(path + '?status=active,complete')).status).toBe(400);
+      svc.listWorksPage.mockResolvedValue({ items: [], total: 0, nextCursor: null });
+      expect((await request(app).get(path + '?status=active')).status).toBe(200);
+      expect(svc.listWorksPage).toHaveBeenLastCalledWith({ limit: 50, offset: 0, status: 'active' });
+      expect((await request(app).get(path + '?status=complete,archived')).status).toBe(200);
+      expect(svc.listWorksPage).toHaveBeenLastCalledWith({ limit: 50, offset: 0, status: 'complete,archived' });
+    });
+
     it('GET /works returns a bounded envelope when pagination is requested', async () => {
       svc.listWorksPage.mockResolvedValueOnce({ items: [{ id: 'wr-work-1' }, { id: 'wr-work-2' }], total: 5, limit: 2, offset: 1, nextCursor: 'cursor' });
       const r = await request(app).get('/api/writers-room/works?limit=2&offset=1');

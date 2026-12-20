@@ -702,3 +702,32 @@ describe('MediaJobsQueue — video-erase jobs', () => {
     expect(screen.getByRole('button', { name: 'Clear failed / canceled' })).toBeInTheDocument();
   });
 });
+
+describe('MediaJobsQueue — hosted provider lane holds', () => {
+  const laneHold = { id: 'grok-image-hold', scope: 'lane', lane: 'cloud:image:grok', kind: 'image', mode: 'grok',
+    classification: 'tool-unavailable', cause: 'image_edit tool is not available', heldJobCount: 2 };
+
+  it('shows the lane, its failure class and a Resume that clears it in the Render Queue', async () => {
+    listQueueMediaJobs.mockResolvedValue([]);
+    listMediaVideoHolds.mockResolvedValue([laneHold]);
+    const user = userEvent.setup();
+    render(<MediaJobsQueue />);
+    expect(await screen.findByText('2 grok image jobs held')).toBeInTheDocument();
+    expect(screen.getByText('Provider tool unavailable')).toBeInTheDocument();
+    expect(screen.getByText('image_edit tool is not available')).toBeInTheDocument();
+    expect(screen.getByText(/Repair the provider, then resume/)).toBeInTheDocument();
+    resumeMediaVideoHold.mockResolvedValue({ resumed: true });
+    listMediaVideoHolds.mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(screen.queryByText('2 grok image jobs held')).not.toBeInTheDocument());
+    expect(resumeMediaVideoHold).toHaveBeenCalledWith('grok-image-hold', { silent: true });
+  });
+
+  it('keeps another kind\'s lane hold out of the video queue but shows its own', async () => {
+    listQueueMediaJobs.mockResolvedValue([]);
+    listMediaVideoHolds.mockResolvedValue([laneHold, { ...laneHold, id: 'grok-video-hold', lane: 'cloud:video:grok', kind: 'video', heldJobCount: 1 }]);
+    render(<MediaJobsQueue kind="video" />);
+    expect(await screen.findByText('1 grok video job held')).toBeInTheDocument();
+    expect(screen.queryByText('2 grok image jobs held')).not.toBeInTheDocument();
+  });
+});

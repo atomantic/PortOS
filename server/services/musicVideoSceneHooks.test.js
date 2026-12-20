@@ -484,6 +484,27 @@ describe('music-video scene completion hooks → takes', () => {
       expect(emitted.find((e) => e.event === 'scene-video').lastFailure).toBeNull();
     });
 
+    it('an end-frame failure is recorded with its slot; only an end-frame take retires it', async () => {
+      await projects.updateScene(project.id, scene.sceneId, { referenceImageId: 'start.png' });
+      const endJob = { ...imageJob(project.id, scene.sceneId, 'sketch.png'), status: 'failed', error: 'sketch broke' };
+      endJob.params.musicVideo.slot = 'end';
+      mediaJobEvents.emit('failed', endJob);
+      await waitFor(() => emitted.some((e) => e.event === 'scene-failure'));
+      expect(emitted.find((e) => e.event === 'scene-failure').lastFailure).toMatchObject({ lane: 'image', slot: 'end', error: 'sketch broke' });
+      expect((await sceneOf(project.id, scene.sceneId)).lastFailure).toMatchObject({ lane: 'image', slot: 'end' });
+
+      // A start-frame take does not retire an end-frame failure.
+      mediaJobEvents.emit('completed', imageJob(project.id, scene.sceneId, 'frame-2.png'));
+      await waitFor(() => emitted.some((e) => e.event === 'scene-image' && e.takeId));
+      expect((await sceneOf(project.id, scene.sceneId)).lastFailure).toMatchObject({ slot: 'end', error: 'sketch broke' });
+
+      const endDone = imageJob(project.id, scene.sceneId, 'sketch.png');
+      endDone.params.musicVideo.slot = 'end';
+      mediaJobEvents.emit('completed', endDone);
+      await waitFor(() => emitted.filter((e) => e.event === 'scene-image').length === 2);
+      expect((await sceneOf(project.id, scene.sceneId)).lastFailure).toBeUndefined();
+    });
+
     it('a failure for a deleted scene is dropped without resurrecting it', async () => {
       const { scenes: [other] } = await projects.addProjectScenes(project.id, [{ prompt: 'second' }]);
       await boardEdits.deleteScene(project.id, scene.sceneId);

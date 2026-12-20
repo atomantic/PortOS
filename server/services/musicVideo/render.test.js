@@ -657,6 +657,37 @@ describe('cold open before the song', () => {
   });
 });
 
+describe('draft plan tolerates short and missing clips (#24588)', () => {
+  const take = (id, numFrames) => ({ id, filename: `${id}.mp4`, numFrames, fps: 24, width: 768, height: 512 });
+  const scenes = [
+    { sceneId: 'short', order: 0, startSec: 0, endSec: 4, beatAligned: true, videoHistoryId: 'short-take', loop: false },
+    { sceneId: 'still-only', order: 1, startSec: 4, endSec: 6, referenceImageId: 'still.png' },
+    { sceneId: 'nothing', order: 2, startSec: 6, endSec: 8 },
+    { sceneId: 'full', order: 3, startSec: 8, endSec: 10, videoHistoryId: 'full-take', loop: false },
+  ];
+  const project = { id: 'mv-draft', uploadedAudioFilename: 'example.wav', audioAnalysis: { durationSec: 10 }, scenes };
+
+  beforeEach(() => loadHistory.mockResolvedValue([take('short-take', 48), take('full-take', 48)]));
+
+  it('holds a short clip, draws a clipless shot as its still and reports each, footage mode included', async () => {
+    const plan = await planMusicVideoRender(project, { draft: true });
+    expect(plan.problems).toEqual(expect.arrayContaining([
+      { sceneId: 'nothing', kind: 'missing' },
+      { sceneId: 'still-only', kind: 'still' },
+      { sceneId: 'short', kind: 'held', shortBySec: 2 },
+    ]));
+    expect(plan.problems).toHaveLength(3);
+    expect(plan.clips.map((c) => [c.sceneId, c.layer || 'footage', c.holdLastFrame === true])).toEqual([
+      ['short', 'footage', true], ['still-only', 'still', false], ['full', 'footage', false],
+    ]);
+    expect(plan.clips[1].imagePath).toContain('still.png');
+  });
+
+  it('keeps refusing the same project for a final render', async () => {
+    await expect(planMusicVideoRender(project)).rejects.toMatchObject({ code: 'INSUFFICIENT_CLIP_COVERAGE' });
+  });
+});
+
 describe('beat-graphic medium cutting (#14244)', () => {
   const beats = Array.from({ length: 40 }, (_, i) => i * 0.5);
   const project = (extra) => ({ id: 'mv-bg', uploadedAudioFilename: 'example.wav',

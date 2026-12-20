@@ -92,6 +92,7 @@ export function createTimingTracker({ label }) {
   const endpoints = new Map();
   const reads = new Set();
   const kinds = emptyByKind();
+  const assets = [];
   const row = endpoint => {
     if (!endpoints.has(endpoint)) endpoints.set(endpoint, { ms: 0, bytes: 0 });
     return endpoints.get(endpoint);
@@ -125,6 +126,7 @@ export function createTimingTracker({ label }) {
         open.delete(id);
         if (name === 'loadingFailed') return;
         if (request.kind) kinds[request.kind].bytes += event.encodedDataLength || 0;
+        if (request.kind === 'image' || request.kind === 'media') assets.push({ endpoint: request.endpoint, bytes: event.encodedDataLength || 0 });
         if (!request.endpoint.startsWith('/api/')) return;
         const entry = row(request.endpoint);
         entry.ms = Math.max(entry.ms, Math.round((event.timestamp - request.start) * 1000));
@@ -137,15 +139,17 @@ export function createTimingTracker({ label }) {
     },
     endpoints: () => [...endpoints].map(([endpoint, value]) => ({ endpoint, ...value })),
     byKind: () => Object.fromEntries(REQUEST_KINDS.map(kind => [kind, { ...kinds[kind] }])),
+    assets: () => assets.map(asset => ({ ...asset })),
     readUrls: () => [...reads].sort(),
   };
 }
 
+const LARGEST_ASSETS = 5;
 const top = (rows, key, count = 3) => rows.filter(r => r[key] > 0).sort((a, b) => b[key] - a[key] || a.endpoint.localeCompare(b.endpoint))
   .slice(0, count).map(({ endpoint, [key]: value }) => ({ endpoint, [key === 'ms' ? 'ms' : 'bytes']: value }));
 
 /** Join CDP traffic (per-endpoint rows keyed by redacted label), timings and DOM facts into one page record. */
-export function summarizePage({ path, status, settleMs, rows, timings, dom, consoleErrors, byKind = emptyByKind(), blocked = {}, blockedWrites = {} }) {
+export function summarizePage({ path, status, settleMs, rows, timings, dom, consoleErrors, byKind = emptyByKind(), assets = [], blocked = {}, blockedWrites = {} }) {
   const entries = Object.entries(rows).filter(([endpoint]) => endpoint !== '/socket.io/');
   const blockedCount = toCountMap(blocked);
   const blockedWriteMap = toCountMap(blockedWrites);
@@ -160,6 +164,7 @@ export function summarizePage({ path, status, settleMs, rows, timings, dom, cons
     requests: sum('requests'), bytes: sum('encodedBytes'),
     byKind,
     slowest: top(timings, 'ms'), largest: top(timings, 'bytes'),
+    largestAssets: [...assets].sort((a, b) => b.bytes - a.bytes || a.endpoint.localeCompare(b.endpoint)).slice(0, LARGEST_ASSETS),
     duplicates: counted('duplicates'), httpErrors: counted('httpErrors'),
     failedRequests: entries.reduce((total, [endpoint, row]) => total + Math.max(0, row.failed - row.canceled - (blockedCount.get(endpoint) || 0)), 0),
     blockedWrites: blockedWriteEndpoints.reduce((total, { count }) => total + count, 0),
@@ -167,6 +172,41 @@ export function summarizePage({ path, status, settleMs, rows, timings, dom, cons
     consoleErrors, elements: dom.elements, headings: dom.headings,
     overflowPx: overflowPx(dom), unnamedControls: dom.unnamedControls,
   };
+}
+
+/** The slowest read that a solo re-read did not clear (see applySoloReads). */
+const sustainedSlowest = page => page.slowest?.find(entry => !entry.walkOnly);
+
+/** Endpoints whose slowest walk read breached the endpoint threshold, with the walk's time, slowest first. */
+export function slowWalkReads(visited, limits = THRESHOLDS) {
+  const walkMs = new Map();
+  for (const page of visited) {
+    for (const { endpoint, ms } of page.slowest ?? []) {
+      if (ms > limits.endpointMs) walkMs.set(endpoint, Math.max(walkMs.get(endpoint) ?? 0, ms));
+    }
+  }
+  return [...walkMs].map(([endpoint, ms]) => ({ endpoint, walkMs: ms }))
+    .sort((a, b) => b.walkMs - a.walkMs || a.endpoint.localeCompare(b.endpoint));
+}
+
+/**
+ * Apply solo re-reads (`soloMs`: endpoint -> ms, from a read outside the walk's
+ * load). A slow walk read that the solo read clears is marked `walkOnly`: its
+ * time stays visible, but it no longer counts toward endpoint-ms. An endpoint
+ * with no solo read keeps counting.
+ */
+export function applySoloReads(visited, soloMs, limits = THRESHOLDS) {
+  return visited.map(page => {
+    if (!page.slowest?.length) return page;
+    return {
+      ...page,
+      slowest: page.slowest.map(entry => {
+        if (!(entry.ms > limits.endpointMs) || !soloMs.has(entry.endpoint)) return entry;
+        const aloneMs = soloMs.get(entry.endpoint);
+        return aloneMs <= limits.endpointMs ? { ...entry, aloneMs, walkOnly: true } : { ...entry, aloneMs };
+      }),
+    };
+  });
 }
 
 /** Threshold breaches for one page record: `{ kind, value, threshold }`, value over threshold. */
@@ -178,7 +218,7 @@ export function flagsFor(page, limits = THRESHOLDS) {
   over('settle-ms', page.settleMs ?? 0, limits.settleMs);
   over('requests', page.requests, limits.requests);
   over('page-bytes', page.bytes, limits.pageBytes);
-  over('endpoint-ms', page.slowest[0]?.ms ?? 0, limits.endpointMs);
+  over('endpoint-ms', sustainedSlowest(page)?.ms ?? 0, limits.endpointMs);
   over('endpoint-bytes', page.largest[0]?.bytes ?? 0, limits.endpointBytes);
   over('elements', page.elements, limits.elements);
   present('duplicate-requests', page.duplicates.reduce((total, { count }) => total + count, 0));
@@ -298,10 +338,14 @@ export function renderPagesReport(report) {
     ? `Blocked requests: ${report.blocked.map(({ reason, endpoint, count }) => `${reason} ${endpoint} x${count}`).join('; ')}`
     : 'Blocked requests: none');
 
-  const slowReads = pages.filter(page => (page.slowest?.[0]?.ms ?? 0) > thresholds.endpointMs)
-    .sort((a, b) => b.slowest[0].ms - a.slowest[0].ms || a.path.localeCompare(b.path))
-    .map(page => [page.path, page.slowest[0].endpoint, `${page.slowest[0].ms} ms`]);
+  const slowReads = pages.map(page => ({ page, read: sustainedSlowest(page) })).filter(({ read }) => read && read.ms > thresholds.endpointMs)
+    .sort((a, b) => b.read.ms - a.read.ms || a.page.path.localeCompare(b.page.path))
+    .map(({ page, read }) => [page.path, read.endpoint, `${read.ms} ms`]);
   pushTable(lines, 'Slow first reads', ['Page', 'Endpoint', 'Time'], slowReads);
+
+  const walkOnly = pages.flatMap(page => (page.slowest || []).filter(entry => entry.walkOnly)
+    .map(entry => [page.path, entry.endpoint, `${entry.ms} ms`, `${entry.aloneMs} ms`]));
+  pushTable(lines, 'Slow in walk, fast alone', ['Page', 'Endpoint', 'Walk', 'Alone'], walkOnly);
 
   const largeDom = pages.filter(page => page.elements > thresholds.elements)
     .sort((a, b) => b.elements - a.elements || a.path.localeCompare(b.path))
@@ -344,6 +388,11 @@ export function renderPagesReport(report) {
       - Math.max(a.requests / (thresholds.requests || 1), a.bytes / (thresholds.pageBytes || 1)) || a.path.localeCompare(b.path))
     .map(page => [page.path, page.requests, kib(page.bytes), page.byKind?.script?.count ?? 0, page.byKind?.api?.count ?? 0]);
   pushTable(lines, 'High requests or bytes', ['Page', 'Requests', 'Size', 'Scripts', 'API'], heavyPages);
+
+  const assets = report.flagged.flatMap(page => (page.largestAssets || []).map(({ endpoint, bytes }) => [page.path, endpoint, bytes]))
+    .sort((a, b) => b[2] - a[2] || a[0].localeCompare(b[0]))
+    .map(([path, endpoint, bytes]) => [path, endpoint, kib(bytes)]);
+  pushTable(lines, 'Largest images and media on flagged pages', ['Page', 'Asset endpoint', 'Size'], assets);
 
   const overflow = pages.filter(page => page.overflowPx > 0)
     .sort((a, b) => b.overflowPx - a.overflowPx || a.path.localeCompare(b.path))

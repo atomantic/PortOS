@@ -13,6 +13,7 @@ import { atomicWrite, ensureDir, readJSONFile, safeJSONParse } from '../../lib/f
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 import { createDualCollectionStore, isTombstoneBefore } from '../../lib/dualCollectionStore.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { parseWorkStatusFilter, workMatchesStatusFilter } from '../../lib/writersRoomPresets.js';
 import {
   maybeJournalBeforeOverwrite, setSyncBaseHash, contentHashForRecord, flushBaseHashes,
 } from '../../lib/conflictJournal.js';
@@ -170,8 +171,9 @@ function makeFileBackend() {
       return ids.filter((_, i) => manifests[i] && manifests[i].deleted !== true);
     },
     listWorks: loadLiveManifests,
-    listOrderedWorkIds: async ({ kind, q, sort } = {}) => (await loadLiveManifests())
-      .filter(work => (!kind || kind === work.kind) && (!q || work.title.toLowerCase().includes(q.toLowerCase())))
+    listOrderedWorkIds: async ({ kind, q, sort, status } = {}) => (await loadLiveManifests())
+      .filter(work => (!kind || kind === work.kind) && (!q || work.title.toLowerCase().includes(q.toLowerCase()))
+        && (!status || workMatchesStatusFilter(work, parseWorkStatusFilter(status))))
       .sort((a, b) => (sort === 'title'
         ? a.title.toLowerCase().localeCompare(b.title.toLowerCase())
         : (b.updatedAt || '').localeCompare(a.updatedAt || '')) || a.id.localeCompare(b.id))
