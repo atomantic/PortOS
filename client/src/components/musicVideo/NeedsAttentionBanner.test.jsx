@@ -6,6 +6,8 @@ import MusicVideoLayout from './MusicVideoLayout.jsx';
 import { MUSIC_VIDEO_STAGES } from '../../lib/musicVideoStages.js';
 import { deriveAttentionItems, revealAttention } from '../../lib/musicVideoAttention.js';
 
+vi.mock('../threads/RecordThreadsStrip.jsx', () => ({ default: () => null }));
+
 const renderWithRouter = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
 
 const actions = () => ({
