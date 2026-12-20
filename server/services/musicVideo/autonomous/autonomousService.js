@@ -63,7 +63,7 @@ import { randomUUID } from 'crypto';
 import { parseLyricSheet } from '../../../lib/lyricMarkers.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { assertFootageVideoModelsCapable, loadPoolEnv } from '../production/productionPool.js';
-import { PRODUCTION_RESUMABLE_STATUSES } from '../production/production.js';
+import { PRODUCTION_RESUMABLE_STATUSES } from '../production/productionRun.js';
 import {
   AUTONOMOUS_LIVE_STATUSES,
   AUTONOMOUS_STAGE_IDS,

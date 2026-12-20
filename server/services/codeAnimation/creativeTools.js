@@ -114,7 +114,7 @@ async function defaults() {
   return {
     queueMusicGeneration: async (input) => (await import('../musicGeneration.js')).queueMusicGeneration(input),
     getTrack: async (id) => (await import('../tracks/index.js')).getTrack(id),
-    analyzeAudioFile: async (path) => (await import('../musicVideo/audioAnalysis.js')).analyzeAudioFile(path),
+    analyzeAudioFile: async (path) => (await import('../../lib/audioAnalysis.js')).analyzeAudioFile(path),
     startSunoImport: async (url) => (await import('../trackSunoImport.js')).startSunoImport(url),
     searchCatalog: async (args) => {
       const { CATALOG_TOOLS } = await import('../voice/tools/catalog.js');

@@ -29,7 +29,8 @@ vi.mock('./render/renderPlan.js', async (importOriginal) => {
 // enough to follow which look each segment is drawn with.
 vi.mock('./filmLookFinish.js', () => ({ applyFilmLookFinish: vi.fn(async () => true) }));
 
-const { planShotSegments, renderMissingSegments, stitchSegments } = await import('./render/shotSegments.js');
+const { planShotSegments } = await import('./render/shotSegmentPlan.js');
+const { renderMissingSegments, stitchSegments } = await import('./render/shotSegmentRender.js');
 const { cutSegmentWindow, segmentWindow } = await import('./segmentWindow.js');
 const { applyFilmLookFinish } = await import('./filmLookFinish.js');
 const { applyFrameHold } = await import('./frameHold.js');

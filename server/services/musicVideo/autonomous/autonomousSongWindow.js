@@ -7,7 +7,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { AAC_ENCODE_ARGS, edgeFadeFilter, findFfmpeg, runFfmpegProcess, safeUnder } from '../../../lib/ffmpeg.js';
 import { PATHS } from '../../../lib/paths.js';
 import { importUploadedTrack } from '../../pipeline/musicLibrary.js';
-import { analyzeAudioFile } from '../audioAnalysis.js';
+import { analyzeAudioFile } from '../../../lib/audioAnalysis.js';
 
 const WINDOW_TOLERANCE_SEC = 2;
 

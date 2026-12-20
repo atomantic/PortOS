@@ -103,7 +103,7 @@ export const SIMPLE_BRIDGES = [
   { emitter: musicVideoEvents, event: 'making-of-draft', channel: 'music-video:making-of-draft' },
   // The release cover art was composed, or its source image was queued or failed.
   { emitter: musicVideoEvents, event: 'cover-art', channel: 'music-video:cover-art' },
-  // A shot's cached render segment rendering, rendered, or failed (shotSegments.js).
+  // A shot's cached render segment rendering, rendered, or failed (shotSegment*.js).
   { emitter: musicVideoEvents, event: 'render-cleanup', channel: 'music-video:render-cleanup' },
   // A paid render reached a project's spend ledger, or a spend adjustment changed (#16506).
   { emitter: musicVideoEvents, event: 'render-spend', channel: 'music-video:render-spend' },

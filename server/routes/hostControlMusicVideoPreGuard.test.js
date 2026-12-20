@@ -88,7 +88,7 @@ vi.mock('../services/musicVideo/projects/projectAudio.js', async (importOriginal
   analyzeProjectSong: effects.analyzeProjectSong,
   resolveProjectAudioPath: vi.fn(async () => 'example.mp3'),
 }));
-vi.mock('../services/musicVideo/audioAnalysis.js', async (importOriginal) => ({
+vi.mock('../lib/audioAnalysis.js', async (importOriginal) => ({
   ...await importOriginal(),
   analyzeAudioFileManual: effects.analyzeAudioFileManual,
 }));

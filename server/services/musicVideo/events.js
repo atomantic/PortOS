@@ -14,7 +14,7 @@ import { EventEmitter } from 'events';
 //   'scene-failure' -> { projectId, sceneId, lastFailure: { lane, error, at } | null }
 //     A render FAILED and the failure is persisted on the scene (#10154).
 //   'shot-render' -> { projectId, sceneId, state: 'rendering'|'rendered'|'failed'|'canceled', progress?, error?, startedAt?, failedAt? }
-//     A shot's cached render segment advancing (shotSegments.js). `startedAt` (ms)
+//     A shot's cached render segment advancing (shotSegment*.js). `startedAt` (ms)
 //     identifies one render attempt on every 'rendering' event; `failedAt` (ISO)
 //     and `error` ride on 'failed'. GET /shot-renders returns that failure until
 //     the shot renders or restarts.

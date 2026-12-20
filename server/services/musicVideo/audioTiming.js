@@ -39,7 +39,7 @@ function mapTimed(items, intervals) {
 async function prepare(project, input) {
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   const { resolveMasterAudioPath } = await import('./masterAudioPath.js');
-  const { analyzeAudioFile } = await import('./audioAnalysis.js');
+  const { analyzeAudioFile } = await import('../../lib/audioAnalysis.js');
   const oldPath = await resolveMasterAudioPath(project);
   const newPath = await resolveMasterAudioPath({ trackId: input.targetTrackId });
   if (oldPath === newPath) throw refuse('Choose a separate edited track so the original audio remains available.');

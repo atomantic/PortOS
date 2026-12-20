@@ -389,7 +389,7 @@ function buildSectionGraph(plan, layout, grade) {
 }
 
 // One plan section of a composed render as its own silent, video-only encode
-// (shotSegments.js): the section's chain on the full film's timeline (cut
+// (shotSegment*.js): the section's chain on the full film's timeline (cut
 // effects borrowing the next shot, fades either side, its grade and glitches on
 // absolute song frames, the typography windows over it), so the encoded frames
 // are the ones the whole-film render draws there. `segment` is `{ index,

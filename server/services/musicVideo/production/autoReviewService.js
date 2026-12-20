@@ -450,7 +450,7 @@ function advanceInBackground(projectId, runId) {
 
 /** Start a run (explicit director request with limits). Returns `{ project, run }`. */
 export async function startAutoReview(projectId, input) {
-  const production = input.productionRunId ? await import('./production.js') : null;
+  const production = input.productionRunId ? await import('./productionRun.js') : null;
   const owner = production ? await (await import('./productionService.js')).assertProductionContinuation(projectId, input.productionRunId) : null;
   const out = await mutateProjectRecord(projectId, (current) => {
     if (owner) production.assertProductionActive(current, owner.id, owner.processId);
