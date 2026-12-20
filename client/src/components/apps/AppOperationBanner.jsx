@@ -4,7 +4,7 @@ import ActivityLog from './ActivityLog';
 
 const LABELS = {
   update: { running: 'Updating', done: 'Updated', failed: 'Update failed for' },
-  deploy: { running: 'Deploying', done: 'Deployed', failed: 'Deploy failed for' },
+  deploy: { running: 'Deploying', done: 'Deployed', failed: 'Deploy failed for', cancelled: 'Deploy cancelled for' },
   standardize: { running: 'Standardizing', done: 'Standardized', failed: 'Standardize failed for' }
 };
 
@@ -13,10 +13,10 @@ const LABELS = {
  * app list rather than inside the expanded row so collapsing the row — or
  * returning to /apps mid-operation — still shows what is running (#3435).
  */
-export default function AppOperationBanner({ appName, type, steps, error, completed, onDismiss, completedMessage, restarting = false, actions }) {
+export default function AppOperationBanner({ appName, type, steps, error, completed, cancelled = false, onDismiss, completedMessage, restarting = false, actions }) {
   const labels = LABELS[type] || LABELS.update;
   const name = appName || 'app';
-  const heading = error ? `${labels.failed} ${name}` : completed ? `${labels.done} ${name}` : `${labels.running} ${name}…`;
+  const heading = error ? `${(cancelled && labels.cancelled) || labels.failed} ${name}` : completed ? `${labels.done} ${name}` : `${labels.running} ${name}…`;
   const tone = error
     ? 'border-port-error/40 bg-port-error/10'
     : completed
