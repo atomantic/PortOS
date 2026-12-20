@@ -55,6 +55,7 @@ export default function ReviewStage({ board }) {
       <ExcerptPanel
         project={project}
         onNavigate={board.goToStage}
+        onEditShot={board.locked ? null : board.onEditShot}
         rendering={excerpts.rendering}
         occupied={excerpts.occupied}
         progress={excerpts.progress}

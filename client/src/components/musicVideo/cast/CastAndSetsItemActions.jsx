@@ -167,7 +167,7 @@ function ItemEditor({ editor, label, busy, onSave, onCancel }) {
  * protagonist. Shown only while the stage is not working. `formSubjects` are the
  * catalog-linked characters an age may be grounded on.
  */
-export default function CastAndSetsItemActions({ item, image, direction, revision, projectId, busy, onUseImage, onEditImage, onAcceptImageEdit, onDiscardImageEdit, formSubjects = [], onRegenerate, onEdit, onRefresh }) {
+export default function CastAndSetsItemActions({ item, image, direction, revision, dependents = 0, projectId, busy, onUseImage, onEditImage, onAcceptImageEdit, onDiscardImageEdit, formSubjects = [], onRegenerate, onEdit, onRefresh }) {
   const [mode, setMode] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [resolution, setResolution] = useState(null);
@@ -242,7 +242,7 @@ export default function CastAndSetsItemActions({ item, image, direction, revisio
       </div>}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={actionBusy} onClick={() => onRegenerate([item.key])} className={buttonClass} aria-label={`Regenerate ${label}`}>
-          <RotateCcw size={12} aria-hidden="true" /> Regenerate
+          <RotateCcw size={12} aria-hidden="true" /> {dependents ? `Regenerate (+${dependents} dependent)` : 'Regenerate'}
         </button>
         {editor && !editor.missing && (
           <button type="button" disabled={actionBusy} onClick={edit} aria-expanded={currentMode === 'edit'} className={buttonClass} aria-label={`Edit ${label}`}>
