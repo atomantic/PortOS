@@ -7,6 +7,7 @@ const chapterMarker = /^\[\[CHAPTER\s+([a-z][a-z0-9-]{0,63})\s*\|\s*([^[\]\r\n]{
 const sound = /^\[\[SOUND\s+(.+?)\]\]$/i;
 // Script text may come from an import. A take can only name a gallery file.
 const take = /^\[\[TAKE\s+([\w-][\w.-]*\.(png|webp|jpe?g|mp4|mov|m4v|webm))(?:\s*\|\s*(.+?))?\]\]$/i;
+export const FILM_TAKE_REVIEWS = ['approved', 'rejected'];
 const speaker = /^\p{Lu}[\p{Lu}\p{M} .’'\d-]*(?:\([^)]+\))?$/u;
 const voiceOver = /\(V\.?\s*O\.?\)/i;
 
@@ -111,7 +112,17 @@ export function filmScript(body) {
     } else if (media && note) {
       if (lineStart === sourceStart) sourceStart = offset;
       const video = /^(mp4|mov|m4v|webm)$/i.test(media[2]);
-      takes.push({ name: media[3] || media[1], video, src: `/data/${video ? 'videos' : 'images'}/${media[1]}` });
+      // `[[TAKE file | label | review]]`: only the optional last field is a review word.
+      const [label = '', review, ...extra] = (media[3] ?? '').split('|').map(part => part.trim());
+      const verdict = extra.length ? undefined : review?.toLowerCase();
+      if (review !== undefined && !FILM_TAKE_REVIEWS.includes(verdict)) {
+        issues.push(`Check the note on line ${index + 1}: a take review is “approved” or “rejected”.`);
+      }
+      const start = lineStart + raw.indexOf(line);
+      takes.push({
+        name: label || media[1], video, src: `/data/${video ? 'videos' : 'images'}/${media[1]}`,
+        filename: media[1], label, review: FILM_TAKE_REVIEWS.includes(verdict) ? verdict : null, start, end: start + line.length,
+      });
     } else if (/^\[\[(?:SHOT|SOUND|TAKE|CHAPTER)\b/i.test(line)) {
       issues.push(`Check the note on line ${index + 1}.`);
     } else if (titlePage || (!line && lineStart === sourceStart)) {
@@ -142,4 +153,18 @@ export function stableFilmShotIds(scenes = []) {
     seen.add(sceneId);
   }
   return ids;
+}
+
+/**
+ * Rewrite one saved take's review word, or clear it when `review` is null.
+ * Returns null when the parsed span no longer matches `body`, so a stale plan never edits another line.
+ */
+export function setFilmTakeReview(body, saved, review) {
+  if (review !== null && !FILM_TAKE_REVIEWS.includes(review)) return null;
+  const current = body.slice(saved.start, saved.end);
+  const match = current.match(take);
+  if (!match || match[1] !== saved.filename) return null;
+  const label = saved.label || (review ? saved.filename : '');
+  const note = `[[TAKE ${saved.filename}${label ? ` | ${label}` : ''}${review ? ` | ${review}` : ''}]]`;
+  return body.slice(0, saved.start) + note + body.slice(saved.end);
 }

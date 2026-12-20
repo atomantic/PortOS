@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { filmScript } from './filmScript.js';
+import { filmScript, filmShotStatus, setFilmTakeReview } from './filmScript.js';
 
 it('separates dialogue and direction, preserving scenes without explicit shots', () => {
   const plan = filmScript('EXT. SHORE - DAY\r\n\r\nWaves.\r\n\r\nLEE (V.O.)\r\nOne\r\ntwo\r\n\r\nINT. BUS\nA seat.');
@@ -20,7 +20,7 @@ it('accepts only gallery filenames under explicit shots and keeps take notes out
   const plan = filmScript('[[TAKE orphan.png]]\n[[SHOT a 5s]]\n[[TAKE ../other.mp4]]\n[[TAKE https://example.org/a.jpg]]\n[[TAKE film-01.png]]\nRain.');
   expect(plan.issues).toHaveLength(3);
   expect(plan.scenes[0].action).toBe('Rain.');
-  expect(plan.scenes[0].takes).toEqual([{ src: '/data/images/film-01.png', name: 'film-01.png', video: false }]);
+  expect(plan.scenes[0].takes).toEqual([expect.objectContaining({ src: '/data/images/film-01.png', name: 'film-01.png', video: false, review: null })]);
 });
 
 it('maps an excerpt to the original CRLF text and keeps speech and action in script order', () => {
@@ -49,4 +49,38 @@ it('groups scenes into authored chapters without changing shot identity, cues or
   ]);
   expect(body.slice(plan.scenes[0].sourceStart, plan.scenes[0].sourceEnd)).toBe('Door opens.');
   expect(filmScript('[[CHAPTER one | A]]\n[[CHAPTER ONE | B]]\n[[CHAPTER c]]').issues).toHaveLength(2);
+});
+
+it('parses the three TAKE forms and reports an unknown review word while the take still plays', () => {
+  const plan = filmScript('[[SHOT a 5s]]\n[[TAKE a.png]]\n[[TAKE b.png | Frame]]\n[[TAKE c.mp4 | Motion | Approved]]\n[[TAKE d.png | Frame | maybe]]\n[[TAKE e.png | Frame | approved | extra]]');
+  expect(plan.scenes[0].takes.map(({ name, review }) => [name, review])).toEqual([
+    ['a.png', null], ['Frame', null], ['Motion', 'approved'], ['Frame', null], ['Frame', null],
+  ]);
+  expect(plan.issues).toHaveLength(2);
+});
+
+it('rewrites only the chosen TAKE line, round-trips and survives a take reorder', () => {
+  const body = 'EXT. BAY\r\n[[SHOT a 2s]]\r\n[[TAKE one.png]]\r\n[[TAKE two.mp4 | Motion]]\r\nRain.';
+  const [, two] = filmScript(body).scenes[0].takes;
+  const approved = setFilmTakeReview(body, two, 'approved');
+  expect(approved).toBe(body.replace('[[TAKE two.mp4 | Motion]]', '[[TAKE two.mp4 | Motion | approved]]'));
+  const [one] = filmScript(approved).scenes[0].takes;
+  const both = setFilmTakeReview(approved, one, 'rejected');
+  expect(both).toContain('[[TAKE one.png | one.png | rejected]]');
+  const reordered = both.replace('[[TAKE one.png | one.png | rejected]]\r\n[[TAKE two.mp4 | Motion | approved]]', '[[TAKE two.mp4 | Motion | approved]]\r\n[[TAKE one.png | one.png | rejected]]');
+  expect(filmScript(reordered).scenes[0].takes.map(item => item.review)).toEqual(['approved', 'rejected']);
+  const [again] = filmScript(both).scenes[0].takes;
+  expect(setFilmTakeReview(both, again, null)).toBe(both.replace('[[TAKE one.png | one.png | rejected]]', '[[TAKE one.png | one.png]]'));
+  expect(setFilmTakeReview(body + ' ', { ...two, start: two.start + 1 }, 'approved')).toBeNull();
+  expect(setFilmTakeReview(body, two, 'maybe')).toBeNull();
+});
+
+it('ranks a shot by its best unrejected saved take', () => {
+  const status = text => filmShotStatus(filmScript(`[[SHOT a 2s]]\n${text}`).scenes[0]);
+  expect(status('')).toBe('none');
+  expect(status('[[TAKE a.png]]')).toBe('still');
+  expect(status('[[TAKE a.png]]\n[[TAKE a.mp4]]')).toBe('clip');
+  expect(status('[[TAKE a.png | x | approved]]\n[[TAKE a.mp4]]')).toBe('still-approved');
+  expect(status('[[TAKE a.png | x | approved]]\n[[TAKE a.mp4 | y | approved]]')).toBe('clip-approved');
+  expect(status('[[TAKE a.png | x | rejected]]')).toBe('none');
 });

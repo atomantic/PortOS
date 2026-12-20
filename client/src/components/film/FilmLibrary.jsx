@@ -7,7 +7,7 @@ import useWritingLibrary from '../../hooks/useWritingLibrary';
 import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
-import { filmScript } from '../../lib/filmScript.js';
+import { filmScript, filmShotStatus } from '../../lib/filmScript.js';
 import { formatDateShort, formatDurationSec, plural, formatCount } from '../../lib/formatters';
 import { safeReadJsonStorage } from '../../lib/safeStorage.js';
 
@@ -25,10 +25,14 @@ function FeaturedFilm({ work, resume }) {
   const [failed, setFailed] = useState([]);
   const ready = plan?.scenes.length && !plan.issues.length;
   const shots = ready ? plan.scenes : [];
+  const statuses = shots.map(filmShotStatus);
+  const withPicture = statuses.filter(status => status !== 'none').length;
+  const stillsApproved = statuses.filter(status => status === 'still-approved').length;
+  const clipsApproved = statuses.filter(status => status === 'clip-approved').length;
   const linked = shots.filter(item => item.takes.length);
   const resumeShot = resume?.draft && resume.draft === data?.activeDraftVersionId && shots.find(item => item.sceneId === resume.shot);
   const posters = linked.flatMap(item => {
-    const still = item.takes.find(take => !take.video && !failed.includes(take.src));
+    const still = item.takes.find(take => !take.video && take.review !== 'rejected' && !failed.includes(take.src));
     return still ? [{ ...still, id: item.sceneId }] : [];
   });
   const poster = posters.find(item => item.id === cover) || posters.find(item => item.id === resumeShot?.sceneId) || posters[0];
@@ -50,9 +54,9 @@ function FeaturedFilm({ work, resume }) {
       </div> : <p className="text-sm">{plan?.issues.length ? 'Check the timing notes in the script' : plural(work.wordCount, 'word')}</p>}
       {ready && <div className="film-coverage">
         <div className="flex h-1 gap-px overflow-hidden rounded" aria-hidden="true">
-          {shots.map(item => <span key={item.sceneId} style={{ flex: item.endSec - item.startSec }} className={item.takes.length ? 'has-picture' : ''} />)}
+          {shots.map((item, index) => <span key={item.sceneId} style={{ flex: item.endSec - item.startSec }} className={statuses[index] !== 'none' ? 'has-picture' : ''} />)}
         </div>
-        <span>{plural(linked.length, 'shot')} with takes</span>
+        <span>{plural(withPicture, 'shot')} with picture · {plural(stillsApproved, 'still')} approved · {plural(clipsApproved, 'clip')} approved</span>
       </div>}
       {error && <button type="button" className="film-btn" onClick={() => refetch()}>Retry preview</button>}
       <div className="mt-2 flex flex-wrap gap-2">

@@ -4,7 +4,7 @@ Open **Create → Film** or **Open in Film** on a Writers Room draft. Both edito
 
 ## Find a project
 
-The library opens on screenplays. Search titles across the library, sort by title or last update, or choose **All writing** to start from a story. The featured screenplay shows running time, scene and shot counts, and which shots have takes. Select a thumbnail to preview a still without changing the draft. Film remembers the last shot rehearsed in this browser and offers **Resume** when that screenplay and version are featured again.
+The library opens on screenplays. Search titles across the library, sort by title or last update, or choose **All writing** to start from a story. The featured screenplay shows running time, scene and shot counts, how many shots have a picture and how many stills and clips are approved. Select a thumbnail to preview a still without changing the draft. Film remembers the last shot rehearsed in this browser and offers **Resume** when that screenplay and version are featured again.
 
 ## Write and rehearse
 
@@ -34,7 +34,7 @@ EXT. STATION - MORNING
 
 [[SHOT platform 6s | Locked wide]]
 [[TAKE departure.png | Starting frame]]
-[[TAKE departure.mp4 | First motion pass]]
+[[TAKE departure.mp4 | First motion pass | approved]]
 The last train leaves.
 [[SOUND The rails hum.]]
 
@@ -49,7 +49,9 @@ The notes are a small screenplay convention. The reader supports plain text, sce
 
 ## Review and generate
 
-Use **Filter shots** to find shots with or without takes, or shots with spoken lines.
+Use **Filter shots** to find shots by status or with spoken lines. Each shot in the list carries one chip: **No picture**, **Still**, **Clip**, **Still approved** or **Clip approved**. A shot takes the best of its saved takes in that order, so an approved still outranks an unapproved clip. Rejected takes and local auditions never count as a picture. The filter shows how many shots hold each status.
+
+On the **Takes & Prompt** panel, **Approve** and **Reject** mark the selected saved take. Each rewrites only that take's note in the screenplay, as a normal unsaved edit, so the mark follows the line through reordering, **New version**, Fountain export and bundles. A third field on a TAKE note is the review word, `approved` or `rejected`. Any other word is reported as a note issue. Choose the active button again to clear the mark.
 
 - Use Play or Space, the ruler, shot stepper and zoom controls to rehearse the cut. The timeline shows narration, dialogue and sound direction separately. **Voice cues** downloads the spoken lines with their shot windows. **Try narration** places a local recording at time zero.
 - Choose **Prepare a frame or clip**. Review the editable prompt drawn from the scene heading, camera direction and action. Dialogue and narration stay separate. Open Video Gen directly, or open Image Gen and send the selected frame to Video Gen. Select the provider and model in the generator. Opening a form spends no credits.
