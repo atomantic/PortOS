@@ -621,3 +621,132 @@ describe('Tabletop page', () => {
     expect(await screen.findByRole('form', { name: 'Edit Clone B' })).toBeInTheDocument();
   });
 });
+
+describe('Tabletop editors follow external updates', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    Object.assign(failures, { newMatch: null, bot: null });
+    socket.removeAllListeners();
+  });
+
+  const emitChanged = () => act(async () => { socket.emit('tabletop:changed', { id: 'tabletop-1' }); });
+  const expectNavigationOpen = async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep editing' })).not.toBeInTheDocument());
+    expect(screen.getByRole('tab', { name: 'Print' })).toHaveAttribute('aria-selected', 'true');
+  };
+
+  it('adopts an external overview update while clean and does not block navigation', async () => {
+    renderAt('/tabletop/tabletop-1/overview');
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, name: 'Renamed elsewhere', playTimeMinutes: 90 });
+
+    await emitChanged();
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Renamed elsewhere'));
+    expect(screen.getByLabelText('Play time (minutes)')).toHaveValue(90);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(name).toBeInTheDocument();
+    await expectNavigationOpen();
+  });
+
+  it('keeps local overview edits when an external update arrives', async () => {
+    renderAt('/tabletop/tabletop-1/overview');
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), { target: { value: 'Mine' } });
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, name: 'Renamed elsewhere', minAge: 12 });
+
+    await emitChanged();
+
+    expect(api.getTabletopGame).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Mine');
+    expect(screen.getByLabelText('Minimum age')).toHaveValue(10);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('keeps overview text typed while a save is in flight', async () => {
+    renderAt('/tabletop/tabletop-1/overview');
+    const name = await screen.findByRole('textbox', { name: 'Name' });
+    let finishSave;
+    api.updateTabletopGame.mockReturnValueOnce(new Promise((resolve) => { finishSave = resolve; }));
+    fireEvent.change(name, { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(name, { target: { value: 'Second' } });
+
+    await act(async () => { finishSave({ ...baseGame, name: 'First' }); });
+
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Second');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('adopts an external component update while clean, keeping Render art enabled', async () => {
+    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    const editor = await screen.findByRole('form', { name: 'Edit Storm Surge' });
+    expect(within(editor).getByRole('button', { name: /render art/i })).toBeEnabled();
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, components: [{ ...baseGame.components[0], group: 'Deck from import', quantity: 5 }] });
+
+    await emitChanged();
+
+    const updated = screen.getByRole('form', { name: 'Edit Storm Surge' });
+    await waitFor(() => expect(within(updated).getByLabelText('Deck or set')).toHaveValue('Deck from import'));
+    expect(within(updated).getByLabelText('Copies in the box')).toHaveValue(5);
+    expect(within(updated).getByRole('button', { name: /render art/i })).toBeEnabled();
+    expect(within(updated).queryByText(/save your changes first/i)).not.toBeInTheDocument();
+    await expectNavigationOpen();
+  });
+
+  it('keeps local component edits when an external update arrives', async () => {
+    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    const editor = await screen.findByRole('form', { name: 'Edit Storm Surge' });
+    fireEvent.change(within(editor).getByLabelText('Deck or set'), { target: { value: 'My deck' } });
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, components: [{ ...baseGame.components[0], group: 'Other deck', notes: 'Imported note' }] });
+
+    await emitChanged();
+
+    expect(api.getTabletopGame).toHaveBeenCalledTimes(2);
+    const kept = screen.getByRole('form', { name: 'Edit Storm Surge' });
+    expect(within(kept).getByLabelText('Deck or set')).toHaveValue('My deck');
+    expect(within(kept).getByLabelText('Design notes (not printed)')).toHaveValue('');
+  });
+
+  it('adopts an external rulebook update while clean and does not block navigation', async () => {
+    renderAt('/tabletop/tabletop-1/rulebook');
+    expect(await screen.findByLabelText('Section text')).toHaveValue('Place the board.');
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rulebook: [{ ...baseGame.rulebook[0], title: 'Setup v2', body: 'Place the board and ships.' }] });
+
+    await emitChanged();
+
+    await waitFor(() => expect(screen.getByLabelText('Section text')).toHaveValue('Place the board and ships.'));
+    expect(screen.getByLabelText('Section title')).toHaveValue('Setup v2');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await expectNavigationOpen();
+  });
+
+  it('keeps local section edits when an external update arrives', async () => {
+    renderAt('/tabletop/tabletop-1/rulebook');
+    fireEvent.change(await screen.findByLabelText('Section text'), { target: { value: 'My setup' } });
+    api.getTabletopGame.mockResolvedValueOnce({ ...baseGame, rulebook: [{ ...baseGame.rulebook[0], title: 'Setup v2', body: 'Elsewhere' }] });
+
+    await emitChanged();
+
+    expect(api.getTabletopGame).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Section title')).toHaveValue('Setup');
+    expect(screen.getByLabelText('Section text')).toHaveValue('My setup');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('keeps section text typed while a save is in flight', async () => {
+    renderAt('/tabletop/tabletop-1/rulebook');
+    const body = await screen.findByLabelText('Section text');
+    let finishSave;
+    api.updateTabletopSection.mockReturnValueOnce(new Promise((resolve) => { finishSave = resolve; }));
+    fireEvent.change(body, { target: { value: 'First draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.change(body, { target: { value: 'Second draft' } });
+
+    await act(async () => { finishSave({ ...baseGame, rulebook: [{ ...baseGame.rulebook[0], body: 'First draft' }] }); });
+
+    expect(screen.getByLabelText('Section text')).toHaveValue('Second draft');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+});

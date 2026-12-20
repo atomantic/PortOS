@@ -22,6 +22,7 @@ import TabletopComponentsGallery, {
 } from './TabletopComponentsGallery.jsx';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
 import TabletopDeckImport from './TabletopDeckImport.jsx';
+import useBaselineDraft from '../../hooks/useBaselineDraft';
 import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute';
 import useUrlParams from '../../hooks/useUrlParams';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
@@ -406,7 +407,7 @@ function draftFromComponent(component) {
 
 function ComponentEditor({ game, component, mutate, onClose, onRender, rendering, onDirtyChange }) {
   const baseline = draftFromComponent(component);
-  const [draft, setDraft] = useState(baseline);
+  const [draft, setDraft] = useBaselineDraft(baseline);
   // Renders read the saved record, so unsaved edits gate Save and Render.
   const dirty = Object.keys(baseline).some((key) => String(draft[key]) !== String(baseline[key]));
   useEffect(() => {
