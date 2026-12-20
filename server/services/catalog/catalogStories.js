@@ -1,11 +1,12 @@
 /**
  * Stories within a universe, for the Casting / Environments / Objects filters.
  *
- * A story is a project that holds cast: a storyboard, a music video or a
- * Pipeline series. Its members are the catalog records linked to it (a
+ * A story is a project that holds cast: a storyboard, a music video, a
+ * Pipeline series or a Film screenplay (a Writers' Room `work` of kind `screenplay`). Its members are the catalog records linked to it (a
  * `storyboard` / `music-video` / `series` ref) and, for a storyboard, the
  * records its panels use. A story sits in its own universe; a storyboard with
- * none sits in the universes its members belong to.
+ * none, and a screenplay (which has no universe of its own), sit in the
+ * universes their members belong to.
  *
  * Joining a story links the record to it. A music video's cast is its subjects
  * (catalogLinks.js keeps those refs in step with them), so a record joins a
@@ -27,8 +28,8 @@ import { CANONICAL_REFS_CTE, STORYBOARD_PANEL_MEMBERS_SQL } from '../catalogDB/s
 import { getIngredient, listIngredients } from '../catalogDB/ingredients.js';
 import { linkIngredientToRef } from '../catalogDB/refs.js';
 
-export const STORY_KINDS = Object.freeze(['storyboard', 'music-video', 'series']);
-export const JOINABLE_STORY_KINDS = Object.freeze(['storyboard', 'music-video', 'series']);
+export const STORY_KINDS = Object.freeze(['storyboard', 'music-video', 'series', 'work']);
+export const JOINABLE_STORY_KINDS = Object.freeze(['storyboard', 'music-video', 'series', 'work']);
 const STORY_KINDS_SQL = STORY_KINDS.map((kind) => `'${kind}'`).join(', ');
 const MEMBER_CONTEXT_LIMIT = 60;
 
@@ -52,11 +53,15 @@ const STORIES_SQL = `SELECT 'storyboard'::text AS kind, s.id, s.name, s.universe
   UNION ALL
   SELECT 'series', p.id, p.name, p.universe_id, p.updated_at,
          NULLIF(p.data->>'logline', ''), NULLIF(p.data->>'premise', '')
-    FROM pipeline_series p WHERE p.deleted = false`;
+    FROM pipeline_series p WHERE p.deleted = false
+  UNION ALL
+  SELECT 'work', w.id, w.title, NULL, w.updated_at,
+         NULL, NULL
+    FROM writers_room_works w WHERE w.deleted = false AND w.kind = 'screenplay'`;
 
 /**
  * Every live story with its member count for `type`, newest first.
- * `universeIds` is the story's own universe, or for a storyboard with none,
+ * `universeIds` is the story's own universe, or for a storyboard or screenplay with none,
  * the universes its members belong to.
  */
 export async function listCatalogStories({ type }) {
@@ -69,18 +74,18 @@ export async function listCatalogStories({ type }) {
         JOIN catalog_ingredients i ON i.id = m.cid AND i.deleted = false),
     story_counts AS (
       SELECT kind, id, COUNT(DISTINCT cid)::int AS count FROM live WHERE type = $1 GROUP BY kind, id),
-    storyboard_universes AS (
-      SELECT l.id, COALESCE(array_agg(DISTINCT u.id ORDER BY u.id), '{}') AS member_universes
+    member_universe_stories AS (
+      SELECT l.kind, l.id, COALESCE(array_agg(DISTINCT u.id ORDER BY u.id), '{}') AS member_universes
         FROM live l
         JOIN canonical_refs r ON r.cid = l.cid AND r.ref_kind = 'universe'
         JOIN universes u ON u.id = r.ref_id AND u.deleted = false
-       WHERE l.kind = 'storyboard' GROUP BY l.id)
+       WHERE l.kind IN ('storyboard', 'work') GROUP BY l.kind, l.id)
     SELECT st.kind, st.id, st.name, st.universe_id, st.updated_at,
       COALESCE(sc.count, 0) AS count,
-      CASE WHEN st.universe_id IS NULL AND st.kind = 'storyboard' THEN COALESCE(su.member_universes, '{}') END AS member_universes
+      CASE WHEN st.universe_id IS NULL AND st.kind IN ('storyboard', 'work') THEN COALESCE(su.member_universes, '{}') END AS member_universes
     FROM (${STORIES_SQL}) st
     LEFT JOIN story_counts sc ON sc.kind = st.kind AND sc.id = st.id
-    LEFT JOIN storyboard_universes su ON st.kind = 'storyboard' AND su.id = st.id
+    LEFT JOIN member_universe_stories su ON su.kind = st.kind AND su.id = st.id
     ORDER BY st.updated_at DESC NULLS LAST, st.name`, [type]);
   return rows.map((row) => ({
     kind: row.kind,

@@ -181,7 +181,7 @@ export default function CatalogUniversePanel({ ingredient, context, onContextCha
         {refs.length === 0 && <span className="text-gray-500">{context?.usageComplete === false ? 'Detailed usage pending' : 'No linked containers'}</span>}
         {refs.map((ref, index) => <ThreadRefChip key={`${ref.refKind}:${ref.refId}:${ref.role}:${index}`} kind={ref.refKind} id={ref.refId}
           label={`${ref.refName || ref.refId} · ${roleLabel(ref.role)}`} resolved={ref.resolved} reason={ref.reason}
-          url={ref.resolved === false ? null : threadRefUrl(ref.refKind, ref.refId)} showKind
+          url={ref.resolved === false ? null : threadRefUrl(ref.refKind, ref.refId, { workKind: ref.refContext })} showKind
           onRemove={!readOnly && !busy && !unsaved && !ref.derived && !ref.retained && ref.role !== 'retained-owner' ? () => removeUse(ref) : null} />)}
         {refs.some((ref) => ref.derived) && <span className="text-gray-500">Story mentions are inferred; FableLoom and voice links use exact canon IDs.</span>}
         </div>

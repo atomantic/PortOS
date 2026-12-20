@@ -47,12 +47,16 @@ const REF_TITLE_SQL = Object.freeze({ universe: 'name', series: 'name', work: 't
   'music-video': "COALESCE(data->>'name', data->>'title')",
   storyboard: 'name', 'production-film': 'title', fableloom: 'name', 'voice-profile': "data->>'name'" });
 
+// Extra per-kind column a ref's deep link depends on (a work's kind routes a screenplay to Film).
+const REF_CONTEXT_SQL = Object.freeze({ work: 'kind' });
+
 const DERIVED_TARGETS = Object.freeze({ fableloom: { table: 'fableloom_stories', liveClause: 'deleted = false' },
   'voice-profile': { table: 'voice_profiles', liveClause: "approval_status <> 'retired'" } });
 
 // Batch labels by kind; missing targets stay visible without dead deep links.
 export async function describeCatalogRefs(refs, exec = query) {
   const names = new Map();
+  const contexts = new Map();
   const byKind = new Map();
   for (const ref of refs) {
     if (ref.resolved === true && typeof ref.refName === 'string' && ref.refName) {
@@ -65,9 +69,13 @@ export async function describeCatalogRefs(refs, exec = query) {
   const lookups = [...byKind].filter(([kind]) => REF_TARGET_TABLES[kind] || DERIVED_TARGETS[kind]).map(([kind, ids]) => {
     const target = REF_TARGET_TABLES[kind] || DERIVED_TARGETS[kind];
     return async () => {
-      const { rows } = await exec(`SELECT id, ${REF_TITLE_SQL[kind]} AS name FROM ${target.table}
+      const contextSql = REF_CONTEXT_SQL[kind] ? `, ${REF_CONTEXT_SQL[kind]} AS context` : '';
+      const { rows } = await exec(`SELECT id, ${REF_TITLE_SQL[kind]} AS name${contextSql} FROM ${target.table}
         WHERE id = ANY($1) AND ${target.liveClause}`, [[...ids]]);
-      for (const row of rows) names.set(JSON.stringify([kind, row.id]), row.name || row.id);
+      for (const row of rows) {
+        names.set(JSON.stringify([kind, row.id]), row.name || row.id);
+        if (row.context) contexts.set(JSON.stringify([kind, row.id]), row.context);
+      }
     };
   });
   // A caller-supplied exec is a single transaction client, which cannot run
@@ -76,7 +84,8 @@ export async function describeCatalogRefs(refs, exec = query) {
   else for (const run of lookups) await run();
   return refs.map((ref) => {
     const name = names.get(JSON.stringify([ref.refKind, ref.refId]));
-    return { ...ref, refName: name || null, resolved: name !== undefined,
+    const context = contexts.get(JSON.stringify([ref.refKind, ref.refId]));
+    return { ...ref, refName: name || null, resolved: name !== undefined, ...(context ? { refContext: context } : {}),
       ...(name === undefined ? { reason: REF_TARGET_TABLES[ref.refKind] || DERIVED_TARGETS[ref.refKind] ? 'missing-target' : 'unknown-kind' } : {}) };
   });
 }

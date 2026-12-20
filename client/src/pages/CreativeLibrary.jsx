@@ -6,12 +6,12 @@
  * The catalog row is the single record; universes, music videos and other
  * projects link to it. Filters live in the URL so a filtered view is shareable:
  * `scope` is a universe (or the unlinked bucket) and `story` (`<kind>:<id>`)
- * narrows to one storyboard, music video or series within it.
+ * narrows to one storyboard, music video, series or Film screenplay within it.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { Drama, Mountain, Package, Plus, Loader2, Sparkles, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink } from '../components/icons';
+import { Drama, Mountain, Package, Plus, Loader2, Sparkles, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink, ScrollText } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import MediaImage from '../components/MediaImage';
@@ -45,6 +45,8 @@ const STORY_KINDS = {
   storyboard: { label: 'Storyboard', icon: Clapperboard },
   'music-video': { label: 'Music video', icon: Film },
   series: { label: 'Series', icon: BookOpen },
+  // Only Film screenplays are listed as `work` stories.
+  work: { label: 'Film', icon: ScrollText },
 };
 const storyKey = (story) => `${story.kind}:${story.id}`;
 
@@ -61,7 +63,7 @@ const chipClass = (active) => `shrink-0 inline-flex items-center gap-1.5 whitesp
 function StoryHeader({ story, library, onDraft, onAddExisting, onLinked }) {
   const kind = STORY_KINDS[story.kind] || STORY_KINDS.storyboard;
   const Icon = kind.icon;
-  const url = threadRefUrl(story.kind, story.id);
+  const url = threadRefUrl(story.kind, story.id, { workKind: 'screenplay' });
   return (
     <section aria-label="Story" className="p-3 bg-port-card border border-port-border rounded-lg flex flex-wrap items-center gap-2">
       <Icon size={18} className="text-port-accent shrink-0" aria-hidden="true" />
@@ -93,7 +95,7 @@ function StoryHeader({ story, library, onDraft, onAddExisting, onLinked }) {
   );
 }
 
-function LibraryTile({ ingredient }) {
+function LibraryTile({ ingredient, to = ingredientPath(ingredient) }) {
   const [generatedCover, setGeneratedCover] = useState(null);
   const name = ingredient.name || '(untitled)';
   const persistedCover = ingredientCoverUrl(ingredient);
@@ -104,7 +106,7 @@ function LibraryTile({ ingredient }) {
   return (
     <li className="min-w-0 flex flex-col bg-port-card border border-port-border rounded-lg overflow-hidden hover:border-port-accent/60">
       <Link
-        to={ingredientPath(ingredient)}
+        to={to}
         className="group flex flex-col flex-1 min-w-0"
       >
         <div className="aspect-[3/4] w-full bg-port-bg flex items-center justify-center overflow-hidden">
@@ -405,7 +407,8 @@ export default function CreativeLibrary({ libraryId }) {
             {page.items.map((it) => library.type === 'character'
               ? <CharacterCard key={it.id} ingredient={cards.cards[it.id] || it} onUpdated={cards.update} unavailable={!!cards.error || cards.missing.includes(it.id)} headingLevel={story ? 3 : 2}
                 to={`${ingredientPath(it)}?${new URLSearchParams({ returnTo: `${library.path}${searchParams.size ? `?${searchParams}` : ''}` })}`} />
-              : <LibraryTile key={it.id} ingredient={it} />)}
+              : <LibraryTile key={it.id} ingredient={it}
+                to={`${ingredientPath(it)}?${new URLSearchParams({ returnTo: `${library.path}${searchParams.size ? `?${searchParams}` : ''}` })}`} />)}
           </ul>
         )}
         <InfiniteScrollFooter hasMore={page.hasMore} loading={page.loading} error={page.error} onLoadMore={page.loadMore} />

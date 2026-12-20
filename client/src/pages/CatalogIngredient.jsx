@@ -74,7 +74,7 @@ function IngredientEditor() {
   const requestedBack = new URLSearchParams(search).get('returnTo') || '';
   // A music video's Cast & Sets links here to revise a look and comes back to its stage.
   const backToVideo = /^\/music-video\/[^/?#]+(?:\/[^/?#]+)?(?:\?|#|$)/.test(requestedBack);
-  const backPath = backToVideo || /^\/(?:casting(?:\?|$)|universes\/[^/?#]+(?:\?|$))/.test(requestedBack) ? requestedBack : library?.path || '/catalog';
+  const backPath = backToVideo || /^\/(?:casting(?:\?|$)|universes\/[^/?#]+(?:\?|$)|film\/[^/?#]+(?:\?|$))/.test(requestedBack) ? requestedBack : library?.path || '/catalog';
   const profileActive = !library || resolveDetailTab(library, tabParam) === 'profile';
   const [profileVisited, setProfileVisited] = useState(profileActive);
   useEffect(() => { if (profileActive) setProfileVisited(true); }, [profileActive]);
