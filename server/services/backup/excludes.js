@@ -103,6 +103,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/backup-snapshot-index.json', reason: 'Regenerable backup snapshot summaries', overridable: false },
   { path: '/backup-snapshot-index.json.*.tmp', reason: 'Unpublished backup snapshot summaries', overridable: false },
   { path: '/image-thumbnails/', reason: 'Regenerable image grid previews', overridable: false },
+  { path: '/image-covers/', reason: 'Regenerable full-bleed image covers', overridable: false },
   { path: '/video-poster-thumbnails/', reason: 'Regenerable video poster tile previews', overridable: false },
   { path: '/tools/optional-runtimes/', reason: 'Regenerable runtimes for optional features, not user data', overridable: false },
   { path: '/tools/message-bridges/', reason: 'Regenerable lockfile-installed message bridge packages, not saved logins', overridable: false },

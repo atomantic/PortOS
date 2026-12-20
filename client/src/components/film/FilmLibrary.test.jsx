@@ -23,9 +23,11 @@ vi.mock('../../lib/filmScript.js', async (importOriginal) => ({
 }));
 
 describe('FilmLibrary preview stills', () => {
-  it('uses thumbnails for the strip and the original for the featured cover', () => {
+  it('uses thumbnails for the strip and the cover derivative, then the original, for the featured cover', () => {
     render(<MemoryRouter><FilmLibrary /></MemoryRouter>);
     const cover = document.querySelector('.film-cover');
+    expect(cover.getAttribute('src')).toBe('/data/image-covers/door.webp');
+    fireEvent.error(cover);
     expect(cover.getAttribute('src')).toBe('/data/images/door.png');
     const strip = screen.getByRole('group', { name: 'Preview stills' });
     const tile = strip.querySelector('button[aria-label="Preview shot table"] img');
