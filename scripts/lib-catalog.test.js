@@ -178,6 +178,33 @@ describe('repository discovery from the CLI', () => {
     expect(hit.stdout.trim()).toBe('nav.messages.config — /messages/config — Comms — Config');
   });
 
+  it('lists and filters Socket.IO events with their directions', async () => {
+    const hit = await run('--sockets', 'AGENT-PROCESSES');
+    expect(hit.status, hit.stderr).toBe(0);
+    expect(hit.stdout).toMatch(/^[\w:.-]+ — (?:client-to-server|server-to-client)(?:, server-to-client)?$/m);
+    const all = await run('--sockets');
+    expect(all.stdout.split('\n').length).toBeGreaterThan(hit.stdout.split('\n').length);
+    expect((await run('--sockets', 'catalogCliMissingProbe')).status).toBe(1);
+  });
+
+  it.each([['client/src/components/cos', 'client/src/components/cos/'], ['client/src/pages', 'client/src/pages/'], ['server/routes', 'server/routes/'], ['server/sockets', 'server/sockets/']])(
+    'searches opt-in tree %s with --dir without changing default search',
+    async (dir, prefix) => {
+      const hit = await run('--dir', dir, '--all');
+      expect(hit.status, hit.stderr).toBe(0);
+      expect(hit.stdout).toContain(prefix);
+      const def = await run('--all');
+      expect(def.stdout).not.toMatch(new RegExp(`^${prefix}`, 'm'));
+    },
+  );
+
+  it('prints nav paths, mounted routes and code globs for an area', async () => {
+    const result = await run('--area', 'post');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('\nNav:\n  /post/launcher — Launcher\n');
+    expect(result.stdout).toContain('\nRoutes:\n  /api/meatspace — server/routes/meatspacePostRoutes.js\nCode globs:\n  server/lib/post/**\n');
+  });
+
   it('prints the same ownership patterns for an area ID and a file it owns', async () => {
     const byId = await run('--area', 'post');
     const byFile = await run('--area', '.\\client\\src\\pages\\Post.jsx');
