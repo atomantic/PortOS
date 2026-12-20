@@ -1,6 +1,6 @@
-// How a Music Video names the library track it points at. The track list loads
-// separately from the project, so "not loaded yet" and "track is gone" are
-// different answers: only a ready list that lacks the id proves a deletion.
+// Names the library track a Music Video points at, telling a deleted track from one still loading.
+//
+// The track list loads apart from the project, so only a ready list lacking the id proves a deletion.
 
 export const DELETED_TRACK_LABEL = 'Deleted track';
 
