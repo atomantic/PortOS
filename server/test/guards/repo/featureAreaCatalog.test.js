@@ -127,6 +127,11 @@ describe('feature area catalog', () => {
     ['server/lib/film/filmScript.js', 'film'],
     ['server/services/writersRoom/filmDevelopment.js', 'film'],
     ['server/services/provider/providerReadiness.js', 'models-ai'],
+    ['client/src/pages/HtmlPageLaunch.jsx', 'media-gen'],
+    ['client/src/services/apiMusicVideoPlanning.js', 'music-video'],
+    ['client/src/services/apiFilmDevelopment.js', 'film'],
+    ['client/src/services/apiJira.js', 'jira'],
+    ['server/cos-runner/index.js', 'cos'],
   ])('assigns %s exclusively to %s', (file, areaId) => {
     expect(owners().get(file)?.map((entry) => entry.id)).toEqual([areaId]);
   });
@@ -236,6 +241,15 @@ describe('feature area catalog', () => {
       expect(sourceSet.has(file), file).toBe(true);
       expect(owners().get(file), file).toEqual([]);
     }
+  });
+
+  // Pages and API clients are the client entry points of a feature: an unowned one leaks into scheduled audits of
+  // a dormant area and stays invisible to `lib-catalog --area`. Shared ones are listed in SHARED_CODE_FILES.
+  it('owns every page and client service module or declares it shared', () => {
+    const unowned = sourceFiles
+      .filter((file) => file.startsWith('client/src/pages/') || file.startsWith('client/src/services/'))
+      .filter((file) => !owners().get(file).length && !Object.hasOwn(SHARED_CODE_FILES, file));
+    expect(unowned, 'Add a feature-area code glob or a SHARED_CODE_FILES entry in server/lib/featureAreas.js').toEqual([]);
   });
 
   it('owns every server/lib/<dir>/ whose name matches a feature area id', () => {
