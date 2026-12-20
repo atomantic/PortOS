@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import RecordThreadsStrip from '../components/threads/RecordThreadsStrip.jsx';
 import { useParams, useNavigate, useSearchParams, Link } from '../lib/router/index.js';
 import { ArrowLeft, Clapperboard, ClipboardList, Eye, Film, FileText, LayoutList, Package, Pause, ScrollText, SlidersHorizontal, Square, Trash2 } from '../components/icons';
 import PageHeader from '../components/PageHeader.jsx';
@@ -297,6 +298,7 @@ function CreativeDirectorProject({ id, basePath }) {
         </>}
       />
       <div className="shrink-0 space-y-2 border-b border-port-border px-3 py-2 sm:px-4">
+        <RecordThreadsStrip kind="creative-director" id={project.id} label={project.name} />
         <RecordStatusLine
           status={status}
           nextAction={status.next}

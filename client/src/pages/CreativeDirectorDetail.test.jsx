@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, Link, useLocation } from '../lib/router/index.js';
 
 const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: ({ kind, id }) => <div data-testid="thread-strip" data-kind={kind} data-id={id} /> }));
 vi.mock('../services/socket', () => ({
   default: {
     on: (event, fn) => { if (!socketHandlers.has(event)) socketHandlers.set(event, new Set()); socketHandlers.get(event).add(fn); },
@@ -425,5 +426,15 @@ describe('CreativeDirectorDetail failed read', () => {
     expect(await screen.findByText('This Creative Director project no longer exists.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /back to creative director/i })).toHaveAttribute('href', '/creative-director');
     expect(screen.queryByText('Project not found.')).not.toBeInTheDocument();
+  });
+});
+
+describe('CreativeDirectorDetail threads', () => {
+  it('attaches threads to this project under the creative-director kind', async () => {
+    cdApi.getCreativeDirectorProject.mockResolvedValue(PROJECT);
+    await renderPage();
+    const strip = screen.getByTestId('thread-strip');
+    expect(strip.dataset.kind).toBe('creative-director');
+    expect(strip.dataset.id).toBe(PROJECT.id);
   });
 });

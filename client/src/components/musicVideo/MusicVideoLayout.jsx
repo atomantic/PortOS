@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import RecordThreadsStrip from '../threads/RecordThreadsStrip.jsx';
 import { ArrowRight, Bookmark, BookOpen, Bot, Box, Check, Clapperboard, Film, History, Images, LayoutGrid, Music, PanelLeftClose, PanelLeftOpen, Pencil, Play, Scissors, Send, Settings, Trash2, Users } from '../icons';
 import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
@@ -293,6 +294,7 @@ export default function MusicVideoLayout({
                 <span className="truncate">{trackLabel}</span>
               </p>
             )}
+            <RecordThreadsStrip kind="music-video" id={project.id} label={project.name || project.id} className="mt-1" />
           </div>
           {status && (
             // With a next action showing, the status is said by that button (and the

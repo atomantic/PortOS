@@ -8,6 +8,8 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 
+vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: () => null }));
+
 const ideaProps = vi.hoisted(() => []);
 const progress = vi.hoisted(() => ({ latest: null, latestUrl: null, closed: false, frames: [], enabledSeen: [] }));
 vi.mock('../hooks/usePipelineProgress', () => ({

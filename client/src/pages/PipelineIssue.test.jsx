@@ -3,6 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 
+vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: ({ kind, id }) => <div data-testid="thread-strip" data-kind={kind} data-id={id} /> }));
 vi.mock('../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };
@@ -167,5 +168,14 @@ describe('PipelineIssue live refresh', () => {
     await act(async () => resolvePatch(issueWith({ idea: 'ready', prose: 'empty' })));
     await act(async () => resolveRead(issueWith({ idea: 'ready', prose: 'ready' })));
     await waitFor(() => expect(statusLine()).not.toHaveTextContent('Next up: Prose'));
+  });
+});
+
+describe('PipelineIssue threads', () => {
+  it('attaches threads to this issue under the issue kind', async () => {
+    await renderIssue(issueWith({ idea: 'done' }));
+    const strip = screen.getByTestId('thread-strip');
+    expect(strip.dataset.kind).toBe('issue');
+    expect(strip.dataset.id).toBe('issue-example');
   });
 });
