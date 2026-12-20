@@ -265,7 +265,17 @@ export function createTabletopEngine(rules, game) {
     }
   };
 
-  const affordable = (state, cost) => list(cost).every((c) => (state.players[state.current].resources[c.resource] ?? 0) >= c.amount);
+  // Sum amounts per resource first: the same resource may appear several times across one list or
+  // across the action and card costs of a single move, and each balance must cover the total.
+  const affordable = (state, cost) => {
+    const needed = new Map();
+    for (const c of list(cost)) needed.set(c.resource, (needed.get(c.resource) || 0) + c.amount);
+    const resources = state.players[state.current].resources;
+    for (const [id, amount] of needed) {
+      if ((resources[id] ?? 0) < amount) return false;
+    }
+    return true;
+  };
   const pay = (state, cost) => {
     const player = state.players[state.current];
     for (const c of list(cost)) player.resources[c.resource] = clampResource(c.resource, player.resources[c.resource] - c.amount);
