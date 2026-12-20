@@ -26,7 +26,7 @@ import StoryboardEditor from '../../storyboards/StoryboardEditor';
  *
  * The editor's toolbar also carries this step's own actions: Group by song
  * sections (one beat per section of the analyzed song, panels kept), and
- * Reopen storyboard / Approve storyboard, which mark the step not done while
+ * Reopen for rework / Rework done, which mark the step not done while
  * the panels are reworked (`storyboardReopenedAt`).
  */
 export default function PlanStage({ board }) {
@@ -107,11 +107,11 @@ export default function PlanStage({ board }) {
       {reopened ? (
         <button type="button" id="mv-board-approve" onClick={() => setReopened(false)} disabled={locked}
           className="port-btn port-btn-primary min-h-[44px] gap-1.5">
-          <CheckCircle2 size={16} aria-hidden="true" /> Approve storyboard
+          <CheckCircle2 size={16} aria-hidden="true" /> Rework done
         </button>
       ) : scenes.length > 0 ? (
         <button type="button" onClick={() => setReopened(true)} disabled={locked} className={toolbarButton}>
-          <RotateCcw size={16} aria-hidden="true" /> Reopen storyboard
+          <RotateCcw size={16} aria-hidden="true" /> Reopen for rework
         </button>
       ) : null}
       {sections.length > 0 && (

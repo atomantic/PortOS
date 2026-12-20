@@ -63,6 +63,10 @@ const DEFAULT_CANVAS = { width: 1280, height: 720, fps: 24 };
 
 // A Film cut's finishing (Writers Room → Prepare cut): `{ filmLook, scenes }`
 // for the footage film-look pass, or null when the timeline has none.
+// A fixed canvas (a Film cut's frame) overrides the first-clip geometry; anything else is ignored.
+const validCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
+  && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;
+
 const validateFinishing = (finishing) => {
   if (finishing == null) return null;
   const parsed = timelineFinishingSchema.safeParse(finishing);
@@ -143,7 +147,7 @@ export async function getProject(id) {
 
 export const createProject = (name, lanes) => queueProjectWrite(() => createProjectNow(name, lanes));
 
-async function createProjectNow(name, { segments: input, audio, finishing: finishingInput } = {}) {
+async function createProjectNow(name, { segments: input, audio, finishing: finishingInput, canvas } = {}) {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new ServerError('Project name required', { status: 400, code: 'VALIDATION_ERROR' });
   const segments = input == null ? [] : validateSegments(input);
@@ -161,6 +165,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
     audio: validateAudio(audio),
     clips: deriveLegacyClips(segments),
     ...(finishing ? { finishing } : {}),
+    ...(validCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
   };
   projects.unshift(project);
   await saveProjects(projects);
@@ -403,8 +408,8 @@ export async function resolveTimeline(rawProject) {
     clipVolume: project.audio?.clipVolume ?? 1,
     // A stills-only project has no intrinsic geometry — fall back to 720p/24
     // rather than letting scale/pad inherit `undefined` and fail the graph.
-    canonW: firstClip?.width || DEFAULT_CANVAS.width,
-    canonH: firstClip?.height || DEFAULT_CANVAS.height,
+    canonW: (validCanvas(project.canvas) ? project.canvas.width : firstClip?.width) || DEFAULT_CANVAS.width,
+    canonH: (validCanvas(project.canvas) ? project.canvas.height : firstClip?.height) || DEFAULT_CANVAS.height,
     fps: firstFps?.fps || DEFAULT_CANVAS.fps,
   };
 }

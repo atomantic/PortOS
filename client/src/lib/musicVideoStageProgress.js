@@ -271,7 +271,7 @@ export function deriveStages(project, readiness = project?.productionReadiness, 
     setup: projectHasAudio(project) && !!project?.audioAnalysis && lyricSetupState(project, readiness).ok,
     story: !!(project?.concept?.prompt?.trim() || project?.storySummary?.trim() || project?.treatment?.brief?.premise?.trim()),
     'cast-sets': castDone,
-    // Reopened for rework, the storyboard waits for Approve storyboard whatever else is done.
+    // Reopened for rework, the storyboard waits for Rework done whatever else is done.
     board: (planned || shotsPlanned) && !project?.storyboardReopenedAt,
     // Optional: every timed shot has a cut in the greybox previz, or the director skipped previz.
     previz: previzCoversShots(project) || !!project?.previzSkippedAt,

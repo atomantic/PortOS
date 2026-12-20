@@ -339,6 +339,18 @@ describe('AutopilotPanel production run', () => {
     expect(await screen.findByText('Running')).toBeTruthy();
   });
 
+  it('stops after stills for review without any video route, sending stopBefore clips', async () => {
+    api.startMusicVideoProduction.mockResolvedValue({ project: { id: 'p1', productionRuns: [run({ stopBefore: 'clips' })] }, run: run({ stopBefore: 'clips' }) });
+    render(<ProductionHarness initial={{ id: 'p1', productionRuns: [] }} />);
+    fireEvent.click(screen.getByLabelText('Stop after stills for review'));
+    fireEvent.click(screen.getByRole('button', { name: /Start production/ }));
+    await waitFor(() => expect(api.startMusicVideoProduction).toHaveBeenCalled());
+    const [, body] = api.startMusicVideoProduction.mock.calls[0];
+    expect(body.stopBefore).toBe('clips');
+    expect(body.pool.some((route) => route.kind === 'video')).toBe(false);
+    expect(body.pool.some((route) => route.kind === 'image')).toBe(true);
+  });
+
   it('explains a terminal refusal without hiding the stop and recovery controls', () => {
     render(<ProductionHarness initial={{ id: 'p1', productionRuns: [run({
       status: 'blocked', steps: [{ key: 'frame:a:base:1', kind: 'frame', route: { kind: 'image', mode: 'local' },

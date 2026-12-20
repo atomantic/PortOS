@@ -504,6 +504,22 @@ describe('Image Gen Routes', () => {
       );
     });
 
+    it('accepts a data: URL and saves the decoded bytes', async () => {
+      imageGen.local.saveUploadedGalleryImage.mockResolvedValue({
+        filename: 'upload-cafe1234.png',
+        path: '/data/images/upload-cafe1234.png',
+      });
+      const base64 = Buffer.from('fake-png-bytes').toString('base64');
+
+      const response = await request(app)
+        .post('/api/image-gen/upload')
+        .send({ data: `data:image/png;base64,${base64}` });
+
+      expect(response.status).toBe(200);
+      expect(response.body.filename).toBe('upload-cafe1234.png');
+      expect(imageGen.local.saveUploadedGalleryImage).toHaveBeenCalledWith(base64);
+    });
+
     it('rejects a missing data field with 400', async () => {
       const response = await request(app)
         .post('/api/image-gen/upload')

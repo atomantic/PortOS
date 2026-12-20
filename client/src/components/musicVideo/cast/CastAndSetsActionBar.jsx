@@ -18,6 +18,8 @@ export default function CastAndSetsActionBar({
   const directionKey = `${stage.revision}:${JSON.stringify(stage.direction)}`;
   const counts = sheetRegenerateCounts(stage);
   const openNotes = (sheet?.notes || []).filter((n) => !n.resolvedAt).length;
+  // A plain Regenerate also folds in the open art-stage production review notes (castAndSetsActions.regenerateCastAndSets), turning it into a direction rewrite.
+  const reviewNotes = (project.productionReview?.feedback || []).filter((n) => n.stage === 'art' && !n.resolvedAt);
   return (
     <div className="flex flex-wrap gap-2">
       {sheet && (
@@ -28,13 +30,14 @@ export default function CastAndSetsActionBar({
       {stage.status === 'review' && !feedbackPending && (
         <>
           {confirmRegenerate ? (
-            <ConfirmButtonPair prompt={openNotes ? 'Re-renders the images your notes touch.' : `Re-renders ${formatCount(counts.rerender)} image${counts.rerender === 1 ? '' : 's'}. Keeps ${formatCount(counts.kept)} you edited or chose.`}
+            <ConfirmButtonPair prompt={reviewNotes.length ? `Applies ${formatCount(reviewNotes.length)} open art review note${reviewNotes.length === 1 ? '' : 's'}: the direction is revised and the images it touches re-render.` : openNotes ? 'Re-renders the images your notes touch.' : `Re-renders ${formatCount(counts.rerender)} image${counts.rerender === 1 ? '' : 's'}. Keeps ${formatCount(counts.kept)} you edited or chose.`}
               confirmText="Regenerate" tone="warning" busy={busy} responsiveTouchTargets ariaLabel="Regenerate Cast & Sets" confirmAriaLabel="Confirm regenerate"
               onConfirm={() => { setConfirmRegenerate(false); onRegenerate(); }} onCancel={() => setConfirmRegenerate(false)} />
           ) : (
-            <button type="button" disabled={busy} onClick={() => setConfirmRegenerate(true)} title={openNotes ? 'Re-render what your notes touch' : 'Re-render every image you have not edited or chosen — or add a note on the sheet to change just one'}
+            <button type="button" disabled={busy} onClick={() => setConfirmRegenerate(true)}
+              title={reviewNotes.length ? `Also applies the open art review notes: ${reviewNotes.map((n) => n.text).join('; ')}` : openNotes ? 'Re-render what your notes touch' : 'Re-render every image you have not edited or chosen — or add a note on the sheet to change just one'}
               className={`${buttonClass} border border-port-border`}>
-              <RotateCcw size={14} aria-hidden="true" /> {openNotes ? 'Regenerate with notes' : 'Regenerate'}
+              <RotateCcw size={14} aria-hidden="true" /> {reviewNotes.length ? `Regenerate with review notes (${reviewNotes.length})` : openNotes ? 'Regenerate with notes' : 'Regenerate'}
             </button>
           )}
           {onEditDirection && stage.direction && (
