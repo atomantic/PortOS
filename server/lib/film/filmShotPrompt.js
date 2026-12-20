@@ -1,4 +1,5 @@
 // Compose a Film shot's visual prompt from the director's text plus the work's world style, title, place and cast.
+//
 // Reuses the Writers Room storyboard composer so the same additions read the same way.
 // Shared by the shot panel (client re-export) and the stills batch (server), so the prompt the panel
 // shows is the prompt the batch sends.
