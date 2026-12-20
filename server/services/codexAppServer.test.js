@@ -54,7 +54,12 @@ const makeChild = () => {
   child.stderr = new EventEmitter();
   child.stdin = Object.assign(new EventEmitter(), {
     destroyed: false,
-    write: (line, cb) => { child.written.push(JSON.parse(line)); cb?.(); return true; },
+    write: (line, cb) => {
+      child.written.push(JSON.parse(line));
+      child.emit('written');
+      cb?.();
+      return true;
+    },
   });
   child.kill = vi.fn(() => { child.emit('exit', null, 'SIGTERM'); });
   child.emitFrame = (frame) => child.stdout.emit('data', `${JSON.stringify(frame)}\n`);
@@ -75,14 +80,29 @@ const makeChild = () => {
 };
 
 /**
- * Drive one call to completion: PortOS's request is written asynchronously
- * (behind the serialized write tail), so each scripted answer waits a macrotask
- * for its frame to appear before replying.
+ * Resolves with the next frame for `method`, woken by the child's own write
+ * event. PortOS writes asynchronously (behind the serialized write tail), so the
+ * frame may not exist yet; waking on the write keeps this immediate instead of
+ * polling on a timer.
+ */
+const nextFrame = (child, method) => new Promise((resolve) => {
+  const check = () => {
+    const frame = child.take(method);
+    if (!frame) return false;
+    child.off('written', check);
+    resolve(frame);
+    return true;
+  };
+  if (!check()) child.on('written', check);
+});
+
+/**
+ * Drive one call to completion: each scripted answer waits for its frame to be
+ * written, then replies to it.
  */
 const scripted = async (child, promise, script) => {
   for (const [method, answer] of script) {
-    let frame = null;
-    await vi.waitFor(() => { frame = child.take(method); expect(frame).toBeTruthy(); });
+    const frame = await nextFrame(child, method);
     if (typeof answer === 'function') answer(frame);
     else child.reply(frame, answer);
   }
@@ -369,7 +389,11 @@ describe('the ChatGPT sign-in flow', () => {
 
     oldChild.emit('exit', 1, null);
 
-    await expect(cancelCodexChatGptLogin('login-c').catch((e) => e.code)).resolves.not.toBe(CODEX_ERROR_CODES.unknownLogin);
+    const cancelled = cancelCodexChatGptLogin('login-c');
+    await scripted(child, cancelled, [['account/login/cancel', {}], ['account/read', { account: null }]]);
+
+    expect(child.lastRequest('account/login/cancel').params).toEqual({ loginId: 'login-c' });
+    expect((await cancelled).status).toBe(CODEX_ACCOUNT_STATUS.signedOut);
   });
 
   it('ends the login when the live child exits', async () => {
