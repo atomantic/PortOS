@@ -15,7 +15,7 @@ import { tryReadFile } from '../lib/jsonIo.js';
 import { CONSOLIDATED_AUDIT_DOMAINS } from '../lib/auditDomains.js';
 import { isFileIssuesMode, normalizeAuditTaskType } from '../lib/auditCatalog.js';
 import { PR_COMPLETIONS, resolvePrCompletion } from '../lib/prDisposition.js';
-import { AUDIT_FRESHNESS_MS, parseAuditQualityReport, parseAuditSlice, qualityRunScore, qualityWorstSeverity, summarizeAppQuality, buildAppQualityHistory, dailyQualityRecords } from '../lib/auditQuality.js';
+import { AUDIT_FRESHNESS_MS, evaluateAuditQualityReport, parseAuditSlice, qualityRunScore, qualityWorstSeverity, summarizeAppQuality, buildAppQualityHistory, dailyQualityRecords } from '../lib/auditQuality.js';
 import { collectAppQuality, collectAppsQualityBatch, qualityRecord, readQualityRecords, readReleaseQuality } from './appQualityFederation.js';
 import { toPgJson } from '../lib/pgJson.js';
 
@@ -24,9 +24,9 @@ export async function recordAuditQuality({ task, taskType, agentId, workspacePat
   const contents = await (deps.readFile || tryReadFile)(doneSentinelPath(workspacePath, agentId));
   const { summary } = parseSentinelPayload(contents);
   const category = normalizeAuditTaskType(taskType);
-  const report = parseAuditQualityReport(summary, category);
+  const { report, reason } = evaluateAuditQualityReport(summary, category);
   if (!report) {
-    console.warn(`⚠️ Audit quality report missing or invalid for ${agentId} (${taskType})`);
+    console.warn(`⚠️ Audit quality report missing or invalid for ${agentId} (${taskType}): ${reason}`);
     return false;
   }
   if (isLegacyDeepAudit(task.metadata) && !deepDiscoveryComplete && report.coverage === 'broad') report.coverage = 'partial';
