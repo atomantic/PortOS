@@ -221,15 +221,16 @@ async function updateJob(jobId, updates) {
 
     if (builtIn) pinStructuralFields(next, builtIn)
 
-    // Recalculate intervalMs if interval changed
-    if (updates.interval) {
-      // Re-saving a custom cadence without a duration keeps the stored one.
+    // Recalculate intervalMs whenever the cadence or its duration is sent. A duration
+    // alone must not override a non-custom cadence's canonical value, and re-saving a
+    // custom cadence without a duration keeps the stored one.
+    if (updates.interval !== undefined || updates.intervalMs !== undefined) {
       const keptCustomMs = job.interval === 'custom' ? job.intervalMs : undefined
-      next.intervalMs = resolveIntervalMs(updates.interval, updates.intervalMs ?? (updates.interval === 'custom' ? keptCustomMs : undefined))
-      // Switching to a no-recurrence cadence (on-demand) leaves no schedule for
-      // a pinned time-of-day to align to.
-      if (next.intervalMs == null) next.scheduledTime = null
+      next.intervalMs = resolveIntervalMs(next.interval, next.interval === 'custom' ? (updates.intervalMs ?? keptCustomMs) : undefined)
     }
+    // A no-recurrence job (on-demand) has no schedule for a pinned time-of-day to align
+    // to, whichever field switched it there.
+    if (next.intervalMs == null) next.scheduledTime = null
 
     // A weekday and a day of month are not interchangeable, so moving between them
     // drops the old anchor unless the same request supplies a new one.
