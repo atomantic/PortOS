@@ -10,7 +10,7 @@ import { normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { MUSIC_VIDEO_EDGED_WIPES, sceneWipe, varyWipes } from '../../lib/musicVideo/musicVideoWipes.js';
-import { anchorShotsToSungLyrics, carryStoryboardApproval, dropStaleStoryboardRows } from './productionReview.js';
+import { anchorShotsToSungLyrics, carryShotLocks, carryStoryboardApproval, dropStaleStoryboardRows, shotLocks } from './productionReview.js';
 import { cuesSungWithin, lyricAnchorOnset, lyricWordCuts, sungLyricTextWithin } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
 import { normalizeShotSheet } from '../../lib/musicVideo/musicVideoShotSheet.js';
 import { coldOpenScenes, isPreMusicShot, normalizePreMusic, songScenes, timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
@@ -73,6 +73,7 @@ function buildScene(input, { order }) {
     ...(input.clipLengthSec ? { clipLengthSec: input.clipLengthSec } : {}),
     ...(input.clipModelId ? { clipModelId: input.clipModelId } : {}),
     ...(input.reverse ? { reverse: true } : {}),
+    ...(input.mirror ? { mirror: true } : {}),
     ...(input.holdLastFrame ? { holdLastFrame: true } : {}),
     ...(input.filmLook ? { filmLook: normalizeFilmLook(input.filmLook) } : {}),
     ...(input.templateEffects ? { templateEffects: normalizeTemplateEffects(input.templateEffects) } : {}),
@@ -190,6 +191,10 @@ function markDirectionStale(prior, next) {
   return { ...next, direction: { ...next.direction, stale: true } };
 }
 
+// A re-planned shot matches an old one when both edges agree within 10 ms.
+const SPAN_EPS_SEC = 0.01;
+const sameSpan = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < SPAN_EPS_SEC;
+
 // What a shot replaced by a new plan keeps from the one it takes the place of: its id, picked media and finish.
 function carryOver(prior, fresh) {
   return markDirectionStale(prior, { ...fresh, ...replanCarry(prior) });
@@ -227,7 +232,6 @@ export function replaceScenes(project, sceneInputs, { matchPanel = false } = {})
     });
   }
   const claimed = new Set();
-  const sameSpan = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.01;
   const scenes = songInputs.map((fresh) => {
     const prior = (matchPanel && fresh.panelId && existing.find((old) => !claimed.has(old.sceneId) && old.panelId === fresh.panelId))
       || existing.find((old) => !claimed.has(old.sceneId) && (!matchPanel || !old.panelId || old.panelId === fresh.panelId)
@@ -242,6 +246,58 @@ export function replaceScenes(project, sceneInputs, { matchPanel = false } = {})
     project: dropStaleStoryboardRows(touchProjectRecord(project, { scenes: board })),
     scenes: coldInputs.length ? board : board.slice(coldOpen.length),
     replaced: existing.length + (coldInputs.length ? priorCold.length : priorCold.length - coldOpen.length),
+  };
+}
+
+/** Whether a timed song shot's midpoint lies inside one of `ranges` (`[{ startSec, endSec }]`, end exclusive). */
+export function shotInSections(scene, ranges) {
+  if (isPreMusicShot(scene) || !Number.isFinite(scene?.startSec) || !(scene.endSec > scene.startSec)) return false;
+  const mid = (scene.startSec + scene.endSec) / 2;
+  return ranges.some((range) => mid >= range.startSec && mid < range.endSec);
+}
+
+const overlapsShot = (a, b) => a.startSec < b.endSec - SPAN_EPS_SEC && b.startSec < a.endSec - SPAN_EPS_SEC;
+
+/** The shots in the chosen sections a section re-plan keeps as they are: those whose still is locked. */
+export function lockedShotsInSections(project, ranges) {
+  const locks = shotLocks(project) || {};
+  return songScenes(project).filter((scene) => locks[scene.sceneId] === 'locked' && shotInSections(scene, ranges));
+}
+
+/** Planned shots that leave a kept (locked) shot alone: one overlapping it is dropped. */
+export const plannedAroundShots = (planned, kept) => planned.filter((shot) => !kept.some((scene) => overlapsShot(shot, scene)));
+
+/**
+ * Re-plan only the chosen song sections (AI Plan "Replace" with sections, #24589).
+ * The board shots whose midpoint lies in `ranges` are replaced by the planned
+ * shots, a span match carrying its id and media over as `replaceScenes` does.
+ * A locked shot in the range stays with its prompt and still, and planned shots
+ * overlapping it are dropped. Every other shot is left as it was (only its
+ * board `order` follows the new list). Returns `{ project, scenes, replaced }`.
+ */
+export function replaceSectionScenes(project, sceneInputs, { ranges }) {
+  const kept = lockedShotsInSections(project, ranges);
+  const keptIds = new Set(kept.map((scene) => scene.sceneId));
+  const targets = songScenes(project).filter((scene) => !keptIds.has(scene.sceneId) && shotInSections(scene, ranges));
+  const targetIds = new Set(targets.map((scene) => scene.sceneId));
+  const planned = plannedAroundShots(Array.isArray(sceneInputs) ? sceneInputs : [], kept)
+    .map((input) => buildScene(parseSceneOrThrow(musicVideoSceneCreateSchema, input), { order: 0 }));
+  const claimed = new Set();
+  const fresh = planned.map((scene) => {
+    const prior = targets.find((old) => !claimed.has(old.sceneId) && sameSpan(old.startSec, scene.startSec) && sameSpan(old.endSec, scene.endSec));
+    if (!prior) return scene;
+    claimed.add(prior.sceneId);
+    return carryOver(prior, scene);
+  });
+  let board = (project.scenes || []).filter((scene) => !targetIds.has(scene.sceneId));
+  for (const scene of fresh) board = insertByTime(board, scene);
+  board = board.map((scene, order) => (scene.order === order ? scene : { ...scene, order }));
+  const ids = new Set(fresh.map((scene) => scene.sceneId));
+  // Shots locked before stay locked by their own lock, even one a whole-board approval covered.
+  return {
+    project: carryShotLocks(project, dropStaleStoryboardRows(touchProjectRecord(project, { scenes: board }))),
+    scenes: board.filter((scene) => ids.has(scene.sceneId)),
+    replaced: targets.length,
   };
 }
 

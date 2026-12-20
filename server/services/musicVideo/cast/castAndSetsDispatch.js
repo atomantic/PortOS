@@ -250,7 +250,7 @@ export async function runDirection(projectId, expected, { providerId, model, eff
  * mood board's composed style prompt verbatim (people and places included);
  * such a look falls back to the project's visual style.
  */
-async function withoutBoardLook(project, direction) {
+export async function withoutBoardLook(project, direction) {
   const boardId = project?.visualSpec?.moodBoardId;
   if (!direction?.look || !boardId) return direction;
   const board = await castAndSetsDeps.loadBoard(boardId).catch(() => null);
@@ -314,7 +314,8 @@ export async function writePlan(projectId, expected, { direction = null, forceKe
   const nextDirection = await withoutBoardLook(project, direction || stage.direction);
   const { codeOnly, plan } = await currentImagePlan(project, nextDirection);
   // A later feedback edit must retain images still waiting from an earlier one.
-  const renderKeys = affectedImageKeys(stage.plan || {}, plan, [...(stage.feedbackRenderPlan?.keys || []), ...forceKeys]);
+  const pinnedKeys = Object.keys(stage.images || {}).filter((key) => stage.images[key]?.pinned);
+  const renderKeys = affectedImageKeys(stage.plan || {}, plan, [...(stage.feedbackRenderPlan?.keys || []), ...forceKeys], pinnedKeys);
   const settings = await castAndSetsDeps.getSettings();
   const run = stage.productionRunId ? (project.productionRuns || []).find((r) => r.id === stage.productionRunId) : null;
   const preferred = run?.pool?.find((r) => r.kind === 'image') || routeAllowedByTools(project, stage.route);

@@ -29,6 +29,7 @@ import { musicVideoCastInputsRecord } from '../../lib/musicVideo/musicVideoCastL
 import { captureImageFrameDependencies, captureTakeDependencies, musicVideoTakeChanges, retainMusicVideoDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoTakeCharacterReferenceState } from '../../lib/musicVideo/musicVideoCharacterReferenceAge.js';
 import { extendTakeRecord, sequenceTakeRecord, sequenceTakeSelectionPatch } from '../../lib/musicVideo/musicVideoSequenceTake.js';
+import { normalizeDeliveryShortfall } from '../../lib/video/deliveryShortfall.js';
 import { isMusicVideoRenderTier } from '../../lib/musicVideo/musicVideoRenderTier.js';
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -58,10 +59,11 @@ const clip = (v, max) => (isNonBlankStr(v) ? trimTo(v, max) : null);
 // A basename only — an imported file's name is provenance, never a path.
 const takeOriginalName = (name) => (isNonBlankStr(name) ? clip(name.split(/[\\/]/).pop(), 200) : null);
 
-function buildTake({ kind, assetId, source, provider = null, jobId = null, prompt = null, sourceImageId = null, originalName = null, shotInstruction = null, use = 'final', dependencies = null, frameDependencies = null, inputAssets = null, castInputs = null, costUsd = null, spendKind = null, costModelId = null, sequence = null, extend = null, tier = null, greyboxMotion = null, now }) {
+function buildTake({ kind, assetId, source, provider = null, jobId = null, prompt = null, sourceImageId = null, originalName = null, shotInstruction = null, use = 'final', dependencies = null, frameDependencies = null, inputAssets = null, castInputs = null, costUsd = null, spendKind = null, costModelId = null, sequence = null, extend = null, tier = null, greyboxMotion = null, deliveryShortfall = null, now }) {
   const sequenceRecord = kind === 'video' ? sequenceTakeRecord(sequence) : null;
   const extendRecord = kind === 'video' ? extendTakeRecord(extend) : null;
   // A clip records the character references it was sent too (#16473).
+  const shortfall = normalizeDeliveryShortfall(deliveryShortfall);
   const recordedCastInputs = TAKE_SLOT[kind] ? musicVideoCastInputsRecord(castInputs) : null;
   return {
     takeId: `mvt-${randomUUID()}`,
@@ -83,6 +85,8 @@ function buildTake({ kind, assetId, source, provider = null, jobId = null, promp
     ...(kind === 'video' && use === 'motion-reference' && greyboxMotion ? { greyboxMotion: structuredClone(greyboxMotion) } : {}),
     note: null,
     createdAt: now,
+    // #24585: a clip or still delivered short of its request; absent on a clean delivery.
+    ...(shortfall ? { deliveryShortfall: shortfall } : {}),
     // #10157: the quoted generation cost, present only on a priced paid take.
     ...(Number.isFinite(costUsd) && costUsd >= 0 ? {
       costUsd, spendKind: spendKind === 'autoReview' ? 'autoReview' : 'manual',
@@ -232,6 +236,12 @@ function appendToScene(project, scene, inputs, now) {
   return { scene: next, appended };
 }
 
+// Bounds mirror musicVideoSceneLastFailureSchema.
+const FAILURE_JOB_FIELD_MAX = { jobId: 128, mode: 64, model: 256 };
+const failureJobFields = (failure) => Object.fromEntries(Object.entries(FAILURE_JOB_FIELD_MAX)
+  .filter(([key]) => typeof failure[key] === 'string' && failure[key])
+  .map(([key, max]) => [key, failure[key].slice(0, max)]));
+
 /**
  * Record (or, with `failure` null, clear) the last generation failure on a
  * scene (#10154): `{ lane: 'image'|'video', error, at }`. Persisted so the
@@ -253,6 +263,7 @@ export function setSceneLastFailure(project, sceneId, failure) {
       error: message.length > MAX_FAILURE_ERROR_CHARS ? `${message.slice(0, half)} … ${message.slice(-half)}` : message,
       at: failure.at || new Date().toISOString(),
       ...(failure.lane === 'video' && isMusicVideoRenderTier(failure.tier) ? { tier: failure.tier } : {}),
+      ...(failureJobFields(failure)),
     } }
     : rest;
   return { project: replaceScene(project, idx, scene), scene };

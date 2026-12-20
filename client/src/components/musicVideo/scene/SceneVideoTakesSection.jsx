@@ -11,7 +11,6 @@ import toast from '../../ui/Toast';
 import { shotDownloadBasis } from '../../../../../server/lib/musicVideo/musicVideoShotDownloadBasis.js';
 import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { formatUsd } from '../../../lib/formatters.js';
-import { grokSceneRequestDuration } from '../../../lib/musicVideoShotTiming.js';
 import { LTX_REFERENCES_MIN_FRAMES } from '../../../lib/musicVideoLtxReferences.js';
 import { isLowResVideo } from '../../../lib/videoResolution.js';
 import { sceneTakeList } from '../../../lib/musicVideoTakes.js';
@@ -119,11 +118,11 @@ function SceneClipRenderControls({
   applyPatch, markDirty, clearDirty, saveIfDirty, saveShot,
 }) {
   const {
-    renderOverrides, renderSettings, renderLane, timing, performance, endFramePlan,
+    renderLane, timing, performance, endFramePlan,
     referenceBackend, referenceModel, storyboardDefault,
     canUseLtxReferences, ltxReferencesGreyboxBlocked, ltxReferencesReason, useLtxReferences,
     cardRequest, runwayEndFrameOn, endFrameBlocksReferences, startFrameLayout,
-    higgsfieldFrameOnly, referenceCapacity, previewRequest, songAudioField,
+    higgsfieldFrameOnly, referenceCapacity, previewRequest,
     renderCost, tierChoices, showLtxVideoDecoder, ltxVideoDecoder,
   } = renderPlan;
   const clipReferences = (
@@ -134,19 +133,6 @@ function SceneClipRenderControls({
       onEditLocal={actions.onEditLocal} onSave={actions.onSave}
       saveState={clipReferenceSaveState} onSaveState={setClipReferenceSaveState} />
   );
-  const grokPreview = (!renderSettings?.backend || renderSettings.backend === 'grok') && project?.id && scene.referenceImageId ? {
-    ...(renderSettings?.backend ? { backend: renderSettings.backend } : {}),
-    prompt: cardRequest.authored,
-    mode: 'image',
-    sourceImageFile: scene.referenceImageId,
-    grokDuration: renderSettings?.backend === 'grok' ? grokSceneRequestDuration(scene, renderSettings, renderOverrides, project?.scenes) : renderSettings?.grokDuration,
-    musicVideo: {
-      projectId: project.id, sceneId: scene.sceneId, catalogBasis: project.castAndSets?.catalogCheckin?.basis,
-      compose: true, promptAsTyped: true, ...songAudioField,
-      ...(startFrameLayout ? { startFrameLayout: true } : {}),
-    },
-  } : null;
-
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -214,7 +200,7 @@ function SceneClipRenderControls({
             ...prev, ...patch,
             ...(patch.songAudio === true || patch.endFrame === true ? { ltxReferences: false } : {}),
           }))}
-          grokPreview={grokPreview}
+          previewBody={renderPlan.clipPreviewBody}
           previewRevision={JSON.stringify([project?.updatedAt, media.castMedia, continuityRevision])} />
       )}
       {layer === 'footage' && scene.coverage === 'sequence' && <SceneSequenceCoverage project={project} scene={scene} />}

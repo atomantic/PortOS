@@ -13,6 +13,15 @@ export const createFilmChapterCut = (id, input, options = {}) => request(`/write
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 
+// Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
+export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);
+export const previewFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/preview`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const queueFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
 // Folders
 export const listWritersRoomFolders = (options = {}) => request('/writers-room/folders', options);
 export const createWritersRoomFolder = (data, options = {}) => request('/writers-room/folders', {
@@ -74,11 +83,19 @@ export const setWritersRoomActiveDraft = (id, draftId, options = {}) => request(
   ...options,
 });
 
-// Film soundtrack bindings of one draft version → `{ revision, tracks }`.
-export const saveWritersRoomSoundtrack = (id, draftId, { tracks, baseRevision }, options = {}) =>
+// Film soundtrack bindings of one draft version → `{ revision, tracks, voices? }`. Omitted `voices` keeps the saved speaker voices.
+export const saveWritersRoomSoundtrack = (id, draftId, { tracks, voices, baseRevision }, options = {}) =>
   request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack`, {
     method: 'PUT',
-    body: JSON.stringify({ tracks, baseRevision }),
+    body: JSON.stringify({ tracks, voices, baseRevision }),
+    ...options,
+  });
+
+// Speak the saved draft's lines with its speaker voices and bind the stem as Dialogue → `{ soundtrack, filename, lineCount, overruns }`.
+export const renderFilmVoiceLines = (id, draftId, { contentHash, baseRevision }, options = {}) =>
+  request(`/writers-room/works/${enc(id)}/versions/${enc(draftId)}/soundtrack/voice-lines`, {
+    method: 'POST',
+    body: JSON.stringify({ contentHash, baseRevision }),
     ...options,
   });
 

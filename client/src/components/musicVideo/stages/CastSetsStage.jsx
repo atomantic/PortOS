@@ -128,6 +128,7 @@ export default function CastSetsStage({ board }) {
             onReinspectImages: castSets.reinspectImages,
             onRegenerateImages: castSets.regenerateImages,
             onEditDirection: castSets.editDirection,
+            onEditDirectionText: castSets.editDirectionText,
             onUseImage: castSets.useImage,
             onEditImage: castSets.editImage,
             onAcceptImageEdit: castSets.acceptImageEdit,

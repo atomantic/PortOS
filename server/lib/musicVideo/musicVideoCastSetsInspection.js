@@ -2,13 +2,21 @@
  * Exact saved Cast & Sets image inputs, current vision evidence and acknowledged approval admission.
  */
 
+/**
+ * The plan prompt an image's inspection is bound to. A words-only correction rewords the stored plan prompt
+ * (`promptCorrection.from` -> `.to`) without re-rendering, so while the plan still holds the corrected prompt the
+ * image answers with the prompt it was rendered from and keeps its inspection and acknowledgement. Any later plan
+ * change no longer matches `.to` and invalidates the evidence as usual.
+ */
+const boundPlanPrompt = (image, plan) => (image?.promptCorrection?.to === plan.prompt ? image.promptCorrection.from : plan.prompt);
+
 /** Exact saved inputs for one generated Cast & Sets image; shared by cards and admission. */
 export function castSetsInspectionInputs(stage, key) {
   const image = stage?.images?.[key];
   const plan = stage?.plan?.[key];
   if (!plan || image?.status !== 'done' || !image.imageId) return null;
   return { key, imageId: image.imageId, jobId: image.jobId || null,
-    imageRevision: image.submittedRevision ?? stage.revision, planPrompt: plan.prompt,
+    imageRevision: image.submittedRevision ?? stage.revision, planPrompt: boundPlanPrompt(image, plan),
     submittedPrompt: image.submittedPrompt ?? null };
 }
 

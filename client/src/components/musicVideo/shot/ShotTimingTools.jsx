@@ -22,7 +22,7 @@ export default function ShotTimingTools({ board }) {
       <div className="min-w-0 space-y-3">
         <PlanShotList project={project} readiness={board.productionReadiness} onOpenShot={board.onEditShot} />
         <fieldset disabled={locked} className="min-w-0 space-y-2">
-          <PlanActions project={project} busy={busy} onPlan={board.onPlan} onAutoArrange={board.onAutoArrange} />
+          <PlanActions project={project} readiness={board.productionReadiness} busy={busy} onPlan={board.onPlan} onAutoArrange={board.onAutoArrange} />
           <ShotPacingFields project={project} onEditLocal={board.editProjectLocal} onSave={board.saveProjectFields} />
         </fieldset>
         <fieldset disabled={locked} className="min-w-0">

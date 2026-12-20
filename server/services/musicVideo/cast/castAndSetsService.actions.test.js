@@ -229,6 +229,78 @@ describe('Cast & Sets per-item actions', () => {
 });
 
 
+describe('correcting the words of a rendering check-in', () => {
+  const WITH_PROP = { ...DIRECTION, props: [{ id: 'lantern', name: 'Lantern', owner: 'Keeper', description: 'a brass lantern with a cracked glass' }] };
+  const WORDS = `/cast-and-sets/direction-text`;
+  const built = async () => {
+    runPrompt.mockResolvedValue({ text: JSON.stringify(WITH_PROP) });
+    const project = await seed();
+    await service.startCastAndSets(project.id);
+    await runTo(project.id, 'review');
+    return project;
+  };
+  const imagesOf = (saved) => Object.fromEntries(Object.entries(saved.castAndSets.images).map(([key, img]) => [key, { status: img.status, imageId: img.imageId }]));
+
+  it('keeps every image, inspection and approval when a prop is reworded, and feeds the new words to later frames', async () => {
+    const project = await built();
+    expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/approve`).send({})).status).toBe(200);
+    const approved = await current(project.id);
+    expect(approved.castAndSets.status).toBe('approved');
+    const { castSetsInspectionBlockers, castSetsInspectionInputs, currentCastSetsInspection } = await import('../../../lib/musicVideo/musicVideoCastSetsInspection.js');
+    await projects.mutateProjectRecord(project.id, (p) => ({ project: { ...p, castAndSets: { ...p.castAndSets, images: { ...p.castAndSets.images,
+      props: { ...p.castAndSets.images.props, inspection: { id: 'insp-1', verdict: 'pass', inputs: castSetsInspectionInputs(p.castAndSets, 'props') } } } } } }));
+    const before = await current(project.id);
+    expect(currentCastSetsInspection(before.castAndSets, 'props')?.id).toBe('insp-1');
+    const queued = jobs.length;
+
+    const res = await request(app).patch(`/api/music-video/${project.id}${WORDS}`).send({ props: [{ id: 'lantern', name: 'Lantern', owner: 'Keeper', description: 'a brass lantern with a clear glass' }] });
+    expect(res.status).toBe(200);
+    const saved = await current(project.id);
+    expect(imagesOf(saved)).toEqual(imagesOf(before));
+    expect(jobs).toHaveLength(queued);
+    expect(saved.castAndSets).toMatchObject({ revision: before.castAndSets.revision, status: 'review', approvedAt: null,
+      changeSummary: { revision: before.castAndSets.revision, changes: ['Words corrected; images kept: props'], rerendered: 0 } });
+    // The stored plan carries the corrected words; unrelated prompts are untouched.
+    expect(saved.castAndSets.plan.props.prompt).toContain('clear glass');
+    expect(saved.castAndSets.plan.props.prompt).not.toContain('cracked glass');
+    expect(saved.castAndSets.plan.character.prompt).toBe(before.castAndSets.plan.character.prompt);
+    // The kept image's inspection stays current and nothing becomes an approval blocker.
+    expect(currentCastSetsInspection(saved.castAndSets, 'props')?.id).toBe('insp-1');
+    expect(castSetsInspectionBlockers(saved.castAndSets)).toEqual(castSetsInspectionBlockers(before.castAndSets));
+    // Only the corrected prompt is bound: any other plan change still invalidates the evidence.
+    const moved = { ...saved.castAndSets, plan: { ...saved.castAndSets.plan, props: { ...saved.castAndSets.plan.props, prompt: 'Something else entirely' } } };
+    expect(currentCastSetsInspection(moved, 'props')).toBeNull();
+    // The approved subjects every frame prompt reads now say the corrected words.
+    const { musicVideoFrameModelInput } = await import('../../../lib/musicVideo/musicVideoShotPrompt.js');
+    const frame = JSON.stringify(musicVideoFrameModelInput(saved, { sceneId: 's1', prompt: 'Keeper holds the Lantern on the quay', shotSheet: { objectIds: ['cs-prop-lantern'] } }));
+    expect(frame).toContain('clear glass');
+    expect(frame).not.toContain('cracked glass');
+
+    // A later Regenerate with no notes compares against the corrected plan: no image is stale.
+    const { currentImagePlan } = await import('./castAndSetsDispatch.js');
+    const { affectedImageKeys } = await import('./castAndSetsPlan.js');
+    expect(affectedImageKeys(saved.castAndSets.plan, (await currentImagePlan(saved, saved.castAndSets.direction)).plan)).toEqual([]);
+  });
+
+  it('keeps an approval whose inputs the words do not touch, and refuses a check-in that is not idle', async () => {
+    const project = await built();
+    expect((await request(app).post(`/api/music-video/${project.id}/cast-and-sets/approve`).send({})).status).toBe(200);
+    const before = await current(project.id);
+    const res = await request(app).patch(`/api/music-video/${project.id}${WORDS}`).send({ look: 'Grainy dusk light' });
+    expect(res.status).toBe(200);
+    const saved = await current(project.id);
+    expect(saved.castAndSets).toMatchObject({ status: 'approved', approvedInputs: before.castAndSets.approvedInputs });
+    expect(saved.castAndSets.direction.look).toBe('Grainy dusk light');
+    expect(imagesOf(saved)).toEqual(imagesOf(before));
+
+    expect((await request(app).patch(`/api/music-video/${project.id}${WORDS}`).send({ look: 'Grainy dusk light' })).status).toBe(422);
+    await projects.mutateProjectRecord(project.id, (p) => ({ project: { ...p, castAndSets: { ...p.castAndSets, status: 'imaging' } } }));
+    const busy = await request(app).patch(`/api/music-video/${project.id}${WORDS}`).send({ look: 'Another look' });
+    expect(busy.status).toBe(409);
+    expect(busy.body.code || busy.body.error?.code).toBe('CAST_SETS_NOT_IN_REVIEW');
+  });
+});
+
 it('carries unresolved targeted production feedback into regeneration without resolving the human decision', async () => {
   const project = await seed();
   await service.startCastAndSets(project.id);
@@ -436,7 +508,7 @@ describe('editing a saved Cast & Sets image', () => {
       submittedPrompt: preview.body.sentPrompt, submittedRevision: before.revision + 1,
       submittedReferences: [{ kind: 'image', filename: before.images.character.imageId }], inspectionAcknowledgement: null });
     expect(saved.castAndSets.images.character.history).toContain(before.images.character.imageId);
-    expect(saved.castAndSets.images.character.inspection.inputs.planPrompt).toContain(instruction);
+    expect(saved.castAndSets.images.character.inspection.inputs.planPrompt).toContain(instruction.trim());
     expect(saved.castAndSets.images.character.inspection.inputs.imageId).toBe('example-image-edit.png');
     for (const key of Object.keys(before.images).filter((key) => key !== 'character')) {
       expect(saved.castAndSets.images[key]).toEqual(before.images[key]);
@@ -534,6 +606,71 @@ describe('editing a saved Cast & Sets image', () => {
     const rejected = await current(project.id);
     expect(rejected.castAndSets.images.character.edit).toMatchObject({ status: 'failed', imageId: null });
     expect(rejected.productionRuns[0].steps.find((step) => step.key === missing.params.musicVideo.productionStepKey).status).toBe('failed');
+  });
+
+  describe('keeping what the director fixed or chose (#24571)', () => {
+    async function acceptedEdit() {
+      const project = await ready();
+      const rendered = await requestEdit(project);
+      expect(rendered.status).toBe(202);
+      const job = jobs.at(-1);
+      await landEdit(project, job);
+      const accepted = await request(app).post(editUrl(project.id, 'accept-image-edit'))
+        .send({ key: 'character', requestId: job.params.musicVideo.castAndSets.editRequestId });
+      expect(accepted.status).toBe(202);
+      await service.__settleCastAndSetsForTests();
+      return current(project.id);
+    }
+
+    it('stores the plan prompt a rebuild produces, pins the slot and keeps the edit through a direction edit', async () => {
+      const edited = await acceptedEdit();
+      const character = edited.castAndSets.images.character;
+      expect(character).toMatchObject({ imageId: 'example-image-edit.png', pinned: 'edit' });
+      expect(edited.castAndSets.plan.character.prompt).toContain('Revision: Remove the lantern only');
+      expect(edited.castAndSets.plan.character.prompt).not.toContain('Accepted image edit');
+      expect(character.submittedPrompt).toContain('Remove the lantern only');
+      const count = jobs.length;
+      await service.editCastAndSetsDirection(edited.id, { sets: [{ id: 'harbor', description: 'a wet stone quay at dawn' }] });
+      await service.__settleCastAndSetsForTests();
+      const after = await current(edited.id);
+      expect(after.castAndSets.images.character).toMatchObject({ imageId: 'example-image-edit.png', pinned: 'edit' });
+      expect(jobs.slice(count).every((job) => job.params.musicVideo.castAndSets.key !== 'character')).toBe(true);
+    });
+
+    it('leaves the edited image alone when another image is regenerated by key', async () => {
+      const edited = await acceptedEdit();
+      const count = jobs.length;
+      await service.regenerateCastAndSets(edited.id, { keys: ['looks'] });
+      await service.__settleCastAndSetsForTests();
+      expect(jobs.slice(count).map((job) => job.params.musicVideo.castAndSets.key)).not.toContain('character');
+      expect((await current(edited.id)).castAndSets.images.character).toMatchObject({ imageId: 'example-image-edit.png', pinned: 'edit' });
+    });
+
+    it('keeps edited and chosen images through a bare Regenerate, then re-renders and unpins a pinned key named in keys', async () => {
+      const edited = await acceptedEdit();
+      onDisk('chosen-gallery.png');
+      const chosen = await request(app).post(editUrl(edited.id, 'use-image')).send({ key: 'expressions', imageId: 'chosen-gallery.png' });
+      expect(chosen.status).toBe(202);
+      await service.__settleCastAndSetsForTests();
+      expect((await current(edited.id)).castAndSets.images.expressions.pinned).toBe('picked');
+      const count = jobs.length;
+      const sent = await request(app).post(editUrl(edited.id, 'regenerate')).send();
+      expect(sent.status).toBe(202);
+      await runTo(edited.id, 'review');
+      const rendered = jobs.slice(count).map((job) => job.params.musicVideo.castAndSets.key);
+      expect(rendered).not.toContain('character');
+      expect(rendered).not.toContain('expressions');
+      expect(rendered).toContain('looks');
+      let saved = await current(edited.id);
+      expect(saved.castAndSets.images.character).toMatchObject({ imageId: 'example-image-edit.png', pinned: 'edit' });
+      expect(saved.castAndSets.images.expressions).toMatchObject({ imageId: 'chosen-gallery.png', pinned: 'picked' });
+      const again = jobs.length;
+      await service.regenerateCastAndSets(edited.id, { keys: ['character'] });
+      await runTo(edited.id, 'review');
+      expect(jobs.slice(again).map((job) => job.params.musicVideo.castAndSets.key)).toContain('character');
+      saved = await current(edited.id);
+      expect(saved.castAndSets.images.character.pinned).toBeUndefined();
+    });
   });
 
   describe('when the project\'s image tools change after the check-in was built', () => {

@@ -577,6 +577,30 @@ describe('submitVideoGenJob', () => {
       expect(music.prompt.endsWith('. Audio 1 is the song playing under this shot: time the movement to its beat.')).toBe(true);
     });
 
+    // Uniquely catches a rejected clip's note never reaching the slot's next render (#24578): the
+    // stored prompt carries it, the chip lists it, and a card's switch or a newer unnoted take drops it.
+    it('sends the note on the shot\'s last clip take as a labeled addition, unless it is switched off or superseded', async () => {
+      const takes = [{ takeId: 't1', kind: 'video', assetId: 'old.mp4', note: 'the push is too fast', createdAt: '2026-01-01T00:00:00Z' }];
+      const scene = { sceneId: 'mvs-1', startSec: 0, endSec: 4, takes };
+      mocks.getMusicVideoProject.mockResolvedValue({ id: 'mv-1', scenes: [scene] });
+      mocks.prepareVideoGenParams.mockResolvedValue(falPrepared());
+      const noteChip = { id: 'take-note', label: 'Note on the last take', text: 'Change from the previous take: the push is too fast' };
+      await submitVideoGenJob({ prompt: 'she turns away', backend: 'fal', mode: 'image', musicVideo: { ...musicVideo, compose: true } }, {});
+      const sent = mocks.enqueueJob.mock.calls[0][0].params;
+      expect(sent.prompt.endsWith('Change from the previous take: the push is too fast')).toBe(true);
+      expect(sent.promptAdditions).toContainEqual(noteChip);
+
+      await submitVideoGenJob({ prompt: 'she turns away', backend: 'fal', mode: 'image', musicVideo: { ...musicVideo, compose: true, takeNote: false } }, {});
+      const off = mocks.enqueueJob.mock.calls[1][0].params;
+      expect(off.prompt).not.toContain('Change from the previous take');
+      expect(off.promptAdditions.map((item) => item.id)).not.toContain('take-note');
+
+      mocks.getMusicVideoProject.mockResolvedValue({ id: 'mv-1', scenes: [{ ...scene,
+        takes: [...takes, { takeId: 't2', kind: 'video', assetId: 'new.mp4', note: null, createdAt: '2026-01-02T00:00:00Z' }] }] });
+      await submitVideoGenJob({ prompt: 'she turns away', backend: 'fal', mode: 'image', musicVideo: { ...musicVideo, compose: true } }, {});
+      expect(mocks.enqueueJob.mock.calls[2][0].params.prompt).not.toContain('Change from the previous take');
+    });
+
     it('leaves a clip outside a music video at its own aspect', async () => {
       mocks.prepareVideoGenParams.mockResolvedValue(falPrepared());
       await submitVideoGenJob({ prompt: 'a fox', backend: 'fal', mode: 'image' }, {});

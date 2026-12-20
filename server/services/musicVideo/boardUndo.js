@@ -3,7 +3,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 
 /**
  * Ephemeral, machine-local undo stack for Music Video board edits (merge, split,
- * delete, reorder, retime, cut-on-lyrics, vary-wipes, add).
+ * delete, reorder, retime, cut-on-lyrics, vary-wipes, add, AI Plan re-plan).
  *
  * Kept in memory rather than on the stored project record so board snapshots
  * never bloat the Postgres JSONB row or trigger peer sync. Snapshots capture

@@ -1,6 +1,6 @@
 import { clipRenderOn, show } from './SceneCard.testFixtures.jsx';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SceneCard from './SceneCard.jsx';
 import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
 import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
@@ -15,7 +15,7 @@ beforeEach(() => {
   previewVideoPrompt.mockClear();
 });
 
-it('passes the selected LTX character references and prompt labels from the shot card', () => {
+it('passes the selected LTX character references and prompt labels from the shot card', async () => {
   const scene = { sceneId: 's1', prompt: 'The rider turns', referenceImageId: 'start.png',
     clipReferenceIds: ['rider'], startSec: 0, endSec: 4, takes: [] };
   const project = { id: 'mv-reference', scenes: [scene], visualSpec: { references: [
@@ -26,9 +26,12 @@ it('passes the selected LTX character references and prompt labels from the shot
   render(<SceneCard scene={scene} project={project} position={{ index: 0 }} actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ videoModels: models, falVideoSettings: { backend: 'local', modelId: 'ltx25_example' } }}/>);
   show('Clip');
   expect(screen.getByLabelText(/Use LTX reference images/)).toBeChecked();
-  fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
-  expect(screen.getByTestId('render-inputs').querySelector('pre').textContent)
-    .toContain('Reference sheet: Rider.\n\nGenerated video: The rider turns');
+  // The server previews the same body Render posts, the reference sheet line included.
+  await waitFor(() => expect(previewVideoPrompt).toHaveBeenCalledWith(expect.objectContaining({
+    backend: 'local', mode: 'ic-ingredients-25', icReferenceImageFiles: ['rider.png'],
+    prompt: 'Reference sheet: Rider.\n\nGenerated video: The rider turns',
+    musicVideo: expect.objectContaining({ expectedClipReferenceLabels: ['Rider'], promptAsTyped: true }),
+  }), { silent: true }));
   fireEvent.click(screen.getByRole('button', { name: 'Render' }));
   expect(onGenerateVideo).toHaveBeenCalledWith(scene, expect.objectContaining({ card: expect.objectContaining({
     ltxReferences: true, songAudio: false, endFrame: false,

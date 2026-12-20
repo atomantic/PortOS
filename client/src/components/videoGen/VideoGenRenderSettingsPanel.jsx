@@ -6,6 +6,7 @@ import ModelDisclosure from './ModelDisclosure';
 import VideoGenHostedSettings from './VideoGenHostedSettings';
 import VideoGenLocalModelSettings from './VideoGenLocalModelSettings';
 import MusicVideoFilingSelect from '../media/MusicVideoFilingSelect';
+import FilmShotFilingChip from '../media/FilmShotFilingChip';
 import RemoteMediaTargetPicker from '../federatedMedia/RemoteMediaTargetPicker';
 import { isDefaultA2vLoraStages } from '../../lib/videoLoraStages';
 
@@ -119,6 +120,7 @@ export default function VideoGenRenderSettingsPanel({
           crash on this model is rare enough that most renders shouldn't pay for
           the mitigation, but the option needs to be one click away right here. */}
       <MusicVideoFilingSelect id="video-gen-music-video" disabled={generating} />
+      <FilmShotFilingChip disabled={generating} />
 
       {canSleepDisplay && (
         <label htmlFor="video-gen-display-sleep" className="flex items-start gap-2 text-xs text-gray-400 cursor-pointer">

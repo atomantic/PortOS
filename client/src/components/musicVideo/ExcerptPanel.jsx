@@ -7,6 +7,7 @@ import RevisionPanel, { currentRevision } from './RevisionPanel.jsx';
 import AutoReviewPanel from './AutoReviewPanel.jsx';
 import { formatCount, formatDateTime } from '../../lib/formatters.js';
 import { autoReviewNeedsUser } from '../../lib/musicVideoAttention.js';
+import { shotNumbers } from './shot/ShotStepper.jsx';
 
 const VERDICT_STYLES = {
   flagged: 'bg-port-error/20 text-port-error',
@@ -91,7 +92,34 @@ function NoteRow({ excerptId, note, busy, onEdit, onDelete, onSeek }) {
   );
 }
 
-function ExcerptCard({ projectId, onNavigate, excerpt, role, proofApproved, activeRenderId, connected, deleting, noteBusy, onDelete, onCancel, onAddNote, onEditNote, onDeleteNote, canRevise, onRevise }) {
+const PROBLEM_TEXT = {
+  held: (problem) => `held ${Number.isFinite(problem.shortBySec) ? `${Math.round(problem.shortBySec * 10) / 10} s` : 'its last frame'}`,
+  still: () => 'shows its still',
+  missing: () => 'has no picture',
+};
+
+/** What a draft held, stood in for or left blank (#24588), each shot a link to its card. */
+function DraftProblems({ problems, scenes, onEditShot }) {
+  const numbers = shotNumbers(scenes || []);
+  const rows = problems.filter((problem) => PROBLEM_TEXT[problem?.kind]);
+  if (!rows.length) return null;
+  return (
+    <ul aria-label="Shots this draft held or stood in for" className="space-y-0.5 text-xs text-port-warning" data-testid="draft-problems">
+      {rows.map((problem) => {
+        const label = `Shot ${numbers.get(problem.sceneId) ?? '?'}`;
+        return (
+          <li key={`${problem.sceneId}:${problem.kind}`}>
+            {onEditShot
+              ? <button type="button" onClick={() => onEditShot(problem.sceneId)} className="min-h-[44px] pointer-fine:sm:min-h-0 text-port-accent underline">{label}</button>
+              : label} {PROBLEM_TEXT[problem.kind](problem)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function ExcerptCard({ project, onEditShot, projectId, onNavigate, excerpt, role, proofApproved, activeRenderId, connected, deleting, noteBusy, onDelete, onCancel, onAddNote, onEditNote, onDeleteNote, canRevise, onRevise }) {
   const videoRef = useRef(null);
   const [draft, setDraft] = useState('');
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -148,6 +176,7 @@ function ExcerptCard({ projectId, onNavigate, excerpt, role, proofApproved, acti
           <video ref={videoRef} src={`/data/videos/${excerpt.filename}`} controls playsInline preload="metadata"
             className={`w-full ${PLAYER_FRAME[excerpt.aspect] || 'aspect-video max-h-[45vh]'} object-contain rounded bg-black border border-port-border`}
             aria-label={`Play excerpt ${fmt(excerpt.startSec)} to ${fmt(excerpt.endSec)}`} />
+          {excerpt.problems?.length > 0 && <DraftProblems problems={excerpt.problems} scenes={project?.scenes} onEditShot={onEditShot} />}
           {excerpt.contactSheetFilename && (
             <details className="text-xs">
               <summary className="cursor-pointer text-port-text-muted flex items-center gap-1"><Clapperboard size={12} /> Contact sheet (cut/cue frames)</summary>
@@ -186,7 +215,7 @@ function ExcerptCard({ projectId, onNavigate, excerpt, role, proofApproved, acti
  * start) — a frame check alone can't prove motion/audio sync, so the video
  * plays alongside the sheet rather than replacing it.
  */
-export default function ExcerptPanel({ project, rendering, occupied = rendering, progress, excerpts, activeRenderId = null, connected, revision = null, autoReview = null, onNavigate, ...actions }) {
+export default function ExcerptPanel({ project, rendering, occupied = rendering, progress, excerpts, activeRenderId = null, connected, revision = null, autoReview = null, onNavigate, onEditShot = null, ...actions }) {
   const newest = [...excerpts].reverse();
   const latestAttempt = newest[0];
   const roleOf = new Map(newest.map(e => [e.id, excerptRole(project, e)]));
@@ -203,7 +232,7 @@ export default function ExcerptPanel({ project, rendering, occupied = rendering,
   const visible = newest.filter(e => e.status === 'rendering' || currentIds.has(e.id));
   const history = newest.filter(e => !visible.includes(e));
   const proofApproved = !!project?.productionReview?.approvals?.proof;
-  const card = excerpt => <ExcerptCard key={excerpt.id} projectId={project.id} onNavigate={onNavigate} excerpt={excerpt} role={roleOf.get(excerpt.id)} proofApproved={proofApproved} activeRenderId={activeRenderId} connected={connected}
+  const card = excerpt => <ExcerptCard key={excerpt.id} project={project} onEditShot={onEditShot} projectId={project.id} onNavigate={onNavigate} excerpt={excerpt} role={roleOf.get(excerpt.id)} proofApproved={proofApproved} activeRenderId={activeRenderId} connected={connected}
     deleting={actions.deletingId === excerpt.id} noteBusy={actions.noteBusyId}
     onDelete={actions.deleteExcerpt} onCancel={actions.cancelExcerpt} onAddNote={actions.addNote}
     onEditNote={actions.editNote} onDeleteNote={actions.deleteNote} canRevise={canRevise} onRevise={revision?.revise} />;

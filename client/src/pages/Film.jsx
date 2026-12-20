@@ -27,6 +27,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import { createWritersRoomWork, getWritersRoomWork, importFilmBundle } from '../services/apiWritersRoom';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { filmScript } from '../lib/filmScript.js';
+import { filmGeneratorPath } from '../lib/filmFiling.js';
 import { formatDateTime, plural } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
@@ -439,7 +440,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         castLoaded={castLoaded}
         onLoadCast={() => setCastLoaded(true)}
         missing={<p>Shot unavailable in this draft. <Link className={link} to={base}>Open from the start</Link></p>}
-        onGenerate={draft.dirty || busy ? null : (kind, mediaPrompt) => navigate(`/media/${kind}`, { state: { mediaPrompt } })}
+        worldStyle={data.imageStyle?.prompt || ''}
+        generateBlocked={draft.dirty || busy}
+        onGenerate={(kind, mediaPrompt, shot, referenceFiles = []) => navigate(filmGeneratorPath(kind, workId, data.activeDraftVersionId, shot), { state: { mediaPrompt, mediaReferenceFiles: referenceFiles } })}
       />
     </PageLayout>
   );

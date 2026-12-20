@@ -143,6 +143,20 @@ export function filmScript(body) {
 
 export const isProvisionalFilmShotId = (id) => /^auto-\d+$/i.test(id);
 
+/** A speaker without parentheticals such as (V.O.) or (CONT'D), so one character keeps one voice. */
+export const filmSpeakerName = (name) => name.replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+
+/** Each spoken block in screen order with its shot and speaker. Wrylies such as `(quietly)` are not spoken. */
+export function filmSpokenLines(scenes) {
+  return scenes.flatMap(shot => shot.blocks.flatMap(block => {
+    if (!block.name) return [];
+    const text = block.text.split('\n').filter(line => !/^\(.*\)$/.test(line)).join(' ').trim();
+    return text ? [{ shot, speaker: filmSpeakerName(block.name), text }] : [];
+  }));
+}
+
+export const filmSpeakers = (scenes) => [...new Set(filmSpokenLines(scenes).map(line => line.speaker))];
+
 // Film plays the first linked take. Move only the note contents, leaving
 // cues, indentation and line endings in place even with interleaved action.
 export function chooseFilmTake(body, shot, src) {
@@ -203,6 +217,29 @@ export function stableFilmShotIds(scenes = []) {
     seen.add(sceneId);
   }
   return ids;
+}
+
+/**
+ * Add `[[TAKE filename | label]]` after the last TAKE note of explicit shot `shotId`, or
+ * directly under its SHOT note when it has none, so the shot's default (first) take never
+ * changes. Returns `body` unchanged when the shot is not exactly one explicit shot, the
+ * filename is not a gallery file, or the shot already lists that file.
+ */
+export function insertFilmTake(body, shotId, filename, label = '') {
+  const shots = filmScript(body).scenes.filter(shot => shot.sceneId === shotId);
+  if (shots.length !== 1 || shots[0].estimated) return body;
+  const [shot] = shots;
+  // A label can't carry the note's own delimiters or a review word slot.
+  const cleanLabel = String(label ?? '').replace(/[|[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const note = `[[TAKE ${filename}${cleanLabel ? ` | ${cleanLabel}` : ''}]]`;
+  if (!take.test(note) || shot.takes.some(item => item.filename === filename)) return body;
+  const last = shot.takes.at(-1);
+  const at = last ? last.end : shot.markerStart + shot.markerText.length;
+  const lineStart = body.lastIndexOf('\n', at - 1) + 1;
+  const indent = body.slice(lineStart, at).match(/^[ \t]*/)[0];
+  const lineEnd = body.indexOf('\n', at);
+  const eol = lineEnd > 0 && body[lineEnd - 1] === '\r' ? '\r\n' : '\n';
+  return body.slice(0, at) + eol + indent + note + body.slice(at);
 }
 
 /**

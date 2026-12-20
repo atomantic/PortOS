@@ -95,6 +95,16 @@ it('marks a reviewed render stale when Use end frame turns off', () => {
   expect(presentMusicVideoDependencies(project).renderDependencyState.reasons).toContain('Shot timing or composition layer changed');
 });
 
+it('marks a reviewed render stale when a shot is mirrored, and current again when it is not', () => {
+  const project = projectFixture();
+  project.renderHistoryId = 'final';
+  project.renderDependencies = captureMusicVideoEvidence(project);
+  project.scenes[0].mirror = true;
+  expect(presentMusicVideoDependencies(project).renderDependencyState.reasons).toContain('Shot timing or composition layer changed');
+  delete project.scenes[0].mirror;
+  expect(presentMusicVideoDependencies(project).renderDependencyState.status).toBe('current');
+});
+
 // Uniquely catches a final render going out of date at once because a kept clip was made from an older plate.
 it('keeps a final render current when its selected clip was made from a different plate', () => {
   const project = projectFixture();
@@ -424,4 +434,17 @@ it('judges a restored earlier final against its own evidence, not the newer rend
   const withFinal = renderDependencies => presentMusicVideoDependencies({ ...project, renderHistoryId: 'final', renderDependencies });
   expect(withFinal(newerEvidence).renderDependencyState.status).toBe('current');
   expect(withFinal(olderEvidence).renderDependencyState.status).toBe('stale');
+});
+
+it('marks only the frames of a camera whose picture style changed as stale', () => {
+  const cameras = [{ id: 'cam-1', name: 'Flashback', kind: 'in-world' }, { id: 'cam-2', name: 'Present', kind: 'observer' }];
+  const project = { cameras, scenes: [] };
+  const onFlashback = frameShot();
+  const onPresent = frameShot({ sceneId: 's2', shotSheet: { cameraId: 'cam-2', location: 'Harbor', characters: ['Ada'] } });
+  const frameOf = (scene) => ({ kind: 'image', assetId: 'a.png', frameDependencies: captureImageFrameDependencies(project, scene) });
+  const [a, b] = [frameOf(onFlashback), frameOf(onPresent)];
+  const restyled = { ...project, cameras: [{ ...cameras[0], style: 'sepia' }, cameras[1]] };
+  expect(frameState(restyled, onFlashback, a)).toEqual({ status: 'stale', reasons: ['Camera changed'] });
+  expect(frameState(restyled, onPresent, b).status).toBe('current');
+  expect(frameState(project, onFlashback, a).status).toBe('current');
 });

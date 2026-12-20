@@ -10,6 +10,7 @@ import { storyboardClipOffered } from './SceneStoryboardClip.jsx';
 import { falSceneTake, isPerformanceScene, planPerformanceRepair, runwaySceneTake } from '../../../lib/musicVideoShotTiming.js';
 import { getFalVideoModel } from '../../../lib/falVideoModels.js';
 import { getRunwayVideoModel } from '../../../lib/runwayVideoModels.js';
+import { buildSceneClipPreviewBody } from '../../../lib/musicVideoSceneClipRequest.js';
 import { buildSceneTimingPresentation } from '../../../lib/musicVideoSceneTiming.js';
 import { sceneEndFramePlanFor } from './SceneEndFrame.jsx';
 import { renderTargetOverrides } from './SceneRenderTarget.jsx';
@@ -119,11 +120,12 @@ function buildSceneVideoPayload({
   referenceSheetPrefix, selectedClipReferences, referenceLabels, songAudioField,
   startFrameLayout, higgsfieldFrameOnly, renderOverrides, tier, ltxVideoDecoder,
 }) {
-  const { endFrame, wholeLine } = cardRequest;
+  const { endFrame, wholeLine, takeNote } = cardRequest;
   const card = {
     prompt: useLtxReferences ? `${referenceSheetPrefix}${cardRequest.authored}` : cardRequest.authored,
     ...(endFrame ? { endFrame: endFrame.state === 'on' } : {}),
     ...(wholeLine?.state === 'on' ? { wholeLine: true } : {}),
+    ...(takeNote?.state === 'off' ? { takeNote: false } : {}),
     expectedClipReferenceFiles: selectedClipReferences.map((ref) => ref.imageId),
     ...songAudioField,
     ...(ltxVideoDecoder === 'diffusion' ? { ltxVideoDecoder } : {}),
@@ -179,7 +181,7 @@ export function buildSceneRenderPlan({
 
   // Exactly what Render sends: the prompt as typed and the inputs the card toggles.
   const cardRequest = shotCardRenderRequest({
-    project, scene, castMedia, greybox, settings: renderSettings || {}, performance, endFramePlan,
+    project, scene, greybox, settings: renderSettings || {}, performance, endFramePlan,
     models: videoModels, defaultModel: defaultVideoModel,
     inputs: useLtxReferences ? { ...renderInputs, songAudio: false, endFrame: false } : renderInputs,
     plan: timing.plan,
@@ -235,8 +237,14 @@ export function buildSceneRenderPlan({
     startFrameLayout: cond.startFrameLayout, higgsfieldFrameOnly: cond.higgsfieldFrameOnly, renderOverrides, tier, ltxVideoDecoder,
   });
 
+  // The body Render posts for this card, which the server previews for the renderer it resolves.
+  const { target, card } = buildVideoPayload();
+  const clipPreviewBody = project?.id && scene.referenceImageId
+    ? buildSceneClipPreviewBody({ scene, project, card, target, videoSettings: falVideoSettings || {}, models: videoModels, defaultModel: defaultVideoModel, castMedia })
+    : null;
+
   return {
-    renderOverrides, renderSettings, renderLane, timing, performance, capability, performanceBlocked,
+    clipPreviewBody, renderOverrides, renderSettings, renderLane, timing, performance, capability, performanceBlocked,
     repairPlan, endFramePlan, referenceBackend, referenceModel, storyboardDefault,
     ...ltx, cardRequest, ...cond, songAudioField, showLtxVideoDecoder, ltxVideoDecoder,
     videoRefusal, renderBlocked, storyboardRefusal, renderCost, tierChoices, tierPriced,

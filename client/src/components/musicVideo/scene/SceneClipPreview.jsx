@@ -4,7 +4,7 @@ import { isPreMusicShot } from '../../../../../server/lib/musicVideo/musicVideoC
 import VideoTrimControl from '../../media/VideoTrimControl.jsx';
 import HandheldCameraControl from '../../media/HandheldCameraControl.jsx';
 import { clipReversed } from '../../../lib/musicVideoLayers.js';
-import { sceneFrameFit } from './SceneFrameFit.jsx';
+import { sceneFrameFit, sceneMirrorStyle } from './SceneFrameFit.jsx';
 import ShotFinalPreviewPlayer from '../shot/ShotFinalPreviewPlayer.jsx';
 
 const MODE_BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border px-2 py-1 text-xs transition-colors pointer-fine:sm:min-h-0';
@@ -58,6 +58,7 @@ export default function SceneClipPreview({ project = null, scene, index, perform
             <video aria-label="Scene clip preview video"
               ref={clipPlayerRef}
               src={clipSrc}
+              style={sceneMirrorStyle(scene)}
               className={`block w-full aspect-video ${sceneFrameFit(scene) === 'fill' ? 'object-cover' : 'object-contain'} rounded border border-port-border bg-black`}
               muted
               playsInline

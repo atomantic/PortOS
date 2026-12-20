@@ -3,6 +3,7 @@
 import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import { isSafeMusicFilename } from './musicFilename.js';
+import { voiceOverLineSchema } from './projectVoiceOver.js';
 import { WORK_KINDS, WORK_STATUSES, ANALYSIS_KINDS, parseWorkStatusFilter } from './writersRoomPresets.js';
 import { ALL_STYLE_IDS, STYLE_ID } from './writersRoomStylePresets.js';
 import {
@@ -25,6 +26,8 @@ import {
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
+import { FILM_SHOT_ID_PATTERN } from './film/filmPrevizVocabulary.js';
+import { IMAGE_GEN_MODES } from './generationModes.js';
 import { nullishString } from './sharedSchemas.js';
 
 export const writersRoomWorkKindSchema = z.enum(WORK_KINDS);
@@ -182,9 +185,15 @@ const soundtrackTrack = z.object({
   muted: z.boolean().default(false),
 }).strict();
 
+// Speaker (parentheticals stripped) → catalog voice for the rendered Dialogue stem.
+export const filmSoundtrackVoicesSchema = z.record(z.string().min(1).max(80), voiceOverLineSchema.shape.voice)
+  .refine((voices) => Object.keys(voices).length <= 200, 'At most 200 speakers');
+
 export const writersRoomSoundtrackSchema = z.object({
   // The revision the client last saw; null when the draft had no bindings.
   baseRevision: z.string().max(128).nullable(),
+  // Absent keeps the saved speaker voices; an empty map clears them.
+  voices: filmSoundtrackVoicesSchema.optional(),
   tracks: z.array(soundtrackTrack).max(4).superRefine((tracks, ctx) => {
     const roles = tracks.map((track) => track.role);
     if (new Set(roles).size !== roles.length) ctx.addIssue({ code: 'custom', message: 'Each soundtrack role can be bound once' });
@@ -192,6 +201,12 @@ export const writersRoomSoundtrackSchema = z.object({
       ctx.addIssue({ code: 'custom', message: 'A master track replaces the score and effects tracks' });
     }
   }),
+}).strict();
+
+// Render the draft's spoken lines against the saved script and soundtrack the client last saw.
+export const filmVoiceLinesRenderSchema = z.object({
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  baseRevision: z.string().max(128).nullable(),
 }).strict();
 
 // Film finishing state (project-wide film look + per-shot looks, cut transitions,
@@ -203,6 +218,17 @@ export const writersRoomFinishingSchema = z.object({
     .refine((shots) => Object.keys(shots).length <= 500, 'At most 500 shots')
     .optional()
     .default({}),
+}).strict();
+
+// Film stills batch (#24606): the saved draft the confirm panel read, the shots to render
+// (absent: every timed shot without a picture) and the renderer and model the director chose
+// (absent: the install's Image Gen default).
+export const writersRoomFilmStillsSchema = z.object({
+  draftVersionId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  expectedContentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
+  mode: z.enum(IMAGE_GEN_MODES).nullable().optional(),
+  model: z.string().trim().min(1).max(128).nullable().optional(),
 }).strict();
 
 export const writersRoomExerciseCreateSchema = z.object({

@@ -2,8 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { captureImageFrameDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoSceneCastIds } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
-import { appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
+import { setSceneLastFailure, appendSceneTakes, appendTakesAcrossScenes, attachTrimmedClipTake, rejectUnusedTakes, reviewSceneTake, selectSceneTake, swapSceneFrames } from './takes.js';
 import { captureClipReferenceDependency, captureMusicVideoEvidence, captureTakeDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
+
+it('records the failed job id, mode and model on a scene failure (#24582)', () => {
+  const { scene } = setSceneLastFailure({ id: 'mv-1', scenes: [{ sceneId: 's1' }] }, 's1',
+    { lane: 'video', error: 'boom', jobId: 'job-1', mode: 'fal', model: 'example-model' });
+  expect(scene.lastFailure).toMatchObject({ lane: 'video', jobId: 'job-1', mode: 'fal', model: 'example-model' });
+  const bare = setSceneLastFailure({ id: 'mv-1', scenes: [{ sceneId: 's1' }] }, 's1', { lane: 'video', error: 'boom' }).scene;
+  expect(bare.lastFailure).not.toHaveProperty('jobId');
+});
 
 const project = () => ({ id: 'mv-1', scenes: [{ sceneId: 's1' }] });
 
@@ -329,5 +337,21 @@ describe('copies of the selected clip replace it', () => {
     expect(item.scenes[0].takes[0].sequence).toBeTruthy();
     const { take } = attachTrimmedClipTake(item, 's1', { assetId: 'run-cut', trimmedFrom: 'run', offsetFrames: null, stillPlanned: () => true });
     expect(take).not.toHaveProperty('sequence');
+  });
+});
+
+// #24585: a take keeps the shortfall its asset was delivered with; a clean or malformed one files none.
+describe('delivery shortfall on a filed take', () => {
+  const project = () => ({ id: 'p', scenes: [{ sceneId: 's1', order: 0, takes: [] }] });
+  it('copies a valid shortfall onto the take and omits it otherwise', () => {
+    const shortfall = { resolution: { asked: '720p', width: 720, height: 416 }, seconds: { asked: 10, delivered: 6 } };
+    const { appended } = appendSceneTakes(project(), 's1', [
+      { kind: 'video', assetId: 'clip-1', source: 'generated', deliveryShortfall: shortfall },
+      { kind: 'video', assetId: 'clip-2', source: 'generated', deliveryShortfall: null },
+      { kind: 'video', assetId: 'clip-3', source: 'generated', deliveryShortfall: { seconds: { asked: 'x' } } },
+    ]);
+    expect(appended[0].deliveryShortfall).toEqual(shortfall);
+    expect('deliveryShortfall' in appended[1]).toBe(false);
+    expect('deliveryShortfall' in appended[2]).toBe(false);
   });
 });

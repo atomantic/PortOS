@@ -15,6 +15,12 @@ import { createTempDataRoot, cleanupTempDataRoots, makePathsProxy, mockNoPeers, 
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 
 const fixture = vi.hoisted(() => ({ root: '', instance: 'production-film-fixture', fail: false }));
+const space = vi.hoisted(() => ({ calls: 0, exhaustAfter: Infinity }));
+// Admission (the first statfs of an upload) sees real space; later calls see a full disk once armed.
+vi.mock('node:fs/promises', async original => {
+  const actual = await original();
+  return { ...actual, statfs: async (...args) => (space.calls++ >= space.exhaustAfter ? { bavail: 0, bsize: 4096 } : actual.statfs(...args)) };
+});
 vi.mock('../lib/paths.js', async original => {
   const actual = await original();
   const wrapped = makePathsProxy(actual, { dataRoot: () => fixture.root });
@@ -182,6 +188,11 @@ it.skipIf(!ready)('round trips a Film with media and a canonical Catalog match, 
     expect((await fetch(`${base}/import-bundle`, { method: 'POST', body: unsafeForm })).status).toBe(400);
     expect(existsSync(join(PATHS.data, 'code-animation', 'films'))).toBe(false);
     const upload = () => { const form = new FormData(); form.append('file', new Blob([zip]), 'film.zip'); return fetch(`${base}/import-bundle`, { method: 'POST', body: form }); };
+    space.calls = 0; space.exhaustAfter = 1;
+    const full = await upload();
+    space.exhaustAfter = Infinity;
+    expect(full.status).toBe(507);
+    expect(await full.json()).toMatchObject({ code: 'BUNDLE_NO_SPACE', error: expect.stringContaining('stage Film') });
     fixture.fail = true;
     expect((await upload()).status).toBe(500);
     fixture.fail = false;

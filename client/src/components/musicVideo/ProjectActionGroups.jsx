@@ -1,16 +1,18 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
-import { formatCount } from '../../lib/formatters.js';
+import { formatCount, formatTimecode } from '../../lib/formatters.js';
+import ToggleChip from '../ui/ToggleChip.jsx';
 import LlmRouteNote from './LlmRouteNote.jsx';
+import RendersStrip from './shot/RendersStrip.jsx';
 import { Link } from '../../lib/router/index.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
-import { Film, Music, Activity, Image as ImageIcon, Video, Wand2, X } from '../icons';
+import { Film, Music, Activity, Image as ImageIcon, Video, Wand2 } from '../icons';
 import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
 import { isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { compositionDraft, RENDER_STYLES } from './compositionDraft.js';
 import { isFinalRenderCurrent, projectServicesSummary } from '../../lib/musicVideoStages.js';
-import { batchActive, batchSummary, scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
+import { scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
 
 /**
  * The board-level actions the old single toolbar carried, split by the step
@@ -82,18 +84,44 @@ export function MidiAction({ project, midi, midiBound }) {
   );
 }
 
+// The analyzed sections the planner tiles, numbered as it numbers them (planner.js validSections).
+const plannableSections = (sections) => (Array.isArray(sections) ? sections : [])
+  .filter((s) => s && typeof s.startSec === 'number' && s.startSec >= 0 && typeof s.endSec === 'number' && s.endSec > s.startSec);
+
+// Board shots a section re-plan replaces: timed song shots whose midpoint lies in a chosen
+// section, minus locked ones, which it keeps (sceneListLogic.replaceSectionScenes).
+function replacedShotCount(scenes, sections, picked, locks) {
+  const ranges = picked.map((index) => sections[index]).filter(Boolean);
+  return scenes.filter((scene) => {
+    if (scene.preMusic || !Number.isFinite(scene.startSec) || !(scene.endSec > scene.startSec) || locks?.[scene.sceneId] === 'locked') return false;
+    const mid = (scene.startSec + scene.endSec) / 2;
+    return ranges.some((range) => mid >= range.startSec && mid < range.endSec);
+  }).length;
+}
+
+const shotsLabel = (count) => `${count} shot${count === 1 ? '' : 's'}`;
+
 /** Plan the shots against the analyzed song and spread them by energy. */
-export function PlanActions({ project, busy, onPlan, onAutoArrange }) {
-  const sceneCount = (project.scenes || []).length;
+export function PlanActions({ project, readiness = null, busy, onPlan, onAutoArrange }) {
+  const scenes = project.scenes || [];
+  const sceneCount = scenes.length;
+  const sections = plannableSections(project.audioAnalysis?.sections);
+  const chipId = useId();
   // A board that already has shots needs an explicit choice before planning:
-  // planning blindly would stack a second full-song plan on top of it.
-  const [choosing, setChoosing] = useState(false);
-  const choose = (mode) => { setChoosing(false); onPlan(mode); };
+  // planning blindly would stack a second full-song plan on top of it. Replace
+  // then asks which sections to re-plan (every one by default).
+  const [choosing, setChoosing] = useState(null);
+  const [picked, setPicked] = useState([]);
+  const close = () => setChoosing(null);
+  const choose = (mode, sectionIndexes) => { close(); onPlan(mode, sectionIndexes); };
+  const openSections = () => { setPicked(sections.map((_, index) => index)); setChoosing('sections'); };
+  const toggleSection = (index) => setPicked((prev) => (prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b)));
+  const replacing = choosing === 'sections' ? replacedShotCount(scenes, sections, picked, readiness?.storyboard?.shotLocks) : 0;
   // Synced shots are timed by the storyboard panels; a plan or re-arrange here is rewritten by the next sync.
   const followsBoard = project.storyboardSync === true;
   return (
     <div className={groupCls}>
-      <button onClick={() => (sceneCount > 0 ? setChoosing(true) : onPlan())} disabled={busy.planning || !project.audioAnalysis || followsBoard}
+      <button onClick={() => (sceneCount > 0 ? setChoosing('mode') : onPlan())} disabled={busy.planning || !project.audioAnalysis || followsBoard}
         title={followsBoard ? 'Shots follow the storyboard' : !project.audioAnalysis ? 'Analyze the track first' : 'AI-plan bounded shots per song section, cut on timed lyrics, phrases and beats'}
         className={buttonCls}>
         <Wand2 size={15} /> {busy.planning ? 'Planning…' : 'AI Plan'}
@@ -105,18 +133,38 @@ export function PlanActions({ project, busy, onPlan, onAutoArrange }) {
         </p>
       )}
       <LlmRouteNote route={project.automation?.routes?.plan} />
-      {choosing && !busy.planning && (
+      {choosing === 'mode' && !busy.planning && (
         <div role="group" aria-label="Plan mode" className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-gray-400">The board has {sceneCount} shot{sceneCount === 1 ? '' : 's'}.</span>
-          <button onClick={() => choose('replace')} className={buttonCls}
-            title="Swap the board for a new plan; takes and clips are kept on shots whose time span is reused">
-            Replace {sceneCount} shot{sceneCount === 1 ? '' : 's'}
+          <span className="text-gray-400">The board has {shotsLabel(sceneCount)}.</span>
+          <button onClick={openSections} className={buttonCls}
+            title="Choose the song sections to re-plan; takes and clips are kept on shots whose time span is reused">
+            Replace…
           </button>
           <button onClick={() => choose('append')} className={buttonCls}
             title="Add the planned shots after the existing ones (can overlap them)">
             Add to board
           </button>
-          <button onClick={() => setChoosing(false)} className={buttonCls}>Cancel</button>
+          <button onClick={close} className={buttonCls}>Cancel</button>
+        </div>
+      )}
+      {choosing === 'sections' && !busy.planning && (
+        <div role="group" aria-label="Sections to re-plan" className="basis-full min-w-0 space-y-2 text-sm">
+          <div className="flex min-w-0 flex-wrap gap-2">
+            {sections.map((section, index) => (
+              <ToggleChip key={`${index}-${section.startSec}`} id={`${chipId}-section-${index}`}
+                label={`${index + 1}. ${section.label || `Section ${index + 1}`}`}
+                hint={`${formatTimecode(section.startSec, 1)}–${formatTimecode(section.endSec, 1)}`}
+                checked={picked.includes(index)} onToggle={() => toggleSection(index)} />
+            ))}
+          </div>
+          <p className="text-xs text-port-text-muted">Prompts, camera and references on replaced shots are rewritten. Locked shots are kept.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={() => choose('replace', picked)} disabled={!picked.length} className={buttonCls}
+              title="Re-plan the chosen sections; shots outside them stay as they are">
+              Replace {shotsLabel(replacing)}
+            </button>
+            <button onClick={close} className={buttonCls}>Cancel</button>
+          </div>
         </div>
       )}
       <button onClick={onAutoArrange}
@@ -131,25 +179,6 @@ export function PlanActions({ project, busy, onPlan, onAutoArrange }) {
         className={buttonCls}>
         <Wand2 size={15} /> {busy.arranging ? 'Arranging…' : 'Auto-arrange'}
       </button>
-    </div>
-  );
-}
-
-// One batch's running summary: "Videos: 6 of 14 done · 2 failed" with its
-// Cancel remaining / Dismiss control. Counts arrive from socket events only.
-function BatchStatus({ noun, batch }) {
-  const { state } = batch;
-  if (!state) return null;
-  const active = batchActive(state);
-  return (
-    <div role="status" className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
-      <span className="min-w-0 break-words">{batchSummary(noun, state)}{active && state.cancelRequested ? ' · canceling…' : ''}</span>
-      {active && !state.cancelRequested && (
-        <button type="button" onClick={batch.cancel} className={`${buttonCls} !py-1 text-port-warning`}>Cancel remaining</button>
-      )}
-      {!active && (
-        <button type="button" onClick={batch.dismiss} aria-label={`Dismiss ${noun.toLowerCase()} summary`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0"><X size={13} /></button>
-      )}
     </div>
   );
 }
@@ -238,8 +267,7 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
           <button type="button" onClick={() => setConfirming(null)} className={buttonCls}>Cancel</button>
         </div>
       )}
-      <BatchStatus noun="Frames" batch={sceneMedia.frameBatch} />
-      <BatchStatus noun="Videos" batch={sceneMedia.videoBatch} />
+      <RendersStrip project={project} renders={sceneMedia.renders} submitting={sceneMedia.submittingRenders} onRenders={sceneMedia.setRenders} />
       {(uniqueReferenceFrameCount < referenceFrameCount || uniqueVideoCount < renderableSceneCount) && (
         <span
           className="text-[10px] px-2 py-1.5 rounded border border-port-warning/40 bg-port-warning/10 text-port-warning"

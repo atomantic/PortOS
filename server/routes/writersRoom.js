@@ -3,7 +3,7 @@
  * exercise sessions. AI analysis + Creative Director handoff land in Phase 2/3.
  */
 
-import { promoteSchema } from '../lib/writersRoomValidation.js';
+import { promoteSchema, writersRoomFilmStillsSchema } from '../lib/writersRoomValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -16,7 +16,7 @@ import {
   writersRoomCdBridgeSuggestSchema, writersRoomCdBridgeSendSchema, writersRoomCharacterCreateSchema,
   writersRoomCharacterUpdateSchema, writersRoomPlaceCreateSchema, writersRoomPlaceUpdateSchema,
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
-  writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema
+  writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema
 } from '../lib/pipeline/pipelineValidation.js';
 import { filmChapterCutSchema } from '../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../lib/film/filmPrevizValidation.js';
@@ -133,6 +133,27 @@ router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
   res.status(201).json(await createFilmChapterCut(req.params.id, input));
 }));
 
+// Film stills batch (#24606): stills in flight, a no-queue preview for the confirm panel, then the queue.
+router.get('/works/:id/film/stills', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { listFilmStillJobs } = await import('../services/writersRoom/filmStills.js');
+  res.json({ jobs: await listFilmStillJobs(req.params.id) });
+}));
+
+router.post('/works/:id/film/stills/preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(writersRoomFilmStillsSchema, req.body ?? {});
+  const { previewFilmStills } = await import('../services/writersRoom/filmStills.js');
+  res.json(await previewFilmStills(req.params.id, input));
+}));
+
+router.post('/works/:id/film/stills', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(writersRoomFilmStillsSchema, req.body ?? {});
+  const { queueFilmStills } = await import('../services/writersRoom/filmStills.js');
+  res.status(202).json(await queueFilmStills(req.params.id, input));
+}));
+
 router.put('/works/:id/draft', asyncHandler(async (req, res) => {
   const { body, referencedIngredientIds, baseDraft } = validateRequest(writersRoomDraftSaveSchema, req.body);
   // Capture which catalog ingredients this version references. The client may
@@ -170,6 +191,14 @@ router.patch('/works/:id/versions/:draftId', asyncHandler(async (req, res) => {
 router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {
   const data = validateRequest(writersRoomSoundtrackSchema, req.body ?? {});
   res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data));
+}));
+
+// Speak the saved draft's lines with local voices and bind one stem as its Dialogue track.
+router.post('/works/:id/versions/:draftId/soundtrack/voice-lines', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmVoiceLinesRenderSchema, req.body ?? {});
+  const { renderFilmVoiceLines } = await import('../services/writersRoom/filmVoiceLines.js');
+  res.json(await renderFilmVoiceLines(req.params.id, req.params.draftId, input));
 }));
 
 router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {

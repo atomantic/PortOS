@@ -8,7 +8,7 @@ import { castAndSetsPreviewItems } from './CastAndSetsReferenceProgress.jsx';
 
 const { listeners, api, getMediaJob, greyboxData } = vi.hoisted(() => ({
   listeners: new Map(),
-  api: { linkMusicVideoCastAndSetsToCatalog: vi.fn(), selectMusicVideoCastAndSetsImage: vi.fn(), previewMusicVideoCastAndSetsImageEdit: vi.fn(), editMusicVideoCastAndSetsImage: vi.fn(), acceptMusicVideoCastAndSetsImageEdit: vi.fn(), discardMusicVideoCastAndSetsImageEdit: vi.fn(), getMusicVideoProject: vi.fn(), getMusicVideoCastAndSets: vi.fn(), startMusicVideoCastAndSets: vi.fn(), regenerateMusicVideoCastAndSets: vi.fn(), editMusicVideoCastAndSetsDirection: vi.fn(), resumeMusicVideoCastAndSets: vi.fn(), approveMusicVideoCastAndSets: vi.fn(), acknowledgeMusicVideoCastAndSetsImage: vi.fn(), reconfirmMusicVideoCastAndSets: vi.fn(), inspectMusicVideoCastAndSetsImages: vi.fn(), revertMusicVideoProductionInput: vi.fn(), skipMusicVideoCastAndSets: vi.fn(), applyMusicVideoCastAndSetsFeedback: vi.fn(), renderMusicVideoCastAndSetsFeedback: vi.fn(), refreshMusicVideoCastAndSetsFeedbackRenderer: vi.fn(), removeMusicVideoCastAndSetsFeedback: vi.fn(), removeMusicVideoCastAndSetsImageFeedback: vi.fn(), discardMusicVideoCastAndSets: vi.fn(), getMusicVideoCastAndSetsCastingChanges: vi.fn(), getMusicVideoPdfExportAvailability: vi.fn(async () => ({ available: true, reason: null })) },
+  api: { linkMusicVideoCastAndSetsToCatalog: vi.fn(), selectMusicVideoCastAndSetsImage: vi.fn(), previewMusicVideoCastAndSetsImageEdit: vi.fn(), editMusicVideoCastAndSetsImage: vi.fn(), acceptMusicVideoCastAndSetsImageEdit: vi.fn(), discardMusicVideoCastAndSetsImageEdit: vi.fn(), getMusicVideoProject: vi.fn(), getMusicVideoCastAndSets: vi.fn(), startMusicVideoCastAndSets: vi.fn(), regenerateMusicVideoCastAndSets: vi.fn(), editMusicVideoCastAndSetsDirection: vi.fn(), editMusicVideoCastAndSetsDirectionText: vi.fn(), resumeMusicVideoCastAndSets: vi.fn(), approveMusicVideoCastAndSets: vi.fn(), acknowledgeMusicVideoCastAndSetsImage: vi.fn(), reconfirmMusicVideoCastAndSets: vi.fn(), inspectMusicVideoCastAndSetsImages: vi.fn(), revertMusicVideoProductionInput: vi.fn(), skipMusicVideoCastAndSets: vi.fn(), applyMusicVideoCastAndSetsFeedback: vi.fn(), renderMusicVideoCastAndSetsFeedback: vi.fn(), refreshMusicVideoCastAndSetsFeedbackRenderer: vi.fn(), removeMusicVideoCastAndSetsFeedback: vi.fn(), removeMusicVideoCastAndSetsImageFeedback: vi.fn(), discardMusicVideoCastAndSets: vi.fn(), getMusicVideoCastAndSetsCastingChanges: vi.fn(), getMusicVideoPdfExportAvailability: vi.fn(async () => ({ available: true, reason: null })) },
   getMediaJob: vi.fn(),
   greyboxData: { places: {} },
 }));
@@ -274,7 +274,7 @@ describe('Cast & Sets direction editing', () => {
   });
   const review = (dir, extra = {}) => ({ id: 'example-project', castAndSets: { revision: 1, status: 'review', plan: {}, images: {}, direction: dir, ...extra } });
 
-  it('offers the editor for a direction waiting in review but not an approved one', async () => {
+  it('offers the full editor in review but only the words correction once approved', async () => {
     const view = render(<Harness initial={review(direction())} locked={false} />);
     await act(async () => {});
     expect(screen.getByRole('button', { name: /Edit direction/ })).toBeInTheDocument();
@@ -282,6 +282,38 @@ describe('Cast & Sets direction editing', () => {
     render(<Harness initial={review(direction('procedural'), { status: 'approved' })} locked={false} />);
     await act(async () => {});
     expect(screen.queryByRole('button', { name: /Edit direction/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Correct direction words' }));
+    expect(screen.queryByRole('button', { name: /Save direction/ })).toBeNull();
+    expect(screen.queryByLabelText('Construction')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save words only' })).toBeDisabled();
+  });
+
+  it('saves only the corrected words beside the re-rendering save, and applies the saved project', async () => {
+    const words = { ...direction('procedural'), props: [{ id: 'kite', name: 'Kite', owner: 'Boat', description: 'a red kite' }] };
+    api.editMusicVideoCastAndSetsDirectionText.mockImplementation(async (_id, body) => ({ project: review({
+      ...words, props: [{ id: 'kite', name: 'Kite', owner: 'Boat', description: body.props[0].description }] }) }));
+    render(<Harness initial={review(words)} locked={false} />);
+    fireEvent.click(screen.getByRole('button', { name: /Edit direction/ }));
+    const keepsImages = screen.getByText('Keeps every image. Later shots use the new words.');
+    expect(keepsImages).toBeInTheDocument();
+    const saveWords = screen.getByRole('button', { name: 'Save words only' });
+    const saveDirection = screen.getByRole('button', { name: 'Save direction' });
+    expect(saveWords).toBeDisabled();
+    // A procedural direction edits its expressions with the rendering fields, not as words.
+    expect(screen.getAllByLabelText(/^Expressions/)).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText('Description', { selector: '[id$="words-props-0-description"]' }), { target: { value: 'a blue kite' } });
+    expect(saveWords).not.toBeDisabled();
+    expect(saveDirection).toBeDisabled();
+    await act(async () => { fireEvent.click(saveWords); });
+    expect(api.editMusicVideoCastAndSetsDirectionText).toHaveBeenCalledWith('example-project', {
+      props: [{ id: 'kite', name: 'Kite', owner: 'Boat', description: 'a blue kite' }],
+    }, { silent: true });
+    expect(api.editMusicVideoCastAndSetsDirection).not.toHaveBeenCalled();
+    // The saved words reset the draft: the editor closes and reopens on the corrected text.
+    expect(screen.queryByRole('button', { name: 'Save words only' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Edit direction/ }));
+    expect(screen.getByLabelText('Description', { selector: '[id$="words-props-0-description"]' }).value).toBe('a blue kite');
   });
 
   it('sends only the changed fields, applies the saved project, and keeps the edit across the revision', async () => {
@@ -835,14 +867,36 @@ describe('Cast & Sets tab: undo, regenerate and guide import', () => {
     expect(screen.queryByRole('button', { name: 'Rebuild' })).toBeNull();
   });
 
-  it('offers Regenerate without a note and no Rebuild while the sheet awaits review', async () => {
+  it('confirms Regenerate with what it re-renders and keeps, and sends nothing until confirmed (#24571)', async () => {
     api.regenerateMusicVideoCastAndSets.mockResolvedValue({ project: withStatus('imaging', { revision: 2 }) });
-    open(withStatus('review'));
+    const done = { status: 'done', imageId: 'a.png', history: [] };
+    open(withStatus('review', {
+      plan: { character: { key: 'character', kind: 'character', label: 'Hero', prompt: 'p', deps: [], refKeys: [] },
+        looks: { key: 'looks', kind: 'looks', label: 'Looks', prompt: 'p', deps: ['character'], refKeys: ['character'] },
+        expressions: { key: 'expressions', kind: 'expressions', label: 'Faces', prompt: 'p', deps: [], refKeys: [] } },
+      images: { character: { ...done, pinned: 'edit' }, looks: done, expressions: { ...done, pinned: 'picked' } },
+    }));
     expect(screen.queryByRole('button', { name: 'Rebuild' })).toBeNull();
-    const regenerate = screen.getByRole('button', { name: /Regenerate/ });
-    expect(regenerate).not.toBeDisabled();
-    await act(async () => { fireEvent.click(regenerate); });
+    expect(screen.getByText('Kept: your edit')).toBeInTheDocument();
+    expect(screen.getByText('Kept: your pick')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Regenerate' })); });
+    expect(api.regenerateMusicVideoCastAndSets).not.toHaveBeenCalled();
+    expect(screen.getByText('Re-renders 1 image. Keeps 2 you edited or chose.')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm regenerate' })); });
     expect(api.regenerateMusicVideoCastAndSets).toHaveBeenCalledWith('example-project', {}, { silent: true });
+  });
+
+  it('names the dependents a per-image Regenerate also re-renders', async () => {
+    const done = { status: 'done', imageId: 'a.png', history: [] };
+    open(withStatus('review', {
+      direction: { protagonist: { name: 'Hero' } },
+      plan: { character: { key: 'character', kind: 'character', label: 'Hero', prompt: 'p', deps: [], refKeys: [] },
+        looks: { key: 'looks', kind: 'looks', label: 'Looks', prompt: 'p', deps: ['character'], refKeys: ['character'] } },
+      images: { character: done, looks: done },
+    }));
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'Regenerate Hero' })).toHaveTextContent('Regenerate (+1 dependent)');
+    expect(screen.getByRole('button', { name: 'Regenerate Looks' })).toHaveTextContent(/^Regenerate$/);
   });
 
   it('imports a guide here and chooses it as the visual guide, only for usable files', () => {

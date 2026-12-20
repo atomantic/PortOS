@@ -48,6 +48,13 @@ function findExcerpt(project, excerptId) {
   return excerpt;
 }
 
+/** A draft plan's problems narrowed to the shots the excerpt window plays; null when the plan reported none (not a draft footage plan). */
+export function windowProblems(problems, sections) {
+  if (!Array.isArray(problems)) return null;
+  const played = new Set((sections || []).map((section) => section.sceneId));
+  return problems.filter((problem) => played.has(problem.sceneId));
+}
+
 /**
  * Add a new `status: 'rendering'` excerpt record to the project. Its `id`
  * doubles as the render job id (one render at a time per excerpt) — the
@@ -55,7 +62,7 @@ function findExcerpt(project, excerptId) {
  * project; the render job fills in `filename`/`contactSheetFilename` (or
  * `error`) once the encode finishes.
  */
-export function startExcerptOnProject(project, { startSec, endSec, sections = null, performanceProject = project, partialFilename = null, renderingOn = null, aspect = null, fade = false, dependencies = null }, now = new Date().toISOString()) {
+export function startExcerptOnProject(project, { startSec, endSec, sections = null, performanceProject = project, partialFilename = null, renderingOn = null, aspect = null, fade = false, dependencies = null, problems = null }, now = new Date().toISOString()) {
   if (!(startSec >= 0) || !(endSec > startSec) || endSec > MAX_EXCERPT_SEC) {
     throw excerptError(422, 'INVALID_EXCERPT_RANGE', 'endSec must be greater than startSec, and both within range');
   }
@@ -88,6 +95,8 @@ export function startExcerptOnProject(project, { startSec, endSec, sections = nu
     // whether its audio edges fade; `width`/`height` land with the finished file.
     aspect: aspect || null,
     fade: fade === true,
+    // A draft's held, stand-in and missing shots inside the window (renderPlan.js); null when not recorded.
+    problems: Array.isArray(problems) ? problems : null,
     error: null,
     notes: [],
     createdAt: now,

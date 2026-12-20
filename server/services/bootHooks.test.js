@@ -126,7 +126,7 @@ describe('boot hook registration (#17499, #18217)', () => {
     });
 
     const hooks = requireMediaJobTerminalHooks();
-    expect(hooks).toHaveLength(32);
+    expect(hooks).toHaveLength(33);
     const pipelineAudio = { issueId: 'iss-example', cue: null };
     expect(hooks.filter(([matches]) => matches({ kind: 'audio', params: { pipelineAudio } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ kind: 'image', params: { pipelineAudio } }))).toHaveLength(0);
@@ -135,6 +135,7 @@ describe('boot hook registration (#17499, #18217)', () => {
     expect(hooks.filter(([matches]) => matches({ kind: 'video', params: { continuityAudit: {} } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ kind: 'image', params: { continuityAudit: {} } }))).toHaveLength(0);
     expect(hooks.filter(([matches]) => matches({ params: { blenderModelReference: { modelId: 'm1' } } }))).toHaveLength(1);
+    expect(hooks.filter(([matches]) => matches({ kind: 'video', params: { filmShot: { workId: 'w1', draftId: 'd1', shotId: 's1' } } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ params: { deckCard: { deckId: 'd1' } } }))).toHaveLength(2);
     expect(hooks.filter(([matches]) => matches({ params: { tabletopComponent: { gameId: 'g1', componentId: 'c1' } } }))).toHaveLength(1);
     expect(hooks.filter(([matches]) => matches({ owner: 'pipeline:issue-1:comicPages:page1:proof', params: {} }))).toHaveLength(1);

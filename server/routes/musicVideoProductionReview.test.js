@@ -491,7 +491,7 @@ describe('human-reviewed Music Video workflow', () => {
     const restoreBaseline = () => store.mutateProjectRecord(project.id, () => ({ project: structuredClone(baselineProject) }));
     const patchScene = (sceneId, body) => request(app).patch(`${base}/scenes/${sceneId}`).send(body);
 
-    for (const patch of [{ offsetFrames: 12 }, { speedFps: 6 }, { reverse: true }, { holdLastFrame: true }]) {
+    for (const patch of [{ offsetFrames: 12 }, { speedFps: 6 }, { reverse: true }, { mirror: true }, { holdLastFrame: true }]) {
       await restoreBaseline();
       expect((await patchScene(moving.sceneId, patch)).status).toBe(200);
       const after = await readiness();
@@ -511,9 +511,10 @@ describe('human-reviewed Music Video workflow', () => {
       [moving.sceneId, { offsetFrames: null }],
       [moving.sceneId, { speedFps: 0 }],
       [moving.sceneId, { reverse: false }],
+      [moving.sceneId, { mirror: false }],
       [moving.sceneId, { holdLastFrame: false }],
       [still.sceneId, { offsetFrames: 12, speedFps: 6 }],
-      [outro.sceneId, { offsetFrames: 12, speedFps: 6, reverse: true, holdLastFrame: true }],
+      [outro.sceneId, { offsetFrames: 12, speedFps: 6, reverse: true, mirror: true, holdLastFrame: true }],
     ]) {
       await restoreBaseline();
       expect((await patchScene(sceneId, patch)).status).toBe(200);

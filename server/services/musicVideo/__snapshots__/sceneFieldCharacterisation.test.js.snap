@@ -52,6 +52,7 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a cold-open 
     "label": "",
     "loop": false,
     "lyricText": null,
+    "mirror": true,
     "offsetFrames": 6,
     "omittedCatalogSubjectIds": [
       "character-example",
@@ -181,6 +182,7 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a fully set 
     "label": "",
     "loop": false,
     "lyricText": null,
+    "mirror": true,
     "offsetFrames": 6,
     "omittedCatalogSubjectIds": [
       "character-example",
@@ -307,6 +309,7 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a fully set 
     "label": "Planned",
     "loop": false,
     "lyricText": null,
+    "mirror": true,
     "offsetFrames": 6,
     "omittedCatalogSubjectIds": [
       "character-example",
@@ -421,6 +424,7 @@ exports[`shot field survival (#21614 characterisation) > re-plan of a still with
     "label": "",
     "loop": false,
     "lyricText": null,
+    "mirror": true,
     "offsetFrames": 6,
     "omittedCatalogSubjectIds": [
       "character-example",
@@ -573,6 +577,7 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     "lyricRole": "hook",
     "lyricSize": "large",
     "lyricText": "line one",
+    "mirror": true,
     "offsetFrames": 6,
     "omittedCatalogSubjectIds": [
       "character-example",
@@ -980,6 +985,7 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     "lyricRole": "hook",
     "lyricSize": "large",
     "lyricText": "line one",
+    "mirror": true,
     "offsetFrames": 6,
     "omittedCatalogSubjectIds": [
       "character-example",

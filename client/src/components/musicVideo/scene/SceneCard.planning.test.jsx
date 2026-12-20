@@ -2,6 +2,7 @@ import { GROK_MAX, show } from './SceneCard.testFixtures.jsx';
 import { useState } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import SceneCard from './SceneCard.jsx';
 import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
 import { previewVideoPrompt } from '../../../services/apiImageVideo.js';
@@ -38,6 +39,21 @@ describe('persisted render failure chip (#10154)', () => {
     expect(screen.getByText(/Video failed: CUDA out of memory/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onGenerateVideo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('failure banner names the backend and opens the job (#24582)', () => {
+  it('shows mode/model and an Open job link beside Retry; omits both for legacy failures', () => {
+    const scene = { sceneId: 's1', startSec: 0, endSec: 5, referenceImageId: 'frame.png', takes: [],
+      lastFailure: { lane: 'video', error: 'boom', at: '2026-10-05T00:00:00.000Z', jobId: 'job-123', mode: 'fal', model: 'example-model' } };
+    const props = { position: { index: 0 }, actions: { onEditLocal: vi.fn(), onSave: vi.fn() } };
+    const { rerender } = render(<MemoryRouter><SceneCard scene={scene} {...props} /></MemoryRouter>);
+    expect(screen.getByTestId('scene-failure-backend')).toHaveTextContent('fal · example-model');
+    expect(screen.getByRole('link', { name: 'Open job' })).toHaveAttribute('href', '/media/history#job-job-123');
+    const { jobId: _j, mode: _m, model: _mo, ...legacy } = scene.lastFailure;
+    rerender(<MemoryRouter><SceneCard scene={{ ...scene, lastFailure: legacy }} {...props} /></MemoryRouter>);
+    expect(screen.queryByRole('link', { name: 'Open job' })).toBeNull();
+    expect(screen.queryByTestId('scene-failure-backend')).toBeNull();
   });
 });
 

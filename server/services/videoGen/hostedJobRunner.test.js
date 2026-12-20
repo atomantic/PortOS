@@ -163,6 +163,32 @@ describe('hosted video runner contract', () => {
     expect(runner.cancelAll()).toBe(false);
   });
 
+  // #24585: the measured size overwrites width/height in the saved entry; the request survives beside it.
+  it('keeps what was asked beside the measured clip and flags a clip delivered under it', async () => {
+    media.probe.mockResolvedValue({ durationSec: 6, width: 720, height: 416, fps: 24, numFrames: 144 });
+    const jobId = 'short-clip';
+    const job = start(jobId, ({ publish }) => publish({
+      meta: { id: jobId, filename: `${jobId}.mp4`, prompt: 'A lighthouse at dusk', duration: 10, resolution: '720p' },
+    }));
+    expect(await job.settled).toBe(true);
+    const [entry] = await loadHistory();
+    expect(entry).toMatchObject({
+      width: 720, height: 416, requested: { seconds: 10, resolution: '720p' },
+      deliveryShortfall: { resolution: { asked: '720p', width: 720, height: 416 }, seconds: { asked: 10, delivered: 6 } },
+    });
+  });
+
+  it('saves no shortfall for a clean delivery', async () => {
+    const jobId = 'clean-clip';
+    const job = start(jobId, ({ publish }) => publish({
+      meta: { id: jobId, filename: `${jobId}.mp4`, prompt: 'A lighthouse at dusk', duration: 5, resolution: '720p' },
+    }));
+    expect(await job.settled).toBe(true);
+    const [entry] = await loadHistory();
+    expect(entry.requested).toEqual({ seconds: 5, resolution: '720p' });
+    expect('deliveryShortfall' in entry).toBe(false);
+  });
+
   it('discards a canceled write before probing the output', async () => {
     const jobId = 'cancel-write';
     const job = start(jobId, async ({ publish }) => {

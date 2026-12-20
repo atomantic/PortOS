@@ -4,6 +4,7 @@ import { ArrowRightLeft, Ban, Bookmark, Check, Clapperboard, Copy, Loader2, Rota
 import { findCapturedMakingOfItem, useMakingOfCapture } from '../MakingOfCaptureContext.js';
 import { musicVideoRenderTierLabel } from '../../../../../server/lib/musicVideo/musicVideoRenderTier.js';
 import { sequenceTakeLabel, sequenceTakeSummary } from '../../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
+import { deliveryShortfallChips } from '../../../lib/deliveryShortfall.js';
 import { takePreviewKey, takeImageUrl, takeClipUrl, takeControl } from '../../../lib/musicVideoTakes.js';
 import { getVideoHistoryItem } from '../../../services/apiImageVideo.js';
 import { AssetReferenceFeedback, useAssetReferenceCopy } from '../../media/AssetReferenceActions.jsx';
@@ -133,7 +134,7 @@ export function buildTakeActions({
       icon: MessageSquare,
       label: 'Edit take note',
       disabled: busy,
-      title: 'Note what to change on the next attempt',
+      title: 'Note what to change on the next attempt. It is sent with that slot\'s next render while this is its newest take.',
       onClick: () => openNote(take),
     },
     take.takeId && makingOf && {
@@ -332,6 +333,10 @@ export default function SceneTakeCard({ take, scene, project, greyboxPlaces, kin
       {take.parentTakeId && (
         <p className="break-words text-[10px] text-port-text-muted" data-testid="extend-take-label">Extends an earlier take</p>
       )}
+      {/* #24585: a clip or still that came back short of what was asked says so on the take. */}
+      {deliveryShortfallChips(take.deliveryShortfall).map((chip) => (
+        <p key={chip} className="break-words text-[10px] text-port-warning" data-testid="take-delivery-shortfall">{chip}</p>
+      ))}
       {verdictOpen && <SceneTakeVerdictIssues verdict={verdict} />}
       {take.note && !editingNote && (
         <p className="text-[10px] text-port-warning break-words">{take.note}</p>

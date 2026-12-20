@@ -798,6 +798,25 @@ function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expe
   });
 }
 
+/**
+ * Rewrite draft `draftId`'s saved body with `edit(body)` while it is still the active
+ * version, reading and writing inside the work queue so a concurrent save cannot land
+ * between the two. Resolves `{ status: 'inactive' | 'unchanged' }`, or
+ * `{ status: 'saved', manifest, body }` when `edit` returned a different body.
+ */
+export function editActiveDraftBody(workId, draftId, edit) {
+  return queueWorkWrite(workId, async () => {
+    const manifest = await getWork(workId);
+    const draft = manifest.drafts.find((d) => d.id === draftId);
+    if (!draft || manifest.activeDraftVersionId !== draftId) return { status: 'inactive' };
+    const body = await readDraftFile(workId, draftId);
+    const next = edit(body);
+    if (next === body) return { status: 'unchanged' };
+    const saved = await saveDraftBodyNow(workId, next, { expectedContentHash: draft.contentHash });
+    return { status: 'saved', ...saved };
+  });
+}
+
 /** Publish verified peer bytes without advancing the work's federation timestamp. */
 export function applyPulledDraftBody({ workId, draftId, sha256 }, bytes, source) {
   return queueWorkWrite(workId, () => withBackupAssetPublication(async () => {
@@ -891,7 +910,7 @@ export async function setActiveDraft(workId, draftId) {
  * reverse) but two soundtrack editors cannot overwrite each other. A file that
  * is already bound may be kept while missing, so the other tracks stay editable.
  */
-export function saveDraftSoundtrack(workId, draftId, { tracks, baseRevision }) {
+export function saveDraftSoundtrack(workId, draftId, { tracks, voices, baseRevision }) {
   return queueWorkWrite(workId, async () => {
     const manifest = await getWork(workId);
     const draft = manifest.drafts.find((d) => d.id === draftId);
@@ -907,7 +926,9 @@ export function saveDraftSoundtrack(workId, draftId, { tracks, baseRevision }) {
         throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
       }
     }
-    draft.soundtrack = { revision: randomUUID(), tracks };
+    // Absent `voices` keeps the saved speaker voices; an empty map clears them.
+    const kept = voices ?? draft.soundtrack?.voices;
+    draft.soundtrack = { revision: randomUUID(), tracks, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
     announceWorkChanged(workId, draftId, 'soundtrack');

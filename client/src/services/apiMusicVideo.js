@@ -54,6 +54,8 @@ export {
   reviewMusicVideoSceneTake,
   checkMusicVideoSceneTake,
   getMusicVideoSceneJobs,
+  cancelQueuedMusicVideoSceneJobs,
+  retryFailedMusicVideoSceneJobs,
   repairMusicVideoPerformance,
 } from './apiMusicVideoScenes.js';
 export {
@@ -221,6 +223,7 @@ export {
   prepareMusicVideoSharingCopy,
   musicVideoSharingCopyDownloadUrl,
   captureMusicVideoPublishFrame,
+  getMusicVideoPublishFrameSource,
 } from './apiMusicVideoPublishing.js';
 export {
   startMusicVideoRevision,

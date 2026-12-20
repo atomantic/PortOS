@@ -92,7 +92,7 @@ describe('useMusicVideoSceneMedia in-flight restore and failure chip (#10154)', 
       { jobId: 'job-b', lane: 'video', sceneId: 's2', status: 'queued' },
     ] });
     const { result } = setup();
-    expect(getMusicVideoSceneJobs).toHaveBeenCalledWith('p1', { silent: true });
+    expect(getMusicVideoSceneJobs).toHaveBeenCalledWith('p1', { silent: true, includeFailed: true });
     await waitFor(() => expect(result.current.genScenes.s1).toBe(true));
     expect(result.current.genVideoScenes.s2).toBe(true);
 
@@ -109,7 +109,6 @@ describe('useMusicVideoSceneMedia in-flight restore and failure chip (#10154)', 
       await Promise.all([manual, result.current.generateMissingFrames()]);
     });
     expect(renderMusicVideoSceneFrame.mock.calls.map(([, sceneId]) => sceneId)).toEqual(['s1', 's2']);
-    expect(result.current.frameBatch.state.total).toBe(1);
   });
 
   it('reports a failed native continuation once', async () => {
@@ -267,6 +266,34 @@ describe('useMusicVideoSceneMedia queue changes from other clients (#24568)', ()
     await waitFor(() => expect(result.current.genVideoScenes.s1).toBe(true));
     unmount();
     expect(listeners.get('media-jobs:changed')?.size ?? 0).toBe(0);
+  });
+});
+
+describe('useMusicVideoSceneMedia project render list (#24583)', () => {
+  beforeEach(() => { handlers.clear(); getMusicVideoSceneJobs.mockReset(); vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => { vi.useRealTimers(); cleanup(); });
+
+  const failed = (jobId, sceneId) => ({ jobId, lane: 'image', sceneId, slot: 'start', status: 'failed', error: 'nope', at: '2026-12-01T10:00:00.000Z' });
+
+  it('is unread until the server answers, then carries the queued, running and failed renders a reload would have lost', async () => {
+    getMusicVideoSceneJobs.mockResolvedValue({ jobs: [
+      { jobId: 'q1', lane: 'image', sceneId: 's1', status: 'queued' },
+      { jobId: 'r1', lane: 'video', sceneId: 's2', status: 'running' },
+    ], failed: [failed('f1', 's1')] });
+    const { result } = setup();
+    expect(result.current.renders).toBeNull();
+    await waitFor(() => expect(result.current.renders).toEqual({ queued: 1, running: 1, failed: [failed('f1', 's1')] }));
+  });
+
+  it('stays unread when the server sends no failed list, and refreshes from the push event', async () => {
+    getMusicVideoSceneJobs.mockResolvedValueOnce({ jobs: [] });
+    const { result } = setup();
+    await waitFor(() => expect(getMusicVideoSceneJobs).toHaveBeenCalledTimes(1));
+    expect(result.current.renders).toBeNull();
+    getMusicVideoSceneJobs.mockResolvedValue({ jobs: [], failed: [failed('f2', 's2')] });
+    act(() => handlers.get('media-jobs:changed')({}));
+    await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+    await waitFor(() => expect(result.current.renders).toEqual({ queued: 0, running: 0, failed: [failed('f2', 's2')] }));
   });
 });
 

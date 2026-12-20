@@ -407,6 +407,25 @@ describe('StoryboardAnimatic clips', () => {
     expect(container.querySelector('img').getAttribute('src')).toBe('/data/images/frame-b.png');
   });
 
+  // Uniquely catches a mirrored shot previewing the wrong way round, or a plain shot being flipped.
+  it('flips a mirrored shot\'s clip and still left to right, and leaves a plain shot as it is', async () => {
+    const flipped = 'scaleX(-1)';
+    const { container } = render(<StoryboardAnimatic project={{ id: 'p', composition: { mode: 'composed' }, scenes: [
+      { sceneId: 'a', label: 'Opening', startSec: 0, endSec: 10, referenceImageId: 'frame-a.png', videoHistoryId: 'clip-a', mirror: true },
+      { sceneId: 'b', label: 'Chorus', startSec: 10, endSec: 20, visualLayer: 'still', referenceImageId: 'frame-b.png', mirror: true },
+      { sceneId: 'c', label: 'Bridge', startSec: 20, endSec: 30, visualLayer: 'still', referenceImageId: 'frame-c.png' },
+    ] }} audioUrl="/song.mp3" />);
+    const clip = await screen.findByLabelText('Clip for Opening');
+    expect(clip.parentElement.style.transform).toBe(flipped);
+    const audio = screen.getByLabelText('Song for the storyboard animatic');
+    const at = (t) => { Object.defineProperty(audio, 'currentTime', { value: t, configurable: true }); fireEvent.timeUpdate(audio); };
+    at(12);
+    expect(screen.getByTestId('animatic-still-picture').style.transform).toBe(flipped);
+    at(22);
+    expect(screen.getByTestId('animatic-still-picture').style.transform).toBe('');
+    expect(container.querySelector('video')?.parentElement.style.transform || '').not.toBe(flipped);
+  });
+
   // Uniquely catches the animatic's beat toggle showing the incoming shot on the wrong frames,
   // or its clip leaving the song's clock (ignoring the shot's offset or speed) before or after the cut.
   it('flips to the next shot on the beats before a beat toggle cut, its clip on the song\'s clock', async () => {
