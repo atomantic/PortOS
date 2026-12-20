@@ -13,22 +13,21 @@ const invalid = (message, status = 422) => new ServerError(message, { status, co
 const rounded = value => Math.round(value * 1e3) / 1e3;
 
 /**
- * The draft's Film Look and the cut's shots' own looks, each shot window re-timed
- * to cut time (the cut starts at zero), in the `{ filmLook, scenes }` shape the
- * footage film-look pass reads. A shot's explicit Clean look is kept so it still
- * opts out of the film's look. Null when no look would change a frame.
+ * The film-wide Film Look as the cut's finishing, or null when it changes no
+ * frame. Each shot's own look rides on its segment (`shotLook`), so trims,
+ * reorders and deletes in Video Timeline move it with the picture. A shot's
+ * explicit Clean look is kept so it still opts out of the film's look.
  * Transitions, wipes and glitches stay preview-only.
  */
-function cutFinishing(finishing, shots, start) {
+function cutFinishing(finishing) {
   const filmLook = normalizeFilmLook(finishing?.filmLook);
-  const scenes = shots.flatMap(shot => {
-    const look = normalizeFilmLook(finishing?.shots?.[shot.sceneId]?.filmLook);
-    return look ? [{ startSec: rounded(shot.startSec - start), endSec: rounded(shot.endSec - start), filmLook: look }] : [];
-  });
-  const baseOn = !isFilmLookNeutral(filmLook);
-  if (!baseOn && scenes.every(scene => isFilmLookNeutral(scene.filmLook))) return null;
-  return { filmLook: baseOn ? filmLook : null, scenes };
+  return isFilmLookNeutral(filmLook) ? null : { filmLook };
 }
+
+const shotLook = (finishing, shot) => {
+  const filmLook = normalizeFilmLook(finishing?.shots?.[shot.sceneId]?.filmLook);
+  return filmLook ? { filmLook } : {};
+};
 
 /** Translate the saved Film rehearsal clock into a standalone editable Video Timeline. */
 export function filmChapterCutPlan(work, body, input, history) {
@@ -51,14 +50,14 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (!take) throw invalid(`Shot ${shot.sceneId} has only rejected takes. Approve one or add a take.`);
     const filename = take.src.split('/').at(-1);
     const durationSec = rounded(shot.endSec - shot.startSec);
-    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec };
+    if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...shotLook(active.finishing, shot) };
     const entry = byFilename.get(filename);
     if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
     const available = historySourceDuration(entry);
     if (available !== null && available + 0.001 < durationSec) {
       throw invalid(`Shot ${shot.sceneId} is longer than its video take. Shorten the shot or choose a longer saved take first.`);
     }
-    return { type: 'clip', clipId: entry.id, inSec: 0, outSec: durationSec };
+    return { type: 'clip', clipId: entry.id, inSec: 0, outSec: durationSec, ...shotLook(active.finishing, shot) };
   });
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
@@ -70,7 +69,7 @@ export function filmChapterCutPlan(work, body, input, history) {
     }];
   });
   const suffix = chapter ? ` · ${chapter.title}` : ' · Full film';
-  const finishing = cutFinishing(active.finishing, shots, start);
+  const finishing = cutFinishing(active.finishing);
   return {
     name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }),
     ...(finishing ? { finishing } : {}),

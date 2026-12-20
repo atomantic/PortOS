@@ -57,6 +57,7 @@ const clipSegmentSchema = z.object({
   ...clipTrimFields,
   volume: z.number().min(0).max(MAX_VOLUME).optional(),
   ...fadeFields,
+  filmLook: filmLookSchema.optional(),
 }).refine(...outAfterIn);
 
 const stillSegmentSchema = z.object({
@@ -64,6 +65,7 @@ const stillSegmentSchema = z.object({
   ...assetFields(IMAGE_ASSET_KINDS),
   durationSec: z.number().gt(0).max(MAX_STILL_SEC),
   ...fadeFields,
+  filmLook: filmLookSchema.optional(),
 });
 
 const segmentSchema = z.discriminatedUnion('type', [clipSegmentSchema, stillSegmentSchema]);
@@ -102,12 +104,13 @@ const audioSchema = z.object({
 // reads exactly this `{ filmLook, scenes }` shape.
 export const timelineFinishingSchema = z.object({
   filmLook: filmLookSchema.nullable(),
+  // Absent on a cut whose shot looks live on its segments (`segments[].filmLook`).
   scenes: z.array(z.object({
     startSec: z.number().min(0),
     endSec: z.number().gt(0),
     filmLook: filmLookSchema,
   }).strict().refine((scene) => scene.endSec > scene.startSec, { message: 'endSec must be > startSec', path: ['endSec'] }))
-    .max(MAX_SEGMENTS),
+    .max(MAX_SEGMENTS).optional(),
 }).strict();
 
 export const createBodySchema = z.object({
