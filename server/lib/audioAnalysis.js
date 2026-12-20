@@ -223,52 +223,107 @@ const bandBins = (sampleRate) => Object.entries(FEATURE_BANDS).map(([name, [loHz
 }));
 
 /**
- * Windowed STFT reduced to per-band values. Frames are centred on `f * hop`
- * (out-of-range samples read as silence) so frame f describes time f*hop/rate.
- * Returns per frame: `rms` (time-domain), per-band amplitude, and per-band
- * spectral flux (mean positive rise of log-magnitude across the band's bins).
+ * Windowed STFT driver. Frames are centred on `f * hop` (out-of-range samples
+ * read as silence) so frame f describes time f*hop/rate. Calls
+ * `onFrame(f, real, imaginary, sumSquares)` in frame order with the spectrum of
+ * each windowed frame (bins 0..FFT_SIZE/2; buffers are reused) and the
+ * time-domain energy of the unwindowed frame. Returns the frame count.
+ *
+ * Two real frames share one complex FFT (frame A in the real part, frame B in
+ * the imaginary part, then split by conjugate symmetry), halving the FFT count.
  */
-function bandFrames(samples, sampleRate, hop) {
+function stftFrames(samples, hop, onFrame) {
   const frameCount = Math.floor(samples.length / hop) + 1;
-  const bands = bandBins(sampleRate);
-  const rms = new Float32Array(frameCount);
-  const amp = Object.fromEntries(bands.map(({ name }) => [name, new Float32Array(frameCount)]));
-  const flux = Object.fromEntries(bands.map(({ name }) => [name, new Float32Array(frameCount)]));
   const win = hannWindow(FFT_SIZE);
   const plan = fftPlan(FFT_SIZE);
   const real = new Float64Array(FFT_SIZE);
   const imaginary = new Float64Array(FFT_SIZE);
-  const previous = new Float64Array(FFT_SIZE / 2);
   const half = FFT_SIZE / 2;
-  for (let f = 0; f < frameCount; f++) {
-    const base = f * hop - half;
+  const spectra = [0, 1].map(() => ({ real: new Float64Array(half + 1), imaginary: new Float64Array(half + 1) }));
+  const sums = [0, 0];
+  // Load frame `f` windowed into `target` (real or imaginary part); out-of-range frames stay silent.
+  const load = (f, target, slot) => {
     let sum = 0;
-    for (let i = 0; i < FFT_SIZE; i++) {
-      const idx = base + i;
-      const sample = idx >= 0 && idx < samples.length ? samples[idx] : 0;
-      sum += sample * sample;
-      real[i] = sample * win[i];
-      imaginary[i] = 0;
+    if (f < frameCount) {
+      const base = f * hop - half;
+      for (let i = 0; i < FFT_SIZE; i++) {
+        const idx = base + i;
+        const sample = idx >= 0 && idx < samples.length ? samples[idx] : 0;
+        sum += sample * sample;
+        target[i] = sample * win[i];
+      }
+    } else {
+      target.fill(0);
     }
-    rms[f] = Math.sqrt(sum / FFT_SIZE);
+    sums[slot] = sum;
+  };
+  for (let f = 0; f < frameCount; f += 2) {
+    load(f, real, 0);
+    load(f + 1, imaginary, 1);
     fftInPlace(real, imaginary, plan);
+    const [a, b] = spectra;
+    for (let k = 0; k <= half; k++) {
+      const mirror = (FFT_SIZE - k) & (FFT_SIZE - 1);
+      a.real[k] = (real[k] + real[mirror]) / 2;
+      a.imaginary[k] = (imaginary[k] - imaginary[mirror]) / 2;
+      b.real[k] = (imaginary[k] + imaginary[mirror]) / 2;
+      b.imaginary[k] = (real[mirror] - real[k]) / 2;
+    }
+    onFrame(f, a.real, a.imaginary, sums[0]);
+    if (f + 1 < frameCount) onFrame(f + 1, b.real, b.imaginary, sums[1]);
+  }
+  return frameCount;
+}
+
+const bandSeries = (bands, frameCount) => Object.fromEntries(bands.map(({ name }) => [name, new Float32Array(frameCount)]));
+
+/**
+ * Loudness envelopes for the envelope grid: per-frame `rms` (time-domain) and
+ * per-band amplitude. Needs no log-magnitude/previous-frame state, which only
+ * the flux pass uses.
+ */
+function bandEnvelopes(samples, sampleRate, hop) {
+  const frameCount = Math.floor(samples.length / hop) + 1;
+  const bands = bandBins(sampleRate);
+  const rms = new Float32Array(frameCount);
+  const amp = bandSeries(bands, frameCount);
+  stftFrames(samples, hop, (f, real, imaginary, sum) => {
+    rms[f] = Math.sqrt(sum / FFT_SIZE);
     for (const { name, lo, hi } of bands) {
       let power = 0;
-      let rise = 0;
       for (let bin = lo; bin <= hi; bin++) {
         const magnitude = Math.sqrt(real[bin] * real[bin] + imaginary[bin] * imaginary[bin]);
         power += magnitude * magnitude;
-        const logMag = Math.log1p(magnitude);
+      }
+      amp[name][f] = Math.sqrt(power / (hi - lo + 1)) / FFT_SIZE;
+    }
+  });
+  return { rms, amp };
+}
+
+/**
+ * Per-band spectral flux (mean positive rise of log-magnitude across the
+ * band's bins) on the fine onset grid. Skips the rms/amplitude work the
+ * envelope pass owns.
+ */
+function bandFlux(samples, sampleRate, hop) {
+  const frameCount = Math.floor(samples.length / hop) + 1;
+  const bands = bandBins(sampleRate);
+  const flux = bandSeries(bands, frameCount);
+  const previous = new Float64Array(FFT_SIZE / 2);
+  stftFrames(samples, hop, (f, real, imaginary) => {
+    for (const { name, lo, hi } of bands) {
+      let rise = 0;
+      for (let bin = lo; bin <= hi; bin++) {
+        const logMag = Math.log1p(Math.sqrt(real[bin] * real[bin] + imaginary[bin] * imaginary[bin]));
         const delta = logMag - previous[bin];
         if (delta > 0) rise += delta;
         previous[bin] = logMag;
       }
-      const count = hi - lo + 1;
-      amp[name][f] = Math.sqrt(power / count) / FFT_SIZE;
-      flux[name][f] = rise / count;
+      flux[name][f] = rise / (hi - lo + 1);
     }
-  }
-  return { rms, amp, flux };
+  });
+  return flux;
 }
 
 // Scale to 0..1 against a percentile ceiling (one loud peak must not flatten
@@ -337,8 +392,8 @@ function pickBandOnsets(fluxSeries, hopSec) {
 function computeSongFeatures(samples, sampleRate, { truncatedAtSec = null } = {}) {
   if (!samples || samples.length < FFT_SIZE) return null;
   const envHop = Math.round(sampleRate / FEATURE_ENVELOPE_FPS);
-  const env = bandFrames(samples, sampleRate, envHop);
-  const flux = bandFrames(samples, sampleRate, FEATURE_ONSET_HOP).flux;
+  const env = bandEnvelopes(samples, sampleRate, envHop);
+  const flux = bandFlux(samples, sampleRate, FEATURE_ONSET_HOP);
   const onsetHopSec = FEATURE_ONSET_HOP / sampleRate;
   return {
     envelopes: {

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const code = vi.hoisted(() => ({ encode: vi.fn(async () => {}) }));
+const bed = vi.hoisted(() => ({ resolve: vi.fn(async () => ({ path: '/music/rain.wav', volume: 0.5, layers: [] })) }));
+vi.mock('./render/renderPlan.js', () => ({ resolveSoundBedPath: bed.resolve }));
 vi.mock('./composition/codeRender.js', async (load) => ({
   ...await load(),
   prepareCodeRender: vi.fn((_project, window = {}) => ({
@@ -10,7 +12,7 @@ vi.mock('./composition/codeRender.js', async (load) => ({
   encodeCodeComposition: code.encode,
 }));
 
-const { SEEKED_RENDERERS, seekedRendererFor } = await import('./seekedRenderers.js');
+const { SEEKED_RENDERERS, resolveSeekedInputs, seekedRendererFor } = await import('./seekedRenderers.js');
 const { documentRenderInitScripts } = await import('./composition/documentRender.js');
 const { renderSeekedWindow } = await import('./render/excerptRender.js');
 
@@ -35,6 +37,24 @@ describe('seeked renderer registry', () => {
     expect(excerpt.initScripts).toEqual(final.initScripts);
     expect(excerpt.audioStartSec).toBe(2);
     expect(final.audioStartSec).toBe(0);
+  });
+
+  it('mixes the sound bed and audio layers in every seeked mode, resolved once for the encode', async () => {
+    for (const mode of ['blender', 'eidoverse', 'code', 'document']) expect(SEEKED_RENDERERS[mode].soundBed).toBe(true);
+    for (const mode of ['blender', 'eidoverse', 'code']) {
+      const project = { id: 'mv-example', composition: { mode } };
+      const inputs = await resolveSeekedInputs(SEEKED_RENDERERS[mode], project, { resolveAudio: async () => '/audio.wav' });
+      expect(inputs).toMatchObject({ audioPath: '/audio.wav', soundBed: { path: '/music/rain.wav', volume: 0.5 } });
+    }
+  });
+
+  it('hands the code encode its sound bed for the final and an excerpt alike', async () => {
+    const soundBed = { path: '/music/rain.wav', volume: 0.5, layers: [] };
+    const prepared = await SEEKED_RENDERERS.code.prepare(graded);
+    code.encode.mockClear();
+    await SEEKED_RENDERERS.code.encode({ ...base, prepared, soundBed });
+    await SEEKED_RENDERERS.code.encode({ ...base, prepared, soundBed, window: { startSec: 2, endSec: 6 } });
+    expect(code.encode.mock.calls.map(([input]) => input.soundBed)).toEqual([soundBed, soundBed]);
   });
 
   it('resolves a renderer per mode and none for footage', () => {

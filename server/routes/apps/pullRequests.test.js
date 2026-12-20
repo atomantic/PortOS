@@ -47,6 +47,7 @@ import { spawnReviewLoopFollowUp } from '../../services/agent/agentWorktreeClean
 import { listExternalOpenPullRequests, resolvePrReviewerTargetScope } from '../../services/prReviewerSecurity.js';
 import { getOnDemandRequests, triggerOnDemandTask } from '../../services/taskSchedule.js';
 import { spawnPrDoReviewTask } from '../../services/prDoReviewTask.js';
+import { resetPrReviewerTargetScopeCache } from '../../services/prReviewer/scopeCache.js';
 
 const APP = { id: 'app-001', name: 'Widget', repoPath: '/repo', workTracker: 'auto' };
 const PULL_REQUEST = {
@@ -78,6 +79,7 @@ describe('app pull-request routes', () => {
     app.use(express.json());
     app.use('/api/apps', pullRequestRoutes);
     vi.clearAllMocks();
+    resetPrReviewerTargetScopeCache();
     appsService.getAppById.mockResolvedValue(APP);
     listAppPullRequests.mockResolvedValue(listResult());
     getAllTasks.mockResolvedValue({ user: { tasks: [] }, cos: { tasks: [] } });
@@ -449,6 +451,40 @@ describe('app pull-request routes', () => {
     const response = await request(app).get('/api/apps/app-001/pull-requests');
 
     expect(response.body.pullRequests[0].reviewEligible).toBe(false);
+  });
+
+  describe('pr-reviewer scope reuse across reads', () => {
+    it('resolves the scope once for warm reads and again after a mutation under the app', async () => {
+      await request(app).get('/api/apps/app-001/pull-requests');
+      const warm = await request(app).get('/api/apps/app-001/pull-requests');
+
+      expect(warm.body.pullRequests[0].reviewEligible).toBe(true);
+      expect(resolvePrReviewerTargetScope).toHaveBeenCalledTimes(1);
+
+      await request(app).post('/api/apps/app-001/pull-requests/17/merge').send({});
+      await request(app).get('/api/apps/app-001/pull-requests');
+
+      expect(resolvePrReviewerTargetScope).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not remember an unresolved scope, so the next read retries the forge', async () => {
+      resolvePrReviewerTargetScope.mockResolvedValueOnce({ ok: false, code: 'security-scan-forge-unreachable' });
+
+      const first = await request(app).get('/api/apps/app-001/pull-requests');
+      const second = await request(app).get('/api/apps/app-001/pull-requests');
+
+      expect(first.body.pullRequests[0].reviewEligible).toBe(false);
+      expect(second.body.pullRequests[0].reviewEligible).toBe(true);
+      expect(resolvePrReviewerTargetScope).toHaveBeenCalledTimes(2);
+    });
+
+    it('misses the cache when the app now points at another repository', async () => {
+      await request(app).get('/api/apps/app-001/pull-requests');
+      appsService.getAppById.mockResolvedValue({ ...APP, repoPath: '/other-repo' });
+      await request(app).get('/api/apps/app-001/pull-requests');
+
+      expect(resolvePrReviewerTargetScope).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('refuses a target whose head commit cannot be fingerprinted', async () => {

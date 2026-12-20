@@ -28,8 +28,10 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `stemSeparation/` | Shared Demucs stem jobs, locked runtime provisioning, and the content-addressed stem cache. |
 | `footageArchive/` | Instance-local footage catalog, search, and mirrored file discovery. |
 | `devArtifacts/` | Versioned development-file storage (staging, no-replace publish, path confinement) shared by Music Video projects and Film works. |
-| `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `film/`, `videoTimeline/` | Media generation and music-video render pipelines. |
-| `pipeline/`, `storyboards/`, `writersRoom/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |
+| `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `videoTimeline/` | Media generation and music-video render pipelines. |
+| [`film/`](film/README.md) | Blender and code film rendering engine, including the generator take-filing hook. |
+| [`writersRoom/`](writersRoom/README.md) | Writers Room work and draft services, including the script-driven Film suite in `film*.js`. |
+| `pipeline/`, `storyboards/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |
 | `catalog/`, `catalogDB/`, `catalogIdentity/`, `universeBuilder/` | Creative catalog, ingredients and universe records. |
 | `voice/` | Voice pipeline (STT/TTS, tools, config). |
 | `provider/`, `backup/`, `sharing/`, `identity/`, `worktree/`, `branchReconcile/` | Provider execution, backups, sharing, identity, worktree and branch maintenance. |

@@ -19,7 +19,7 @@ import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoP
 import { getTrack, listTrackSummaries } from '../services/apiTracks.js';
 vi.mock('../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: () => Promise.resolve() }));
 vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: () => null }));
-vi.mock('../services/apiCatalog.js', async (importOriginal) => ({ ...await importOriginal(), listCatalogIngredientMedia: vi.fn(async () => []), listCatalogIngredientsMedia: vi.fn(async () => ({})) }));
+vi.mock('../services/apiCatalog.js', async (importOriginal) => ({ ...await importOriginal(), listCatalogIngredientsMedia: vi.fn(async ids => Object.fromEntries(ids.map(id => [id, []]))) }));
 vi.mock('../hooks/usePrevizJobs.js', () => ({ default: () => ({ running: [], finished: null, drafted: 0, setCount: 0, step: null }) }));
 vi.mock('../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...await importOriginal(), listQueueMediaJobs: vi.fn(async () => []), listMediaHolds: vi.fn(async () => []) }));

@@ -60,4 +60,68 @@ describe('createForgeListCache', () => {
     expect(await cache.get('a', load)).toBe('fresh');
     expect(load).toHaveBeenCalledTimes(1);
   });
+
+  describe('stale-while-revalidate', () => {
+    const swrCache = (clockRef) => createForgeListCache({ ttlMs: 100, staleWhileRevalidateMs: 1000, now: () => clockRef.t });
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+
+    it('serves a lapsed entry at once and refreshes it once in the background', async () => {
+      const clock = { t: 0 };
+      const cache = swrCache(clock);
+      await cache.get('a', async () => 'old');
+      clock.t = 500;
+      const gate = deferred();
+      const load = vi.fn(() => gate.promise);
+
+      expect(await cache.get('a', load)).toBe('old');
+      expect(await cache.get('a', load)).toBe('old');
+      expect(load).toHaveBeenCalledTimes(1);
+
+      gate.resolve('new');
+      await settle();
+      expect(await cache.get('a', load)).toBe('new');
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads synchronously once the stale window has also lapsed', async () => {
+      const clock = { t: 0 };
+      const cache = swrCache(clock);
+      await cache.get('a', async () => 'old');
+      clock.t = 1100;
+      expect(await cache.get('a', async () => 'new')).toBe('new');
+    });
+
+    it('refresh waits for a fresh read instead of serving the stale entry', async () => {
+      const clock = { t: 0 };
+      const cache = swrCache(clock);
+      await cache.get('a', async () => 'old');
+      clock.t = 500;
+      expect(await cache.get('a', async () => 'new', { refresh: true })).toBe('new');
+    });
+
+    it('never serves an invalidated entry stale', async () => {
+      const clock = { t: 0 };
+      const cache = swrCache(clock);
+      await cache.get('a', async () => 'old');
+      clock.t = 500;
+      cache.invalidate('a');
+      expect(await cache.get('a', async () => 'new')).toBe('new');
+    });
+
+    it('keeps the stale entry when the background refresh fails or is not cacheable', async () => {
+      const clock = { t: 0 };
+      const cache = createForgeListCache({
+        ttlMs: 100, staleWhileRevalidateMs: 1000, now: () => clock.t, shouldCache: value => !value.transient,
+      });
+      await cache.get('a', async () => ({ v: 'old' }));
+      clock.t = 500;
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      expect(await cache.get('a', async () => { throw new Error('forge down'); })).toEqual({ v: 'old' });
+      await settle();
+      expect(await cache.get('a', async () => ({ transient: true }))).toEqual({ v: 'old' });
+      await settle();
+      expect(await cache.get('a', async () => ({ v: 'again' }))).toEqual({ v: 'old' });
+      log.mockRestore();
+    });
+  });
 });

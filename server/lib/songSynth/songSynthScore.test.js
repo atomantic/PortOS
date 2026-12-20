@@ -66,26 +66,40 @@ describe('song synth score validation', () => {
   });
 });
 
-describe('shipped song synth sources', () => {
-  it.each(SONG_SYNTH_DEMOS)('the demo song "$title" compiles, validates and plays without clipping', ({ title, song }) => {
+// Each shipped demo is compiled and rendered once; the groove/clipping and
+// ending-falloff checks share the buffer. Looping demos only need the bars
+// the groove check reads, so only the full-length (non-looping) songs render in full.
+const DEMO_SAMPLE_RATE = 8000;
+const GROOVE_BARS = 10;
+const demoRenders = new Map();
+const renderedDemo = ({ title, song, loops }) => {
+  if (!demoRenders.has(title)) {
     const checked = validateStudioScore(JSON.parse(JSON.stringify(compileSongSynth(song))), song);
+    const seconds = loops ? checked.score.barSeconds * GROOVE_BARS : undefined;
+    demoRenders.set(title, { checked, ...renderSongSynth(checked.score, { sampleRate: DEMO_SAMPLE_RATE, seconds }) });
+  }
+  return demoRenders.get(title);
+};
+
+describe('shipped song synth sources', () => {
+  it.each(SONG_SYNTH_DEMOS)('the demo song "$title" compiles, validates and plays without clipping', (demo) => {
+    const { checked, left } = renderedDemo(demo);
     expect(checked.ok).toBe(true);
-    expect(checked.score.title).toBe(title);
+    expect(checked.score.title).toBe(demo.title);
     expect(checked.score.tracks.length).toBeGreaterThanOrEqual(8);
     // Bars 8-10: the groove is in.
-    const { left } = renderSongSynth(checked.score, { sampleRate: 11025, seconds: checked.score.barSeconds * 10 });
-    const from = Math.round(checked.score.barSeconds * 8 * 11025);
+    const from = Math.round(checked.score.barSeconds * 8 * DEMO_SAMPLE_RATE);
+    const to = Math.round(checked.score.barSeconds * GROOVE_BARS * DEMO_SAMPLE_RATE);
     let max = 0;
-    for (let i = from; i < left.length; i += 1) max = Math.max(max, Math.abs(left[i]));
+    for (let i = from; i < to; i += 1) max = Math.max(max, Math.abs(left[i]));
     expect(left.every(Number.isFinite)).toBe(true);
     expect(max).toBeGreaterThan(0.3);
     expect(max).toBeLessThanOrEqual(0.999);
   });
 
-  it.each(SONG_SYNTH_DEMOS.filter((demo) => !demo.loops))('the ending of "$title" falls below the loudest bar', ({ song }) => {
-    const { score } = validateStudioScore(compileSongSynth(song), song);
-    const { left } = renderSongSynth(score, { sampleRate: 8000 });
-    const bar = Math.round(score.barSeconds * 8000);
+  it.each(SONG_SYNTH_DEMOS.filter((demo) => !demo.loops))('the ending of "$title" falls below the loudest bar', (demo) => {
+    const { checked: { score }, left } = renderedDemo(demo);
+    const bar = Math.round(score.barSeconds * DEMO_SAMPLE_RATE);
     const energy = (index) => {
       let sum = 0;
       for (let i = index * bar; i < Math.min(left.length, (index + 1) * bar); i += 1) sum += left[i] * left[i];

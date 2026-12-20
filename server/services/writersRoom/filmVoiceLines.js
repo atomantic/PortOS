@@ -14,9 +14,8 @@ import { PATHS, copyFileGuarded, ensureDir } from '../../lib/fileUtils.js';
 import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
-import { filmVoiceSource } from '../../lib/film/filmVoiceLines.js';
+import { FILM_DIALOGUE_LINES_MAX, filmVoiceSource } from '../../lib/film/filmVoiceLines.js';
 
-const FILM_VOICE_LINES_MAX = 600;
 // A short breath between lines stacked in one shot.
 const LINE_GAP_SEC = 0.25;
 // Lines mixed per FFmpeg process; longer films mix in groups, then mix the groups.
@@ -80,8 +79,8 @@ async function renderLines(workId, draftId, { contentHash, baseRevision }) {
   if (plan.issues.length) throw refuse(plan.issues[0], 'FILM_VOICE_LINES_SCRIPT');
   const spoken = filmSpokenLines(plan.scenes);
   if (!spoken.length) throw refuse('Write spoken lines under a speaker name before rendering voice lines.', 'FILM_VOICE_LINES_EMPTY');
-  if (spoken.length > FILM_VOICE_LINES_MAX) {
-    throw refuse(`Voice lines render up to ${FILM_VOICE_LINES_MAX} spoken lines; this draft has ${spoken.length}.`, 'FILM_VOICE_LINES_LIMIT');
+  if (spoken.length > FILM_DIALOGUE_LINES_MAX) {
+    throw refuse(`Voice lines render up to ${FILM_DIALOGUE_LINES_MAX} spoken lines; this draft has ${spoken.length}.`, 'FILM_VOICE_LINES_LIMIT');
   }
   const long = spoken.find(line => line.text.length > 2000);
   if (long) throw refuse(`Shot ${long.shot.sceneId}: a line by ${long.speaker} is longer than 2000 characters. Split it to render it.`, 'FILM_VOICE_LINES_TEXT');

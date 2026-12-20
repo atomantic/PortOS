@@ -277,8 +277,10 @@ describe('MusicVideo draft excerpt render (#8986)', () => {
 
     await screen.findByLabelText(/Play excerpt/i);
     expect(screen.getByText('lip-sync drifts here')).toBeInTheDocument();
+    expect(screen.queryByAltText(/contact sheet/i)).toBeNull();
+    fireEvent.click(screen.getByText(/Contact sheet \(cut\/cue frames\)/));
     const contactSheet = await screen.findByAltText(/contact sheet/i);
-    expect(contactSheet.getAttribute('src')).toBe('/data/video-thumbnails/excerpt-1-sheet.png');
+    expect(contactSheet.getAttribute('src')).toBe('/data/video-poster-thumbnails/excerpt-1-sheet.webp');
   });
 
   it('adds, edits and removes a review note against the excerpt', async () => {

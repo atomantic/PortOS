@@ -54,6 +54,10 @@ import {
   resolvePrReviewerTargetScope,
 } from '../../services/prReviewerSecurity.js';
 import {
+  invalidatePrReviewerTargetScope,
+  resolvePrReviewerTargetScopeCached,
+} from '../../services/prReviewer/scopeCache.js';
+import {
   ACTIVE_TASK_STATUSES,
   queueTargetedPrReview,
   readActiveTasks,
@@ -68,7 +72,12 @@ const router = Router();
 // what the cross-app batch read may serve, so drop its cached list once the
 // response is out.
 router.use('/:id/pull-requests', (req, res, next) => {
-  if (req.method !== 'GET') res.on('finish', () => invalidateAppPullRequestsCache(req.params.id));
+  if (req.method !== 'GET') {
+    res.on('finish', () => {
+      invalidateAppPullRequestsCache(req.params.id);
+      invalidatePrReviewerTargetScope(req.params.id);
+    });
+  }
   next();
 });
 
@@ -96,9 +105,9 @@ const isDoReviewTaskFor = (task, appId, pullRequest) => {
 // GitHub row, including the ones the route answers with 409 — an action that is
 // guaranteed to fail. Only worth the extra `gh repo view` when the forge is
 // GitHub; every other forge is ineligible by construction.
-async function resolveReviewEligibility(app, result) {
+async function resolveReviewEligibility(app, result, { refresh = false } = {}) {
   if (result.forge !== 'github') return () => false;
-  const scope = await resolvePrReviewerTargetScope(app).catch(err => {
+  const scope = await resolvePrReviewerTargetScopeCached(app, { refresh }).catch(err => {
     console.error(`❌ app-pull-requests: could not resolve pr-reviewer scope: ${err.message}`);
     return null;
   });
@@ -172,7 +181,11 @@ export const createActionStateReads = () => {
   };
 };
 
-export async function listWithActionState(app, { list = app => listAppPullRequests(app, { interactive: true }), reads = createActionStateReads() } = {}) {
+export async function listWithActionState(app, {
+  list = app => listAppPullRequests(app, { interactive: true }),
+  reads = createActionStateReads(),
+  refresh = false,
+} = {}) {
   const result = await list(app);
   const pullRequests = Array.isArray(result?.pullRequests) ? result.pullRequests : [];
   if (!pullRequests.length || result.transient) return { result, tasks: null };
@@ -180,7 +193,7 @@ export async function listWithActionState(app, { list = app => listAppPullReques
   const [tasks, requests, reviewEligible] = await Promise.all([
     reads.tasks(),
     reads.requests(),
-    resolveReviewEligibility(app, result),
+    resolveReviewEligibility(app, result, { refresh }),
   ]);
   return {
     result: {

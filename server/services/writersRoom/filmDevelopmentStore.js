@@ -67,14 +67,15 @@ export async function readLibrary(workId) {
 /**
  * Serialized read-modify-write of one work's library. `mutate(library)` returns
  * `{ project, ... }` (the model's naming for the updated container) or
- * `{ skipPersist: true }`; the document is written before the result resolves.
+ * `{ skipPersist: true }`; the document is written before onCommitted is called and the result resolves.
  */
-export function mutateLibrary(workId, mutate) {
+export function mutateLibrary(workId, mutate, { onCommitted } = {}) {
   const path = libraryPath(workId);
   return withLibraryWrite(workId, async () => {
     const out = await mutate(await readLibrary(workId));
     if (out?.skipPersist) return out;
     await atomicWrite(path, { ...out.project, workId });
+    onCommitted?.(out);
     return { ...out, library: { ...out.project, workId } };
   });
 }

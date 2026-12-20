@@ -93,3 +93,33 @@ export function buildSongAudioMix({ mainLabel, soundBed = null, voices = [], fir
   const bed = buildAudioBedMix({ beds, firstInputIdx, mainLabel: '[master]', outLabel, limitPeak: true });
   return { inputs: bed.inputs, filters: [...filters, ...bed.filters] };
 }
+
+/**
+ * `soundBed` as the mixer a film join applies to its master (film/assemble.js stays free of Music Video
+ * code): `({ mainLabel, firstInputIdx, durationSec, outLabel })` -> `{ inputs, filters }`, or null when
+ * there is nothing to mix. Undefined (not a function) when the project has no bed and no layers.
+ */
+export const songBedMixer = (soundBed) => (soundBed ? (labels) => buildSongAudioMix({ ...labels, soundBed }) : undefined);
+
+/**
+ * The song as audio input 1 of a mux (video is input 0), cut to
+ * `[startSec, startSec + durationSec)`. With a bed or audio layers the mix is
+ * built on song time first, so a window starting inside a layer hears the
+ * same point as the final; with neither the master is trimmed as is. Returns
+ * ffmpeg pieces for the caller to place: `inputArgs` after the video input,
+ * `mapArgs` for the audio, and `filterArgs` (a simple `-af`) for the bare path.
+ * `fade` is a trailing `,afade...` chain from `edgeFadeFilter`.
+ */
+export function songWindowMux({ audioPath, startSec = 0, durationSec, songDurationSec, soundBed = null, voices = [], fade = '' }) {
+  const mix = buildSongAudioMix({ mainLabel: '[1:a]', soundBed, voices, firstInputIdx: 2, durationSec: songDurationSec, outLabel: '[mixa]' });
+  if (!mix) {
+    return {
+      inputArgs: [...(startSec > 0 ? ['-ss', String(startSec)] : []), '-i', audioPath],
+      mapArgs: ['-map', '1:a:0'],
+      filterArgs: ['-af', `atrim=duration=${durationSec},apad=whole_dur=${durationSec},asetpts=PTS-STARTPTS${fade}`],
+    };
+  }
+  const filters = [...mix.filters,
+    `[mixa]atrim=start=${startSec}:end=${startSec + durationSec},asetpts=PTS-STARTPTS,apad=whole_dur=${durationSec}${fade}[outa]`];
+  return { inputArgs: ['-i', audioPath, ...mix.inputs, '-filter_complex', filters.join(';')], mapArgs: ['-map', '[outa]'], filterArgs: [] };
+}

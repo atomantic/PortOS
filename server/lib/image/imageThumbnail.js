@@ -68,9 +68,9 @@ async function ensureWebpThumbnail(filename, { sourceDir, exts, targetDir, size 
 export const ensureImageThumbnail = (filename) =>
   ensureWebpThumbnail(filename, { sourceDir: PATHS.images, exts: ['.png'], targetDir: PATHS.imageThumbnails });
 
-/** Lazily build a small WebP for a video poster (`video-thumbnails/<stem>.jpg`). Returns false if absent. */
+/** Lazily build a small WebP for a video-thumbnails frame (`<stem>.jpg` poster or `<stem>.png` publish-kit frame / contact sheet). Returns false if absent. */
 export const ensureVideoPosterThumbnail = (filename) =>
-  ensureWebpThumbnail(filename, { sourceDir: PATHS.videoThumbnails, exts: ['.jpg'], targetDir: PATHS.videoPosterThumbnails });
+  ensureWebpThumbnail(filename, { sourceDir: PATHS.videoThumbnails, exts: ['.jpg', '.png'], targetDir: PATHS.videoPosterThumbnails });
 
 /** Lazily build a display-size WebP cover (longest side 1920 px, never enlarged) for a gallery PNG. Returns false if its source is absent. */
 export const ensureImageCover = (filename) =>

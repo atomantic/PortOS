@@ -91,28 +91,30 @@ function blenderTransitionSegmentArgs({ transition, width, height, fps, quality,
     ...blenderVideoEncodeArgs({ fps, quality }), '-y', output];
 }
 
-/** ffmpeg arguments that lay the song under `video`. A lead-in plays its own sound first, then the song. */
-function blenderSongMuxArgs({ video, audioPath, startSec, durationSec, leadSec = 0, leadPath = null, output }) {
+/**
+ * ffmpeg arguments that lay the song under `video`. A lead-in plays its own sound first, then the song.
+ * `mixSong` (the caller's bed and audio-layer mix, see `songBedMixer`) is applied to the master on song
+ * time, before the window is cut and the lead-in is put ahead of it.
+ */
+function blenderSongMuxArgs({ video, audioPath, startSec, durationSec, leadSec = 0, leadPath = null, mixSong, output }) {
   const lead = Number(leadSec) > 0 ? Number(leadSec) : 0;
-  if (!lead) {
-    const song = `[1:a]atrim=start=${startSec}:end=${startSec + durationSec},asetpts=PTS-STARTPTS,aresample=48000,`
-      + `aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${durationSec}[a]`;
-    return [...QUIET, '-i', video, '-i', audioPath, '-filter_complex', song, '-map', '0:v:0', '-map', '[a]',
-      '-c:v', 'copy', ...AAC_ENCODE_ARGS, '-t', String(durationSec), '-movflags', '+faststart', '-y', output];
-  }
   const songDur = Math.max(0, durationSec - lead);
+  const songInput = lead && leadPath ? 2 : 1;
+  const mix = mixSong?.({ mainLabel: `[${songInput}:a]`, firstInputIdx: songInput + 1, durationSec: startSec + songDur, outLabel: '[songmix]' }) ?? null;
+  const songFrom = mix ? '[songmix]' : `[${songInput}:a]`;
   const songTrim = `atrim=start=${startSec}:end=${startSec + songDur},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo`;
+  const mixInputs = mix?.inputs || [];
+  const finish = (inputs, graph) => [...QUIET, '-i', video, ...inputs, ...mixInputs, '-filter_complex', [...(mix?.filters || []), graph].join(';'),
+    '-map', '0:v:0', '-map', '[a]', '-c:v', 'copy', ...AAC_ENCODE_ARGS, '-t', String(durationSec), '-movflags', '+faststart', '-y', output];
+  if (!lead) return finish(['-i', audioPath], `${songFrom}${songTrim},apad=whole_dur=${durationSec}[a]`);
   if (leadPath) {
-    const graph = `[1:a]atrim=end=${lead},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${lead}[lead];`
-      + `[2:a]${songTrim}[song];[lead][song]concat=n=2:v=0:a=1,apad=whole_dur=${durationSec}[a]`;
-    return [...QUIET, '-i', video, '-i', leadPath, '-i', audioPath, '-filter_complex', graph, '-map', '0:v:0', '-map', '[a]',
-      '-c:v', 'copy', ...AAC_ENCODE_ARGS, '-t', String(durationSec), '-movflags', '+faststart', '-y', output];
+    return finish(['-i', leadPath, '-i', audioPath],
+      `[1:a]atrim=end=${lead},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${lead}[lead];`
+      + `${songFrom}${songTrim}[song];[lead][song]concat=n=2:v=0:a=1,apad=whole_dur=${durationSec}[a]`);
   }
   // A film with no cold-open mix keeps the lead-in silent, then the timeline audio.
   const delay = Math.round(lead * 1000);
-  const graph = `[1:a]${songTrim},adelay=${delay}|${delay},apad=whole_dur=${durationSec}[a]`;
-  return [...QUIET, '-i', video, '-i', audioPath, '-filter_complex', graph, '-map', '0:v:0', '-map', '[a]',
-    '-c:v', 'copy', ...AAC_ENCODE_ARGS, '-t', String(durationSec), '-movflags', '+faststart', '-y', output];
+  return finish(['-i', audioPath], `${songFrom}${songTrim},adelay=${delay}|${delay},apad=whole_dur=${durationSec}[a]`);
 }
 
 /**
@@ -162,7 +164,7 @@ function blenderFinishArgs({ joined, filter = null, overlays = [], fps, quality,
 /**
  * Assemble `segments` (`{ source, offsetFrames, frames, direct }`, in film
  * order; `source: null` is black) into `output` at `width`x`height`, `fps`,
- * with the song from `audio.startSec`. `filter` and `overlays` are painted
+ * with the song from `audio.startSec` (and `audio.mixSong` applied to it, when the project has a bed or layers). `filter` and `overlays` are painted
  * over the joined picture (blenderFinishArgs). `scratch` is a folder this call
  * owns and removes. `onProgress(fraction)` reports coarse progress.
  */
@@ -224,7 +226,7 @@ export async function assembleBlenderVideo({ segments, width, height, fps, quali
     await run(audio?.path
       ? blenderSongMuxArgs({
         video: picture, audioPath: audio.path, startSec: audio.startSec || 0, durationSec,
-        leadSec: audio.leadSec, leadPath: audio.leadPath, output: partial,
+        leadSec: audio.leadSec, leadPath: audio.leadPath, mixSong: audio.mixSong, output: partial,
       })
       : [...QUIET, '-i', picture, '-map', '0:v:0', '-c', 'copy', '-an', '-movflags', '+faststart', '-y', partial],
     audio?.path ? 'Laying the song under the picture' : 'Writing the silent cut')

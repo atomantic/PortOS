@@ -75,7 +75,6 @@ vi.mock('../services/apiCatalog', () => ({
   listCatalogIngredientRevisions: vi.fn(async () => ({ items: [] })),
   restoreCatalogIngredientRevision: vi.fn(),
   uploadCatalogIngredientMediaFile: vi.fn(),
-  listCatalogIngredientMedia: vi.fn(async () => []),
   attachCatalogIngredientMedia: vi.fn(),
   setCatalogIngredientPortrait: vi.fn(),
   attachCatalogIngredientGeneratedImage: vi.fn(),
