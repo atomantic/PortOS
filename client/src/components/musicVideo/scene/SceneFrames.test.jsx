@@ -231,6 +231,26 @@ it('offers Check on an end-frame take and calls it with the end-frame role', () 
   expect(onCheckTake).toHaveBeenLastCalledWith(shot, expect.objectContaining({ takeId: 'start-take', kind: 'image' }));
 });
 
+// Uniquely catches a still's note having no switch, the switch showing without a note, or the switch not reaching the render (#24704).
+describe('Note on the last take', () => {
+  const noted = { ...scene, takes: [{ takeId: 't1', kind: 'image', assetId: 'start.png', note: 'too bright', createdAt: '2026-01-01T00:00:00Z' }] };
+  it('shows only for a slot whose last take has a note, and leaves the note out when switched off', () => {
+    const onGenerateFrame = vi.fn();
+    frames({ scene: noted, onGenerateFrame });
+    const toggles = screen.getAllByRole('checkbox', { name: 'Note on the last take' });
+    expect(toggles).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'New frame take' }));
+    expect(onGenerateFrame.mock.calls[0][1]).not.toHaveProperty('takeNote');
+    fireEvent.click(toggles[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'New frame take' }));
+    expect(onGenerateFrame.mock.calls[1][1]).toMatchObject({ takeNote: false });
+  });
+  it('is absent when no take has a note', () => {
+    frames({});
+    expect(screen.queryByRole('checkbox', { name: 'Note on the last take' })).toBeNull();
+  });
+});
+
 describe('Swap start and end', () => {
   it('swaps both frames in one tap and holds the action during take work', () => {
     const onSwapFrames = vi.fn();

@@ -78,11 +78,13 @@ function takeKindsInUse(scene, layer) {
 /**
  * Does a saved render failure (`scene.lastFailure`, #10154) still stand? It clears while its lane
  * is rendering again (the retry's own progress replaces it) and the server clears it when a take lands.
- * `generating`: `{ frame, video }` in-flight flags for the scene.
+ * `generating`: `{ frame, endFrame, video }` in-flight flags for the scene; a frame failure
+ * clears only while its own slot (start `frame`, `slot: 'end'` -> `endFrame`) renders.
  */
 export function lastFailureStands(failure, generating = {}) {
   if (!failure) return false;
-  return !(failure.lane === 'video' ? generating.video : generating.frame);
+  if (failure.lane === 'video') return !generating.video;
+  return !(failure.slot === 'end' ? generating.endFrame : generating.frame);
 }
 
 /** The `?scenes=` value as a filter id; anything unknown is `all`. */
@@ -103,7 +105,7 @@ function performanceBlocked(scene, { lipSyncBackend, songDurationSec, videoSetti
  * and `failed: { frame: {sceneId: true}, video: {sceneId: true} }` for renders
  * that failed this session, and `songReview` (the project's revised-song
  * verdicts by sceneId) so a shot the new lyrics changed is flagged until acted on.
- * `inFlight: { frame: {sceneId: true}, video: {sceneId: true} }` for renders running now, so a
+ * `inFlight: { frame, endFrame, video: {sceneId: true} }` for renders running now, so a
  * saved `scene.lastFailure` is not flagged while its retry is running.
  * `locked`: the director locked this shot, so its other takes are not waiting on review.
  */
@@ -147,7 +149,7 @@ export function sceneAttention(scene, ctx = {}) {
     const selected = sceneTakeList(scene, 'image').find((take) => take.assetId === scene.referenceImageId);
     if (currentPlateEvidence(scene, selected, ctx.project)?.verdict !== 'pass') codes.push('plate-unverified');
   }
-  const sceneFlight = { frame: inFlight.frame?.[scene.sceneId], video: inFlight.video?.[scene.sceneId] };
+  const sceneFlight = { frame: inFlight.frame?.[scene.sceneId], endFrame: inFlight.endFrame?.[scene.sceneId], video: inFlight.video?.[scene.sceneId] };
   if (failed.frame?.[scene.sceneId] || failed.video?.[scene.sceneId] || lastFailureStands(scene.lastFailure, sceneFlight)) codes.push('last-failure');
   const takeProblems = sceneTakeProblems(scene, ctx);
   if (takeProblems.bad) codes.push('bad-take');

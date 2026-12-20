@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import MediaImage from '../../MediaImage.jsx';
 import { Activity, Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipBack, SkipForward, Wand2, X } from '../../icons';
+import { slotTakeNote } from '../../../../../server/lib/musicVideo/musicVideoTakeNote.js';
 import { castLookForTake } from '../../../../../server/lib/musicVideo/musicVideoCastLook.js';
 import BlurCommitTextarea from '../../ui/BlurCommitTextarea.jsx';
 import InfoTooltip from '../../ui/InfoTooltip';
@@ -78,7 +80,7 @@ function FrameRenderButton({ start, sourceWindow, needsPrompt, imageId, referenc
 
 function FrameRenderActions({
   start, endFrames, which, sourceWindow, needsPrompt, imageId, reference, refChoices, setRefs, blocked, generating, render, rerender,
-  olderLook, oneTake, setTakeModel, id, refineImageId, openRefine, refineBlocked, onSwap, takeBusy,
+  olderLook, oneTake, setTakeModel, id, refineImageId, openRefine, refineBlocked, onSwap, takeBusy, lastNote, noteOn, setNoteOn,
 }) {
   const sharedTake = Boolean(sourceWindow);
   return (
@@ -104,6 +106,13 @@ function FrameRenderActions({
           <strong>{start ? 'New frame take' : 'New end frame take'}:</strong> {NEW_TAKE_HINT}
           {olderLook && <><br /><strong>Re-render:</strong> {RERENDER_HINT}</>}
         </InfoTooltip>
+      )}
+      {lastNote && (
+        <label htmlFor={id(`${which}-note`)} className="flex items-center gap-1 text-xs text-port-text-muted min-h-[44px] pointer-fine:sm:min-h-0"
+          title="The director's note on this slot's last take is sent with the next render">
+          <input id={id(`${which}-note`)} type="checkbox" checked={noteOn} disabled={!!generating} onChange={(e) => setNoteOn(e.target.checked)} />
+          Note on the last take
+        </label>
       )}
       {refChoices.length > 1 && (
         <span className="flex min-w-0 items-center gap-1">
@@ -216,15 +225,20 @@ export default function SceneFrameColumn({
   const renderTarget = frameRenderTargetOverrides(oneTake?.pick, oneTake?.options) || imageTarget;
   const kind = start ? 'image' : 'endImage';
   const { olderCharacter, olderLook } = frameOlderLook(project, scene, imageId, kind, castMedia);
+  // #24704: a plain re-roll can leave the last take's note out without deleting it.
+  const lastNote = slotTakeNote(scene, start ? 'start' : 'end');
+  const [noteSwitch, setNoteSwitch] = useState(true);
+  const noteOn = noteSwitch || !lastNote;
+  const noteOption = noteOn ? {} : { takeNote: false };
 
   const render = () => {
     if (blocked) return;
-    onGenerate?.(scene, { referenceImageId, ...(renderTarget ? { imageTarget: renderTarget } : {}) });
+    onGenerate?.(scene, { referenceImageId, ...noteOption, ...(renderTarget ? { imageTarget: renderTarget } : {}) });
     if (oneTake) setTakeModel(null);
   };
   const rerender = () => {
     if (blocked) return;
-    onGenerate?.(scene, { referenceImageId, replaceSelection: true, ...(imageTarget ? { imageTarget } : {}) });
+    onGenerate?.(scene, { referenceImageId, replaceSelection: true, ...noteOption, ...(imageTarget ? { imageTarget } : {}) });
   };
 
   return (
@@ -233,12 +247,12 @@ export default function SceneFrameColumn({
       <FrameColumnPrompt id={id(`${which}-prompt`)} start={start} fromSheet={fromSheet} endFrames={endFrames}
         scene={scene} onEditLocal={onEditLocal} onSave={onSave} />
       {/* What the frame sends: its prompt plus every addition, as chips. */}
-      {project && <SceneFramePromptPreview project={project} scene={scene} castMedia={castMedia} greybox={greybox} slot={which} referenceImageId={referenceImageId} enabled={shown} imageTarget={renderTarget} />}
+      {project && <SceneFramePromptPreview project={project} scene={scene} castMedia={castMedia} greybox={greybox} slot={which} referenceImageId={referenceImageId} takeNote={noteOn} enabled={shown} imageTarget={renderTarget} />}
       {project && <SceneFrameReferenceLimitNotice project={project} scene={scene} castMedia={castMedia} greybox={greybox} sourceImageId={referenceImageId} />}
       <FrameRenderActions start={start} endFrames={endFrames} which={which} sourceWindow={sourceWindow} needsPrompt={needsPrompt}
         imageId={imageId} reference={reference} refChoices={refChoices} setRefs={setRefs} blocked={blocked} generating={generating} render={render} rerender={rerender}
         olderLook={olderLook} oneTake={oneTake} setTakeModel={setTakeModel} id={id} refineImageId={refineImageId} openRefine={openRefine}
-        refineBlocked={refineBlocked} onSwap={onSwap} takeBusy={takeBusy} />
+        refineBlocked={refineBlocked} onSwap={onSwap} takeBusy={takeBusy} lastNote={lastNote} noteOn={noteOn} setNoteOn={setNoteSwitch} />
       {oneTake && !sharedTake && imageId && (
         <div role="group" aria-label="One-take image model" className="min-w-0 space-y-1 rounded border border-port-border p-2" id={id(`${which}-take-model`)}>
           <SceneFrameRenderTarget id={id(`${which}-take-render`)} value={oneTake.pick} options={oneTake.options} project={project}
