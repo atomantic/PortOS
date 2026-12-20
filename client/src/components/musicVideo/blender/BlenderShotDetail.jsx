@@ -5,7 +5,7 @@ import BlenderShotNote from './BlenderShotNote.jsx';
 import BlenderMotionReferences from './BlenderMotionReferences.jsx';
 import BlenderStatusChip from './BlenderStatusChip.jsx';
 import {
-  blenderSheetPreviewKey, blenderShotPlayable, blenderShotRenderStatus, blenderShotTiming, blenderStaleReason, blenderStillPreviewKey, isBlenderJobActive,
+  blenderSheetPreviewKey, blenderShotPlayable, blenderShotRenderStatus, blenderShotTiming, blenderShadowNote, blenderShadowsRepeated, blenderStaleReason, blenderStillPreviewKey, isBlenderJobActive,
 } from '../../../lib/musicVideoBlender.js';
 import { useFilmApi } from './FilmApiContext.jsx';
 import { formatTimecode } from '../../../lib/formatters.js';
@@ -128,7 +128,9 @@ function BlenderShotDetail({ blender, shot, audioUrl, blocker, playheadSec = nul
       )}
       {stale.length > 0 && (
         <p role="status" className={noticeCls}>
-          {stale.map(([label, view]) => `${label} is out of date: ${blenderStaleReason(view.render)}.`).join(' ')} Render it again to bring it up to date.
+          {stale.map(([label, view]) => `${label} is out of date: ${blenderStaleReason(view.render)}.`).join(' ')}
+          {stale.some(([, view]) => !blenderShadowsRepeated(view.render)) && ' Render it again to bring it up to date.'}
+          {stale.filter(([, view]) => blenderShadowsRepeated(view.render)).map(([label, view]) => ` ${label}: ${blenderShadowNote(view.render)}`).join('')}
         </p>
       )}
       {renderViews.filter(([, view]) => view.status === 'failed' || view.status === 'partial').map(([label, view]) => (

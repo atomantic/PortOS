@@ -51,7 +51,9 @@ export const MUSIC_VIDEO_BLENDER_MAX_CHOICES = 32;
 export const MUSIC_VIDEO_BLENDER_OPTION_TEXT_MAX = 2000;
 export const MUSIC_VIDEO_BLENDER_MAX_HANDLE_SEC = 4;
 // Why a render is out of date, in the order the UI names them.
-export const MUSIC_VIDEO_BLENDER_STALE_REASONS = Object.freeze(['source', 'timing', 'handles', 'settings', 'options', 'song']);
+export const MUSIC_VIDEO_BLENDER_STALE_REASONS = Object.freeze(['source', 'timing', 'handles', 'settings', 'options', 'song', 'shadows']);
+// A render's `warnings`: a degraded result the render still wrote. Each one keeps the render from being current.
+export const MUSIC_VIDEO_BLENDER_SHADOW_POOL_WARNING = 'shadow-pool-overflow';
 
 export const MUSIC_VIDEO_BLENDER_SETTING_LIMITS = Object.freeze({
   width: { min: 320, max: 7680 },

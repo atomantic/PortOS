@@ -181,6 +181,7 @@ export const blenderJobStatusLabel = (job) => {
 // The server's `staleReasons`, in the director's words.
 const STALE_REASON_TEXT = {
   source: 'its scripts changed', timing: 'the shot moved on the song', handles: 'its handles changed', settings: 'the render settings changed', options: 'a film option changed', song: 'the song context changed',
+  shadows: 'shadows were dropped (the shadow pool overflowed)',
 };
 
 /** Why a render is out of date: "its scripts changed and a film option changed". */
@@ -188,6 +189,21 @@ export function blenderStaleReason(render) {
   const given = (render?.staleReasons || []).map((reason) => STALE_REASON_TEXT[reason]).filter(Boolean);
   return given.length ? given.join(' and ') : 'its scripts or settings changed';
 }
+
+/**
+ * What to tell the director about a render that dropped shadows, or null. The
+ * first time the fix is a re-render (the driver raises the pool). When the pool
+ * the render used was already the larger one, a re-render alone will not help.
+ */
+export function blenderShadowNote(render) {
+  if (!render?.staleReasons?.includes('shadows')) return null;
+  return blenderShadowsRepeated(render)
+    ? `Shadows dropped even at the ${render.shadowPoolMb} MB shadow pool: reduce shadow-casting lights or raise the pool in the film's setup.`
+    : 'Shadows dropped: re-render.';
+}
+
+/** Whether the render overflowed a pool at the size a re-render would use, so another render alone cannot fix it. */
+export const blenderShadowsRepeated = (render) => Boolean(render?.staleReasons?.includes('shadows')) && render.shadowPoolMb >= 1024;
 
 const STATUS_VIEW = {
   none: { text: 'none', tone: 'muted' },
@@ -219,7 +235,10 @@ export function blenderShotRenderStatus(state, shotId, quality) {
     return view('rendering', { percent, text: percent == null ? 'rendering' : `rendering ${percent}%` });
   }
   if (render?.complete) {
-    return render.stale ? view('stale', { detail: `Out of date: ${blenderStaleReason(render)}.` }) : view('done');
+    if (!render.stale) return view('done');
+    const shadowNote = blenderShadowNote(render);
+    const detail = `Out of date: ${blenderStaleReason(render)}.${shadowNote ? ` ${shadowNote}` : ''}`;
+    return view('stale', shadowNote ? { text: 'shadows dropped', detail } : { detail });
   }
   const latest = jobs.filter(isBlenderJobTerminal).reduce((last, entry) => !last || jobTime(entry) >= jobTime(last) ? entry : last, null);
   if (latest?.status === 'error') return view('failed', { job: latest, detail: latest.error || 'The render failed.' });
