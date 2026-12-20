@@ -131,7 +131,9 @@ export async function searchMtplxCatalog({ query = '', limit = 24, offset = 0 } 
   const args = ['forge', 'discover', '--json', '--limit', String(limit), '--offset', String(offset)];
   // An empty query means "MTPLX's own default listing" — passing `--query ''`
   // would search for the empty string instead of falling through to it.
-  if (query.trim()) args.push('--query', query.trim());
+  // Equals syntax binds the value even when it starts with `-`; a separate argv
+  // slot would let argparse read a leading-dash query as an option.
+  if (query.trim()) args.push(`--query=${query.trim()}`);
 
   const result = await bufferedSpawn(binary, args, { timeoutMs: SEARCH_TIMEOUT_MS, shell: false });
   if (result.timedOut) return { models: [], error: '`mtplx forge discover` timed out' };

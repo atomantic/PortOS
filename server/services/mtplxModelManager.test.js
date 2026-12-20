@@ -71,13 +71,20 @@ describe('mtplxModelManager', () => {
       expect(spawn.mock.calls[0][1]).not.toContain('--query');
     });
 
-    it('passes a typed query through as its own argv element', async () => {
+    it('binds a typed query to --query with equals syntax, even when it starts with a dash', async () => {
       const spawn = vi.spyOn(bufferedSpawnModule, 'bufferedSpawn').mockResolvedValue(spawnOk('[]'));
-      await searchMtplxCatalog({ query: 'qwen coder', limit: 5 });
+      await searchMtplxCatalog({ query: '--help', limit: 5 });
       const args = spawn.mock.calls[0][1];
-      expect(args[args.indexOf('--query') + 1]).toBe('qwen coder');
+      expect(args).toContain('--query=--help');
+      expect(args).not.toContain('--query');
       expect(args[args.indexOf('--limit') + 1]).toBe('5');
       expect(spawn.mock.calls[0][2]).toMatchObject({ shell: false });
+    });
+
+    it('trims a typed query before binding it', async () => {
+      const spawn = vi.spyOn(bufferedSpawnModule, 'bufferedSpawn').mockResolvedValue(spawnOk('[]'));
+      await searchMtplxCatalog({ query: '  qwen coder  ' });
+      expect(spawn.mock.calls[0][1]).toContain('--query=qwen coder');
     });
 
     it('reports MTPLX\'s own reason rather than an empty list that reads as "none exist"', async () => {
