@@ -30,6 +30,8 @@ vi.mock('../lib/runCliBounded.js', () => ({
 vi.mock('../services/backup.js', async () => ({
   listSnapshots: (await import('../services/backup/snapshots.js')).listSnapshots,
 }));
+vi.mock('../services/backup/restore.js', () => ({}));
+vi.mock('../services/backup/dbRestore.js', () => ({}));
 vi.mock('../services/backupRestoreRecovery.js', () => ({}));
 vi.mock('../services/auth.js', async importOriginal => ({
   ...await importOriginal(),

@@ -6,7 +6,7 @@ import { query } from '../lib/db.js';
 import { spawn } from '../lib/childProcess.js';
 import { getBackendName } from './memory/memoryBackend.js';
 import { PATHS } from '../lib/fileUtils.js';
-import { restoreSnapshot } from './backup.js';
+import { restoreSnapshot } from './backup/restore.js';
 import { withLiveCosRestore } from './cos/cosState.js';
 
 describe('restoreSnapshot manifest verification', () => {

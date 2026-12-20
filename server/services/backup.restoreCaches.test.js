@@ -7,7 +7,7 @@ import { createPromptsService } from '../lib/aiToolkit/prompts.js';
 import { setAIToolkitInstance } from '../lib/aiToolkitState.js';
 import { spawn } from '../lib/childProcess.js';
 import { PATHS, getDateString } from '../lib/fileUtils.js';
-import { restoreSnapshot } from './backup.js';
+import { restoreSnapshot } from './backup/restore.js';
 import * as apps from './apps.js';
 import * as notifications from './notifications.js';
 import * as feeds from './feeds.js';

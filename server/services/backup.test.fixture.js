@@ -189,7 +189,8 @@ vi.mock('./brain/brainStorage.js', async (importOriginal) => ({
   ...(await importOriginal()),
   invalidateAllCaches: vi.fn(),
 }));
-import { DEFAULT_EXCLUDES, restoreSnapshot } from './backup.js';
+import { DEFAULT_EXCLUDES } from './backup.js';
+import { restoreSnapshot } from './backup/restore.js';
 
 // fs.access is mocked file-wide because backup.js probes the .in-progress marker
 // with it. Restore the real implementation before EVERY test: vi.clearAllMocks()

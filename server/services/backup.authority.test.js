@@ -9,7 +9,8 @@ import { spawn } from '../lib/childProcess.js';
 import { PATHS } from '../lib/fileUtils.js';
 import * as fs from 'fs/promises';
 import { createDatabaseAuthority } from '../lib/databaseAuthority.js';
-import { restoreSnapshot, resolveRsyncBinary } from './backup.js';
+import { resolveRsyncBinary } from './backup.js';
+import { restoreSnapshot } from './backup/restore.js';
 
 describe('restoreSnapshot manifest verification', () => {
   let tmpRoot;

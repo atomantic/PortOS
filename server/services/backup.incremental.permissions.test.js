@@ -3,7 +3,8 @@ import { authorityBodies, snapshotCutSeam, testDataRoot } from './backup.test.fi
 import { join } from 'node:path';
 import { describe, expect, vi } from 'vitest';
 import * as fs from 'fs/promises';
-import { getState, listSnapshots, restoreSnapshot } from './backup.js';
+import { getState, listSnapshots } from './backup.js';
+import { restoreSnapshot } from './backup/restore.js';
 import { linkBackupFiles } from './backup/rsync.js';
 import { dest, fixture, inode, native, nativeRsync, nextRun, put, rsyncAvailable, source, stored, useIncrementalSnapshotFixture } from './backup/incremental.test.fixture.js';
 

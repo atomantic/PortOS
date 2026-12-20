@@ -46,7 +46,7 @@ describe('restorePostgres', () => {
     executionRestore.finish.mockReset().mockResolvedValue(undefined);
     checkHealth.mockResolvedValue({ connected: true });
     getServerMajorVersion.mockResolvedValue(16);
-    ({ restorePostgres } = await import('./backup.js'));
+    ({ restorePostgres } = await import('./backup/dbRestore.js'));
   });
   afterEach(async () => {
     // Each case owns this suite's private admission journal. Retained recovery
