@@ -29,6 +29,7 @@ import {
   saveModelUsdz,
   USDZ_MAX_BYTES,
 } from '../services/imageTo3d/models.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { createInstallLogger } from '../lib/installLogger.js';
 import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { IMAGE_TO_3D_TARGET_IDS } from '../services/imageTo3d/targets.js';
@@ -43,6 +44,10 @@ const createModelSchema = imageTo3dCreateModelSchema(IMAGE_TO_3D_TARGET_IDS);
 // per-target.
 const installsInFlight = new Set();
 
+// Last operator-probed install-state fields per target, served to callers without host
+// control and dropped when an install for that target finishes (#24478).
+const installStateCache = new Map();
+
 /**
  * The selectable image→3D targets, each annotated with whether it can run on
  * this host (Apple Silicon / memory gating) and whether its local model is
@@ -52,20 +57,25 @@ const installsInFlight = new Set();
  * target's adapter (`services/imageTo3d/adapters.js`) — adding a target needs no
  * new branch here.
  */
-const annotateTargetStatus = async (target) => {
+const annotateTargetStatus = async (target, { reuseProbe = false } = {}) => {
   const adapter = getTargetAdapter(target.id);
   const installed = adapter ? adapter.isInstalled() : null;
+  // `describeInstallState()` spawns host python / xcrun / xcode-select. These reads are
+  // open, so a non-operator caller only sees the last operator probe (#24478).
+  if (reuseProbe) return { ...target, installed, ...(installed ? installStateCache.get(target.id) : null) };
   // An installed target can still be silently degraded (e.g. TRELLIS.2's Metal
   // texture bake — #2952); a target's adapter opts into reporting that via
   // `describeInstallState()`. Only probed once installed — there is nothing to
   // report before then.
   const state = installed && adapter?.describeInstallState ? await adapter.describeInstallState() : null;
+  if (installed && state) installStateCache.set(target.id, state.fields);
   return { ...target, installed, ...state?.fields };
 };
 
-router.get('/targets', asyncHandler(async (_req, res) => {
+router.get('/targets', asyncHandler(async (req, res) => {
   const capabilities = await detectHostCapabilities();
-  const targets = await Promise.all(listTargets(capabilities).map(annotateTargetStatus));
+  const options = { reuseProbe: !requestHasHostControl(req) };
+  const targets = await Promise.all(listTargets(capabilities).map((target) => annotateTargetStatus(target, options)));
   res.json({ capabilities, targets });
 }));
 
@@ -166,6 +176,7 @@ async function handleTargetInstall(targetId, target, adapter, repair, req, res) 
     if (slotReleased) return;
     slotReleased = true;
     installsInFlight.delete(targetId);
+    installStateCache.delete(targetId);
   };
   onClientDisconnect(req, res, () => {
     aborted = true;
