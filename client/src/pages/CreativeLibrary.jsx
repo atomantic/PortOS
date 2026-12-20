@@ -11,7 +11,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { Drama, Mountain, Package, Plus, Search, Loader2, Sparkles, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink } from '../components/icons';
+import { Drama, Mountain, Package, Plus, Loader2, Sparkles, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import MediaImage from '../components/MediaImage';
@@ -28,6 +28,7 @@ import { listCatalogIngredients, getCatalogFacets, createCatalogIngredient, list
 import { listUniverseNames } from '../services/apiUniverseBuilder';
 import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
+import SearchField from '../components/ui/SearchField';
 import { useCatalogTypes } from '../hooks/useCatalogTypes.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import useUrlParams from '../hooks/useUrlParams';
@@ -364,18 +365,7 @@ export default function CreativeLibrary({ libraryId }) {
           </form>
         )}
 
-        <div className="relative">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-          <label htmlFor="library-search" className="sr-only">Search {library.label}</label>
-          <input
-            id="library-search"
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search by name or description"
-            className="w-full pl-9 pr-3 py-2 bg-port-card border border-port-border rounded-lg text-white text-sm focus:outline-none focus:border-port-accent"
-          />
-        </div>
+        <SearchField label={`Search ${library.label}`} value={searchInput} onChange={setSearchInput} placeholder="Search by name or description" />
 
         <div className="lg:hidden flex flex-col gap-2">
           {universes.state === 'error' && <ListLoadError what="universes" error={universes.error} onRetry={universes.retry} />}

@@ -86,7 +86,7 @@ router.delete('/folders/:id', asyncHandler(async (req, res) => {
 router.get('/works', asyncHandler(async (req, res) => {
   const query = req.query;
   const page = validateRequest(writersRoomWorksQuerySchema, query);
-  if (query.limit === undefined && query.offset === undefined && !page.cursor && !page.kind && !page.q && !page.sort) {
+  if (query.limit === undefined && query.offset === undefined && !page.cursor && !page.kind && !page.q && !page.sort && !page.status) {
     return res.json(await listWorks());
   }
   res.json(await listWorksPage(page));

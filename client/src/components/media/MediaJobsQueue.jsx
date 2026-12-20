@@ -15,6 +15,16 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import JobRow from './MediaJobRow';
 
 const QUEUE_EVENTS = ['media-jobs:changed'];
+const HOLD_CLASS_LABEL = {
+  'auth-required': 'Sign-in required',
+  'tool-unavailable': 'Provider tool unavailable',
+  'cli-version': 'CLI version mismatch',
+  'save-denied': 'Save denied',
+  other: 'Repeated failure',
+};
+// A video queue shows local-video cohort holds and its own provider-lane holds;
+// the all-kinds Render Queue shows every hold.
+const holdBelongsTo = (hold, kind) => !kind || (hold.scope === 'lane' ? hold.kind === kind : kind === 'video');
 const KIND_LABEL = { image: 'Image', video: 'Video', 'video-upscale': 'Upscale', 'video-erase': 'Object Erase', training: 'Training' };
 
 // Video jobs are scheduled by the server into independent execution lanes.
@@ -76,7 +86,7 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
   const { data: gpuQuietHours } = useGpuQuietHours();
   const reservation = gpuQuietHours?.reservation;
   const jobs = data?.jobs ?? [];
-  const holds = data?.holds ?? [];
+  const holds = useMemo(() => (data?.holds ?? []).filter((hold) => holdBelongsTo(hold, kind)), [data?.holds, kind]);
   const hasSnapshot = data !== null;
   const loadError = !!error;
   const setJobs = (updater) => updateData(previous => ({
@@ -160,7 +170,7 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
       .then(() => {
         setJobs((previous) => previous.map((job) => job.hold?.id === id ? { ...job, hold: undefined } : job));
         setHolds((previous) => previous.filter((hold) => hold.id !== id));
-        toast.success('Retained video jobs resumed');
+        toast.success('Retained jobs resumed');
         fetchJobs();
       })
       .catch((error) => toast.error(error?.message || 'Resume failed'))
@@ -312,18 +322,24 @@ export default function MediaJobsQueue({ kind, recentLimit = 10, className = '',
         </div>
       )}
 
-      {holds.map((hold) => (
-        <div key={hold.id} role="status" className="rounded border border-port-warning/30 bg-port-warning/10 p-3 text-sm">
-          <div className="font-medium text-port-warning">{hold.heldJobCount} video job{hold.heldJobCount === 1 ? '' : 's'} held</div>
-          <div className="text-xs text-port-text-muted break-words">{hold.scope === 'local-video' ? 'All local video' : `${hold.modelId} · ${hold.runtime}`}</div>
-          <p className="mt-1 break-words">{hold.cause}</p>
-          {hold.scope !== 'local-video' && <p className="mt-1 text-xs text-port-text-muted">Three matching failures. Repair the runtime, then resume the retained jobs.</p>}
-          <button type="button" disabled={resumingHold !== null} onClick={() => handleResume(hold.id)}
-            className="mt-2 min-h-[44px] rounded border border-port-border px-3 py-2 text-sm hover:bg-port-border disabled:opacity-50">
-            {resumingHold === hold.id ? 'Resuming…' : hold.scope === 'local-video' ? 'Resume all local video' : 'Resume'}
-          </button>
-        </div>
-      ))}
+      {holds.map((hold) => {
+        const lane = hold.scope === 'lane';
+        const noun = lane ? `${hold.mode} ${KIND_LABEL[hold.kind]?.toLowerCase() || hold.kind}` : 'video';
+        return (
+          <div key={hold.id} role="status" className="rounded border border-port-warning/30 bg-port-warning/10 p-3 text-sm">
+            <div className="font-medium text-port-warning">{hold.heldJobCount} {noun} job{hold.heldJobCount === 1 ? '' : 's'} held</div>
+            <div className="text-xs text-port-text-muted break-words">
+              {lane ? (HOLD_CLASS_LABEL[hold.classification] || HOLD_CLASS_LABEL.other) : hold.scope === 'local-video' ? 'All local video' : `${hold.modelId} · ${hold.runtime}`}
+            </div>
+            <p className="mt-1 break-words">{hold.cause}</p>
+            {hold.scope !== 'local-video' && <p className="mt-1 text-xs text-port-text-muted">Three matching failures. Repair {lane ? 'the provider' : 'the runtime'}, then resume the retained jobs.</p>}
+            <button type="button" disabled={resumingHold !== null} onClick={() => handleResume(hold.id)}
+              className="mt-2 min-h-[44px] rounded border border-port-border px-3 py-2 text-sm hover:bg-port-border disabled:opacity-50">
+              {resumingHold === hold.id ? 'Resuming…' : hold.scope === 'local-video' ? 'Resume all local video' : 'Resume'}
+            </button>
+          </div>
+        );
+      })}
 
       {reservation?.reserved && (
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded border border-port-warning/30 px-3 py-2 text-xs text-port-warning" role="status">

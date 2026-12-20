@@ -164,7 +164,10 @@ function _recordRateLimitCooldown(target, errorTextOrMode, payloadOrReset, now =
   const errStr = String(errorText || payload?.error || payload?.message || '');
   const status = payload?.status || payload?.statusCode || payload?.upstreamStatus;
   const is429 = status === 429 || /\b429\b|rate.?limit|too many requests/i.test(errStr);
-  if (!is429) return false;
+  // The caller's transient classification (5xx, resource_exhausted, a CLI
+  // session timeout) holds a provider lane too; a local GPU failure never does.
+  const transient = payload?.transientFailure === true && jobLane(job) !== 'gpu';
+  if (!is429 && !transient) return false;
 
   const key = jobSwimlane(job);
   const configured = getParallelLimit(job);
@@ -183,7 +186,7 @@ function _recordRateLimitCooldown(target, errorTextOrMode, payloadOrReset, now =
     cause: errStr.slice(0, 200),
   });
   wakeWorker();
-  console.log(`⚠️ media-job: ${key} received 429 / rate-limit — lowering effective limit to ${effectiveLimit} for cool-down (${Math.round(duration / 1000)}s)`);
+  console.log(`⚠️ media-job: ${key} received ${is429 ? '429 / rate-limit' : 'a transient provider failure'} — lowering effective limit to ${effectiveLimit} for cool-down (${Math.round(duration / 1000)}s)`);
   return true;
 }
 

@@ -142,4 +142,48 @@ describe('Cast & Sets image edits', () => {
     expect(image()).toMatchObject({ imageId: input.imageId, inspection: { verdict: 'pass' },
       edit: { status: 'failed', imageId: null } });
   });
+
+  describe('with several images edited at once', () => {
+    const second = { key: 'set', revision: input.revision, imageId: 'set-source.png', instruction: 'Dim the lamp' };
+    const setImage = () => project.castAndSets.images.set;
+    const requestSet = () => requestCastSetsImageEdit(projectId, second, deps);
+    const settleSet = (overrides = {}) => settleCastSetsImageEdit({
+      projectId, key: 'set', editRequestId: setImage().edit?.requestId, jobId: 'edit-job', filename: 'set-edit.png', ...overrides }, deps.publish);
+    const acceptSet = () => acceptCastSetsImageEdit(projectId, { key: 'set', requestId: setImage().edit.requestId }, deps.processId);
+    beforeEach(() => {
+      project.castAndSets.plan.set = { label: 'Set', prompt: 'A lamp room' };
+      project.castAndSets.images.set = { status: 'done', imageId: second.imageId, jobId: 'set-job' };
+    });
+
+    it('lets each edit be accepted after another image edit was accepted', async () => {
+      await request();
+      await requestSet();
+      await settle();
+      await settleSet();
+      await acceptCastSetsImageEdit(projectId, decision(), deps.processId);
+      expect(project.castAndSets.revision).toBe(input.revision + 1);
+      project.castAndSets.status = 'review';
+      await acceptSet();
+      expect(setImage()).toMatchObject({ imageId: 'set-edit.png', edit: null });
+      expect(project.castAndSets.revision).toBe(input.revision + 2);
+    });
+
+    it('settles an edit that was still rendering when another was accepted to done', async () => {
+      await request();
+      await requestSet();
+      await settle();
+      await acceptCastSetsImageEdit(projectId, decision(), deps.processId);
+      expect(await settleSet()).toBe(true);
+      expect(setImage().edit).toMatchObject({ status: 'done', imageId: 'set-edit.png' });
+    });
+
+    it('fails, never strands as queued, an edit whose own image changed, and refuses to accept it', async () => {
+      await request();
+      await requestSet();
+      project.castAndSets.images.set = { ...setImage(), imageId: 'chosen.png', submittedRevision: 9 };
+      expect(await settleSet()).toBe(true);
+      expect(setImage().edit).toMatchObject({ status: 'failed', imageId: null, error: expect.stringContaining('changed while this edit rendered') });
+      await expect(acceptSet()).rejects.toMatchObject({ code: 'CAST_SETS_EDIT_STALE' });
+    });
+  });
 });

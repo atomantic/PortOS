@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createTrafficAccumulator } from '../perf/collectionTraffic.js';
 import { createEndpointRedactor } from '../perf/liveTraffic.js';
-import { runEndpointsAudit, runPagesAudit } from './liveAudits.js';
+import { readSoloTimes, runEndpointsAudit, runPagesAudit } from './liveAudits.js';
 import { walkPages } from '../perf/livePageVisit.js';
 import {
   RELATIVE_MIN_PAGES, REPORT_ROW_CAP, THRESHOLDS, buildPagesReport, classifyRequestKind, countUnnamedControls, createTimingTracker, flagsFor, isConnectionRefused, largestFields,
-  overflowPx, parseAuditCliArgs, planPages, rankEndpoints, rankPages, renderEndpointsReport, renderPagesReport, safeFieldName, summarizePage,
+  applySoloReads, overflowPx, parseAuditCliArgs, planPages, rankEndpoints, rankPages, renderEndpointsReport, renderPagesReport, safeFieldName,
+  slowWalkReads, summarizePage,
 } from './pageAuditCore.js';
 
 const ORIGIN = 'http://127.0.0.1:5553';
@@ -347,3 +348,58 @@ describe('commands without a usable origin or key', () => {
     expect(result.unverified).toBe('credential-missing');
   });
 });
+
+describe('largest images and media', () => {
+  it('lists the five largest image and media requests by redacted label', () => {
+    const tracker = createTimingTracker({ label: redact });
+    for (let index = 1; index <= 7; index++) {
+      const id = String(index);
+      tracker.event('requestWillBeSent', { requestId: id, timestamp: 1, request: { url: `${ORIGIN}/data/photo-${index}.png`, method: 'GET' }, type: 'Image' });
+      tracker.event('loadingFinished', { requestId: id, timestamp: 2, encodedDataLength: index * 100 });
+    }
+    const summary = page('/film', { assets: tracker.assets() });
+    expect(summary.largestAssets).toHaveLength(5);
+    expect(summary.largestAssets[0]).toEqual({ endpoint: '/data/:asset', bytes: 700 });
+    expect(summary.largestAssets.map(({ bytes }) => bytes)).toEqual([700, 600, 500, 400, 300]);
+  });
+
+  it('prints the asset list for flagged pages', () => {
+    const heavy = page('/film', {
+      rows: { '/data/:asset': { requests: 1, encodedBytes: 2 * 1024 * 1024, duplicates: 0, httpErrors: 0, failed: 0, canceled: 0 } },
+      assets: [{ endpoint: '/data/:asset', bytes: 2 * 1024 * 1024 }],
+    });
+    const text = renderPagesReport(buildPagesReport({ width: 1280, planned: ['/film'], skipped: [], visited: [heavy], blocked: new Map(), interrupted: false }));
+    expect(text).toContain('## Largest images and media on flagged pages');
+    expect(text).toContain('| /film | /data/:asset | 2048 KiB |');
+  });
+});
+
+describe('slow walk reads re-read alone', () => {
+  const slowPage = path => page(path, { timings: [{ endpoint: '/api/items/:id', ms: 2500, bytes: 10 }] });
+
+  it('reports a walk read that is fast alone as slow in the walk only, and does not flag it', async () => {
+    const visited = [slowPage('/a'), slowPage('/b')];
+    expect(slowWalkReads(visited)).toEqual([{ endpoint: '/api/items/:id', walkMs: 2500 }]);
+    const request = async () => ({ status: 200, text: '{}', bytes: Buffer.from('{}') });
+    const soloMs = await readSoloTimes({ endpoints: ['/api/items/:id'], urlsByLabel: new Map([['/api/items/:id', '/api/items/abc']]), origin: ORIGIN, token: null, request });
+    expect(soloMs.get('/api/items/:id')).toBeLessThanOrEqual(THRESHOLDS.endpointMs);
+    const report = buildPagesReport({ width: 1280, planned: ['/a', '/b'], skipped: [], visited: applySoloReads(visited, soloMs), blocked: new Map(), interrupted: false });
+    expect(report.flagged).toEqual([]);
+    expect(renderPagesReport(report)).toMatch(/Slow in walk, fast alone/);
+    expect(report.pages[0].slowest[0]).toMatchObject({ endpoint: '/api/items/:id', ms: 2500, walkOnly: true });
+  });
+
+  it('keeps flagging a walk read whose solo re-read is also over, or that could not be re-read', () => {
+    const still = applySoloReads([slowPage('/a')], new Map([['/api/items/:id', THRESHOLDS.endpointMs + 500]]));
+    expect(flagsFor(still[0]).map(({ kind }) => kind)).toContain('endpoint-ms');
+    const unread = applySoloReads([slowPage('/a')], new Map());
+    expect(flagsFor(unread[0]).map(({ kind }) => kind)).toContain('endpoint-ms');
+  });
+
+  it('reads no solo time for an endpoint without a GET URL or when the read fails', async () => {
+    const failing = async () => { throw new Error('ECONNRESET'); };
+    const soloMs = await readSoloTimes({ endpoints: ['/api/items/:id', '/api/other'], urlsByLabel: new Map([['/api/items/:id', '/api/items/abc']]), origin: ORIGIN, token: null, request: failing });
+    expect(soloMs.size).toBe(0);
+  });
+});
+
