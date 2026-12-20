@@ -125,5 +125,9 @@ export const getMusicVideoSharingCopy = (id, options = {}) => request(`/music-vi
 export const prepareMusicVideoSharingCopy = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sharing-copy`, { method: 'POST', ...options });
 export const musicVideoSharingCopyDownloadUrl = (id) => `/api/music-video/${encodeURIComponent(id)}/sharing-copy/download`;
 
-export const captureMusicVideoPublishFrame = (id, atSec, options = {}) =>
-  request(`/music-video/${encodeURIComponent(id)}/publish-kit/frame`, { method: 'POST', body: JSON.stringify({ atSec }), ...options });
+// `sceneId` takes the frame from that shot's selected clip (or still) instead of the final render.
+export const captureMusicVideoPublishFrame = (id, atSec, sceneId = null, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/publish-kit/frame`, { method: 'POST', body: JSON.stringify({ atSec, ...(sceneId ? { sceneId } : {}) }), ...options });
+// What the frame picker previews: { kind: 'final'|'clip'|'still', src, fps, durationSec }.
+export const getMusicVideoPublishFrameSource = (id, sceneId = null, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/publish-kit/frame-source${sceneId ? `?sceneId=${encodeURIComponent(sceneId)}` : ''}`, options);

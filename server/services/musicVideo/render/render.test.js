@@ -421,6 +421,35 @@ describe('resolveSceneClips', () => {
     expect(args[args.indexOf('-filter_complex') + 1]).toContain('reverse,setpts=PTS-STARTPTS,setpts=(PTS-STARTPTS)/2,fps=24');
   });
 
+  // Uniquely catches a mirror flag that is dropped from the plan, flips every shot, or draws after the overlays.
+  it('flips only a mirrored shot, as its footage enters the chain and before any overlay', async () => {
+    loadHistory.mockResolvedValue([{ id: 'h1', filename: 'a.mp4', width: 768, height: 512, fps: 24, numFrames: 96 }]);
+    const project = { scenes: [
+      { sceneId: 's1', order: 0, videoHistoryId: 'h1', mirror: true, reverse: true, startSec: 0, endSec: 2 },
+      { sceneId: 's2', order: 1, videoHistoryId: 'h1', startSec: 2, endSec: 4 },
+      { sceneId: 's3', order: 2, videoHistoryId: null, referenceImageId: 'still.png', mirror: true, startSec: 4, endSec: 6 },
+      { sceneId: 's4', order: 3, visualLayer: 'card', cardText: 'Title', mirror: true, startSec: 6, endSec: 8 },
+    ] };
+    const clips = await resolveSceneClips(project, { layered: true, stillForMissingClip: true });
+    expect(clips.map((c) => [c.sceneId, c.layer || 'footage', c.mirror === true])).toEqual([
+      ['s1', 'footage', true], ['s2', 'footage', false], ['s3', 'still', true], ['s4', 'card', false],
+    ]);
+    const { args } = buildMusicVideoFfmpegArgs(clips, '/music/track.wav', '/out.mp4', {
+      audioDurationSec: 30, overlays: [{ path: '/overlay.mov', startSec: 0 }],
+    });
+    const graph = args[args.indexOf('-filter_complex') + 1];
+    // One hflip each for the mirrored footage and the mirrored stand-in still; none on the plain shot or the card.
+    expect(graph.match(/hflip/g)).toHaveLength(2);
+    expect(graph).toMatch(/\[0:v\]hflip,.*reverse,setpts=PTS-STARTPTS/);
+    expect(graph).not.toMatch(/\[1:v\]hflip/);
+    expect(graph).toMatch(/\[2:v\]hflip,fps=24/);
+    expect(graph.lastIndexOf('hflip')).toBeLessThan(graph.indexOf('overlay='));
+    // A project with no mirror field plans and renders the same arguments as before.
+    const plain = await resolveSceneClips({ scenes: project.scenes.map(({ mirror, ...scene }) => scene) }, { layered: true, stillForMissingClip: true });
+    expect(JSON.stringify(plain)).not.toContain('mirror');
+    expect(JSON.stringify(buildMusicVideoFfmpegArgs(plain, '/music/track.wav', '/out.mp4', { audioDurationSec: 30 }).args)).not.toContain('hflip');
+  });
+
   it('cuts a code shot as a black ground in a composed render (#10297)', async () => {
     loadHistory.mockResolvedValue([]);
     const clips = await resolveSceneClips({ scenes: [{ sceneId: 's1', order: 0, visualLayer: 'code', startSec: 2, endSec: 5 }] }, { layered: true });

@@ -44,9 +44,11 @@ const inputCls = 'min-h-[44px] rounded border border-port-border bg-port-bg px-1
  * timecode. `onSeek(songSec)` must pause the player and move it. With
  * `capture` (an async function returning a blob or `{ blob, time, fps, label }`),
  * Save frame puts that picture in the image gallery. Metadata identifies the frozen frame. `keys` binds "," and "."
- * on the page to the step buttons.
+ * on the page to the step buttons. `arrowScope` (a ref to an element holding the player and this
+ * stepper) also binds ← → to one frame and Shift+← → to one second while focus is inside it,
+ * including on the player's own controls.
  */
-export default function FrameStepper({ time, onSeek, fps = PREVIEW_FPS, maxSec = null, disabled = false, keys = false, capture = null, label = '', className = '' }) {
+export default function FrameStepper({ time, onSeek, fps = PREVIEW_FPS, maxSec = null, disabled = false, keys = false, arrowScope = null, capture = null, label = '', className = '' }) {
   const ids = useId();
   const frame = frameAt(time, fps);
   const lastFrame = Number.isFinite(maxSec) && maxSec > 0 ? Math.max(0, Math.ceil(maxSec * fps) - 1) : null;
@@ -58,12 +60,22 @@ export default function FrameStepper({ time, onSeek, fps = PREVIEW_FPS, maxSec =
     const clamped = Math.max(0, lastFrame == null ? target : Math.min(lastFrame, target));
     onSeek(frameTime(clamped, fps));
   };
+  const arrows = Boolean(arrowScope);
   const latest = useRef(null);
-  latest.current = { frame, stepBy, go, disabled };
+  latest.current = { frame, stepBy, go, disabled, fps, arrowScope };
   useEffect(() => {
-    if (!keys) return undefined;
+    if (!keys && !arrows) return undefined;
     const onKey = (event) => {
-      if (event.key !== ',' && event.key !== '.') return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const current = latest.current;
+        const scope = current.arrowScope?.current;
+        if (!scope || current.disabled || event.metaKey || event.ctrlKey || event.altKey || !scope.contains(event.target) || event.target?.closest?.('input, textarea, select')) return;
+        event.preventDefault();
+        const span = event.shiftKey ? Math.max(1, Math.round(current.fps)) : 1;
+        current.go(current.frame + (event.key === 'ArrowRight' ? span : -span));
+        return;
+      }
+      if (!keys || (event.key !== ',' && event.key !== '.')) return;
       if (shouldIgnoreGlobalKey(event, { ignoreRepeat: false }) || event.target?.closest?.('audio, video, input')) return;
       const current = latest.current;
       if (current.disabled) return;
@@ -72,7 +84,7 @@ export default function FrameStepper({ time, onSeek, fps = PREVIEW_FPS, maxSec =
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [keys]);
+  }, [keys, arrows]);
   const save = async () => {
     setSaving(true);
     let captureError = null;

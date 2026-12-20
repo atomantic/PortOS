@@ -90,6 +90,24 @@ describe('mediaJobQueue', () => {
     expect(await mediaJobQueue.removeFailedCanceledJobs({ kind })).toEqual({ deletedIds: [], skipped: kind === 'image' ? 1 : kind === 'video' ? 3 : 2 });
   });
 
+  it('clears only the requested project\'s failed jobs and lists by project/shot (#24582)', async () => {
+    const now = new Date().toISOString();
+    const failed = (id, musicVideo) => ({ id, kind: 'video', status: 'failed', queuedAt: now, completedAt: now, params: musicVideo ? { musicVideo } : {} });
+    writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [
+      failed('a-1', { projectId: 'proj-a', sceneId: 's1' }),
+      failed('a-2', { projectId: 'proj-a', sceneId: 's2' }),
+      failed('b-1', { projectId: 'proj-b', sceneId: 's1' }),
+      failed('untagged'),
+    ] }));
+    await mediaJobQueue.initMediaJobQueue();
+    expect(mediaJobQueue.listJobs({ projectId: 'proj-a', status: 'failed' }).map((j) => j.id).sort()).toEqual(['a-1', 'a-2']);
+    expect(mediaJobQueue.listJobs({ projectId: 'proj-a', sceneId: 's2' }).map((j) => j.id)).toEqual(['a-2']);
+    const result = await mediaJobQueue.removeFailedCanceledJobs({ kind: 'video', projectId: 'proj-a' });
+    expect(result.deletedIds.sort()).toEqual(['a-1', 'a-2']);
+    expect(mediaJobQueue.getJob('b-1')).not.toBeNull();
+    expect(mediaJobQueue.getJob('untagged')).not.toBeNull();
+  });
+
   it('retains failed jobs and reports a storage error when a bulk prune cannot be persisted', async () => {
     const now = new Date().toISOString();
     const job = { id: 'failed-save', kind: 'image', status: 'failed', queuedAt: now, completedAt: now, params: {} };

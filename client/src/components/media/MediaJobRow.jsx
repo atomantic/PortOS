@@ -1,5 +1,6 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
+import { Link } from '../../lib/router/index.js';
 import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
@@ -52,6 +53,13 @@ const KIND_ICON = { video: Film, image: ImageIcon, training: Cpu };
 // the prompt is absent on a malformed projection, like no useful row at all).
 const isCreativeDirectorJob = (job) => typeof job?.owner === 'string'
   && (job.owner.startsWith('cd:') || job.owner.startsWith('creative-director:'));
+
+// Project/shot a tagged job belongs to (server-projected `origin`, ids only).
+// Links to the shot on the produce stage; an untagged job renders as before.
+const originLabel = (origin) => origin?.app === 'music-video' && origin.projectId
+  ? ['Music video', origin.sceneId ? 'Shot' : null, origin.slot === 'end' ? 'end frame' : null].filter(Boolean).join(' · ')
+  : null;
+const originHref = (origin) => `/music-video/${encodeURIComponent(origin.projectId)}/produce${origin.sceneId ? `#scene-${encodeURIComponent(origin.sceneId)}` : ''}`;
 
 const ownerLabel = (job) => isCreativeDirectorJob(job) ? 'Creative Director' : job?.owner;
 
@@ -253,7 +261,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const badge = modelLabel(job.params, job.renderer);
   return (
-    <div className="bg-port-bg border border-port-border rounded p-2.5">
+    <div id={`job-${job.id}`} className="bg-port-bg border border-port-border rounded p-2.5">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <Icon className="w-4 h-4 text-port-accent shrink-0" />
@@ -274,7 +282,9 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
               {job.kind === 'training'
                 ? trainingSummary(job.params)
                 : (job.params?.prompt ? `"${job.params.prompt.slice(0, 80)}${job.params.prompt.length > 80 ? '…' : ''}"` : 'no prompt')}
-              {ownerLabel(job) && <span> · {ownerLabel(job)}</span>}
+              {originLabel(job.origin)
+                ? <> · <Link to={originHref(job.origin)} className="text-port-accent hover:underline" data-testid="job-origin-link">{originLabel(job.origin)}</Link></>
+                : ownerLabel(job) && <span> · {ownerLabel(job)}</span>}
             </div>
           </div>
         </div>

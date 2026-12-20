@@ -145,6 +145,12 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
     expect(tweaked.segments.map((s, i) => s.baseKey === before.segments[i].baseKey)).toEqual([false, false, true]);
     expect(tweaked.segments.map((s) => existsSync(s.path))).toEqual([false, false, true]);
 
+    // Mirroring the last shot flips only its own picture: the shots before it keep their cached segments.
+    fixture.clips[2] = { ...fixture.clips[2], mirror: true };
+    const mirrored = await planShotSegments(project());
+    expect(mirrored.segments.map((s, i) => s.baseKey === tweaked.segments[i].baseKey)).toEqual([true, true, false]);
+    delete fixture.clips[2].mirror;
+
     const look = { preset: 'vhs', grain: 0.3 };
     const looked = await planShotSegments(project({ filmLook: look }));
     expect(looked.segments.map((s, i) => s.baseKey === tweaked.segments[i].baseKey)).toEqual([true, true, true]);

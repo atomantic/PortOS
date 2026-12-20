@@ -1367,6 +1367,7 @@ describe('create-schema parity', () => {
     speedFps: 12,
     offsetFrames: 6,
     reverse: true,
+    mirror: true,
     holdLastFrame: true,
     filmLook: { preset: 'vhs' },
     templateEffects: { grain: 0 },

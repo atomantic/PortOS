@@ -80,6 +80,9 @@ describe('buildSceneClipRequest', () => {
     const typed = request(settings, { card: { prompt: '  A rider turns slowly.  ', frameRoute: 'image', expectedClipReferenceFiles: [] } });
     expect(typed.body.prompt).toBe('  A rider turns slowly.  ');
     expect(typed.body.musicVideo).toMatchObject({ promptAsTyped: true, frameRoute: 'image', expectedClipReferenceFiles: [] });
+    // The card's "Note on the last take" switch rides the request only when it is off (#24578).
+    expect(typed.body.musicVideo).not.toHaveProperty('takeNote');
+    expect(request(settings, { card: { takeNote: false } }).body.musicVideo.takeNote).toBe(false);
   });
 
   it('uses project-default LTX references when the saved greybox set is omitted', () => {

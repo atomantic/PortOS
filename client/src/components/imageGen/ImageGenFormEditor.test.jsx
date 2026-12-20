@@ -10,6 +10,7 @@ vi.mock('../media/UniverseStylePicker', () => ({ default: () => null }));
 vi.mock('../media/PromptEnhancer', () => ({ default: () => null }));
 vi.mock('../media/PromptFromMedia', () => ({ default: () => null }));
 vi.mock('../media/MusicVideoFilingSelect', () => ({ default: () => null }));
+vi.mock('../media/FilmShotFilingChip', () => ({ default: () => null }));
 vi.mock('../federatedMedia/RemoteMediaTargetPicker', () => ({ default: () => null }));
 
 const MODELS = {

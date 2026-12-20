@@ -1,22 +1,28 @@
 /** Bind Music Video approvals and checks to the exact creative inputs they covered. */
 import { musicVideoAspect } from '../../../lib/musicVideo/musicVideoAspect.js';
-import { CLIP_TIMING_FPS, clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
+import { CLIP_TIMING_FPS, clipOffsetSec, clipMirrored, clipReversed, clipSpeedRate, isLayeredComposition, sceneVisualLayer } from '../../../lib/musicVideo/musicVideoLayers.js';
 import { canonicalSnapshotChecksum as hash } from '../../../lib/snapshotChecksum.js';
 
 const inProofWindow = (scene, window) => !window || (scene.startSec < window.endSec && scene.endSec > window.startSec);
 
-/** Effective clip timing for a footage shot; neutral/default values are omitted so unedited proofs keep their basis. */
+/**
+ * Effective clip timing for a footage shot, plus a mirror on any shot with a picture to flip;
+ * neutral/default values are omitted so unedited proofs keep their basis.
+ */
 function proofClipTiming(scene, layered) {
-  if (sceneVisualLayer(scene, { layered }) !== 'footage') return null;
+  const layer = sceneVisualLayer(scene, { layered });
+  if (layer !== 'footage') return clipMirrored(scene) && layer === 'still' ? { mirror: true } : null;
   const speedFps = Math.round((clipSpeedRate(scene) - 1) * CLIP_TIMING_FPS);
   const offsetFrames = Math.round(clipOffsetSec(scene) * CLIP_TIMING_FPS);
   const reverse = clipReversed(scene);
+  const mirror = clipMirrored(scene);
   const holdLastFrame = scene?.holdLastFrame === true;
-  if (!speedFps && !offsetFrames && !reverse && !holdLastFrame) return null;
+  if (!speedFps && !offsetFrames && !reverse && !mirror && !holdLastFrame) return null;
   return {
     ...(speedFps ? { speedFps } : {}),
     ...(offsetFrames ? { offsetFrames } : {}),
     ...(reverse ? { reverse: true } : {}),
+    ...(mirror ? { mirror: true } : {}),
     ...(holdLastFrame ? { holdLastFrame: true } : {}),
   };
 }

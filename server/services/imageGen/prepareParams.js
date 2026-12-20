@@ -35,6 +35,7 @@ import { castInputsFromReferences } from '../../lib/musicVideo/musicVideoCastLoo
 import { musicVideoCameoReferences } from '../../lib/musicVideo/musicVideoCameos.js';
 import { FRAME_REFERENCE_UNAVAILABLE } from '../musicVideo/sceneFrameReferences.js';
 import { musicVideoFrameModelInput } from '../../lib/musicVideo/musicVideoShotPrompt.js';
+import { slotTakeNote } from '../../lib/musicVideo/musicVideoTakeNote.js';
 import { captureImageFrameDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoGreyboxReferences } from '../../lib/musicVideo/musicVideoGreybox.js';
 import { musicVideoFrameGenSize } from '../../lib/musicVideo/musicVideoAspect.js';
@@ -269,6 +270,7 @@ function applyMusicVideoShotPrompt(data, { project, scene, tag, greybox, panel, 
     const composed = musicVideoFrameModelInput(project, scene, {
       slot: tag.slot === 'end' ? 'end' : 'start', authored: data.prompt || '', greybox,
       fromFrame: tag.fromFrame === true, refine: tag.refine === true,
+      takeNote: slotTakeNote(scene, tag.slot === 'end' ? 'end' : 'start'),
       // The picked frame comes first; any reference after it is the shot's character or set reference.
       otherReferences: Math.max(0, initInputCount + sentFiles.length + referenceUploads.length - 1),
       panel, panelReference: panelIndex >= 0 ? initInputCount + panelIndex + 1 : 0, sizes,

@@ -160,10 +160,17 @@ describe('publish kit routes', () => {
   it('captures a frame and refuses a negative or unknown-key body', async () => {
     const ok = await request(app).post(`${base}/publish-kit/frame`).send({ atSec: 3.5 });
     expect(ok.status).toBe(200);
-    expect(sinks.capturePublishKitFrame).toHaveBeenCalledWith(projectId, 3.5);
+    expect(sinks.capturePublishKitFrame).toHaveBeenCalledWith(projectId, 3.5, { sceneId: undefined });
     expect((await request(app).post(`${base}/publish-kit/frame`).send({ atSec: -1 })).status).toBe(400);
     expect((await request(app).post(`${base}/publish-kit/frame`).send({ atSec: 1, extra: 1 })).status).toBe(400);
     expect(sinks.capturePublishKitFrame).toHaveBeenCalledTimes(1);
+  });
+
+  it('captures a frame from a named shot and refuses an empty shot id', async () => {
+    expect((await request(app).post(`${base}/publish-kit/frame`).send({ atSec: 1.5, sceneId: 'shot-1' })).status).toBe(200);
+    expect(sinks.capturePublishKitFrame).toHaveBeenLastCalledWith(projectId, 1.5, { sceneId: 'shot-1' });
+    expect((await request(app).post(`${base}/publish-kit/frame`).send({ atSec: 1, sceneId: '' })).status).toBe(400);
+    expect((await request(app).get(`${base}/publish-kit/frame-source?bogus=1`)).status).toBe(400);
   });
 
   it('drafts and patches publish copy through the services, validating input', async () => {

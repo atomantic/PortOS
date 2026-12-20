@@ -5,6 +5,7 @@ import PromptEnhancer from '../media/PromptEnhancer';
 import PromptFromMedia from '../media/PromptFromMedia';
 import RemoteMediaTargetPicker from '../federatedMedia/RemoteMediaTargetPicker';
 import MusicVideoFilingSelect from '../media/MusicVideoFilingSelect';
+import FilmShotFilingChip from '../media/FilmShotFilingChip';
 import { FormField } from '../ui/FormField';
 import Banner from '../ui/Banner';
 import ListLoadError from '../ui/ListLoadError';
@@ -51,6 +52,7 @@ export default function ImageGenFormEditor({ form, backend, generation, styleCom
       <ImageGenActionBar form={form} generation={generation} styleComparison={styleComparison} />
 
       <MusicVideoFilingSelect id="image-gen-music-video" />
+      <FilmShotFilingChip />
 
       {(loraTest.pending || loraTest.error) && (
         <Banner tone={loraTest.error ? 'error' : 'info'}>
