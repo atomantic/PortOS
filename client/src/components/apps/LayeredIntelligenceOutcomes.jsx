@@ -82,7 +82,8 @@ export default function LayeredIntelligenceOutcomes({ appId }) {
     );
   }
 
-  const { stats, execution, metrics, rejections, recent, tracked = true } = state.data;
+  const { stats, execution, metrics, rejections, recent, tracked = true, trackingReason } = state.data;
+  const loopDisabled = !tracked && trackingReason === 'loop-disabled';
 
   if (!stats || stats.total === 0) {
     return (
@@ -100,9 +101,15 @@ export default function LayeredIntelligenceOutcomes({ appId }) {
           // The store is only written while the outcomes source is on, so an empty
           // history here doesn't mean the loop hasn't filed — it means nothing was
           // recorded. Say that instead of implying nothing was filed.
+          loopDisabled ? (
+            <p className="text-xs text-gray-500">
+              The self-improvement loop is disabled for this app, so outcomes aren&apos;t being reconciled. Re-enable the loop to start tracking how filed proposals fare.
+            </p>
+          ) : (
           <p className="text-xs text-gray-500">
             Outcome tracking is off for this app, so filed proposals aren&apos;t being recorded. Enable the <span className="text-gray-400">Proposal outcomes</span> telemetry source below to start tracking how they fare.
           </p>
+          )
         )}
       </div>
     );
@@ -135,7 +142,9 @@ export default function LayeredIntelligenceOutcomes({ appId }) {
         // Records exist but the source is off now, so nothing new is recorded and
         // still-open proposals won't be reconciled — flag the data as possibly stale.
         <p className="text-xs text-port-warning">
-          Outcome tracking is currently off — these may be stale. Re-enable the Proposal outcomes source below to keep them current.
+          {loopDisabled
+            ? 'The self-improvement loop is disabled, so outcomes are not being reconciled — these may be stale. Re-enable the loop to keep them current.'
+            : 'Outcome tracking is currently off — these may be stale. Re-enable the Proposal outcomes source below to keep them current.'}
         </p>
       )}
 

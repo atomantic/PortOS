@@ -170,17 +170,20 @@ router.get('/:id/layered-intelligence/outcomes', loadApp, asyncHandler(async (re
   // from when it was on look permanently open. Same absent-vs-empty discipline the
   // rest of this feature keeps.
   //
-  // LIMITATION (deferred, #2745): `tracked` reflects only the outcomes SOURCE
-  // toggle, not whether the LI task is actually scheduled. If the source is on but
-  // the task is disabled, the loop never reconciles, so proposals closed afterward
-  // sit as pending without a stale warning. Modeling that needs the per-app
-  // task-enabled state (which getEffectiveConfig.enabled no longer authoritatively
-  // carries post-#2322), so it rides with the other freshness work in the follow-up.
-  const config = await appsService.getAppLayeredIntelligenceConfig(app.id);
-  const tracked = !!config?.sources?.outcomes;
+  // `tracked` also requires the LI task itself to be enabled: with the source on
+  // but the task off, the loop never reconciles, so proposals closed afterward sit
+  // as pending. `trackingReason` tells the UI which of the two is missing.
+  const [config, overrides] = await Promise.all([
+    appsService.getAppLayeredIntelligenceConfig(app.id),
+    appsService.getAppTaskTypeOverrides(app.id)
+  ]);
+  const outcomesSourceEnabled = Boolean(config?.sources?.outcomes);
+  const loopEnabled = overrides?.['layered-intelligence']?.enabled === true;
+  const tracked = outcomesSourceEnabled && loopEnabled;
+  const trackingReason = !outcomesSourceEnabled ? 'source-off' : !loopEnabled ? 'loop-disabled' : 'active';
   const { read, outcomes } = await listOutcomesResult({ appId: app.id });
   if (!read) {
-    return res.json({ appId: app.id, appName: app.name, read: false, tracked, stats: null, execution: null, metrics: null, approvalFunnel: null, rejections: null, recent: [] });
+    return res.json({ appId: app.id, appName: app.name, read: false, tracked, trackingReason, stats: null, execution: null, metrics: null, approvalFunnel: null, rejections: null, recent: [] });
   }
   // Computed once and threaded into the roll-up below — `computeProposalOutcomeMetrics`
   // is built on these same two aggregators, so handing it the results keeps the whole
@@ -204,6 +207,7 @@ router.get('/:id/layered-intelligence/outcomes', loadApp, asyncHandler(async (re
     appName: app.name,
     read: true,
     tracked,
+    trackingReason,
     // `mergeRate` is the raw 0–100 percentage over RESOLVED proposals, or null when
     // none have resolved (still-pending ≠ 0% merged). The client rounds for display.
     stats: { total, merged, rejected, abandoned, pending, resolved, mergeRate: rawMergeRate },

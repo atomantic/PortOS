@@ -173,6 +173,14 @@ describe('LayeredIntelligenceOutcomes', () => {
     expect(screen.getByText('33%')).toBeInTheDocument();
   });
 
+  it('explains a disabled loop distinctly from a disabled source', async () => {
+    getAppLayeredIntelligenceOutcomes.mockResolvedValue(ready({ tracked: false, trackingReason: 'loop-disabled' }));
+    render(<LayeredIntelligenceOutcomes appId="app-001" />);
+
+    expect(await screen.findByText(/self-improvement loop is disabled/)).toBeInTheDocument();
+    expect(screen.queryByText(/Proposal outcomes source/)).not.toBeInTheDocument();
+  });
+
   it('surfaces an error (and retries) when the store is unreadable', async () => {
     getAppLayeredIntelligenceOutcomes.mockResolvedValue({ read: false, stats: null, rejections: null, recent: [] });
     render(<LayeredIntelligenceOutcomes appId="app-001" />);

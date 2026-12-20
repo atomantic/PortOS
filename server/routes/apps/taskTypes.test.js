@@ -232,6 +232,7 @@ describe('Apps Task-Type Routes', () => {
     it('composes stats + rejection tally + recent list from the store', async () => {
       appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'App' });
       appsService.getAppLayeredIntelligenceConfig.mockResolvedValue({ sources: { outcomes: true } });
+      appsService.getAppTaskTypeOverrides.mockResolvedValue({ 'layered-intelligence': { enabled: true } });
       listOutcomesResult.mockResolvedValue({
         read: true,
         outcomes: [
@@ -282,6 +283,7 @@ describe('Apps Task-Type Routes', () => {
       expect(response.body.recent).toHaveLength(4);
       expect(response.body.recent[0]).toMatchObject({ slug: 'add-metrics', outcome: 'merged' });
       expect(response.body.tracked).toBe(true);
+      expect(response.body.trackingReason).toBe('active');
       expect(listOutcomesResult).toHaveBeenCalledWith({ appId: 'app-001' });
     });
 
@@ -295,6 +297,19 @@ describe('Apps Task-Type Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.read).toBe(true);
       expect(response.body.tracked).toBe(false);
+      expect(response.body.trackingReason).toBe('source-off');
+    });
+
+    it('reports loop-disabled when the source is on but the LI task is not enabled', async () => {
+      appsService.getAppById.mockResolvedValue({ id: 'app-001', name: 'App' });
+      appsService.getAppLayeredIntelligenceConfig.mockResolvedValue({ sources: { outcomes: true } });
+      appsService.getAppTaskTypeOverrides.mockResolvedValue({ 'layered-intelligence': { enabled: false } });
+      listOutcomesResult.mockResolvedValue({ read: true, outcomes: [] });
+
+      const response = await request(app).get('/api/apps/app-001/layered-intelligence/outcomes');
+
+      expect(response.body.tracked).toBe(false);
+      expect(response.body.trackingReason).toBe('loop-disabled');
     });
 
     it('reports read:false when the store is unreadable (not an empty history)', async () => {
