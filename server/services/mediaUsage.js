@@ -1,6 +1,6 @@
 /**
- * Where each gallery image and video is used: music video shots, storyboards,
- * Casting / Environments / Objects records, universes, mood boards and every
+ * Where each gallery image and video is used: music video shots, Film takes,
+ * storyboards, Casting / Environments / Objects records, universes, mood boards and every
  * other creative record that names a media file.
  *
  * The index is keyed like Media History cards (`image:<filename>`,
@@ -60,9 +60,19 @@ const musicVideoRole = (path, data, id) => {
   return scenesShot(path, data, id);
 };
 
+const filmTakeRole = (path, data, id) => {
+  const shot = path[0] === 'shots' && path[2] === 'file' ? data.shots?.[path[1]] : null;
+  if (typeof shot?.shotId !== 'string') return null;
+  const role = `Shot ${shot.shotId} take${shot.earlier ? ' (earlier version)' : ''}`;
+  // An earlier version's shot may no longer exist in the active script, so it links to the film.
+  return { role, href: shot.earlier ? null : `/film/${enc(id)}/shot/${enc(shot.shotId)}` };
+};
+
 /**
  * Postgres sources: `sql` returns `{ id, title, data }` for live rows; `fingerprint`
  * returns one text that changes whenever a live row is added, changed or removed.
+ * A source whose records live outside those tables supplies `load()` (same row
+ * shape) instead of `sql`, and still names a SQL `fingerprint`.
  */
 const table = (name, { titleSql = 'name', dataSql = 'data', liveSql = 'deleted = FALSE', updatedSql = 'updated_at' } = {}) => ({
   sql: `SELECT id::text AS id, ${titleSql} AS title, ${dataSql} AS data FROM ${name} WHERE ${liveSql}`,
@@ -99,6 +109,13 @@ const USAGE_SOURCES = Object.freeze([
     fingerprint: `SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM x_drafts WHERE jsonb_array_length(attachments) > 0`,
     href: () => '/x',
     locate: (_path, data) => (data?.accountId ? { href: `/x/${enc(data.accountId)}/drafts` } : null) },
+  // A Film take is a `[[TAKE <file>]]` note in a Writers Room draft body (files), so rows come from
+  // `load()`. A take filed by the hook saves the draft, which moves the work row's updated_at.
+  { source: 'film', label: 'Film', load: async () => (await import('./writersRoom/filmTakeUsage.js')).listFilmTakeUsageRows(),
+    fingerprint: `SELECT (SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM writers_room_works WHERE deleted = FALSE)
+      || '|' || (SELECT count(*) || ':' || COALESCE(md5(string_agg(v.id || ':' || COALESCE(v.content_hash, ''), ',' ORDER BY v.id)), '')
+        FROM writers_room_draft_versions v JOIN writers_room_works w ON w.id = v.work_id WHERE w.deleted = FALSE)`,
+    href: (id) => `/film/${enc(id)}`, locate: filmTakeRole },
   { source: 'catalog', label: 'Catalog', ...table('catalog_ingredients', { titleSql: 'name', dataSql: "jsonb_build_object('type', type, 'payload', payload)" }),
     href: () => null, catalog: true },
 ]);
@@ -225,7 +242,7 @@ async function buildIndex() {
   const index = {};
   const seen = new Set();
   for (const spec of USAGE_SOURCES) {
-    const { rows } = await query(spec.sql);
+    const rows = spec.load ? await spec.load() : (await query(spec.sql)).rows;
     for (const row of rows) {
       const data = parseData(row.data);
       if (!data || typeof data !== 'object') continue;
