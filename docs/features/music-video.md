@@ -240,6 +240,33 @@ shot advances. Lyrics and host overlays draw above the combined picture. For
 an older Canvas document that skips a selected wipe, use **Update layered engine** in
 Document source to keep the authored sections and add wipe rendering.
 
+## Audio layers
+
+The Editor timeline takes extra audio files (a spoken line, a sound effect) as
+layers over the song. Select a layer to move, trim, level, mute or remove it.
+
+- **Split at playhead** cuts a layer in two on the playhead. Both halves keep the
+  same stored file with complementary in and out points, so they play back to
+  back and nothing is copied or re-encoded. A cut closer than 0.1 s to either
+  edge is refused.
+- **Duplicate** adds a second layer on the same file at the playhead, for a line
+  that repeats.
+- **Isolate voice** separates the voice in the layer's file from the music and
+  noise under it, with the same optional Demucs runtime as **Separate vocals**
+  (provisioned on demand, with its progress and a Cancel). It runs only when you
+  start it and makes no model call beyond the separation. The layer then plays
+  the voice stem, shows "voice only", and keeps its original file so **Use
+  original** switches back. The stem lives in the shared separation cache, so a
+  second run on the same file is instant.
+- Board **Undo** reverses a split or duplicate while the layers are still as the
+  edit left them. A later layer change refuses the Undo instead of losing it.
+
+Layers can share one stored file, so a file is deleted only when no layer of any
+project names it (removing the last layer using an upload deletes it; the song,
+a vocal stem and the shared separation cache are never a layer's to delete). The
+project bundle export refuses a project with audio layers, so it needs no
+reference counting.
+
 ## Check story and continuity
 
 For a narrative, look at the opening without the synopsis. Can a new viewer tell

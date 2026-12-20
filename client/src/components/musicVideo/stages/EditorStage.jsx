@@ -19,7 +19,11 @@ import { scenePlayableClipId } from '../../../../../server/lib/musicVideo/musicV
 import { songScenes } from '../../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { MUSIC_VIDEO_SCROLL_ID } from '../MusicVideoLayout.jsx';
 import toast from '../../ui/Toast';
-import { uploadMusicVideoAudioLayer } from '../../../services/apiMusicVideo.js';
+import { applyMusicVideoEdit } from '../../../../../server/lib/musicVideo/musicVideoEditResult.js';
+import {
+  duplicateMusicVideoAudioLayer, getMusicVideoProject, restoreMusicVideoAudioLayerOriginal, splitMusicVideoAudioLayer, uploadMusicVideoAudioLayer,
+} from '../../../services/apiMusicVideo.js';
+import useMusicVideoLayerIsolation from '../hooks/useMusicVideoLayerIsolation.js';
 
 const ShotCardHost = lazyWithReload(() => import('../shot/ShotCardHost.jsx'));
 
@@ -161,6 +165,24 @@ export default function EditorStage({ board }) {
       return layer;
     })
     .catch((err) => { toast.error(err?.message || 'Failed to add the audio layer'); throw err; });
+  // Split, duplicate and use-original answer a board edit result: folded into the open project, or the
+  // project is read again when the result cannot apply (a newer save landed). Board Undo reverses them.
+  const applyLayerEdit = (edit) => {
+    const next = applyMusicVideoEdit(project, edit);
+    if (next) { board.replaceProject(next); return Promise.resolve(); }
+    return getMusicVideoProject(project.id, { silent: true }).then(board.replaceProject);
+  };
+  const layerEdit = (request, failure) => request
+    .then(({ edit }) => applyLayerEdit(edit))
+    .catch((err) => { toast.error(err?.message || failure); });
+  const isolation = useMusicVideoLayerIsolation({ onIsolated: board.replaceProject });
+  const audioLayerTools = board.replaceProject && !board.locked ? {
+    onSplit: (layerId, atSec) => layerEdit(splitMusicVideoAudioLayer(project.id, layerId, atSec, { silent: true }), 'Failed to split the audio layer'),
+    onDuplicate: (layerId, atSec) => layerEdit(duplicateMusicVideoAudioLayer(project.id, layerId, atSec, { silent: true }), 'Failed to duplicate the audio layer'),
+    onUseOriginal: (layerId) => layerEdit(restoreMusicVideoAudioLayerOriginal(project.id, layerId, { silent: true }), 'Failed to switch back to the original audio'),
+    onIsolate: (layerId) => isolation.start({ projectId: project.id, layerId }),
+    isolation,
+  } : null;
   const editShot = (sceneId, patch) => { board.editSceneLocal(sceneId, patch); return board.saveScene(sceneId, patch); };
   const openShot = (scene) => {
     board.seekToScene?.(scene);
@@ -205,7 +227,8 @@ export default function EditorStage({ board }) {
       excerpts={excerpts} draftUnavailable={draftUnavailable}
       libraryEl={wideStage ? libraryEl : null}
       onAddAudioLayer={board.replaceProject ? addAudioLayer : null}
-      onEditAudioLayers={board.saveProjectFields ? editAudioLayers : null} />
+      onEditAudioLayers={board.saveProjectFields ? editAudioLayers : null}
+      audioLayerTools={audioLayerTools} />
   );
   const filmLookPanel = (
     <EditorFilmLookPanel

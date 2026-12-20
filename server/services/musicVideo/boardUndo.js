@@ -41,6 +41,9 @@ function snapshotForUndo(project, label, after) {
     afterSongRevision: hasAfter && after.songRevision !== undefined ? structuredClone(after.songRevision) : undefined,
     afterApprovals: hasAfter && reviewField(after, 'approvals') !== undefined ? structuredClone(reviewField(after, 'approvals')) : undefined,
     afterShotApprovals: hasAfter && reviewField(after, 'shotApprovals') !== undefined ? structuredClone(reviewField(after, 'shotApprovals')) : undefined,
+    // Timeline audio layers: undone only by an edit that recorded both sides (a layer split or duplicate).
+    audioLayers: structuredClone(project?.audioLayers ?? []),
+    afterAudioLayers: hasAfter && after.audioLayers !== undefined ? structuredClone(after.audioLayers) : undefined,
   };
 }
 
@@ -142,11 +145,23 @@ function undoShotApprovals(entry, current) {
 // The edit's own change to a whole-board field goes back; a field it left alone keeps its current value.
 const editChanged = (entry, field, afterField) => !isDeepStrictEqual(entry[field], entry[afterField]);
 
+// The layers an edit changed go back only while they are still as the edit left them; a later layer move or
+// trim would be lost by the restore, so that refuses before anything is written.
+function undoAudioLayers(current, entry) {
+  if (!isDeepStrictEqual(current.audioLayers ?? [], entry.afterAudioLayers ?? [])) {
+    throw new ServerError('The audio layers changed since this edit, so it was not undone.', { status: 409, code: 'BOARD_CHANGED_SINCE_EDIT' });
+  }
+  return structuredClone(entry.audioLayers);
+}
+
 /** Apply a saved undo entry onto the current stored project record without touching review history. */
 export function applyBoardUndoEntry(current, entry) {
   const merging = Boolean(entry.hasAfterBoard);
   const scenes = entry.afterScenes ? undoScenes(current.scenes || [], entry) : structuredClone(entry.scenes);
   const next = { ...current, scenes };
+  if (merging && entry.afterAudioLayers !== undefined && editChanged(entry, 'audioLayers', 'afterAudioLayers')) {
+    next.audioLayers = undoAudioLayers(current, entry);
+  }
   if (!merging || editChanged(entry, 'songRevision', 'afterSongRevision')) {
     if (entry.hasSongRevision) next.songRevision = structuredClone(entry.songRevision);
     else delete next.songRevision;

@@ -498,6 +498,13 @@ export const musicVideoAudioLayerUploadQuerySchema = z.object({
   startSec: z.coerce.number().min(0).max(MUSIC_VIDEO_AUDIO_LAYER_MAX_START_SEC).optional(),
 }).strict();
 
+// `POST /:id/audio-layers/:layerId/split` cuts at song time `atSec`; `…/duplicate` places the copy at `atSec`
+// (the layer's own start when left out).
+export const musicVideoAudioLayerSplitSchema = z.object({
+  atSec: z.number().min(0).max(MUSIC_VIDEO_AUDIO_LAYER_MAX_START_SEC),
+}).strict();
+export const musicVideoAudioLayerDuplicateSchema = musicVideoAudioLayerSplitSchema.partial();
+
 // Automation-first brief: which render tools the agent may use, the director's
 // free-text guidance, and a spend cap (null = no cap). A patch merges per
 // sub-field; `tools` replaces its list whole. See musicVideoAutomation.js.
