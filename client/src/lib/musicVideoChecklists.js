@@ -384,7 +384,7 @@ function boardChecklist({ project, readiness, scenes, draft }) {
     { id: 'shots', label: 'Shots planned', done: planned, detail: planned ? null : 'Fit the panels to the song under Make shots, or run AI Plan under Shot timing on Shots.',
       action: planned ? null : project?.storyboardId ? { label: 'Make shots', anchor: 'mv-board-fit' } : { label: 'Open shot timing', stage: 'produce', anchor: 'mv-board-plan' } },
     ...(project?.storyboardReopenedAt ? [{ id: 'storyboard-approved', label: 'Storyboard approved', done: false,
-      detail: 'Reopened for rework. Approve it once the panels are right.', action: { label: 'Approve storyboard', anchor: 'mv-board-approve' } }] : []),
+      detail: 'Reopened for rework. Mark the rework done once the panels are right.', action: { label: 'Rework done', anchor: 'mv-board-approve' } }] : []),
     ...problems,
   ];
 }

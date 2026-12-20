@@ -845,6 +845,13 @@ describe('Cast & Sets tab: undo, regenerate and guide import', () => {
     expect(api.regenerateMusicVideoCastAndSets).toHaveBeenCalledWith('example-project', {}, { silent: true });
   });
 
+  it('names the open art review notes on Regenerate, since a plain regenerate folds them in', () => {
+    open({ ...withStatus('review'), productionReview: { feedback: [{ id: 'note-1', stage: 'art', target: 'looks', text: 'Make the coat red' }] } });
+    const regenerate = screen.getByRole('button', { name: 'Regenerate with review notes (1)' });
+    expect(regenerate).toHaveAttribute('title', expect.stringContaining('Make the coat red'));
+    expect(screen.queryByRole('button', { name: 'Regenerate' })).toBeNull();
+  });
+
   it('imports a guide here and chooses it as the visual guide, only for usable files', () => {
     const useAsGuide = vi.fn();
     open(withStatus('approved'), { onUploadArtifact: vi.fn(), useAsGuide });

@@ -5,11 +5,18 @@ const LABELS = { neutral: 'Neutral (no effect)', 'teal-night': 'Teal night', 'go
 const inputCls = 'min-h-[44px] w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm';
 const options = MUSIC_VIDEO_GRADE_PRESETS.map((preset) => <option key={preset} value={preset}>{LABELS[preset]}</option>);
 
+/** A stored grade (a default or a section look that is not neutral) keeps this panel open for editing. */
+const hasStoredGrade = (grade) => (grade?.preset && grade.preset !== 'neutral')
+  || (grade?.sections || []).some((section) => section.preset && section.preset !== 'neutral');
+
 /** Explicit render-time looks; no provider calls or changes to generated assets. */
 export default function GradePanel({ project, onSave }) {
   const composition = compositionDraft(project);
   if (!['composed', 'document', 'blender'].includes(composition.mode)) return null;
-  const grade = composition.grade || { preset: 'neutral', grain: MUSIC_VIDEO_GRADE_DEFAULT_GRAIN, sections: [] };
+  if (!hasStoredGrade(composition.grade)) {
+    return <p className="border-t border-port-border pt-3 text-xs text-port-text-muted">No render grade is set. Color and grain for the render are set in Film look below.</p>;
+  }
+  const grade = composition.grade;
   const save = (patch) => {
     const update = { composition: { ...composition, grade: { ...grade, ...patch } } };
     onSave(update);
