@@ -16,6 +16,7 @@ import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
 import { itemMediaHref, itemMediaThumb } from '../makingOfMedia.js';
 import { IMAGE_ACCEPT, readFileAsBase64, validateImageFile } from '../../../lib/fileUpload.js';
 import { formatCount, formatDateTime } from '../../../lib/formatters.js';
+import MediaImage from '../../MediaImage';
 
 import {
   createMusicVideoMakingOfPost,
@@ -431,7 +432,7 @@ export default function MakingOfStage({ board }) {
                       <button type="button" onClick={() => previewKey && openPreview?.(previewKey)}
                         aria-label={`Preview ${item.label || item.assetId}`}
                         className="relative block w-full overflow-hidden rounded border border-port-border bg-black aspect-video">
-                        <img src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
+                        <MediaImage thumbnail src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
                         <span className="port-media-overlay-strong absolute top-1 left-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px]">
                           {item.kind === 'video' ? <Film size={11} aria-hidden="true" /> : <ImageIcon size={11} aria-hidden="true" />}
                           {item.kind === 'reference' ? 'Reference' : item.kind}

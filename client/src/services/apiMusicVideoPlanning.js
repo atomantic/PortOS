@@ -98,8 +98,13 @@ export const syncMusicVideoTreatmentFromShotSheet = (id, body, options = {}) => 
 // animatic, a treatment, a storyboard. Every write resolves to `{ project, artifact }`.
 const devArtifactsPath = (id) => `/music-video/${encodeURIComponent(id)}/dev-artifacts`;
 // The served file (sandboxed HTML, Markdown as text, media). `version` null = current.
-export const musicVideoDevArtifactFileUrl = (id, artifactId, version = null) =>
-  `/api/music-video/${encodeURIComponent(id)}/dev-artifacts/${encodeURIComponent(artifactId)}/file${version ? `?version=${encodeURIComponent(version)}` : ''}`;
+// `{ size: 'thumb' }` asks for a small preview (image or video poster) for tiles.
+export const musicVideoDevArtifactFileUrl = (id, artifactId, version = null, { size = null } = {}) => {
+  const params = new URLSearchParams();
+  if (version) params.set('version', String(version));
+  if (size) params.set('size', size);
+  return `/api/music-video/${encodeURIComponent(id)}/dev-artifacts/${encodeURIComponent(artifactId)}/file${params.size ? `?${params}` : ''}`;
+};
 // `{ available, reason }`: whether this PortOS host can print sheets to PDF.
 export const getMusicVideoPdfExportAvailability = (options = {}) => request('/music-video/pdf-export/availability', options);
 // The HTML sheet printed to a PDF: `{ blob, filename }` with the server's file name; `version` null = current.
