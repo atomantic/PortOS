@@ -224,7 +224,7 @@ export function buildLayeredIntelligenceScheduleUpdate(baseline, current) {
  */
 export const LAYERED_RULES_LIMIT = 8000;
 
-export default function LayeredIntelligenceTab({ appId, li, onChange, providers, isPortos, loaded, error = false, onRetry }) {
+export default function LayeredIntelligenceTab({ appId, li, onChange, providers, isPortos, loaded, error = false, onRetry, handleGuardedLink }) {
   if (!loaded) {
     return <div className="text-sm text-gray-500">Loading Layered Intelligence config…</div>;
   }
@@ -420,7 +420,7 @@ export default function LayeredIntelligenceTab({ appId, li, onChange, providers,
                 </div>
               );
             })}
-            <p className="text-xs text-gray-500">File paths must be repo-relative — no leading <code>/</code> and no <code>..</code> segments. URLs must be http(s). Commands run in the app&apos;s repo directory.</p>
+            <p className="text-xs text-gray-500">File paths must be repo-relative — no leading <code>/</code> and no <code>..</code> segments. URLs must be http(s). Commands run in the app&apos;s repo directory. Unattended commands are limited to read-only inspection commands (no pipes, redirects or other shell operators) unless full-shell custom commands are enabled in <a href="/settings/security" onClick={handleGuardedLink?.('/settings/security')} className="underline hover:text-white">Settings → Security</a>.</p>
           </div>
         )}
       </div>

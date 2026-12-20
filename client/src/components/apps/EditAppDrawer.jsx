@@ -295,6 +295,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
               loaded={liLoaded}
               error={liError}
               onRetry={loadLayeredIntelligence}
+              handleGuardedLink={handleGuardedLink}
             />
           )}
 

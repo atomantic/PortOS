@@ -25,6 +25,7 @@ vi.mock('../../services/apiAuth.js', () => ({
 }));
 
 vi.mock('../ui/Toast');
+vi.mock('./ShellSourcesCard', () => ({ default: () => null }));
 
 const deferred = () => {
   let resolve;
