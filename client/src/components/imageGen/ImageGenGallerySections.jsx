@@ -19,7 +19,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
     hiddenError, hasMoreHidden, hiddenLoading, loadMoreHidden,
   } = gallery;
   const {
-    setPreview, handleRemix, handleSendToImage, sendToVideo, handleSendTo3d,
+    setPreview, handleRemix, handleSendToImage, handleSendToVideo, handleSendTo3d,
     handleDelete, handleCancelPendingDelete, pendingPeerNames, handleToggleHidden, getCardProps, toggleGalleryStar,
   } = cards;
 
@@ -148,7 +148,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
                     hideActions={verifyMode}
                     onRemix={!verifyMode ? handleRemix : undefined}
                     onSendToImage={!verifyMode ? handleSendToImage : undefined}
-                    onSendToVideo={!verifyMode ? sendToVideo : undefined}
+                    onSendToVideo={!verifyMode ? handleSendToVideo : undefined}
                     onSendTo3d={!verifyMode ? handleSendTo3d : undefined}
                     onDelete={!verifyMode ? handleDelete : undefined}
                     onCancelPendingDelete={!verifyMode ? handleCancelPendingDelete : undefined}
@@ -173,7 +173,7 @@ export default function ImageGenGallerySections({ gallery, cards }) {
             {showHidden && (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                 {hiddenGalleryItems.map((item) => (
-                  <MediaCard key={item.key} item={item} onPreview={setPreview} onRemix={handleRemix} onSendToImage={handleSendToImage} onSendToVideo={sendToVideo} onSendTo3d={handleSendTo3d} onDelete={handleDelete} onCancelPendingDelete={handleCancelPendingDelete} pendingPeerName={item.pendingDelete?.peerId ? pendingPeerNames?.[item.pendingDelete.peerId] : null} onToggleHidden={handleToggleHidden} {...getCardProps(item.key)} onToggleStar={toggleGalleryStar} />
+                  <MediaCard key={item.key} item={item} onPreview={setPreview} onRemix={handleRemix} onSendToImage={handleSendToImage} onSendToVideo={handleSendToVideo} onSendTo3d={handleSendTo3d} onDelete={handleDelete} onCancelPendingDelete={handleCancelPendingDelete} pendingPeerName={item.pendingDelete?.peerId ? pendingPeerNames?.[item.pendingDelete.peerId] : null} onToggleHidden={handleToggleHidden} {...getCardProps(item.key)} onToggleStar={toggleGalleryStar} />
                 ))}
               </div>
             )}

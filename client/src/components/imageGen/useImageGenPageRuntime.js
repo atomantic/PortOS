@@ -34,6 +34,7 @@ import { buildFormData, cancelImageGen, generateImageMultipart, getActiveImageJo
 import { listMediaJobs } from '../../services/apiMediaJobs.js';
 import { musicVideoFilingFields } from '../../lib/musicVideoFiling';
 import { filmFilingFields } from '../../lib/filmFiling';
+import useMediaPreviewActions from '../../hooks/useMediaPreviewActions';
 
 // The style presets folded into the prompt, recorded beside it on the render (#11317).
 const promptAdditionsField = (presets) => {
@@ -127,6 +128,7 @@ function useImageGenBackendRuntime() {
 
 export function useImageGenPageRuntime() {
   const navigate = useNavigate();
+  const { handleSendToVideo } = useMediaPreviewActions();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const continuity = continuityFields(searchParams);
@@ -615,17 +617,6 @@ export function useImageGenPageRuntime() {
     toast.success('Regenerating — the new image will appear when it finishes');
   };
 
-  const sendToVideo = useCallback((item) => {
-    const image = item?.raw || item;
-    if (!image?.filename) return;
-    const params = new URLSearchParams({ sourceImageFile: image.filename });
-    const sourcePrompt = image.prompt || image.metadata?.prompt;
-    const sourceNegative = image.negativePrompt || image.negative_prompt || image.metadata?.negativePrompt;
-    if (sourcePrompt) params.set('prompt', sourcePrompt);
-    if (sourceNegative) params.set('negativePrompt', sourceNegative);
-    navigate(`/media/video?${params}`);
-  }, [navigate]);
-
   const handleSendToImage = useCallback((item) => {
     const image = item?.raw || item;
     if (!image?.filename) return;
@@ -678,7 +669,7 @@ export function useImageGenPageRuntime() {
         setPreview: gallery.preview.set,
         handleRemix: actions.handleRemix,
         handleSendToImage,
-        sendToVideo,
+        handleSendToVideo,
         handleSendTo3d,
         handleDelete: gallery.actions.delete,
         handleCancelPendingDelete: gallery.actions.cancelPendingDelete,
@@ -696,7 +687,7 @@ export function useImageGenPageRuntime() {
         onPromptSaved: gallery.actions.promptSaved,
         onRemix: (item) => item?.raw && actions.handleRemix(item.raw),
         onSendToImage: (item) => item?.raw?.filename && handleSendToImage(item.raw),
-        onSendToVideo: (item) => item?.raw?.filename && sendToVideo(item.raw),
+        onSendToVideo: handleSendToVideo,
         onSendTo3d: (item) => item?.raw?.filename && handleSendTo3d(item.raw),
         onClean: (item) => gallery.actions.clean(item?.raw),
         onRegenerate: (item, options) => handleRegenerate(item?.raw, options),

@@ -11,6 +11,7 @@ import { cleanGalleryImage, extractLastFrame, removeImageWatermark } from '../se
 import { normalizeVideoTiling } from '../lib/videoTilingOptions';
 import { hydrateMediaItem } from '../components/media/mediaDetail';
 import { MUSIC_VIDEO_FILING_PARAM, musicVideoOf } from '../lib/musicVideoFiling';
+import { filmShotParamsOf } from '../lib/filmFiling';
 
 // Handoffs that copy a record's prompt/settings into a generator form read the
 // FULL record: a compact gallery item (#8292) only holds a prompt preview, so
@@ -52,9 +53,10 @@ function buildImageGenParams(item) {
 // start with that literal, and an item we never generated lands on a blank
 // prompt rather than a bogus one. The caller adds `sourceImageFile`, which is
 // the only thing that differs between the two. A clip made for a music video
-// hands the video on, so the next render lands in its collection too.
+// hands the video on, so the next render lands in its collection too, and a
+// still made for a Film shot hands the shot on, so the clip is filed as a take.
 function buildVideoGenParams(item) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams(filmShotParamsOf(item));
   if (musicVideoOf(item)) params.set(MUSIC_VIDEO_FILING_PARAM, musicVideoOf(item));
   if (item.prompt && item.prompt !== '(no prompt)') params.set('prompt', item.prompt);
   const neg = item.negativePrompt || item.raw?.negativePrompt || item.raw?.negative_prompt;

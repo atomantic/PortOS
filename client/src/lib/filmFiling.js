@@ -18,6 +18,13 @@ export function filmShotOf(searchParams) {
   return entries.every(([, value]) => value) ? Object.fromEntries(entries) : null;
 }
 
+/** The URL params that carry the Film shot a gallery item or history record was made for, if any. */
+export function filmShotParamsOf(item) {
+  const tag = (item?.raw || item)?.filmShot;
+  const entries = Object.entries(FILM_FILING_PARAMS).map(([key, param]) => [param, tag?.[key]]);
+  return entries.every(([, value]) => typeof value === 'string' && value) ? Object.fromEntries(entries) : {};
+}
+
 /** The request field that files a render onto the Film shot named in the URL. */
 export function filmFilingFields(searchParams) {
   const filmShot = filmShotOf(searchParams);
