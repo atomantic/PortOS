@@ -970,6 +970,8 @@ describe('Film changes made elsewhere', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Reload (discard mine)' }));
     await waitFor(() => expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument());
     expect(screen.getByText(/Saved in Writers Room/)).toBeInTheDocument();
+    // The reload refetches asynchronously: open the editor only once the new text has rendered.
+    await screen.findAllByText('A boat sinks.');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit shot pier' }));
     await waitFor(() => expect(screen.getByLabelText('Shot pier text').value).toContain('A boat sinks.'));
   });
