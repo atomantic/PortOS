@@ -7,6 +7,7 @@ import {
   updateExcerptNote,
   removeExcerptNote,
   projectExcerpts,
+  windowProblems,
 } from './excerpt.js';
 
 const project = (over = {}) => ({ id: 'mv-1', name: 'Example Video', ...over });
@@ -33,6 +34,14 @@ describe('startExcerptOnProject (#8986)', () => {
     const { project: withTwo } = startExcerptOnProject(withOne, { startSec: 5, endSec: 10 });
     expect(projectExcerpts(withTwo)).toHaveLength(2);
     expect(projectExcerpts(withTwo)[0]).toEqual(first);
+  });
+});
+
+describe('windowProblems (#24702)', () => {
+  it('keeps the shots the window plays and every untimed shot, which no window can play', () => {
+    const problems = [{ sceneId: 'a', kind: 'missing' }, { sceneId: 'far', kind: 'missing' }, { sceneId: 'loose', kind: 'untimed' }];
+    expect(windowProblems(problems, [{ sceneId: 'a' }])).toEqual([problems[0], problems[2]]);
+    expect(windowProblems(undefined, [])).toBeNull();
   });
 });
 

@@ -52,7 +52,8 @@ function findExcerpt(project, excerptId) {
 export function windowProblems(problems, sections) {
   if (!Array.isArray(problems)) return null;
   const played = new Set((sections || []).map((section) => section.sceneId));
-  return problems.filter((problem) => played.has(problem.sceneId));
+  // An untimed shot has no place on the song, so no window plays it: the draft names it anyway.
+  return problems.filter((problem) => problem.kind === 'untimed' || played.has(problem.sceneId));
 }
 
 /**

@@ -9,6 +9,11 @@
  * read it. A shot that had no picture when it was queued is tagged
  * `onlyWithoutTake`, so a picture that lands on it meanwhile is never joined by
  * a second, unasked-for take: the still then stays in the gallery only.
+ *
+ * A shot whose still is already queued or rendering is left out of the "without a picture"
+ * selection and refused per shot when named explicitly, so pressing the batch twice never
+ * renders (or bills) a shot twice. Failed stills are listed with their error, and the work's
+ * queued stills can be canceled and its failed ones retried as a group.
  */
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -25,6 +30,9 @@ import { estimateAgyImageCost, estimateGrokImagineCost } from '../../lib/modelPr
 import { buildFalImageRequest } from '../../lib/falImageModels.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 
+const MAX_STILL_ERROR_CHARS = 300;
+const STILL_ALREADY_RENDERING = 'already rendering';
+
 const fail = (message, status = 422, code = 'FILM_STILLS') => new ServerError(message, { status, code });
 
 /** The text a shot's still is rendered from: the director's saved prompt (#24564), else the script's own wording the shot panel starts from. */
@@ -36,10 +44,11 @@ function shotVisual(shot, saved) {
 /**
  * The shots a batch renders, each with the prompt the shot panel composes (`composeShotPrompt`),
  * its labelled additions (world style, title, place and cast) and the cast's reference sheets,
- * checked against the saved draft the panel read. `shotIds` absent means
- * every timed shot without a picture. A provisional shot has no SHOT note to file a take under.
+ * checked against the saved draft the panel read. `shotIds` absent means every timed shot
+ * without a picture that is not already rendering; a named shot that is already rendering
+ * comes back in `skipped` instead of `shots`. A provisional shot has no SHOT note to file a take under.
  */
-export function filmStillsPlan(work, body, input, { characters = [], places = [] } = {}) {
+export function filmStillsPlan(work, body, input, { characters = [], places = [], inFlight = new Set() } = {}) {
   const active = work.drafts?.find(draft => draft.id === work.activeDraftVersionId);
   if (active?.id !== input.draftVersionId || active.contentHash !== input.expectedContentHash
       || createHash('sha256').update(body).digest('hex') !== input.expectedContentHash) {
@@ -49,21 +58,28 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
   if (plan.issues.length) throw fail(plan.issues[0]);
   const stable = stableFilmShotIds(plan.scenes);
   let shots;
+  const skipped = [];
   if (input.shotIds) {
     const byId = new Map(plan.scenes.map(shot => [shot.sceneId, shot]));
-    shots = [...new Set(input.shotIds)].map((id) => {
+    const named = [...new Set(input.shotIds)].map((id) => {
       if (!byId.has(id)) throw fail(`Shot ${id} is no longer in the saved script.`, 409, 'FILM_STILLS_STALE');
       if (!stable.has(id)) throw fail(`Shot ${id} needs its own [[SHOT …]] note before a still can be filed under it.`);
       return byId.get(id);
     });
+    shots = named.filter((shot) => {
+      if (!inFlight.has(shot.sceneId)) return true;
+      skipped.push({ shotId: shot.sceneId, reason: STILL_ALREADY_RENDERING });
+      return false;
+    });
   } else {
-    shots = plan.scenes.filter(shot => stable.has(shot.sceneId) && !shot.takes.length);
+    shots = plan.scenes.filter(shot => stable.has(shot.sceneId) && !shot.takes.length && !inFlight.has(shot.sceneId));
   }
   const style = work.imageStyle?.prompt || '';
   return {
     draftId: active.id,
     frame: frameSize(active.finishing?.frame),
     negativePrompt: work.imageStyle?.negativePrompt || '',
+    skipped,
     shots: shots.map((shot) => {
       const visual = shotVisual(shot, active.finishing?.shots?.[shot.sceneId]?.prompt);
       const { prompt, additions, referenceFiles, references } = composeShotPrompt({
@@ -112,7 +128,8 @@ async function loadStillsInput(workId, input) {
   ]);
   const { manifest, body } = await getWorkWithBody(workId);
   const [characters, places, settings] = await Promise.all([listCharacters(workId), listPlaces(workId), getSettings()]);
-  const plan = filmStillsPlan(manifest, body, input, { characters, places });
+  const inFlight = new Set((await workStillJobs(workId)).filter(isInFlight).map(job => job.params.filmShot.shotId));
+  const plan = filmStillsPlan(manifest, body, input, { characters, places, inFlight });
   const target = await resolveStillsTarget(settings, input);
   return { plan, target, settings };
 }
@@ -168,7 +185,7 @@ export async function previewFilmStills(workId, input) {
   }));
   const usd = perImageUsd(target);
   return {
-    draftId: plan.draftId, mode: target.mode, model: target.model, count: shots.length,
+    draftId: plan.draftId, mode: target.mode, model: target.model, count: shots.length, skipped: plan.skipped,
     perImageUsd: usd, estimateUsd: usd === null ? null : Math.round(usd * shots.length * 10000) / 10000, shots,
   };
 }
@@ -176,7 +193,9 @@ export async function previewFilmStills(workId, input) {
 /** Queue one tagged still per shot. A batch that cannot fit the queue is refused before any still is queued. */
 export async function queueFilmStills(workId, input) {
   const { plan, target, settings } = await loadStillsInput(workId, input);
-  if (!plan.shots.length) throw fail('Every shot already has a picture.', 409, 'FILM_STILLS_EMPTY');
+  if (!plan.shots.length) {
+    throw fail(plan.skipped.length ? 'Every selected shot is already rendering.' : 'Every shot already has a picture or is rendering.', 409, 'FILM_STILLS_EMPTY');
+  }
   const [{ enqueueTaggedImage }, { assertMediaQueueRoom }, { partialBatchAdmissionError }] = await Promise.all([
     import('../catalog/catalogMediaRefinement.js'), import('../mediaJobQueue/index.js'), import('../mediaJobQueue/admission.js'),
   ]);
@@ -200,10 +219,75 @@ export async function queueFilmStills(workId, input) {
   return { draftId: plan.draftId, mode: target.mode, model: target.model, jobs };
 }
 
-/** Stills of this work still queued or rendering, so a reloaded page shows its spinners again. */
-export async function listFilmStillJobs(workId) {
+const isInFlight = job => job.status === 'queued' || job.status === 'running';
+const stillAt = job => String(job.completedAt || job.queuedAt || '');
+
+/** Every image job tagged with this work's `filmShot`, in any state the queue and its archive still hold. */
+async function workStillJobs(workId) {
   const { listJobs } = await import('../mediaJobQueue/index.js');
-  return listJobs({ kind: 'image' })
-    .filter(job => (job.status === 'queued' || job.status === 'running') && job.params?.filmShot?.workId === workId)
-    .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status }));
+  return listJobs({ kind: 'image' }).filter(job => job.params?.filmShot?.workId === workId);
+}
+
+/** The newest still job of each shot: a failure that a later still superseded is no longer the shot's state. */
+function newestPerShot(jobs) {
+  const newest = new Map();
+  for (const job of jobs) {
+    const held = newest.get(job.params.filmShot.shotId);
+    if (!held || stillAt(job) > stillAt(held)) newest.set(job.params.filmShot.shotId, job);
+  }
+  return [...newest.values()];
+}
+
+/**
+ * This work's stills: `jobs` still queued or rendering (so a reloaded page shows its spinners again) and
+ * `failed`, the newest failed or canceled still of each shot that has no newer one, with a bounded error.
+ */
+export async function listFilmStillJobs(workId) {
+  const jobs = await workStillJobs(workId);
+  return {
+    jobs: jobs.filter(isInFlight)
+      .map(job => ({ jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status })),
+    failed: newestPerShot(jobs).filter(job => job.status === 'failed' || job.status === 'canceled').map(job => ({
+      jobId: job.id, shotId: job.params.filmShot.shotId, draftId: job.params.filmShot.draftId, status: job.status,
+      error: typeof job.error === 'string' && job.error ? job.error.slice(0, MAX_STILL_ERROR_CHARS) : null,
+    })),
+  };
+}
+
+/** Cancel only this work's queued stills (running ones finish); the Render Queue's bulk cancel spans every project. */
+export async function cancelQueuedFilmStills(workId) {
+  const { cancelQueuedJobs } = await import('../mediaJobQueue/index.js');
+  return cancelQueuedJobs({ kind: 'image', match: job => job.params?.filmShot?.workId === workId });
+}
+
+/**
+ * Re-queue the newest failed (not canceled) still of each shot through the shared retry. A shot that
+ * has a picture now (the board offers a retry only for shots without one) or that left the script is skipped. Answers `{ retried, skipped, failed, jobs, reason? }`: `jobs` are the new queue entries, `failed`
+ * the retries the queue refused (`reason` is the first refusal), so one refusal never strands the rest.
+ */
+export async function retryFailedFilmStills(workId, { operatorHostControl = false } = {}) {
+  const [{ getWorkWithBody }, { retryMediaJob }] = await Promise.all([import('./local.js'), import('../mediaJobRetry/retryMediaJob.js')]);
+  const { body } = await getWorkWithBody(workId);
+  const shots = new Map(filmScript(body).scenes.map(shot => [shot.sceneId, shot]));
+  const out = { retried: 0, skipped: 0, failed: 0, jobs: [] };
+  let reason = null;
+  for (const job of newestPerShot(await workStillJobs(workId))) {
+    if (job.status !== 'failed') continue;
+    const { shotId } = job.params.filmShot;
+    const shot = shots.get(shotId);
+    if (!shot || shot.takes.length) {
+      out.skipped += 1;
+      continue;
+    }
+    try {
+      const result = await retryMediaJob(job, {}, { operatorHostControl });
+      out.jobs.push({ jobId: result.jobId, shotId, retriedFrom: job.id });
+      out.retried += 1;
+    } catch (err) {
+      console.log(`⚠️ film stills retry-failed ${workId}/${shotId} skipped: ${err.message}`);
+      reason ??= err.message;
+      out.failed += 1;
+    }
+  }
+  return { ...out, ...(reason ? { reason } : {}) };
 }

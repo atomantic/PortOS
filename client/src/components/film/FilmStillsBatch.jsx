@@ -4,12 +4,17 @@
 // **Render** is pressed.
 
 import { useEffect, useMemo, useState } from 'react';
-import { formatUsd, plural } from '../../lib/formatters.js';
+import { formatCount, formatUsd, plural } from '../../lib/formatters.js';
 import { modeLabel } from '../../lib/imageGenBackends';
-import { previewFilmStills, queueFilmStills } from '../../services/apiWritersRoom';
+import { cancelQueuedFilmStills, previewFilmStills, queueFilmStills, retryFailedFilmStills } from '../../services/apiWritersRoom';
 import RecordRenderPinRow from '../imageGen/RecordRenderPinRow';
 import SentPromptPanel from '../media/SentPromptPanel';
+import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import toast from '../ui/Toast';
+import { failedStillShots } from './filmTakes.js';
+
+const NO_RENDERING = new Set();
+const NO_FAILED = new Map();
 
 const NO_PIN = { imageMode: null, imageModelId: null };
 const SKIPPED_WHY = { missing: 'the file is not in the gallery', unsupported: 'this renderer takes no more reference images' };
@@ -47,15 +52,20 @@ function StillRow({ shot, onOpenShot }) {
  * `scenes` are the plan's shots, `stableIds` the ones with their own SHOT note (a take can only be
  * filed under those), `revision` the saved draft `{ id, contentHash }`. `blocked` names why the batch
  * is unavailable (unsaved text). `onQueued(jobs)` receives `[{ jobId, shotId }]`; `onOpenShot(shot)` selects a shot.
+ * `rendering` is the set of shots with a queued or running still, `failed` the failed stills by shot id
+ * (from `useFilmStillJobs`) and `loadError` why that list could not be read.
  */
-export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot }) {
+export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot, rendering = NO_RENDERING, failed = NO_FAILED, loadError = null }) {
   const [open, setOpen] = useState(null);
   const [picked, setPicked] = useState(() => new Set());
   const [pin, setPin] = useState(NO_PIN);
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [busy, setBusy] = useState(null);
   const eligible = useMemo(() => scenes.filter((shot) => stableIds.has(shot.sceneId)), [scenes, stableIds]);
-  const missingCount = eligible.filter((shot) => !shot.takes.length).length;
+  const missingCount = eligible.filter((shot) => !shot.takes.length && !rendering.has(shot.sceneId)).length;
+  const failedShots = useMemo(() => failedStillShots(scenes, rendering, failed), [scenes, rendering, failed]);
   const shotIds = open === 'selected' ? eligible.filter((shot) => picked.has(shot.sceneId)).map((shot) => shot.sceneId) : null;
   const shotKey = shotIds?.join('\n') ?? '';
   const input = useMemo(() => (revision?.id && revision.contentHash ? {
@@ -88,11 +98,32 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
       toast.success(`Queued ${plural(result.jobs.length, 'still')}`);
       close();
     } catch (error) {
+      // A batch the queue only partly admitted keeps rendering what it admitted: show those spinners with the refusal.
+      if (error.context?.jobs?.length) onQueued(error.context.jobs);
       setPreview((previous) => ({ ...previous, error: error.message || 'Could not queue the stills' }));
     } finally {
       setSubmitting(false);
     }
   };
+  // The request layer toasts a refusal; the queue's push events then settle what was canceled.
+  const run = async (action, work) => {
+    setConfirmCancel(false);
+    setBusy(action);
+    await work().catch(() => {});
+    setBusy(null);
+  };
+  const cancelQueued = () => run('cancel', async () => {
+    const { canceled } = await cancelQueuedFilmStills(workId);
+    toast.success(`Canceled ${plural(canceled, 'queued still')}`);
+  });
+  const retryFailed = () => run('retry', async () => {
+    const { retried, skipped, failed: refused, reason, jobs } = await retryFailedFilmStills(workId);
+    onQueued(jobs);
+    const parts = [`Retrying ${plural(retried, 'still')}`];
+    if (skipped > 0) parts.push(`${formatCount(skipped)} skipped (already has a picture or left the script)`);
+    if (refused > 0) parts.push(`${formatCount(refused)} could not be queued${reason ? ` (${reason})` : ''}`);
+    (refused > 0 ? toast.error : toast.success)(parts.join(' · '));
+  });
   const toggle = (id) => setPicked((previous) => {
     const next = new Set(previous);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -117,6 +148,25 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
           Selected shots…
         </button>
       </div>
+      {loadError && <p role="alert" className="mt-1 text-[11px] text-port-error">Could not read the stills in the render queue: {loadError}</p>}
+      {(rendering.size > 0 || failedShots.size > 0) && (
+        <div role="status" aria-label="Stills in the queue" className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
+          <span className="min-w-0 break-words">
+            {[rendering.size > 0 && `${formatCount(rendering.size)} rendering`, failedShots.size > 0 && `${formatCount(failedShots.size)} failed`].filter(Boolean).join(' · ')}
+          </span>
+          {failedShots.size > 0 && (
+            <button type="button" className="port-studio-btn" disabled={busy !== null} onClick={retryFailed}>
+              {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
+            </button>
+          )}
+          {confirmCancel ? (
+            <ConfirmButtonPair prompt={`Cancel the queued stills (${formatCount(rendering.size)} rendering or waiting)?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
+              onConfirm={cancelQueued} onCancel={() => setConfirmCancel(false)} />
+          ) : rendering.size > 0 && (
+            <button type="button" className="port-studio-btn text-port-warning" disabled={busy !== null} onClick={() => setConfirmCancel(true)}>Cancel queued</button>
+          )}
+        </div>
+      )}
       {blocked && <p className="mt-1 text-[11px] text-port-text-muted">{blocked}</p>}
       {open && !blocked && (
         <section aria-label="Render stills" className="mt-1.5 space-y-2 rounded border border-port-border bg-port-bg/40 p-2">
@@ -129,7 +179,9 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
                 <label key={shot.sceneId} className="flex min-h-7 items-center gap-2 text-xs pointer-coarse:min-h-11">
                   <input type="checkbox" checked={picked.has(shot.sceneId)} onChange={() => toggle(shot.sceneId)} />
                   <span className="min-w-0 truncate"><strong>{shot.sceneId}</strong> · {shot.direction || shot.heading}</span>
-                  <span className="ml-auto shrink-0 text-[10px] text-port-text-muted">{plural(shot.takes.length, 'take')}</span>
+                  <span className="ml-auto shrink-0 text-[10px] text-port-text-muted">
+                    {rendering.has(shot.sceneId) ? 'Rendering' : plural(shot.takes.length, 'take')}
+                  </span>
                 </label>
               ))}
             </fieldset>
@@ -143,7 +195,12 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
             <p role="status" className="text-xs text-port-text">
               {data.count
                 ? `Render ${plural(data.count, 'still')} on ${renderer}. ${data.estimateUsd === null ? 'No price estimate for this renderer.' : `About ${formatUsd(data.estimateUsd)}.`}`
-                : 'Every shot already has a picture.'}
+                : 'Every shot already has a picture or is rendering.'}
+            </p>
+          )}
+          {data?.skipped?.length > 0 && (
+            <p role="status" className="text-xs text-port-text-muted">
+              Skipped: {data.skipped.map((item) => `${item.shotId} (${item.reason})`).join(', ')}.
             </p>
           )}
           {preview.error && <p role="alert" className="text-xs text-port-error">{preview.error}</p>}

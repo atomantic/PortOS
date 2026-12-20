@@ -5,6 +5,9 @@ describe('creativeProjectPhase', () => {
   it.each([
     ['music-video', { runAwaiting: true }, 'waiting-on-you'],
     ['music-video', { runAwaiting: false }, 'active'],
+    ['music-video', { runInterrupted: true, runAwaiting: false }, 'waiting-on-you'],
+    ['music-video', { runInterrupted: true, isCompleted: true }, 'done'],
+    ['music-video', { runInterrupted: true, libraryArchived: true }, 'parked'],
     ['music-video', { isCompleted: true, runAwaiting: true }, 'done'],
     ['music-video', { libraryArchived: true }, 'parked'],
     ['creative-director', { status: 'paused' }, 'waiting-on-you'],
@@ -24,6 +27,8 @@ describe('creativeProjectPhase', () => {
 describe('creativeProjectStatusLabel and path', () => {
   it('labels a Music Video by stage and the others by status', () => {
     expect(creativeProjectStatusLabel('music-video', { stage: 'cast-sets' })).toBe('Look');
+    expect(creativeProjectStatusLabel('music-video', { stage: 'cast-sets', runInterrupted: true })).toBe('Run interrupted · Look');
+    expect(creativeProjectStatusLabel('music-video', { runInterrupted: true })).toBe('Run interrupted');
     expect(creativeProjectStatusLabel('film', { status: 'revision' })).toBe('Revision');
     expect(creativeProjectStatusLabel('creative-director', { status: 'paused' })).toBe('Paused');
   });

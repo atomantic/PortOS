@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
+import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
@@ -53,11 +54,12 @@ export function filmChapterCutPlan(work, body, input, history) {
     if (!take.video) return { type: 'still', assetKind: 'images', assetFile: filename, durationSec, ...shotLook(active.finishing, shot) };
     const entry = byFilename.get(filename);
     if (!entry) throw invalid(`Shot ${shot.sceneId} needs its first video take in Media History.`);
+    const { clipStartSec: inSec = 0, clipVolume: volume = 0 } = cleanShotFinishing(active.finishing?.shots?.[shot.sceneId]) ?? {};
     const available = historySourceDuration(entry);
-    if (available !== null && available + 0.001 < durationSec) {
+    if (available !== null && available + 0.001 < inSec + durationSec) {
       throw invalid(`Shot ${shot.sceneId} is longer than its video take. Shorten the shot or choose a longer saved take first.`);
     }
-    return { type: 'clip', clipId: entry.id, inSec: 0, outSec: durationSec, ...shotLook(active.finishing, shot) };
+    return { type: 'clip', clipId: entry.id, inSec: rounded(inSec), outSec: rounded(inSec + durationSec), volume, ...shotLook(active.finishing, shot) };
   });
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
