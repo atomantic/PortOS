@@ -41,10 +41,10 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
-import { shotChoices } from './filmTakes.js';
+import { shotChoices, shotPosters } from './filmTakes.js';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import useFilmStillJobs from './useFilmStillJobs.js';
-import { FILM_SHOT_STATUSES, filmScript, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
+import { FILM_SHOT_STATUSES, filmDefaultTake, filmScript, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -493,7 +493,7 @@ function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, on
             ))}
           </div>
         )}
-        {take && !take.file && take.filename && onUseDefault && take.src !== shot.takes[0]?.src && (
+        {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
           <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
         )}
         {take?.file && onKeep && (
@@ -635,18 +635,7 @@ export default function FilmWorkspace({
   const src = take?.file ? localUrl : take?.src;
 
   // Map each shot to its still image for Timeline strips, EffectThumb previews, WipeOverlay, CutEffectOverlay and FilmLookPreview.
-  const posters = useMemo(() => {
-    const map = new Map();
-    for (const scene of plan.scenes) {
-      if (shot && scene.sceneId === shot.sceneId && take && !take.video && src) {
-        map.set(scene.sceneId, src);
-        continue;
-      }
-      const still = (scene.takes || []).find((item) => !item.video && item.src);
-      if (still) map.set(scene.sceneId, still.src);
-    }
-    return map;
-  }, [plan.scenes, shot, take, src]);
+  const posters = useMemo(() => shotPosters(plan.scenes, shot, take, src), [plan.scenes, shot, take, src]);
 
   const activeStageLook = useMemo(
     () => (shot ? shotFilmLook(filmProject, shot) : null),

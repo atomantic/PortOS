@@ -9,6 +9,7 @@
  */
 
 import { frameSize } from '../../../server/lib/film/filmFrame.js';
+import { filmDefaultTake } from '../../../server/lib/film/filmScript.js';
 
 export const FILM_FILING_PARAMS = Object.freeze({ workId: 'film', draftId: 'filmDraft', shotId: 'filmShot' });
 
@@ -40,7 +41,7 @@ export function filmGeneratorPath(kind, workId, draftId, shot, frame) {
     params.set(FILM_FILING_PARAMS.workId, workId);
     params.set(FILM_FILING_PARAMS.draftId, draftId);
     params.set(FILM_FILING_PARAMS.shotId, shot.sceneId);
-    const still = kind === 'video' ? shot.takes.find(item => !item.video && item.review !== 'rejected') : null;
+    const still = kind === 'video' ? filmDefaultTake(shot, { kind: 'still' }) : null;
     if (still) params.set('sourceImageFile', still.filename);
   }
   return `/media/${kind}?${params}`;

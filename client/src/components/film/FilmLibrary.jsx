@@ -10,7 +10,7 @@ import useCancelableDebounce from '../../hooks/useCancelableDebounce';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
-import { filmScript, filmShotStatus } from '../../lib/filmScript.js';
+import { filmDefaultTake, filmScript, filmShotStatus } from '../../lib/filmScript.js';
 import { formatDateShort, formatDurationSec, plural, formatCount } from '../../lib/formatters';
 import { safeReadJsonStorage } from '../../lib/safeStorage.js';
 
@@ -45,7 +45,7 @@ function FeaturedFilm({ work, resume }) {
   const linked = shots.filter(item => item.takes.length);
   const resumeShot = resume?.draft && resume.draft === data?.activeDraftVersionId && shots.find(item => item.sceneId === resume.shot);
   const posters = linked.flatMap(item => {
-    const still = item.takes.find(take => !take.video && take.review !== 'rejected' && !failed.includes(take.src));
+    const still = filmDefaultTake({ takes: item.takes.filter(take => !failed.includes(take.src)) }, { kind: 'still' });
     return still ? [{ ...still, id: item.sceneId }] : [];
   });
   const poster = posters.find(item => item.id === cover) || posters.find(item => item.id === resumeShot?.sceneId) || posters[0];

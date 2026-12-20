@@ -90,3 +90,18 @@ it('gives the cut the film frame as its canvas, defaulting to 16:9 at 1080 and s
   expect(cut({ revision: 'f', frame: { aspect: '9:16', height: 720 } }).canvas).toEqual({ width: 406, height: 720 });
   expect(cut({ revision: 'f', frame: { aspect: '2.39:1', height: 1080 } }).canvas).toEqual({ width: 2582, height: 1080 });
 });
+
+it('cuts the first take that is not rejected and refuses a shot whose takes are all rejected', () => {
+  const rejected = [
+    'INT. ROOM', '[[SHOT room 3s]]', '[[TAKE walk.mp4 | Walk | rejected]]', '[[TAKE room.png]]', 'Ready.',
+  ].join('\n');
+  const plan = (text) => filmChapterCutPlan(
+    { ...work, drafts: [{ ...draft, contentHash: createHash('sha256').update(text).digest('hex') }] },
+    text,
+    { ...snapshot, contentHash: createHash('sha256').update(text).digest('hex'), target: 'film' },
+    history,
+  );
+  expect(plan(rejected).segments).toMatchObject([{ type: 'still', assetFile: 'room.png', durationSec: 3 }]);
+  expect(() => plan(rejected.replace('[[TAKE room.png]]', '[[TAKE room.png | Room | rejected]]')))
+    .toThrow('Shot room has only rejected takes. Approve one or add a take.');
+});
