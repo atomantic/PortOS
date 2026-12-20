@@ -114,6 +114,27 @@ describe.skipIf(!ready)('Production persisted public boundary', () => {
     expect((await get(`/projects/${project.id}/history`)).body.items.some(run => run.status === 'interrupted' && run.data.executed === false)).toBe(true);
   });
 
+  it('lists films only, most recently edited first, with the filtered total and no cursor', async () => {
+    const filmIds = [randomUUID(), randomUUID()];
+    const packageId = randomUUID();
+    await query(`INSERT INTO code_animation_projects (id, title, data, created_at, updated_at) VALUES
+      ($1, 'recent-old-film', '{"kind":"film"}', '2001-01-01T00:00:00Z', '9100-01-02T00:00:00Z'),
+      ($2, 'recent-new-film', '{"kind":"film"}', '2001-01-01T00:00:00Z', '9100-01-04T00:00:00Z'),
+      ($3, 'recent-package', '{}', '2001-01-01T00:00:00Z', '9100-01-05T00:00:00Z')`, [...filmIds, packageId]);
+    ids.push(...filmIds, packageId);
+
+    const page = await get('/projects?kind=film&sort=updated&limit=1');
+    expect(page.status).toBe(200);
+    expect(page.body.items.map(item => item.id)).toEqual([filmIds[1]]);
+    expect(page.body.items[0]).toMatchObject({ kind: 'film', title: 'recent-new-film' });
+    expect(page.body.total).toBeGreaterThanOrEqual(2);
+    expect(page.body.nextCursor).toBeNull();
+    const filmsOnly = await get('/projects?kind=film&limit=100');
+    expect(filmsOnly.body.items.every(item => item.kind === 'film')).toBe(true);
+    expect(filmsOnly.body.total).toBe(page.body.total);
+    expect((await get(`/projects?sort=updated&cursor=${encodeURIComponent('abc')}`)).status).toBe(400);
+  });
+
   it('keeps keyset page boundaries stable when newer projects and runs arrive between requests', async () => {
     const project = await create();
     const projectIds = [randomUUID(), randomUUID(), randomUUID()];

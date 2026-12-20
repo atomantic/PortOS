@@ -56,6 +56,16 @@ describe('resolveThreadRefs — hydration', () => {
     });
   });
 
+  it.each([
+    ['code-animation-film', 'code_animation_projects', "COALESCE(data->>'kind', 'package') = 'film'", '/code-animation/production/films/p1/shots'],
+    ['story-builder', 'story_builder_sessions', 'deleted = FALSE', '/story-builder/p1'],
+  ])('hydrates a %s ref from its own table, filtered to live targets', async (kind, table, liveClause, url) => {
+    query.mockResolvedValue({ rows: [{ title: 'Salt Run' }] });
+    const [ref] = await resolveThreadRefs([{ kind, id: 'p1' }]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining(`FROM ${table} WHERE id = $1 AND ${liveClause}`), ['p1']);
+    expect(ref).toMatchObject({ label: 'Salt Run', url, state: 'live', resolved: true });
+  });
+
   it('hydrates a service-backed ref through its lazy import', async () => {
     getAppById.mockResolvedValue({ id: 'app-1', name: 'PortOS' });
     const [ref] = await resolveThreadRefs([{ kind: 'app', id: 'app-1' }]);

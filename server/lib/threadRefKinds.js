@@ -35,6 +35,8 @@ export const THREAD_REF_KINDS = Object.freeze({
   work: { label: 'Works', external: false, navPath: '/writers-room', basePath: '/writers-room/works', segment: true },
   fableloom: { label: 'FableLoom', external: false, navPath: '/fableloom', segment: true },
   storyboard: { label: 'Storyboards', external: false, navPath: '/storyboards', segment: true },
+  'code-animation-film': { label: 'Code Animation films', external: false, navPath: '/code-animation/production', basePath: '/code-animation/production/films', segment: true, suffix: '/shots' },
+  'story-builder': { label: 'Story Builder', external: false, navPath: '/story-builder', segment: true },
   'voice-profile': { label: 'Voice Studio', external: false, navPath: '/voices', segment: true },
 
   // ─── Other PortOS records ────────────────────────────────────────────────

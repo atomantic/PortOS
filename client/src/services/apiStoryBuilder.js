@@ -3,7 +3,7 @@
  * toggle + reconcile).
  */
 
-import { request } from './apiCore.js';
+import { request, queryString } from './apiCore.js';
 
 // Unified Story Builder — conductor API. Mirrors apiImporter.js. The server is
 // the single source of truth for the step manifest (GET /story-builder/steps),
@@ -12,6 +12,11 @@ import { request } from './apiCore.js';
 export const getStoryBuilderSteps = (options = {}) => request('/story-builder/steps', options);
 
 export const listStorySessions = (options = {}) => request('/story-builder', options);
+
+// A bounded page of sessions, newest edit first: `{ items, total, limit, offset }`. `status: 'in-progress'` drops
+// finished sessions (every step locked) before paging, so `total` counts only the sessions still being worked on.
+export const listStorySessionsPage = ({ limit, offset, status } = {}, options = {}) =>
+  request(`/story-builder${queryString({ limit, offset, status })}`, options);
 
 export const getStorySession = (id, options = {}) => request(`/story-builder/${encodeURIComponent(id)}`, options);
 

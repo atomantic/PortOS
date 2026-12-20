@@ -5,6 +5,7 @@
 import { z } from '../schema/index.js';
 import { STEP_IDS as STORY_STEP_IDS } from './storyBuilderSteps.js';
 import { emptyToUndefined } from '../zodCompat.js';
+import { paginationQuerySchema } from '../queryValidation.js';
 
 // =============================================================================
 // UNIFIED STORY BUILDER SCHEMAS
@@ -15,6 +16,9 @@ import { emptyToUndefined } from '../zodCompat.js';
 
 const storyProviderField = z.preprocess(emptyToUndefined, z.string().trim().max(120).optional());
 const storyModelField = z.preprocess(emptyToUndefined, z.string().trim().max(200).optional());
+
+// GET /api/story-builder: the lenient `?limit=&offset=` page plus an in-progress filter (finished sessions have every step locked).
+export const storySessionListQuerySchema = paginationQuerySchema.extend({ status: z.enum(['in-progress']).optional() });
 
 export const storySessionCreateSchema = z.object({
   title: z.string().trim().min(1).max(200),

@@ -1,6 +1,6 @@
 /** Client API for Pipeline series, issues, volumes, arc planning, and exports. */
 
-import { request, rawFetch } from './apiCore.js';
+import { request, rawFetch, queryString } from './apiCore.js';
 import { fetchExportDownload } from './apiDownload.js';
 
 export const getPipelineConfig = (options = {}) => request('/pipeline/config', options);
@@ -74,6 +74,10 @@ export { TITLE_LOGO_MAX as SERIES_TITLE_LOGO_MAX } from '../../../server/lib/sto
 // ---- Issues ----
 export const listPipelineIssues = (seriesId, options = {}) =>
   request(`/pipeline/series/${encodeURIComponent(seriesId)}/issues`, options);
+
+// The most recently edited issues across every series, `{ items, total }`; `status` is a comma list of issue statuses.
+export const listRecentPipelineIssues = ({ limit, status } = {}, options = {}) =>
+  request(`/pipeline/issues${queryString({ sort: 'updated', limit, status })}`, options);
 
 export const createPipelineIssue = (seriesId, data, options = {}) =>
   request(`/pipeline/series/${encodeURIComponent(seriesId)}/issues`, {

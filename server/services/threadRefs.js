@@ -64,6 +64,9 @@ const DB_REF_TABLES = Object.freeze({
   work: { table: 'writers_room_works', titleExpr: 'title', liveClause: 'deleted = FALSE' },
   fableloom: { table: 'fableloom_stories', titleExpr: 'name', liveClause: 'deleted = FALSE' },
   storyboard: { table: 'storyboards', titleExpr: 'name', liveClause: 'deleted = FALSE' },
+  // Code Animation keeps films and source-package projects in one table; only a film is a creative project here, and the table hard-deletes.
+  'code-animation-film': { table: 'code_animation_projects', titleExpr: "NULLIF(title, '')", liveClause: "COALESCE(data->>'kind', 'package') = 'film'" },
+  'story-builder': { table: 'story_builder_sessions', titleExpr: "NULLIF(data->>'title', '')", liveClause: 'deleted = FALSE' },
   'voice-profile': { table: 'voice_profiles', titleExpr: "data->>'name'", liveClause: "approval_status <> 'retired'" },
   'creative-director': { table: 'creative_director_projects', titleExpr: "NULLIF(data->>'title', '')", liveClause: 'deleted = FALSE' },
   'music-video': { table: 'music_video_projects', titleExpr: "NULLIF(data->>'name', '')", liveClause: 'deleted = FALSE' },
