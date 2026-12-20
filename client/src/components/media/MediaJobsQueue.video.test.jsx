@@ -15,8 +15,8 @@ const runMediaJobNow = vi.fn();
 const deleteFailedCanceledMediaJobs = vi.fn();
 const retryMediaJob = vi.fn();
 const previewMediaJobRetry = vi.fn();
-const resumeMediaVideoHold = vi.fn();
-const listMediaVideoHolds = vi.fn();
+const resumeMediaHold = vi.fn();
+const listMediaHolds = vi.fn();
 const bypassMediaJobGpuQuietHours = vi.fn();
 const getGpuQuietHours = vi.fn();
 vi.mock('../../services/apiMediaJobs.js', () => ({
@@ -29,8 +29,8 @@ vi.mock('../../services/apiMediaJobs.js', () => ({
   previewMediaJobRetry: (...a) => previewMediaJobRetry(...a),
   runMediaJobNow: (...a) => runMediaJobNow(...a),
   bypassMediaJobGpuQuietHours: (...args) => bypassMediaJobGpuQuietHours(...args),
-  resumeMediaVideoHold: (...a) => resumeMediaVideoHold(...a),
-  listMediaVideoHolds: (...a) => listMediaVideoHolds(...a),
+  resumeMediaHold: (...a) => resumeMediaHold(...a),
+  listMediaHolds: (...a) => listMediaHolds(...a),
 }));
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
@@ -108,8 +108,8 @@ beforeEach(() => {
   toast.mockClear();
   toast.success.mockClear();
   toast.error.mockClear();
-  listMediaVideoHolds.mockReset().mockResolvedValue([]);
-  resumeMediaVideoHold.mockReset();
+  listMediaHolds.mockReset().mockResolvedValue([]);
+  resumeMediaHold.mockReset();
   retryMediaJob.mockReset();
   retryMediaJob.mockResolvedValue({ jobId: 'new-job-1234' });
   getVideoGenModelContext.mockReset();
@@ -506,25 +506,25 @@ describe('MediaJobsQueue — video retry memory mode (#10742)', () => {
 describe('MediaJobsQueue — local video holds', () => {
   it('makes the scope of damaged-hold recovery explicit before resuming', async () => {
     listQueueMediaJobs.mockResolvedValue([]);
-    listMediaVideoHolds.mockResolvedValue([{ id: 'recovery-hold', scope: 'local-video', modelId: '*', runtime: '*',
+    listMediaHolds.mockResolvedValue([{ id: 'recovery-hold', scope: 'local-video', modelId: '*', runtime: '*',
       cause: 'Saved video holds are damaged.', heldJobCount: 0 }]);
     const user = userEvent.setup();
     render(<MediaJobsQueue kind="video" />);
     expect(await screen.findByText('All local video')).toBeInTheDocument();
     expect(screen.queryByText(/Three matching failures/)).not.toBeInTheDocument();
-    resumeMediaVideoHold.mockResolvedValue({ resumed: true });
-    listMediaVideoHolds.mockResolvedValue([]);
+    resumeMediaHold.mockResolvedValue({ resumed: true });
+    listMediaHolds.mockResolvedValue([]);
     await user.click(screen.getByRole('button', { name: 'Resume all local video' }));
     await waitFor(() => expect(screen.queryByText('All local video')).not.toBeInTheDocument());
-    expect(resumeMediaVideoHold).toHaveBeenCalledWith('recovery-hold', { silent: true });
+    expect(resumeMediaHold).toHaveBeenCalledWith('recovery-hold', { silent: true });
   });
 
   it('retains held state on a failed resume and clears it only after a successful response', async () => {
     const hold = { id: 'example-hold', modelId: 'example-mlx', runtime: 'mlx_video', cause: 'Shader compilation failed', heldJobCount: 2 };
     const jobs = ['held-1', 'held-2'].map((id) => ({ id, kind: 'video', status: 'queued', hold, params: {} }));
     listQueueMediaJobs.mockResolvedValue(jobs);
-    listMediaVideoHolds.mockResolvedValue([hold]);
-    resumeMediaVideoHold.mockRejectedValueOnce(new Error('Resume unavailable'));
+    listMediaHolds.mockResolvedValue([hold]);
+    resumeMediaHold.mockRejectedValueOnce(new Error('Resume unavailable'));
     const user = userEvent.setup();
     render(<MediaJobsQueue kind="video" />);
     expect(await screen.findByText('2 video jobs held')).toBeInTheDocument();
@@ -533,30 +533,30 @@ describe('MediaJobsQueue — local video holds', () => {
     await findEnabledByRole('button', { name: 'Resume' });
     expect(screen.getByText('2 video jobs held')).toBeInTheDocument();
     let finishResume;
-    resumeMediaVideoHold.mockImplementationOnce(() => new Promise((resolve) => { finishResume = resolve; }));
+    resumeMediaHold.mockImplementationOnce(() => new Promise((resolve) => { finishResume = resolve; }));
     await user.click(screen.getByRole('button', { name: 'Resume' }));
     expect(screen.getByRole('button', { name: 'Resuming…' })).toBeDisabled();
     expect(screen.getByText('2 video jobs held')).toBeInTheDocument();
     listQueueMediaJobs.mockResolvedValue(jobs.map((job) => ({ ...job, hold: undefined })));
-    listMediaVideoHolds.mockResolvedValue([]);
+    listMediaHolds.mockResolvedValue([]);
     await act(async () => { finishResume({ resumed: true }); });
     await waitFor(() => expect(screen.queryByText('2 video jobs held')).not.toBeInTheDocument());
-    expect(resumeMediaVideoHold).toHaveBeenLastCalledWith('example-hold', { silent: true });
+    expect(resumeMediaHold).toHaveBeenLastCalledWith('example-hold', { silent: true });
     expect(retryMediaJob).not.toHaveBeenCalled();
   });
 
   it('offers resume for an active hold after all retained jobs were canceled', async () => {
     listQueueMediaJobs.mockResolvedValue([]);
-    listMediaVideoHolds.mockResolvedValue([{ id: 'empty-hold', modelId: 'example-mlx', runtime: 'mlx_video',
+    listMediaHolds.mockResolvedValue([{ id: 'empty-hold', modelId: 'example-mlx', runtime: 'mlx_video',
       cause: 'Shader compilation failed', heldJobCount: 0 }]);
     const user = userEvent.setup();
     render(<MediaJobsQueue kind="video" />);
     expect(await screen.findByText('0 video jobs held')).toBeInTheDocument();
-    resumeMediaVideoHold.mockResolvedValue({ resumed: true });
-    listMediaVideoHolds.mockResolvedValue([]);
+    resumeMediaHold.mockResolvedValue({ resumed: true });
+    listMediaHolds.mockResolvedValue([]);
     await user.click(screen.getByRole('button', { name: 'Resume' }));
     await waitFor(() => expect(screen.queryByText('0 video jobs held')).not.toBeInTheDocument());
-    expect(resumeMediaVideoHold).toHaveBeenCalledWith('empty-hold', { silent: true });
+    expect(resumeMediaHold).toHaveBeenCalledWith('empty-hold', { silent: true });
     expect(retryMediaJob).not.toHaveBeenCalled();
   });
 });
@@ -709,25 +709,49 @@ describe('MediaJobsQueue — hosted provider lane holds', () => {
 
   it('shows the lane, its failure class and a Resume that clears it in the Render Queue', async () => {
     listQueueMediaJobs.mockResolvedValue([]);
-    listMediaVideoHolds.mockResolvedValue([laneHold]);
+    listMediaHolds.mockResolvedValue([laneHold]);
     const user = userEvent.setup();
     render(<MediaJobsQueue />);
     expect(await screen.findByText('2 grok image jobs held')).toBeInTheDocument();
     expect(screen.getByText('Provider tool unavailable')).toBeInTheDocument();
     expect(screen.getByText('image_edit tool is not available')).toBeInTheDocument();
     expect(screen.getByText(/Repair the provider, then resume/)).toBeInTheDocument();
-    resumeMediaVideoHold.mockResolvedValue({ resumed: true });
-    listMediaVideoHolds.mockResolvedValue([]);
+    resumeMediaHold.mockResolvedValue({ resumed: true });
+    listMediaHolds.mockResolvedValue([]);
     await user.click(screen.getByRole('button', { name: 'Resume' }));
     await waitFor(() => expect(screen.queryByText('2 grok image jobs held')).not.toBeInTheDocument());
-    expect(resumeMediaVideoHold).toHaveBeenCalledWith('grok-image-hold', { silent: true });
+    expect(resumeMediaHold).toHaveBeenCalledWith('grok-image-hold', { silent: true });
   });
 
   it('keeps another kind\'s lane hold out of the video queue but shows its own', async () => {
     listQueueMediaJobs.mockResolvedValue([]);
-    listMediaVideoHolds.mockResolvedValue([laneHold, { ...laneHold, id: 'grok-video-hold', lane: 'cloud:video:grok', kind: 'video', heldJobCount: 1 }]);
+    listMediaHolds.mockResolvedValue([laneHold, { ...laneHold, id: 'grok-video-hold', lane: 'cloud:video:grok', kind: 'video', heldJobCount: 1 }]);
     render(<MediaJobsQueue kind="video" />);
     expect(await screen.findByText('1 grok video job held')).toBeInTheDocument();
     expect(screen.queryByText('2 grok image jobs held')).not.toBeInTheDocument();
+  });
+
+  it('shows an image-lane hold and its Resume on the image queue, and not a video-lane hold (#24705)', async () => {
+    listQueueMediaJobs.mockResolvedValue([]);
+    listMediaHolds.mockResolvedValue([laneHold, { ...laneHold, id: 'grok-video-hold', lane: 'cloud:video:grok', kind: 'video', heldJobCount: 1 }]);
+    const user = userEvent.setup();
+    render(<MediaJobsQueue kind="image" />);
+    expect(await screen.findByText('2 grok image jobs held')).toBeInTheDocument();
+    expect(screen.queryByText('1 grok video job held')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Resume' })).toHaveLength(1);
+    resumeMediaHold.mockResolvedValue({ resumed: true });
+    listMediaHolds.mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(screen.queryByText('2 grok image jobs held')).not.toBeInTheDocument());
+    expect(resumeMediaHold).toHaveBeenCalledWith('grok-image-hold', { silent: true });
+  });
+
+  it('keeps a local-video cohort hold off the image queue', async () => {
+    listQueueMediaJobs.mockResolvedValue([]);
+    listMediaHolds.mockResolvedValue([{ id: 'recovery-hold', scope: 'local-video', modelId: '*', runtime: '*',
+      classification: 'invalid-hold-metadata', cause: 'Saved video holds are damaged.', heldJobCount: 0 }]);
+    render(<MediaJobsQueue kind="image" />);
+    expect(await screen.findByText(/No image renders queued/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Resume/ })).not.toBeInTheDocument();
   });
 });

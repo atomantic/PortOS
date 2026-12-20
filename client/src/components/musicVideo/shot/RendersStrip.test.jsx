@@ -4,15 +4,20 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const cancelQueuedMusicVideoSceneJobs = vi.fn();
 const retryFailedMusicVideoSceneJobs = vi.fn();
 const deleteMediaJob = vi.fn();
+const resumeMediaHold = vi.fn();
 vi.mock('../../../services/apiMusicVideo.js', () => ({
   cancelQueuedMusicVideoSceneJobs: (...a) => cancelQueuedMusicVideoSceneJobs(...a),
   retryFailedMusicVideoSceneJobs: (...a) => retryFailedMusicVideoSceneJobs(...a),
 }));
-vi.mock('../../../services/apiMediaJobs', () => ({ deleteMediaJob: (...a) => deleteMediaJob(...a) }));
+vi.mock('../../../services/apiMediaJobs', () => ({
+  deleteMediaJob: (...a) => deleteMediaJob(...a),
+  resumeMediaHold: (...a) => resumeMediaHold(...a),
+}));
 vi.mock('../../ui/Toast');
 
 const { default: toast } = await import('../../ui/Toast');
 const { default: RendersStrip } = await import('./RendersStrip.jsx');
+const { formatTimeOfDay } = await import('../../../lib/formatters.js');
 
 const project = { id: 'p1', scenes: [{ sceneId: 's1', order: 0, label: 'Intro' }, { sceneId: 's2', order: 1, sectionLabel: 'Chorus' }] };
 const failedJob = (jobId, sceneId, over = {}) => ({ jobId, lane: 'image', sceneId, slot: 'start', status: 'failed', error: 'provider said no', at: '2026-12-01T10:00:00.000Z', ...over });
@@ -28,6 +33,7 @@ beforeEach(() => {
   cancelQueuedMusicVideoSceneJobs.mockReset().mockResolvedValue({ canceled: 3 });
   retryFailedMusicVideoSceneJobs.mockReset().mockResolvedValue({ retried: 2, skipped: 0, failed: 0 });
   deleteMediaJob.mockReset().mockResolvedValue({ ok: true });
+  resumeMediaHold.mockReset().mockResolvedValue({ resumed: true });
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
 });
@@ -108,5 +114,39 @@ describe('RendersStrip (#24583)', () => {
     await waitFor(() => expect(onRenders).toHaveBeenCalled());
     expect(onRenders.mock.calls[0][0](renders).failed).toEqual([]);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('says nothing about holds or waits when the queue reports none', () => {
+    setup();
+    expect(screen.queryByText(/Held:/)).toBeNull();
+    expect(screen.queryByText(/Provider busy/)).toBeNull();
+  });
+
+  it('shows one line per hold with a Resume that calls the hold resume and drops the line (#24705)', async () => {
+    const held = { ...renders, holds: [{ holdId: 'h1', cause: 'image_edit tool is not available' }, { holdId: 'h2', cause: 'Sign-in required' }] };
+    const { onRenders } = setup({ renders: held });
+    expect(screen.getByText('Held: image_edit tool is not available')).toBeTruthy();
+    expect(screen.getByText('Held: Sign-in required')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Resume' })[0]);
+    await waitFor(() => expect(resumeMediaHold).toHaveBeenCalledWith('h1'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Held renders resumed'));
+    expect(onRenders.mock.calls[0][0](held).holds).toEqual([{ holdId: 'h2', cause: 'Sign-in required' }]);
+    expect(onRenders.mock.calls[0][0](null)).toBeNull();
+  });
+
+  it('keeps a hold on screen and leaves the list alone when the resume is refused', async () => {
+    resumeMediaHold.mockRejectedValue(new Error('Hold no longer exists'));
+    const { onRenders } = setup({ renders: { ...renders, holds: [{ holdId: 'h1', cause: 'Sign-in required' }] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(resumeMediaHold).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy());
+    expect(onRenders).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('names when a busy provider is tried again', () => {
+    const nextTryAt = '2026-12-01T14:05:00.000Z';
+    setup({ renders: { ...renders, nextTryAt } });
+    expect(screen.getByText(`Provider busy: next try at ${formatTimeOfDay(nextTryAt)}`)).toBeTruthy();
   });
 });

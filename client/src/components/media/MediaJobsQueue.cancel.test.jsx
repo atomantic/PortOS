@@ -11,8 +11,8 @@ const runMediaJobNow = vi.fn();
 const deleteFailedCanceledMediaJobs = vi.fn();
 const retryMediaJob = vi.fn();
 const previewMediaJobRetry = vi.fn();
-const resumeMediaVideoHold = vi.fn();
-const listMediaVideoHolds = vi.fn();
+const resumeMediaHold = vi.fn();
+const listMediaHolds = vi.fn();
 const bypassMediaJobGpuQuietHours = vi.fn();
 const getGpuQuietHours = vi.fn();
 vi.mock('../../services/apiMediaJobs.js', () => ({
@@ -25,8 +25,8 @@ vi.mock('../../services/apiMediaJobs.js', () => ({
   previewMediaJobRetry: (...a) => previewMediaJobRetry(...a),
   runMediaJobNow: (...a) => runMediaJobNow(...a),
   bypassMediaJobGpuQuietHours: (...args) => bypassMediaJobGpuQuietHours(...args),
-  resumeMediaVideoHold: (...a) => resumeMediaVideoHold(...a),
-  listMediaVideoHolds: (...a) => listMediaVideoHolds(...a),
+  resumeMediaHold: (...a) => resumeMediaHold(...a),
+  listMediaHolds: (...a) => listMediaHolds(...a),
 }));
 
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
@@ -89,8 +89,8 @@ beforeEach(() => {
   toast.mockClear();
   toast.success.mockClear();
   toast.error.mockClear();
-  listMediaVideoHolds.mockReset().mockResolvedValue([]);
-  resumeMediaVideoHold.mockReset();
+  listMediaHolds.mockReset().mockResolvedValue([]);
+  resumeMediaHold.mockReset();
   retryMediaJob.mockReset();
   retryMediaJob.mockResolvedValue({ jobId: 'new-job-1234' });
   getVideoGenModelContext.mockReset();

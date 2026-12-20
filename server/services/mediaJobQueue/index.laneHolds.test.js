@@ -155,4 +155,54 @@ describe('hosted provider lane holds', () => {
     await tick();
     expect(mediaJobQueue.getJob(ids[3]).status).toBe('running');
   });
+
+  // The Music Video board's Renders strip reads these rows (#24705).
+  describe('Music Video board rows', () => {
+    const board = async () => (await import('../musicVideo/sceneJobs.js')).listInFlightSceneJobs('mv-example');
+    const submitScene = async (sceneId) => (await mediaJobQueue.enqueueJob({
+      kind: 'image', owner: 'example-owner',
+      params: { mode: 'grok', prompt: 'invented picture', musicVideo: { projectId: 'mv-example', sceneId } },
+    })).jobId;
+
+    it('lists a queued scene render on a held lane with its hold, and drops it once resumed', async () => {
+      const ids = await submitMany(3, 'grok');
+      for (const id of ids) await failNext(id, TOOL_MISSING);
+      const sceneJob = await submitScene('scene-1');
+      await tick();
+      const [hold] = mediaJobQueue.listVideoHolds();
+      expect(await board()).toEqual([{ jobId: sceneJob, lane: 'image', sceneId: 'scene-1', status: 'queued',
+        held: { holdId: hold.id, cause: hold.cause } }]);
+
+      const changed = vi.fn();
+      mediaJobQueue.mediaJobEvents.on('changed', changed);
+      expect(await mediaJobQueue.resumeVideoHold(hold.id)).toBe(true);
+      expect(changed).toHaveBeenCalled();
+      mediaJobQueue.mediaJobEvents.off('changed', changed);
+      await tick();
+      expect(await board()).toEqual([{ jobId: sceneJob, lane: 'image', sceneId: 'scene-1', status: 'running' }]);
+    });
+
+    it('announces a lane hold being set so the board re-reads without a reload', async () => {
+      const changed = vi.fn();
+      mediaJobQueue.mediaJobEvents.on('changed', changed);
+      const ids = await submitMany(3, 'grok');
+      for (const id of ids.slice(0, 2)) await failNext(id, TOOL_MISSING);
+      changed.mockClear();
+      await failNext(ids[2], TOOL_MISSING);
+      await tick();
+      mediaJobQueue.mediaJobEvents.off('changed', changed);
+      expect(mediaJobQueue.listVideoHolds()).toHaveLength(1);
+      expect(changed).toHaveBeenCalled();
+    });
+
+    it('lists the instant a busy provider parks a scene render for its retry', async () => {
+      const [id] = [await submitScene('scene-2')];
+      await failNext(id, 'HTTP 503 service unavailable');
+      await tick();
+      const [row] = await board();
+      expect(row).toMatchObject({ jobId: id, status: 'queued', sceneId: 'scene-2' });
+      expect(row.held).toBeUndefined();
+      expect(new Date(row.waitingUntil).getTime()).toBe(mediaJobQueue.getJob(id).transientRetryAt);
+    });
+  });
 });
