@@ -331,7 +331,9 @@ export async function renderCastAndSetsFeedback(projectId, { revision, count }) 
       throw new ServerError('The production run is not running. Resume the run before rendering this feedback plan.', { status: 409, code: 'CAST_SETS_NOT_RUNNING' });
     }
     const next = { ...stage, productionRunId: stage.productionRunId && (!run || !PRODUCTION_RESUMABLE_STATUSES.has(run.status)) ? null : stage.productionRunId,
-      feedbackRenderPlan: null, processId: PROCESS_ID, status: 'imaging', manualImageEditReview: true };
+      feedbackRenderPlan: null, processId: PROCESS_ID, status: 'imaging',
+      // A resume restarts interrupted images; only a director's feedback edit turns off auto-approve.
+      ...(plan.kind === 'resume' ? {} : { manualImageEditReview: true }) };
     return { project: { ...current, castAndSets: next }, stage: next };
   });
   console.log(`🎭 Music Video Cast & Sets ${short(projectId)} rendering feedback r${revision} (${count} planned)`);
