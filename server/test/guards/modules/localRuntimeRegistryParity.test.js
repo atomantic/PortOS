@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { LOCAL_RUNTIME_MARKERS } from '../../../lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { isInstallSidecarRuntime, LOCAL_RUNTIMES } from '../../../lib/localProviderRuntime.js';
+import { PROVIDER_RUNTIME_HARDWARE_REQUIREMENTS } from '../../../lib/systemCapabilities.js';
 import { MANAGED_RUNTIME_APPS } from '../../../lib/managedRuntimeApps.js';
 import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS } from '../../../lib/modelPinMembership.js';
 import { OPENCODE_LOCAL_BASE_PROVIDERS } from '../../../lib/opencodeLocalProviders.js';
@@ -31,6 +32,12 @@ describe('local runtime registry parity (#22862)', () => {
     ['SETUP_RUNTIME_KINDS', [...SETUP_RUNTIME_KINDS], RUNTIME_IDS],
   ])('%s matches LOCAL_RUNTIMES', (_table, actual, expected) => {
     expect([...actual].sort()).toEqual(expected);
+  });
+
+  it('PROVIDER_RUNTIME_HARDWARE_REQUIREMENTS covers every platform-bound runtime', () => {
+    const crossPlatform = ['llama', 'lmstudio', 'ollama'];
+    expect(Object.keys(PROVIDER_RUNTIME_HARDWARE_REQUIREMENTS).sort())
+      .toEqual(RUNTIME_IDS.filter((id) => !crossPlatform.includes(id)));
   });
 
   it('agrees with MANAGED_RUNTIME_APPS about which runtimes are install sidecars', () => {

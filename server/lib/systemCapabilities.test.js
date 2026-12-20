@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PORTS } from './ports.js';
 import {
   captureSystemCapabilities,
   detectSystemCapabilities,
@@ -193,6 +194,32 @@ describe('systemCapabilities', () => {
       platforms: ['darwin'],
       requiresAppleSilicon: true,
       minMemoryGb: 32,
+    });
+  });
+
+  describe('Apple-Silicon-only runtimes (#24454)', () => {
+    const LINUX = { platform: 'linux', arch: 'x64', appleSilicon: false, totalMemoryGb: 64, cuda: { status: 'absent', gpus: [], maxVramGb: null, primaryComputeCap: null } };
+    it.each([
+      ['mkserve', { id: 'mkserve', type: 'api', endpoint: 'http://127.0.0.1:8002/v1' }, 36],
+      ['opencode-mkserve', { id: 'opencode-mkserve', mkserveBacked: true }, 36],
+      ['slotstream', { id: 'slotstream', type: 'api' }, undefined],
+      ['omlx', { id: 'custom-omlx', type: 'api', endpoint: `http://127.0.0.1:${PORTS.OMLX}/v1` }, undefined],
+      ['endpoint-less splash', { id: 'opencode-splash', splashBacked: true }, undefined],
+    ])('marks %s unavailable off Apple Silicon', (_name, provider, minMemoryGb) => {
+      const result = withProviderHardwareCompatibility(provider, LINUX);
+      expect(result.hardwareCompatibility.state).toBe('unavailable');
+      expect(result.hardwareRequirements).toMatchObject({ platforms: ['darwin'], requiresAppleSilicon: true });
+      expect(result.hardwareRequirements.minMemoryGb).toBe(minMemoryGb);
+    });
+
+    it('keeps a remote endpoint unknown', () => {
+      const result = withProviderHardwareCompatibility({ id: 'mkserve', type: 'api', endpoint: 'https://gpu.example.com/v1' }, LINUX);
+      expect(result.hardwareCompatibility.state).toBe('unknown');
+    });
+
+    it('applies per-model floors to an unmarked oMLX record on its port', () => {
+      const provider = { id: 'custom-omlx', type: 'api', endpoint: `http://127.0.0.1:${PORTS.OMLX}/v1` };
+      expect(hardwareRequirementsForProviderModel(provider, 'gemma4-31b-mlx')).toMatchObject({ minMemoryGb: 64, requiresAppleSilicon: true });
     });
   });
 
