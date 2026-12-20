@@ -139,11 +139,12 @@ describe('Music Video track choices', () => {
   });
 
   // Uniquely catches the confirm omitting the approvals and cue times a track change resets (#24591).
-  it('lists the approvals and cue times a track change resets, and omits them when absent', () => {
+  it('lists the approvals and cue times a track change resets, and omits them when absent', async () => {
     const timed = { ...project, composition: { textCues: [{ text: 'a', startSec: 1, endSec: 2 }], posterSec: 3 },
       productionReview: { approvals: { storyboard: { basis: 'x' }, proof: { basis: 'y' } } } };
     const props = { tracks, trackName, youtube, onChangeTrack: vi.fn(), onProjectUpdated: vi.fn() };
     const { rerender } = render(<TrackPanel {...props} project={timed} />);
+    await act(async () => {});
     fireEvent.change(screen.getByRole('combobox', { name: 'Change track' }), { target: { value: tracks[1].id } });
     const text = screen.getByRole('alertdialog').textContent;
     expect(text).toContain('composition cue times and poster frame');
