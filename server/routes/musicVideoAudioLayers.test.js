@@ -99,8 +99,8 @@ describe.skipIf(!ffmpeg)('music-video audio layer routes', () => {
     const removed = await request(app).patch(`/api/music-video/${project.id}`).send({ audioLayers: [] });
     expect(removed.status).toBe(200);
     expect(removed.body.audioLayers).toEqual([]);
-    // The library is shared, so the file stays.
-    expect(existsSync(join(MUSIC(), layer.filename))).toBe(true);
+    // The last layer naming the upload is gone, so its file goes with it (musicVideoAudioLayerEdits.test.js covers shared files).
+    expect(existsSync(join(MUSIC(), layer.filename))).toBe(false);
   });
 
   it('refuses a PATCH that names a file, and an upload with a bad start or no sound, leaving no file behind', async () => {

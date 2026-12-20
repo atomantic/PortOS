@@ -124,13 +124,14 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * `onAddAudioLayer(file, startSec)` the toolbar adds one at the playhead; with
  * `onEditAudioLayers(layers)` (the whole list, in order) a layer is dragged
  * along its row to move it, and tapping it opens its level, mute and remove
- * controls under the timeline.
+ * controls under the timeline. `audioLayerTools` (`{ onSplit, onDuplicate, onIsolate, onUseOriginal, isolation }`,
+ * each taking the layer id, plus the song time for a split or duplicate) adds split, duplicate and voice isolation there.
  *
  * With `libraryEl` (a side panel the page gives) an effects library fills it,
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false }) {
   const { shots: savedShots, off } = useMemo(() => timelineShots(project), [project]);
   const durationSec = timelineDurationSec(project, savedShots);
   const { validRange, rangeLimit, rangeMessage } = timelineRange(project, savedShots, range);
@@ -420,7 +421,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
       {selectedLayer && onEditAudioLayers && (
         <TimelineAudioLayerPanel key={selectedLayer.id} layer={selectedLayer} playheadSec={() => timeRef.current}
           onChange={(patch) => editLayer(selectedLayer.id, patch)}
-          onRemove={() => removeLayer(selectedLayer.id)} onClose={() => setAudioLayerId(null)} />
+          tools={audioLayerTools} onRemove={() => removeLayer(selectedLayer.id)} onClose={() => setAudioLayerId(null)} />
       )}
       {(() => {
         const picture = (shot) => {
