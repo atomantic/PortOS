@@ -311,7 +311,7 @@ describe('Film', () => {
     fireEvent.change(input, { target: { value: 'Slow push in.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open Video Gen' }));
     // The shot has no still, so Video Gen gets only the shot to file the clip under.
-    expect(await screen.findByText('/media/video?film=example&filmDraft=one&filmShot=cabin • Slow push in.')).toBeInTheDocument();
+    expect(await screen.findByText('/media/video?film=example&filmDraft=one&filmShot=cabin • A Journey. Slow push in.')).toBeInTheDocument();
   });
 
   it('opens a bookmarked shot and steps back to a frame prompt without narration', async () => {
@@ -322,7 +322,7 @@ describe('Film', () => {
     fireEvent.click(screen.getByText('Prepare a frame or clip'));
     fireEvent.click(screen.getByRole('button', { name: 'Open Image Gen' }));
     // A work with no saved version has nothing to file a take under.
-    expect(await screen.findByText('/media/image • EXT. HARBOUR - DAY Long lens. A boat drifts.')).toBeInTheDocument();
+    expect(await screen.findByText('/media/image • A Journey. EXT. HARBOUR - DAY Long lens. A boat drifts.')).toBeInTheDocument();
   });
 
   it.each([
@@ -334,7 +334,7 @@ describe('Film', () => {
     open('/film/example/shot/pier');
     fireEvent.click(await screen.findByText('Prepare a frame or clip'));
     fireEvent.click(screen.getByRole('button', { name: button }));
-    expect(await screen.findByText(`${path} • EXT. HARBOUR - DAY Long lens. A boat drifts.`)).toBeInTheDocument();
+    expect(await screen.findByText(`${path} • A Journey. EXT. HARBOUR - DAY Long lens. A boat drifts.`)).toBeInTheDocument();
   });
 
   it.each([NaN, Infinity])('syncs a take whose duration is %s and keeps narration through an empty pick', async duration => {
@@ -385,7 +385,7 @@ describe('Film', () => {
     fireEvent.click(button('Rehearse'));
     expect(screen.getByLabelText('Motion')).toHaveAttribute('src', '/data/videos/test.mp4');
     expect(screen.getByText('We came back.', { selector: 'blockquote' })).toBeInTheDocument();
-    expect(screen.queryByText('Prepare a frame or clip')).not.toBeInTheDocument();
+    expect(screen.getByText('Prepare a frame or clip')).toBeInTheDocument();
     expect(button('New version')).toBeDisabled();
     fireEvent.click(screen.getByText('All drafts'));
     fireEvent.click(button('Keep editing'));
@@ -651,6 +651,31 @@ describe('Film voice lines', () => {
     expect(screen.getByText('Shot pier: lines run 1.4 s over')).toBeInTheDocument();
     expect(screen.getByText('Voice lines', { selector: 'p' })).toBeInTheDocument();
     expect(document.querySelector('audio[data-soundtrack="dialogue"]')).toHaveAttribute('src', '/data/music/film-dialogue-1.wav');
+  });
+});
+
+describe('Film shot prompt', () => {
+  it('saves an edited prompt on blur, keeps it across a shot change and clears it on Reset to script', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one' }] });
+    saveWritersRoomFinishing.mockImplementation(async (_id, _draftId, { filmLook, shots }) => ({ revision: 'f1', filmLook, shots }));
+    open('/film/example/shot/cabin');
+    await screen.findByText('Come in.', { selector: 'blockquote' });
+    fireEvent.click(screen.getByText('Prepare a frame or clip'));
+    const input = screen.getByLabelText('Visual prompt for this shot');
+    fireEvent.change(input, { target: { value: 'Slow push in.' } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenCalledWith('example', 'one', {
+      filmLook: null, shots: { cabin: { prompt: 'Slow push in.' } }, baseRevision: null,
+    }, { silent: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous shot' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next shot' }));
+    fireEvent.click(screen.getByText('Prepare a frame or clip'));
+    expect(screen.getByLabelText('Visual prompt for this shot').value).toBe('Slow push in.');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to script' }));
+    await waitFor(() => expect(saveWritersRoomFinishing).toHaveBeenLastCalledWith('example', 'one', {
+      filmLook: null, shots: {}, baseRevision: 'f1',
+    }, { silent: true }));
+    expect(screen.getByLabelText('Visual prompt for this shot').value).toBe('INT. CABIN - DAY\nClose.\nA door opens.');
   });
 });
 

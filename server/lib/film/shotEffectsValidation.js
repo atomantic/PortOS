@@ -52,4 +52,17 @@ export const shotFinishingFields = {
   cutEffect: shotCutEffectSchema.nullable().optional(),
 };
 
-export const shotFinishingSchema = z.object(shotFinishingFields).strict();
+// The director's visual prompt for a Film shot. Counted and refused over the limit, never cut.
+// Film-only: Music Video scenes spread `shotFinishingFields` and keep their own prompt fields.
+export const FILM_SHOT_PROMPT_MAX = 4000;
+export const filmShotPromptSchema = z.string().superRefine((value, ctx) => {
+  if (value.length > FILM_SHOT_PROMPT_MAX) {
+    ctx.addIssue({ code: 'custom', message: `Shot prompt is ${value.length} characters; the limit is ${FILM_SHOT_PROMPT_MAX}.` });
+  }
+});
+
+export const shotFinishingSchema = z.object({
+  ...shotFinishingFields,
+  // null clears it (Reset to script).
+  prompt: filmShotPromptSchema.nullable().optional(),
+}).strict();
