@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from '../../lib/router/index.js';
+import { Link, useLocation } from '../../lib/router/index.js';
 import { ArrowRight, ArrowUpRight, BookOpen, ChevronRight, Clapperboard, Clock3, Film, PencilLine } from '../icons';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import SearchField from '../ui/SearchField';
@@ -15,7 +15,7 @@ import { formatDateShort, formatDurationSec, plural, formatCount } from '../../l
 import { safeReadJsonStorage } from '../../lib/safeStorage.js';
 import { FILM_COVERAGE_SEGMENTS, filmLibrarySummary } from '../../lib/filmLibrarySummary.js';
 
-const events = [];
+const events = ['writers-room:work-changed'];
 
 // Library filters live in the URL so opening a film and pressing Back restores them. A missing
 // parameter means the default: screenplays, still in progress, most recently updated.
@@ -26,13 +26,15 @@ const STATUS_FILTERS = {
   all: { label: 'All statuses', status: undefined },
 };
 const ALL_KINDS = 'all';
+// Router state a film link carries so the film's "All drafts" link returns to this library view.
+const libraryState = search => ({ filmLibrary: search });
 const filmPath = work => `/film/${encodeURIComponent(work.id)}`;
 
 // Only the featured project needs a body. The rest of the library stays on
 // paged summaries, even when a screenplay has hundreds of shots.
-function FeaturedFilm({ work, resume }) {
+function FeaturedFilm({ work, resume, search }) {
   const { data, error, refetch } = useSocketResource(
-    ({ signal }) => getWritersRoomWork(work.id, { signal, silent: true }), { events, resourceKey: work.id },
+    ({ signal }) => getWritersRoomWork(work.id, { signal, silent: true }), { events, resourceKey: work.id, matchesEvent: payload => payload?.workId === work.id },
   );
   const plan = useMemo(() => typeof data?.activeDraftBody === 'string' ? filmScript(data.activeDraftBody) : null, [data]);
   const [cover, setCover] = useState('');
@@ -75,13 +77,13 @@ function FeaturedFilm({ work, resume }) {
       {error && <button type="button" className="film-btn" onClick={() => refetch()}>Retry preview</button>}
       <div className="mt-2 flex flex-wrap gap-2">
         {ready ? <>
-          <Link className="film-btn primary" to={suffix ? path + '/shot' + suffix : path}>{resumeShot ? `Resume shot ${resumeShot.sceneId}` : 'Open editor'} <ArrowRight size={16} /></Link>
-          <Link className="film-btn glass" to={script}><PencilLine size={15} /> Edit script</Link>
-        </> : <Link className="film-btn primary" to={script}><PencilLine size={16} /> Open screenplay</Link>}
+          <Link className="film-btn primary" state={libraryState(search)} to={suffix ? path + '/shot' + suffix : path}>{resumeShot ? `Resume shot ${resumeShot.sceneId}` : 'Open editor'} <ArrowRight size={16} /></Link>
+          <Link className="film-btn glass" state={libraryState(search)} to={script}><PencilLine size={15} /> Edit script</Link>
+        </> : <Link className="film-btn primary" state={libraryState(search)} to={script}><PencilLine size={16} /> Open screenplay</Link>}
       </div>
     </div>
     {poster && <div className="film-contact flex min-w-0 flex-col items-end gap-2">
-      <Link className="film-frame-link" to={path + '/shot/' + encodeURIComponent(poster.id)}>Shot {poster.id} <ArrowUpRight size={14} /></Link>
+      <Link className="film-frame-link" state={libraryState(search)} to={path + '/shot/' + encodeURIComponent(poster.id)}>Shot {poster.id} <ArrowUpRight size={14} /></Link>
       {posters.length > 1 && <div className="flex max-w-full gap-2 overflow-auto p-1" role="group" aria-label="Preview stills">
         {posters.slice(0, 6).map(item => <button key={item.id} type="button" aria-pressed={poster.id === item.id}
           aria-label={`Preview shot ${item.id}`} onClick={() => setCover(item.id)}>
@@ -92,12 +94,12 @@ function FeaturedFilm({ work, resume }) {
   </section>;
 }
 
-function ProjectRow({ work }) {
+function ProjectRow({ work, search }) {
   const path = filmPath(work);
   const Icon = work.kind === 'screenplay' ? Film : BookOpen;
   const film = filmLibrarySummary(work.film);
   return <li className="film-project">
-    <Link className="film-project-name" to={path}>
+    <Link className="film-project-name" state={libraryState(search)} to={path}>
       <span className="film-project-icon">{film?.poster
         ? <MediaImage thumbnail alt="" src={film.poster} loading="lazy" className="h-full w-full rounded-[inherit] object-cover" />
         : <Icon size={20} />}</span>
@@ -116,13 +118,14 @@ function ProjectRow({ work }) {
     <span className="film-status" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>
     <span className="film-versions">{plural(work.draftCount, 'version')}</span>
     <span className="film-date">{formatDateShort(work.updatedAt)}</span>
-    <Link className="film-btn" aria-label={`Edit script for ${work.title}`} to={path + '/script'}><PencilLine size={15} /> Script</Link>
-    <Link className="film-row-open" to={path} aria-label={`Open editor for ${work.title}`}><ChevronRight size={17} /></Link>
+    <Link className="film-btn" aria-label={`Edit script for ${work.title}`} state={libraryState(search)} to={path + '/script'}><PencilLine size={15} /> Script</Link>
+    <Link className="film-row-open" state={libraryState(search)} to={path} aria-label={`Open editor for ${work.title}`}><ChevronRight size={17} /></Link>
   </li>;
 }
 
 export default function FilmLibrary() {
   const [params, updateParams] = useUrlParams();
+  const { search } = useLocation();
   const q = params.get('q') || '';
   const requestedKind = params.get('kind');
   const kind = requestedKind === ALL_KINDS ? '' : Object.hasOwn(KIND_LABELS, requestedKind) ? requestedKind : 'screenplay';
@@ -139,7 +142,7 @@ export default function FilmLibrary() {
   const initial = !term && !q && kind === 'screenplay' && sort === 'recent' && statusKey === 'in-progress';
   const feature = initial && (library.items.find(item => item.id === last?.work) || library.items[0]);
   return <div className="film-library mx-auto max-w-7xl">
-    {feature && <FeaturedFilm key={feature.id} work={feature} resume={last?.work === feature.id ? last : null} />}
+    {feature && <FeaturedFilm key={feature.id} work={feature} resume={last?.work === feature.id ? last : null} search={search} />}
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="mr-auto flex items-center gap-2 text-lg font-semibold">Projects {library.total != null && <span className="film-count">{formatCount(library.total)}</span>}</h2>
       <div className="min-w-40 flex-1 sm:w-64 sm:flex-none">
@@ -161,7 +164,7 @@ export default function FilmLibrary() {
     </div>
     {library.items.length > 0 && <ul className="film-panel overflow-hidden" aria-label="Film projects">
       <li className="film-project film-columns film-eyebrow" aria-hidden="true"><span>Title</span><span>Status</span><span>Drafts</span><span>Updated</span></li>
-      {library.items.map(work => <ProjectRow key={work.id} work={work} />)}
+      {library.items.map(work => <ProjectRow key={work.id} work={work} search={search} />)}
     </ul>}
     {empty && <div className="film-panel py-10 text-center">
       <Clapperboard className="mx-auto mb-3 text-port-text-muted" size={32} />

@@ -33,7 +33,7 @@ import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmScript, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
+import { filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -243,6 +243,24 @@ export default function FilmWorkspace({
   };
   const lines = useMemo(() => (ready ? cueSheet(plan) : ''), [ready, plan]);
   const speakers = useMemo(() => (ready ? filmSpeakers(plan.scenes) : []), [ready, plan]);
+  const voiceSource = useMemo(() => (ready ? filmVoiceSource(plan.scenes, soundtrack.voices) : null), [ready, plan, soundtrack.voices]);
+  const dialogue = soundtrack.tracks.find((track) => track.role === 'dialogue');
+  const voiceStatus = filmVoiceLinesStatus(dialogue, voiceSource);
+  const subtitles = useMemo(() => ({
+    text: dialogue?.lines?.length ? filmSrt(dialogue.lines.map((line) => ({ ...line, startSec: line.startSec + dialogue.offsetSec }))) : '',
+    blocked: !dialogue?.lines?.length ? 'Render voice lines to make subtitles.'
+      : voiceStatus === 'stale' ? 'Voice lines are out of date. Render them again.' : '',
+  }), [dialogue, voiceStatus]);
+  // Rewrites the shot's length in the script buffer through the same path as other script rewrites, so an open shot editor follows it.
+  const lengthenShot = (sceneId, addSec) => {
+    const next = lengthenFilmShot(bodyRef.current, sceneId, addSec);
+    if (next === null) {
+      toast.error(`Shot ${sceneId} has no [[SHOT]] length note to change. Add one in Script.`);
+      return;
+    }
+    onReplaceBody(next);
+    soundtrack.clearOverrun(sceneId);
+  };
 
   const scriptPane = findPaneForPanel(dockLayout, 'script');
   const stagePane = findPaneForPanel(dockLayout, 'stage');
@@ -306,6 +324,7 @@ export default function FilmWorkspace({
           position={playback.position}
           select={select}
           lines={lines}
+          subtitles={subtitles}
           recording={recording}
           setRecording={setRecording}
           preview={playback.preview}
@@ -520,7 +539,7 @@ export default function FilmWorkspace({
       title: 'Soundtrack',
       icon: Music,
       badge: soundtrack.tracks.length || null,
-      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} speakers={speakers} scriptDirty={dirty} />,
+      content: <FilmSoundtrackPanel soundtrack={soundtrack} missing={missingTracks} speakers={speakers} scriptDirty={dirty} voiceStale={voiceStatus === 'stale'} onLengthenShot={lengthenShot} />,
     },
     {
       id: 'guide',
@@ -562,6 +581,7 @@ export default function FilmWorkspace({
         <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
+          onReview={disabled ? null : reviewTake}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled} />
       )}

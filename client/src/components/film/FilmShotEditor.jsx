@@ -31,11 +31,12 @@ function Picture({ take, thumbnail = false }) {
 }
 
 const groups = [['all', 'All'], ['frame', 'Frames'], ['clip', 'Clips']];
+const REVIEWS = [['approved', 'Approve'], ['rejected', 'Reject']];
 const keyOf = item => item.file || item.src;
 const matches = (item, group) => group === 'all' || item.video === (group === 'clip');
 
 export default function FilmShotEditor({
-  shot, scenes, choices, shortfalls, onSelect, onClose, onChoose, onKeep, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  shot, scenes, choices, shortfalls, onSelect, onClose, onChoose, onKeep, onReview, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -93,6 +94,7 @@ export default function FilmShotEditor({
                     {item.filename && <FilmTakeShortfall shortfall={shortfalls?.get(item.filename)} className="px-1" />}
                     <span className={`block px-1 text-[11px] ${linked ? 'text-port-accent' : 'text-port-text-muted'}`}>
                       {item.video ? 'Clip' : 'Frame'}{linked ? ' · In draft' : item.file ? ' · Local' : ''}
+                      {item.review ? ` · ${item.review === 'approved' ? 'Approved' : 'Rejected'}` : ''}
                     </span>
                   </button>
                 );
@@ -111,8 +113,17 @@ export default function FilmShotEditor({
         <span className="mr-auto min-w-0 truncate text-xs text-port-text-muted" role="status">
           {dirty ? 'Unsaved draft changes' : 'In draft'} · {current?.name || 'No linked take'}
         </span>
+        {preview && !preview.file && preview.filename && onReview && (
+          <div className="flex items-center gap-1.5" role="group" aria-label={`Review ${preview.name}`}>
+            {REVIEWS.map(([review, label]) => (
+              <button key={review} type="button" aria-pressed={preview.review === review} disabled={busy}
+                className={`port-btn ${preview.review === review ? 'port-btn-primary' : 'port-btn-secondary'}`}
+                onClick={() => onReview(preview, preview.review === review ? null : review)}>{label}</button>
+            ))}
+          </div>
+        )}
         <button type="button" className="port-btn port-btn-secondary" disabled={!preview || busy || (selected && preview === choices[0])}
-          onClick={() => onChoose(preview)}>{preview?.file ? 'Try on stage' : 'Use in draft'}</button>
+          onClick={() => onChoose(preview)}>{preview?.file ? 'Try on stage' : 'Use as default'}</button>
         {preview?.file && onKeep && (
           <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(preview)}>Keep this take</button>
         )}
