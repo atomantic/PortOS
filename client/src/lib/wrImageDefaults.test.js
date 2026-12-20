@@ -3,6 +3,19 @@ import { describe, it, expect } from 'vitest';
 import { buildSceneRenderPayload, readWrImageSettings, WR_IMAGE_DEFAULTS } from './wrImageDefaults';
 
 describe('readWrImageSettings', () => {
+  it('falls through a stored mode whose backend was disabled', () => {
+    expect(readWrImageSettings({
+      imageGen: { grok: { enabled: true } },
+      writersRoom: { imageGen: { mode: 'codex' } },
+    }).mode).toBe('grok');
+  });
+
+  it('defaults to a non-legacy enabled cloud backend or the saved install mode', () => {
+    expect(readWrImageSettings({ imageGen: { fal: { enabled: true } } }).mode).toBe('fal');
+    expect(readWrImageSettings({ imageGen: { mode: 'gemini', gemini: { enabled: true }, codex: { enabled: true } } }).mode)
+      .toBe('gemini');
+  });
+
   it('preserves a saved External pin so missing setup is reported by dispatch', () => {
     const imageCfg = readWrImageSettings({ writersRoom: { imageGen: { mode: 'external' } } }, [{ id: 'local' }]);
     const writersRoom = { workId: 'w1', analysisId: 'analysis-1', sceneId: 's1' };

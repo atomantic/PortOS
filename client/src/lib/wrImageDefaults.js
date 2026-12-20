@@ -1,6 +1,6 @@
 // Writers Room per-scene image-gen defaults + style discriminators.
 //
-import { IMAGE_GEN_MODE, LOCAL_IMAGEGEN_DEFAULT_MODEL, installLocalModelId } from './imageGenBackends';
+import { IMAGE_GEN_MODE, LOCAL_IMAGEGEN_DEFAULT_MODEL, installLocalModelId, resolveStoredImageMode } from './imageGenBackends';
 
 // Curated preset choices are supplied by /api/image-gen/style-presets.
 export { EMPTY_IMAGE_STYLE, STYLE_ID } from '../../../server/lib/writersRoomStylePresets.js';
@@ -58,13 +58,7 @@ export function buildSceneRenderPayload({ prompt, promptAdditions = [], negative
 // always reflects something that will actually run.
 export function readWrImageSettings(settings, availableBackends = null) {
   const stored = settings?.writersRoom?.imageGen || {};
-  const codexEnabled = settings?.imageGen?.codex?.enabled === true;
-  const grokEnabled = settings?.imageGen?.grok?.enabled === true;
-  const agyEnabled = settings?.imageGen?.agy?.enabled === true;
-  const defaultMode = codexEnabled ? IMAGE_GEN_MODE.CODEX
-    : grokEnabled ? IMAGE_GEN_MODE.GROK
-      : agyEnabled ? IMAGE_GEN_MODE.AGY : WR_IMAGE_DEFAULTS.mode;
-  let mode = stored.mode || defaultMode;
+  let mode = resolveStoredImageMode(stored.mode, settings);
   if (mode !== IMAGE_GEN_MODE.EXTERNAL && Array.isArray(availableBackends) && availableBackends.length > 0
       && !availableBackends.some((b) => b.id === mode)) {
     mode = availableBackends[0].id;
