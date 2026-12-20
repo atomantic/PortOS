@@ -4,6 +4,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { isPreMusicShot } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { planPacingSplit } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { applySceneSplit } from './projects/projectsLogic.js';
+import { boardFollowsShots } from '../storyboards/followShots.js';
 
 const revisionOf = (project) => createHash('sha256').update(JSON.stringify(project)).digest('hex');
 
@@ -11,6 +12,10 @@ export function previewPacingRecut(project) {
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
   if (['code', 'document', 'eidoverse', 'blender'].includes(project.composition?.mode)) {
     throw new ServerError('This video renders from a composition source. Edit its shot timing in that source instead of re-cutting board records.', { status: 400, code: 'MUSIC_VIDEO_PACING_COMPOSITION' });
+  }
+  // Split pieces would share the parent's panel and the next board edit would undo the cuts.
+  if (boardFollowsShots(project)) {
+    throw new ServerError("This video's shots follow its storyboard, so re-cutting them would leave several shots on one panel. Split shots from the shot editor, or stop keeping shots in sync with the storyboard first.", { status: 409, code: 'MUSIC_VIDEO_PACING_FOLLOWS_STORYBOARD' });
   }
   const minSec = project.pacing?.minShotSec ?? 1;
   const maxSec = project.pacing?.maxShotSec;
