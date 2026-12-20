@@ -7,6 +7,7 @@ import { bufferedSpawn, prepareCliSpawn } from '../bufferedSpawn.js';
 import { ServerError } from '../errorHandler.js';
 import { GROK_BUILTIN_TOOLS, _withGrokStreamingJsonOutput } from '../grok.js';
 import { withSpawnCwdEnv } from '../spawnCwd.js';
+import { grokRestrictedVideoUnavailable } from './restrictedVideo.js';
 
 const MEDIA_TOOLS = new Set(['GenerateImage', 'GenerateVideo', 'image_gen', 'image_edit', 'image_to_video', 'reference_to_video']);
 const IMAGE_TOOLS = new Set(['GenerateImage', 'image_gen', 'image_edit']);
@@ -100,19 +101,17 @@ function mediaEnv(grokHome) {
   };
 }
 
-// Restricted macOS builds with a verified output failure (#23709, #24235). Match the
-// exact reproduced version and tool selection so other builds and tools run normally.
 // Both messages mean nothing was submitted, unlike a post-submission save failure.
+// The version/tool table is shared with the planners' capability read (restrictedVideo.js).
 const OUTPUT_UNAVAILABLE_ADVICE = 'Choose another renderer or import an existing clip; upgrading Grok has not restored this.';
 function restrictedOutputUnavailable({ version, tools, inputs }) {
   if (!inputs.length || tools.length !== 1) return null;
-  if ((version === '2.0.21' || version === '2.0.25') && tools[0] === 'image_to_video') {
+  const [tool] = tools;
+  if (!grokRestrictedVideoUnavailable({ version, tool })) return null;
+  if (tool === 'image_to_video') {
     return `Grok ${version} on macOS cannot save a restricted image-to-video clip. No generation was submitted. ${OUTPUT_UNAVAILABLE_ADVICE}`;
   }
-  if (version === '2.0.21' && tools[0] === 'reference_to_video') {
-    return `Grok 2.0.21 on macOS cannot confirm output for a restricted cast-reference video, which previously ended with no clip. No generation was submitted. ${OUTPUT_UNAVAILABLE_ADVICE}`;
-  }
-  return null;
+  return `Grok ${version} on macOS cannot confirm output for a restricted cast-reference video, which previously ended with no clip. No generation was submitted. ${OUTPUT_UNAVAILABLE_ADVICE}`;
 }
 
 /**

@@ -147,6 +147,7 @@ export function stageTerminalTransition(job, apply, acknowledge) {
   apply(target);
   job.durabilityPending = { status: target.status, result: target.result, error: target.error,
     completedAt: target.completedAt, progress: target.progress, statusMsg: target.statusMsg, videoFailure: target.videoFailure,
+    ...(target.errorCode ? { errorCode: target.errorCode } : {}),
     ...(target.remoteSubmittedAt ? { remoteSubmittedAt: target.remoteSubmittedAt } : {}) };
   pendingTransitions.set(job, acknowledge);
 }

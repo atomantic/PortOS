@@ -10,12 +10,26 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
 import { existsSync, readdirSync, rmSync } from 'fs';
 import { join } from 'path';
-import { request } from '../lib/testHelper.js';
+import { closeLoopbackServer, request, startLoopbackServer } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-dev-artifact-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
+const POSTER = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+const posters = vi.hoisted(() => ({ made: 0 }));
+// ffmpeg itself is covered elsewhere; here it writes a stand-in poster where the real one would.
+vi.mock('../lib/ffmpeg.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  generateThumbnail: vi.fn(async (_video, jobId) => {
+    const { mkdirSync, writeFileSync } = await import('fs');
+    const dir = join(ROOT(), 'video-thumbnails');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${jobId}.jpg`), POSTER);
+    posters.made += 1;
+    return `${jobId}.jpg`;
+  }),
+}));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 // The PDF export's browser: records the page it was handed and the print call,
 // and streams back a stand-in PDF in two chunks (the real print is covered by
@@ -66,6 +80,14 @@ async function upload(projectId, { name = 'sheet.html', body = SHEET_V1, type = 
     .send(Buffer.from(await encoded.arrayBuffer()));
 }
 
+// The in-process request helper reads bodies as text; bytes need a real socket.
+async function fetchBytes(path) {
+  server ||= await startLoopbackServer(app);
+  const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`);
+  return { status: res.status, type: res.headers.get('content-type'), bytes: Buffer.from(await res.arrayBuffer()) };
+}
+let server;
+
 const devDir = (projectId) => join(ROOT(), 'music-video', projectId, 'dev');
 
 let project;
@@ -75,7 +97,10 @@ beforeEach(async () => {
   printed.length = 0;
   project = await projects.createProject({ name: 'Example Video' });
 });
-afterAll(cleanupTempDataRoots);
+afterAll(async () => {
+  if (server) await closeLoopbackServer(server);
+  cleanupTempDataRoots();
+});
 
 describe('music-video development artifacts', () => {
   it('imports a sheet with its review state, versions it, and serves each version sandboxed', async () => {
@@ -200,6 +225,32 @@ describe('music-video development artifacts', () => {
     }));
     const res = await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}/file`);
     expect(res.status).toBe(404);
+  });
+
+  it('serves a small preview for tiles when asked with size=thumb', async () => {
+    const { default: sharp } = await import('sharp');
+    const png = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#224466' } }).png().toBuffer();
+    const image = (await upload(project.id, { name: 'plate.png', body: png, type: 'image/png', fields: { kind: 'other' } })).body.artifact;
+    const url = (id, query = '') => `/api/music-video/${project.id}/dev-artifacts/${id}/file${query}`;
+    const original = await fetchBytes(url(image.id));
+    const thumb = await fetchBytes(url(image.id, '?size=thumb'));
+    expect(thumb.type).toBe('image/webp');
+    expect(thumb.bytes.length).toBeLessThan(original.bytes.length);
+    expect((await sharp(thumb.bytes).metadata()).height).toBe(512);
+
+    posters.made = 0;
+    const clip = (await upload(project.id, { name: 'cut.mp4', body: 'not-a-real-mp4', type: 'video/mp4', fields: { kind: 'animatic' } })).body.artifact;
+    const poster = await fetchBytes(url(clip.id, '?size=thumb'));
+    expect(poster.type).toBe('image/jpeg');
+    expect(poster.bytes.equals(POSTER)).toBe(true);
+    await fetchBytes(url(clip.id, '?size=thumb'));
+    expect(posters.made).toBe(1);
+
+    // Other kinds fall back to the file itself; an unknown artifact still 404s; only 'thumb' is a size.
+    const sheet = (await upload(project.id, { fields: { kind: 'cast-sets' } })).body.artifact;
+    expect((await request(app).get(url(sheet.id, '?size=thumb'))).text).toBe(SHEET_V1);
+    expect((await request(app).get(url('missing', '?size=thumb'))).status).toBe(404);
+    expect((await request(app).get(url(image.id, '?size=huge'))).status).toBe(400);
   });
 
   it('exports an HTML sheet version as a PDF from the jailed browser and refuses other files', async () => {

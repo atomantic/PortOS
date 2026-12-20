@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, afterAll } from 'vitest';
-import { readFileSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
@@ -18,6 +18,15 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../li
 const ROOT = () => lazyTempDataRoot('portos-film-development-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
+vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  generateThumbnail: vi.fn(async (_video, jobId) => {
+    const dir = join(ROOT(), 'video-thumbnails');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${jobId}.jpg`), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    return `${jobId}.jpg`;
+  }),
+}));
 vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 
 const { default: writersRoomRoutes } = await import('../writersRoom.js');
@@ -67,6 +76,28 @@ async function binary(path) {
 }
 
 describe('Film Development library', () => {
+  it('serves small previews for tiles with size=thumb and leaves downloads and other kinds alone', async () => {
+    const { default: sharp } = await import('sharp');
+    const png = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#224466' } }).png().toBuffer();
+    const work = await createFilm();
+    const map = (await upload(work.id, { name: 'seating.png', body: png, type: 'image/png', fields: { kind: 'map' } })).body.artifact;
+    const clip = (await upload(work.id, { name: 'comparison.mp4', body: Buffer.from('fake-mp4'), fields: { kind: 'comparison' } })).body.artifact;
+    const plan = (await upload(work.id, { name: 'continuity.md', body: PLAN, fields: { kind: 'plan' } })).body.artifact;
+
+    const thumb = await binary(`${base(work.id)}/${map.id}/file?size=thumb`);
+    expect(thumb.headers['content-type']).toBe('image/webp');
+    expect(thumb.body.length).toBeLessThan(png.length);
+    expect((await sharp(thumb.body).metadata()).height).toBe(512);
+    expect((await binary(`${base(work.id)}/${map.id}/file?size=thumb&download=1`)).body.equals(png)).toBe(true);
+
+    const poster = await binary(`${base(work.id)}/${clip.id}/file?size=thumb`);
+    expect(poster.headers['content-type']).toBe('image/jpeg');
+    expect([...poster.body]).toEqual([0xff, 0xd8, 0xff, 0xd9]);
+
+    expect((await request(app).get(`${base(work.id)}/${plan.id}/file?size=thumb`)).text).toBe(PLAN);
+    expect((await request(app).get(`${base(work.id)}/nope/file?size=thumb`)).status).toBe(404);
+  });
+
   it('imports maps, plans, viewers, diagrams and clips, and serves each one isolated', async () => {
     const work = await createFilm();
     const before = (await request(app).get(`/api/writers-room/works/${work.id}`)).body;

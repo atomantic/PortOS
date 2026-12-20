@@ -71,13 +71,16 @@ export const WORK_SUMMARY_FIELDS = [
   'pipelineSeriesId', 'pipelineIssueId', 'createdAt', 'updatedAt',
 ];
 
-export function summarizeWork(work, draftCount, wordCount) {
+// `film` is the active screenplay draft's progress summary; absent until that draft is next saved.
+export function summarizeWork(work, draftCount, wordCount, film) {
   const drafts = work.drafts || [];
+  const activeFilm = film === undefined ? drafts.find(draft => draft.id === work.activeDraftVersionId)?.film : film;
   return {
     ...Object.fromEntries(WORK_SUMMARY_FIELDS.map(key => [key, work[key]])),
     pipelineSeriesId: work.pipelineSeriesId || null,
     pipelineIssueId: work.pipelineIssueId || null,
     draftCount: draftCount ?? drafts.length,
     wordCount: wordCount ?? drafts.find(draft => draft.id === work.activeDraftVersionId)?.wordCount ?? 0,
+    ...(activeFilm ? { film: activeFilm } : {}),
   };
 }

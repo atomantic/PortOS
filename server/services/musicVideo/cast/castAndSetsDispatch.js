@@ -85,6 +85,7 @@ const defaults = {
   previewPrompt: async (opts) => (await import('../../imageGen/promptPreview.js')).previewQuickImageEdit(opts),
   resolveReviewer: async (opts) => (await import('../plateReview.js')).resolvePlateReviewer(opts),
   reviewImage: async (opts) => (await import('./castAndSetsInspection.js')).reviewCastSetsImage(opts),
+  reviewLookalikes: async (opts) => (await import('./castAndSetsInspection.js')).reviewCastSetsLookalikes(opts),
   resolveProvider: async (opts) => resolveMusicVideoLlm(opts),
   runPrompt: async (opts) => (await import('../../promptRunner.js')).runPromptThroughProvider(opts),
   getSettings: async () => getSettings(),
@@ -635,7 +636,7 @@ async function advanceOnce(projectId, expected) {
   if (!ownsStage(project, expected) || stage.feedbackRenderPlan || stage.processId !== PROCESS_ID || stage.status !== 'imaging') return;
   if (allCastAndSetsImagesDone(stage)) {
     const { inspectCastAndSetsImages } = await import('./castAndSetsInspection.js');
-    await inspectCastAndSetsImages(projectId, { stage: expected, resolveReviewer: castAndSetsDeps.resolveReviewer, reviewImage: castAndSetsDeps.reviewImage, publish, retryImage: (opts) => retryInspectedImage(projectId, expected, opts) });
+    await inspectCastAndSetsImages(projectId, { stage: expected, resolveReviewer: castAndSetsDeps.resolveReviewer, reviewImage: castAndSetsDeps.reviewImage, reviewLookalikes: castAndSetsDeps.reviewLookalikes, publish, retryImage: (opts) => retryInspectedImage(projectId, expected, opts) });
     const fresh = await requireProject(projectId);
     if (!ownsStage(fresh, expected)) return;
     if (allCastAndSetsImagesDone(fresh.castAndSets)) {

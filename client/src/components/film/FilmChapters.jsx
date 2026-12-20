@@ -2,14 +2,28 @@
 import { useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
-import { createFilmChapterCut } from '../../services/apiWritersRoom.js';
+import { useSocketResource } from '../../hooks/useSocketResource';
+import { createFilmChapterCut, listFilmCuts } from '../../services/apiWritersRoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
-import { formatDurationSec } from '../../lib/formatters.js';
+import { formatDateShort, formatDurationSec } from '../../lib/formatters.js';
+
+const CUT_EVENTS = ['writers-room:film-cuts'];
+
+// The server lists a cut's saved identity; the create response is the whole project, so reduce it to the same row.
+const cutRow = project => ({
+  projectId: project.id, name: project.name, chapterId: project.source?.chapterId ?? null,
+  draftId: project.source?.draftId, contentHash: project.source?.contentHash,
+  createdAt: project.createdAt, updatedAt: project.updatedAt,
+});
 
 export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, onChange, onJump }) {
   const formId = useId();
   const mounted = useMounted();
   const [cut, setCut] = useState({ pending: false });
+  const { data: cuts, updateData: updateCuts } = useSocketResource(
+    ({ signal }) => listFilmCuts(workId, { signal, silent: true }),
+    { events: CUT_EVENTS, resourceKey: workId, matchesEvent: event => event?.workId === workId },
+  );
   const cutBlocked = !revision?.contentHash || cutDisabled || cut.pending || !!plan.issues.length;
   async function prepareCut(chapter) {
     if (cutBlocked) return;
@@ -22,7 +36,10 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
         contentHash: revision.contentHash,
         soundtrackRevision: revision.soundtrack?.revision ?? null,
       }, { silent: true });
-      if (mounted.current) setCut({ projectId: result.id });
+      if (mounted.current) {
+        setCut({ pending: false });
+        updateCuts(previous => [cutRow(result), ...(previous ?? []).filter(item => item.projectId !== result.id)]);
+      }
     } catch (error) {
       if (mounted.current) setCut({ error: error.message || 'Could not prepare this cut.' });
     }
@@ -60,8 +77,29 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
           {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
-          {cut.projectId && <Link className="port-studio-btn" to={`/media/timeline/${encodeURIComponent(cut.projectId)}`}>Open cut in Video Timeline</Link>}
           {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}</p>}
+          {cuts?.length > 0 && (
+            <div className="space-y-1 pt-1">
+              <p className="text-xs font-semibold">Cuts of this film</p>
+              <ul className="max-h-40 space-y-1 overflow-y-auto">
+                {cuts.map(item => {
+                  const stale = item.draftId !== revision?.id || item.contentHash !== revision?.contentHash;
+                  return (
+                    <li key={item.projectId} className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                      <span className="min-w-0 break-words">
+                        {item.name} <span className="text-port-text-muted">{formatDateShort(item.createdAt)}</span>
+                        {stale && <span className="ml-1 rounded border border-port-warning px-1 text-port-warning" title="The script changed since this cut was prepared.">Stale</span>}
+                      </span>
+                      <span className="flex gap-1">
+                        <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
+                        {item.lastRender && <Link className="port-studio-btn" aria-label={`Open render of ${item.name}`} to={`/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>Open render</Link>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </div>
         {plan.chapters.length > 0 && (
           <ol className="max-h-52 space-y-2 overflow-y-auto">

@@ -57,6 +57,7 @@ const clipSegmentSchema = z.object({
   ...clipTrimFields,
   volume: z.number().min(0).max(MAX_VOLUME).optional(),
   ...fadeFields,
+  filmLook: filmLookSchema.optional(),
 }).refine(...outAfterIn);
 
 const stillSegmentSchema = z.object({
@@ -64,6 +65,7 @@ const stillSegmentSchema = z.object({
   ...assetFields(IMAGE_ASSET_KINDS),
   durationSec: z.number().gt(0).max(MAX_STILL_SEC),
   ...fadeFields,
+  filmLook: filmLookSchema.optional(),
 });
 
 const segmentSchema = z.discriminatedUnion('type', [clipSegmentSchema, stillSegmentSchema]);
@@ -100,14 +102,24 @@ const audioSchema = z.object({
 // shots' own looks, each on its shot's window in cut time. The render hands it
 // to the footage film-look pass (services/musicVideo/filmLookFinish.js), which
 // reads exactly this `{ filmLook, scenes }` shape.
+// Where a Film cut came from: ids and a content hash only, so the film can list its cuts and flag stale ones.
+export const timelineSourceSchema = z.object({
+  kind: z.literal('film'),
+  workId: z.string().min(1).max(128),
+  draftId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  chapterId: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/).nullable(),
+}).strict();
+
 export const timelineFinishingSchema = z.object({
   filmLook: filmLookSchema.nullable(),
+  // Absent on a cut whose shot looks live on its segments (`segments[].filmLook`).
   scenes: z.array(z.object({
     startSec: z.number().min(0),
     endSec: z.number().gt(0),
     filmLook: filmLookSchema,
   }).strict().refine((scene) => scene.endSec > scene.startSec, { message: 'endSec must be > startSec', path: ['endSec'] }))
-    .max(MAX_SEGMENTS),
+    .max(MAX_SEGMENTS).optional(),
 }).strict();
 
 export const createBodySchema = z.object({

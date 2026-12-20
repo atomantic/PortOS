@@ -87,7 +87,7 @@ export default function SceneTakeCompareModal({ scene, videoTakes, songUrl, preM
           <button type="button" className={SECONDARY_BUTTON} onClick={onClose}>Close</button>
         </header>
 
-        <audio ref={transport.audioRef} src={songUrl || undefined} preload="auto" aria-label="Audition song" {...transport.audioProps} />
+        <audio ref={transport.audioRef} src={songUrl || undefined} preload="metadata" aria-label="Audition song" {...transport.audioProps} />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={SECONDARY_BUTTON} disabled={!ready} onClick={transport.toggle}>{transport.playing ? 'Pause' : 'Play'}</button>
           <button type="button" className={SECONDARY_BUTTON} disabled={!ready || transport.playing}

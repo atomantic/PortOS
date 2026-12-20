@@ -13,7 +13,7 @@ export default function WorkspaceDrawers({
   openPreview, cloning, onClone, deletion,
 }) {
   const { contactSheetOpen, setContactSheetOpen, contactSheetPendingOnly, setContactSheetPendingOnly, routeArtifactId,
-    closeArtifact, openArtifactRecord, artifactVersion, setArtifactVersion, settingsTab, setSettingsTab } = navigation;
+    closeArtifact, openArtifactRecord, artifactVersion, setArtifactVersion, compareVersion, setCompareVersion, settingsTab, setSettingsTab } = navigation;
   const { castSets, devArtifacts } = castSetsStage;
   const { takes, sceneMedia } = produce;
   const handlePickerSelect = (item) => {
@@ -62,6 +62,8 @@ export default function WorkspaceDrawers({
           artifact={openArtifactRecord}
           version={artifactVersion}
           onVersionChange={setArtifactVersion}
+          compareVersion={compareVersion}
+          onCompareChange={setCompareVersion}
           ops={devArtifacts}
           busy={devArtifacts.busy || castSets.busy}
           castAndSets={{ regenerate: () => castSets.regenerate(), approveAndContinue: plan.approveCastAndSets }}

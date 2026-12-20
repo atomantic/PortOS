@@ -41,7 +41,7 @@ it('fails closed on stale snapshots, unknown chapters and missing or too-short t
   expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, [{ ...history[0], numFrames: 24 }])).toThrow(/longer/);
 });
 
-it('carries the Film Look and shot looks onto the cut with shot windows in cut time', () => {
+it('keeps the Film Look in finishing and each shot look on its own segment', () => {
   const finishing = { revision: 'f1', filmLook: filmLookPreset('kodak-double-x'), shots: {
     room: { filmLook: filmLookPreset('polaroid'), transitionOut: 'vhs-glitch' },
     street: { filmLook: filmLookPreset('super8-trix'), wipeIn: { style: 'iris' } },
@@ -49,24 +49,22 @@ it('carries the Film Look and shot looks onto the cut with shot windows in cut t
   const finished = { ...work, drafts: [{ ...draft, finishing }] };
   const film = filmChapterCutPlan(finished, body, { ...snapshot, target: 'film' }, history);
   const chapter = filmChapterCutPlan(finished, body, { ...snapshot, target: 'chapter', chapterId: 'travel' }, history);
-  expect(film.finishing).toEqual({ filmLook: filmLookPreset('kodak-double-x'), scenes: [
-    { startSec: 0, endSec: 3, filmLook: filmLookPreset('polaroid') },
-    { startSec: 3, endSec: 5, filmLook: filmLookPreset('super8-trix') },
-  ] });
-  // The chapter cut starts at zero, so its one shot's look covers 0–2 s and nothing of the other shot comes along.
-  expect(chapter.finishing.scenes).toEqual([{ startSec: 0, endSec: 2, filmLook: filmLookPreset('super8-trix') }]);
+  expect(film.finishing).toEqual({ filmLook: filmLookPreset('kodak-double-x') });
+  expect(film.segments.map(segment => segment.filmLook)).toEqual([filmLookPreset('polaroid'), filmLookPreset('super8-trix')]);
+  expect(chapter.segments.map(segment => segment.filmLook)).toEqual([filmLookPreset('super8-trix')]);
   expect(timelineFinishingSchema.parse(chapter.finishing)).toEqual(chapter.finishing);
 });
 
-it('leaves finishing off a cut whose looks change nothing', () => {
+it('leaves finishing off a cut with no film-wide look and keeps an explicit Clean shot look', () => {
   const clean = { revision: 'f2', filmLook: null, shots: { room: { filmLook: filmLookPreset('none') }, street: { transitionIn: 'vhs-glitch' } } };
   const cut = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing: clean }] }, body, { ...snapshot, target: 'film' }, history);
   expect(cut).not.toHaveProperty('finishing');
   expect(filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, history)).not.toHaveProperty('finishing');
-  // A shot that opts out with Clean keeps its window so the film's look skips it.
+  expect(cut.segments[1]).not.toHaveProperty('filmLook');
+  // A shot that opts out with Clean keeps its look so the film's look skips it.
   const optOut = { ...clean, filmLook: filmLookPreset('kodak-double-x') };
   const graded = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing: optOut }] }, body, { ...snapshot, target: 'film' }, history);
-  expect(graded.finishing.scenes).toEqual([{ startSec: 0, endSec: 3, filmLook: filmLookPreset('none') }]);
+  expect(graded.segments[0].filmLook).toEqual(filmLookPreset('none'));
 });
 
 it('cuts each shot with the take the director made its default', () => {

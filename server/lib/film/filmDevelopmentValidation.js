@@ -82,4 +82,5 @@ export const filmDevelopmentRestoreSchema = z.object({ version: versionNumber })
 export const filmDevelopmentFileQuerySchema = z.object({
   version: z.coerce.number().int().min(1).max(1000).optional(),
   download: z.enum(['1']).optional(),
+  size: z.enum(['thumb']).optional(),
 }).strict();

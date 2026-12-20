@@ -102,3 +102,16 @@ it('offers the saved draft backend and SeedVR2 resolution in the preferred workf
   fireEvent.change(upscaler, { target: { value: 'realesrgan' } });
   expect(change).toHaveBeenLastCalledWith({ upscaleMethod: 'realesrgan' });
 });
+
+describe('Grok board-only note (#24727)', () => {
+  const grok = { ...base, settings: { ...base.settings, backend: 'grok' }, catalogStatus: 'ready' };
+  it('says board renders only when this Mac cannot save unattended Grok clips', () => {
+    render(<VideoRenderSettings videoSettings={{ ...grok, grokRestrictedVideo: { imageToVideo: 'unavailable', referenceToVideo: 'ok', version: '2.0.25' } }} />);
+    expect(screen.getByTestId('grok-board-only-note').textContent).toMatch(/2\.0\.25.*board renders only/);
+    expect(screen.getByRole('option', { name: /board renders only on this Mac/ }).disabled).toBe(false);
+  });
+  it('shows no note when the capability is ok or unknown', () => {
+    render(<VideoRenderSettings videoSettings={{ ...grok, grokRestrictedVideo: null }} />);
+    expect(screen.queryByTestId('grok-board-only-note')).toBeNull();
+  });
+});

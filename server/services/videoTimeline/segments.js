@@ -34,13 +34,25 @@ import { PATHS, isTopLevelEntryName } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { clamp } from '../../lib/vectorMath.js';
 import { fitFades } from '../../lib/video/videoTimelineFades.js';
+import { normalizeFilmLook, isFilmLookNeutral } from '../../lib/film/filmLook.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/video/videoTimelineConstraints.js';
 export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_AUDIO_TRACKS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
 
+// Additive fields (a segment's `filmLook`) do not bump this: the version only
+// changes when an older reader would misread the file. An older build ignores
+// the field and renders the cut ungraded per shot; a v1 `clips`-only save that
+// would drop a segment look is refused with SCHEMA_TOO_NEW (see updateProject).
 export const TIMELINE_SCHEMA_VERSION = 2;
+
+// A segment's own Film Look, normalized. An explicit Clean look is kept (it
+// opts that shot out of the film-wide look); absent/invalid is omitted.
+const segmentLook = (raw) => {
+  const filmLook = normalizeFilmLook(raw?.filmLook);
+  return filmLook ? { filmLook } : {};
+};
 
 // Allowlisted `data/` subdirectories a timeline asset may come from. Anything
 // not in this map is rejected before it can reach ffmpeg.
@@ -156,6 +168,7 @@ const validateClipSegment = (raw, label) => {
     fadeInSec,
     fadeOutSec,
     volume: clamp(num(raw.volume, 1), 0, MAX_VOLUME),
+    ...segmentLook(raw),
   };
 };
 
@@ -166,7 +179,7 @@ const validateStillSegment = (raw, label) => {
     throw bad(`${label}: durationSec must be in (0, ${MAX_STILL_SEC}]`);
   }
   const { fadeInSec, fadeOutSec } = clampFades(raw.fadeInSec, raw.fadeOutSec, durationSec, label);
-  return { type: 'still', assetKind, assetFile, durationSec, fadeInSec, fadeOutSec };
+  return { type: 'still', assetKind, assetFile, durationSec, fadeInSec, fadeOutSec, ...segmentLook(raw) };
 };
 
 /**
@@ -289,7 +302,7 @@ const reconcileLegacyMirror = (segments, storedClips) => {
   const effectsById = new Map();
   for (const s of segments) {
     if (!effectsById.has(s.clipId)) effectsById.set(s.clipId, []);
-    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume });
+    effectsById.get(s.clipId).push({ fadeInSec: s.fadeInSec, fadeOutSec: s.fadeOutSec, volume: s.volume, filmLook: s.filmLook });
   }
   return mirror.map((c) => {
     const effects = effectsById.get(c.clipId)?.shift();
@@ -298,7 +311,7 @@ const reconcileLegacyMirror = (segments, storedClips) => {
     // refuses — leaving the layered editor unable to save until the user
     // repaired it by hand.
     const fades = fitFades(effects?.fadeInSec, effects?.fadeOutSec, c.outSec - c.inSec);
-    return { type: 'clip', ...c, volume: effects?.volume ?? 1, ...fades };
+    return { type: 'clip', ...c, volume: effects?.volume ?? 1, ...fades, ...segmentLook(effects) };
   });
 };
 
@@ -334,6 +347,7 @@ export function normalizeProject(project) {
         fadeInSec: clamp(num(entry.fadeInSec, 0), 0, MAX_FADE_SEC),
         fadeOutSec: clamp(num(entry.fadeOutSec, 0), 0, MAX_FADE_SEC),
         volume: clamp(num(entry.volume, 1), 0, MAX_VOLUME),
+        ...segmentLook(entry),
       }];
     }
     if (type === 'still') {
@@ -346,6 +360,7 @@ export function normalizeProject(project) {
         durationSec,
         fadeInSec: clamp(num(entry.fadeInSec, 0), 0, MAX_FADE_SEC),
         fadeOutSec: clamp(num(entry.fadeOutSec, 0), 0, MAX_FADE_SEC),
+        ...segmentLook(entry),
       }];
     }
     return [];
@@ -406,3 +421,26 @@ export function normalizeProject(project) {
 export const segmentDuration = (segment) => (segment.type === 'still'
   ? segment.durationSec
   : Math.max(0, segment.outSec - segment.inSec));
+
+/**
+ * The `{ filmLook, scenes }` shape the film-look pass reads, built from the
+ * RESOLVED video lane so each segment's own look sits on that segment's current
+ * start/end — trims, reorders and deletes move the looks with their pictures.
+ * A project with no segment looks (saved before they existed, or never graded
+ * per shot) keeps its stored `finishing.scenes` windows untouched.
+ */
+export function timelineFinishing(project, resolvedSegments) {
+  const finishing = project?.finishing ?? null;
+  const stored = project?.segments || [];
+  if (!stored.some((segment) => segment.filmLook)) return finishing;
+  let cursor = 0;
+  const scenes = [];
+  for (const resolved of resolvedSegments) {
+    const startSec = cursor;
+    cursor += resolved.duration;
+    // `index` points back at the stored segment this resolved entry came from.
+    const filmLook = stored[resolved.index]?.filmLook;
+    if (filmLook && resolved.duration > 0) scenes.push({ startSec, endSec: cursor, filmLook });
+  }
+  return { filmLook: isFilmLookNeutral(finishing?.filmLook) ? null : finishing.filmLook, scenes };
+}

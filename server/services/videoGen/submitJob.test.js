@@ -552,7 +552,7 @@ describe('submitVideoGenJob', () => {
       expect(silent.prompt).not.toContain('grainy 16mm');
       expect(silent.prompt).not.toContain('Lyric');
       expect(silent.prompt).not.toContain('downbeat');
-      expect(silent.promptAdditions.map((item) => item.id)).toEqual(['shot-direction', 'lighting-continuity', 'camera-move', 'shot-actions']);
+      expect(silent.promptAdditions.map((item) => item.id)).toEqual(['shot-direction', 'lighting-continuity', 'camera-move', 'shot-actions', 'cast-lock']);
 
       // A take that hears the song gets the project look and the lyric timing, each listed.
       mocks.prepareVideoGenParams.mockResolvedValue({ ...falPrepared(), audioFilePath: '/example/uploads/song.wav' });
@@ -599,6 +599,24 @@ describe('submitVideoGenJob', () => {
         takes: [...takes, { takeId: 't2', kind: 'video', assetId: 'new.mp4', note: null, createdAt: '2026-01-02T00:00:00Z' }] }] });
       await submitVideoGenJob({ prompt: 'she turns away', backend: 'fal', mode: 'image', musicVideo: { ...musicVideo, compose: true } }, {});
       expect(mocks.enqueueJob.mock.calls[2][0].params.prompt).not.toContain('Change from the previous take');
+    });
+
+    // Catches clips that invent people (#24712): the lock rides the sent prompt and chips, and the card's switch drops it.
+    it('sends a "People in frame" addition with a composed clip, unless it is switched off or the prompt is typed', async () => {
+      mocks.getMusicVideoProject.mockResolvedValue({ id: 'mv-1', scenes: [{ sceneId: 'mvs-1', startSec: 0, endSec: 4 }] });
+      mocks.prepareVideoGenParams.mockResolvedValue(falPrepared());
+      const compose = { ...musicVideo, compose: true };
+      await submitVideoGenJob({ prompt: 'a harbor at dawn', backend: 'fal', mode: 'image', musicVideo: compose }, {});
+      const sent = mocks.enqueueJob.mock.calls[0][0].params;
+      expect(sent.promptAdditions).toContainEqual({ id: 'cast-lock', label: 'People in frame', text: 'No people appear at any point in the shot.' });
+      expect(sent.prompt).toContain('No people appear at any point in the shot');
+
+      for (const [index, flags] of [{ castLock: false }, { promptAsTyped: true }].entries()) {
+        await submitVideoGenJob({ prompt: 'a harbor at dawn', backend: 'fal', mode: 'image', musicVideo: { ...compose, ...flags } }, {});
+        const params = mocks.enqueueJob.mock.calls[index + 1][0].params;
+        expect((params.promptAdditions || []).map((item) => item.id)).not.toContain('cast-lock');
+        expect(params.prompt).not.toContain('No people appear');
+      }
     });
 
     it('leaves a clip outside a music video at its own aspect', async () => {

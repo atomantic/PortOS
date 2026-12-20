@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { ArrowLeft, ArrowRight, Download, Film, Image as ImageIcon, Pencil, X } from '../../icons';
 import { formatCount } from '../../../lib/formatters.js';
+import MediaImage from '../../MediaImage';
 import { itemMediaHref, itemMediaThumb } from '../makingOfMedia.js';
 import { MAKING_OF_ITEM_ROLE_LABELS } from '../../../../../server/lib/musicVideo/musicVideoMakingOfStoryShared.js';
 
@@ -66,7 +67,7 @@ export default function MakingOfStagedPool({
                     <button type="button" onClick={() => previewKey && onOpenPreview?.(previewKey)}
                       aria-label={`Preview ${item.label || item.assetId}`}
                       className="relative h-14 w-24 shrink-0 overflow-hidden rounded border border-port-border bg-black">
-                      <img src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      <MediaImage thumbnail src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
                       <span className="port-media-overlay-strong absolute bottom-0.5 left-0.5 rounded px-1 text-[10px]">
                         {idx + 1}
                       </span>

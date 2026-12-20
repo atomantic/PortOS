@@ -15,7 +15,7 @@ import { searchBM25 } from './memory/memoryBM25.js';
 import { getMemories, ensureBackend, hybridSearchMemories } from './memory/memoryBackend.js';
 import { getAllApps } from './apps.js';
 import { getHistory } from './history.js';
-import { listProjects as listMusicVideoProjects } from './musicVideo/projects/projects.js';
+import { listProjectSearchRows as listMusicVideoProjectSearchRows } from './musicVideo/projects/projects.js';
 import { localSearchAdapters } from './searchLocal.js';
 
 // =============================================================================
@@ -278,28 +278,31 @@ function searchHealth(query) {
   return { results };
 }
 
-// A music-video concept is a structured object (prompt/style/...) or a legacy string.
-// Pick a plain string for the snippet; never pass the object to extractSnippet.
-function musicVideoSnippetText(p) {
-  const concept = p.concept;
-  if (typeof concept === 'string' && concept.trim()) return concept;
-  const candidates = [concept?.prompt, concept?.style, p.description, p.name];
-  return candidates.find(v => typeof v === 'string' && v.trim()) ?? '';
-}
+// Name matches rank first, then the searchable text fields in the order a creator remembers them.
+const MUSIC_VIDEO_TEXT_FIELDS = ['conceptPrompt', 'conceptStyle', 'description'];
 
 async function searchMusicVideo(query) {
   const q = query.toLowerCase();
-  const projects = await listMusicVideoProjects({ includeDeleted: false });
-  const results = (projects ?? [])
-    .filter(p => p.name?.toLowerCase().includes(q))
-    .map(p => ({
-      id: p.id,
-      title: p.name,
-      snippet: extractSnippet(musicVideoSnippetText(p), query),
-      url: `/music-video/${p.id}`,
+  const has = (value) => typeof value === 'string' && value.toLowerCase().includes(q);
+  const rows = (await listMusicVideoProjectSearchRows()) ?? [];
+  const named = [];
+  const described = [];
+  for (const row of rows) {
+    if (has(row.name)) named.push({ row, text: row.conceptPrompt || row.conceptStyle || row.description || row.name });
+    else {
+      const field = MUSIC_VIDEO_TEXT_FIELDS.find((key) => has(row[key]));
+      if (field) described.push({ row, text: row[field] });
+    }
+  }
+  const results = [...named, ...described]
+    .slice(0, 5)
+    .map(({ row, text }) => ({
+      id: row.id,
+      title: row.name,
+      snippet: extractSnippet(text, query),
+      url: `/music-video/${row.id}`,
       type: 'music-video'
-    }))
-    .slice(0, 5);
+    }));
 
   return { results };
 }

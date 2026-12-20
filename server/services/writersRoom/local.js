@@ -48,6 +48,7 @@ import { writersRoomStore } from './store.js';
 import { statMusicTrack } from '../pipeline/musicLibrary.js';
 import { WRITERS_ROOM_WORK_KIND, WRITERS_ROOM_FOLDER_KIND, WRITERS_ROOM_EXERCISE_KIND } from './syncLogic.js';
 import { publishFilmWorkFiles } from './filmBundleWorkFiles.js';
+import { filmDraftSummary } from '../../lib/film/filmDraftSummary.js';
 
 const store = () => writersRoomStore();
 
@@ -451,7 +452,7 @@ export function createImportedFilmWork({ id, title, kind, status, style, drafts,
     } else if (await store().readWork(id, { includeDeleted: true })) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     const now = timestamp ?? nowIso();
     const manifest = { id, folderId: null, title, kind, status, ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
-      drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta)), createdAt: now, updatedAt: now, filmBundle: provenance };
+      drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta, kind)), createdAt: now, updatedAt: now, filmBundle: provenance };
     if (client) {
       await publishFilmWorkFiles({ id, drafts, bibles, timestamp: now });
       const { persistWorkTx } = await import('./db.js');
@@ -725,12 +726,19 @@ export async function deleteWork(id) {
 
 export const ERR_DRAFT_CONFLICT = 'DRAFT_CONFLICT';
 
-function buildDraftMeta(text, base = {}) {
+// A screenplay draft also carries its Film progress summary so the library lists
+// runtime and coverage without reading a body. It refreshes on the next save of
+// each draft; a non-screenplay or shot-less body keeps none.
+function buildDraftMeta(text, base = {}, kind) {
+  const rest = { ...base };
+  delete rest.film;
+  const film = kind === 'screenplay' ? filmDraftSummary(text) : null;
   return {
-    ...base,
+    ...rest,
     contentHash: contentHash(text),
     wordCount: countWords(text),
     segmentIndex: buildSegmentIndex(text),
+    ...(film ? { film } : {}),
   };
 }
 
@@ -778,7 +786,7 @@ function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expe
     }
     const text = String(body ?? '');
     await atomicWrite(wrDraftPath(workId, targetId), text);
-    const meta = buildDraftMeta(text, manifest.drafts[draftIdx]);
+    const meta = buildDraftMeta(text, manifest.drafts[draftIdx], manifest.kind);
     // Distinguish "caller omitted the field" (preserve the existing snapshot of
     // referenced ids) from "caller passed an empty array" (the prose no longer
     // mentions any linked ingredient — clear it). An absent field must NOT wipe
@@ -806,16 +814,46 @@ function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expe
  * `{ status: 'saved', manifest, body }` when `edit` returned a different body.
  */
 export function editActiveDraftBody(workId, draftId, edit) {
+  return editLineageDraftBody(workId, draftId, edit, false);
+}
+
+/**
+ * Like `editActiveDraftBody`, but the edit also lands when the active version descends from
+ * `draftId` through `createdFromVersionId` (New version snapshots the draft a render was
+ * requested for). An unrelated active version resolves `{ status: 'inactive' }`.
+ */
+export function editDescendantDraftBody(workId, draftId, edit) {
+  return editLineageDraftBody(workId, draftId, edit, true);
+}
+
+// Whether `ancestorId` is `draftId` or an ancestor of it; the visited set stops a corrupt cycle.
+function descendsFrom(drafts, draftId, ancestorId) {
+  const seen = new Set();
+  for (let id = draftId; id && !seen.has(id); id = drafts.find((d) => d.id === id)?.createdFromVersionId) {
+    if (id === ancestorId) return true;
+    seen.add(id);
+  }
+  return false;
+}
+
+function editLineageDraftBody(workId, draftId, edit, allowDescendant) {
   return queueWorkWrite(workId, async () => {
     const manifest = await getWork(workId);
-    const draft = manifest.drafts.find((d) => d.id === draftId);
-    if (!draft || manifest.activeDraftVersionId !== draftId) return { status: 'inactive' };
-    const body = await readDraftFile(workId, draftId);
+    const activeId = manifest.activeDraftVersionId;
+    const draft = manifest.drafts.find((d) => d.id === activeId);
+    const lineage = activeId === draftId || (allowDescendant && descendsFrom(manifest.drafts, activeId, draftId));
+    if (!draft || !manifest.drafts.some((d) => d.id === draftId) || !lineage) return { status: 'inactive' };
+    const body = await readDraftFile(workId, activeId);
     const next = edit(body);
     if (next === body) return { status: 'unchanged' };
     const saved = await saveDraftBodyNow(workId, next, { expectedContentHash: draft.contentHash });
     return { status: 'saved', ...saved };
   });
+}
+
+/** Tell open Film pages a finished render could not be filed into the saved script (`reason`: 'inactive' | 'shot-gone'). */
+export function announceFilmTakeSkipped(workId, shotId, reason) {
+  writersRoomEvents.emit('work-changed', { workId, draftId: null, part: 'take-skipped', shotId, reason });
 }
 
 /** Publish verified peer bytes without advancing the work's federation timestamp. */
@@ -882,7 +920,7 @@ export function snapshotDraft(workId, { label, baseDraft } = {}) {
         ...(Array.isArray(fromDraft?.referencedIngredientIds)
           ? { referencedIngredientIds: fromDraft.referencedIngredientIds }
           : {}),
-      }));
+      }, manifest.kind));
       manifest.activeDraftVersionId = newDraftId;
       manifest.updatedAt = nowIso();
       await saveManifest(workId, manifest);

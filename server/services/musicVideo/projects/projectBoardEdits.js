@@ -53,6 +53,19 @@ export async function updateProject(id, patch) {
   return { edit: await presentEdit(await updateProjectForEdit(id, patch)) };
 }
 
+/**
+ * Change the timeline's audio layers with `change(storedLayers)` → `{ layers, layer, added? }` (audioLayers.js),
+ * undoable with the board's other edits under `label`. Answers `{ layer, added, edit }`.
+ */
+export async function editProjectAudioLayers(id, label, change) {
+  const { outcome, edit } = await editWrite(id, (current) => {
+    const { layers, layer, added = null } = change(current.audioLayers);
+    return { project: { ...current, audioLayers: layers }, layer, added };
+  }, { undoLabel: label });
+  const { edit: result } = await withEditResult({}, edit);
+  return { layer: outcome.layer, added: outcome.added, edit: result };
+}
+
 /** Add a director's shot at its time; shots locked before stay locked. Answers `{ scene, edit }`. */
 export async function addProjectScene(id, sceneInput) {
   const [{ addScene }, { carryShotLocks }] = await Promise.all([import('./projectsLogic.js'), import('../productionReview.js')]);

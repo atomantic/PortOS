@@ -126,8 +126,9 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return { items: ids.map(id => projects.get(id)).filter(Boolean), total, limit, offset };
   }
 
-  async function getProject(id, { includeDeleted = false } = {}) {
-    const result = await query(`SELECT id, data FROM ${table} WHERE id = $1`, [id]);
+  // `summary` leaves out the logic's `summaryReadOmissions`, so a read that never shows them does not ship them.
+  async function getProject(id, { includeDeleted = false, summary = false } = {}) {
+    const result = await query(`SELECT id, ${summary ? summaryData : 'data'} FROM ${table} WHERE id = $1`, [id]);
     const project = rowToProject(result.rows[0]);
     if (!project) return null;
     return includeDeleted || !project.deleted ? project : null;

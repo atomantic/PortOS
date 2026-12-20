@@ -125,7 +125,7 @@ export default function DawTrackDetailsPanel({
       getTrack(trackId, { silent: true }),
       listAlbums({ silent: true }),
       listMusicVideoMidiSources({ silent: true }),
-      getTrackUsage(trackId, { silent: true }).catch(() => null),
+      getTrackUsage(trackId, { silent: true }).catch(() => ({ unknown: true })),
     ])
       .then(([loadedTrack, albumList, mvList, usageRows]) => {
         if (!active) return;

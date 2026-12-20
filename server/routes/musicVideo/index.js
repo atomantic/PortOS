@@ -50,7 +50,7 @@ import { resolveRenderVideoFile } from '../../services/musicVideo/render/finalRe
 import { labelProjectReferences } from '../../services/musicVideo/referenceLabels.js';
 import { getActiveMidiTranscriptionJobId } from '../../services/audioMidiTranscription.js';
 import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.js';
-import { presentProjectForRead } from '../../services/musicVideo/projects/projectPresentation.js';
+import { presentProjectForRead, withoutReviewHistory } from '../../services/musicVideo/projects/projectPresentation.js';
 import { listProjectCards, listProjectCardPage, listProjectNavRows } from '../../services/musicVideo/projects/projectCards.js';
 import { getMusicVideoOutroStats } from '../../services/musicVideo/statsOutro.js';
 import lyricsRoutes from './lyrics.js';
@@ -163,9 +163,10 @@ router.get('/midi-sources', asyncHandler(async (_req, res) => {
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
-  const p = await requireProject(req.params.id);
+  // The review's archived history is read on demand (`GET /:id/review-history`), not shipped with every open.
+  const p = await requireProject(req.params.id, { summary: true });
   const activePublishKitBuild = getActivePublishKitBuild(p.id);
-  const presented = await presentProjectForRead(p, { catalogCheckinResolved: true });
+  const presented = withoutReviewHistory(await presentProjectForRead(p, { catalogCheckinResolved: true }));
   const activeDcpBuild = activeDcp(p.id);
   const activeMidiJob = getActiveMidiTranscriptionJobId(p.id);
   res.json({ ...presented, ...(activePublishKitBuild ? { activePublishKitBuild } : {}), ...(activeDcpBuild ? { activeDcpBuild } : {}), ...(activeMidiJob ? { activeMidiJob } : {}) });
@@ -208,7 +209,12 @@ router.patch('/:id', asyncHandler(async (req, res) => {
     }
   }
   const answerEdit = validateRequest(musicVideoProjectPatchQuerySchema, req.query).edit === '1';
-  res.json(await (answerEdit ? updateProjectEdit(req.params.id, data) : updateProject(req.params.id, data)));
+  // A PATCH of `audioLayers` removes the layers it leaves out; their stored files go once no layer names them.
+  const layerEdits = 'audioLayers' in data ? await import('../../services/musicVideo/audioLayerEdits/audioLayerEdits.js') : null;
+  const layersBefore = await layerEdits?.layersBeforePatch(req.params.id, data);
+  const saved = await (answerEdit ? updateProjectEdit(req.params.id, data) : updateProject(req.params.id, data));
+  await layerEdits?.releaseAfterPatch(req.params.id, layersBefore);
+  res.json(saved);
 }));
 
 // Names references saved before catalog naming existed; answers only the labels it filled.
