@@ -10,7 +10,7 @@
  * acts style words out literally) and no lyric, word or onset timings. Nothing
  * is removed from the director's text.
  */
-import { AUDIO_REACTIVE_PERFORMANCE_GUARD, CONTINUATION_HOLD_BREAK_CLAUSE, MULTI_PERFORMER_INDIVIDUALITY_CLAUSE, NON_VOCAL_MOUTH_LOCK_CLAUSE, isContinuationHandoffScene, MOTION_CONTINUITY_CLAUSE } from './musicVideoMotion.js';
+import { AUDIO_REACTIVE_PERFORMANCE_GUARD, CAST_LOCK_CLAUSE, CAST_LOCK_EMPTY_CLAUSE, CONTINUATION_HOLD_BREAK_CLAUSE, MULTI_PERFORMER_INDIVIDUALITY_CLAUSE, NON_VOCAL_MOUTH_LOCK_CLAUSE, isContinuationHandoffScene, MOTION_CONTINUITY_CLAUSE } from './musicVideoMotion.js';
 import { musicVideoCreativeContext, musicVideoDirectorLook } from './musicVideoCreativeContext.js';
 import { shotCameraPrompt } from '../cameraMovements.js';
 import { shotActionPrompt } from './musicVideoActionContract.js';
@@ -77,6 +77,40 @@ const takeNoteAddition = (note) => {
   const text = typeof note === 'string' ? note.trim() : '';
   return addition('take-note', 'Note on the last take', text ? `Change from the previous take: ${text}` : '');
 };
+
+// A shot's own words that bring someone into frame: a cast lock would contradict them.
+const ENTRANCE_WORDS = /\b(?:enters?|entering|entered|arrives?|arriving|walks? (?:in|into|onto)|steps? (?:in|into|onto)|joins?|joining|emerges?|emerging|crowds?|passers-?by|pedestrians?)\b/i;
+
+function shotNamesAnEntrance(scene) {
+  const contract = scene?.direction?.actionContract;
+  const events = [...(contract?.actions || []), ...(contract?.reactions || [])].map((event) => `${event?.subject || ''} ${event?.description || ''}`);
+  return [authoredShotPrompt(scene), scene?.direction?.motionClause, contract?.purpose, ...events]
+    .some((part) => typeof part === 'string' && ENTRANCE_WORDS.test(part));
+}
+
+// People the shot's still shows or its sheet names (a cameo still counts as a subject).
+const shotCharacterCount = (project, scene) => Math.max(shotSheetCharacterNames(project, scene).length,
+  (shotSubjects(project, scene) || []).filter((subject) => subject?.kind === 'character').length);
+
+/**
+ * The cast-lock clause (#24712) for a clip: who may be in frame. A shot with no
+ * cast and no cameo gets "no people"; otherwise only the people in the opening
+ * frame. '' when the shot's own words bring someone in. The mouth lock's count.
+ */
+export function castLockClause(project, scene) {
+  if (shotNamesAnEntrance(scene)) return '';
+  return shotCharacterCount(project, scene) === 0 && !scene?.cameoId ? CAST_LOCK_EMPTY_CLAUSE : CAST_LOCK_CLAUSE;
+}
+
+/**
+ * The one cast-lock clause for a run of shots sent as one take: nobody for a
+ * run with no cast, none at all when any shot's own words bring someone in.
+ */
+export function castLockClauseForShots(project, shots) {
+  const clauses = [].concat(shots).map((scene) => castLockClause(project, scene));
+  if (!clauses.length || clauses.includes('')) return '';
+  return clauses.every((clause) => clause === CAST_LOCK_EMPTY_CLAUSE) ? CAST_LOCK_EMPTY_CLAUSE : CAST_LOCK_CLAUSE;
+}
 
 // Words the project style uses for texture the finishing look adds itself.
 // Stripped from that added style block only, never from the director's own prompt.
@@ -168,13 +202,14 @@ function subjectsAfterShotOmissions(concept, scene) {
  * whether the take hears song audio (lip-sync, supplied song audio or an
  * audio-reactive LoRA); `offsetSec` re-times the shot actions to a performance
  * take's padded song slice; `fixes` is an autonomous run's repair note and
- * `takeNote` the director's note on the clip slot's last take.
+ * `takeNote` the director's note on the clip slot's last take. `castLock`
+ * false leaves out the "People in frame" addition (the shot card's chip).
  * `audioReferenceModelId` is the fal model of a music-driven take that hears
  * the song slice as a reference, which its prompt then names.
  */
 function composeShotModelInput(project, scene, {
   authored = authoredShotPrompt(scene), asTyped = false, hears = false, backend = null,
-  audioReactive = false, offsetSec = 0, fixes = '', takeNote = '', audioReferenceModelId = null,
+  audioReactive = false, offsetSec = 0, fixes = '', takeNote = '', audioReferenceModelId = null, castLock = true,
 } = {}) {
   const text = typeof authored === 'string' ? authored.trim() : '';
   // A local renderer animates a start frame that already shows who and where, and its text
@@ -188,8 +223,7 @@ function composeShotModelInput(project, scene, {
     bible ? addition('creative-context', 'Production bible', musicVideoCreativeContext(clipConcept, { moodBoard: false, look: musicVideoDirectorLook(project), framingScale: sceneFramingScale(scene) })) : null,
     addition('visual-direction', 'Palette and camera rules', visualDirection(project?.visualSpec)),
   ] : [];
-  const characters = asTyped ? 0 : Math.max(shotSheetCharacterNames(project, scene).length,
-    (shotSubjects(project, scene) || []).filter((subject) => subject?.kind === 'character').length);
+  const characters = asTyped ? 0 : shotCharacterCount(project, scene);
   const lipSync = scene?.shotMode === 'performance' && scene?.performanceStyle !== 'music';
   const activeSpeaker = String(scene?.direction?.actionContract?.activeSpeaker || '').trim();
   const direction = asTyped ? [] : [
@@ -207,12 +241,14 @@ function composeShotModelInput(project, scene, {
   const route = addition('route-map', 'Route', routeMapShotText(project, scene));
   const actions = addition('shot-actions', 'Shot actions', project ? shotActionPrompt(project, scene, { offsetSec, heard: hears }) : '');
   const noteAddition = takeNoteAddition(takeNote);
+  const castAddition = asTyped || audioReactive || !castLock ? null : addition('cast-lock', 'People in frame', castLockClause(project, scene));
   const tail = audioReactive
     ? [noteAddition, addition('audio-reactive-guard', 'Audio-reactive guard', AUDIO_REACTIVE_PERFORMANCE_GUARD)]
     : [
       addition('audio-reference', 'Song audio reference', audioReferenceModelId ? audioReferencePrompt(audioReferenceModelId) : ''),
       addition('phrase-timing', 'Phrase timing (approximate)', backend === 'grok' ? approximateMotionCues(project?.phrases, scene?.startSec, scene?.endSec) : ''),
       addition('repair-notes', 'Repair notes', fixes ? `Fix these problems from the previous take while preserving the shot intent: ${fixes}` : ''),
+      castAddition,
       noteAddition,
     ];
 
@@ -222,7 +258,8 @@ function composeShotModelInput(project, scene, {
   const cameraRule = sheet.some((item) => item.id === 'shot-sheet-camera') ? null : addition('camera-rule', 'Camera', shotCameraRuleText(project, scene));
   const firstLine = [text, ...[...look, ...direction].filter(Boolean).map((item) => item.text)].filter(Boolean).join(', ');
   const body = [firstLine, ...sheet.map((item) => item.text), cameraRule?.text, camera?.text, route?.text, actions?.text].filter(Boolean).join('\n');
-  const prompt = [body, ...tail.filter(Boolean).map((item) => item.text)].filter(Boolean).join('. ');
+  // The tail's parts join with '. ', so the cast lock's own closing period is dropped.
+  const prompt = [body, ...tail.filter(Boolean).map((item) => (item.id === 'cast-lock' ? item.text.replace(/\.$/, '') : item.text))].filter(Boolean).join('. ');
   return { prompt, promptAdditions: [...sheet, cameraRule, ...look, ...direction, camera, route, actions, ...tail].filter(Boolean) };
 }
 

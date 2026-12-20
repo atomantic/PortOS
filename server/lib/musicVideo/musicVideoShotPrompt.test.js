@@ -480,6 +480,44 @@ describe('clip motion guards', () => {
   });
 });
 
+// Catches clips that invent or drop in people the shot did not ask for (#24712).
+describe('clip cast lock', () => {
+  const lock = (input) => input.promptAdditions.find((item) => item.id === 'cast-lock');
+  const two = { ...scene, shotSheet: { characters: ['Ada', 'K'] } };
+
+  it('says nobody appears in a shot with no cast, and only the opening frame\'s people otherwise', () => {
+    const empty = musicVideoShotModelInput(null, scene);
+    expect(lock(empty)).toEqual({ id: 'cast-lock', label: 'People in frame', text: 'No people appear at any point in the shot.' });
+    expect(empty.prompt).toContain('No people appear at any point in the shot');
+    const cast = musicVideoShotModelInput(null, two);
+    expect(lock(cast)?.text).toBe('Only the people in the opening frame appear. No one new enters the frame.');
+    expect(cast.prompt).toContain('Only the people in the opening frame appear. No one new enters the frame');
+    expect(cast.prompt).not.toContain('..');
+  });
+
+  it('treats a cameo shot as having a subject in frame', () => {
+    expect(lock(musicVideoShotModelInput(null, { ...scene, cameoId: 'mvcam-1' }))?.text).toMatch(/^Only the people in the opening frame/);
+  });
+
+  it('is absent for a prompt sent as typed, an audio-reactive shot and a chip switched off', () => {
+    expect(lock(musicVideoShotModelInput(null, scene, { asTyped: true }))).toBeUndefined();
+    expect(lock(musicVideoShotModelInput(null, two, { asTyped: true }))).toBeUndefined();
+    expect(lock(musicVideoShotModelInput(null, scene, { audioReactive: true }))).toBeUndefined();
+    const off = musicVideoShotModelInput(null, two, { castLock: false });
+    expect(lock(off)).toBeUndefined();
+    expect(off.prompt).not.toContain('opening frame appear');
+    expect(lock(musicVideoFrameModelInput(null, two))).toBeUndefined();
+  });
+
+  it('stands down when the shot\'s own words or action contract bring someone in', () => {
+    const contract = (description) => ({ version: 1, purpose: 'Establish', actions: [{ startSec: 0, endSec: 2, subject: 'A courier', description }] });
+    expect(lock(musicVideoShotModelInput(null, { ...two, direction: { actionContract: contract('A courier enters from the left') } }))).toBeUndefined();
+    expect(lock(musicVideoShotModelInput(null, { ...scene, direction: { actionContract: contract('Walks in and waves') } }))).toBeUndefined();
+    expect(lock(musicVideoShotModelInput(null, { ...two, direction: { motionClause: 'a crowd drifts in' } }))).toBeUndefined();
+    expect(lock(musicVideoShotModelInput(null, { ...two, direction: { actionContract: contract('Turns to the window') } }))).toBeDefined();
+  });
+});
+
 // A shared comparison sheet shows two people: the map must name both, and the bible must describe both (#16185).
 describe('reference map for a shared comparison sheet', () => {
   const pair = [
