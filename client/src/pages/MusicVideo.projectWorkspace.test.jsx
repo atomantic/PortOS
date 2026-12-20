@@ -127,6 +127,30 @@ describe('MusicVideo open project synchronization', () => {
     expect(screen.getByText(newer.name, { selector: 'h2' })).toBeInTheDocument();
   });
 
+  it('a late socket push older than the held revision does not regress the open project', async () => {
+    getMusicVideoProject.mockResolvedValue(initial);
+    listMusicVideoProjects.mockResolvedValue([initial]);
+    renderMV(`/music-video/${initial.id}/produce`);
+    await screen.findByText(initial.name, { selector: 'h2' });
+    await pushSocket('music-video:production', { projectId: initial.id, project: newer });
+    await screen.findByText(newer.name, { selector: 'h2' });
+    await pushSocket('music-video:production', { projectId: initial.id, project: { ...initial, name: 'Late Push', updatedAt: '2026-10-04T00:00:01Z' } });
+    expect(screen.getByText(newer.name, { selector: 'h2' })).toBeInTheDocument();
+    expect(screen.queryByText('Late Push', { selector: 'h2' })).not.toBeInTheDocument();
+  });
+
+  it('a socket push keeps shot fields typed and not yet saved', async () => {
+    getMusicVideoProject.mockResolvedValue(initial);
+    listMusicVideoProjects.mockResolvedValue([initial]);
+    updateMusicVideoScene.mockImplementationOnce(() => new Promise(() => {}));
+    renderMV(`/music-video/${initial.id}/produce/scene/s1`);
+    const prompt = await screen.findByRole('textbox', { name: 'Clip prompt' });
+    fireEvent.change(prompt, { target: { value: 'Local draft' } });
+    fireEvent.blur(prompt);
+    await pushSocket('music-video:production', { projectId: initial.id, project: { ...newer, scenes: [{ ...initial.scenes[0], prompt: 'Remote edit' }] } });
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Clip prompt' })).toHaveValue('Local draft'));
+  });
+
   it('warns about a remote shot edit when another project update is queued in the same batch', async () => {
     await Promise.all([stagePreloads.produce(), import('../components/musicVideo/shot/ShotCardHost.jsx')]);
     const subscriptions = vi.spyOn(socket, 'on');

@@ -74,6 +74,22 @@ const MUSIC_VIDEO_STATUS_FILTERS = [['all', 'All'], ['completed', 'Completed'], 
 // Values match the server's summary `sort`; 'created' is its default order and is never written to the URL.
 const MUSIC_VIDEO_SORTS = [['updated', 'Last updated'], ['name', 'Name'], ['created', 'Created']];
 
+// Shot fields typed locally and not yet saved keep their text over an incoming scene list.
+// Returns the merged scenes and whether a kept field differs from the incoming one (a conflict).
+function preserveUnsavedScenes(prev, next, unsaved) {
+  let conflict = false;
+  const local = new Map((prev.scenes || []).map((s) => [s.sceneId, s]));
+  const scenes = (next.scenes || []).map((scene) => {
+    const mine = local.get(scene.sceneId);
+    const keys = unsaved.get(scene.sceneId);
+    if (!mine || !keys?.size) return scene;
+    const kept = { ...scene };
+    keys.forEach((k) => { if (kept[k] !== mine[k]) { conflict = true; kept[k] = mine[k]; } });
+    return kept;
+  });
+  return { scenes, conflict };
+}
+
 export default function MusicVideo() {
   // Deep-linkable project selection: the selected project lives in the URL
   // (/music-video/:projectId) rather than local state, so a project's
@@ -287,9 +303,16 @@ export default function MusicVideo() {
   // event's record without it keeps the one already held until the next read or spend event.
   const replaceProject = (next) => {
     if (next.id === savedRevision.current.id) noteApplied(next.id, next.updatedAt);
+    // A late push older than the held copy never regresses it; equal revisions still apply (optimistic rollbacks).
+    const older = (held) => !!next.updatedAt && !!held.updatedAt && next.updatedAt < held.updatedAt;
     const withSpend = (prev) => (next.renderSpend || !prev?.renderSpend ? next : { ...next, renderSpend: prev.renderSpend });
-    setSelectedProject((prev) => (prev?.id === next.id ? withSpend(prev) : prev));
-    summaries.setItems((prev) => prev.map((p) => (p.id === next.id ? withSpend(p) : p)));
+    setSelectedProject((prev) => {
+      if (prev?.id !== next.id || older(prev)) return prev;
+      const merged = withSpend(prev);
+      if (!merged.scenes) return merged;
+      return { ...merged, scenes: preserveUnsavedScenes(prev, merged, unsavedSceneFields.current).scenes };
+    });
+    summaries.setItems((prev) => prev.map((p) => (p.id === next.id && !older(p) ? withSpend(p) : p)));
   };
   // Open a project the page just received whole (created, forked, started).
   const openProject = (proj) => {
@@ -419,16 +442,9 @@ export default function MusicVideo() {
         stale = true;
         return prev;
       }
-      const local = new Map((prev.scenes || []).map((s) => [s.sceneId, s]));
-      const scenes = (fresh.scenes || []).map((scene) => {
-        const mine = local.get(scene.sceneId);
-        const keys = unsavedSceneFields.current.get(scene.sceneId);
-        if (!mine || !keys?.size) return scene;
-        const kept = { ...scene };
-        keys.forEach((k) => { if (kept[k] !== mine[k]) { conflict = true; kept[k] = mine[k]; } });
-        return kept;
-      });
-      return { ...fresh, scenes };
+      const merged = preserveUnsavedScenes(prev, fresh, unsavedSceneFields.current);
+      if (merged.conflict) conflict = true;
+      return { ...fresh, scenes: merged.scenes };
     }));
     if (stale) return null;
     noteApplied(fresh.id, fresh.updatedAt);
