@@ -79,7 +79,7 @@ describe('DawTrackDetailsPanel track usage', () => {
     getTrackUsage.mockRejectedValue(new Error('offline'));
     renderPanel();
     fireEvent.click(await screen.findByRole('button', { name: /^Delete$/ }));
-    expect(await screen.findByText('Delete track?')).toBeInTheDocument();
+    expect(await screen.findByText('Delete track? PortOS could not check which Music Videos or games use it.')).toBeInTheDocument();
     expect(screen.queryByText('Used in:')).toBeNull();
   });
 });
