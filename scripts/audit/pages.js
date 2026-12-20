@@ -6,7 +6,7 @@
  */
 import { createRequire } from 'node:module';
 import { runPagesAudit, PAGES_USAGE } from './liveAudits.js';
-import { parseAuditCliArgs, renderPagesReport } from './pageAuditCore.js';
+import { parseAuditCliArgs, renderEndpointsReport, renderPagesReport } from './pageAuditCore.js';
 
 let options;
 try { options = parseAuditCliArgs(process.argv.slice(2)); } catch (error) {
@@ -26,5 +26,6 @@ else {
   if (report.unverified) {
     console.error(`❌ Live audit not run (${report.unverified}). ${report.nextStep}`);
     process.exitCode = 2;
-  } else console.log(options.json ? JSON.stringify(report, null, 2) : renderPagesReport(report));
+  } else if (options.json) console.log(JSON.stringify(report, null, 2));
+  else console.log(report.endpointAudit ? `${renderPagesReport(report)}\n\n${renderEndpointsReport(report.endpointAudit)}` : renderPagesReport(report));
 }

@@ -24,6 +24,7 @@ export const RELATIVE_FACTOR = 1.5;
 export const REPORT_ROW_CAP = 20;
 export const REQUEST_KINDS = Object.freeze(['script', 'stylesheet', 'font', 'image', 'media', 'api', 'other']);
 export const ENDPOINT_RUNS = 4;
+export const MAX_ENDPOINT_RUNS = 10;
 export const LARGE_RESPONSE_BYTES = 512 * 1024;
 /** An image is oversized when its natural area is `areaRatio` times its drawn area and it transferred more than `bytes`. */
 export const OVERSIZED_IMAGE = Object.freeze({ areaRatio: 4, bytes: 200 * 1024, top: 5, locatorChars: 80 });
@@ -499,7 +500,7 @@ export function rankEndpoints(rows) {
 
 export function renderEndpointsReport(report) {
   const lines = ['# Live endpoint audit', '',
-    `Read ${report.endpoints.length} of ${report.planned} endpoints ${ENDPOINT_RUNS} times each.`
+    `Read ${report.endpoints.length} of ${report.planned} endpoints ${report.runs ?? ENDPOINT_RUNS} times each.`
     + (report.interrupted ? ' Interrupted: finished endpoints are kept.' : '')];
   if (report.unreached.length) lines.push('', `Never read (${report.unreached.length}): see --json`);
   const fieldList = row => (row.fields || []).map(({ name, bytes }) => `${name} ${kib(bytes)}`).join(', ') || '-';
@@ -516,7 +517,10 @@ export function renderEndpointsReport(report) {
   return lines.join('\n');
 }
 
-const COMMON_OPTIONS = { width: { type: 'string', default: '1280' }, only: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' } };
+const COMMON_OPTIONS = {
+  width: { type: 'string', default: '1280' }, only: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean' },
+  runs: { type: 'string', default: String(ENDPOINT_RUNS) }, 'with-endpoints': { type: 'boolean' },
+};
 const API_READ = /^\/api(?:\/[A-Za-z0-9._~%:@-]+)+(?:\?[^\s#]*)?$/;
 
 /** CLI flags shared by both commands; `--only` is a regular expression over nav paths. Throws on bad input. */
@@ -528,6 +532,7 @@ export function parseAuditCliArgs(argv, { positionals = false } = {}) {
   if (values.only !== undefined) {
     try { only = new RegExp(values.only); } catch { throw new Error('--only must be a valid regular expression'); }
   }
+  if (!/^\d+$/.test(values.runs) || Number(values.runs) < 1 || Number(values.runs) > MAX_ENDPOINT_RUNS) throw new Error(`--runs must be an integer from 1 to ${MAX_ENDPOINT_RUNS}`);
   for (const target of rest) if (!API_READ.test(target)) throw new Error('Endpoint arguments must be /api paths such as /api/system/health');
-  return { width, only, json: Boolean(values.json), help: Boolean(values.help), endpoints: rest };
+  return { width, only, json: Boolean(values.json), help: Boolean(values.help), endpoints: rest, runs: Number(values.runs), withEndpoints: Boolean(values['with-endpoints']) };
 }
