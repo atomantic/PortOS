@@ -23,6 +23,13 @@ Maintainer map for the Film editor. The user-facing behavior is in [features/fil
 - `film-development` (`{ workId, artifactId }`) is emitted by `server/services/writersRoom/filmDevelopment.js` when a development library changes.
 - `client/src/components/film/useFilmWorkSync.js` merges the event into the open film. A slot the user is editing is not overwritten.
 
+## Renders, stills and voices (2026-12-19/20)
+
+- **Take filing.** `server/services/film/filmTakeHook.js` is a second writer of the script. When an Image Gen or Video Gen job tagged `params.filmShot` completes, it appends a `[[TAKE <file> | Still <n> · <model>]]` note through `editActiveDraftBody`, then `work-changed` announces it. `useFilmWorkSync.js` replays the added note onto unsaved text. The client tags renders from `FilmBoard.jsx` (shot prompt panel).
+- **Stills batch.** `server/services/writersRoom/filmStills.js` queues one still per shot without a picture. Routes: `GET|POST /api/writers-room/works/:id/film/stills` plus `cancel-queued`, `retry-failed` and `preview`. Client: `FilmStillsBatch.jsx` with `useFilmStillJobs.js`.
+- **Voice lines.** `server/services/writersRoom/filmVoiceLines.js` speaks the saved lines with each speaker's local voice and binds one WAV stem as the Dialogue track. Route: `POST /api/writers-room/works/:id/versions/:draftId/soundtrack/voice-lines`. Client: `VoiceLines` in `FilmSoundtrackPanel.jsx`, reading the soundtrack slot's `voices`.
+- **Finishing fields.** The finishing slot also holds `frame` (the film's aspect and height; `server/lib/film/filmFrame.js`) and, per shot, `prompt` (the shot panel's visual prompt) plus the clip sound and clip start. They save through `PUT .../versions/:draftId/finishing` and `useFilmFinishing.js`, edited in `FilmBoard.jsx`.
+
 ## Cut handoff to the Video Timeline
 
 - Route: `POST /api/writers-room/works/:id/film-chapter-cut`, handled by `createFilmChapterCut` in `server/services/writersRoom/filmChapterCut.js`.

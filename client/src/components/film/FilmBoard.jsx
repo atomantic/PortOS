@@ -1068,6 +1068,7 @@ export default function FilmWorkspace({
         <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
+          onReview={disabled ? null : reviewTake}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled} />
       )}

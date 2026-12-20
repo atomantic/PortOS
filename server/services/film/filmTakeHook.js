@@ -21,7 +21,17 @@ import { editActiveDraftBody } from '../writersRoom/local.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { filmScript, insertFilmTake } from '../../lib/film/filmScript.js';
 
-const TAKE_LABELS = { image: 'Image Gen still', video: 'Video Gen clip' };
+const KIND_LABELS = { image: 'Still', video: 'Clip' };
+const VIDEO_FILE = /\.(mp4|mov|m4v|webm)$/i;
+
+// `Still 2 · flux2` tells a shot's takes apart: n counts the shot's takes of this kind (the new one included),
+// and the model is the tail of the job's model id when it has one.
+function takeLabel(job, shot) {
+  const wantVideo = job.kind === 'video';
+  const n = (shot?.takes ?? []).filter(item => VIDEO_FILE.test(item.filename) === wantVideo).length + 1;
+  const model = typeof job.params?.modelId === 'string' ? job.params.modelId.split(/[/\\]/).filter(Boolean).at(-1) : '';
+  return `${KIND_LABELS[job.kind]} ${n}${model ? ` · ${model}` : ''}`;
+}
 
 const hook = createMediaJobImageHook({
   label: 'film take',
@@ -46,7 +56,7 @@ const hook = createMediaJobImageHook({
     let gainedTake = false;
     const result = await editActiveDraftBody(workId, draftId, (body) => {
       gainedTake = onlyWithoutTake && filmScript(body).scenes.some(shot => shot.sceneId === shotId && shot.takes.length > 0);
-      return gainedTake ? body : insertFilmTake(body, shotId, file, TAKE_LABELS[job.kind]);
+      return gainedTake ? body : insertFilmTake(body, shotId, file, takeLabel(job, filmScript(body).scenes.find(shot => shot.sceneId === shotId)));
     });
     if (result.status !== 'saved') {
       const reason = result.status === 'inactive' ? 'draft is no longer the active version'
