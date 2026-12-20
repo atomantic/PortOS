@@ -1,8 +1,9 @@
 /**
- *  Bounded, local-only video failure summaries shared by the runner and queue.
+ *  Bounded failure summaries shared by the runners and the queue's failure holds.
  *
- * `normalizeVideoFailure` classifies and scrubs local video causes; `createVideoDiagnosticTail`
- * retains bounded stdout/stderr diagnostics without grouping bare exit codes.
+ * `normalizeVideoFailure` classifies and scrubs local video causes; `normalizeHostedFailure` does
+ * the same for hosted-provider jobs (any kind) and drops transient and refusal outcomes;
+ * `createVideoDiagnosticTail` retains bounded stdout/stderr diagnostics without grouping bare exit codes.
  */
 import { createHash } from 'crypto';
 import { scrubSecretTokens } from '../secretText.js';
@@ -61,6 +62,48 @@ export function normalizeVideoFailure(error, { prompts = [], code = error?.code 
   const cause = /[a-z]{3}/i.test(display.replace(/\[[^\]]*\]/g, ''))
     ? display : `${classification}: redacted diagnostic details`;
   return failureRecord(classification.toLowerCase().slice(0, 128), cause, identity);
+}
+
+export const HOSTED_FAILURE_CLASSES = Object.freeze(['auth-required', 'tool-unavailable', 'cli-version', 'save-denied', 'other']);
+
+// A save denial reads as a refusal, so hostedClass tests it before the families that would swallow it.
+const HOSTED_SAVE_DENIED = /\b(?:save|read) (?:denied|refused)\b|failed to save|could not (?:save|read) .*(?:image|video|frame|input)|permission denied|\bEACCES\b|\bEPERM\b/i;
+// Outcomes that say nothing about whether the provider is broken for every request.
+const HOSTED_TRANSIENT = /\b429\b|\bHTTP[ /]?5\d\d\b|\bstatus:? ?5\d\d\b|rate.?limit|too many requests|quota|timed? ?out|timeout|\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE)\b|connection (?:reset|refused|closed)|socket hang up|network|temporar|overloaded|try again|service unavailable|cancell?ed|\baborted\b/i;
+const HOSTED_REFUSAL = /safety|content.?polic|moderation|policy violation|\bdeclined\b|\brefus(?:ed|al)\b|\bblocked\b|not allowed to (?:generate|create)|can(?:'|no)t (?:generate|create|help)/i;
+const HOSTED_AUTH = /not (?:logged|signed) in|log ?in (?:required|again|expired)|sign ?in (?:required|again)|\bunauthori[sz]ed\b|\b40[13]\b|authenticat|session (?:has )?expired|token (?:has )?expired|invalid (?:api )?(?:key|token|credentials?)|credentials? (?:missing|invalid|expired)|\bforbidden\b/i;
+const HOSTED_CLI_VERSION = /output format may have changed|unrecogni[sz]ed (?:option|argument|flag|command)|unknown (?:option|flag|argument|command)|unexpected (?:output|response format)|CLI version|update (?:the )?\w+ CLI|unsupported .*version|could not identify .*version|no version in/i;
+const HOSTED_TOOL = /unknown tool|no such tool|tool (?:is |was )?(?:not (?:available|found|supported|registered)|unavailable|removed)|(?:tool|image_edit|image_gen|GenerateImage|VideoGen\w*) .*(?:not (?:available|found|supported)|unavailable|does not exist|removed)/i;
+// Null for a failure that can never justify a hold.
+const hostedClass = (text) => {
+  if (HOSTED_SAVE_DENIED.test(text)) return 'save-denied';
+  if (HOSTED_TRANSIENT.test(text)) return null;
+  if (HOSTED_AUTH.test(text)) return 'auth-required';
+  if (HOSTED_TOOL.test(text)) return 'tool-unavailable';
+  if (HOSTED_CLI_VERSION.test(text)) return 'cli-version';
+  return HOSTED_REFUSAL.test(text) ? null : 'other';
+};
+
+/**
+ * Classify a hosted-provider failure for the lane failure hold. Returns null for a
+ * transient failure or a content refusal: those never count toward a hold. The
+ * signature (hash only, never projected) removes ids, numbers, paths, URLs,
+ * credentials and prompt text, so three runs of one fault compare equal while
+ * three different faults do not.
+ */
+export function normalizeHostedFailure(error, { prompts = [] } = {}) {
+  let text = typeof error === 'string' ? error : error?.message;
+  if (typeof text !== 'string' || !text.trim()) return null;
+  for (const prompt of prompts.filter((p) => typeof p === 'string' && p)) text = text.replaceAll(prompt, '[prompt]');
+  text = text.slice(-MAX_TAIL_BYTES).replace(/\x1b\[[0-9;]*m/g, '');
+  const kind = hostedClass(text);
+  if (!kind) return null;
+  const scrubbed = scrubCause(text)
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+    .replace(/\b[0-9a-f]{12,}\b/gi, '[id]');
+  const identity = scrubbed.replace(/\d+/g, '#').slice(0, 1000);
+  if (!/[a-z]{3}/i.test(identity.replace(/\[[^\]]*\]/g, ''))) return null;
+  return failureRecord(kind, scrubbed.slice(0, MAX_CAUSE_LENGTH), identity);
 }
 
 export function createVideoDiagnosticTail() {
