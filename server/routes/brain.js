@@ -7,6 +7,10 @@
  */
 
 import { Router } from '../lib/http/index.js';
+import { asyncHandler } from '../lib/errorHandler.js';
+import { validateRequest } from '../lib/validateRequest.js';
+import { developIdeaSchema } from '../lib/brainValidation.js';
+import { developIdea } from '../services/brain/developIdea.js';
 import captureRoutes from './brainCapture.js';
 import crudRoutes from './brainCrud.js';
 import digestRoutes from './brainDigest.js';
@@ -24,6 +28,12 @@ import ideaLoomRoutes from './brainIdeaLoom.js';
 import ideaWorkbenchRoutes from './brainIdeaWorkbench.js';
 
 const router = Router();
+
+// Turn an idea into a screenplay or Music Video, linked through a thread (#24598).
+router.post('/develop', asyncHandler(async (req, res) => {
+  const input = validateRequest(developIdeaSchema, req.body);
+  res.status(201).json(await developIdea(input));
+}));
 
 router.use(captureRoutes);
 // Static IdeaLoom routes must mount before brainCrud's `/ideas/:id` route.
