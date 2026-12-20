@@ -21,7 +21,7 @@ function StillRow({ shot, onOpenShot }) {
         <span className="min-w-0 flex-1 truncate text-port-text-muted" title={shot.heading}>{shot.direction || shot.heading}</span>
         {shot.hasTake && <span className="rounded bg-port-accent/15 px-1 text-[10px] text-port-accent">Another take</span>}
         {shot.composed && <span className="rounded bg-port-border/40 px-1 text-[10px] text-port-text-muted">Composed from the script</span>}
-        {shot.composed && onOpenShot && (
+        {shot.composed && (
           <button type="button" className="text-[11px] text-port-accent hover:underline pointer-coarse:min-h-11" onClick={() => onOpenShot(shot.shotId)}>
             Open shot
           </button>
@@ -40,7 +40,7 @@ function StillRow({ shot, onOpenShot }) {
 /**
  * `scenes` are the plan's shots, `stableIds` the ones with their own SHOT note (a take can only be
  * filed under those), `revision` the saved draft `{ id, contentHash }`. `blocked` names why the batch
- * is unavailable (unsaved text). `onQueued(jobs)` receives `[{ jobId, shotId }]`.
+ * is unavailable (unsaved text). `onQueued(jobs)` receives `[{ jobId, shotId }]`; `onOpenShot(shot)` selects a shot.
  */
 export default function FilmStillsBatch({ workId, revision, scenes, stableIds, blocked, onQueued, onOpenShot }) {
   const [open, setOpen] = useState(null);
@@ -93,6 +93,10 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
     return next;
   });
 
+  const openShot = (id) => {
+    const shot = scenes.find((item) => item.sceneId === id);
+    if (shot) onOpenShot(shot);
+  };
   const data = preview.status === 'ready' ? preview.data : null;
   const renderer = data ? `${modeLabel(data.mode)}${data.model ? ` · ${data.model}` : ''}` : '';
   return (
@@ -149,7 +153,9 @@ export default function FilmStillsBatch({ workId, revision, scenes, stableIds, b
                 Each still is added to its shot as a take. If a shot without a picture gets one before its still finishes, the shot is left alone and the still stays in the gallery.
               </p>
               <ol aria-label="Stills to render" className="max-h-72 divide-y divide-port-border/50 overflow-y-auto rounded border border-port-border/60">
-                {data.shots.map((shot) => <StillRow key={shot.shotId} shot={shot} onOpenShot={onOpenShot} />)}
+                {data.shots.map((shot) => (
+                  <StillRow key={shot.shotId} shot={shot} onOpenShot={openShot} />
+                ))}
               </ol>
             </>
           )}
