@@ -126,6 +126,7 @@ export function checkTabletopRules(rules, game) {
     if (e.op === 'move') {
       checkZone(`${p}.from`, e.from);
       checkZone(`${p}.to`, e.to);
+      checkValue(`${p}.count`, e.count);
     }
     if (e.op === 'shuffle') checkZone(`${p}.zone`, e.zone);
     if (e.op === 'fill') {

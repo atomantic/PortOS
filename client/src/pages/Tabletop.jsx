@@ -232,6 +232,8 @@ function TabletopEditor({ id }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [dirtyDrafts, setDirtyDrafts] = useState(() => new Set());
+  // Set once the game is deleted: disarms the guard so the navigation away is not parked as an unsaved-changes exit.
+  const [deleted, setDeleted] = useState(false);
   const onDirtyChange = useCallback((key, dirty) => {
     setDirtyDrafts((previous) => {
       if (previous.has(key) === dirty) return previous;
@@ -241,7 +243,7 @@ function TabletopEditor({ id }) {
       return next;
     });
   }, []);
-  const routeGuard = useUnsavedChangesGuard(dirtyDrafts.size > 0, { searchParam: tab === 'components' ? 'component' : undefined });
+  const routeGuard = useUnsavedChangesGuard(dirtyDrafts.size > 0 && !deleted, { searchParam: tab === 'components' ? 'component' : undefined });
   const discardPrompt = (
     <UnsavedChangesConfirm
       guard={routeGuard}
@@ -272,7 +274,9 @@ function TabletopEditor({ id }) {
   // A save made anywhere else (another tab, an API client, a render the server filed) refetches this game.
   const readInBackground = useCallback(() => load(true), [load]);
   const refresh = useCoalescedRead(readInBackground);
-  useSocketEvent('tabletop:changed', (payload) => { if (payload?.id === id) refresh(); }, { reconcile: refresh });
+  // A trailing event for a deleted game would refetch a 404 and flash the "may have been deleted" fallback.
+  const refreshLive = () => { if (!deleted) refresh(); };
+  useSocketEvent('tabletop:changed', (payload) => { if (payload?.id === id) refreshLive(); }, { reconcile: refreshLive });
 
   // Run a mutation that returns the whole game; the response replaces local state.
   const mutate = useCallback(async (fn, successMessage) => {
@@ -297,9 +301,14 @@ function TabletopEditor({ id }) {
     setDeleting(false);
     if (ok) {
       toast.success('Game deleted');
-      navigate('/tabletop');
+      // Drop the drafts before leaving: the server copy is gone, so there is nothing left to discard.
+      setDirtyDrafts(new Set());
+      setDeleted(true);
     }
   };
+  useEffect(() => {
+    if (deleted) navigate('/tabletop', { replace: true });
+  }, [deleted, navigate]);
 
   if (loading && !game) return <PageSkeleton label="Loading game" />;
 
