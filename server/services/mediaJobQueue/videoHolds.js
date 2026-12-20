@@ -1,10 +1,16 @@
-/** Local video cohort circuit breaker; diagnostics never enter peer payloads. */
+/**
+ * Failure circuit breakers; diagnostics never enter peer payloads. A local video
+ * cohort holds after three identical failures here; a hosted provider's swim
+ * lane does the same through laneHolds.js. Both surface as `job.hold` and share
+ * one resume path.
+ */
 import { randomUUID } from 'crypto';
 import { z } from '../../lib/schema/index.js';
 import { CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
+import { createLaneHolds, isHostedJob } from './laneHolds.js';
 
 const cohortKey = ({ modelId, runtime }) => JSON.stringify([modelId, runtime]);
 const isLocalVideo = (job) => job.kind === 'video'
@@ -22,10 +28,16 @@ export const videoHoldSchema = z.object({
 export function createVideoHolds() {
   const holds = new Map();
   const streaks = new Map();
+  const laneHolds = createLaneHolds();
   let recoveryHold = null;
   const holdFor = (cohort) => recoveryHold || (cohort && holds.get(cohortKey(cohort)));
-  const clear = () => { holds.clear(); streaks.clear(); recoveryHold = null; };
+  const holdForJob = (job) => (isLocalVideo(job) ? holdFor(job.videoCohort) : laneHolds.holdFor(job));
+  const clearCohorts = () => { holds.clear(); streaks.clear(); recoveryHold = null; };
   return {
+    // Lane holds persist as their own snapshot key (`laneHolds`) so an older
+    // build, which only knows cohort holds, never reads them as damaged metadata.
+    restoreLanes: (value) => laneHolds.restore(value),
+    laneSnapshot: () => laneHolds.snapshot(),
     restore(value) {
       const entries = value ?? [];
       let readable = Array.isArray(entries);
@@ -45,9 +57,11 @@ export function createVideoHolds() {
       }
       return readable;
     },
-    snapshot: () => recoveryHold ? [recoveryHold] : [...holds.values()],
+    snapshot: () => [...(recoveryHold ? [recoveryHold] : holds.values()), ...laneHolds.snapshot()],
+    // Only cohort holds persist under `videoHolds`.
+    cohortSnapshot: () => recoveryHold ? [recoveryHold] : [...holds.values()],
     has: (cohort) => Boolean(holdFor(cohort)),
-    clear,
+    clear() { clearCohorts(); laneHolds.clear(); },
     async resolveCohorts(jobs) {
       const local = jobs.filter(isLocalVideo);
       if (!local.length) return [];
@@ -82,21 +96,23 @@ export function createVideoHolds() {
     updateQueued(jobs) {
       const counts = new Map();
       for (const job of jobs) {
-        const hold = isLocalVideo(job) && holdFor(job.videoCohort);
+        const hold = holdForJob(job);
         if (hold) counts.set(hold.id, (counts.get(hold.id) || 0) + 1);
       }
       for (const job of jobs) {
-        const hold = isLocalVideo(job) && holdFor(job.videoCohort);
+        const hold = holdForJob(job);
         job.hold = hold ? { ...hold, heldJobCount: counts.get(hold.id) } : undefined;
       }
     },
     captureFailure(job, error, { code, failure } = {}) {
+      if (isHostedJob(job)) { laneHolds.captureFailure(job, error); return; }
       if (!isLocalVideo(job)) return;
       job.videoFailure = failure !== undefined ? failure : normalizeVideoFailure(error, {
         code, prompts: [job.params?.prompt, job.params?.negativePrompt, ...(job.params?.chunkPrompts || [])],
       });
     },
     recordTerminal(job) {
+      if (isHostedJob(job)) { laneHolds.recordTerminal(job); return; }
       if (!isLocalVideo(job) || !job.videoCohort || job.status === 'canceled') return;
       const key = cohortKey(job.videoCohort);
       if (job.status === 'completed') { streaks.delete(key); return; }
@@ -112,7 +128,8 @@ export function createVideoHolds() {
       }
     },
     resume(id) {
-      if (recoveryHold?.id === id) { clear(); return true; }
+      if (recoveryHold?.id === id) { clearCohorts(); return true; }
+      if (laneHolds.resume(id)) return true;
       const entry = [...holds].find(([, hold]) => hold.id === id);
       if (!entry) return false;
       holds.delete(entry[0]);
