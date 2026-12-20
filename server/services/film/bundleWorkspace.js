@@ -3,7 +3,6 @@ import { isUtf8 } from 'node:buffer';
 import { link, lstat, mkdir, mkdtemp, open, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
-import { ServerError } from '../../lib/errorHandler.js';
 import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { assertInsideWithoutSymlinks } from './workspace.js';
