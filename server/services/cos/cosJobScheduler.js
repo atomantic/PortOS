@@ -25,7 +25,7 @@ import { maintenance, isMaintenanceHold } from '../../lib/maintenanceAdmission.j
  * (job:spawned/job:spawn-failed → clearSpawningJob + re-register) back to these.
  */
 
-import { schedule as scheduleEvent, cancel as cancelEvent, getEvent as getScheduledEvent, parseCronToNextRun, parseRecurrenceToNextRun } from '../eventScheduler.js';
+import { schedule as scheduleEvent, cancel as cancelEvent, getEvent as getScheduledEvent } from '../eventScheduler.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { formatDuration } from '../../lib/fileUtils.js';
 import { loadState, isDaemonRunning, canQueueImprovementTasks } from './cosState.js';
@@ -44,7 +44,7 @@ const loadIncidents = () => import('../autonomousJobs/incidents.js');
 const loadIncidentRules = () => import('../../lib/autonomousJobIncidents.js');
 import { classifyScriptRecovery } from '../autonomousJobs/scriptRecovery.js';
 import { checkJobGate, hasGate } from '../jobGates.js';
-import { clockCronExpression, nextIntervalJobFireTime } from '../autonomousJobs/scheduler.js';
+import { clockCronExpression, computeNextJobRun } from '../autonomousJobs/scheduler.js';
 import {
   acquireCosActionReservation,
   pendingCosActionReservations,
@@ -63,38 +63,18 @@ import {
  * @returns {number|null} Timestamp (ms) of next fire time, or null when the job never fires on a clock
  */
 function computeNextJobFireTime(job, timezone) {
-  if (job.cronSchedule) {
-    const from = job.lastRun ? new Date(job.lastRun) : new Date();
-    const next = parseRecurrenceToNextRun(job.cronSchedule, from, timezone);
-    if (!next) {
-      throw new Error(`Invalid calendar recurrence for autonomous job${job.id ? ` "${job.id}"` : ''}`);
-    }
-    return next.getTime();
+  const next = computeNextJobRun(job, timezone);
+  if (next !== null) return next;
+  // null is legitimate only for on-demand jobs; an explicit schedule that
+  // yields no occurrence (malformed or outside the search window) is an error.
+  if (!job.cronSchedule && !job.cronExpression && isOnDemandJob(job)) return null;
+  const explicit = job.cronSchedule || clockCronExpression(job);
+  if (explicit) {
+    throw new Error(
+      `Invalid schedule for autonomous job${job.id ? ` "${job.id}"` : ''}: ${explicit}`
+    );
   }
-  // On-demand jobs never fire on a clock. Checked after the explicit cron
-  // fields (a job switched to cron mode keeps whatever cadence it last had) but
-  // before the synthesized daily/weekday cron below, which a weekdaysOnly
-  // on-demand job would otherwise fall into.
-  if (!job.cronExpression && isOnDemandJob(job)) return null;
-
-  // Daily/weekdaysOnly jobs with a scheduledTime fire on a synthesized cron;
-  // other interval jobs snap lastRun + intervalMs (see clockCronExpression).
-  const cronExpr = clockCronExpression(job);
-
-  if (cronExpr) {
-    const from = job.lastRun ? new Date(job.lastRun) : new Date();
-    const next = parseCronToNextRun(cronExpr, from, timezone);
-    if (!next) {
-      throw new Error(
-        `Invalid cron expression for autonomous job` +
-        (job.id ? ` "${job.id}"` : '') +
-        `: ${cronExpr}`
-      );
-    }
-    return next.getTime();
-  }
-
-  return nextIntervalJobFireTime(job, timezone);
+  return null;
 }
 
 const JOB_DEFER_MS = 60 * 1000;
@@ -632,7 +612,12 @@ export async function registerJobSchedules() {
   const jobs = await getEnabledJobs();
 
   for (const job of jobs) {
-    await registerSingleJobSchedule(job.id);
+    // One bad job must not abort the rest or CoS daemon startup.
+    try {
+      await registerSingleJobSchedule(job.id);
+    } catch (err) {
+      emitLog('warn', `⚠️ Failed to register schedule for job ${job.id}: ${err.message}`);
+    }
   }
 
   if (jobs.length > 0) {

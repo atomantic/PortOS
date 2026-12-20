@@ -84,6 +84,7 @@ const setJobUnreachableRetryStep = vi.fn().mockResolvedValue(undefined);
 const runJobPreflight = vi.fn();
 const recordJobFailureIncident = vi.fn().mockResolvedValue({ alerted: true });
 const resolveJobIncidents = vi.fn().mockResolvedValue([]);
+const getEnabledJobsMock = vi.fn(async () => []);
 const checkJobGate = vi.fn().mockResolvedValue({ shouldRun: true, reason: 'ok' });
 vi.mock('../autonomousJobs.js', () => ({
   generateTaskFromJob: (...a) => generateTaskFromJob(...a),
@@ -106,6 +107,7 @@ vi.mock('../autonomousJobs.js', () => ({
     type: globalThis.__nextJobType || 'agent',
   })),
   getAllJobs: vi.fn(async () => [{ id: 'job-a' }]),
+  getEnabledJobs: (...a) => getEnabledJobsMock(...a),
 }));
 vi.mock('../autonomousJobs/preflight.js', () => ({
   runJobPreflight: (...a) => runJobPreflight(...a),
@@ -127,6 +129,7 @@ import {
   getScheduledActionReservations,
   clearSpawningJob,
   registerSingleJobSchedule,
+  registerJobSchedules,
   unregisterJobSchedules,
   handleJobSpawnFailed,
   handleJobAgentCompleted,
@@ -300,6 +303,17 @@ describe('executeScheduledJob — execution failure advances schedule to avoid r
     await executeScheduledJob('shell-fail');
     expect(recordJobGateSkip).toHaveBeenCalledWith('shell-fail');
     expect(getScheduledActionReservations()).toBe(0);
+  });
+});
+
+describe('registerJobSchedules', () => {
+  it('isolates a throwing job so the remaining jobs still register', async () => {
+    scheduleEvent.mockClear();
+    getEnabledJobsMock.mockResolvedValueOnce([{ id: 'bad' }, { id: 'good' }]);
+    getJob.mockResolvedValueOnce({ id: 'bad', name: 'bad', enabled: true, cronExpression: 'not a cron' });
+    daemonRunning = true;
+    await expect(registerJobSchedules()).resolves.toBeUndefined();
+    expect(getJob).toHaveBeenCalledWith('good');
   });
 });
 
