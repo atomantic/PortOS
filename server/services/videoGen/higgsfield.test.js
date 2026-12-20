@@ -203,6 +203,17 @@ it('stops a canceled frame upload handoff before submitting a paid render', asyn
   await expect(stat(framePath)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('crops and uploads nothing when canceled while the job is still preparing', async () => {
+  const jobId = 'preamble-cancel-videoGen-higgsfield';
+  const pending = higgsfield.generateVideo({ apiKey, jobId, sourceImagePath: framePath, uploadedTempPath: framePath, audioFilePath: framePath });
+  expect(higgsfield.cancel(jobId)).toBe('pending');
+  await pending;
+  expect(await waitForTerminal(jobId)).toMatchObject({ type: 'failed', error: 'Canceled' });
+  expect(uploadHiggsfieldFile).not.toHaveBeenCalled();
+  expect(submitHiggsfieldRequest).not.toHaveBeenCalled();
+  await expect(stat(framePath)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 it('cancels the remote request when polling fails after submission', async () => {
   awaitHiggsfieldRequest.mockRejectedValueOnce(new Error('Status transport failed'));
   const job = await higgsfield.generateVideo({ apiKey, prompt: 'A dancer turns' });

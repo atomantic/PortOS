@@ -136,6 +136,7 @@ async function runRunway(job, jobId, {
   const entry = runner.track(jobId, createRunwayTaskEntry(apiKey));
   const deadline = Date.now() + RUNWAY_IMAGE_TIMEOUT_MS;
   try {
+    if (entry.aborted) return finalizeCanceled(job, jobId);
     const referenceImages = [];
     // A reviewed edit's snapshot leads (no init image); later references are read from disk.
     for (const [index, ref] of references.entries()) referenceImages.push({ uri: await encodeInputImage(ref.path, index === 0 ? reviewedReferenceBytes : null), ...(family.referenceTags ? { tag: ref.tag } : {}) });

@@ -144,6 +144,8 @@ async function runGoogleVideo(job, jobId, {
   const deadline = Date.now() + GOOGLE_RENDER_TIMEOUT_MS;
   try {
     const signal = entry.controller.signal;
+    // Canceled while preparing: crop and encode nothing.
+    if (entry.aborted) return finishFailure('Canceled');
     const start = sourceImagePath ? await inlineFrame(sourceImagePath, frameAspect) : null;
     const end = lastImagePath ? await inlineFrame(lastImagePath, frameAspect) : null;
     if (start?.conformed || end?.conformed) {
