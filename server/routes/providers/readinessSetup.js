@@ -19,8 +19,9 @@ import {
   servedModelId,
 } from '../../services/provider/providerReadiness.js';
 import { getLlamaServerEndpoint, relaunchLlamaServerWithAlias } from '../../services/llamaServerManager.js';
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
-import { localEndpointPort, localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
+import { isInstallSidecarRuntime, localEndpointPort, localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
 
 export function createReadinessSetupRoutes(providerService, runtimeSetup) {
   const router = Router();
@@ -208,6 +209,9 @@ export function createReadinessSetupRoutes(providerService, runtimeSetup) {
     // provider pointed at that second server would restart the managed one under
     // the second one's model id — breaking the provider that WAS working and
     // leaving the clicked one mismatched exactly as before.
+    if (isInstallSidecarRuntime(runtime.kind) && !usesInstallSidecars()) {
+      throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
+    }
     const managedEndpoint = await getLlamaServerEndpoint();
     // Compared by PORT, not by string: the manager renders its host as
     // `127.0.0.1` while a provider may spell the same daemon `localhost`, and a

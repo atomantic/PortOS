@@ -22,7 +22,8 @@
  *     docker, on a card the cookbook publishes no recipe for.
  */
 
-import { LOCAL_RUNTIMES, localEndpointPort } from '../lib/localProviderRuntime.js';
+import { LOCAL_RUNTIMES, isInstallSidecarRuntime, localEndpointPort } from '../lib/localProviderRuntime.js';
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { ACTION_CAPABILITIES, PULL_START_LABEL, actionCovers, weightsBlockStart } from '../lib/provider/localRuntimeActions.js';
 import { SPLASH_MODEL, splashModelById } from '../lib/splashRuntime.js';
 import { expandPageToken } from '../lib/navManifest.js';
@@ -395,9 +396,12 @@ export async function readRuntimeWeights(kind) {
   const row = SETUP_ROWS[kind];
   // A platform that cannot run the runtime discards this answer, and the read is not free (vLLM's walks candidate cache roots,
   // ~a dozen syscalls over a 9p share on Windows); without this gate a Mac would sweep for an RTX 3090 project every minute.
-  if (!row?.weights || !platformSupported(row)) return 'unknown';
+  if (!row?.weights || !platformSupported(row) || isolatedFromSidecar(kind)) return 'unknown';
   return row.weights();
 }
+
+/** An isolated server must not read, probe or mutate the primary install's fixed-port sidecars. */
+const isolatedFromSidecar = (kind) => isInstallSidecarRuntime(kind) && !usesInstallSidecars();
 
 /** True when this host can run the runtime's setup at all. */
 function platformSupported(row) {
@@ -406,6 +410,7 @@ function platformSupported(row) {
 
 /** Managed Splash, mkserve and oMLX always bind the shipped loopback endpoint. */
 export async function runtimeSetupBlockedReason(runtime) {
+  if (isolatedFromSidecar(runtime.kind)) return ISOLATED_SIDECARS_REASON;
   const row = SETUP_ROWS[runtime.kind];
   if (!row?.hostBlock) return null;
   const endpoint = runtime.endpoint.replace('http://localhost:', 'http://127.0.0.1:');
@@ -489,6 +494,8 @@ export async function runLocalRuntimeSetup(kind, { endpoint, emit = () => {}, is
   const row = SETUP_ROWS[kind];
   const runtime = LOCAL_RUNTIMES[kind];
   if (!row || !runtime) return { success: false, error: `PortOS has no automatic setup for \`${String(kind)}\`.` };
+
+  if (isolatedFromSidecar(kind)) return { success: false, error: ISOLATED_SIDECARS_REASON };
 
   // Probe BEFORE the platform gate: an already-answering daemon is running whatever the platform, and the gate is about what
   // PortOS may INSTALL.

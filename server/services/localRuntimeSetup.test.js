@@ -251,6 +251,23 @@ describe('describeRuntimeSetup', () => {
   });
 });
 
+describe('isolated server (no install sidecars)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['llama', 'mtplx', 'slotstream', 'splash', 'mkserve', 'omlx'])('refuses %s without probing, reading or installing', async (kind) => {
+    vi.stubEnv('PORTOS_SHARED_SIDECARS', '0');
+    const reason = 'Install sidecars are unavailable on an isolated server. Set PORTOS_SHARED_SIDECARS=1 to opt in.';
+    expect(await runLocalRuntimeSetup(kind, { action: 'pull-start' })).toEqual({ success: false, error: reason });
+    expect(await readRuntimeWeights(kind)).toBe('unknown');
+    expect(await runtimeSetupBlockedReason({ ...LOCAL_RUNTIMES[kind], kind, endpoint: LOCAL_RUNTIMES[kind].defaultBaseUrl })).toBe(reason);
+    expect(probe.probeOpenAiModels).not.toHaveBeenCalled();
+    expect(mtplxCache.listMtplxCachedModels).not.toHaveBeenCalled();
+    expect(streaming.runStreamingCommand).not.toHaveBeenCalled();
+    expect(llama.installLlamaServer).not.toHaveBeenCalled();
+    expect(mtplx.startMtplxServer).not.toHaveBeenCalled();
+  });
+});
+
 describe('runLocalRuntimeSetup', () => {
   it('does nothing when the endpoint already answers — on ANY platform', async () => {
     // Pinned to a platform this runtime cannot be installed on: a daemon that
