@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import ColorMatchBoard from './ColorMatchBoard.jsx';
-import { measureMusicVideoColorMatch } from '../../services/apiMusicVideo.js';
+import { measureMusicVideoColorMatch } from '../../../services/apiMusicVideo.js';
 
-vi.mock('../../services/apiMusicVideo.js', () => ({ measureMusicVideoColorMatch: vi.fn(), setMusicVideoColorMatchReference: vi.fn() }));
+vi.mock('../../../services/apiMusicVideo.js', () => ({ measureMusicVideoColorMatch: vi.fn(), setMusicVideoColorMatchReference: vi.fn() }));
 
 // Uniquely catches a late color measurement restoring rejected takes or dropping a new take.
 it('merges measured color fields into current take decisions', async () => {

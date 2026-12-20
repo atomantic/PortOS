@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatTimecode, formatUsd } from '../../lib/formatters.js';
-import { clipAudioOffsetSec } from '../../lib/musicVideoShotTiming.js';
+import { formatTimecode, formatUsd } from '../../../lib/formatters.js';
+import { clipAudioOffsetSec } from '../../../lib/musicVideoShotTiming.js';
 
 const CONDITIONING_LABELS = { 'vocal-stem': 'vocal stem', master: 'full mix' };
 const formatSeconds = (sec) => (Number.isFinite(sec) ? `${sec} s` : 'a few seconds');

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ChevronLeft, X, Zap } from '../../icons';
-import EffectThumb from '../EffectThumb.jsx';
+import EffectThumb from './EffectThumb.jsx';
 import SceneCutEffect from '../scene/SceneCutEffect.jsx';
 import SceneGlitches from '../scene/SceneGlitches.jsx';
 import SceneTransitions from '../scene/SceneTransitions.jsx';

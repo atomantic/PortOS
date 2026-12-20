@@ -34,6 +34,7 @@ import { plateReviewEvidence } from '../../../lib/musicVideo/musicVideoPlateEvid
 import { plateRequirements } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 import { startAutoReviewOnProject, nextAutoReviewStep, beginAttemptReview, deferAttemptReview } from './autoReview.js';
 import { pilotDependencies } from './productionPilot.js';
+import { present } from './productionRunContext.js';
 import { presentProjectProductionRuns } from '../processPins.js';
 import { captureImageFrameDependencies, captureMusicVideoEvidence } from '../../../lib/musicVideo/musicVideoDependencies.js';
 /**
@@ -143,6 +144,7 @@ function seedProject(overrides = {}) {
 }
 
 const current = () => clone(store.get('mv-example'));
+const shownRun = (runId) => present(current().productionRuns.find((run) => run.id === runId), current());
 const theRun = () => current().productionRuns[0];
 const _liveSteps = () => theRun().steps.filter((s) => s.status === 'reserved' || s.status === 'queued');
 
@@ -1700,7 +1702,7 @@ describe('budgeted production pilots (#9351)', () => {
     expect(dispatch.mock.calls.slice(2).map(([a]) => a.scene.sceneId)).toEqual(['shot-1', 'shot-2', 'shot-3']);
     expect(current().scenes[0].videoHistoryId).toBe('job-2');
     expect(dispatch.mock.calls.filter(([a]) => a.scene.sceneId === 'shot-0')).toHaveLength(2);
-    const shown = (await service.getProduction('mv-example', theRun().id)).run;
+    const shown = shownRun(theRun().id);
     expect(shown.pilot.scenes[0]).toMatchObject({ status: 'accepted', evidence: { continuous: true } });
     expect(shown.accounting.reviews).toBe(1);
   });
@@ -1733,7 +1735,7 @@ describe('budgeted production pilots (#9351)', () => {
     await service.resumeProduction('mv-example', theRun().id); await settle();
     expect(dispatch).toHaveBeenCalledTimes(2);
     expect(startAutoReview).toHaveBeenCalledTimes(1);
-    expect((await service.getProduction('mv-example', theRun().id)).run.pilot.scenes[0].repair)
+    expect(shownRun(theRun().id).pilot.scenes[0].repair)
       .toMatchObject({ category, expectedGenerationSpendUsd: 0 });
   });
 
@@ -1756,7 +1758,7 @@ const { acceptProductionPilot } = await import('./productionRun.js');
     store.set('mv-example', acceptProductionPilot(current(), theRun().id, 'shot-0', { by: 'orchestrator', note: 'Accepted at the limit' }).project);
     await service.resumeProduction('mv-example', theRun().id); await settle();
     expect(dispatch.mock.calls.map(([a]) => a.scene.sceneId)).toEqual(expect.arrayContaining(['shot-1', 'shot-2', 'shot-3']));
-    expect((await service.getProduction('mv-example', theRun().id)).run.pilot.scenes[0].status).toBe('accepted');
+    expect(shownRun(theRun().id).pilot.scenes[0].status).toBe('accepted');
   });
 
   // Uniquely catches a director's acceptance not releasing the pilot gate, losing its audit identity, or surviving an edit.
@@ -1769,7 +1771,7 @@ const { acceptProductionPilot } = await import('./productionRun.js');
     const runId = theRun().id;
     const reviewer = { kind: 'session', sessionId: 'fixture-session', label: 'director' };
     const decision = { reviewRunId: 'pilot-example', note: 'The push-in holds', reviewer };
-    const shown = async () => (await service.getProduction('mv-example', runId)).run.pilot.scenes[0];
+    const shown = async () => shownRun(runId).pilot.scenes[0];
     expect(await shown()).toMatchObject({ status: 'revise', acceptable: true });
     await expect(service.acceptDirectorPilot('mv-example', runId, 'shot-0', { ...decision, reviewRunId: 'older-review' }))
       .rejects.toMatchObject({ code: 'MUSIC_VIDEO_REVIEW_STALE' });

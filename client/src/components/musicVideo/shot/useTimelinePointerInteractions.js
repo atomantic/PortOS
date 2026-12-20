@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { snapCutTime } from '../../lib/musicVideoTimeline.js';
+import { snapCutTime } from '../../../lib/musicVideoTimeline.js';
 
 // A dragged cut is pulled onto a beat, section edge or lyric line within this many pixels.
 const CUT_SNAP_PX = 6;

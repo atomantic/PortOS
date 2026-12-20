@@ -1,10 +1,10 @@
 import { useId, useState } from 'react';
-import { authorMusicVideoMark, musicVideoMarkPreviewUrl, deleteMusicVideoMark, renameMusicVideoMark, uploadMusicVideoMark } from '../../services/apiMusicVideo.js';
-import { MARK_LIMIT, MARK_MAX_BYTES } from '../../../../server/lib/musicVideo/vectorMarkLimits.js';
-import { MARK_DESCRIPTION_MAX, buildVectorMarkPrompt } from '../../../../server/lib/musicVideo/vectorMarkPrompt.js';
-import SentPromptPanel from '../media/SentPromptPanel.jsx';
-import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
-import { compactButtonClass as button, inputXsClass as input } from './controlClasses.js';
+import { authorMusicVideoMark, musicVideoMarkPreviewUrl, deleteMusicVideoMark, renameMusicVideoMark, uploadMusicVideoMark } from '../../../services/apiMusicVideo.js';
+import { MARK_LIMIT, MARK_MAX_BYTES } from '../../../../../server/lib/musicVideo/vectorMarkLimits.js';
+import { MARK_DESCRIPTION_MAX, buildVectorMarkPrompt } from '../../../../../server/lib/musicVideo/vectorMarkPrompt.js';
+import SentPromptPanel from '../../media/SentPromptPanel.jsx';
+import CollapsibleListItem from '../../ui/CollapsibleListItem.jsx';
+import { compactButtonClass as button, inputXsClass as input } from '../controlClasses.js';
 
 function MarkRow({ projectId, mark, busy, rename, remove }) {
   const id = useId();

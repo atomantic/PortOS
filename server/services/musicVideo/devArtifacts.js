@@ -28,7 +28,7 @@
  * remote copy.
  */
 
-import { DEV_ARTIFACT_NOTE_MAX, DEV_ARTIFACT_TARGET_MAX, DEV_ARTIFACT_TITLE_MAX, canonicalDevArtifactExt, containerDevArtifacts, createDevArtifactModel } from '../../lib/devArtifacts/devArtifactModel.js';
+import { DEV_ARTIFACT_NOTE_MAX, DEV_ARTIFACT_TARGET_MAX, DEV_ARTIFACT_TITLE_MAX, canonicalDevArtifactExt, createDevArtifactModel } from '../../lib/devArtifacts/devArtifactModel.js';
 import { MUSIC_VIDEO_DEV_ARTIFACT_KINDS, MUSIC_VIDEO_DEV_ARTIFACT_STATUSES } from '../../lib/musicVideo/musicVideoValidation.js';
 
 export { DEV_ARTIFACT_NOTE_MAX, DEV_ARTIFACT_TARGET_MAX, DEV_ARTIFACT_TITLE_MAX, canonicalDevArtifactExt };
@@ -41,9 +41,6 @@ export const DEV_ARTIFACT_TYPES = Object.freeze({
   png: 'image/png',
   jpg: 'image/jpeg',
 });
-
-/** Every artifact on a project (tombstones included), tolerating a record with none. */
-export const projectDevArtifacts = containerDevArtifacts;
 
 // The shared transforms (lib/devArtifactModel.js) bound to Music Video's kinds and id prefixes.
 export const {

@@ -10,7 +10,7 @@ beforeAll(warmSceneCard, 30000);
 vi.mock('../../../services/apiStoryboards.js', async (load) => ({ ...await load(), getStoryboard: vi.fn() }));
 vi.mock('../../../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../../hooks/useVideoFileSrc.js', () => ({ useVideoFileSrc: () => ({}) }));
-vi.mock('../BeatTimeline.jsx', () => ({ default: () => null }));
+vi.mock('../shot/BeatTimeline.jsx', () => ({ default: () => null }));
 vi.mock('../ContactSheetButton.jsx', () => ({ default: () => null }));
 vi.mock('../TreatmentPanel.jsx', () => ({ default: () => null, treatmentSummary: () => '' }));
 vi.mock('../ProjectActionGroups.jsx', () => ({ PlanActions: () => null }));

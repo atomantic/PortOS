@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatTimecode } from '../../lib/formatters.js';
-import { timelineShotAt } from '../../lib/musicVideoTimeline.js';
+import { formatTimecode } from '../../../lib/formatters.js';
+import { timelineShotAt } from '../../../lib/musicVideoTimeline.js';
 
 // How far inside the right edge the playhead may run before the view follows it.
 const FOLLOW_MARGIN_PX = 24;

@@ -15,7 +15,6 @@ export const CODE_ANIMATION_FIXED_BENCHMARK_ID = 'story-baseline-v5';
 export const CODE_ANIMATION_VARIATIONS_ID = 'story-last-resort-variations-v4';
 // Film lengths each task is written for. Mirrors HTML_STORY_LAST_RESORT_DURATIONS (tests keep them equal).
 export const CODE_ANIMATION_BENCHMARK_DURATIONS = Object.freeze([30, 60, 90, 150]);
-export const CODE_ANIMATION_BENCHMARK_DEFAULT_DURATION = 30;
 
 // Schedules saved with an older task id keep running on the current story: the 150 s v3 ids at 150 s,
 // the v4 ids at their saved length.

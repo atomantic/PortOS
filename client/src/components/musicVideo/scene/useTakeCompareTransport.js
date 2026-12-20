@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import useSoloPlayback from '../../hooks/useSoloPlayback.js';
-import { ANIMATIC_FPS, releaseVideo, useSongFrames } from './animaticTiming.js';
+import useSoloPlayback from '../../../hooks/useSoloPlayback.js';
+import { ANIMATIC_FPS, releaseVideo, useSongFrames } from '../animaticTiming.js';
 
 export default function useTakeCompareTransport(cutStart, cutEnd) {
   const audioRef = useRef(null);

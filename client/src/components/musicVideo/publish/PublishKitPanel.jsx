@@ -1,4 +1,4 @@
-import CoverArtPanel from '../CoverArtPanel.jsx';
+import CoverArtPanel from './CoverArtPanel.jsx';
 import YoutubeThumbnailPanel from './YoutubeThumbnailPanel.jsx';
 import PublishAssetsCard from './PublishAssetsCard.jsx';
 import PublishCopyCard from './PublishCopyCard.jsx';

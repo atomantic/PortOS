@@ -4,11 +4,11 @@ import { render, screen } from '@testing-library/react';
 import ShotTimingTools from './ShotTimingTools.jsx';
 
 const timeline = vi.fn(() => null);
-vi.mock('../BeatTimeline.jsx', () => ({ default: (props) => timeline(props) }));
+vi.mock('./BeatTimeline.jsx', () => ({ default: (props) => timeline(props) }));
 vi.mock('../TreatmentPanel.jsx', () => ({ default: () => null, treatmentSummary: () => '' }));
 vi.mock('../ProjectActionGroups.jsx', () => ({ PlanActions: () => null }));
-vi.mock('../PlanShotList.jsx', () => ({ default: () => null }));
-vi.mock('../LyricWordCutPanel.jsx', () => ({ default: () => null }));
+vi.mock('./PlanShotList.jsx', () => ({ default: () => null }));
+vi.mock('./LyricWordCutPanel.jsx', () => ({ default: () => null }));
 vi.mock('../StageSection.jsx', () => ({ default: ({ children }) => <div>{children}</div> }));
 vi.mock('./ShotPacingFields.jsx', () => ({ default: () => null }));
 

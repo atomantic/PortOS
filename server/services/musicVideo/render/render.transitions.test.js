@@ -3,13 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findFfmpeg, findFfprobe } from '../../lib/ffmpeg.js';
-import { FILTER_GRAPH_ARG_LIMIT, filterFileOptionFor, filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
+import { findFfmpeg, findFfprobe } from '../../../lib/ffmpeg.js';
+import { FILTER_GRAPH_ARG_LIMIT, filterFileOptionFor, filterGraphViaFile } from '../../../lib/ffmpegFilterGraph.js';
 import {
   MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, transitionFrameAt, transitionGlitchFrames,
-} from '../../lib/musicVideo/musicVideoTransitions.js';
-import { buildMusicVideoFfmpegArgs } from './render/render.js';
-import { applySceneUpdate, varySceneWipes } from './projects/projectsLogic.js';
+} from '../../../lib/musicVideo/musicVideoTransitions.js';
+import { buildMusicVideoFfmpegArgs } from './render.js';
+import { applySceneUpdate, varySceneWipes } from '../projects/projectsLogic.js';
 
 const ffmpeg = await findFfmpeg();
 const filterFileOption = ffmpeg ? await filterFileOptionFor(ffmpeg, '-vf') : '-/vf';

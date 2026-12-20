@@ -1,7 +1,7 @@
-import usePendingFieldEdits from '../../hooks/usePendingFieldEdits.js';
+import usePendingFieldEdits from '../../../hooks/usePendingFieldEdits.js';
 import { useId } from 'react';
-import { inputXsClass as inputCls } from './controlClasses.js';
-import { compositionDraft } from './compositionDraft.js';
+import { inputXsClass as inputCls } from '../controlClasses.js';
+import { compositionDraft } from '../compositionDraft.js';
 
 const linesOf = (value) => String(value || '').split('\n').map((line) => line.trim()).filter(Boolean);
 // "12.5 = 80" per line → [[12.5, 80], …]; unparseable lines are dropped.

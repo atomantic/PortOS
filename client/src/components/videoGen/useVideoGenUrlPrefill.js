@@ -21,8 +21,9 @@ export const readVideoGenIncoming = (searchParams) => ({
   incomingAudioFilename: searchParams.get('audioFilename'),
   incomingPrompt: searchParams.get('prompt'),
   incomingNegativePrompt: searchParams.get('negativePrompt'),
-  incomingWidth: searchParams.get('w'),
-  incomingHeight: searchParams.get('h'),
+  // `width`/`height` is the shared frame-size name; `w`/`h` is read so links made before it still prefill.
+  incomingWidth: searchParams.get('width') ?? searchParams.get('w'),
+  incomingHeight: searchParams.get('height') ?? searchParams.get('h'),
   // A Film shot's length (and its id) so the duration can be sized to cover the shot.
   incomingShotSec: searchParams.get('shotSec'),
   incomingShotId: searchParams.get('filmShot'),
@@ -173,7 +174,7 @@ export function useVideoGenUrlPrefill({
     // Anything else (absent, '0', 'false', garbage) means "default off".
     const audioParam = (get('disableAudio') || '').toLowerCase();
     setDisableAudio(audioParam === '1' || audioParam === 'true');
-    const stripKeys = [...remixGateKeys, 'prompt', 'negativePrompt', 'w', 'h'];
+    const stripKeys = [...remixGateKeys, 'prompt', 'negativePrompt', 'width', 'height', 'w', 'h'];
     setSearchParams((prev) => {
       const n = new URLSearchParams(prev);
       stripKeys.forEach((k) => n.delete(k));

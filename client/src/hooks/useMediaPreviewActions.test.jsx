@@ -128,8 +128,8 @@ describe('useMediaPreviewActions.handleRemix', () => {
     expect(params.get('prompt')).toBe('a fox in rain');
     expect(params.get('negativePrompt')).toBe('blurry');
     expect(params.get('modelId')).toBe('ltx2-dev');
-    expect(params.get('w')).toBe('768');
-    expect(params.get('h')).toBe('512');
+    expect(params.get('width')).toBe('768');
+    expect(params.get('height')).toBe('512');
     expect(params.get('numFrames')).toBe('121');
     expect(params.get('fps')).toBe('24');
     expect(params.get('seed')).toBe('42');
@@ -225,7 +225,7 @@ describe('useMediaPreviewActions.handleContinue', () => {
     expect(params.get('sourceImageFile')).toBe('last.png');
     expect(params.get('prompt')).toBe('a neon alley, rain');
     expect(params.get('negativePrompt')).toBe('blurry');
-    expect(params.get('w')).toBe('768');
+    expect(params.get('width')).toBe('768');
   });
 
   it('leaves the prompt out for a clip we did not generate', async () => {
@@ -289,7 +289,7 @@ describe('useMediaPreviewActions with compact gallery items', () => {
     expect(getGalleryImages).toHaveBeenCalledWith(['tower.png'], { silent: true });
     expect(params.get('prompt')).toBe(fullPrompt);
     expect(params.get('negativePrompt')).toBe('fog');
-    expect(params.get('w')).toBe('832');
+    expect(params.get('width')).toBe('832');
     await result.current.handleSendToImage(item);
     ({ params } = parseNav());
     expect(params.get('prompt')).toBe(fullPrompt);
