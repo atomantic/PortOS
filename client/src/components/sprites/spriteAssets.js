@@ -11,6 +11,13 @@ export const spriteAssetUrl = (recordId, relPath, version) => {
   return typeof version === 'string' && version ? `${path}?v=${encodeURIComponent(version)}` : path;
 };
 
+// Bounded WebP tile derivative of the same asset (#24846), built lazily by the server; the same version token busts it when the source is rewritten in place.
+export const spriteThumbnailUrl = (recordId, relPath, version) => {
+  const query = new URLSearchParams({ path: relPath });
+  if (typeof version === 'string' && version) query.set('v', version);
+  return `/api/sprites/${encodeURIComponent(recordId)}/thumbnail?${query}`;
+};
+
 // No client-side "which token field wins" resolver: the server normalizes every run's strip token into `stripPreview.stripVersion` (normalizeStripPreview in services/sprites/walk.js), so consumers just pass it through.
 
 /**

@@ -53,6 +53,7 @@ import {
   listReferenceSources, listSpriteThumbnails, forkSprite,
 } from '../services/sprites/reference.js';
 import { resolveSpriteAssetPrompt } from '../services/sprites/assetPrompt.js';
+import { ensureSpriteThumbnail } from '../services/sprites/spriteThumbnail.js';
 import { listAnimationProviders } from '../services/sprites/localAnimationRender.js';
 import {
   WALK_TRACK,
@@ -283,6 +284,16 @@ router.get('/:id', asyncHandler(async (req, res) => {
 router.get('/:id/asset-prompt', asyncHandler(async (req, res) => {
   const { path } = validateRequest(spriteAssetPromptQuerySchema, req.query);
   res.json(await resolveSpriteAssetPrompt(req.params.id, path));
+}));
+
+// Bounded WebP tile preview of one asset (#24846). 404 means "no derivative possible" (absent, animated
+// format, undecodable): the client falls back to the full-resolution original. Revalidates by ETag, and the
+// client URL carries the asset version token.
+router.get('/:id/thumbnail', asyncHandler(async (req, res) => {
+  const { path } = validateRequest(spriteAssetPromptQuerySchema, req.query);
+  const file = await ensureSpriteThumbnail(req.params.id, path);
+  if (!file) throw new ServerError('No thumbnail for this asset', { status: 404, code: 'NO_THUMBNAIL' });
+  res.type('image/webp').sendFile(file, { dotfiles: 'allow' });
 }));
 
 // Queue one reference candidate render (main or a directional anchor).
