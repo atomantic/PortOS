@@ -95,6 +95,16 @@ it('marks a reviewed render stale when Use end frame turns off', () => {
   expect(presentMusicVideoDependencies(project).renderDependencyState.reasons).toContain('Shot timing or composition layer changed');
 });
 
+it('marks a reviewed render stale when a shot is mirrored, and current again when it is not', () => {
+  const project = projectFixture();
+  project.renderHistoryId = 'final';
+  project.renderDependencies = captureMusicVideoEvidence(project);
+  project.scenes[0].mirror = true;
+  expect(presentMusicVideoDependencies(project).renderDependencyState.reasons).toContain('Shot timing or composition layer changed');
+  delete project.scenes[0].mirror;
+  expect(presentMusicVideoDependencies(project).renderDependencyState.status).toBe('current');
+});
+
 // Uniquely catches a final render going out of date at once because a kept clip was made from an older plate.
 it('keeps a final render current when its selected clip was made from a different plate', () => {
   const project = projectFixture();

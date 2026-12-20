@@ -604,6 +604,8 @@ const sceneLayerFields = {
   clipModelId: z.string().trim().min(1).max(120).nullable().optional(),
   // The clip plays backwards (a footage shot; never a lip-sync performance).
   reverse: z.boolean().nullable().optional(),
+  // The shot's clip and still are flipped left to right for screen direction; null clears it.
+  mirror: z.boolean().nullable().optional(),
   // A clip shorter than its shot holds its last frame for the rest of the shot; null clears it.
   holdLastFrame: z.boolean().nullable().optional(),
   // Shared per-shot film look, cut transitions, wipes, in-shot glitches and cut handovers (shotEffectsValidation.js).
@@ -902,6 +904,10 @@ const musicVideoSceneLastFailureSchema = z.object({
   at: z.string().max(64),
   // #16178: the tier a failed clip render ran at, so the card's Retry repeats it.
   tier: z.enum(['draft', 'final']).optional(),
+  // The failed media job, so the card can open it, and the backend/model it ran on.
+  jobId: z.string().max(128).optional(),
+  mode: z.string().max(64).optional(),
+  model: z.string().max(256).optional(),
 }).strict();
 
 // Times are nullable here so clearing a Start/End input (the UI sends `null`)

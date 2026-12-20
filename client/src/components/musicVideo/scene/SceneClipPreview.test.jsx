@@ -78,6 +78,26 @@ describe('SceneClipPreview final-look clip toggle', () => {
     expect(screen.getByTestId('shot-final-preview').textContent).toContain('offset +18f');
   });
 
+  // Uniquely catches the final-look preview flipping a render that already carries the mirror, or ignoring a Mirror toggle.
+  it('reloads the final-look clip when Mirror toggles and never flips it again in the player', async () => {
+    api.getMusicVideoShotFinalPreview.mockResolvedValue({
+      available: true, source: 'final-render', stale: false, staleReasons: [], canRender: true,
+      name: 'shot-preview-abc.mp4', url: '/api/music-video/mv-1/shot-renders/shot-preview-abc.mp4',
+      startSec: 100.38, endSec: 102.13, durationSec: 1.75, offsetFrames: 18, fps: 24,
+    });
+    const playback = makePlayback();
+    const mirrored = { ...baseScene, mirror: true };
+    const { rerender } = render(<SceneClipPreview project={baseProject} scene={baseScene} index={1} performance={false} playback={playback} />);
+    fireEvent.click(screen.getByRole('button', { name: /Final look/i }));
+    const finalVideo = await screen.findByTestId('shot-final-preview-video');
+    await waitFor(() => expect(api.getMusicVideoShotFinalPreview).toHaveBeenCalledTimes(1));
+    rerender(<SceneClipPreview project={baseProject} scene={mirrored} index={1} performance={false} playback={playback} />);
+    await waitFor(() => expect(api.getMusicVideoShotFinalPreview).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText('Scene clip preview video').style.transform).toBe('scaleX(-1)');
+    expect(finalVideo.style.transform).toBe('');
+    expect(screen.getByTestId('shot-final-preview').style.transform).toBe('');
+  });
+
   it('shows stale state and updates the shot preview on demand', async () => {
     api.getMusicVideoShotFinalPreview.mockResolvedValue({
       available: true,

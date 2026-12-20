@@ -6,6 +6,7 @@ import { videoHoldSchema } from './videoHolds.js';
 import { laneHoldSchema } from './laneHolds.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { jobLane } from './jobLane.js';
+import { jobOrigin } from './jobOrigin.js';
 import { videoExecutionSchema, videoSegmentExecutionsSchema, videoSegmentReplayReceiptSchema } from './videoExecution.js';
 
 // Public projection of a media job. Keep worker-only paths and subprocess
@@ -158,6 +159,8 @@ export function sanitizeJob(job) {
     // cloud-provider split it cannot express.
     executionLane,
     owner: job.owner,
+    // Owning app/project/shot, ids only. `owner` above stays an internal reconcile key.
+    ...(jobOrigin(job) ? { origin: jobOrigin(job) } : {}),
     status: job.status,
     // This flag describes an in-flight request. Archived terminal jobs can
     // retain the internal marker, and remote recovery may resume as queued.

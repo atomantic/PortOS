@@ -867,10 +867,13 @@ describe('mediaJobs routes', () => {
     const upscale = await request(app).delete('/api/media-jobs/failed-canceled?kind=video-upscale');
     expect(upscale.status).toBe(200);
     expect(stubs.removeFailedCanceledJobs).toHaveBeenCalledWith({ kind: 'video-upscale' });
+    const scoped = await request(app).delete('/api/media-jobs/failed-canceled?kind=video&projectId=proj-a');
+    expect(scoped.status).toBe(200);
+    expect(stubs.removeFailedCanceledJobs).toHaveBeenCalledWith({ kind: 'video', projectId: 'proj-a' });
     for (const query of ['', '?kind=training', '?kind=invalid']) {
       expect((await request(app).delete(`/api/media-jobs/failed-canceled${query}`)).status).toBe(400);
     }
-    expect(stubs.removeFailedCanceledJobs).toHaveBeenCalledTimes(3);
+    expect(stubs.removeFailedCanceledJobs).toHaveBeenCalledTimes(4);
   });
 
   it('DELETE /failed-canceled reports a queue storage failure', async () => {

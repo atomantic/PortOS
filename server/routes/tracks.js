@@ -14,6 +14,7 @@
  *   GET    /api/tracks/:id              → Track
  *   PATCH  /api/tracks/:id              → Track
  *   DELETE /api/tracks/:id              → { id }     (soft delete)
+ *   GET    /api/tracks/:id/usage        → { musicVideos: [{ id, name }], games: [{ id, name }] } (what would lose its song if the track were deleted)
  *   GET    /api/tracks/:id/intel        → local cached audio intelligence or null
  *   POST   /api/tracks/:id/analyze      → measure the active take (or ?renderId=); { refresh: true } recomputes it
  *   POST   /api/tracks/:id/analyze/manual → set { bpm, offsetSec } on the selected take
@@ -78,6 +79,7 @@ import { resolveContainedRegularFile } from '../lib/pathSafety.js';
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { getTrackUsage } from '../services/tracks/usage.js';
 import { renderChimera } from '../services/tracks/chimera.js';
 import { listCodeSongs } from '../services/tracks/codeSongs.js';
 import { readFile, unlink } from 'fs/promises';
@@ -154,6 +156,12 @@ async function requireTrack(id) {
 }
 
 router.use(trackMidiRoutes);
+
+// Dependents of a track, for the delete confirm and the track page's "Used in" list.
+router.get('/:id/usage', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await getTrackUsage(req.params.id));
+}));
 
 router.get('/:id/intel', asyncHandler(async (req, res) => {
   const { renderId } = validateRequest(trackRenderQuerySchema, req.query);

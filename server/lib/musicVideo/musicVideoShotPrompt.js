@@ -72,6 +72,12 @@ const addition = (id, label, text) => {
   return trimmed ? { id, label, text: trimmed } : null;
 };
 
+// The note on the slot's last take (musicVideoTakeNote.js), after any run repair notes.
+const takeNoteAddition = (note) => {
+  const text = typeof note === 'string' ? note.trim() : '';
+  return addition('take-note', 'Note on the last take', text ? `Change from the previous take: ${text}` : '');
+};
+
 // Words the project style uses for texture the finishing look adds itself.
 // Stripped from that added style block only, never from the director's own prompt.
 const BAKED_FINISH_WORDS = /\b(?:grainy|grains?|vhs-c|vhs|tracking noise|tracking bands|scan ?lines|tape noise|tape artifacts)\b/gi;
@@ -149,13 +155,14 @@ function subjectsAfterShotOmissions(concept, scene) {
  * card's Render, which adds no project look or treatment direction. `hears` is
  * whether the take hears song audio (lip-sync, supplied song audio or an
  * audio-reactive LoRA); `offsetSec` re-times the shot actions to a performance
- * take's padded song slice; `fixes` is an autonomous run's repair note.
+ * take's padded song slice; `fixes` is an autonomous run's repair note and
+ * `takeNote` the director's note on the clip slot's last take.
  * `audioReferenceModelId` is the fal model of a music-driven take that hears
  * the song slice as a reference, which its prompt then names.
  */
 function composeShotModelInput(project, scene, {
   authored = authoredShotPrompt(scene), asTyped = false, hears = false, backend = null,
-  audioReactive = false, offsetSec = 0, fixes = '', audioReferenceModelId = null,
+  audioReactive = false, offsetSec = 0, fixes = '', takeNote = '', audioReferenceModelId = null,
 } = {}) {
   const text = typeof authored === 'string' ? authored.trim() : '';
   // A local renderer animates a start frame that already shows who and where, and its text
@@ -187,12 +194,14 @@ function composeShotModelInput(project, scene, {
   // Where the shot is on a route map, so neighbouring shots keep one direction of travel.
   const route = addition('route-map', 'Route', routeMapShotText(project, scene));
   const actions = addition('shot-actions', 'Shot actions', project ? shotActionPrompt(project, scene, { offsetSec, heard: hears }) : '');
+  const noteAddition = takeNoteAddition(takeNote);
   const tail = audioReactive
-    ? [addition('audio-reactive-guard', 'Audio-reactive guard', AUDIO_REACTIVE_PERFORMANCE_GUARD)]
+    ? [noteAddition, addition('audio-reactive-guard', 'Audio-reactive guard', AUDIO_REACTIVE_PERFORMANCE_GUARD)]
     : [
       addition('audio-reference', 'Song audio reference', audioReferenceModelId ? audioReferencePrompt(audioReferenceModelId) : ''),
       addition('phrase-timing', 'Phrase timing (approximate)', backend === 'grok' ? approximateMotionCues(project?.phrases, scene?.startSec, scene?.endSec) : ''),
       addition('repair-notes', 'Repair notes', fixes ? `Fix these problems from the previous take while preserving the shot intent: ${fixes}` : ''),
+      noteAddition,
     ];
 
   // A detail-built shot's details follow the director's motion text, each its own labeled part.
@@ -298,7 +307,8 @@ const storyboardSketchNote = (position) => `Reference image ${position} is the s
  * reworks a picked frame (the first reference image); `refine` makes `authored`
  * an edit instruction for that frame, wrapped and sent with nothing else.
  * `repairs` (plate mismatches) and `fixes` (a stills review's notes) are an
- * autonomous run's repair notes. The frame text keeps the project look the
+ * autonomous run's repair notes; `takeNote` is the director's note on the slot's
+ * last take (all but a refine, which is an edit instruction). The frame text keeps the project look the
  * mood board's own style block joins later (imageGen/prepareParams.js).
  *
  * `panel` is the shot's live storyboard panel (a start frame from its prompt
@@ -317,8 +327,9 @@ const storyboardSketchNote = (position) => `Reference image ${position} is the s
  */
 function composeFrameModelInput(project, scene, {
   slot = 'start', authored = authoredFramePromptText(scene, slot), fromFrame = false, refine = false,
-  repairs = [], fixes = '', otherReferences = 0, panel = null, panelReference = 0, references, subjectReferences, sizes = null,
+  repairs = [], fixes = '', takeNote = '', otherReferences = 0, panel = null, panelReference = 0, references, subjectReferences, sizes = null,
 } = {}) {
+  const note = takeNoteAddition(takeNote);
   const others = otherReferences > 0 ? addition('other-references', 'Character references', MUSIC_VIDEO_OTHER_REFERENCES_NOTE) : null;
   const text = typeof authored === 'string' ? authored.trim() : '';
   // A refine or an end frame from the start frame says only what changes, so it needs text;
@@ -329,8 +340,8 @@ function composeFrameModelInput(project, scene, {
       promptAdditions: [addition('edit-instructions', 'Edit instructions', refineWrapper('[instruction]', !!others)), others].filter(Boolean) };
   }
   if (slot === 'end' && fromFrame) {
-    return { prompt: [`${text}. ${KEEP_REFERENCE}`, others?.text].filter(Boolean).join(' '),
-      promptAdditions: [addition('keep-reference', 'Keep the start frame', KEEP_REFERENCE), others].filter(Boolean) };
+    return { prompt: [`${text}. ${KEEP_REFERENCE}`, others?.text, note?.text].filter(Boolean).join(' '),
+      promptAdditions: [addition('keep-reference', 'Keep the start frame', KEEP_REFERENCE), others, note].filter(Boolean) };
   }
   // A sheet-built still's ingredients follow its general prompt, each its own labeled part.
   // End frames omit those columns, so the camera rule is its own part there.
@@ -366,13 +377,14 @@ function composeFrameModelInput(project, scene, {
   const firstLine = storyboard.length || sheet.length || cameraRule
     ? [shotText, ...storyboard.map((item) => item.text), lookText].filter(Boolean).join('\n')
     : [text, lookText].filter(Boolean).join(', ');
-  if (slot === 'end') return { prompt: firstLine, promptAdditions: [cameraRule, ...look].filter(Boolean) };
+  if (slot === 'end') return { prompt: [firstLine, note?.text].filter(Boolean).join('\n'), promptAdditions: [cameraRule, ...look, note].filter(Boolean) };
   const unmet = [...new Set(repairs)];
   const tail = [
     addition('shot-actions', 'Shot actions', project ? shotActionPrompt(project, scene, { frame: true }) : ''),
     fromFrame ? addition('rework-frame', 'Rework the picked frame', REWORK_FRAME) : null,
     addition('plate-repairs', 'Plate repairs', unmet.length ? `Repair these visible plate mismatches while preserving the shot intent:\n${unmet.join('\n')}` : ''),
     addition('repair-notes', 'Repair notes', fixes ? `Fix these visible problems from the previous still while preserving the shot intent:\n${fixes}` : ''),
+    note,
   ].filter(Boolean);
   return { prompt: [firstLine, ...tail.map((item) => item.text)].filter(Boolean).join('\n'), promptAdditions: [...sheet, cameraRule, ...storyboard, ...look, ...tail].filter(Boolean) };
 }

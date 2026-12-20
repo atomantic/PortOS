@@ -73,6 +73,7 @@ function buildScene(input, { order }) {
     ...(input.clipLengthSec ? { clipLengthSec: input.clipLengthSec } : {}),
     ...(input.clipModelId ? { clipModelId: input.clipModelId } : {}),
     ...(input.reverse ? { reverse: true } : {}),
+    ...(input.mirror ? { mirror: true } : {}),
     ...(input.holdLastFrame ? { holdLastFrame: true } : {}),
     ...(input.filmLook ? { filmLook: normalizeFilmLook(input.filmLook) } : {}),
     ...(input.templateEffects ? { templateEffects: normalizeTemplateEffects(input.templateEffects) } : {}),

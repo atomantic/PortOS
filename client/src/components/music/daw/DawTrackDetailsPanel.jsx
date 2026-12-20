@@ -37,9 +37,10 @@ import { listMusicVideoMidiSources } from '../../../services/apiMusicVideo.js';
 import { listAlbums } from '../../../services/apiAlbums.js';
 import {
   TRACK_LYRICS_MAX, TRACK_PROMPT_MAX, TRACK_TITLE_MAX,
-  attachTrackAudio, createTrack, deleteTrack, deleteTrackRender, getTrack,
+  attachTrackAudio, createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage,
   listMusicLibrary, selectTrackRender, trackAudioUrl, updateTrack, uploadTrackAudio,
 } from '../../../services/apiTracks.js';
+import { deleteTrackPrompt } from '../../../lib/trackUsage.js';
 import { currentCodeLanguage } from '../studio/savedCodeSong.js';
 
 const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
@@ -71,6 +72,8 @@ export default function DawTrackDetailsPanel({
   const [track, setTrack] = useState(null);
   const [albums, setAlbums] = useState([]);
   const [mvProjects, setMvProjects] = useState([]);
+  // `{ musicVideos, games }` the open track feeds; null until read (or if the read failed).
+  const [usage, setUsage] = useState(null);
   const [loading, setLoading] = useState(Boolean(trackId));
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -99,6 +102,7 @@ export default function DawTrackDetailsPanel({
     setLoadError(null);
     if (!trackId) {
       setTrack(null);
+      setUsage(null);
       setLoading(false);
       setCreating(false);
       hydratedIdRef.current = null;
@@ -114,14 +118,17 @@ export default function DawTrackDetailsPanel({
     }
     setLoading(true);
     setCreating(false);
+    setUsage(null);
     Promise.all([
       getTrack(trackId, { silent: true }),
       listAlbums({ silent: true }),
       listMusicVideoMidiSources({ silent: true }),
+      getTrackUsage(trackId, { silent: true }).catch(() => null),
     ])
-      .then(([loadedTrack, albumList, mvList]) => {
+      .then(([loadedTrack, albumList, mvList, usageRows]) => {
         if (!active) return;
         setTrack(loadedTrack);
+        setUsage(usageRows);
         setAlbums(Array.isArray(albumList) ? albumList : []);
         setMvProjects(Array.isArray(mvList) ? mvList : []);
         if (hydratedIdRef.current !== trackId) {
@@ -205,6 +212,14 @@ export default function DawTrackDetailsPanel({
     setOpeningDesigner(false);
     if (!saved) return;
     navigate(`/music/generate/concept?trackId=${encodeURIComponent(saved.id)}`);
+  };
+
+  // Re-read the dependents when the owner asks to delete, so the confirm names what exists now.
+  const startDelete = (id) => {
+    requestDelete(id);
+    getTrackUsage(id, { silent: true })
+      .then((rows) => { if (activeIdRef.current === id) setUsage(rows); })
+      .catch(() => {});
   };
 
   const handleDelete = async () => {
@@ -391,6 +406,22 @@ export default function DawTrackDetailsPanel({
         </button>
       </div>
 
+      {persisted && (usage?.musicVideos?.length > 0 || usage?.games?.length > 0) && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-port-text-muted">
+          <span className="uppercase tracking-wider text-gray-500">Used in:</span>
+          {usage.musicVideos.map((video) => (
+            <Link key={video.id} to={`/music-video/${encodeURIComponent(video.id)}`} className="text-port-accent hover:underline">
+              Music Video “{video.name || 'Untitled'}”
+            </Link>
+          ))}
+          {usage.games.map((game) => (
+            <Link key={game.id} to={`/game/${encodeURIComponent(game.id)}`} className="text-port-accent hover:underline">
+              Game “{game.name || 'Untitled'}”
+            </Link>
+          ))}
+        </p>
+      )}
+
       <Field compact label="Title">
         <input
           value={form.title}
@@ -453,7 +484,7 @@ export default function DawTrackDetailsPanel({
         {persisted && (
           isConfirmingDelete(persisted.id) ? (
             <ConfirmButtonPair
-              prompt="Delete track?"
+              prompt={deleteTrackPrompt(usage)}
               confirmText="Delete"
               ariaLabel="Confirm delete track"
               tone="error"
@@ -461,7 +492,7 @@ export default function DawTrackDetailsPanel({
               onCancel={cancelDelete}
             />
           ) : (
-            <button type="button" onClick={() => requestDelete(persisted.id)} className="port-studio-btn text-port-text-muted hover:text-port-error">
+            <button type="button" onClick={() => startDelete(persisted.id)} className="port-studio-btn text-port-text-muted hover:text-port-error">
               <Trash2 className="h-3.5 w-3.5" /> Delete
             </button>
           )

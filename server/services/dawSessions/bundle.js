@@ -1,7 +1,7 @@
 /** Portable, bounded DAW session bundles. Imported source is stored as data, never run. */
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { link, lstat, mkdir, mkdtemp, open, rm, statfs } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isUtf8 } from 'node:buffer';
@@ -9,6 +9,7 @@ import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
+import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { dawPortability, portabilitySchema } from '../../lib/projectBundles/portability.js';
 import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
@@ -383,10 +384,7 @@ export async function importDawBundlePlan({ session, tracks, assets, artists = [
         await mkdir(directory, { recursive: true });
         const path = join(directory, area === 'music' ? remap(asset.filename) : asset.filename);
         if (await copyCheckedFile(path, asset.sha256, asset.size, undefined, { error: message => bad(message, 409) })) continue;
-        const space = await statfs(directory);
-        const free = space.bavail * space.bsize;
-        const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
-        if (asset.size > free - reserve) throw new ServerError('Insufficient space to stage DAW media', { status: 507, code: 'DAW_BUNDLE_NO_SPACE' });
+        await assertBundleSpace(directory, asset.size, 'Insufficient space to stage DAW media');
         if (!scratch.has(area)) scratch.set(area, await mkdtemp(join(directory, '.daw-bundle-')));
         const staged = join(scratch.get(area), String(index));
         const file = await open(staged, 'wx');
