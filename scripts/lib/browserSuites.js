@@ -48,6 +48,7 @@ const BROWSER_SUITE_OWNERS = {
   'server/services/imageGen/geminiWebResponseText.browser.test.js': 1,
   'server/services/musicVideo/devArtifactPdf.browser.test.js': 1,
   'server/routes/film/filmDevelopment.browser.test.js': 2,
+  'server/services/videoTimeline/local.filmLook.browser.test.js': 1,
 };
 export const BROWSER_SUITES = Object.keys(BROWSER_SUITE_OWNERS);
 
@@ -104,6 +105,7 @@ const FOUR_SHARD_OWNERS = {
   'server/services/imageGen/geminiWebResponseText.browser.test.js': 1,
   'server/services/musicVideo/devArtifactPdf.browser.test.js': 3,
   'server/routes/film/filmDevelopment.browser.test.js': 1,
+  'server/services/videoTimeline/local.filmLook.browser.test.js': 4,
 };
 
 // Cold full run 45949376269 put rich authoring and GPU capture on the
@@ -153,6 +155,7 @@ const FULL_SHARD_OWNERS = {
   'server/services/imageGen/geminiWebResponseText.browser.test.js': 4,
   'server/services/musicVideo/devArtifactPdf.browser.test.js': 3,
   'server/routes/film/filmDevelopment.browser.test.js': 3,
+  'server/services/videoTimeline/local.filmLook.browser.test.js': 2,
 };
 
 // Moving the serial GPU suite (82s on smoke run 45081031945) splits it from

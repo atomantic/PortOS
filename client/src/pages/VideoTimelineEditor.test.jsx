@@ -165,6 +165,39 @@ describe('timeline block removal undo', () => {
   });
 });
 
+describe('Film Look from a prepared Film cut', () => {
+  const finishing = { filmLook: { version: 2, preset: 'custom', vignette: 0.5 }, scenes: [] };
+
+  it('shows the chip only for a timeline with a Film look, and Remove clears it with undo', async () => {
+    api.project = project({ segments: [stillSegment], finishing });
+    api.updateTimelineProject.mockResolvedValueOnce({ updatedAt: 'u2' }).mockResolvedValueOnce({ updatedAt: 'u3', finishing });
+    await renderEditor();
+    expect(screen.getByText('Film Look from Film')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Film Look from this timeline' }));
+    await waitFor(() => expect(screen.queryByText('Film Look from Film')).not.toBeInTheDocument());
+    expect(api.updateTimelineProject).toHaveBeenCalledWith('p1', { finishing: null, expectedUpdatedAt: 'u1' }, { silent: true });
+    await act(async () => undoToastState.onUndo());
+    expect(api.updateTimelineProject).toHaveBeenLastCalledWith('p1', { finishing, expectedUpdatedAt: 'u2' }, { silent: true });
+    expect(await screen.findByText('Film Look from Film')).toBeInTheDocument();
+  });
+
+  it('keeps the chip when the removal fails', async () => {
+    api.project = project({ segments: [stillSegment], finishing });
+    api.updateTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Project was modified by another writer'), { code: 'CONFLICT' }));
+    await renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Film Look from this timeline' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't update the film look: Project was modified by another writer"));
+    expect(screen.getByText('Film Look from Film')).toBeInTheDocument();
+    expect(undoToastState.onUndo).toBeNull();
+  });
+
+  it('shows no chip for a timeline without one', async () => {
+    api.project = project({ segments: [stillSegment] });
+    await renderEditor();
+    expect(screen.queryByText('Film Look from Film')).not.toBeInTheDocument();
+  });
+});
+
 describe('route and refresh ownership', () => {
   it('keeps B lanes and its save token after a late A read completes', async () => {
     const oldRead = deferred();

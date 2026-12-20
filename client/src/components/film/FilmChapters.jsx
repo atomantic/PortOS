@@ -56,7 +56,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
       <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1rem)] max-sm:fixed max-sm:inset-x-2 max-sm:top-24 max-sm:w-auto space-y-3 rounded border border-port-border bg-port-card p-3 shadow-lg">
         <div className="space-y-1">
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
-          <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes and soundtrack. Film Look and shot effects aren’t copied.</p>
+          <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes, soundtrack, Film Look and shot looks. Transitions, wipes and glitches stay preview-only.</p>
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
           {cut.projectId && <Link className="port-studio-btn" to={`/media/timeline/${encodeURIComponent(cut.projectId)}`}>Open cut in Video Timeline</Link>}
