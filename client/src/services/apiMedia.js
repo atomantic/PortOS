@@ -257,7 +257,15 @@ export const uploadFile = (base64Data, filename, options = {}) => request('/uplo
   body: uploadBody(base64Data, filename),
   ...options
 });
-export const listUploads = (options = {}) => request('/uploads', options);
+// `limit`/`offset` are query params, not fetch options: send them in the URL so the
+// server paginates (an unpaginated response has no `items`/`total`).
+export const listUploads = ({ limit, offset, ...options } = {}) => {
+  const params = new URLSearchParams();
+  if (limit !== undefined) params.set('limit', limit);
+  if (offset !== undefined) params.set('offset', offset);
+  const qs = params.toString();
+  return request(`/uploads${qs ? `?${qs}` : ''}`, options);
+};
 export const getUploadUrl = (filename) => `/api/uploads/${encodeURIComponent(filename)}`;
 export const deleteUpload = (filename, options = {}) => request(`/uploads/${encodeURIComponent(filename)}`, { method: 'DELETE', ...options });
 export const deleteAllUploads = (options = {}) => request('/uploads?confirm=true', { method: 'DELETE', ...options });
