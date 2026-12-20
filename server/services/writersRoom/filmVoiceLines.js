@@ -1,6 +1,7 @@
 /**
- * Speak a saved screenplay's lines with local voices and bind them as the draft's
- * Dialogue track: one WAV stem the length of the film. A direct user action; no
+ * Speak a saved screenplay's lines with local voices and bind them as the draft's Dialogue track.
+ *
+ * The track is one WAV stem the length of the film. A direct user action; no
  * language model runs. Lines render through the shared content-addressed voice
  * cache, so unchanged lines are not synthesized again.
  */
