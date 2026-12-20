@@ -260,6 +260,44 @@ describe('Film', () => {
     });
   });
 
+  describe('renders in flight when the version changes (#24684)', () => {
+    const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
+    const drafts = [baseDraft, { id: 'two', label: 'Unrelated' }, { id: 'three', label: 'Made from one', createdFromVersionId: 'one' }];
+    const work = { ...draft, activeDraftVersionId: 'one', drafts };
+
+    beforeEach(() => {
+      getWritersRoomWork.mockResolvedValue(work);
+      listFilmStills.mockResolvedValueOnce({ jobs: [
+        { jobId: 'a', shotId: 'pier', draftId: 'one', status: 'running' },
+        { jobId: 'b', shotId: 'cabin', draftId: 'one', status: 'queued' },
+      ] });
+    });
+
+    it('asks before switching to a version the renders cannot reach, and cancelling keeps the version', async () => {
+      open('/film/example');
+      const select = await screen.findByLabelText('Active version');
+      await waitFor(() => expect(listFilmStills).toHaveBeenCalled());
+      await act(async () => {});
+      fireEvent.change(select, { target: { value: 'two' } });
+      const confirm = await screen.findByRole('alertdialog', { name: 'Switch version with renders in flight' });
+      expect(confirm).toHaveTextContent('2 renders in flight');
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Active version')).toHaveValue('one');
+      expect(setWritersRoomActiveDraft).not.toHaveBeenCalled();
+    });
+
+    it('switches without asking to a version made from the one the renders were requested on', async () => {
+      open('/film/example');
+      const select = await screen.findByLabelText('Active version');
+      await act(async () => {});
+      setWritersRoomActiveDraft.mockResolvedValueOnce({ ...work, activeDraftVersionId: 'three' });
+      fireEvent.change(select, { target: { value: 'three' } });
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      await waitFor(() => expect(setWritersRoomActiveDraft).toHaveBeenCalledWith('example', 'three', { silent: true }));
+    });
+  });
+
   it('keeps a local audition in the gallery as a TAKE note and carries auditions and narration through New version but not a version switch', async () => {
     const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
     const work = { ...draft, status: 'drafting', activeDraftVersionId: 'one', drafts: [baseDraft, { id: 'two', label: 'Second' }] };

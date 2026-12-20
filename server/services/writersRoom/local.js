@@ -806,16 +806,46 @@ function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expe
  * `{ status: 'saved', manifest, body }` when `edit` returned a different body.
  */
 export function editActiveDraftBody(workId, draftId, edit) {
+  return editLineageDraftBody(workId, draftId, edit, false);
+}
+
+/**
+ * Like `editActiveDraftBody`, but the edit also lands when the active version descends from
+ * `draftId` through `createdFromVersionId` (New version snapshots the draft a render was
+ * requested for). An unrelated active version resolves `{ status: 'inactive' }`.
+ */
+export function editDescendantDraftBody(workId, draftId, edit) {
+  return editLineageDraftBody(workId, draftId, edit, true);
+}
+
+// Whether `ancestorId` is `draftId` or an ancestor of it; the visited set stops a corrupt cycle.
+function descendsFrom(drafts, draftId, ancestorId) {
+  const seen = new Set();
+  for (let id = draftId; id && !seen.has(id); id = drafts.find((d) => d.id === id)?.createdFromVersionId) {
+    if (id === ancestorId) return true;
+    seen.add(id);
+  }
+  return false;
+}
+
+function editLineageDraftBody(workId, draftId, edit, allowDescendant) {
   return queueWorkWrite(workId, async () => {
     const manifest = await getWork(workId);
-    const draft = manifest.drafts.find((d) => d.id === draftId);
-    if (!draft || manifest.activeDraftVersionId !== draftId) return { status: 'inactive' };
-    const body = await readDraftFile(workId, draftId);
+    const activeId = manifest.activeDraftVersionId;
+    const draft = manifest.drafts.find((d) => d.id === activeId);
+    const lineage = activeId === draftId || (allowDescendant && descendsFrom(manifest.drafts, activeId, draftId));
+    if (!draft || !manifest.drafts.some((d) => d.id === draftId) || !lineage) return { status: 'inactive' };
+    const body = await readDraftFile(workId, activeId);
     const next = edit(body);
     if (next === body) return { status: 'unchanged' };
     const saved = await saveDraftBodyNow(workId, next, { expectedContentHash: draft.contentHash });
     return { status: 'saved', ...saved };
   });
+}
+
+/** Tell open Film pages a finished render could not be filed into the saved script (`reason`: 'inactive' | 'shot-gone'). */
+export function announceFilmTakeSkipped(workId, shotId, reason) {
+  writersRoomEvents.emit('work-changed', { workId, draftId: null, part: 'take-skipped', shotId, reason });
 }
 
 /** Publish verified peer bytes without advancing the work's federation timestamp. */

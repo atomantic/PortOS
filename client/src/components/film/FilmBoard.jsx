@@ -32,7 +32,6 @@ import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import useFilmStillJobs from './useFilmStillJobs.js';
 import { filmScript, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
@@ -53,6 +52,8 @@ const EMPTY_FINISHING = Object.freeze({
 });
 const NO_SCENES = Object.freeze([]);
 const EMPTY_PREVIZ = Object.freeze({ previz: { cast: [], shots: {} }, available: false, busy: false, commit: () => {} });
+// The Film page owns the still jobs (#24684) so its version controls can see them.
+const NO_STILL_JOBS = Object.freeze({ rendering: new Set(), add: () => {} });
 const EMPTY_DEVELOPMENT = Object.freeze({ library: null, artifacts: [], busy: false, error: null });
 
 function cueSheet(plan) {
@@ -82,7 +83,7 @@ function FilmCastPane({ workId, title, loaded, onLoad }) {
 export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
-  development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null,
+  development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS,
   dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
@@ -100,7 +101,6 @@ export default function FilmWorkspace({
   const stageMediaRef = useRef(null);
   const internalPlayingShot = useRef(null);
   const playingShot = playingShotRef || internalPlayingShot;
-  const stillJobs = useFilmStillJobs(workId);
   const stillsRevision = drafts.find((item) => item.id === activeDraftId) || null;
   const ready = !plan.issues.length && !!plan.scenes.length;
   const selected = plan.scenes.find((item) => item.sceneId === shotId);
