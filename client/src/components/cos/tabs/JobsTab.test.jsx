@@ -390,3 +390,24 @@ describe('maintenance job disabled notice', () => {
     expect(screen.queryByText(/PM2 process status is not periodically checked/)).not.toBeInTheDocument();
   });
 });
+
+describe('built-in structural field locks', () => {
+  async function openEditor(job) {
+    api.getCosJobs.mockResolvedValue({ jobs: [job] });
+    render(<JobsTab />);
+    fireEvent.click(await screen.findByText(job.name));
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit/ }));
+  }
+
+  it('locks the Type control for a built-in job that owns its type', async () => {
+    await openEditor({ ...mockJob, id: 'job-system-health-check', type: 'shell', command: 'pm2 jlist', builtIn: true, lockedFields: ['type', 'maintenance'] });
+    expect(await screen.findByTestId('locked-job-type')).toHaveTextContent('Shell Command');
+    expect(screen.queryByLabelText('Job type')).not.toBeInTheDocument();
+  });
+
+  it('leaves Type editable for a custom job', async () => {
+    await openEditor({ ...mockJob, builtIn: false, lockedFields: [] });
+    expect(await screen.findByLabelText('Job type')).not.toBeDisabled();
+    expect(screen.queryByTestId('locked-job-type')).not.toBeInTheDocument();
+  });
+});

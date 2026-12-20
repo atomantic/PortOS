@@ -1,4 +1,3 @@
-import { CLAIM_WORKFLOW_AUDIT_ID, CLAIM_WORKFLOW_AUDIT_JOB } from './claimWorkflowAudit.js';
 /**
  * Autonomous Jobs — CRUD and accessors.
  *
@@ -12,7 +11,7 @@ import { v4 as uuidv4 } from '../../lib/uuid.js'
 import { ServerError } from '../../lib/http/serverError.js'
 import { cosEvents } from '../cos/cosEvents.js'
 import { withLock, resolveIntervalMs } from './constants.js'
-import { isBuiltInJob } from './defaults.js'
+import { isBuiltInJob, getBuiltInJob, pinStructuralFields } from './defaults.js'
 import { loadJobs, saveJobs } from './store.js'
 import { getNextDueJob } from './scheduler.js'
 import { assertValidJob } from './validation.js'
@@ -188,6 +187,15 @@ async function updateJob(jobId, updates) {
       })
     }
 
+    // A built-in's type is a code contract that the next load snaps back to; refuse the edit
+    // up front rather than persist a half-converted record (e.g. a shell job with no command).
+    const builtIn = getBuiltInJob(jobId)
+    if (builtIn && updates.type !== undefined && Object.hasOwn(builtIn, 'type') && updates.type !== builtIn.type) {
+      throw new ServerError(`The type of built-in job ${jobId} cannot be changed`, {
+        status: 400, code: 'VALIDATION_ERROR'
+      })
+    }
+
     // Build a merged copy so a validation error leaves the in-memory record untouched.
     const next = { ...job }
 
@@ -211,12 +219,7 @@ async function updateJob(jobId, updates) {
       }
     }
 
-    if (jobId === CLAIM_WORKFLOW_AUDIT_ID) {
-      next.appId = CLAIM_WORKFLOW_AUDIT_JOB.appId
-      next.type = 'agent'
-      next.taskMetadata = CLAIM_WORKFLOW_AUDIT_JOB.taskMetadata
-      next.formFields = CLAIM_WORKFLOW_AUDIT_JOB.formFields
-    }
+    if (builtIn) pinStructuralFields(next, builtIn)
 
     // Recalculate intervalMs if interval changed
     if (updates.interval) {
