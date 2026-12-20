@@ -43,6 +43,13 @@ describe('MediaImage', () => {
     expect(screen.queryByAltText('tile')).toBeNull();
   });
 
+  it('shows the 1920px cover derivative first and falls back to the original with `cover`', () => {
+    render(<MediaImage cover src="/data/images/hero.png" alt="hero" />);
+    expect(screen.getByAltText('hero').getAttribute('src')).toBe('/data/image-covers/hero.webp');
+    fireEvent.error(screen.getByAltText('hero'));
+    expect(screen.getByAltText('hero').getAttribute('src')).toBe('/data/images/hero.png');
+  });
+
   it('leaves a failed external URL as an image instead of the Syncing placeholder', () => {
     render(<MediaImage src="https://example.com/pin.jpg" alt="pin" />);
     fireEvent.error(screen.getByAltText('pin'));

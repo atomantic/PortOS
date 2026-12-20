@@ -14,7 +14,7 @@ vi.mock('sharp', async (original) => {
 });
 
 const { default: sharp } = await import('sharp');
-const { ensureImageThumbnail } = await import('./imageThumbnail.js');
+const { ensureImageCover, ensureImageThumbnail } = await import('./imageThumbnail.js');
 afterAll(() => {
   sharp.cache({ files: 0 });
   rmSync(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
@@ -65,5 +65,22 @@ describe('image thumbnails', () => {
     const results = await Promise.all(names.map((name) => ensureImageThumbnail(`${name}.webp`)));
     expect(results).toEqual(Array(6).fill(true));
     expect(sharpCalls.count).toBe(6);
+  });
+});
+
+describe('image covers', () => {
+  it('bounds the longest side to 1920 px and never enlarges a smaller source', async () => {
+    const dir = join(tempRoot, 'images');
+    mkdirSync(dir, { recursive: true });
+    const png = (width, height) => sharp({ create: { width, height, channels: 3, background: '#123456' } }).png().toBuffer();
+    writeFileSync(join(dir, 'wide.png'), await png(3000, 1000));
+    writeFileSync(join(dir, 'tall.png'), await png(900, 2400));
+    writeFileSync(join(dir, 'small.png'), await png(640, 480));
+    expect(await Promise.all(['wide', 'tall', 'small'].map((name) => ensureImageCover(`${name}.webp`)))).toEqual([true, true, true]);
+    const size = async (name) => sharp(join(tempRoot, `image-covers/${name}.webp`)).metadata();
+    expect(await size('wide')).toMatchObject({ format: 'webp', width: 1920, height: 640 });
+    expect(await size('tall')).toMatchObject({ format: 'webp', width: 720, height: 1920 });
+    expect(await size('small')).toMatchObject({ width: 640, height: 480 });
+    expect(await ensureImageCover('nothing.webp')).toBe(false);
   });
 });

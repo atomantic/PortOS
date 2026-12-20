@@ -54,7 +54,7 @@ function FeaturedFilm({ work, resume }) {
   const script = path + '/script' + suffix;
   const version = data?.drafts?.find(item => item.id === data.activeDraftVersionId);
   return <section className="film-feature" aria-label="Featured film">
-    {poster && <img className="film-cover" key={poster.src} alt="" src={poster.src} onError={() => setFailed(prev => [...prev, poster.src])} />}
+    {poster && <MediaImage cover className="film-cover" key={poster.src} alt="" src={poster.src} onError={() => setFailed(prev => [...prev, poster.src])} />}
     <div className="film-feature-copy">
       <div className="film-eyebrow flex flex-wrap items-center gap-2"><Clapperboard size={16} />{resumeShot ? 'Continue working' : 'Recently updated'}
         {version && <span className="film-edition">{version.label}</span>}

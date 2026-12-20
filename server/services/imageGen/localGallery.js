@@ -158,7 +158,7 @@ export async function deleteImage(filename, { fromRemoteTombstone = false } = {}
         join(PATHS.images, filename),
         sidecarPathForImage(filename),
         join(PATHS.images, `${filename}.metadata.json`),
-        ...(/\.png$/i.test(filename) ? [join(PATHS.imageThumbnails, filename.replace(/\.png$/i, '.webp'))] : []),
+        ...(/\.png$/i.test(filename) ? [PATHS.imageThumbnails, PATHS.imageCovers].map((dir) => join(dir, filename.replace(/\.png$/i, '.webp'))) : []),
       ]);
     } catch (err) {
       if (tombstone) await clearMediaTombstone('image', filename, { deletedAt: tombstone.deletedAt });
