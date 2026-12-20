@@ -23,11 +23,14 @@ import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import EmptyState from '../components/EmptyState';
 import SearchField from '../components/ui/SearchField';
 import useSearchQuery from '../hooks/useSearchQuery';
+import useUrlParams from '../hooks/useUrlParams';
 import { filterBySearchQuery } from '../lib/listSearch';
 import MediaImage from '../components/MediaImage';
 import { timeAgo } from '../lib/formatters';
 import { listMoodBoards, createMoodBoard, deleteMoodBoard } from '../services/apiMoodBoard.js';
 import { moodBoardItemSrc, moodBoardPosterSrc } from '../lib/moodBoardItemSrc';
+
+const MOOD_BOARD_SORTS = [['updated', 'Recently updated'], ['name', 'Name A–Z']];
 
 // Board-card rows come from `GET /api/mood-boards?view=summary`: counts, analysis coverage, taste flag and
 // the first five thumbnails are computed server-side, so no item bodies reach the page.
@@ -232,9 +235,16 @@ export default function MoodBoards() {
   }, [setBoards]);
   const refreshBoards = useCoalescedRead(rereadBoards);
   useSocketEvent('mood-board:changed', refreshBoards, { reconcile: refreshBoards });
-  const sortedBoards = useMemo(() => [...boards].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })), [boards]);
+  // The server already returns boards most-recently-updated first; `?sort=name` re-sorts alphabetically. Absent means recency.
+  const [searchParams, updateParams] = useUrlParams();
+  const requestedSort = searchParams.get('sort');
+  const sort = MOOD_BOARD_SORTS.some(([value]) => value === requestedSort) ? requestedSort : 'updated';
+  const setSort = (value) => updateParams({ sort: value === 'updated' ? null : value }, { replace: true });
+  const orderedBoards = useMemo(() => (
+    sort === 'name' ? [...boards].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })) : boards
+  ), [boards, sort]);
   const [query, setQuery] = useSearchQuery();
-  const matchingBoards = useMemo(() => filterBySearchQuery(sortedBoards, query, (b) => [b.name, b.description]), [sortedBoards, query]);
+  const matchingBoards = useMemo(() => filterBySearchQuery(orderedBoards, query, (b) => [b.name, b.description]), [orderedBoards, query]);
   const [combining, setCombining] = useState(false);
   const [creating, setCreating] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
@@ -298,7 +308,16 @@ export default function MoodBoards() {
           />
         ) : (
           <>
-          <SearchField label="Search mood boards" value={query} onChange={setQuery} placeholder="Search boards…" className="mb-4 sm:max-w-xs" />
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <SearchField label="Search mood boards" value={query} onChange={setQuery} placeholder="Search boards…" className="sm:max-w-xs" />
+            <label className="ml-auto flex items-center gap-2 text-sm text-port-text-muted" htmlFor="mood-board-sort">
+              Sort
+              <select id="mood-board-sort" value={sort} onChange={(e) => setSort(e.target.value)}
+                className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
+                {MOOD_BOARD_SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          </div>
           {matchingBoards.length === 0 ? (
             <EmptyState icon={Palette} title="No matches" message={`No mood boards match "${query}".`} actionLabel="Clear search" onAction={() => setQuery('')} />
           ) : (

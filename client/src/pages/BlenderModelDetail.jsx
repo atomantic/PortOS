@@ -20,6 +20,7 @@ import { buttonCls, primaryCls } from '../components/musicVideo/blender/blenderS
 import { useValidTab } from '../hooks/useValidTab';
 import useMounted from '../hooks/useMounted';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import useRecordTitle from '../hooks/useRecordTitle.js';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useUrlParams from '../hooks/useUrlParams';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -59,6 +60,7 @@ function BlenderModelPage({ id }) {
   const [makingFilm, setMakingFilm] = useState(false);
   const model = useBlenderModel(id);
   const { state, pending, buildBlocker } = model;
+  useRecordTitle(state?.id === id ? state.name : undefined);
   // Source drafts live in this page's state so they survive tab switches; leaving the model (or the browser tab) would drop them.
   const unsavedPaths = Object.keys(model.fileDrafts);
   const routeGuard = useUnsavedChangesGuard(unsavedPaths.length > 0, { scopePath: `/3d/blender/${encodeURIComponent(id)}` });
