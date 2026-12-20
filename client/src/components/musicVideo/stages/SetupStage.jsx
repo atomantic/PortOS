@@ -145,7 +145,8 @@ export default function SetupStage({ board }) {
           {!lyrics.instrumental && <LyricSheetCheck key={`sheet-${project.id}`} project={project} audioFilename={audioFilename} aligning={aligningLyrics} onEditLocal={board.editProjectLocal} onSave={board.saveProjectFields} />}
           {board.productionReview && (
             <LyricTimingCheck key={`timing-${project.id}-${lyrics.instrumental ? 'instrumental' : 'vocal'}`} project={project} review={board.productionReview} planning={board.planningDraft} disabled={locked}
-              audioUrl={board.audioUrl} aligning={aligningLyrics} onAlign={board.onAlignLyrics} />
+              audioUrl={board.audioUrl} aligning={aligningLyrics} onAlign={board.onAlignLyrics}
+              onEditLocal={board.editProjectLocal} onSave={board.saveProjectFields} />
           )}
         </SongStep>
       </div>

@@ -251,6 +251,8 @@ export function applyLyricAlignment(raw, cues, { cueId = null } = {}) {
   nextCues = nextCues.map((entry) => {
     const rest = { ...entry };
     delete rest.silentWords;
+    // A line alignment just placed is no longer one the check could not hear.
+    if (!cueId || entry.id === cueId) delete rest.unconfirmed;
     const indices = silentWords.filter((word) => word.cueId === entry.id).map((word) => word.wordIndex);
     return indices.length ? { ...rest, silentWords: indices } : rest;
   });

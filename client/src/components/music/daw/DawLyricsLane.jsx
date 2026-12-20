@@ -24,7 +24,7 @@ const LINE_MIN_PX = 28;
 /** The cue list with line `index` replaced by `change(cue)`; a timing or text edit drops its stale word timings. */
 const editCue = (cues, index, change) => cues.map((cue, i) => {
   if (i !== index) return cue;
-  const { words: _words, matched: _matched, suspect: _suspect, silentWords: _silent, ...rest } = cue;
+  const { words: _words, matched: _matched, suspect: _suspect, unconfirmed: _unconfirmed, silentWords: _silent, ...rest } = cue;
   return { ...rest, ...change(cue) };
 });
 
