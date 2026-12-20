@@ -4,14 +4,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const cancelQueuedMusicVideoSceneJobs = vi.fn();
 const retryFailedMusicVideoSceneJobs = vi.fn();
 const deleteMediaJob = vi.fn();
-vi.mock('../../services/apiMusicVideo.js', () => ({
+vi.mock('../../../services/apiMusicVideo.js', () => ({
   cancelQueuedMusicVideoSceneJobs: (...a) => cancelQueuedMusicVideoSceneJobs(...a),
   retryFailedMusicVideoSceneJobs: (...a) => retryFailedMusicVideoSceneJobs(...a),
 }));
-vi.mock('../../services/apiMediaJobs', () => ({ deleteMediaJob: (...a) => deleteMediaJob(...a) }));
-vi.mock('../ui/Toast');
+vi.mock('../../../services/apiMediaJobs', () => ({ deleteMediaJob: (...a) => deleteMediaJob(...a) }));
+vi.mock('../../ui/Toast');
 
-const { default: toast } = await import('../ui/Toast');
+const { default: toast } = await import('../../ui/Toast');
 const { default: RendersStrip } = await import('./RendersStrip.jsx');
 
 const project = { id: 'p1', scenes: [{ sceneId: 's1', order: 0, label: 'Intro' }, { sceneId: 's2', order: 1, sectionLabel: 'Chorus' }] };

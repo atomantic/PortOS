@@ -3,7 +3,7 @@ import { useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
 import { formatCount } from '../../lib/formatters.js';
 import LlmRouteNote from './LlmRouteNote.jsx';
-import RendersStrip from './RendersStrip.jsx';
+import RendersStrip from './shot/RendersStrip.jsx';
 import { Link } from '../../lib/router/index.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
 import { Film, Music, Activity, Image as ImageIcon, Video, Wand2 } from '../icons';
