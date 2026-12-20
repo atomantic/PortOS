@@ -31,6 +31,16 @@ describe('Image Gen Routes', () => {
       expect(JSON.stringify(params)).not.toContain('example.test');
     });
 
+    it('carries the Film shot a render is for to the take hook and refuses a malformed shot id', async () => {
+      const filmShot = { workId: 'wr-work-1', draftId: 'wr-draft-1', shotId: 'pier' };
+      const response = await request(app).post('/api/image-gen/generate').send({ prompt: 'a pier at dawn', filmShot });
+      expect(response.status).toBe(200);
+      expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toMatchObject({ filmShot });
+      const refused = await request(app).post('/api/image-gen/generate').send({ prompt: 'a pier at dawn', filmShot: { ...filmShot, shotId: 'a b' } });
+      expect(refused.status).toBe(400);
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
+    });
+
     it('queues the compiled FableLoom scene for the terminal attachment hook', async () => {
       getLoom.mockResolvedValueOnce({
         id: 'loom-1',
