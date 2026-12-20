@@ -30,6 +30,7 @@ export function buildInitialAppForm(app) {
   return {
     name: app.name,
     icon: app.icon || 'package',
+    description: typeof app.description === 'string' ? app.description : '',
     repoPath: app.repoPath,
     uiPort: String(app.uiPort || ''),
     devUiPort: String(app.devUiPort || ''),

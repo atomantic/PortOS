@@ -218,6 +218,12 @@ export default function OverviewTab({ app, onRefresh }) {
       <div className="space-y-6 max-w-5xl">
       {/* Details Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
+        {typeof app.description === 'string' && app.description.trim() && (
+          <div className="sm:col-span-2">
+            <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">Description</h2>
+            <p className="text-sm text-gray-300 whitespace-pre-wrap">{app.description}</p>
+          </div>
+        )}
         <div>
           <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">Repository Path</h2>
           <div className="flex items-start gap-2">
