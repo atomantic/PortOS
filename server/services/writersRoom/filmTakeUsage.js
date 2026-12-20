@@ -1,11 +1,12 @@
 /**
- * The gallery files each live work's Film shots use as takes (#24707), for the
- * media usage index. A take is a `[[TAKE <file> | …]]` note inside a draft body,
- * so this reads the saved bodies through the Writers Room store (PostgreSQL
- * manifests or the file backend) instead of a SQL walk. Every draft counts: the
- * active version's takes as they are, older versions marked `earlier` so
- * switching back to one never lands on a deleted file. A file an active take
- * already lists is not repeated as an earlier take of the same shot.
+ * Film take files per live work for the media usage index (#24707).
+ *
+ * A take is a `[[TAKE <file> | …]]` note in a draft body, so this reads the saved
+ * bodies through the Writers Room store (PostgreSQL manifests or the file backend)
+ * instead of a SQL walk. Every draft counts: the active version's takes as they
+ * are, older versions marked `earlier` so switching back never lands on a deleted
+ * file. A file an active take already lists is not repeated as an earlier take of
+ * the same shot.
  */
 import { readFile } from 'fs/promises';
 import { filmScript } from '../../lib/film/filmScript.js';
