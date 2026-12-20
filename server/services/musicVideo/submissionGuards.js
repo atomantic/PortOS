@@ -18,6 +18,7 @@ import { clipCastInputs } from '../../lib/musicVideo/musicVideoCharacterReferenc
 import { silentMotionPrompt } from '../../lib/musicVideo/musicVideoMotion.js';
 import { musicVideoCreativeContext } from '../../lib/musicVideo/musicVideoCreativeContext.js';
 import { musicVideoShotModelInput } from '../../lib/musicVideo/musicVideoShotPrompt.js';
+import { slotTakeNote } from '../../lib/musicVideo/musicVideoTakeNote.js';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
 import { clipLengthShortfall, falSceneTake, runwaySceneTake, sceneRenderShot } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
@@ -47,6 +48,8 @@ export async function composeShotPrompt({ body, params, project, scene, prepared
     const composed = musicVideoShotModelInput(project, scene, {
       greybox, authored: params.prompt, asTyped: musicVideo.promptAsTyped === true, hears: hearsAudio, backend,
       audioReactive: musicVideo.audioReactive === true, offsetSec, fixes: body._clipFixes || '',
+      // The director's note on the last clip take, unless the card switched it off for this render.
+      takeNote: musicVideo.takeNote === false ? '' : slotTakeNote(scene, 'clip'),
       // A music-driven take on a reference model hears the song slice as "Audio 1" / @Audio1.
       audioReferenceModelId: backend === VIDEO_GEN_MODE.FAL ? performance?.modelId || null : null,
     });

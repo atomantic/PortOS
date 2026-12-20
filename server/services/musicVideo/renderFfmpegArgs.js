@@ -72,7 +72,7 @@ const PHOTO_STACK_RENDER_LIMIT = 240;
 // the shot's Move plays over the composed picture as it does over one still.
 // A laid-out photo is fitted whole, scaled, faded and turned about its centre;
 // a photo without a layout is cover-cropped like an ordinary still.
-function stackedPhotoChain(c, inputRefs, sequence, { coverW, coverH, fps, frames, after, zoom = '' }) {
+function stackedPhotoChain(c, inputRefs, sequence, { coverW, coverH, fps, frames, after, zoom = '', flip = '' }) {
   const id = inputRefs.clip;
   const inputs = [id, ...(inputRefs.photos || [])];
   const offset = Math.round((c.photoAtSec ?? c.effectAtSec ?? 0) * fps);
@@ -90,9 +90,9 @@ function stackedPhotoChain(c, inputRefs, sequence, { coverW, coverH, fps, frames
   const parts = [...copies].map(([index, count]) => {
     const layout = sequence.layouts[index];
     const labels = Array.from({ length: count }, (_, n) => `[stk${id}p${index}_${n}]`).join('');
-    if (!layout) return `[${inputs[index]}:v]fps=${fps},${zoom}scale=${coverW}:${coverH}:force_original_aspect_ratio=increase,crop=${coverW}:${coverH},setsar=1,split=${count}${labels}`;
+    if (!layout) return `[${inputs[index]}:v]${flip}fps=${fps},${zoom}scale=${coverW}:${coverH}:force_original_aspect_ratio=increase,crop=${coverW}:${coverH},setsar=1,split=${count}${labels}`;
     const angle = Number((layout.rotation * Math.PI / 180).toFixed(6));
-    return `[${inputs[index]}:v]fps=${fps},${zoom}scale=${Math.max(2, Math.round(coverW * layout.scale))}:${Math.max(2, Math.round(coverH * layout.scale))}:force_original_aspect_ratio=decrease,setsar=1,format=rgba`
+    return `[${inputs[index]}:v]${flip}fps=${fps},${zoom}scale=${Math.max(2, Math.round(coverW * layout.scale))}:${Math.max(2, Math.round(coverH * layout.scale))}:force_original_aspect_ratio=decrease,setsar=1,format=rgba`
       + (layout.opacity < 1 ? `,colorchannelmixer=aa=${layout.opacity}` : '')
       + (angle ? `,rotate=${angle}:c=none:ow=rotw(${angle}):oh=roth(${angle})` : '')
       + `,split=${count}${labels}`;
@@ -132,6 +132,7 @@ function cardSectionChain(c, { canonW, canonH, fps, trim }) {
 }
 
 function stillSectionChain(c, inputRefs, { canonW, canonH, fps, frames, beats, trim }) {
+  const flip = c.mirror ? 'hflip,' : '';
   const box = pictureBox(c, canonW, canonH);
   const zoom = overscanPrefix(c.overscan);
   const scale = c.move === 'push' ? 2 : c.move === 'pan' ? 1 + STILL_PAN_TRAVEL : 1;
@@ -143,7 +144,7 @@ function stillSectionChain(c, inputRefs, { canonW, canonH, fps, frames, beats, t
     : c.move === 'pan' ? `crop=${box.w}:${box.h}:x='(iw-ow)*n/${Math.max(1, frames - 1)}':y='(ih-oh)/2',` : '';
   // An end frame (an end-frame image effect) is fitted and moved exactly like the still.
   // Overscan crops the source first, into the camera window, so a 4:3 frame is not a center crop of a 16:9 cover.
-  const fitted = (id) => `[${id}:v]fps=${fps},${zoom}scale=${coverW}:${coverH}:force_original_aspect_ratio=increase,crop=${coverW}:${coverH},setsar=1,`
+  const fitted = (id) => `[${id}:v]${flip}fps=${fps},${zoom}scale=${coverW}:${coverH}:force_original_aspect_ratio=increase,crop=${coverW}:${coverH},setsar=1,`
     + `${move}format=yuv420p,${trim},setpts=PTS-STARTPTS`;
   const id = inputRefs.clip;
   const end = inputRefs.end != null ? `${fitted(inputRefs.end)}[fxend${id}];` : '';
@@ -151,7 +152,7 @@ function stillSectionChain(c, inputRefs, { canonW, canonH, fps, frames, beats, t
     ? scenePhotoSequence({ visualLayer: 'still', photoSequence: c.photoSequence, startSec: c.photoStartSec, endSec: c.photoEndSec }, { fps, beats })
     : null;
   let picture = sequence?.stacked
-    ? stackedPhotoChain(c, inputRefs, sequence, { coverW, coverH, fps, frames, zoom, after: `${move}format=yuv420p,${trim},setpts=PTS-STARTPTS` })
+    ? stackedPhotoChain(c, inputRefs, sequence, { coverW, coverH, fps, frames, zoom, flip, after: `${move}format=yuv420p,${trim},setpts=PTS-STARTPTS` })
     : fitted(id);
   if (inputRefs.photos?.length && !sequence?.stacked) {
     const frame = `max(0,t*${fps}+${Math.round((c.photoAtSec ?? c.effectAtSec ?? 0) * fps)}+0.000001)`;
@@ -177,6 +178,8 @@ function footageSectionChain(c, inputRefs, { canonW, canonH, fps, trim }) {
   const lead = c.leadSec > 0 ? `tpad=start_mode=clone:start_duration=${round3(c.leadSec)},` : '';
   // A reversed clip plays from its last frame, before any speed, offset or trim.
   const reverse = c.reverse ? 'reverse,setpts=PTS-STARTPTS,' : '';
+  // A mirrored shot is flipped as its footage enters the chain, so the overlays, OSD and look drawn after it read true.
+  const flip = c.mirror ? 'hflip,' : '';
   const timed = `${reverse}${speed}${lead}fps=${fps},${hold}${trim},setpts=PTS-STARTPTS`;
   const box = pictureBox(c, canonW, canonH);
   const zoom = overscanPrefix(c.overscan);
@@ -187,22 +190,22 @@ function footageSectionChain(c, inputRefs, { canonW, canonH, fps, trim }) {
   const pad = box.framed ? `pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2:color=0x${box.matte}` : '';
   const tail = [osd, pad].filter(Boolean).join(',');
   const id = inputRefs.clip;
-  if (c.frameFit === 'fill') return `[${id}:v]${cover}${tail ? `,${tail}` : ''},${timed}`;
+  if (c.frameFit === 'fill') return `[${id}:v]${flip}${cover}${tail ? `,${tail}` : ''},${timed}`;
   // The shot's still, cover-fitted like a still section, fills the gaps beside the whole clip.
   if (c.frameFit === 'still' && inputRefs.still != null) {
-    return `[${inputRefs.still}:v]fps=${fps},${cover}[edge${id}];[${id}:v]${fit},${timed}[clip${id}];[edge${id}][clip${id}]${centered}${tail ? `,${tail}` : ''}`;
+    return `[${inputRefs.still}:v]${flip}fps=${fps},${cover}[edge${id}];[${id}:v]${flip}${fit},${timed}[clip${id}];[edge${id}][clip${id}]${centered}${tail ? `,${tail}` : ''}`;
   }
   // The clip itself, zoomed, blurred, faded and noisy with scanlines, like a worn tape behind it.
   if (c.frameFit === 'vhs') {
-    return `[${id}:v]${fit},${timed},split[clip${id}][tape${id}];`
+    return `[${id}:v]${flip}${fit},${timed},split[clip${id}][tape${id}];`
       + `[tape${id}]${cover},boxblur=lr=min(h\\,w)/20:lp=2:cr=min(ch\\,cw)/20:cp=2,eq=saturation=0.55:brightness=-0.12,noise=alls=24:allf=t+u,`
       + `drawgrid=w=iw:h=3:t=1:c=black@0.35[edge${id}];[edge${id}][clip${id}]${centered}${tail ? `,${tail}` : ''}`;
   }
   // Contain into the camera window, draw the OSD on that window, then matte it into the video.
   if (box.framed) {
-    return `[${id}:v]${fit},pad=${box.w}:${box.h}:(ow-iw)/2:(oh-ih)/2:color=0x${box.matte}${osd ? `,${osd}` : ''},pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2:color=0x${box.matte},${timed}`;
+    return `[${id}:v]${flip}${fit},pad=${box.w}:${box.h}:(ow-iw)/2:(oh-ih)/2:color=0x${box.matte}${osd ? `,${osd}` : ''},pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2:color=0x${box.matte},${timed}`;
   }
-  return `[${id}:v]${fit},pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2${osd ? `,${osd}` : ''},${timed}`;
+  return `[${id}:v]${flip}${fit},pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2${osd ? `,${osd}` : ''},${timed}`;
 }
 
 function planSections(clips, { fps }) {

@@ -592,3 +592,20 @@ describe('footage excerpt frame grid (#24254)', () => {
     expect(buildMusicVideoFfmpegArgs.mock.calls[1][3]).toMatchObject({ excerpt: { startSec: 1, endSec: 3 } });
   });
 });
+
+describe('footage excerpt draft problems (#24588)', () => {
+  it('stores the held and stand-in shots the draft plan reported, narrowed to the window', async () => {
+    const id = 'excerpt-footage-problems';
+    prime(id);
+    planMusicVideoRender.mockResolvedValueOnce({
+      ffmpeg: 'ffmpeg', audioPath: '/test/song.wav', clips: [], composed: false, audioDurationSec: 4, soundBed: null,
+      problems: [{ sceneId: 'a', kind: 'held', shortBySec: 1.2 }, { sceneId: 'b', kind: 'still' }, { sceneId: 'far', kind: 'missing' }],
+    });
+    buildMusicVideoFfmpegArgs.mockReturnValueOnce({ args: [], totalDuration: 4, canonW: 64, canonH: 64, fps: 24,
+      sections: [{ sceneId: 'a', startSec: 0, endSec: 2 }, { sceneId: 'b', startSec: 2, endSec: 3 }, { sceneId: 'far', startSec: 3, endSec: 4 }] });
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0, endSec: 2.5 });
+    expect(excerpt(id, excerptId).problems).toEqual([{ sceneId: 'a', kind: 'held', shortBySec: 1.2 }, { sceneId: 'b', kind: 'still' }]);
+    lastProc().emit('close', 1, null);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+  });
+});

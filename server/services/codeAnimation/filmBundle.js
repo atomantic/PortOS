@@ -1,16 +1,14 @@
 /** Stream and restore standalone Production Films without executing their source. */
-import { createHash } from 'node:crypto';
-import { isUtf8 } from 'node:buffer';
-import { lstat, statfs } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { PATHS } from '../../lib/fileUtils.js';
 import { withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { sendStagedBundle, withStagedBundleExport } from '../../lib/projectBundles/stagedBundleExport.js';
-import { withTemporaryStoredZip64 } from '../../lib/projectBundles/seekableStoredZip64.js';
+import { stageStoredBundle } from '../../lib/projectBundles/stageStoredBundle.js';
+import { stableImportId } from '../../lib/projectBundles/stableImportId.js';
 import { PRODUCTION_FILM_MAX_ITEMS, PRODUCTION_FILM_MAX_ZIP_ENTRIES } from '../../lib/projectBundles/productionFilmBundleLimits.js';
 import { publishWorkspace, validateWorkspaceIndexes } from '../film/bundleWorkspace.js';
 import { snapshotFilmWorkspace } from '../film/bundleWorkspaceSnapshot.js';
@@ -125,66 +123,47 @@ async function publishHistory(rows, published, stableId, projectId, timestamp) {
 }
 
 export async function importProductionFilmBundle(path, { signal } = {}) {
-  try {
-    return await withTemporaryStoredZip64(path, async archive => {
-      const bytes = await archive.readSmall('manifest.json', 4 * 1024 * 1024);
-      let raw;
-      try { if (!isUtf8(bytes)) throw new Error('utf8'); raw = JSON.parse(bytes.toString('utf8')); } catch { throw bad('Invalid Film manifest'); }
-      const plan = validateProductionFilmBundle(raw);
-      const { manifest, project, digests, items, assets } = plan;
-      const bySource = catalogMediaPlan(manifest.catalog, assets);
-      const members = new Map(archive.entries.map(entry => [entry.name, entry.size]));
-      if (members.size !== digests.size + 1 || [...digests].some(([sha, size]) => members.get(`assets/${sha}`) !== size)) throw bad('Film archive has missing or unexpected members');
-      const space = await statfs(tmpdir()), free = space.bavail * space.bsize;
-      const required = [...digests.values()].reduce((a, b) => a + b, 0);
-      if (required > free - Math.max(256 * 1024 * 1024, Math.floor(free * 0.05))) throw new ServerError('Insufficient space to stage Film', { status: 507, code: 'BUNDLE_NO_SPACE' });
-      const archiveHash = await archive.sha256(), sources = new Map();
-      for (const sha of digests.keys()) sources.set(sha, await archive.extract(`assets/${sha}`, sha));
-      await validateWorkspaceIndexes(manifest.workspace, sources, { bad, fallbackFps: project.film.timeline.fps });
-      const instance = await getInstanceId();
-      if (!instance || instance === UNKNOWN_INSTANCE_ID) throw conflict('Installation identity is unavailable');
-      const stableId = (kind, source = '') => {
-        const digest = createHash('sha256').update(JSON.stringify(['portos-production-film-v1', instance, archiveHash, kind, source])).digest().subarray(0, 16);
-        digest[6] = (digest[6] & 0x0f) | 0x50;
-        digest[8] = (digest[8] & 0x3f) | 0x80;
-        const value = digest.toString('hex');
-        return `${value.slice(0, 8)}-${value.slice(8, 12)}-${value.slice(12, 16)}-${value.slice(16, 20)}-${value.slice(20)}`;
-      };
-      const id = stableId('project');
-      const result = await withBackupAssetPublication(() => withTransaction(async client => {
-        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`portos:production-film-import:${id}`]);
-        const existing = await client.query('SELECT id, title, data FROM code_animation_projects WHERE id = $1', [id]);
-        if (existing.rows[0]) {
-          const row = existing.rows[0];
-          if (row.data?.bundleImport?.archiveSha256 !== archiveHash || row.data?.bundleImport?.instanceId !== instance) throw conflict('Film project identity conflicts with an existing record');
-          return { project: { ...row.data, id: row.id, title: row.title }, report: { reusedImport: true, catalog: row.data.bundleImport.catalogReport, notes: row.data.bundleImport.notes } };
-        }
-        await linkFilmBundleCatalog(id, items, { refKind: 'production-film', dryRun: true, client });
-        const published = await publishFilmBundleAssets([...assets.values()], sources);
-        await publishWorkspace(filmDirectory(id), manifest.workspace, sources, { conflict });
-        const catalogReport = await linkFilmBundleCatalog(id, items, { refKind: 'production-film', mediaBySource: bySource, client });
-        const sourceTime = Date.parse(project.createdAt);
-        const timestamp = Number.isFinite(sourceTime) && sourceTime >= 0 && sourceTime < 8e15 ? new Date(sourceTime).toISOString() : '2000-01-01T00:00:00.000Z';
-        const videos = await publishHistory(manifest.videoHistory, published, stableId, id, timestamp);
-        const film = { ...project.film, importedCodeInert: true };
-        if (film.audio?.filename) film.audio = { ...film.audio, source: 'track', filename: published.get(keyOf('music', film.audio.filename)).filename };
-        film.motionReferences = Object.fromEntries(Object.entries(film.motionReferences || {}).map(([shot, refs]) => [shot, refs.map(ref => ({ ...ref, filename: published.get(keyOf('videos', ref.filename)).filename }))]));
-        let acceptedOutput = null;
-        if (project.acceptedOutput) {
-          const accepted = project.acceptedOutput, video = published.get(keyOf('videos', accepted.filename));
-          acceptedOutput = { ...accepted, videoId: videos.get(accepted.videoId), filename: video.filename, path: `/data/videos/${video.filename}`,
-            thumbnail: accepted.thumbnail ? published.get(keyOf('videoThumbnails', accepted.thumbnail)).filename : null };
-        }
-        const notes = ['Source references to files outside the workspace are not resolved; review them before rerendering.',
-          'External project links are retained in source provenance and are not activated.'];
-        const data = { kind: 'film', title: project.title, film, ...(acceptedOutput ? { acceptedOutput } : {}),
-          bundleImport: { archiveSha256: archiveHash, instanceId: instance, sourceProject: project, sourceCatalog: manifest.catalog,
-            sourceVideoHistory: manifest.videoHistory, catalogReport, notes, media: [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(keyOf(asset.area, asset.filename)).filename })) } };
-        await createImportedFilmRecord(client, id, project.title, data);
-        return { project: { ...data, id, title: project.title }, report: { reusedImport: false, catalog: catalogReport, notes } };
-      }));
-      emitCodeAnimationChanged(id);
-      return result;
-    }, { signal, maxEntries: PRODUCTION_FILM_MAX_ZIP_ENTRIES });
-  } catch (error) { if (error.code === 'INVALID_STORED_ZIP64') throw bad('Malformed or unsupported Film ZIP64'); throw error; }
+  return stageStoredBundle(path, { label: 'Film', signal, maxEntries: PRODUCTION_FILM_MAX_ZIP_ENTRIES, parseManifest: validateProductionFilmBundle, digestsOf: plan => plan.digests,
+    validateBeforeExtract: plan => ({ ...plan, bySource: catalogMediaPlan(plan.manifest.catalog, plan.assets) }) }, async (plan, { archiveHash, sources }) => {
+    const { manifest, project, items, assets, bySource } = plan;
+    await validateWorkspaceIndexes(manifest.workspace, sources, { bad, fallbackFps: project.film.timeline.fps });
+    const instance = await getInstanceId();
+    if (!instance || instance === UNKNOWN_INSTANCE_ID) throw conflict('Installation identity is unavailable');
+    const stableId = stableImportId('portos-production-film-v1', instance, archiveHash);
+    const id = stableId('project');
+    const result = await withBackupAssetPublication(() => withTransaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`portos:production-film-import:${id}`]);
+      const existing = await client.query('SELECT id, title, data FROM code_animation_projects WHERE id = $1', [id]);
+      if (existing.rows[0]) {
+        const row = existing.rows[0];
+        if (row.data?.bundleImport?.archiveSha256 !== archiveHash || row.data?.bundleImport?.instanceId !== instance) throw conflict('Film project identity conflicts with an existing record');
+        return { project: { ...row.data, id: row.id, title: row.title }, report: { reusedImport: true, catalog: row.data.bundleImport.catalogReport, notes: row.data.bundleImport.notes } };
+      }
+      await linkFilmBundleCatalog(id, items, { refKind: 'production-film', dryRun: true, client });
+      const published = await publishFilmBundleAssets([...assets.values()], sources);
+      await publishWorkspace(filmDirectory(id), manifest.workspace, sources, { conflict });
+      const catalogReport = await linkFilmBundleCatalog(id, items, { refKind: 'production-film', mediaBySource: bySource, client });
+      const sourceTime = Date.parse(project.createdAt);
+      const timestamp = Number.isFinite(sourceTime) && sourceTime >= 0 && sourceTime < 8e15 ? new Date(sourceTime).toISOString() : '2000-01-01T00:00:00.000Z';
+      const videos = await publishHistory(manifest.videoHistory, published, stableId, id, timestamp);
+      const film = { ...project.film, importedCodeInert: true };
+      if (film.audio?.filename) film.audio = { ...film.audio, source: 'track', filename: published.get(keyOf('music', film.audio.filename)).filename };
+      film.motionReferences = Object.fromEntries(Object.entries(film.motionReferences || {}).map(([shot, refs]) => [shot, refs.map(ref => ({ ...ref, filename: published.get(keyOf('videos', ref.filename)).filename }))]));
+      let acceptedOutput = null;
+      if (project.acceptedOutput) {
+        const accepted = project.acceptedOutput, video = published.get(keyOf('videos', accepted.filename));
+        acceptedOutput = { ...accepted, videoId: videos.get(accepted.videoId), filename: video.filename, path: `/data/videos/${video.filename}`,
+          thumbnail: accepted.thumbnail ? published.get(keyOf('videoThumbnails', accepted.thumbnail)).filename : null };
+      }
+      const notes = ['Source references to files outside the workspace are not resolved; review them before rerendering.',
+        'External project links are retained in source provenance and are not activated.'];
+      const data = { kind: 'film', title: project.title, film, ...(acceptedOutput ? { acceptedOutput } : {}),
+        bundleImport: { archiveSha256: archiveHash, instanceId: instance, sourceProject: project, sourceCatalog: manifest.catalog,
+          sourceVideoHistory: manifest.videoHistory, catalogReport, notes, media: [...assets.values()].map(asset => ({ ...asset, localFilename: published.get(keyOf(asset.area, asset.filename)).filename })) } };
+      await createImportedFilmRecord(client, id, project.title, data);
+      return { project: { ...data, id, title: project.title }, report: { reusedImport: false, catalog: catalogReport, notes } };
+    }));
+    emitCodeAnimationChanged(id);
+    return result;
+  });
 }

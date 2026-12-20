@@ -137,7 +137,7 @@ export async function planShotSegments(project, options) {
   if (project?.composition?.mode !== 'composed') {
     throw new ServerError('Shot renders need the composed render style', { status: 409, code: 'SHOT_RENDER_NEEDS_COMPOSED' });
   }
-  const { ffmpeg, audioPath, clips, coldOpen, audioDurationSec, soundBed, aspect } = await planMusicVideoRender(project, options);
+  const { ffmpeg, audioPath, clips, coldOpen, audioDurationSec, soundBed, aspect, problems } = await planMusicVideoRender(project, options);
   const grade = project.composition?.grade;
   const beats = project.audioAnalysis?.beats;
   const common = { audioDurationSec, grade, beats, aspect };
@@ -191,6 +191,8 @@ export async function planShotSegments(project, options) {
   const opening = coldOpen ? await planColdOpenSegments(project, coldOpen, { dir, width, height, fps, grade, aspect, tagFilter }) : null;
   return {
     project, ffmpeg, audioPath, soundBed, voices, clips, common, cues, style, lyricWindows,
+    // A draft's held, stand-in and missing shots (renderPlan.js); undefined for a final.
+    problems,
     width, height, fps, totalDuration, songSec, outro, dir, deferredTitleCard,
     // The song's shot spans (sceneId = the clip's own shot, partners included), for the stepped hold.
     sections,

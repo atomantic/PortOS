@@ -76,6 +76,7 @@ import { useModelInputPreview } from '../hooks/useModelInputPreview';
 import useListResource from '../hooks/useListResource';
 import { generateVideo, listLorasFull, previewVideoPrompt } from '../services/apiImageVideo.js';
 import { musicVideoFilingFields } from '../lib/musicVideoFiling';
+import { filmFilingFields } from '../lib/filmFiling';
 
 // Stable fetcher for useListResource — the hook re-runs on identity change.
 const loadLoraLibrary = () => listLorasFull({ silent: true });
@@ -210,7 +211,7 @@ export default function VideoGen() {
   const continuity = continuityFields(searchParams);
   const shot = continuity.continuityShot;
   const [continuityRevision, setContinuityRevision] = useState(0);
-  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams), ...continuity });
+  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams), ...filmFilingFields(searchParams), ...continuity });
 
   // The same request as Generate, each upload named instead of attached (#11317).
   const previewBody = (() => {

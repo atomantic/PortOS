@@ -10,6 +10,7 @@ import { EventEmitter } from 'events';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { createVideoHolds } from './videoHolds.js';
 import { jobSwimlane } from './limits.js';
+import { jobMatchesOrigin } from './jobOrigin.js';
 
 // A restored remote submission reconnecting to peer work it already admitted.
 export const isRemoteReconcile = (job) => isRemoteMediaJob(job) && job.params?.remoteMedia?.reconcile === true;
@@ -95,7 +96,7 @@ export function swimlanePositions() {
   return new Map(queue.map((job) => [job, bump(job)]));
 }
 
-export function listJobs({ status, kind, owner } = {}) {
+export function listJobs({ status, kind, owner, projectId, sceneId } = {}) {
   const all = [
     ...(running ? [running] : []),
     ...cloudRunning,
@@ -107,7 +108,7 @@ export function listJobs({ status, kind, owner } = {}) {
     if (status && j.status !== status) return false;
     if (kind && j.kind !== kind) return false;
     if (owner && j.owner !== owner) return false;
-    return true;
+    return jobMatchesOrigin(j, { projectId, sceneId });
   });
 }
 

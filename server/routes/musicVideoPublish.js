@@ -24,6 +24,7 @@ import {
   musicVideoPublishCopyPatchSchema,
   musicVideoPublishCrossLinksSchema,
   musicVideoPublishFrameSchema,
+  musicVideoPublishFrameSourceQuerySchema,
   musicVideoPublishKitBuildSchema,
   musicVideoPublishPlatformsPatchSchema,
   musicVideoPublishPostSchema,
@@ -35,7 +36,7 @@ import {
 } from '../lib/musicVideo/routeValidation/publish.js';
 import { uploadSingle } from '../lib/multipart.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
-import { startPublishKitBuild, getPublishKitCropPreview, attachPublishKitSseClient, cancelPublishKitBuild, draftPublishKitCopy, updatePublishKitCopy, finalRenderFile, capturePublishKitFrame } from '../services/musicVideo/publishKit.js';
+import { startPublishKitBuild, getPublishKitCropPreview, attachPublishKitSseClient, cancelPublishKitBuild, draftPublishKitCopy, updatePublishKitCopy, finalRenderFile, capturePublishKitFrame, describePublishFrameSource } from '../services/musicVideo/publishKit.js';
 import { preparePublishDraft, previewPublishPost, discardPublishDraft, listPublishDrafts, recordPublishPost, removePublishPost, prepareCrossLinkEdit, setPublishCrossLinks } from '../services/musicVideo/publish/index.js';
 import { getPublishPlatforms, updatePublishPlatforms, publishHistory } from '../services/musicVideo/publish/platforms.js';
 import { listArtistStyles, saveArtistStyle, removeArtistStyle } from '../services/musicVideo/publish/artistStyles.js';
@@ -57,9 +58,15 @@ router.get('/:id/publish-kit/crop-preview', asyncHandler(async (req, res) => {
 }));
 
 router.post('/:id/publish-kit/frame', asyncHandler(async (req, res) => {
-  const { atSec } = validateRequest(musicVideoPublishFrameSchema, req.body ?? {});
-  const { project } = await capturePublishKitFrame(req.params.id, atSec);
+  const { atSec, sceneId } = validateRequest(musicVideoPublishFrameSchema, req.body ?? {});
+  const { project } = await capturePublishKitFrame(req.params.id, atSec, { sceneId });
   res.json({ project });
+}));
+
+router.get('/:id/publish-kit/frame-source', asyncHandler(async (req, res) => {
+  const { sceneId } = validateRequest(musicVideoPublishFrameSourceQuerySchema, req.query);
+  res.set('Cache-Control', 'no-store');
+  res.json(await describePublishFrameSource(req.params.id, sceneId));
 }));
 
 router.post('/:id/publish-kit/build', asyncHandler(async (req, res) => {

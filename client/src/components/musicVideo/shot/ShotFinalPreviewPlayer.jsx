@@ -30,6 +30,7 @@ const shotPreviewInputsKey = (project, scene) => JSON.stringify([
   scene?.offsetFrames,
   scene?.speedFps,
   scene?.reverse,
+  scene?.mirror,
   scene?.holdLastFrame,
   scene?.startSec,
   scene?.endSec,

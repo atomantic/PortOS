@@ -51,7 +51,7 @@ import { SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { writeCodeProofSheet } from './codeRender.js';
 import { SEEKED_RENDERERS, resolveSeekedInputs, seekedRendererFor } from './seekedRenderers.js';
 import { applyFilmLookFinish, filmLookFinishNeeded } from './filmLookFinish.js';
-import { startExcerptOnProject, applyExcerptPatch } from './excerpt.js';
+import { startExcerptOnProject, applyExcerptPatch, windowProblems } from './excerpt.js';
 import { markRevisionRendering, settleRevisionRender } from './revision.js';
 import { ensureInstanceId } from '../instanceIdentity.js';
 import { musicVideoAspect, musicVideoAtAspect } from '../../lib/musicVideo/musicVideoAspect.js';
@@ -217,12 +217,12 @@ const windowSections = (sections, startSec, endSec, { layer = true } = {}) => se
  * dependencies cover `shown` (default: the sections from `startSec`): the
  * pictures the draft shows, when they reach back before its first frame.
  */
-async function markExcerptRendering({ projectId, performanceProject, project, startSec, endSec, sections, filename, revisionId, pilotEvidence = null, verifyCurrent = null, fade = false, shown = { sections, startSec } }) {
+async function markExcerptRendering({ projectId, performanceProject, project, startSec, endSec, sections, filename, revisionId, pilotEvidence = null, verifyCurrent = null, fade = false, shown = { sections, startSec }, problems = null }) {
   const renderingOn = await ensureInstanceId();
   await verifyCurrent?.(await getProject(projectId));
   const { excerpt } = await mutateProjectRecord(projectId, (current) => {
     if (pilotEvidence && musicVideoDependencyChanges(current, pilotEvidence).length) throw new ServerError('The selected pilot changed before rendering', { status: 409, code: 'COMPOSITION_DRAFT_STALE' });
-    const started = startExcerptOnProject(current, { startSec, endSec, sections, performanceProject, dependencies: pilotEvidence || captureMusicVideoEvidence(project, { sceneIds: shown.sections.map((section) => section.sceneId), startSec: shown.startSec, endSec }), partialFilename: filename, renderingOn, aspect: musicVideoAspect(project), fade });
+    const started = startExcerptOnProject(current, { startSec, endSec, sections, performanceProject, problems: windowProblems(problems, sections), dependencies: pilotEvidence || captureMusicVideoEvidence(project, { sceneIds: shown.sections.map((section) => section.sceneId), startSec: shown.startSec, endSec }), partialFilename: filename, renderingOn, aspect: musicVideoAspect(project), fade });
     return revisionId ? { ...started, project: markRevisionRendering(started.project, revisionId, started.excerpt.id) } : started;
   });
   return excerpt.id;
@@ -322,7 +322,7 @@ async function launchComposedExcerpt({ projectId, stored, project, startSec, end
   // pair), so the evidence reaches back one frame: a change to that shot stales the draft.
   const shownFromSec = projectFrameHold(project) && touched.startFrame > 0 ? (touched.startFrame - 1) / plan.fps : fromSec;
   const shown = { sections: windowSections(plan.sections, shownFromSec, toSec), startSec: shownFromSec };
-  const excerptId = await markExcerptRendering({ projectId, performanceProject: stored, project, startSec: fromSec, endSec: toSec, sections, filename, revisionId, pilotEvidence, verifyCurrent, shown });
+  const excerptId = await markExcerptRendering({ projectId, performanceProject: stored, project, startSec: fromSec, endSec: toSec, sections, filename, revisionId, pilotEvidence, verifyCurrent, shown, problems: plan.problems });
   const jobId = excerptId;
   console.log(`🎬 Rendering composed music-video excerpt [${jobId.slice(4, 12)}]: project=${projectId.slice(0, 8)} range=[${fromSec.toFixed(2)},${toSec.toFixed(2)}]s segments=${touched.segments.length}`);
   driveExcerptJob({
@@ -405,7 +405,7 @@ async function beginExcerptRender({ projectId, reservedId, stored, project, star
  * look pass on song time.
  */
 async function launchFootageExcerpt({ projectId, stored, project, startSec, endSec, revisionId, pilotEvidence, verifyCurrent, handOff }) {
-  const { ffmpeg, audioPath, clips, audioDurationSec, soundBed, aspect: canvasAspect } = await planMusicVideoRender(project, { draft: true });
+  const { ffmpeg, audioPath, clips, audioDurationSec, soundBed, aspect: canvasAspect, problems } = await planMusicVideoRender(project, { draft: true });
   await ensureDir(PATHS.videos);
   await ensureDir(PATHS.videoThumbnails);
 
@@ -424,7 +424,7 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
   const filename = excerptFilename(projectId);
   const outputPath = join(PATHS.videos, filename);
   const sections = windowSections(probe.sections, startSec, endClamped);
-  const excerptId = await markExcerptRendering({ projectId, performanceProject: stored, project, startSec, endSec: endClamped, sections, filename, revisionId, pilotEvidence, verifyCurrent });
+  const excerptId = await markExcerptRendering({ projectId, performanceProject: stored, project, startSec, endSec: endClamped, sections, filename, revisionId, pilotEvidence, verifyCurrent, problems });
   const jobId = excerptId;
 
   // The record and revision are already marked rendering, so a throw before

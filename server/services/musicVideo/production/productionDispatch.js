@@ -34,6 +34,7 @@ import { IMAGE_GEN_MODE } from '../../../lib/generationModes.js';
 import { falSceneTake, falTakeRequestFields, grokCoverage, runwaySceneTake, runwayTakeRequestFields, shotRequestSpanSec } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { sourceClipNeedSec } from '../../../lib/musicVideo/musicVideoSourceTake.js';
 import { authoredShotPrompt, musicVideoFrameModelInput } from '../../../lib/musicVideo/musicVideoShotPrompt.js';
+import { slotTakeNote } from '../../../lib/musicVideo/musicVideoTakeNote.js';
 import { sceneActiveEndImageId, sceneEndFrameRequestFields } from '../../../lib/musicVideo/musicVideoEndFrame.js';
 import { shotWantsClipSound } from '../../../lib/musicVideo/musicVideoClipSound.js';
 import { conditioningReferences, falRouteVideoSettings, runwayRouteVideoSettings } from './productionPool.js';
@@ -119,7 +120,7 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   const sent = selected.map(({ ref }) => ref);
   const referenceImagePaths = selected.map(({ path }) => path);
   const panelReference = scene.panelArt ? sent.findIndex((ref) => ref.imageId === scene.panelArt) + 1 : 0;
-  const { prompt, promptAdditions } = musicVideoFrameModelInput(project, scene, { repairs: unmet, fixes, greybox, panel, panelReference, references: sent, sizes });
+  const { prompt, promptAdditions } = musicVideoFrameModelInput(project, scene, { repairs: unmet, fixes, takeNote: slotTakeNote(scene, tag.slot === 'end' ? 'end' : 'start'), greybox, panel, panelReference, references: sent, sizes });
   if (!prompt) throw unprompted(scene, 'frame');
   const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, route.mode);
   const common = {

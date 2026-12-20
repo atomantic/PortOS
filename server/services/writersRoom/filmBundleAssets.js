@@ -1,10 +1,11 @@
 /** Publish verified Film bundle media without replacing a destination file. */
 import { createHash } from 'node:crypto';
-import { link, mkdir, mkdtemp, open, rm, statfs } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { PATHS, syncDirectory } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { assertBundleSpace } from '../../lib/projectBundles/bundleSpace.js';
 import { copyCheckedFile } from '../../lib/projectBundles/verifiedStagedFile.js';
 import { isFilmBundleAssetName } from './filmBundleArchive.js';
 
@@ -48,10 +49,7 @@ export async function publishFilmBundleAssets(assets, bytesByHash, { preserveIde
       for (const [index, asset] of planned.entries()) {
         await mkdir(PATHS[asset.area], { recursive: true });
         if (!await matchesExisting(asset.path, asset.sha256, asset.size)) {
-          const available = await statfs(PATHS[asset.area]);
-          const free = available.bavail * available.bsize;
-          const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
-          if (asset.size > free - reserve) throw new ServerError('Insufficient space to stage Film media', { status: 507, code: 'FILM_BUNDLE_NO_SPACE' });
+          await assertBundleSpace(PATHS[asset.area], asset.size, 'Insufficient space to stage Film media');
           if (!scratch.has(asset.area)) scratch.set(asset.area, await mkdtemp(join(PATHS[asset.area], '.film-bundle-')));
           const staged = join(scratch.get(asset.area), String(index));
           const file = await open(staged, 'wx');

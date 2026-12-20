@@ -232,6 +232,12 @@ function appendToScene(project, scene, inputs, now) {
   return { scene: next, appended };
 }
 
+// Bounds mirror musicVideoSceneLastFailureSchema.
+const FAILURE_JOB_FIELD_MAX = { jobId: 128, mode: 64, model: 256 };
+const failureJobFields = (failure) => Object.fromEntries(Object.entries(FAILURE_JOB_FIELD_MAX)
+  .filter(([key]) => typeof failure[key] === 'string' && failure[key])
+  .map(([key, max]) => [key, failure[key].slice(0, max)]));
+
 /**
  * Record (or, with `failure` null, clear) the last generation failure on a
  * scene (#10154): `{ lane: 'image'|'video', error, at }`. Persisted so the
@@ -253,6 +259,7 @@ export function setSceneLastFailure(project, sceneId, failure) {
       error: message.length > MAX_FAILURE_ERROR_CHARS ? `${message.slice(0, half)} … ${message.slice(-half)}` : message,
       at: failure.at || new Date().toISOString(),
       ...(failure.lane === 'video' && isMusicVideoRenderTier(failure.tier) ? { tier: failure.tier } : {}),
+      ...(failureJobFields(failure)),
     } }
     : rest;
   return { project: replaceScene(project, idx, scene), scene };

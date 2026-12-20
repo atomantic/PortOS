@@ -383,29 +383,79 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
   }, { jobId, reserved: true });
 }
 
-/** Capture a director-selected moment without changing the master or calling a provider. */
-export async function capturePublishKitFrame(projectId, atSec) {
+const probeFps = async (path, wanted) => (wanted ? (await probeVideoStreamInfo(path)).fps : null);
+
+const shotFrameError = (project, scene, message) => {
+  const at = (project.scenes || []).indexOf(scene);
+  const name = [`Shot ${at + 1}`, scene.label || scene.sectionLabel].filter(Boolean).join(' · ');
+  return kitError(422, 'NO_SHOT_MEDIA', `${name} ${message}`);
+};
+
+/**
+ * Where a cover or thumbnail frame can come from: the final render (no `sceneId`),
+ * or a shot's selected clip, else its still. A shot with neither is refused by name.
+ * Returns `{ kind: 'final'|'clip'|'still', path, filename, durationSec, fps, source }`
+ * where `source` is the provenance saved next to the frame.
+ */
+export async function resolvePublishFrameSource(project, sceneId, { withFps = false } = {}) {
+  if (!sceneId) {
+    const { entry, path } = await finalRenderFile(project);
+    const [durationSec, fps] = await Promise.all([Number(entry.durationSec) > 0 ? Number(entry.durationSec) : probeVideoDuration(path), probeFps(path, withFps)]);
+    return { kind: 'final', path, filename: entry.filename, durationSec, fps, source: { kind: 'final', renderHistoryId: project.renderHistoryId } };
+  }
+  const scene = (project.scenes || []).find(s => s?.sceneId === sceneId);
+  if (!scene) throw kitError(404, 'NOT_FOUND', 'That shot is not in this project');
+  const clip = await resolveRenderVideoFile(scene.videoHistoryId);
+  if (clip) {
+    const [durationSec, fps] = await Promise.all([probeVideoDuration(clip.path), probeFps(clip.path, withFps)]);
+    return { kind: 'clip', path: clip.path, filename: clip.entry.filename, durationSec, fps, source: { kind: 'shot', sceneId, medium: 'clip', takeId: scene.videoHistoryId } };
+  }
+  const stillPath = scene.referenceImageId ? safeUnder(PATHS.images, scene.referenceImageId) : null;
+  if (stillPath && existsSync(stillPath)) {
+    return { kind: 'still', path: stillPath, filename: scene.referenceImageId, durationSec: null, fps: null, source: { kind: 'shot', sceneId, medium: 'still', imageId: scene.referenceImageId } };
+  }
+  throw shotFrameError(project, scene, 'has no selected clip or still to take a frame from');
+}
+
+/** What the frame picker previews for a source: the media URL, its frame rate and length (a still has neither). */
+export async function describePublishFrameSource(projectId, sceneId) {
+  const project = await requireProject(projectId);
+  const frame = await resolvePublishFrameSource(project, sceneId, { withFps: true });
+  const src = frame.kind === 'final' ? `/api/music-video/${encodeURIComponent(projectId)}/publish-kit/video?render=${encodeURIComponent(project.renderHistoryId)}`
+    : `/data/${frame.kind === 'clip' ? 'videos' : 'images'}/${encodeURIComponent(frame.filename)}`;
+  return { kind: frame.kind, src, durationSec: frame.durationSec, fps: frame.fps };
+}
+
+/**
+ * Capture a director-selected moment without changing the master or calling a
+ * provider. `atSec` is final-video time, or clip time when `sceneId` names a shot
+ * (a still ignores it). The provenance lands in `publishKit.frameSources`.
+ */
+export async function capturePublishKitFrame(projectId, atSec, { sceneId } = {}) {
   assertRenderCleanupIdle(projectId);
   const project = await requireProject(projectId);
-  const { entry, path: masterPath } = await finalRenderFile(project);
-  const duration = Number(entry.durationSec) > 0 ? Number(entry.durationSec) : await probeVideoDuration(masterPath);
-  if (!Number.isFinite(atSec) || atSec < 0 || atSec >= duration) throw kitError(422, 'VALIDATION_ERROR', 'Choose a time inside the final video');
+  const frame = await resolvePublishFrameSource(project, sceneId);
+  if (frame.kind !== 'still' && (!Number.isFinite(atSec) || atSec < 0 || atSec >= frame.durationSec)) {
+    throw kitError(422, 'VALIDATION_ERROR', frame.kind === 'final' ? 'Choose a time inside the final video' : 'Choose a time inside the shot clip');
+  }
   const filename = `music-video-${projectId.slice(3, 11)}-frame-${randomUUID()}.png`;
   await ensureDir(PATHS.videoThumbnails);
   const output = join(PATHS.videoThumbnails, filename);
-  const rendered = project.composition?.mode === 'blender'
+  const rendered = frame.kind === 'final' && project.composition?.mode === 'blender'
     ? await (await import('./publishKitBlenderFrame.js')).publishKitBlenderFrame(project, atSec) : null;
   const write = async () => {
     if (rendered) return copyFile(rendered, output);
     const bin = await findFfmpeg();
     if (!bin) throw kitError(500, 'FFMPEG_MISSING', 'ffmpeg not found on PATH');
-    const result = await runFfmpegProcess({ bin, args: ['-hide_banner', '-loglevel', 'error', '-ss', String(atSec), '-i', masterPath, '-frames:v', '1', '-y', output] });
+    const seek = frame.kind === 'still' ? [] : ['-ss', String(atSec)];
+    const result = await runFfmpegProcess({ bin, args: ['-hide_banner', '-loglevel', 'error', ...seek, '-i', frame.path, '-frames:v', '1', '-y', output] });
     if (!result.ok || !existsSync(output)) throw kitError(500, 'FRAME_CAPTURE_FAILED', 'The video frame could not be captured');
   };
   await write().catch(async error => {
     await unlink(output).catch(() => {});
     throw error;
   });
+  const source = frame.kind === 'clip' ? { ...frame.source, atSec } : frame.source;
   let committing = false;
   let published = false;
   try {
@@ -416,7 +466,10 @@ export async function capturePublishKitFrame(projectId, atSec) {
         const kit = projectPublishKit(current);
         const frames = [filename, ...(kit.frames || [])];
         dropped = frames.slice(12);
-        return { project: { ...current, publishKit: { ...kit, frames: frames.slice(0, 12) } } };
+        const kept = frames.slice(0, 12);
+        // Provenance follows the capped list so a dropped frame leaves no entry behind.
+        const frameSources = Object.fromEntries(Object.entries({ ...(kit.frameSources || {}), [filename]: source }).filter(([name]) => kept.includes(name)));
+        return { project: { ...current, publishKit: { ...kit, frames: kept, frameSources } } };
       }).catch(async error => {
         if (!error?.backupPublicationUncertain) {
           // A failed mutation can have committed before post-commit presentation failed;
