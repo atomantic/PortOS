@@ -247,6 +247,12 @@ function CameraList({ project, disabled, onChange }) {
               <Trash2 size={14} aria-hidden="true" />
             </button>
           </div>
+          <label className="block text-xs text-port-text-muted">
+            Picture style
+            <input key={`s-${camera.style || ''}`} aria-label={`${camera.name} picture style`} placeholder="Replaces the project style for this camera's shots" defaultValue={camera.style || ''} maxLength={500} className={`${inputCls} mt-0.5`}
+              onBlur={(event) => { if (event.target.value.trim() !== (camera.style || '')) patch(camera.id, { style: event.target.value.trim() }); }} />
+            <span className="block">Replaces the project style for this camera's shots</span>
+          </label>
           <CameraFinish camera={camera} onPatch={(change) => patch(camera.id, change)} />
         </div>
       ))}

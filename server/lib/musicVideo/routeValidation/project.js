@@ -172,6 +172,8 @@ const musicVideoCameraSchema = z.object({
   owner: z.string().trim().max(120).optional(),
   // How this camera behaves in the story, e.g. who borrows it, or that nobody ever looks at it.
   rule: z.string().trim().max(1000).optional(),
+  // A picture style that replaces the project style in this camera's frame and clip prompts.
+  style: z.string().trim().max(500).optional(),
   // How the camera moves in the greybox previz while it is a cut's camera (lib/musicVideo/musicVideoPreviz.js).
   previzStyle: z.enum(PREVIZ_CAMERA_STYLES).optional(),
   // This camera's finishing look. A shot with no look of its own uses it; null follows the video.

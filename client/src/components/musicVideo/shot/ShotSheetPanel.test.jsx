@@ -280,6 +280,20 @@ describe('ShotSheetPanel', () => {
     expect(saved.find((camera) => camera.id === 'obs').doNotMatch).toBeUndefined();
   });
 
+  // Catches a camera's picture style not saving, or the helper text naming the wrong behavior.
+  it('saves a camera picture style that replaces the project style', () => {
+    const board = boardFor();
+    render(<ShotSheetPanel board={board} />);
+    openPanel();
+    expect(screen.getAllByText("Replaces the project style for this camera's shots").length).toBeGreaterThan(0);
+    const field = screen.getByLabelText('VHS picture style');
+    fireEvent.change(field, { target: { value: ' sepia flashback ' } });
+    fireEvent.blur(field);
+    const saved = board.saveProjectFields.mock.calls[0][0].cameras;
+    expect(saved.find((camera) => camera.id === 'vhs')).toMatchObject({ style: 'sepia flashback' });
+    expect(saved.find((camera) => camera.id === 'obs').style).toBeUndefined();
+  });
+
   // Catches a camera edit not persisting to the project.
   it('adds a camera to the project', () => {
     const board = boardFor();

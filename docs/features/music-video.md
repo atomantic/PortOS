@@ -261,6 +261,10 @@ use current finals or fitted previews.
 Blender typography is authored in the film using `song.json` timings. Finishing
 applies the grade, supported cut and timed effects, project/camera/shot film
 look and the opening title card. An explicit Clean look overrides inheritance.
+Use one camera per era: a camera's **Picture style** replaces the project style in its
+shots' frame and clip prompts (shown as the "Camera style" chip), and its film look
+grades them. Style is for the picture, film look for the grade. Changing a camera's
+style marks only that camera's frames stale.
 Finished frame cleanup retains the encoded shot videos, stills and cuts. A fork
 copies editable source, settings and synced inventory into its own workspace
 and renders independently.
