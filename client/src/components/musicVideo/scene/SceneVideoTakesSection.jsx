@@ -79,8 +79,10 @@ function SceneClipMediaPreview({
         <SceneClipLength fieldId={fieldId} scene={scene} settings={renderSettings || {}} onChange={applyPatch} />
       )}
       {/* Speed and offset by hand, from the same clip file, in the player and the final render. */}
+      {/* The Blender film is seeked from its own renders and never reads a shot's clip flip, so Mirror is not offered there. */}
       {scene.videoHistoryId && layer === 'footage' && (
-        <SceneClipTiming fieldId={fieldId} scene={scene} onChange={applyPatch} disabled={takes.busy || takes.pending?.size > 0} />
+        <SceneClipTiming fieldId={fieldId} scene={scene} onChange={applyPatch} disabled={takes.busy || takes.pending?.size > 0}
+          mirrorAvailable={project?.composition?.mode !== 'blender'} />
       )}
       {/* A clip of another shape (a 3:2 local render) zooms to fill, or keeps its ratio with covered edges. */}
       {clipId && (

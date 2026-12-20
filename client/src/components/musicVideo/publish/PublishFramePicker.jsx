@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import FrameStepper, { PREVIEW_FPS } from '../FrameStepper.jsx';
+import { sceneMirrorStyle } from '../scene/SceneFrameFit.jsx';
 import { getMusicVideoPublishFrameSource } from '../../../services/apiMusicVideo.js';
 
 const FINAL = '';
@@ -43,6 +44,7 @@ export default function PublishFramePicker({ project, publishKit, cardId }) {
   }, [open, available, mediaKey, shotKey]);
   if (!available) return null;
   const fps = source?.fps > 0 ? source.fps : PREVIEW_FPS;
+  const mirror = sceneMirrorStyle({ mirror: source?.mirrored });
   const isStill = source?.kind === 'still';
   const seek = (sec) => {
     if (!video.current) return;
@@ -62,9 +64,9 @@ export default function PublishFramePicker({ project, publishKit, cardId }) {
       </select>
       {problem && <p role="alert">{problem}</p>}
       {!source && !problem && open && <p className="text-port-text-muted">Loading the frame source…</p>}
-      {isStill && <img key={source.src} src={source.src} alt="Shot still" className="w-full max-h-72 rounded object-contain" />}
+      {isStill && <img key={source.src} src={source.src} alt="Shot still" style={mirror} className="w-full max-h-72 rounded object-contain" />}
       {source && !isStill && <>
-        <video key={source.src} ref={video} controls playsInline preload="metadata" src={source.src}
+        <video key={source.src} ref={video} controls playsInline preload="metadata" src={source.src} style={mirror}
           aria-label="Frame preview" aria-describedby={hint} className="w-full max-h-72 rounded"
           onLoadedMetadata={(e) => { setDuration(e.currentTarget.duration); setFailed(false); }}
           onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)} onSeeked={(e) => setTime(e.currentTarget.currentTime)}

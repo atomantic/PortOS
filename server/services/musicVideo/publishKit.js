@@ -28,6 +28,7 @@ import { requireProject } from './requireProject.js';
 import { kitCutWindows, SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { publishCropRect } from '../../lib/musicVideo/musicVideoPublishCrop.js';
+import { clipMirrored } from '../../lib/musicVideo/musicVideoLayers.js';
 import { defaultVerticalFrameOptions, projectTimedLyricLines, verticalSongSeconds, VERTICAL_SONG_LIMIT_SEC } from '../../lib/musicVideo/musicVideoVerticalFrame.js';
 import { musicVideoDependencyChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { buildChapters, buildSrt, buildPublishCopyPrompt, parsePublishCopy, normalizeCopyOptions, PUBLISH_PLATFORMS } from './publishKitText.js';
@@ -402,18 +403,18 @@ export async function resolvePublishFrameSource(project, sceneId, { withFps = fa
   if (!sceneId) {
     const { entry, path } = await finalRenderFile(project);
     const [durationSec, fps] = await Promise.all([Number(entry.durationSec) > 0 ? Number(entry.durationSec) : probeVideoDuration(path), probeFps(path, withFps)]);
-    return { kind: 'final', path, filename: entry.filename, durationSec, fps, source: { kind: 'final', renderHistoryId: project.renderHistoryId } };
+    return { kind: 'final', path, filename: entry.filename, durationSec, fps, mirrored: false, source: { kind: 'final', renderHistoryId: project.renderHistoryId } };
   }
   const scene = (project.scenes || []).find(s => s?.sceneId === sceneId);
   if (!scene) throw kitError(404, 'NOT_FOUND', 'That shot is not in this project');
   const clip = await resolveRenderVideoFile(scene.videoHistoryId);
   if (clip) {
     const [durationSec, fps] = await Promise.all([probeVideoDuration(clip.path), probeFps(clip.path, withFps)]);
-    return { kind: 'clip', path: clip.path, filename: clip.entry.filename, durationSec, fps, source: { kind: 'shot', sceneId, medium: 'clip', takeId: scene.videoHistoryId } };
+    return { kind: 'clip', path: clip.path, filename: clip.entry.filename, durationSec, fps, mirrored: clipMirrored(scene), source: { kind: 'shot', sceneId, medium: 'clip', takeId: scene.videoHistoryId } };
   }
   const stillPath = scene.referenceImageId ? safeUnder(PATHS.images, scene.referenceImageId) : null;
   if (stillPath && existsSync(stillPath)) {
-    return { kind: 'still', path: stillPath, filename: scene.referenceImageId, durationSec: null, fps: null, source: { kind: 'shot', sceneId, medium: 'still', imageId: scene.referenceImageId } };
+    return { kind: 'still', path: stillPath, filename: scene.referenceImageId, durationSec: null, fps: null, mirrored: clipMirrored(scene), source: { kind: 'shot', sceneId, medium: 'still', imageId: scene.referenceImageId } };
   }
   throw shotFrameError(project, scene, 'has no selected clip or still to take a frame from');
 }
@@ -424,7 +425,7 @@ export async function describePublishFrameSource(projectId, sceneId) {
   const frame = await resolvePublishFrameSource(project, sceneId, { withFps: true });
   const src = frame.kind === 'final' ? `/api/music-video/${encodeURIComponent(projectId)}/publish-kit/video?render=${encodeURIComponent(project.renderHistoryId)}`
     : `/data/${frame.kind === 'clip' ? 'videos' : 'images'}/${encodeURIComponent(frame.filename)}`;
-  return { kind: frame.kind, src, durationSec: frame.durationSec, fps: frame.fps };
+  return { kind: frame.kind, src, durationSec: frame.durationSec, fps: frame.fps, mirrored: frame.mirrored };
 }
 
 /**
@@ -449,7 +450,8 @@ export async function capturePublishKitFrame(projectId, atSec, { sceneId } = {})
     const bin = await findFfmpeg();
     if (!bin) throw kitError(500, 'FFMPEG_MISSING', 'ffmpeg not found on PATH');
     const seek = frame.kind === 'still' ? [] : ['-ss', String(atSec)];
-    const result = await runFfmpegProcess({ bin, args: ['-hide_banner', '-loglevel', 'error', ...seek, '-i', frame.path, '-frames:v', '1', '-y', output] });
+    const flip = frame.mirrored ? ['-vf', 'hflip'] : [];
+    const result = await runFfmpegProcess({ bin, args: ['-hide_banner', '-loglevel', 'error', ...seek, '-i', frame.path, ...flip, '-frames:v', '1', '-y', output] });
     if (!result.ok || !existsSync(output)) throw kitError(500, 'FRAME_CAPTURE_FAILED', 'The video frame could not be captured');
   };
   await write().catch(async error => {

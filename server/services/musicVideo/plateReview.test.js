@@ -12,7 +12,12 @@ vi.mock('../provider/providerPrerequisites.js', () => prerequisites);
 vi.mock('../codexAppServer.js', () => codexAccount);
 vi.mock('../promptRunner.js', () => runner);
 vi.mock('../ollamaManager.js', () => ollama);
-vi.mock('sharp', () => ({ default: () => ({ resize: () => ({ png: () => ({ toBuffer: async () => Buffer.alloc(1) }) }), composite: () => ({ png: () => ({ toFile: async () => {} }) }) }) }));
+const sharpLog = vi.hoisted(() => ({ flopped: [] }));
+vi.mock('sharp', () => ({ default: (input) => {
+  if (typeof input !== 'string') return { composite: () => ({ png: () => ({ toFile: async () => {} }) }) };
+  const pipe = { resize: () => pipe, flop: () => { sharpLog.flopped.push(input); return pipe; }, png: () => ({ toBuffer: async () => Buffer.alloc(1) }) };
+  return pipe;
+} }));
 vi.mock('./compositionRender.js', () => ({ COMPOSITION_SCRATCH_DIR: 'music-video-compositions' }));
 vi.mock('../../lib/pathSafety.js', () => ({ resolveGalleryImage: (assetId) => `/synthetic/${assetId}` }));
 const scene = { startSec: 0, endSec: 4, direction: { actionContract: { version: 1, purpose: 'A greeting', actions: [{ startSec: 0, endSec: 2, subject: 'Person A', description: 'waves to Person B' }], reactions: [{ startSec: 2, endSec: 4, subject: 'Person B', description: 'returns the greeting' }] } } };
@@ -79,6 +84,19 @@ describe('plate evidence admission', () => {
     expect(call.prompt).toContain('screen side, wardrobe, or a named set piece');
     expect(call.prompt).toContain('relative scale and surface state');
     expect(call.prompt).toContain('Allow for perspective');
+  });
+  it('flops a mirrored shot tile on the contact sheet and says so in its frame entry', async () => {
+    const strip = [{ ...scene, sceneId: 'a', referenceImageId: 'a.png' }, { ...scene, sceneId: 'b', referenceImageId: 'b.png', mirror: true }];
+    sharpLog.flopped.length = 0;
+    runner.runPromptThroughProvider.mockClear();
+    runner.runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ scenes: [{ sceneId: 'b', status: 'pass', note: 'Matches' }] }), provider: { id: 'example', type: 'api' }, model: 'vision-example' });
+    await reviewPlateStrip({ strip, runId: 'run-m', reviewer: { provider: { id: 'example', type: 'api' }, model: 'vision-example' }, beforeExecute: vi.fn() });
+    expect(sharpLog.flopped).toEqual(['/synthetic/b.png']);
+    const sent = runner.runPromptThroughProvider.mock.calls[0][0].prompt;
+    expect(JSON.parse(sent.match(/Frames: (\[.*\])\n/)[1])).toEqual([
+      expect.objectContaining({ sceneId: 'a', mirrored: false }),
+      expect.objectContaining({ sceneId: 'b', mirrored: true }),
+    ]);
   });
   it('uses the configured API default when the active provider is a CLI, but never replaces an explicit reviewer', async () => {
     const api = { id: 'vision-api', type: 'api', enabled: true, defaultModel: 'vision-example' };

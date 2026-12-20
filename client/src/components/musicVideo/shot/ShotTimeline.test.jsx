@@ -51,6 +51,13 @@ describe('ShotTimeline', () => {
   });
 
   // Uniquely catches the ruler seeking to the wrong song time at a zoom, and a zoom that loses the playhead.
+  it('flips a mirrored shot\'s picture on its filmstrip tile, as the render does', () => {
+    const mirrored = { ...project, scenes: project.scenes.map((scene) => (scene.sceneId === 's1' ? { ...scene, mirror: true } : scene)) };
+    render(<ShotTimeline project={mirrored} activeSceneId="s2" shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} />);
+    const [first] = clips();
+    expect(first.querySelector('img').style.transform).toBe('scaleX(-1)');
+  });
+
   it('seeks the player where the ruler is tapped, at the current zoom', () => {
     const onSeek = vi.fn();
     render(<ShotTimeline project={project} shotName={shotName} onOpenShot={() => {}} onSeek={onSeek} />);

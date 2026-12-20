@@ -39,7 +39,7 @@ function Stepper({ id, label, value, range, disabled, onSet, readout, less, more
  * Hold last frame for a clip shorter than its shot.
  * `onChange(patch)` saves `{ speedFps }`, `{ offsetFrames }` (0 clears it), `{ reverse }`, `{ mirror }` or `{ holdLastFrame }`.
  */
-export default function SceneClipTiming({ fieldId, scene, disabled = false, disabledReason = null, onChange }) {
+export default function SceneClipTiming({ fieldId, scene, disabled = false, disabledReason = null, mirrorAvailable = true, onChange }) {
   const speed = Number.isInteger(scene.speedFps) ? scene.speedFps : 0;
   const offset = Number.isInteger(scene.offsetFrames) ? scene.offsetFrames : 0;
   const rate = clipSpeedRate(scene);
@@ -64,11 +64,13 @@ export default function SceneClipTiming({ fieldId, scene, disabled = false, disa
         </label>
       )}
       {/* Flipped left to right for screen direction; text and overlays are never flipped. */}
-      <label htmlFor={fieldId('mirror')} className="flex min-h-[44px] items-center gap-2 text-xs pointer-fine:sm:min-h-0">
-        <input id={fieldId('mirror')} type="checkbox" checked={clipMirrored(scene)} disabled={disabled}
-          onChange={(e) => onChange({ mirror: e.target.checked || null })} />
-        Mirror <span className="text-port-text-muted">flips the picture left to right</span>
-      </label>
+      {mirrorAvailable && (
+        <label htmlFor={fieldId('mirror')} className="flex min-h-[44px] items-center gap-2 text-xs pointer-fine:sm:min-h-0">
+          <input id={fieldId('mirror')} type="checkbox" checked={clipMirrored(scene)} disabled={disabled}
+            onChange={(e) => onChange({ mirror: e.target.checked || null })} />
+          Mirror <span className="text-port-text-muted">flips the picture left to right</span>
+        </label>
+      )}
       {/* Holding fills the shot without changing the clip, so a locked video keeps it open. */}
       <label htmlFor={fieldId('hold')} className="flex min-h-[44px] items-center gap-2 text-xs pointer-fine:sm:min-h-0">
         <input id={fieldId('hold')} type="checkbox" checked={scene.holdLastFrame === true}

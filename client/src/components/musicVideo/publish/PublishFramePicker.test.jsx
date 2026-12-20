@@ -49,6 +49,13 @@ describe('publish frame picker', () => {
     }
   });
 
+  it('previews a mirrored shot flipped as the render shows it', async () => {
+    const project = { id: 'mv-example', scenes: [{ sceneId: 'scene-a', sectionLabel: 'Verse', videoHistoryId: 'clip-a', mirror: true }] };
+    getSource.mockResolvedValue({ kind: 'clip', src: '/data/videos/a.mp4', fps: 24, durationSec: 3, mirrored: true });
+    await openPicker(project, { captureFrame: vi.fn() });
+    expect((await loadVideo(3)).style.transform).toBe('scaleX(-1)');
+  });
+
   it('offers a shot clip before any final exists and captures from that shot', async () => {
     const project = { id: 'mv-example', scenes: [{ sceneId: 'scene-a', sectionLabel: 'Verse', videoHistoryId: 'clip-a' }, { sceneId: 'scene-b', referenceImageId: 'still-b.png' }, { sceneId: 'scene-c' }] };
     getSource.mockResolvedValue({ kind: 'clip', src: '/data/videos/a.mp4', fps: 24, durationSec: 3 });
