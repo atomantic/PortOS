@@ -189,6 +189,26 @@ describe('python sidecars, external tools and machine-local state', () => {
     expect(key(unknownProgram)).toMatchObject({ memoizable: false, reason: expect.stringContaining('unknown program') });
   });
 
+  // #24828: a suite that probes the OS jail before choosing its path runs a different path per host.
+  it('keys the OS jail for a suite or product module naming its executables, and not for one that does not', () => {
+    const probe = (path) => `import { existsSync } from 'node:fs';\nexport const jailed = existsSync('${path}');\n`;
+    const suite = (extra = '') => ["import { it } from 'vitest';", "import { jailed } from './jail.js';", extra, "it('j', () => jailed);"].join('\n');
+    const files = { ...TREE, 'server/lib/jail.js': probe('/usr/bin/sandbox-exec'), 'server/lib/jail.test.js': suite() };
+    const versions = { osJail: 'darwin /usr/bin/sandbox-exec' };
+    const key = (tree, toolVersion = (tool) => versions[tool] ?? null) => keyOf(tree, 'server/lib/jail.test.js', { toolVersion }).floor;
+    const base = key(files);
+    expect(base).toMatchObject({ memoizable: true, tools: new Set(['osJail']) });
+    expect(key(files, () => 'none').key).not.toBe(base.key);
+    expect(key(files, () => 'linux /usr/bin/bwrap').key).not.toBe(base.key);
+    // Either executable, named in the suite itself, reaches the jail.
+    const named = { ...files, 'server/lib/jail.js': 'export const jailed = false;\n', 'server/lib/jail.test.js': suite("const bwrap = '/usr/bin/bwrap';") };
+    expect(key(named, () => 'none').key).not.toBe(key(named, () => 'linux /usr/bin/bwrap').key);
+    // A suite that names neither executable does not carry the jail.
+    const plain = { ...files, 'server/lib/jail.js': probe('/usr/bin/true') };
+    expect(key(plain).tools).toEqual(new Set());
+    expect(key(plain, () => 'none').key).toBe(key(plain, () => 'linux /usr/bin/bwrap').key);
+  });
+
   it('follows importlib.import_module with a literal name and fails closed on a computed one', () => {
     const files = {
       ...TREE,

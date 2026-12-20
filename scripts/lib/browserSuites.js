@@ -112,12 +112,16 @@ const FOUR_SHARD_OWNERS = {
 // critical path together. Put GPU capture beside the parallel parity suite and
 // spread the audio/timeline shard's other captures onto quieter runners.
 // Run 46040128104 also put too many serial captures on shards 2 and 3.
+// Full main run 50677950262 left shard 6 at 289s and shard 3 at 68s. A runner takes
+// its serial captures plus its slowest parallel suite, so parity (86s, parallel)
+// and GPU capture (122s) moved to the lighter runners: predicted 164-188s each
+// (`browserSuites.test.js` holds the measured table).
 const FULL_SHARD_OWNERS = {
   'server/lib/film/filmLook.browser.test.js': 7,
-  'server/lib/film/filmLookGpu.browser.test.js': 6,
-  'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 2,
+  'server/lib/film/filmLookGpu.browser.test.js': 3,
+  'server/lib/musicVideo/musicVideoTitleCard.browser.test.js': 6,
   'server/routes/catalogGreyboxViewer.browser.test.js': 2,
-  'server/routes/musicVideoProductionReview.browser.test.js': 1,
+  'server/routes/musicVideoProductionReview.browser.test.js': 4,
   'server/routes/musicVideoRichAuthoring.browser.test.js': 5,
   'server/routes/musicVideoSongRevision.browser.test.js': 5,
   'server/services/codeAnimation/export.realBrowser.test.js': 5,
@@ -134,20 +138,20 @@ const FULL_SHARD_OWNERS = {
   'server/services/musicVideo/composition/documentRenderAudioTimeline.browser.test.js': 4,
   'server/services/musicVideo/composition/documentRenderEffects.browser.test.js': 2,
   'server/services/musicVideo/composition/documentRenderGeneration.browser.test.js': 6,
-  'server/services/musicVideo/composition/documentTemplateParity.browser.test.js': 6,
+  'server/services/musicVideo/composition/documentTemplateParity.browser.test.js': 2,
   'server/services/musicVideo/composition/documentFilmLook.browser.test.js': 7,
-  'server/services/musicVideo/composition/documentVignette.browser.test.js': 3,
+  'server/services/musicVideo/composition/documentVignette.browser.test.js': 6,
   'server/services/musicVideo/filmLookFinish.browser.test.js': 6,
   'server/services/musicVideo/documentTemplates/layered/engine.controls.browser.test.js': 7,
-  'server/services/musicVideo/documentTemplates/layered/engine.overlay.browser.test.js': 4,
+  'server/services/musicVideo/documentTemplates/layered/engine.overlay.browser.test.js': 1,
   'server/services/musicVideo/documentTemplates/shared/lyricType.browser.test.js': 4,
-  'server/services/musicVideo/documentTemplates/shared/toonWorld.browser.test.js': 6,
+  'server/services/musicVideo/documentTemplates/shared/toonWorld.browser.test.js': 4,
   'server/services/musicVideo/lyrics/lyricPlaythrough.browser.test.js': 3,
-  'server/services/musicVideo/publish/linkedin.browser.test.js': 1,
+  'server/services/musicVideo/publish/linkedin.browser.test.js': 6,
   'server/services/musicVideo/publish/x.browser.test.js': 2,
   'server/services/musicVideo/publish/sunoHook.browser.test.js': 4,
   'server/routes/manualUpdateRecovery.browser.test.js': 7,
-  'server/routes/autofixerUi.browser.test.js': 3,
+  'server/routes/autofixerUi.browser.test.js': 2,
   'server/services/musicVideo/overlayTextService.browser.test.js': 5,
   'server/services/codeAnimation/poster.realBrowser.test.js': 1,
   'server/services/videoGen/falExtension.browser.test.js': 7,
