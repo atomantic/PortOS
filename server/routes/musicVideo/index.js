@@ -124,7 +124,7 @@ router.get('/', asyncHandler(async (req, res) => {
   if (query.summary === '1' || query.summary === 'true') {
     const paging = projectPaging(query, true);
     if (query.versionRoot) return res.json(withProjectCursor(await listProjectVersionPage(query.versionRoot, paging)));
-    return res.json(withProjectCursor(await listProjectCardPage({ ...paging, q: query.q, statusFilter: query.statusFilter })));
+    return res.json(withProjectCursor(await listProjectCardPage({ ...paging, q: query.q, statusFilter: query.statusFilter, sort: query.sort })));
   }
   if (isPaginationRequested(query)) {
     const page = await listProjectPage(projectPaging(query, false));

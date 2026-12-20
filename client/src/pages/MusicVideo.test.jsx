@@ -107,6 +107,34 @@ describe('MusicVideo project status filter', () => {
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
   });
 
+  it('sorts the library from the Sort select and keeps a non-default sort in the URL', async () => {
+    const projects = [{ ...PROJECT_NO_CLIP, id: 'mv-a', name: 'Zulu' }, { ...PROJECT_NO_CLIP, id: 'mv-b', name: 'Alpha' }];
+    listMusicVideoProjectSummaries.mockImplementation(async ({ sort }) => {
+      const items = sort === 'name' ? [...projects].reverse() : projects;
+      return { items, total: items.length, nextCursor: null };
+    });
+    render(
+      <MemoryRouter initialEntries={['/music-video']}>
+        <SearchProbe />
+        {MV_ROUTES}
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Zulu' });
+    const select = screen.getByLabelText('Sort');
+    expect(select).toHaveValue('created');
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
+    expect(listMusicVideoProjectSummaries.mock.calls.every(([args]) => args.sort === undefined)).toBe(true);
+
+    fireEvent.change(select, { target: { value: 'name' } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?sort=name'));
+    await waitFor(() => expect(listMusicVideoProjectSummaries).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'name' }), expect.anything()));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent).slice(0, 2)).toEqual(['Alpha', 'Zulu']));
+
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'created' } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent).slice(0, 2)).toEqual(['Zulu', 'Alpha']));
+  });
+
   it('shows archived versions only in Archive and notices a restore from another tab', async () => {
     const active = { ...PROJECT_WITH_CLIP, name: 'Working version' };
     let scrap = { ...PROJECT_NO_CLIP, rootProjectId: active.id, version: 2, name: 'Scrap version', libraryArchived: true };
