@@ -15,7 +15,7 @@ import { searchBM25 } from './memory/memoryBM25.js';
 import { getMemories, ensureBackend, hybridSearchMemories } from './memory/memoryBackend.js';
 import { getAllApps } from './apps.js';
 import { getHistory } from './history.js';
-import { listProjects as listMusicVideoProjects } from './musicVideo/projects.js';
+import { listProjects as listMusicVideoProjects } from './musicVideo/projects/projects.js';
 import { localSearchAdapters } from './searchLocal.js';
 
 // =============================================================================

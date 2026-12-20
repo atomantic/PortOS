@@ -40,7 +40,7 @@ vi.mock('../services/musicVideo/youtubeThumbnail.js', async original => ({ ...aw
   buildThumbnailPaintPrompt: sinks.buildThumbnailPaintPrompt, addYoutubeThumbnailTest: sinks.addYoutubeThumbnailTest, removeYoutubeThumbnailTest: sinks.removeYoutubeThumbnailTest }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 
 const app = express();
 app.use(express.json());

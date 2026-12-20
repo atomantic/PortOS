@@ -60,7 +60,7 @@ const { createJobHandlers } = await import('../mediaJobQueue/jobLifecycle.js');
 const { enqueueFalSeedvr2Upscale, runVideoUpscale, cancel } = await import('./falUpscaleJob.js');
 const { planFalSeedvr2Target, estimateFalSeedvr2CostUsd, FAL_SEEDVR2_HISTORY_MODEL_ID } = await import('./upscalePlan.js');
 const { renderSpendEntry } = await import('../../lib/musicVideo/musicVideoSpend.js');
-const { isMeteredProjectRender } = await import('../musicVideo/renderSpend.js');
+const { isMeteredProjectRender } = await import('../musicVideo/render/renderSpend.js');
 const { mediaJobExecutionLane } = await import('../../lib/generationModes.js');
 
 const SOURCE_ID = '11111111-2222-4333-8444-555555555555';

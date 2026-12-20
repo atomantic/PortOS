@@ -20,7 +20,7 @@ vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({}))
 
 const { default: cameoRoutes } = await import('./musicVideoCameos.js');
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const { buildDocumentData } = await import('../services/musicVideo/documentRender.js');
 const { musicVideoCameoCoverage } = await import('../lib/musicVideo/musicVideoCameos.js');
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ project: null }));
-vi.mock('./projects.js', () => ({ getProject: async () => m.project }));
+vi.mock('./projects/projects.js', () => ({ getProject: async () => m.project }));
 
 import { musicVideoToolPolicyConflict } from '../../lib/musicVideo/musicVideoMediumPlan.js';
 import { applyMusicVideoSubmissionGuards } from './submissionGuards.js';

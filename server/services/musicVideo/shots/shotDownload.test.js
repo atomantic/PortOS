@@ -6,7 +6,7 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../..
 
 vi.mock('../../../lib/fileUtils.js', async (actual) => makePathsProxy(await actual(), { dataRoot: () => lazyTempDataRoot('portos-shot-download-test-') }));
 const state = vi.hoisted(() => ({ project: null }));
-vi.mock('../projects.js', () => ({ getProject: vi.fn(async () => state.project) }));
+vi.mock('../projects/projects.js', () => ({ getProject: vi.fn(async () => state.project) }));
 vi.mock('../../videoGen/history.js', async (actual) => ({
   ...await actual(),
   loadHistory: vi.fn(async () => [{ id: 'clip', filename: 'clip.mp4', numFrames: 96, fps: 24, width: 64, height: 64, trimmedFrom: 'original', trimStartSec: 1 }]),

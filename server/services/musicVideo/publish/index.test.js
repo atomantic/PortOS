@@ -13,7 +13,7 @@ vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await 
 }));
 
 const { PATHS } = await import('../../../lib/paths.js');
-const projects = await import('../projects.js');
+const projects = await import('../projects/projects.js');
 const { preparePublishDraft, previewPublishPost, discardPublishDraft, listPublishDrafts, recordPublishPost, removePublishPost, prepareCrossLinkEdit, setPublishCrossLinks } = await import('./index.js');
 const { musicVideoEvents } = await import('../events.js');
 const { stackerNewsAdapter } = await import('./stackerNews.js');

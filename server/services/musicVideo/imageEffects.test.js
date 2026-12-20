@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { imageEffectState, sceneImageEffect } from '../../lib/musicVideo/musicVideoImageEffects.js';
 import { sceneImageEffectGlitchFrames } from '../../lib/musicVideo/musicVideoTransitions.js';
-import { buildMusicVideoFfmpegArgs } from './render.js';
-import { applySceneUpdate, replaceScenes } from './projectsLogic.js';
+import { buildMusicVideoFfmpegArgs } from './render/render.js';
+import { applySceneUpdate, replaceScenes } from './projects/projectsLogic.js';
 
 const ffmpeg = await findFfmpeg();
 const dir = mkdtempSync(join(tmpdir(), 'portos-mv-image-effects-'));

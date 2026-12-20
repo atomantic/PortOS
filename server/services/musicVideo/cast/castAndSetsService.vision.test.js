@@ -170,7 +170,7 @@ describe('Cast & Sets saved-prompt vision admission (#14609)', () => {
       return { verdict: 'pass', discrepancy: '' };
     });
     service.__setCastAndSetsDepsForTests(testDeps({ reviewImage }));
-    const autonomous = await import('../autonomousService.js');
+    const autonomous = await import('../autonomous/autonomousService.js');
     const runner = await import('../../promptRunner.js');
     const reviewer = vi.spyOn(runner, 'resolveProviderAndModel').mockResolvedValue({
       provider: { id: 'example-api', type: 'api', enabled: true },

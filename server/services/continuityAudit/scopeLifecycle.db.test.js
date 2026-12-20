@@ -7,7 +7,7 @@ import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { DAY } from '../../lib/fileUtils.js';
 import { cleanupTempDataRoots, mockNoPeerSync } from '../../lib/mockPathsDataRoot.js';
 import * as creativeDirector from '../creativeDirector/local.js';
-import * as musicVideo from '../musicVideo/projects.js';
+import * as musicVideo from '../musicVideo/projects/projects.js';
 import { deleteUniverse } from '../universeBuilder/crud.js';
 import { writeRaw as writeUniverse } from '../universeBuilder/db.js';
 import { pruneTombstonedUniverses } from '../universeBuilder/sync.js';

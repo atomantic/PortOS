@@ -364,7 +364,7 @@ describe('Audio kind (#1928)', () => {
   });
 
   it.each([{ mediaMode: 'code-only' }, null])('recovers an already-submitted remote cancellation after project policy changes: %j', async project => {
-    const { getProject } = await import('../musicVideo/projects.js');
+    const { getProject } = await import('../musicVideo/projects/projects.js');
     getProject.mockResolvedValueOnce(project);
     const id = '00000000-0000-4000-8000-000000000003';
     writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{

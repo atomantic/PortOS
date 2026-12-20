@@ -54,7 +54,7 @@ vi.mock('../../services/musicVideo/requireProject.js', () => ({
     return project;
   }),
 }));
-vi.mock('../../services/musicVideo/projects.js', () => ({
+vi.mock('../../services/musicVideo/projects/projects.js', () => ({
   createProject: vi.fn(async (input) => {
     const project = { id: 'mv-new', ...input, lyricCues: [], lyricMarkers: [], status: 'draft' };
     mocks.store.set(project.id, project);

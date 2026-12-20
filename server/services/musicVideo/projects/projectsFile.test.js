@@ -30,7 +30,7 @@ vi.mock('../../../lib/fileUtils.js', async (importOriginal) => {
 });
 
 const file = await import('./projectsFile.js');
-const { addScenes, applySceneUpdate, removeScene, reorderScenes } = await import('../projectsLogic.js');
+const { addScenes, applySceneUpdate, removeScene, reorderScenes } = await import('./projectsLogic.js');
 const cj = await import('../../../lib/conflictJournal.js');
 
 function reset() {

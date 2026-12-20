@@ -20,7 +20,7 @@ import {
   FESTIVAL_DESTINATIONS, FESTIVAL_DESTINATION_IDS, applyFestivalVariant, festivalVariantBlocker, festivalVariantFingerprint,
   festivalVariantLines, festivalVariantPublishState, festivalVariantRenderState, normalizeFestivalVariant, normalizeFestivalVariants,
 } from '../../lib/musicVideo/musicVideoFestivalVariants.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 
 const notFound = () => new ServerError('Festival variant not found', { status: 404, code: 'NOT_FOUND' });
@@ -101,7 +101,7 @@ export async function renderFestivalVariant(projectId, variantId, options = {}, 
   if (!variant) throw notFound();
   const blocker = festivalVariantBlocker(project);
   if (blocker) throw blocked(blocker);
-  const render = deps.renderMusicVideoVariant || (await import('./render.js')).renderMusicVideoVariant;
+  const render = deps.renderMusicVideoVariant || (await import('./render/render.js')).renderMusicVideoVariant;
   // The lines the render draws, read from the row it starts from; a later edit leaves the render stale.
   let drawn = variant;
   return render(projectId, {

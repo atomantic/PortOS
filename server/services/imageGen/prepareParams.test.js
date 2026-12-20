@@ -26,7 +26,7 @@ const getSettings = vi.fn(async () => ({}));
 vi.mock('../settings.js', () => ({ getSettings: (...a) => getSettings(...a) }));
 
 const getProject = vi.fn(async () => null);
-vi.mock('../musicVideo/projects.js', () => ({ getProject: (...a) => getProject(...a) }));
+vi.mock('../musicVideo/projects/projects.js', () => ({ getProject: (...a) => getProject(...a) }));
 
 const getUniverseRenderPin = vi.fn(async () => null);
 const getUniverseVisualProfile = vi.fn(async () => null);

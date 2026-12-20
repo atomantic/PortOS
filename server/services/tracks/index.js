@@ -15,7 +15,7 @@ import { createRecordStoreBackendSelector, POSTGRES_SETUP_HINT } from '../../lib
 import { withMusicMutation, musicMutationClient, afterMusicCommit } from '../musicMembershipMutation.js';
 import { emitRecordUpdated, emitRecordInvalidated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { makeRender as makeRenderLogic } from './logic.js';
-import { invalidateProjectCards } from '../musicVideo/projectCardCache.js';
+import { invalidateProjectCards } from '../musicVideo/projects/projectCardCache.js';
 
 export {
   TITLE_MAX,

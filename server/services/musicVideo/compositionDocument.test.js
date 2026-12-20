@@ -30,7 +30,7 @@ vi.mock('./catalogCheckin.js', async (importOriginal) => {
 });
 
 const listHook = vi.hoisted(() => ({ calls: [], impl: null }));
-vi.mock('./projects.js', async (importOriginal) => {
+vi.mock('./projects/projects.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -43,7 +43,7 @@ vi.mock('./projects.js', async (importOriginal) => {
 });
 
 const { PATHS } = await import('../../lib/paths.js');
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const {
   acceptGeneratedDocument,
   detachDocument,

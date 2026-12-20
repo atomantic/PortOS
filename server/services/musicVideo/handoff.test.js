@@ -15,7 +15,7 @@ const ROOT = () => lazyTempDataRoot('mv-handoff-bundle-test-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const filmActions = await import('./projects/projectFilmActions.js');
 const { buildHandoffBundle, buildHandoffManifest } = await import('./handoff.js');
 

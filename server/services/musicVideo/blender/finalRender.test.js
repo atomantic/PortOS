@@ -17,7 +17,7 @@ vi.mock('./filmAdapter.js', () => ({
   announceBlenderState: (projectId) => state.announced.push(projectId),
   blenderScratchDir: (projectId, jobId) => `/scratch/${projectId}/${jobId}`,
 }));
-vi.mock('../projects.js', () => ({
+vi.mock('../projects/projects.js', () => ({
   mutateProjectRecord: vi.fn(async (_id, change) => { state.project = change(state.project).project; return { project: state.project }; }),
 }));
 

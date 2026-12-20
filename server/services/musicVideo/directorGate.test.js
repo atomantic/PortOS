@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ project: null }));
-vi.mock('./projects.js', () => ({
+vi.mock('./projects/projects.js', () => ({
   getProject: vi.fn(async () => h.project),
   updateProject: vi.fn(),
   listProjects: vi.fn(async () => []),
@@ -16,7 +16,7 @@ vi.mock('../promptRunner.js', () => ({
 }));
 
 const { DIRECTOR_STARTED, assertProductionApproval, approveProductionStage, productionReadiness, productionAlignmentBasis } = await import('./productionReview.js');
-const { renderMusicVideo } = await import('./render.js');
+const { renderMusicVideo } = await import('./render/render.js');
 const { generateMusicVideoCode, regenerateMusicVideoCodeSection } = await import('./codeGeneration.js');
 const { generateMixedMediaDocument, regenerateMixedMediaSection, reviseMixedMediaEvents } = await import('./documentGeneration.js');
 

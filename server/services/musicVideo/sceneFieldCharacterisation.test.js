@@ -2,7 +2,7 @@
 // and a split, and the result is snapshotted. Rewriting how carryOver and the split
 // seed pick fields must leave this snapshot unchanged.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { buildProjectRecord, replaceScenes, applySceneSplit } from './projectsLogic.js';
+import { buildProjectRecord, replaceScenes, applySceneSplit } from './projects/projectsLogic.js';
 import { SCENE_FIELD_RULES } from '../../lib/musicVideo/sceneFieldRules.js';
 import { musicVideoProjectCreateSchema } from '../../lib/musicVideo/routeValidation/project.js';
 

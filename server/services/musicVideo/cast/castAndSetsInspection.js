@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { CAST_SETS_VISION_UNAVAILABLE_PREFIX, castSetsInspectionInputs, currentCastSetsInspection, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { requireProject } from '../requireProject.js';
-import { mutateProjectRecord } from '../projects.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 import { findProductionRun, assertProductionActive, reserveProductionReview } from '../production/production.js';
 import { matchesCastAndSetsStage } from './castAndSets.js';
 

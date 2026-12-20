@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { framingScale, sceneFramingScale, normalizeShotSheet, shotCameraRuleText, shotOmitsOwnedCameraDetail, shotSheetBulkEdits, shotSheetCast, shotSheetMapRows, shotSheetMediaEdits, shotSheetOptions, SHOT_SHEET_MAP_BARS, shotSheetProblems, shotSheetRows, shotSheetStretches } from './musicVideoShotSheet.js';
 import { musicVideoSceneUpdateSchema } from './musicVideoValidation.js';
 import { musicVideoProjectUpdateSchema } from './routeValidation/project.js';
-import { applySceneUpdate, applyProjectPatch, replaceScenes } from '../../services/musicVideo/projectsLogic.js';
+import { applySceneUpdate, applyProjectPatch, replaceScenes } from '../../services/musicVideo/projects/projectsLogic.js';
 
 const selectedFrameOutdated = (shot) => shotSheetRows({ scenes: [shot] })[0].frameOutdated;
 const scene = (over = {}) => ({ sceneId: 's1', framePrompt: 'Ada rides away at dusk', referenceImageId: 'a.png', takes: [], ...over });

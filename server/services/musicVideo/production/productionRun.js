@@ -42,14 +42,14 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { isNonBlankStr, trimTo } from '../../../lib/textUtils.js';
 import { codeFirstProductionAssets, normalizeMusicVideoProductionPolicy } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
-import { projectAutoReviews } from '../autoReview.js';
+import { projectAutoReviews } from './autoReview.js';
 import { projectRevisions } from '../revision.js';
 import {
   pilotAcceptable,
   pilotInputBasis,
   selectProductionPilots,
   stalePilotSlot,
-} from '../productionPilot.js';
+} from './productionPilot.js';
 
 const PRODUCTION_LIMIT_BOUNDS = Object.freeze({
   maxGenerations: Object.freeze({ min: 1, max: 500 }),

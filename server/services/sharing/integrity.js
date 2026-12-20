@@ -23,7 +23,7 @@ import { listAlbums } from '../albums/index.js';
 import { listTracks } from '../tracks/index.js';
 import { listProjects as listCreativeDirectorProjects } from '../creativeDirector/local.js';
 import { listBoards } from '../moodBoard/index.js';
-import { listProjects as listMusicVideoProjects } from '../musicVideo/projects.js';
+import { listProjects as listMusicVideoProjects } from '../musicVideo/projects/projects.js';
 import {
   listWorksForIntegrity, listFoldersForIntegrity, listExercisesForIntegrity, buildWorkBodyManifest,
 } from '../writersRoom/sync.js';

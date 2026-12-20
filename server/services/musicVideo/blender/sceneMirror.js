@@ -13,7 +13,7 @@
 import { sungLyricTextWithin } from '../../../lib/musicVideo/musicVideoLyricAnchors.js';
 import { normalizeBlenderRecord } from '../../../lib/musicVideo/musicVideoBlender.js';
 import { normalizePreMusic } from '../../../lib/musicVideo/musicVideoColdOpen.js';
-import { addScenes, applySceneUpdate, removeScene } from '../projectsLogic.js';
+import { addScenes, applySceneUpdate, removeScene } from '../projects/projectsLogic.js';
 import { carryShotLocks } from '../productionReview.js';
 // The music-video manifest barrel imports owner, which imports this module.
 import { blenderLeadShots } from '../../film/manifest.js';

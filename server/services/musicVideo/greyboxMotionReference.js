@@ -21,8 +21,8 @@ import { videoGenEvents } from '../videoGen/events.js';
 import { mutateVideoHistory } from '../videoGen/history.js';
 import { refreshImageIndex } from '../imageGen/sidecarStore.js';
 import { fileMusicVideoMedia } from './mediaPool.js';
-import { getStoredProjectRecord, mutateProjectRecord } from './projects.js';
-import { createProjectJobRunner } from './projectJobRunner.js';
+import { getStoredProjectRecord, mutateProjectRecord } from './projects/projects.js';
+import { createProjectJobRunner } from './projects/projectJobRunner.js';
 import { appendSceneTakes } from './takes.js';
 
 // Admit one guide at a time so a batch of requests can't fill the shared browser queue:

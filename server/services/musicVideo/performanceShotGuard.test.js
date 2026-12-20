@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const getProject = vi.fn();
-vi.mock('./projects.js', () => ({ getProject: (...args) => getProject(...args) }));
+vi.mock('./projects/projects.js', () => ({ getProject: (...args) => getProject(...args) }));
 const { preparePerformanceShot } = await import('./performanceShot.js');
 
 describe('performance shot type guard', () => {

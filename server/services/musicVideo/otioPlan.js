@@ -14,8 +14,8 @@ import { songAudioChange } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { normalizeMusicVideoGrade } from '../../lib/musicVideo/musicVideoGrade.js';
 import { templateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { activeShotColorMatch, colorMatchVideoFilter } from '../../lib/shotColorMatch.js';
-import { musicVideoRenderLayout } from './renderFfmpegArgs.js';
-import { planMusicVideoRoughCut } from './renderPlan.js';
+import { musicVideoRenderLayout } from './render/renderFfmpegArgs.js';
+import { planMusicVideoRoughCut } from './render/renderPlan.js';
 import { resolveMasterAudioPath } from './masterAudioPath.js';
 
 // FFmpeg inputs are local media only. In particular a playlist, concat script

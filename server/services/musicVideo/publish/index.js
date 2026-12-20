@@ -14,7 +14,7 @@ import { join } from 'path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS, ensureDir } from '../../../lib/fileUtils.js';
 import { findFfmpeg, runFfmpegProcess } from '../../../lib/ffmpeg.js';
-import { mutateProjectRecord } from '../projects.js';
+import { mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { buildPublishPayload, publishPreviewParts, publishSongUrl } from './payloads.js';
 import { missingReleaseFile, resolvePublishFiles } from './files.js';
@@ -178,7 +178,7 @@ async function withSunoTitle(target, payload, deps) {
 /** The release audio a distributor uploads: the project's own source song. */
 async function withAudio(target, payload, project, deps) {
   if (target !== 'distrokid') return payload;
-  const resolveAudio = deps.resolveAudio || (await import('../projectAudio.js')).resolveProjectAudioPath;
+  const resolveAudio = deps.resolveAudio || (await import('../projects/projectAudio.js')).resolveProjectAudioPath;
   const noSong = (message) => new ServerError(message, { status: 422, code: 'PUBLISH_ASSET_MISSING' });
   // The resolver speaks in analysis terms (NO_AUDIO, a stale track link); say what publishing needs instead.
   const path = await resolveAudio(project).catch((err) => {

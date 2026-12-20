@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../tracks/index.js', () => ({ getTrack: vi.fn() }));
 vi.mock('../tracks/lyricCuesStore.js', () => ({ getLyricCues: vi.fn() }));
-vi.mock('./projects.js', () => ({ updateProject: vi.fn(async (_id, patch) => ({ id: 'mv-1', ...patch })) }));
+vi.mock('./projects/projects.js', () => ({ updateProject: vi.fn(async (_id, patch) => ({ id: 'mv-1', ...patch })) }));
 vi.mock('./projects/projectBoardEdits.js', () => ({ updateProject: vi.fn() }));
 vi.mock('./requireProject.js', () => ({ requireProject: vi.fn(async () => ({ id: 'mv-1', trackId: 't1', lyricCues: [] })) }));
 
 const { getTrack } = await import('../tracks/index.js');
 const { getLyricCues } = await import('../tracks/lyricCuesStore.js');
-const { updateProject } = await import('./projects.js');
+const { updateProject } = await import('./projects/projects.js');
 const { importTrackLyrics } = await import('./trackLyrics.js');
 
 const SHEET = '[Verse]\nWalking home\nunder neon';

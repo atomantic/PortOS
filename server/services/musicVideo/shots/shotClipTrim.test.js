@@ -12,7 +12,7 @@ vi.mock('../../instanceIdentity.js', async (importOriginal) => ({ ...(await impo
 
 let stored = null;
 vi.mock('../requireProject.js', () => ({ requireProject: async () => structuredClone(stored) }));
-vi.mock('../projects.js', async () => {
+vi.mock('../projects/projects.js', async () => {
   const { attachTrimmedClipTake } = await import('../takes.js');
   return {
     attachTrimmedClipTake: async (_id, sceneId, input) => {

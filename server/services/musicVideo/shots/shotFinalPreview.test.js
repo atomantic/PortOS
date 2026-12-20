@@ -13,12 +13,12 @@ const state = vi.hoisted(() => ({
   encodeDocumentCalls: 0,
 }));
 
-vi.mock('../projects.js', () => ({ getProject: vi.fn(async () => state.project) }));
+vi.mock('../projects/projects.js', () => ({ getProject: vi.fn(async () => state.project) }));
 vi.mock('../../videoGen/history.js', async (actual) => ({
   ...await actual(),
   getHistoryItem: vi.fn(async (id) => (state.historyItem?.id === id ? state.historyItem : null)),
 }));
-vi.mock('../shotSegments.js', async (actual) => {
+vi.mock('../render/shotSegments.js', async (actual) => {
   const real = await actual();
   return {
     ...real,
@@ -53,8 +53,8 @@ const available = Boolean(ffmpegBin && ffprobeBin && (() => {
 
 const { PATHS } = await import('../../../lib/fileUtils.js');
 const { captureMusicVideoEvidence } = await import('../../../lib/musicVideo/musicVideoDependencies.js');
-const { shotSegmentDir } = await import('../shotSegmentPaths.js');
-const { shotSegmentFile } = await import('../shotSegments.js');
+const { shotSegmentDir } = await import('../render/shotSegmentPaths.js');
+const { shotSegmentFile } = await import('../render/shotSegments.js');
 const { getShotFinalPreview, renderShotFinalPreview } = await import('./shotFinalPreview.js');
 
 describe.skipIf(!available)('shotFinalPreview', () => {

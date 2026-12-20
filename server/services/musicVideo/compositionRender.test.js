@@ -8,7 +8,7 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../li
 import { findFfmpeg, findFfprobe, probeVideoDuration } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { _cleanupTestBrowser, _createTestArtifactsRoot, _waitForTestChrome } from '../htmlComposition/testBrowserCleanup.js';
-import { beatSnapClips, buildMusicVideoFfmpegArgs, resolveSceneClips } from './render.js';
+import { beatSnapClips, buildMusicVideoFfmpegArgs, resolveSceneClips } from './render/render.js';
 import { composedLyricWindows, projectTypographyPlan, renderableCues, sectionCardCues } from './composition.js';
 import { COMPOSITION_SCRATCH_DIR, removeCompositionScratch, renderTypographyOverlays } from './compositionRender.js';
 import { stageLyricOverlay } from './lyrics/lyricOverlayStage.js';

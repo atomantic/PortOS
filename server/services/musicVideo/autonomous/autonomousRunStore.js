@@ -17,7 +17,7 @@ import {
 import { PATHS } from '../../../lib/fileUtils.js';
 import { probeVideoDuration } from '../../../lib/ffmpeg.js';
 import { ServerError } from '../../../lib/errorHandler.js';
-import { getProject, mutateProjectRecord as mutateRecord, createProject, updateProject } from '../projects.js';
+import { getProject, mutateProjectRecord as mutateRecord, createProject, updateProject } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { musicVideoEvents } from '../events.js';
 import { getTrack } from '../../tracks/index.js';
@@ -38,20 +38,20 @@ const defaults = {
   updateProject: async (id, patch) => updateProject(id, patch),
   resolveLlm: async (pin) => (await import('../llmRoute.js')).resolveMusicVideoLlm(pin),
   recordRoute: async (projectId, stage, route) => (await import('../llmRoute.js')).recordLlmRoute(projectId, stage, route),
-  draftCreativeBrief: async (args) => (await import('../autonomousBrief.js')).draftCreativeBrief(args),
+  draftCreativeBrief: async (args) => (await import('./autonomousBrief.js')).draftCreativeBrief(args),
   writeLyrics: async (args) => (await import('../../musicDesigner.js')).writeLyrics(args),
   reviewLyrics: async (args) => (await import('../../musicDesigner.js')).reviewLyrics(args),
-  createMoodBoard: async (spec, opts) => (await import('../autonomousBoard.js')).createAutonomousMoodBoard(spec, opts),
-  trimSunoMaster: async (...args) => (await import('../autonomousSongWindow.js')).trimSunoMaster(...args),
-  generateSunoSong: async (fields, opts) => (await import('../autonomousSuno.js')).generateSunoSong(fields, opts),
-  submitSunoSong: async (fields, opts) => (await import('../autonomousSuno.js')).submitSunoSongOnly(fields, opts),
-  generateLocalSong: async (args) => (await import('../autonomousLocalSong.js')).generateLocalSong(args),
+  createMoodBoard: async (spec, opts) => (await import('./autonomousBoard.js')).createAutonomousMoodBoard(spec, opts),
+  trimSunoMaster: async (...args) => (await import('./autonomousSongWindow.js')).trimSunoMaster(...args),
+  generateSunoSong: async (fields, opts) => (await import('./autonomousSuno.js')).generateSunoSong(fields, opts),
+  submitSunoSong: async (fields, opts) => (await import('./autonomousSuno.js')).submitSunoSongOnly(fields, opts),
+  generateLocalSong: async (args) => (await import('./autonomousLocalSong.js')).generateLocalSong(args),
   cancelLocalSong: async (jobId) => (await import('../../mediaJobQueue/index.js')).cancelJob(jobId),
   getTrack: async (id) => getTrack(id).catch(() => null),
   createTrack: async (input) => (await import('../../trackAlbumMembership.js')).createTrackWithAlbum(input).then((r) => r.track),
   attachAudio: async (trackId, filename, take) => (await import('../../trackAudioAttach.js')).attachAudioAsRender(trackId, filename, take),
   probeDuration: (filename) => probeVideoDuration(join(PATHS.music, filename)).catch(() => null),
-  analyzeSong: async (projectId) => (await import('../projectAudio.js')).analyzeProjectSong(projectId),
+  analyzeSong: async (projectId) => (await import('../projects/projectAudio.js')).analyzeProjectSong(projectId),
   transcribeMidi: async (project) => (await import('../projects/projectMidi.js')).transcribeProjectMidi(project),
   designCoverArt: async (projectId, input) => (await import('../coverArt.js')).designCoverArt(projectId, input),
   compileTreatment: async (...args) => (await import('../treatmentService.js')).compileTreatment(...args),
@@ -64,9 +64,9 @@ const defaults = {
   generateDocument: async (...args) => (await import('../documentGeneration.js')).generateMixedMediaDocument(...args),
   acceptDocument: async (...args) => (await import('../documentGeneration.js')).acceptMixedMediaDocument(...args),
   generateCode: async (...args) => (await import('../codeGeneration.js')).generateMusicVideoCode(...args),
-  renderVideo: async (...args) => (await import('../render.js')).renderMusicVideo(...args),
-  activeRenderJobId: async (projectId) => (await import('../render.js')).getActiveRenderJobId(projectId),
-  cancelRender: async (jobId) => (await import('../render.js')).cancelRender(jobId),
+  renderVideo: async (...args) => (await import('../render/render.js')).renderMusicVideo(...args),
+  activeRenderJobId: async (projectId) => (await import('../render/render.js')).getActiveRenderJobId(projectId),
+  cancelRender: async (jobId) => (await import('../render/render.js')).cancelRender(jobId),
   // An interrupted (previous process) Cast & Sets stage re-pins to this one; true when it did.
   resumeInterruptedCastAndSets: async (project) => {
     const { presentProjectCastAndSets, resumeCastAndSets } = await import('../cast/castAndSetsService.js');
@@ -77,7 +77,7 @@ const defaults = {
   // The review persistence path; session authority was checked on start/resume.
   approveProductionReview: async (...args) => approveProductionReview(...args),
   // Orchestrated mode: the reviewer call, and the edits a reviewer makes by hand.
-  orchestrate: async (args) => (await import('../orchestratorReview.js')).askOrchestrator(args),
+  orchestrate: async (args) => (await import('../production/orchestratorReview.js')).askOrchestrator(args),
   // Time the words against the isolated vocal (separating first), as the prepared path does; a
   // host the forced aligner cannot run on keeps the full-mix speech-to-text alignment.
   alignLyrics: async (projectId, { isCancelled } = {}) => {
@@ -101,14 +101,14 @@ const defaults = {
   },
   // A gallery image (a Cast & Sets plate, a production still) the orchestrator looks at.
   galleryImagePath: async (filename) => resolveGalleryImage(filename),
-  finalReviewFrames: async (jobId) => (await import('../orchestratorReview.js')).captureFinalReviewFrames(jobId),
+  finalReviewFrames: async (jobId) => (await import('../production/orchestratorReview.js')).captureFinalReviewFrames(jobId),
   // The overlay text pass before a final render: resolves the finished check.
   checkOverlayText: async (projectId) => (await import('../overlayTextService.js')).startOverlayTextCheck(projectId).then((started) => started.done),
   // The final-video revision of footage: a board-owned auto-review over the flagged window.
-  startAutoReview: async (...args) => (await import('../autoReviewService.js')).startAutoReview(...args),
-  cancelAutoReview: async (...args) => (await import('../autoReviewService.js')).cancelAutoReview(...args),
-  stopAutoReview: async (...args) => (await import('../autoReviewService.js')).stopAutoReview(...args),
-  resumeAutoReview: async (...args) => (await import('../autoReviewService.js')).resumeAutoReview(...args),
+  startAutoReview: async (...args) => (await import('../production/autoReviewService.js')).startAutoReview(...args),
+  cancelAutoReview: async (...args) => (await import('../production/autoReviewService.js')).cancelAutoReview(...args),
+  stopAutoReview: async (...args) => (await import('../production/autoReviewService.js')).stopAutoReview(...args),
+  resumeAutoReview: async (...args) => (await import('../production/autoReviewService.js')).resumeAutoReview(...args),
   wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
 };
 export let deps = { ...defaults };

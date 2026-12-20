@@ -21,9 +21,9 @@
 
 import { musicVideoDependencyImpact } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
-import { cancelExcerptRender, startExcerptRender } from './excerptRender.js';
+import { cancelExcerptRender, startExcerptRender } from './render/excerptRender.js';
 import {
   assertRevisionOpenForGeneration,
   cancelRevisionOnProject,
@@ -35,7 +35,7 @@ import {
   startDependencyRepairOnProject,
   startRevisionOnProject,
 } from './revision.js';
-import { chargeAutoReviewGeneration, refundAutoReviewGeneration, runOwningRevision } from './autoReview.js';
+import { chargeAutoReviewGeneration, refundAutoReviewGeneration, runOwningRevision } from './production/autoReview.js';
 
 import { resolveMasterAudioPath } from './masterAudioPath.js';
 import { findStalePerformanceTakes } from './performanceShot.js';

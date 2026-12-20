@@ -12,7 +12,7 @@ import {
 } from './documentRender.browser.test.fixture.js';
 
 // The planner prunes sealed mocks declared by the suite itself.
-vi.mock('./projects.js', async () => import('./projects/projectsFile.js'));
+vi.mock('./projects/projects.js', async () => import('./projects/projectsFile.js'));
 vi.mock('../instances.js', () => mockNoPeers());
 vi.mock('../mediaCollectionRules.js', () => ({ fileCompositionVideos: refuseCompositionVideoPublication }));
 vi.mock('../browserService.js', () => mockCaptureBrowserService());
@@ -280,7 +280,7 @@ describe.skipIf(!canRun)('layered template with real Chrome and ffmpeg', () => {
   }, 120000);
 
   ['ramps', 'generated-shots'].forEach(fixture => it(`[fidelity] matches bounded grades across real composed/document ${fixture} and song-time excerpts`, async () => {
-    const { buildMusicVideoFfmpegArgs } = await import('./renderFfmpegArgs.js');
+    const { buildMusicVideoFfmpegArgs } = await import('./render/renderFfmpegArgs.js');
     // Synthetic ramps and a committed, explicitly commissioned generated-shot
     // fixture. Tests access no install data, providers, or network images.
     const width = 1280;

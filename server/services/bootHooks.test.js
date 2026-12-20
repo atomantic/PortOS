@@ -46,9 +46,9 @@ vi.mock('./videoGen/local.js', () => ({ generateVideo: () => 'videoLocal' }));
 vi.mock('./imageGen/local.js', () => ({ generateImage: () => 'imageLocal' }));
 vi.mock('./audioGen/local.js', () => ({ generateAudio: () => 'audioLocal' }));
 vi.mock('./creativeDirector/videoExecution.js', () => ({ settleVideoAttempt: () => 'settle' }));
-vi.mock('./musicVideo/projects.js', () => ({ getProject: () => 'project' }));
-vi.mock('./musicVideo/render.js', () => ({ recoverStuckMusicVideoRenders: () => calls.recoverRenders() }));
-vi.mock('./musicVideo/excerptRender.js', () => ({ recoverStuckMusicVideoExcerpts: () => calls.recoverExcerpts() }));
+vi.mock('./musicVideo/projects/projects.js', () => ({ getProject: () => 'project' }));
+vi.mock('./musicVideo/render/render.js', () => ({ recoverStuckMusicVideoRenders: () => calls.recoverRenders() }));
+vi.mock('./musicVideo/render/excerptRender.js', () => ({ recoverStuckMusicVideoExcerpts: () => calls.recoverExcerpts() }));
 vi.mock('./musicVideo/songRevision.js', () => ({ recoverInterruptedSongRevisions: () => calls.recoverSongRevisions() }));
 vi.mock('./managedVisitors.js', () => ({
   getManagedVisitorBroker: () => ({ withLiveCredentialRestore: operation => calls.restoreCredentialLock(operation) }),

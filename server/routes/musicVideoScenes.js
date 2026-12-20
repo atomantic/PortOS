@@ -35,7 +35,7 @@ import { musicVideoImageTreatmentQuerySchema } from '../lib/musicVideo/musicVide
 import { shotImageTreatmentAspect, shotTreatmentImages } from '../lib/musicVideo/musicVideoImageTreatments.js';
 import { resolveGalleryImage } from '../lib/pathSafety.js';
 import { readFile } from 'node:fs/promises';
-import { getStoredProjectRecord } from '../services/musicVideo/projects.js';
+import { getStoredProjectRecord } from '../services/musicVideo/projects/projects.js';
 import { requireProductionReviewer } from '../services/musicVideo/production/productionReviewService.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -48,7 +48,7 @@ import { requireProject } from '../services/musicVideo/requireProject.js';
 import { approveFinal, upgradeApproved } from '../services/musicVideo/finalUpgrade.js';
 import { renderSceneClips, renderSceneFrames } from '../services/musicVideo/sceneCardRender.js';
 import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
-import { renderedTakeCost } from '../services/musicVideo/renderSpend.js';
+import { renderedTakeCost } from '../services/musicVideo/render/renderSpend.js';
 
 const router = Router();
 

@@ -22,7 +22,7 @@ import {
   assertIcReferenceCount,
   describeIcReferenceRange,
 } from '../../lib/icLoraWeights.js';
-import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
+import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
 import { musicVideoFrameGenSize, musicVideoLocalClipSize } from '../../lib/musicVideo/musicVideoAspect.js';
 import { localModelRendersCutaway, localModelRendersPerformance } from '../../lib/musicVideo/musicVideoLocalModels.js';
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';

@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { presentCastAndSets } from './cast/castAndSets.js';
-import { presentProductionPilot } from './productionPilot.js';
+import { presentProductionPilot } from './production/productionPilot.js';
 
 export const CAST_SETS_PROCESS_ID = `proc-${randomUUID()}`;
 export const AUTONOMOUS_PROCESS_ID = `proc-${randomUUID()}`;

@@ -38,7 +38,7 @@ import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES } from './requestFields.js';
 
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
-import { getProject } from '../musicVideo/projects.js';
+import { getProject } from '../musicVideo/projects/projects.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { resolveVideoModelSelection } from './modelSelection.js';
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
@@ -560,7 +560,7 @@ const submitLocalLane = async ({ body, prepared, localPerformanceParams, enqueue
 const submitValidatedVideoGenJob = async (body, uploads, inputs, mindResearch, mindMediaOrigin, grokOperatorRender) => {
   const fableLoomRenderSettings = await loadFableLoomRenderSettings(body);
   if (body.musicVideo) {
-    const { applyProjectRenderPool } = await import('../musicVideo/renderPool.js');
+    const { applyProjectRenderPool } = await import('../musicVideo/render/renderPool.js');
     body = await applyProjectRenderPool(body);
   }
   // The render pool's note (a shot rendering without song audio) rides on the response.

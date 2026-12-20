@@ -13,7 +13,7 @@
 import { MUSIC_VIDEO_PUBLISH_TARGETS } from '../../../lib/musicVideo/musicVideoValidation.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { getSettings, updateSettingsWith } from '../../settings.js';
-import { listProjects } from '../projects.js';
+import { listProjects } from '../projects/projects.js';
 import { DISTROKID_REMEMBERED_OPTIONS } from '../../../lib/distrokidGenres.js';
 import { mergeCarriedLinks } from '../../../lib/musicVideo/musicVideoCrossLinks.js';
 

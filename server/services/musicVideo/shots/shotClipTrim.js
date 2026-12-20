@@ -7,7 +7,7 @@ import { assertMusicVideoMedia } from '../../../lib/musicVideo/musicVideoMediaPo
 import { resolveClipFps, trimHistoryItem } from '../../videoGen/trim.js';
 import { resolveHistoryItem, resolveSourcePath } from '../../videoGen/upscaleVideo.js';
 import { musicVideoEvents } from '../events.js';
-import { attachTrimmedClipTake } from '../projects.js';
+import { attachTrimmedClipTake } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 
 const trimming = new Set();

@@ -10,7 +10,7 @@ vi.mock('../services/musicVideo/dcpPreflight.js', () => ({
   inspectDcpReadiness: vi.fn(), dcpSourceProblems: () => [], locateDcpTool: vi.fn(), probeDcpSource: vi.fn(), dcpSourceDigest: vi.fn(),
 }));
 const { default: router } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const preflight = await import('../services/musicVideo/dcpPreflight.js');
 const app = express(); app.use(express.json()); app.use('/api/music-video', router); app.use(errorMiddleware);
 const body = { grade: 'rec709', renderHistoryId: 'render-1', sourceSha256: 'a'.repeat(64) };

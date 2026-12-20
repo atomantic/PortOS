@@ -16,7 +16,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { musicVideoEvents } from './events.js';
 import { overlayTextBasis, productionReadiness } from './productionReview.js';
 import {

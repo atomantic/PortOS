@@ -16,7 +16,7 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { alignProjectLyrics } from './lyricAlign.js';
 import { requireProject } from '../requireProject.js';
 import { activeLyricAlign as activeByProject, getActiveLyricVerifyJobId } from './lyricJobRegistry.js';
-import { createProjectJobRunner } from '../projectJobRunner.js';
+import { createProjectJobRunner } from '../projects/projectJobRunner.js';
 
 const reviewableRevision = (project) => project.songRevision?.status === 'selected' && Boolean(project.songRevision.baseline);
 

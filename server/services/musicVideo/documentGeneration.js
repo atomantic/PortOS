@@ -28,7 +28,7 @@ import { isOllamaBackedProvider } from '../../lib/aiToolkit/internal/ollamaBacke
 import { isLocalInstanceEndpoint } from '../../lib/localEndpoint.js';
 import { castAndSetsCodeContext, runModel, styleLinesFor } from './codeGeneration.js';
 import { resolveMusicVideoLlm } from './llmRoute.js';
-import { getProject } from './projects.js';
+import { getProject } from './projects/projects.js';
 import { requireProject } from './requireProject.js';
 import { buildDocumentData, documentAspect, documentRenderClock, documentSongDuration, DOCUMENT_FRAME_SIZES, resolveSceneMedia } from './documentRender.js';
 import { acceptGeneratedDocument, readDocumentFiles, resolveDocumentFile, stageGeneratedDocument } from './compositionDocument.js';

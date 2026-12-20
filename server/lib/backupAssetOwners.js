@@ -59,7 +59,7 @@ export const BACKUP_ASSET_OWNERS = Object.freeze([
     // unlinks its video and contact sheet once no project names them.
     id: 'music-video-excerpt-deletion',
     status: 'reference-only',
-    modules: ['services/musicVideo/excerptService.js'],
+    modules: ['services/musicVideo/render/excerptService.js'],
   },
   {
     // Polish cycle snapshots are JSON files no row names; the revert and keep

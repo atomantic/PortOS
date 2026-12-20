@@ -8,7 +8,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
 }));
 
 const { PATHS } = await import('../../lib/paths.js');
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const { importDocumentTemplate, importDocumentDirectory, stageGeneratedDocument, readDocumentFiles } = await import('./compositionDocument.js');
 const { documentTemplateDirectory, readTemplateDocumentFiles } = await import('./compositionDocumentRead.js');
 

@@ -402,7 +402,7 @@ async function openDirectory(session, directory, { width, height, csp, screencas
 }
 
 async function startMusicVideo(session, input) {
-  const { getProject } = await import('../musicVideo/projects.js');
+  const { getProject } = await import('../musicVideo/projects/projects.js');
   const project = await getProject(input.projectId);
   const draft = project?.composition?.documentDraft;
   const active = project?.composition?.document;
@@ -462,7 +462,7 @@ async function startMusicVideo(session, input) {
 }
 
 async function startCodeVideo(session, input) {
-  const { getProject } = await import('../musicVideo/projects.js');
+  const { getProject } = await import('../musicVideo/projects/projects.js');
   const { prepareCodeRender } = await import('../musicVideo/codeRender.js');
   const project = await getProject(input.projectId);
   const doc = prepareCodeRender(project);

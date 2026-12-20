@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const enqueueJob = vi.fn(async () => ({ jobId: 'job-seq-1' }));
 vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob }));
 let stored = null;
-vi.mock('./projects.js', () => ({ getProject: async () => stored }));
+vi.mock('./projects/projects.js', () => ({ getProject: async () => stored }));
 vi.mock('../settings.js', () => ({ getSettings: async () => ({}) }));
 vi.mock('../../lib/pathSafety.js', async (importOriginal) => ({
   ...(await importOriginal()),

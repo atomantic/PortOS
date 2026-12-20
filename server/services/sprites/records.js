@@ -1,7 +1,7 @@
 /**
  * Sprites — record store backend dispatcher (issue #2895, phase 1).
  *
- * Mirrors the Music Video dispatcher (services/musicVideo/projects.js): a thin
+ * Mirrors the Music Video dispatcher (services/musicVideo/projects/projects.js): a thin
  * layer that picks the backend so every import site + test mock targets one
  * module.
  *

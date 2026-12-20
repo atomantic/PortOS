@@ -22,7 +22,7 @@ import {
   solveProjectColorMatch,
 } from '../../../lib/shotColorMatch.js';
 import { getHistoryItem } from '../../videoGen/history.js';
-import { getStoredProjectRecord, mutateProjectRecord } from '../projects.js';
+import { getStoredProjectRecord, mutateProjectRecord } from '../projects/projects.js';
 import { ensureSceneTakes } from '../takes.js';
 
 const measurementReaders = createConcurrencyGate(3);

@@ -20,8 +20,8 @@ vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await import
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
-const { resolveSoundBedPath } = await import('../services/musicVideo/render.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
+const { resolveSoundBedPath } = await import('../services/musicVideo/render/render.js');
 const { buildSongAudioMix } = await import('../services/musicVideo/clipSoundMix.js');
 const { findFfmpeg, probeVideoDuration, runFfmpegProcess } = await import('../lib/ffmpeg.js');
 

@@ -32,9 +32,9 @@ const auth = vi.hoisted(() => ({ enabled: true, authenticated: true }));
 vi.mock('../services/auth.js', () => ({ isAuthEnabled: async () => auth.enabled, verifyPassword: async password => password === 'synthetic-operator-password',
   verifyRequestSessionIdentity: async req => auth.authenticated && (!req.headers.authorization || req.headers.authorization === 'Bearer synthetic-agent')
     ? { kind: 'session', sessionId: req.headers.authorization ? 'shared-agent-session' : 'browser-session', label: req.headers.authorization ? 'agent' : null } : null }));
-vi.mock('../services/musicVideo/excerptRender.js', async original => ({ ...await original(),
+vi.mock('../services/musicVideo/render/excerptRender.js', async original => ({ ...await original(),
   startExcerptRender: vi.fn(async (id, window, options) => {
-    const store = await import('../services/musicVideo/projects.js');
+    const store = await import('../services/musicVideo/projects/projects.js');
     const project = await store.getProject(id);
     options.verifyCurrent(project);
     let excerptId;
@@ -51,7 +51,7 @@ vi.mock('../services/musicVideo/excerptRender.js', async original => ({ ...await
 
 const { captureMusicVideoEvidence } = await import('../lib/musicVideo/musicVideoDependencies.js');
 const { default: router } = await import('./musicVideo/index.js');
-const store = await import('../services/musicVideo/projects.js');
+const store = await import('../services/musicVideo/projects/projects.js');
 const filmActions = await import('../services/musicVideo/projects/projectFilmActions.js');
 const { saveGeneratedDevArtifact } = await import('../services/musicVideo/devArtifactService.js');
 const { DIRECTOR_STARTED, assertProductionApproval, approveProductionStage, productionReviewBasis } = await import('../services/musicVideo/productionReview.js');

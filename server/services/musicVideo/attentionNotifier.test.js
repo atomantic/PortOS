@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 let stored = [];
 const listProjectIds = vi.fn();
-vi.mock('./projects.js', () => ({ listProjectIds }));
+vi.mock('./projects/projects.js', () => ({ listProjectIds }));
 const addNotification = vi.fn(async (field, value, note) => {
   stored = stored.filter(n => n.type !== note.type || n.metadata[field] !== value);
   stored.push(note);

@@ -5,7 +5,7 @@
  * keep reaching this guard through its import of getProject.
  */
 import { ServerError } from '../../lib/errorHandler.js';
-import { getProject } from './projects.js';
+import { getProject } from './projects/projects.js';
 
 /** `options` are getProject's (`catalogReads`); left out, getProject is called with the id alone. */
 export async function requireProject(id, options = null) {

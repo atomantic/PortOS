@@ -22,7 +22,7 @@ vi.mock('../services/videoGen/fal.js', () => ({ verifyFalRefinementSource: stub.
 
 const { PATHS } = await import('../lib/paths.js');
 const { default: routes } = await import('./musicVideoScenes.js');
-const { createProject, getStoredProjectRecord, mutateProjectRecord } = await import('../services/musicVideo/projects.js');
+const { createProject, getStoredProjectRecord, mutateProjectRecord } = await import('../services/musicVideo/projects/projects.js');
 const app = express();
 app.use(express.json());
 app.use('/api/music-video', routes);

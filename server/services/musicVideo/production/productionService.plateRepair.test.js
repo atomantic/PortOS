@@ -13,7 +13,7 @@ vi.mock('../../../lib/paths.js', async (load) => makePathsProxy(await load(), { 
 const h = vi.hoisted(() => ({ store: new Map(), jobs: [], tail: Promise.resolve(), afterWrite: null, listFault: null }));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-vi.mock('../projects.js', () => {
+vi.mock('../projects/projects.js', () => {
   const mutateProjectRecord = (id, transform) => {
     const write = h.tail.then(async () => {
       const out = transform(clone(h.store.get(id)));
@@ -45,10 +45,10 @@ vi.mock('../../mediaJobQueue/index.js', async () => ({
   cancelJob: async () => {},
 }));
 // The encoder's contract: a draft row appears on the project; nothing encodes here.
-vi.mock('../excerptRender.js', () => ({
+vi.mock('../render/excerptRender.js', () => ({
   cancelExcerptRender: () => {},
   startExcerptRender: async (projectId, { startSec, endSec }) => {
-    const { mutateProjectRecord } = await import('../projects.js');
+    const { mutateProjectRecord } = await import('../projects/projects.js');
     await mutateProjectRecord(projectId, (current) => ({ project: { ...current, excerpts: [{ id: 'draft-1', status: 'rendering', startSec, endSec, notes: [] }] } }));
     return { excerptId: 'draft-1', jobId: 'draft-job' };
   },
@@ -70,11 +70,11 @@ vi.mock('../productionReview.js', async (load) => ({
 
 const { musicVideoEvents } = await import('../events.js');
 const { mediaJobEvents } = await import('../../mediaJobQueue/index.js');
-const { registerAutoReviewCompletionListeners } = await import('../autoReviewCompletionListeners.js');
+const { registerAutoReviewCompletionListeners } = await import('./autoReviewCompletionListeners.js');
 const production = await import('./productionService.js');
-const autoReview = await import('../autoReviewService.js');
-const { recordAttemptReview } = await import('../autoReview.js');
-const { mutateProjectRecord, appendSceneTakes } = await import('../projects.js');
+const autoReview = await import('./autoReviewService.js');
+const { recordAttemptReview } = await import('./autoReview.js');
+const { mutateProjectRecord, appendSceneTakes } = await import('../projects/projects.js');
 const { captureMusicVideoEvidence } = await import('../../../lib/musicVideo/musicVideoDependencies.js');
 const { plateRequirements, plateReviewEvidence } = await import('../../../lib/musicVideo/musicVideoPlateEvidence.js');
 const { chooseProductionRoute } = await import('./productionPool.js');

@@ -143,7 +143,7 @@ export const effortArg = (route) => (route?.effort ? { effort: route.effort } : 
 export async function recordLlmRoute(projectId, stage, route, isCurrent = null) {
   if (!route) return null;
   try {
-    const { mutateProjectRecord } = await import('./projects.js');
+    const { mutateProjectRecord } = await import('./projects/projects.js');
     const at = new Date().toISOString();
     const written = await mutateProjectRecord(projectId, (current) => (current.automation && (!isCurrent || isCurrent(current))
       ? { project: { ...current, automation: { ...current.automation, routes: { ...(current.automation.routes || {}), [stage]: { ...route, at } } } }, written: true }

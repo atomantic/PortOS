@@ -11,7 +11,7 @@ import router from './continuity.js';
 const projectId = `mv-${randomUUID()}`;
 const universeId = `universe-${randomUUID()}`;
 const shotIds = ['shot-one', 'shot-two', 'shot-three'];
-vi.mock('../services/musicVideo/projects.js', () => ({
+vi.mock('../services/musicVideo/projects/projects.js', () => ({
   getStoredProjectRecord: async (id) => id === projectId ? {
     concept: { universeId },
     scenes: shotIds.map((sceneId, order) => ({ sceneId, order, startSec: order * 3, endSec: (order + 1) * 3 })),

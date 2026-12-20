@@ -15,7 +15,7 @@ const ROOT = () => lazyTempDataRoot('mv-segment-window-test-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 
 const fixture = { clips: [], audioPath: null };
-vi.mock('./renderPlan.js', async (importOriginal) => {
+vi.mock('./render/renderPlan.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -29,7 +29,7 @@ vi.mock('./renderPlan.js', async (importOriginal) => {
 // enough to follow which look each segment is drawn with.
 vi.mock('./filmLookFinish.js', () => ({ applyFilmLookFinish: vi.fn(async () => true) }));
 
-const { planShotSegments, renderMissingSegments, stitchSegments } = await import('./shotSegments.js');
+const { planShotSegments, renderMissingSegments, stitchSegments } = await import('./render/shotSegments.js');
 const { cutSegmentWindow, segmentWindow } = await import('./segmentWindow.js');
 const { applyFilmLookFinish } = await import('./filmLookFinish.js');
 const { applyFrameHold } = await import('./frameHold.js');

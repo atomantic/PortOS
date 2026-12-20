@@ -12,7 +12,7 @@ import {
   MUSIC_VIDEO_MAX_CAMEOS, MUSIC_VIDEO_CAMEO_MAX_REFERENCES, MUSIC_VIDEO_CAMEO_MAX_VARIANTS,
   fillSceneFromCameo, fillCameoShots, musicVideoCameos, cameoStillFor,
 } from '../../lib/musicVideo/musicVideoCameos.js';
-import { mutateProjectRecord } from './projects.js';
+import { mutateProjectRecord } from './projects/projects.js';
 
 const notFound = (what) => new ServerError(`${what} not found`, { status: 404, code: 'NOT_FOUND' });
 const invalid = (message) => new ServerError(message, { status: 400, code: 'VALIDATION_ERROR' });

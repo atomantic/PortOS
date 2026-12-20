@@ -60,7 +60,7 @@ vi.mock('../fableLoom/visualConditioning.js', () => ({
   fableLoomVideoCapabilities: mocks.fableLoomVideoCapabilities,
 }));
 vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock('../musicVideo/projects.js', () => ({ getProject: mocks.getMusicVideoProject }));
+vi.mock('../musicVideo/projects/projects.js', () => ({ getProject: mocks.getMusicVideoProject }));
 vi.mock('../musicVideo/clipCastReferences.js', () => ({ musicVideoClipCastReferences: mocks.musicVideoClipCastReferences, musicVideoClipReferences: mocks.musicVideoClipReferences }));
 vi.mock('../musicVideo/performanceShot.js', () => ({ preparePerformanceShot: mocks.preparePerformanceShot }));
 vi.mock('../musicVideo/revisionService.js', () => ({ assertRevisionOpen: mocks.assertRevisionOpen }));

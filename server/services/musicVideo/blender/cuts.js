@@ -40,7 +40,7 @@ export async function startBlenderCut(projectId, { quality, animatic = false, fi
   await requireExecutableFilmSource(musicVideoFilmOwner(projectId));
   await requireFfmpeg();
   if (!(await readBlenderFilm(project)).shots.length) throw blenderNotSynced();
-  const { resolveProjectAudioPath } = await import('../projectAudio.js');
+  const { resolveProjectAudioPath } = await import('../projects/projectAudio.js');
   const audioPath = await resolveProjectAudioPath(project);
   if (!existsSync(audioPath)) throw blenderRefusal("The project's song file is missing", 'AUDIO_MISSING', 404);
   return startCut(musicVideoFilmOwner(projectId), {

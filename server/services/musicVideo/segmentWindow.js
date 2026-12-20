@@ -14,7 +14,7 @@
 import { rm } from 'fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { AAC_ENCODE_ARGS, BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, runFfmpegProcess } from '../../lib/ffmpeg.js';
-import { renderMissingSegments, stitchSegments } from './shotSegments.js';
+import { renderMissingSegments, stitchSegments } from './render/shotSegments.js';
 import { applyFrameHold, projectFrameHold } from './frameHold.js';
 
 /**

@@ -184,7 +184,7 @@ export async function applyMusicVideoSubmissionGuards({ body, params, prepared, 
     await assertProductionSubmission(musicVideo.projectId, musicVideo.productionRunId,
       musicVideo.productionStepKey, { sceneId: musicVideo.sceneId, kind: 'video' });
   }
-  const { getProject } = await import('./projects.js');
+  const { getProject } = await import('./projects/projects.js');
   let project = await getProject(musicVideo.projectId);
   if (project?.castAndSets?.source === 'catalog') {
     const { requireCatalogRenderReady, assertCatalogReferenceFiles, assertCatalogInputBasis } = await import('./clipCastReferences.js');

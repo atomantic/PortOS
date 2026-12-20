@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { anchorShotsToSungLyrics, dropStaleStoryboardRows, productionReadiness, productionAlignmentBasis, approveProductionStage, carryProductionApprovals, carryShotLocks, clipLocks } from './productionReview.js';
-import { addScenes, applySceneUpdate, mergeNextScene, removeScene, replaceScenes, splitScene } from './projectsLogic.js';
+import { addScenes, applySceneUpdate, mergeNextScene, removeScene, replaceScenes, splitScene } from './projects/projectsLogic.js';
 
 import { summarizeMusicVideoProject } from '../../lib/musicVideo/musicVideoSummary.js';
 

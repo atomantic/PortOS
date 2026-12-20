@@ -20,7 +20,7 @@ vi.mock('../promptRunner.js', () => ({
   }),
 }));
 
-vi.mock('./projects.js', () => ({
+vi.mock('./projects/projects.js', () => ({
   getProject: vi.fn(async () => h.project),
   mutateProjectRecord: vi.fn(async (_id, transform) => transform(h.project)),
 }));

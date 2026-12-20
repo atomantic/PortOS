@@ -14,7 +14,7 @@ const appendTakesAcrossScenes = vi.fn(async (_id, items) => ({
   appended: items.map((item) => ({ sceneId: item.sceneId, take: { takeId: `t-${item.sceneId}` } })),
 }));
 const recordSceneFailure = vi.fn(async (_id, sceneId, failure) => ({ sceneId, lastFailure: failure }));
-vi.mock('./musicVideo/projects.js', () => ({ appendTakesAcrossScenes, recordSceneFailure, getProject: vi.fn() }));
+vi.mock('./musicVideo/projects/projects.js', () => ({ appendTakesAcrossScenes, recordSceneFailure, getProject: vi.fn() }));
 
 const hasFfmpeg = (() => {
   try {

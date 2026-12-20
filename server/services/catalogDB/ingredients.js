@@ -12,7 +12,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { query, withTransaction, afterTransactionCommit, arrayToPgvector } from '../../lib/db.js';
-import { invalidateProjectCards } from '../musicVideo/projectCardCache.js';
+import { invalidateProjectCards } from '../musicVideo/projects/projectCardCache.js';
 import { reciprocalRankFusion } from '../../lib/rrfRanking.js';
 import {
   getActiveCatalogType,

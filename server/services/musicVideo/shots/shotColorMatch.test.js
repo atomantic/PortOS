@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../../lib/mockPathsDataRoot.js';
 import { _collectColorMatchMeasurements, measureShotColorMatch } from './shotColorMatch.js';
-import * as projects from '../projects.js';
+import * as projects from '../projects/projects.js';
 import * as file from '../projects/projectsFile.js';
 
 vi.mock('../../../lib/paths.js', async (load) => makePathsProxy(await load(), {

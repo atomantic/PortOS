@@ -13,7 +13,7 @@ vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await import
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
 
 const { default: musicVideoRoutes } = await import('./musicVideo/index.js');
-const projects = await import('../services/musicVideo/projects.js');
+const projects = await import('../services/musicVideo/projects/projects.js');
 const ffmpegLib = await import('../lib/ffmpeg.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
 const { PATHS } = await import('../lib/paths.js');

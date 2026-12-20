@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const { listMusicVideoProjectNames } = vi.hoisted(() => ({ listMusicVideoProjectNames: vi.fn() }));
-vi.mock('../musicVideo/projects.js', () => ({ listProjectNames: listMusicVideoProjectNames }));
+vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectNames: listMusicVideoProjectNames }));
 
 // Stub every external side-effect before importing tools.js so the unit test
 // exercises pure validation/dispatch logic without hitting the filesystem.

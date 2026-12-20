@@ -60,7 +60,7 @@ describe.skipIf(!canRun)('rich document authoring in a real browser (Chrome, ffm
     // Skipped suites do not run cleanup hooks: load data-owning services only here.
     const { PATHS } = await import('../lib/paths.js');
     const { default: router } = await import('./musicVideo/index.js');
-    const store = await import('../services/musicVideo/projects.js');
+    const store = await import('../services/musicVideo/projects/projects.js');
     const { saveGeneratedDevArtifact } = await import('../services/musicVideo/devArtifactService.js');
     await mkdir(PATHS.music, { recursive: true });
     await mkdir(PATHS.videos, { recursive: true });

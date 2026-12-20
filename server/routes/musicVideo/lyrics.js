@@ -31,7 +31,7 @@ import { offsetLyricMarkers } from '../../lib/lyricMarkers.js';
 import { isSupportedMusicUpload, MUSIC_UPLOAD_MAX_BYTES } from '../../services/pipeline/musicLibrary.js';
 import { attachVocalStem, detachVocalStem } from '../../services/musicVideo/vocalStem.js';
 import { addAudioLayer } from '../../services/musicVideo/audioLayerUpload.js';
-import { updateProject } from '../../services/musicVideo/projects.js';
+import { updateProject } from '../../services/musicVideo/projects/projects.js';
 import { updateProject as updateProjectEdit } from '../../services/musicVideo/projects/projectBoardEdits.js';
 import { refreshSongStyleFromSuno } from '../../services/musicVideo/projects/projectFilmActions.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';

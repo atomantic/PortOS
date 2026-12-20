@@ -22,12 +22,12 @@ vi.mock('./musicVideo/production/productionDispatch.js', () => ({ dispatchStoryb
 
 const { mediaJobEvents } = await import('./mediaJobQueue/index.js');
 const { musicVideoEvents } = await import('./musicVideo/events.js');
-const projects = await import('./musicVideo/projects.js');
+const projects = await import('./musicVideo/projects/projects.js');
 const boardEdits = await import('./musicVideo/projects/projectBoardEdits.js');
 const imageHook = await import('./musicVideoSceneImageHook.js');
 const videoHook = await import('./musicVideoSceneVideoHook.js');
 const spendHook = await import('./musicVideoRenderSpendHook.js');
-const { readProjectRenderSpend } = await import('./musicVideo/renderSpend.js');
+const { readProjectRenderSpend } = await import('./musicVideo/render/renderSpend.js');
 
 // A ceiling, not a delay: it returns the moment the predicate holds. Kept well under
 // the 30s test timeout so a slow file-backed write on a loaded runner still lands.

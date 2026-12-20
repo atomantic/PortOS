@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { listActiveRenders } from '../../renderActivity.js';
-import { getProject } from '../projects.js';
+import { getProject } from '../projects/projects.js';
 import { startLyricAlign } from './lyricAlignJob.js';
 
-vi.mock('../projects.js', () => ({ getProject: vi.fn() }));
+vi.mock('../projects/projects.js', () => ({ getProject: vi.fn() }));
 vi.mock('./lyricAlign.js', () => ({ alignProjectLyrics: vi.fn() }));
 
 it('counts as live work until it settles, so an update waits for it', async () => {

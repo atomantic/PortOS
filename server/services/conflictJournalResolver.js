@@ -19,7 +19,7 @@ import { updateSeries, ERR_NOT_FOUND as SERIES_NOT_FOUND } from './pipeline/seri
 import { updateCollection, getCollection, ERR_NOT_FOUND as COLLECTION_NOT_FOUND } from './mediaCollections.js';
 import { updateIssue, ERR_NOT_FOUND as ISSUE_NOT_FOUND } from './pipeline/issues.js';
 import { updateProject } from './creativeDirector/local.js';
-import { updateProject as updateMusicVideoProject } from './musicVideo/projects.js';
+import { updateProject as updateMusicVideoProject } from './musicVideo/projects/projects.js';
 import { restoreBoard } from './moodBoard/index.js';
 import { updateWork, saveDraftBody, restoreFolder, restoreExercise } from './writersRoom/local.js';
 import { restoreCommissionFeedback } from './creativeCommissions/feedbackStore.js';

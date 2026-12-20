@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium } from 'playwright-core';
 import { browserSuiteCanRun, resolveTestChrome } from '../../../../lib/browserSuiteGate.js';
 import { startOwnedBrowserFixture } from '../../../../test/browserFixture.js';
-import { gateAutoReview } from '../../autoReviewJudge.js';
+import { gateAutoReview } from '../../production/autoReviewJudge.js';
 
 const engine = (await readLayeredEngine()).toString('utf8');
 const lyricType = readFileSync(new URL('../shared/lyricType.js', import.meta.url), 'utf8');

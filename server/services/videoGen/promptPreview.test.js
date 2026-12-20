@@ -12,7 +12,7 @@ vi.mock('../settings.js', () => ({ getSettings: vi.fn() }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   ...(await importOriginal()), resolveGalleryImage: vi.fn(),
 }));
-vi.mock('../musicVideo/renderPool.js', () => ({ applyProjectRenderPool: async (body) => body }));
+vi.mock('../musicVideo/render/renderPool.js', () => ({ applyProjectRenderPool: async (body) => body }));
 
 const prompt = 'A figure walks through the hall';
 const negativePrompt = 'Blurred faces';

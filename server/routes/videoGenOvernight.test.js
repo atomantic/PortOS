@@ -11,7 +11,7 @@ const m = vi.hoisted(() => ({
   cancelJob: vi.fn(async () => ({ ok: true, status: 'canceled' })),
 }));
 vi.mock('../services/videoGen/submitJob.js', () => ({ submitVideoGenJob: m.submit }));
-vi.mock('../services/musicVideo/projects.js', () => ({ getProject: m.getProject }));
+vi.mock('../services/musicVideo/projects/projects.js', () => ({ getProject: m.getProject }));
 vi.mock('../services/musicVideo/clipCastReferences.js', () => ({ musicVideoClipReferences: m.refs, musicVideoClipCastReferences: m.refs }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({
   enqueueJob: vi.fn(), attachSseClient: vi.fn(() => false), cancelJob: m.cancelJob, listJobs: vi.fn(() => m.jobs),

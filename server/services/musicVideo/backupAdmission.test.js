@@ -41,9 +41,9 @@ vi.mock('./documentRender.js', async (importOriginal) => ({
 }));
 
 const { PATHS } = await import('../../lib/paths.js');
-const projects = await import('./projects.js');
-const { renderMusicVideo, getActiveRenderJobId } = await import('./render.js');
-const { startExcerptRender } = await import('./excerptRender.js');
+const projects = await import('./projects/projects.js');
+const { renderMusicVideo, getActiveRenderJobId } = await import('./render/render.js');
+const { startExcerptRender } = await import('./render/excerptRender.js');
 const { importDocumentTemplate } = await import('./compositionDocument.js');
 const { startPublishKitBuild } = await import('./publishKit.js');
 const { thumbnailCandidates } = await import('./thumbnailFrames.js');

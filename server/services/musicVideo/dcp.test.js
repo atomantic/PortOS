@@ -11,7 +11,7 @@ import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/paths.js';
 import { dcpSourceDigest, inspectDcpReadiness, probeDcpSource } from './dcpPreflight.js';
 import { activeDcp, attachDcp, cancelDcp, dcpArtifactPaths, startDcp } from './dcp.js';
-import { getProject, mutateProjectRecord } from './projects.js';
+import { getProject, mutateProjectRecord } from './projects/projects.js';
 
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-mv-dcp-lifecycle-'),
@@ -35,7 +35,7 @@ vi.mock('./dcpPreflight.js', async (importOriginal) => ({
   locateDcpTool: async (name) => name,
   probeDcpSource: vi.fn(),
 }));
-vi.mock('./projects.js', () => ({ getProject: vi.fn(), mutateProjectRecord: vi.fn() }));
+vi.mock('./projects/projects.js', () => ({ getProject: vi.fn(), mutateProjectRecord: vi.fn() }));
 vi.mock('../videoGen/history.js', () => ({ getHistoryItem: async () => ({ filename: 'master.mp4' }) }));
 vi.mock('../../lib/backupSnapshotBoundary.js', async (importOriginal) => ({
   ...await importOriginal(),

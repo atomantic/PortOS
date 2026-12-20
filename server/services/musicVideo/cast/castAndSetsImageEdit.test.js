@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { acceptCastSetsImageEdit, discardCastSetsImageEdit, previewCastSetsImageEdit,
   requestCastSetsImageEdit, settleCastSetsImageEdit } from './castAndSetsImageEdit.js';
-import { getProject, mutateProjectRecord } from '../projects.js';
+import { getProject, mutateProjectRecord } from '../projects/projects.js';
 
-vi.mock('../projects.js', () => ({ getProject: vi.fn(), mutateProjectRecord: vi.fn() }));
+vi.mock('../projects/projects.js', () => ({ getProject: vi.fn(), mutateProjectRecord: vi.fn() }));
 vi.mock('./castAndSets.js', () => ({ CAST_SETS_MAX_KEY_NOTES: 8, CAST_SETS_MAX_IMAGE_HISTORY: 20 }));
 vi.mock('../../../lib/pathSafety.js', async (importOriginal) => ({
   ...(await importOriginal()), resolveGalleryImage: vi.fn(),

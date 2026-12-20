@@ -32,7 +32,7 @@ vi.mock('../promptRunner.js', () => ({
 }));
 
 const { PATHS } = await import('../../lib/paths.js');
-const projects = await import('./projects.js');
+const projects = await import('./projects/projects.js');
 const { importDocumentTemplate, upgradeDocumentEngine } = await import('./compositionDocument.js');
 const { generatedCanvasPlaybackEngine } = await import('./generatedCanvasPlayback.js');
 const { generateMixedMediaDocument, regenerateMixedMediaSection, reviseMixedMediaEvents, readMixedMediaCandidate, acceptMixedMediaDocument } = await import('./documentGeneration.js');

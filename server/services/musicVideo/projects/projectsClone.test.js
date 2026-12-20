@@ -11,7 +11,7 @@ vi.mock('../blender/owner.js', async original => {
 });
 vi.mock('../../sharing/recordEvents.js', () => ({ emitRecordUpdated: vi.fn(), emitRecordDeleted: vi.fn(), autoSubscribeRecordToAllPeers: vi.fn(async () => {}) }));
 
-const projects = await import('../projects.js');
+const projects = await import('./projects.js');
 const filmActions = await import('./projectFilmActions.js');
 const file = await import('./projectsFile.js');
 const { writeBlenderSong } = await import('../blender/owner.js');

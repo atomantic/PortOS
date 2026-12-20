@@ -3,7 +3,7 @@ import { loadMusicVideoGreybox, withMusicVideoGreyboxInput } from './greyboxRefe
 import { musicVideoGreyboxReference } from '../../lib/musicVideo/musicVideoGreybox.js';
 import { musicVideoFrameModelInput, musicVideoShotModelInput } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { musicVideoSceneCreateSchema } from '../../lib/musicVideo/musicVideoValidation.js';
-import { buildProjectRecord, addScene, replaceScenes, splitScene } from './projectsLogic.js';
+import { buildProjectRecord, addScene, replaceScenes, splitScene } from './projects/projectsLogic.js';
 import { buildCastAndSetsImagePlan } from './cast/castAndSetsPlan.js';
 import { musicVideoConditioningReferences } from '../../lib/musicVideo/musicVideoConditioning.js';
 

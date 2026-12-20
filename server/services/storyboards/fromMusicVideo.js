@@ -43,7 +43,7 @@ function beatsFromScenes(scenes) {
 }
 
 export async function makeStoryboardFromMusicVideo(projectId) {
-  const { getProject, updateProject } = await import('../musicVideo/projects.js');
+  const { getProject, updateProject } = await import('../musicVideo/projects/projects.js');
   const project = await getProject(projectId);
   if (!project) throw new ServerError('Music video not found', { status: 404, code: 'NOT_FOUND' });
   if (project.storyboardId) {

@@ -8,7 +8,7 @@
  * `recordSceneFailure`, which the hook scaffold logs rather than throws.
  */
 
-import { recordSceneFailure } from './projects.js';
+import { recordSceneFailure } from './projects/projects.js';
 import { musicVideoEvents } from './events.js';
 
 export async function recordSceneLastFailure({ projectId, sceneId }, status, job, lane) {
