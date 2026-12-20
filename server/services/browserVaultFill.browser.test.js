@@ -185,6 +185,60 @@ describe.skipIf(!canRun)('model-blind website-login fill in real Chrome', () => 
     } finally { await context.close(); }
   }, 30000);
 
+  it('refuses a caller-named password selector that is not a password input, before decrypting', async () => {
+    const { context, page } = await openTab(`${ORIGIN}/signin`);
+    try {
+      const { filler, readLogin } = fillerFor(context, page);
+      // #search is a visible type="text" input on the allowed origin.
+      await expect(filler.fill({ targetId: 'tab-1', loginId: LOGIN_ID, fields: ['password'], selectors: { password: '#search' } }))
+        .rejects.toMatchObject({ code: 'FIELD_NOT_FOUND' });
+      expect(readLogin).not.toHaveBeenCalled();
+      expect((await pageState(page)).values).toEqual({ search: '', user: '', pw: '', otp: '' });
+    } finally { await context.close(); }
+  }, 30000);
+
+  it('fills a caller-named password selector that is a password input', async () => {
+    const { context, page } = await openTab(`${ORIGIN}/signin`);
+    try {
+      const { filler } = fillerFor(context, page);
+      await expect(filler.fill({ targetId: 'tab-1', loginId: LOGIN_ID, fields: ['password'], selectors: { password: '#pw' } }))
+        .resolves.toMatchObject({ filledFields: ['password'] });
+      expect((await pageState(page)).values.pw).toBe(PASSWORD);
+    } finally { await context.close(); }
+  }, 30000);
+
+  it('refuses an identifier selector that names a checkbox', async () => {
+    const { context, page } = await openTab(`${ORIGIN}/signin`);
+    try {
+      await page.evaluate(() => {
+        const box = document.createElement('input');
+        box.type = 'checkbox'; box.id = 'chk';
+        document.getElementById('login').append(box);
+      });
+      const { filler, readLogin } = fillerFor(context, page);
+      await expect(filler.fill({ targetId: 'tab-1', loginId: LOGIN_ID, fields: ['identifier'], selectors: { identifier: '#chk' } }))
+        .rejects.toMatchObject({ code: 'FIELD_NOT_FOUND' });
+      expect(readLogin).not.toHaveBeenCalled();
+      expect(await page.evaluate(() => document.getElementById('chk').checked)).toBe(false);
+    } finally { await context.close(); }
+  }, 30000);
+
+  it('refuses a password field the page flips to a text input after it was located', async () => {
+    const { context, page } = await openTab(`${ORIGIN}/signin`);
+    try {
+      const { filler, readLogin } = fillerFor(context, page);
+      // The page flips the field's type in the window between locate and write,
+      // which is where decryption happens.
+      readLogin.mockImplementationOnce(async () => {
+        await page.evaluate(() => { document.getElementById('pw').type = 'text'; });
+        return { username: USERNAME, password: PASSWORD, totp: null };
+      });
+      await expect(filler.fill({ targetId: 'tab-1', loginId: LOGIN_ID, fields: ['password'] }))
+        .rejects.toMatchObject({ code: 'FIELD_NOT_FOUND' });
+      expect((await pageState(page)).values.pw).toBe('');
+    } finally { await context.close(); }
+  }, 30000);
+
   it('never reaches a login form inside a cross-origin iframe', async () => {
     const { context, page } = await openTab(`${ORIGIN}/framed`);
     try {
