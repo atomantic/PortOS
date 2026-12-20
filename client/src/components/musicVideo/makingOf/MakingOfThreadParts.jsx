@@ -1,6 +1,7 @@
 import { useId, useMemo } from 'react';
 import { ArrowLeft, ArrowRight, Film, Image as ImageIcon, Sparkles, X } from '../../icons';
 import { formatCount } from '../../../lib/formatters.js';
+import MediaImage from '../../MediaImage';
 import { itemMediaThumb } from '../makingOfMedia.js';
 import {
   MAKING_OF_ITEM_ROLE_LABELS,
@@ -110,7 +111,7 @@ export default function MakingOfThreadParts({
                           <button type="button" onClick={() => previewKey && onOpenPreview?.(previewKey)}
                             aria-label={`Preview ${item.label || item.assetId}`}
                             className="relative h-11 w-16 shrink-0 overflow-hidden rounded border border-port-border bg-black">
-                            <img src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
+                            <MediaImage thumbnail src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
                             {item.kind === 'video' && (
                               <span className="port-media-overlay-strong absolute top-0.5 right-0.5 rounded p-0.5" aria-hidden="true">
                                 <Film size={9} />

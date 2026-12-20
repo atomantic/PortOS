@@ -14,7 +14,7 @@ import { execFile } from '../../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../../lib/processEnv.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { sunoSongUrl } from '../../../lib/musicVideo/musicVideoAutonomous.js';
-import { SUNO_SONG_MENU_SELECTOR, markSunoSongMenu, sunoDownloadDialogSong } from '../../../lib/sunoPage.js';
+import { SUNO_SONG_MENU_SELECTOR, markSunoSongMenu, openMarkedSunoSongMenu, sunoDownloadDialogSong } from '../../../lib/sunoPage.js';
 import { escapeRegExp } from '../../../lib/textUtils.js';
 import { sleep as defaultSleep } from '../../../lib/fileCore.js';
 import { PUBLISH_STEP_TIMEOUT_MS as T, connectPortosBrowser, loginRequired, serializeBrowserOperation as serialize, step } from '../publish/browser.js';
@@ -33,10 +33,6 @@ const SUNO_RENDER_POLL_MS = 3000;
 const SUNO_MENU_WAIT_MS = 5000;
 // How often the song page is asked whether this song's own options menu has rendered.
 const SUNO_SONG_MENU_POLL_MS = 250;
-// A click on that menu can land before the page listens for it and do nothing:
-// how long each click gets to show the menu, and how many are tried.
-const SUNO_SONG_MENU_OPEN_MS = 2000;
-const SUNO_SONG_MENU_CLICKS = 15;
 // Second argument to the render-readiness probe. Tests key off it; the page never sees it as DOM.
 const SUNO_RENDER_PROBE = 'portos-suno-render';
 
@@ -379,18 +375,8 @@ async function openSunoSongMenu(page, songId, { remaining, signal }) {
     throw err;
   });
   if (!marked) return 'not-found';
-  const menu = page.locator('[data-portos-song-menu]');
-  // The button ships in the server-rendered page, so a click can land before
-  // the app listens for it and do nothing; the button then still reports its
-  // menu closed. Click again until it stops saying so.
-  const reportsOpen = page.locator('[data-portos-song-menu]:not([aria-expanded="false"])');
-  for (let click = 0; click < SUNO_SONG_MENU_CLICKS && !signal.aborted; click += 1) {
-    await menu.click({ timeout: remaining() });
-    const opened = await reportsOpen.waitFor({ state: 'attached', timeout: Math.min(remaining(), SUNO_SONG_MENU_OPEN_MS) })
-      .then(() => true, () => false);
-    if (opened) return 'opened';
-  }
-  return 'not-opened';
+  const opened = await openMarkedSunoSongMenu(page, { remaining, signal });
+  return opened ? 'opened' : 'not-opened';
 }
 
 /** One bounded export, including waiting for the browser to finish saving. */

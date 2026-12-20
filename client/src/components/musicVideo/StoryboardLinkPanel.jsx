@@ -9,6 +9,7 @@ import {
   makeStoryboardFromMusicVideo,
 } from '../../services/apiStoryboards.js';
 import { formatCount, formatTimecode, plural } from '../../lib/formatters';
+import MediaImage from '../MediaImage';
 import { selectedTake, takeSrc } from '../storyboards/storyboardArt';
 
 const actionButton = 'min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-port-border px-3 text-sm text-gray-200 hover:border-port-accent/60 hover:text-white disabled:opacity-40';
@@ -119,7 +120,7 @@ export default function StoryboardLinkPanel({ project, onLink, openPath, refresh
               const src = takeSrc(selectedTake(panel));
               return (
                 <li key={panel.id} className="h-12 w-20 shrink-0 overflow-hidden rounded bg-port-bg">
-                  {src ? <img src={src} alt={panel.action || `Panel ${index + 1}`} loading="lazy" className="h-full w-full object-cover" />
+                  {src ? <MediaImage thumbnail src={src} alt={panel.action || `Panel ${index + 1}`} loading="lazy" className="h-full w-full object-cover" />
                     : <p className="p-1 text-[10px] leading-tight text-gray-500 line-clamp-3">{panel.action || `Panel ${index + 1}`}</p>}
                 </li>
               );

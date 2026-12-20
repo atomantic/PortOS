@@ -12,6 +12,7 @@ import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
 import useFilmPreviz from '../components/film/useFilmPreviz.js';
 import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
+import useFilmShotJobs from '../components/film/useFilmShotJobs.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
@@ -183,6 +184,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
   const replaceBody = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
   const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
+  const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
+  const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
+  const [pendingSwitch, setPendingSwitch] = useState(null);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
   const { trackWrite, syncSlot, request } = sync;
   const soundtrack = useFilmSoundtrack({ work: data, onChange: trackWrite, onConflict: () => syncSlot('soundtrack') });
@@ -198,6 +202,14 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   useEffect(() => { if (!writing) flush(); }, [writing, flush]);
   const plan = useMemo(() => filmScript(draft.body), [draft.body]);
   const revision = data.drafts?.find((item) => item.id === data.activeDraftVersionId);
+  const switchVersion = async (draftId) => {
+    if (await draft.switchToDraft(draftId)) {
+      setTakes({});
+      setRecording(null);
+      setScriptEditReset(value => value + 1);
+      onView(undefined, script);
+    }
+  };
 
   const dock = useDockLayout({
     workspaceId: 'film-studio',
@@ -278,17 +290,24 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                     </select>
                   </label>
                   {revision && <label className="flex flex-col gap-1 text-xs">Active version
-                    <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={async event => {
-                      if (await draft.switchToDraft(event.target.value)) {
-                        setTakes({});
-                        setRecording(null);
-                        setScriptEditReset(value => value + 1);
-                        onView(undefined, script);
-                      }
+                    <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={event => {
+                      const target = event.target.value;
+                      const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
+                      if (stranded) setPendingSwitch({ id: target, stranded });
+                      else switchVersion(target);
                     }}>
                       {data.drafts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
                     </select>
                   </label>}
+                  {pendingSwitch && (
+                    <div role="alertdialog" aria-label="Switch version with renders in flight" className="space-y-1 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs">
+                      <p>{plural(pendingSwitch.stranded, 'render')} in flight {pendingSwitch.stranded === 1 ? 'was' : 'were'} started for a version this one is not made from, so {pendingSwitch.stranded === 1 ? 'it' : 'they'} will stay in Media History instead of joining the film.</p>
+                      <div className="flex gap-1">
+                        <button type="button" className="port-studio-btn" onClick={() => { const { id } = pendingSwitch; setPendingSwitch(null); switchVersion(id); }}>Switch anyway</button>
+                        <button type="button" className="port-studio-btn" onClick={() => setPendingSwitch(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </details>
               {script ? (
@@ -428,6 +447,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         development={development}
         drafts={data.drafts || []}
         activeDraftId={data.activeDraftVersionId || null}
+        stillJobs={stillJobs}
+        clipJobs={clipJobs}
         plan={plan}
         title={data.title}
         body={draft.body}

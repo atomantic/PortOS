@@ -148,6 +148,60 @@ describe('ShotTimeline audio layers', () => {
   });
 });
 
+describe('ShotTimeline audio layer tools', () => {
+  const tools = (extra = {}) => ({ onSplit: vi.fn(), onDuplicate: vi.fn(), onIsolate: vi.fn(), onUseOriginal: vi.fn(), isolation: { active: false }, ...extra });
+  const open = (props) => {
+    renderTimeline({ onEditAudioLayers: () => {}, ...props });
+    const block = screen.getByRole('slider', { name: /^Audio layer sky line/ });
+    fireEvent.pointerDown(block, { clientX: 90, pointerId: 1, button: 0 });
+    fireEvent.pointerUp(block, { clientX: 90, pointerId: 1 });
+  };
+
+  it('splits and duplicates the layer at the playhead and starts voice isolation', () => {
+    const audioLayerTools = tools();
+    open({ audioLayerTools });
+    fireEvent.click(screen.getByRole('button', { name: /Split at playhead/ }));
+    expect(audioLayerTools.onSplit).toHaveBeenCalledWith('layer-1', 0);
+    fireEvent.click(screen.getByRole('button', { name: /Duplicate/ }));
+    expect(audioLayerTools.onDuplicate).toHaveBeenCalledWith('layer-1', 0);
+    fireEvent.click(screen.getByRole('button', { name: /Isolate voice/ }));
+    expect(audioLayerTools.onIsolate).toHaveBeenCalledWith('layer-1');
+    expect(screen.queryByRole('button', { name: /Use original/ })).toBeNull();
+    expect(screen.queryByText('voice only')).toBeNull();
+  });
+
+  it('shows the layer\'s isolation progress with Cancel, and holds other layers back while it runs', () => {
+    const cancel = vi.fn();
+    const running = { active: true, context: { layerId: 'layer-1' }, stage: 'separating', percent: 40, stageLabel: 'Isolating the voice…', jobId: 'job-1', cancel };
+    open({ audioLayerTools: tools({ isolation: running }) });
+    const button = screen.getByRole('button', { name: /Isolating the voice… 40%/ });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  it('disables Isolate voice on a layer while another layer\'s job runs', () => {
+    open({ audioLayerTools: tools({ isolation: { active: true, context: { layerId: 'other' }, stageLabel: 'Isolating the voice…' } }) });
+    expect(screen.getByRole('button', { name: /Isolate voice/ })).toBeDisabled();
+  });
+
+  it('marks a layer on its isolated stem "voice only" and offers Use original', () => {
+    const isolated = { ...voice, filename: 'stem-vocals.wav', originalFilename: voice.filename, originalDurationSec: 2 };
+    const audioLayerTools = tools();
+    open({ project: { ...project, audioLayers: [isolated] }, audioLayerTools });
+    expect(screen.getByRole('slider', { name: 'Audio layer sky line (voice only)' })).toBeInTheDocument();
+    expect(screen.getAllByText('voice only').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Isolate voice/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Use original/ }));
+    expect(audioLayerTools.onUseOriginal).toHaveBeenCalledWith('layer-1');
+  });
+
+  it('shows no edit tools without them', () => {
+    open({});
+    expect(screen.queryByRole('button', { name: /Split at playhead/ })).toBeNull();
+  });
+});
+
 // A stand-in for the preview's song player: a media element marked as the song's clock.
 // It plays what the preview plays: the project's layers and its clip-sound shots.
 function Dock({ layers = [], scenes = [], enabled = true, songRef }) {

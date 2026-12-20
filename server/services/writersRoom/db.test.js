@@ -176,15 +176,18 @@ describe.skipIf(!runDb)('Writers Room DB adapter round-trip', () => {
     await db.writeWork(manifest('wr-work-1', {
       activeDraftVersionId: 'wr-draft-b', pipelineSeriesId: 'example-series',
       notes: 'Private draft notes',
-      drafts: [draft('wr-draft-a'), draft('wr-draft-b', { wordCount: 24 })],
+      drafts: [draft('wr-draft-a', { film: { shots: 9, runtimeSec: 1, poster: null, byStatus: {} } }),
+        draft('wr-draft-b', { wordCount: 24, film: { shots: 3, runtimeSec: 12, poster: 'a.png', byStatus: { none: 3 } } })],
     }));
     await db.writeWork(manifest('wr-work-2', { activeDraftVersionId: 'missing', drafts: [] }));
     const summaries = await db.listWorkSummaries(['wr-work-2', 'wr-work-1']);
     expect(summaries).toMatchObject([
       { id: 'wr-work-2', draftCount: 0, wordCount: 0, pipelineSeriesId: null },
       { id: 'wr-work-1', draftCount: 2, wordCount: 24, pipelineSeriesId: 'example-series',
-        folderId: null, updatedAt: '2026-01-02T00:00:00.000Z' },
+        folderId: null, updatedAt: '2026-01-02T00:00:00.000Z',
+        film: { shots: 3, runtimeSec: 12, poster: 'a.png', byStatus: { none: 3 } } },
     ]);
+    expect(summaries[0]).not.toHaveProperty('film');
     expect(summaries[1]).not.toHaveProperty('drafts');
     expect(summaries[1]).not.toHaveProperty('notes');
     expect(await db.listWorkSummaries()).toEqual(expect.arrayContaining(summaries));

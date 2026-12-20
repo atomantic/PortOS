@@ -401,6 +401,20 @@ describe('music-video scene completion hooks → takes', () => {
     expect(stored.takes.find((take) => take.assetId === 'clip-old')).toMatchObject({ sourceImageId: 'frame-a.png', dependencyState: { status: 'stale' } });
   });
 
+  // Uniquely catches a Remix / Continue of a shot's clip replacing the chosen take instead of returning as a candidate (#24722).
+  it('files a remixed clip as a candidate take and leaves the chosen clip selected', async () => {
+    await projects.updateScene(project.id, scene.sceneId, { referenceImageId: 'frame-a.png' });
+    mediaJobEvents.emit('completed', videoJob(project.id, scene.sceneId, 'clip-1'));
+    await waitFor(() => emitted.length === 1);
+    const remix = videoJob(project.id, scene.sceneId, 'clip-remix');
+    remix.params.musicVideoProjectId = project.id;
+    mediaJobEvents.emit('completed', remix);
+    await waitFor(() => emitted.length === 2);
+    const stored = await sceneOf(project.id, scene.sceneId);
+    expect(stored.videoHistoryId).toBe('clip-1');
+    expect(stored.takes.filter((t) => t.kind === 'video').map((t) => t.assetId)).toEqual(['clip-1', 'clip-remix']);
+  });
+
   it('an end-frame render lands as an endImage take and fills only the end slot (#11173)', async () => {
     await projects.updateScene(project.id, scene.sceneId, { referenceImageId: 'start.png' });
     const job = imageJob(project.id, scene.sceneId, 'sketch.png');

@@ -14,8 +14,9 @@ const dependentSentence = (rows, noun) => (rows.length
   ? ` ${rows.length} ${plural(rows.length, noun)} ${rows.length === 1 ? 'uses' : 'use'} it: ${nameList(rows)}.`
   : '');
 
-/** The delete confirm's question; a plain "Delete track?" when nothing depends on the track or usage is unknown. */
+/** The delete confirm's question; a plain "Delete track?" when nothing depends on it; a failed read (`{ unknown: true }`) says so. */
 export function deleteTrackPrompt(usage) {
+  if (usage?.unknown) return 'Delete track? PortOS could not check which Music Videos or games use it.';
   const musicVideos = usage?.musicVideos ?? [];
   const games = usage?.games ?? [];
   if (!musicVideos.length && !games.length) return 'Delete track?';

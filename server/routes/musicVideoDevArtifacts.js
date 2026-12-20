@@ -20,6 +20,7 @@ import { uploadSingle } from '../lib/multipart.js';
 import { importDevArtifact, resolveDevArtifactDownload, addNote as addDevArtifactNote, setNoteResolved as setDevArtifactNoteResolved, reviewArtifact as reviewDevArtifact, removeDevArtifact } from '../services/musicVideo/devArtifactService.js';
 import { devArtifactTypeFor } from '../services/musicVideo/devArtifacts.js';
 import { devArtifactPdfAvailability, renderDevArtifactPdf } from '../services/musicVideo/devArtifactPdf.js';
+import { resolveDevArtifactThumbnail } from '../lib/devArtifacts/devArtifactThumbnail.js';
 import { sendExportDownload } from '../lib/pdfDownload.js';
 
 const router = Router();
@@ -62,9 +63,10 @@ router.post('/:id/dev-artifacts', devArtifactUpload, asyncHandler(async (req, re
 }));
 
 router.get('/:id/dev-artifacts/:artifactId/file', asyncHandler(async (req, res) => {
-  const { version } = validateRequest(musicVideoDevArtifactFileQuerySchema, req.query || {});
+  const { version, size } = validateRequest(musicVideoDevArtifactFileQuerySchema, req.query || {});
   const { path, mimeType } = await resolveDevArtifactDownload(req.params.id, req.params.artifactId, version ?? null);
   if (!existsSync(path)) throw new ServerError('The artifact file is not on this machine', { status: 404, code: 'DEV_ARTIFACT_FILE_MISSING' });
+  const thumb = size === 'thumb' ? await resolveDevArtifactThumbnail(path, mimeType) : null;
   const isHtml = mimeType === 'text/html';
   res.setHeader('Content-Security-Policy', isHtml ? DEV_ARTIFACT_HTML_CSP : DEV_ARTIFACT_MEDIA_CSP);
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -72,8 +74,8 @@ router.get('/:id/dev-artifacts/:artifactId/file', asyncHandler(async (req, res) 
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   res.setHeader('Cache-Control', 'private, no-cache');
   // Markdown is shown as text (a browser would otherwise download it).
-  res.type(mimeType === 'text/markdown' ? 'text/plain; charset=utf-8' : (isHtml ? 'text/html; charset=utf-8' : mimeType));
-  res.sendFile(path, { dotfiles: 'deny' });
+  res.type(thumb ? thumb.mimeType : mimeType === 'text/markdown' ? 'text/plain; charset=utf-8' : (isHtml ? 'text/html; charset=utf-8' : mimeType));
+  res.sendFile(thumb ? thumb.path : path, { dotfiles: 'deny' });
 }));
 
 // Whether this host can print sheets to PDF, so the editor can say so before a click.

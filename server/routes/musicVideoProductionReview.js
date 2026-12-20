@@ -19,7 +19,7 @@ import {
   musicVideoProductionRevertSchema,
   musicVideoProductionReviseSchema,
 } from '../lib/musicVideo/routeValidation/productionReview.js';
-import { getProductionReview, getProductionReadiness, saveProductionDraft, prepareProductionReview, approveProductionReview, renderProductionProof, requireProductionReviewer, importProductionPlanning, bindProductionShot, addProductionFeedback, closeProductionFeedback, syncLyricAnchors, removeStaleStoryboardRows, reviseProductionFromFeedback, revertProductionInput, importDocumentShots, reverifyProductionAlignment } from '../services/musicVideo/production/productionReviewService.js';
+import { getProductionReview, getProductionReadiness, saveProductionDraft, prepareProductionReview, approveProductionReview, renderProductionProof, requireProductionReviewer, importProductionPlanning, bindProductionShot, addProductionFeedback, closeProductionFeedback, syncLyricAnchors, removeStaleStoryboardRows, reviseProductionFromFeedback, revertProductionInput, importDocumentShots, reverifyProductionAlignment, getProductionReviewHistory } from '../services/musicVideo/production/productionReviewService.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 
@@ -67,6 +67,11 @@ router.post('/:id/production-review/text-check', asyncHandler(async (req, res) =
   const { startOverlayTextCheck } = await import('../services/musicVideo/overlayTextService.js');
   const { project, readiness } = await startOverlayTextCheck(req.params.id);
   res.status(202).json({ project, readiness });
+}));
+
+// Archived review evidence for the folded history panel; the open-project read leaves it out (#24738).
+router.get('/:id/review-history', asyncHandler(async (req, res) => {
+  res.json(await getProductionReviewHistory(req.params.id));
 }));
 
 router.get('/:id/production-review', asyncHandler(async (req, res) => {

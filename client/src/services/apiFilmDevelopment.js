@@ -15,10 +15,11 @@ const fileRoot = (workId, artifactId) => `${root(workId)}/${enc(artifactId)}`;
 export const getFilmDevelopment = (workId, options = {}) => request(root(workId), options);
 
 // The served file (sandboxed HTML, image-only SVG, Markdown as text, media). `version` null = current.
-export const filmDevelopmentFileUrl = (workId, artifactId, version = null, { download = false } = {}) => {
+export const filmDevelopmentFileUrl = (workId, artifactId, version = null, { download = false, size = null } = {}) => {
   const params = new URLSearchParams();
   if (version) params.set('version', String(version));
   if (download) params.set('download', '1');
+  if (size) params.set('size', size);
   return `/api${fileRoot(workId, artifactId)}/file${params.size ? `?${params}` : ''}`;
 };
 

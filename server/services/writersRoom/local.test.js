@@ -280,6 +280,26 @@ describe('draft body and versioning', () => {
     expect(active.contentHash).toBe(contentHash(text));
   });
 
+  it('keeps a screenplay draft\'s Film summary current on save and take filing, and lists it without a body', async () => {
+    const work = await local.createWork({ title: 'Pier', kind: 'screenplay' });
+    const script = '[[SHOT a 4s]]\nRain.\n\n[[SHOT b 2s]]\nFog.';
+    await saveDraftBody(work.id, script);
+    const row = async () => (await local.listWorksPage({ kind: 'screenplay' })).items.find(item => item.id === work.id);
+    expect((await row()).film).toEqual({
+      shots: 2, runtimeSec: 6, poster: null,
+      byStatus: { none: 2, still: 0, 'still-approved': 0, clip: 0, 'clip-approved': 0 },
+    });
+    const draftId = (await local.getWork(work.id)).activeDraftVersionId;
+    await local.editActiveDraftBody(work.id, draftId, body => body.replace('[[SHOT a 4s]]', '[[SHOT a 4s]]\n[[TAKE a.png]]'));
+    expect((await row()).film).toMatchObject({ poster: 'a.png', byStatus: { none: 1, still: 1 } });
+  });
+
+  it('gives a non-screenplay draft no Film summary', async () => {
+    const work = await createWork({ title: 'Story' });
+    await saveDraftBody(work.id, '[[SHOT a 4s]]\nRain.');
+    expect((await local.listWorks()).find(item => item.id === work.id)).not.toHaveProperty('film');
+  });
+
   it('saveDraftBody round-trips through getWorkWithBody', async () => {
     const work = await createWork({ title: 'Round Trip' });
     await saveDraftBody(work.id, 'Body text v1.');

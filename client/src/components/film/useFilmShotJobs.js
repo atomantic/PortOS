@@ -2,6 +2,8 @@
 // is read once from the media queue by the work's `filmShot` tag (so a reload shows them again) and on
 // reconnect; a queue response adds jobs and the generation's terminal events settle them: completed and
 // canceled drop the spinner, failed keeps the shot in `failed` with its error. No timer.
+// A job counts only for the version it was requested on or a version made from it (#24684): that is
+// where the server files the take, so a spinner elsewhere would never resolve into one.
 
 import { useCallback, useMemo } from 'react';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
@@ -29,8 +31,15 @@ function settleJob(previous, jobId, failure) {
   };
 }
 
+/** The id and every version it was made from, newest first. */
+export function draftLineage(drafts, draftId) {
+  const lineage = [];
+  for (let id = draftId; id && !lineage.includes(id); id = drafts.find((item) => item.id === id)?.createdFromVersionId) lineage.push(id);
+  return lineage;
+}
+
 /** `kind` is `'still'` or `'clip'`. */
-export default function useFilmShotJobs(workId, kind) {
+export default function useFilmShotJobs(workId, kind, drafts = NO_JOBS, activeDraftId = null) {
   const { list, event } = KINDS[kind];
   const { data, error, updateData } = useSocketResource(
     ({ signal }) => list(workId, { signal, silent: true }),
@@ -57,17 +66,29 @@ export default function useFilmShotJobs(workId, kind) {
   const add = useCallback((queued) => {
     updateData((previous) => {
       const known = new Set((previous?.jobs || []).map((job) => job.jobId));
-      const added = queued.filter((job) => !known.has(job.jobId)).map((job) => ({ status: 'queued', ...job }));
+      const added = queued.filter((job) => !known.has(job.jobId)).map((job) => ({ status: 'queued', draftId: activeDraftId, ...job }));
       const requeued = new Set(queued.map((job) => job.shotId));
       return {
         jobs: [...(previous?.jobs || []), ...added],
         failed: (previous?.failed || NO_FAILED).filter((item) => !requeued.has(item.shotId)),
       };
     });
-  }, [updateData]);
-  const rendering = useMemo(() => new Set(jobs.map((job) => job.shotId)), [jobs]);
-  const failed = useMemo(() => new Map(failedJobs.map((job) => [job.shotId, job])), [failedJobs]);
+  }, [updateData, activeDraftId]);
+  const lineage = useMemo(() => draftLineage(drafts, activeDraftId), [drafts, activeDraftId]);
+  const rendering = useMemo(
+    () => new Set(jobs.filter((job) => lineage.includes(job.draftId)).map((job) => job.shotId)),
+    [jobs, lineage],
+  );
+  const failed = useMemo(
+    () => new Map(failedJobs.filter((job) => lineage.includes(job.draftId)).map((job) => [job.shotId, job])),
+    [failedJobs, lineage],
+  );
   // The read failed and nothing was ever loaded: "nothing rendering" would be a guess.
   const loadError = error ? (error.message || 'Could not read the render queue') : null;
-  return { rendering, failed, loadError, add };
+  /** How many in-flight jobs would stay in Media History if `draftId` became the active version. */
+  const strandedBy = useCallback((draftId) => {
+    const target = draftLineage(drafts, draftId);
+    return jobs.filter((job) => !target.includes(job.draftId)).length;
+  }, [jobs, drafts]);
+  return { rendering, failed, loadError, add, strandedBy };
 }

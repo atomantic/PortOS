@@ -17,6 +17,10 @@ const optionalStat = async (path) => lstat(path).catch((error) => {
   throw error;
 });
 
+// `outside` keeps the short side at 512 px for tiles; `inside` bounds a cover's longest side.
+const THUMBNAIL_SIZE = { edge: 512, fit: 'outside', quality: 78 };
+const COVER_SIZE = { edge: 1920, fit: 'inside', quality: 82 };
+
 const WEBP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.webp$/i;
 
 /**
@@ -24,7 +28,7 @@ const WEBP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.webp$/i;
  * `sourceDir` named `<stem><ext>` for `exts`. Rebuilds when the source is newer than the
  * derivative. Returns false when no source exists or the name is not a flat WebP name.
  */
-async function ensureWebpThumbnail(filename, { sourceDir, exts, targetDir }) {
+async function ensureWebpThumbnail(filename, { sourceDir, exts, targetDir, size = THUMBNAIL_SIZE }) {
   if (typeof filename !== 'string' || !WEBP_NAME_RE.test(filename)) return false;
   const key = `${targetDir}/${filename}`;
   if (pending.has(key)) return pending.get(key);
@@ -45,8 +49,8 @@ async function ensureWebpThumbnail(filename, { sourceDir, exts, targetDir }) {
       await transcodeGate.run(async () => {
         const { default: sharp } = await import('sharp');
         const bytes = await sharp(source).rotate()
-          .resize({ width: 512, height: 512, fit: 'outside', withoutEnlargement: true })
-          .webp({ quality: 78 }).toBuffer();
+          .resize({ width: size.edge, height: size.edge, fit: size.fit, withoutEnlargement: true })
+          .webp({ quality: size.quality }).toBuffer();
         await atomicWrite(target, bytes);
       });
     }
@@ -67,3 +71,7 @@ export const ensureImageThumbnail = (filename) =>
 /** Lazily build a small WebP for a video poster (`video-thumbnails/<stem>.jpg`). Returns false if absent. */
 export const ensureVideoPosterThumbnail = (filename) =>
   ensureWebpThumbnail(filename, { sourceDir: PATHS.videoThumbnails, exts: ['.jpg'], targetDir: PATHS.videoPosterThumbnails });
+
+/** Lazily build a display-size WebP cover (longest side 1920 px, never enlarged) for a gallery PNG. Returns false if its source is absent. */
+export const ensureImageCover = (filename) =>
+  ensureWebpThumbnail(filename, { sourceDir: PATHS.images, exts: ['.png'], targetDir: PATHS.imageCovers, size: COVER_SIZE });
