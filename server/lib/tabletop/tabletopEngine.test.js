@@ -252,6 +252,66 @@ describe('tabletop engine', () => {
   });
 });
 
+describe('tabletop engine per-resource cost aggregation', () => {
+  // Play-card costs `actionCost` and the Gold card costs `cardCost`, both in the coin resource
+  // the player starts with. A free "rest" action keeps the match alive when no play is affordable.
+  const coinSpec = (actionCost, cardCost, coin) => spec((r) => {
+    r.resources.push({ id: 'coin', name: 'Coins', initial: coin, min: 0, max: null });
+    r.actions[0].cost = actionCost;
+    r.actions.push({ id: 'rest', name: 'Rest', play: null, cost: [], requires: null, effects: [], limitPerTurn: null });
+    r.turn.phases[1].actions = ['play-card', 'rest', TABLETOP_PASS_ACTION];
+    r.cards = [{ componentId: 'cmp-gold', cost: cardCost, requires: null, effects: [] }];
+    return r;
+  });
+
+  // A fresh match in which player 1 holds a Gold card.
+  function matchHoldingGold(engine) {
+    for (let seed = 1; seed < 200; seed += 1) {
+      const state = engine.newMatch({ players: 2, seed });
+      if (state.players[0].zones.hand.some((uid) => state.cards[uid] === 'cmp-gold')) return state;
+    }
+    throw new Error('no seed in range deals a Gold card to player 1');
+  }
+  const goldMoves = (engine, state) => engine.legalMoves(state).filter((m) => m.componentId === 'cmp-gold');
+
+  it('omits a play whose combined action and card cost exceeds the balance', () => {
+    const engine = createTabletopEngine(coinSpec([{ resource: 'coin', amount: 2 }], [{ resource: 'coin', amount: 2 }], 3), game);
+    const state = matchHoldingGold(engine);
+    expect(state.over).toBe(false);
+    expect(goldMoves(engine, state)).toEqual([]);
+    const card = state.players[0].zones.hand.find((uid) => state.cards[uid] === 'cmp-gold');
+    expect(() => engine.applyMove(state, { action: 'play-card', card, componentId: 'cmp-gold' }))
+      .toThrow(expect.objectContaining({ code: 'TABLETOP_ILLEGAL_MOVE' }));
+  });
+
+  it('offers a play that covers the combined cost and deducts all of it', () => {
+    const engine = createTabletopEngine(coinSpec([{ resource: 'coin', amount: 2 }], [{ resource: 'coin', amount: 2 }], 4), game);
+    const state = matchHoldingGold(engine);
+    const [move] = goldMoves(engine, state);
+    expect(move).toBeDefined();
+    const after = engine.applyMove(state, move);
+    expect(after.players[0].resources.coin).toBe(0);
+  });
+
+  it('sums duplicate resource entries within one action cost list', () => {
+    const cost = [{ resource: 'coin', amount: 1 }, { resource: 'coin', amount: 1 }];
+    const short = createTabletopEngine(coinSpec(cost, [], 1), game);
+    expect(goldMoves(short, matchHoldingGold(short))).toEqual([]);
+    const enough = createTabletopEngine(coinSpec(cost, [], 2), game);
+    const state = matchHoldingGold(enough);
+    const after = enough.applyMove(state, goldMoves(enough, state)[0]);
+    expect(after.players[0].resources.coin).toBe(0);
+  });
+
+  it('sums duplicate resource entries within one card cost list', () => {
+    const cost = [{ resource: 'coin', amount: 1 }, { resource: 'coin', amount: 1 }];
+    const short = createTabletopEngine(coinSpec([], cost, 1), game);
+    expect(goldMoves(short, matchHoldingGold(short))).toEqual([]);
+    const enough = createTabletopEngine(coinSpec([], cost, 2), game);
+    expect(goldMoves(enough, matchHoldingGold(enough))).not.toEqual([]);
+  });
+});
+
 describe('tabletop bots and simulator', () => {
   const rules = spec((r) => {
     r.cards = [{ componentId: 'cmp-storm', cost: [], requires: null, effects: [{ op: 'gain', resource: 'vp', amount: -3 }] }];
