@@ -24,6 +24,8 @@ vi.mock('../../../services/apiMemory.js', () => ({
 }));
 import { getMemory } from '../../../services/apiMemory.js';
 vi.mock('../../../services/apiBrain', () => api);
+// Idea cards look up the threads that developed them.
+vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: vi.fn().mockResolvedValue({ threads: [] }), attachToThread: vi.fn(), developIdea: vi.fn() }));
 vi.mock('../../../services/socket', () => ({ default: socketMock }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 function Location() { return <output data-testid="location">{useLocation().pathname}</output>; }
