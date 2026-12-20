@@ -127,6 +127,9 @@ describe('hosted video runner contract', () => {
     expect(runner.cancel(jobId)).toBe('pending');
     prepare.resolve();
     const job = await pending;
+    // The render's controller is aborted at the handoff, so inputs still being read or uploaded stop at their first signal check.
+    expect(job.entry.aborted).toBe(true);
+    expect(job.entry.controller.signal.aborted).toBe(true);
     await job.settled;
     expect(submit).not.toHaveBeenCalled();
     expect(cancelRemote).not.toHaveBeenCalled();

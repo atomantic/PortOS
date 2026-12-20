@@ -306,3 +306,22 @@ describe('PipelineStageConfig — local daemon unreachable', () => {
     expect(modelSelects[1].querySelector('option[value="cached-a"]')).toBeDisabled();
   });
 });
+
+describe('PipelineStageConfig — section heading level', () => {
+  it('labels the stage list with an h3 so it nests under the drawer h2', () => {
+    render(
+      <MemoryRouter>
+        <PipelineStageConfig
+          taskType="pr-reviewer"
+          config={{ taskMetadata: { pipeline: { stages: STAGES } } }}
+          providers={providers}
+          onUpdate={vi.fn().mockResolvedValue(undefined)}
+          updating={false}
+          setUpdating={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('heading', { level: 3, name: 'Pipeline Stages' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 4, name: 'Pipeline Stages' })).not.toBeInTheDocument();
+  });
+});

@@ -3,7 +3,7 @@ import express from '../../lib/http/index.js';
 import { errorEvents, errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { recordingOperatorIo } from '../../test/recordingOperatorIo.js';
-import { deleteModel, installBackend } from '../../services/localLlm.js';
+import { deleteModel, installBackend, installModel } from '../../services/localLlm.js';
 import { applyLocalPersistentMindSetup } from '../../services/localPersistentMindSetup.js';
 import { resetProviderReadinessCache } from '../../services/provider/providerReadiness.js';
 import backendRoutes from './backendRoutes.js';
@@ -155,6 +155,51 @@ describe('POST /api/local-llm/persistent-mind-setup/apply', () => {
     });
     expect(resetProviderReadinessCache).not.toHaveBeenCalled();
     expect(emit).not.toHaveBeenCalledWith('providers:changed');
+  });
+});
+
+describe('POST /api/local-llm/install', () => {
+  const payload = { backend: 'ollama', modelId: 'example-model:7b' };
+  const scope = { scope: 'model-install', backend: 'ollama', modelId: 'example-model:7b' };
+
+  it('forwards a structured failure code on 502 and ends operator progress with an error frame', async () => {
+    installModel.mockResolvedValueOnce({ success: false, error: 'This model needs a newer Ollama.', code: 'OLLAMA_OUTDATED' });
+
+    const { app, emit } = makeApp();
+    const res = await request(app).post('/api/local-llm/install').send(payload);
+
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({
+      error: 'This model needs a newer Ollama.',
+      code: 'OLLAMA_OUTDATED',
+      context: { modelId: 'example-model:7b' },
+    });
+    expect(emit).toHaveBeenCalledWith('localLlm:progress', { event: 'error', message: 'This model needs a newer Ollama.', ...scope });
+  });
+
+  it('answers a soft failure without a code as a generic 502', async () => {
+    installModel.mockResolvedValueOnce({ success: false });
+
+    const { app, emit } = makeApp();
+    const res = await request(app).post('/api/local-llm/install').send(payload);
+
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({ error: 'Install failed', code: 'BAD_GATEWAY', context: { modelId: 'example-model:7b' } });
+    expect(emit).toHaveBeenCalledWith('localLlm:progress', { event: 'error', message: 'Install failed', ...scope });
+  });
+
+  it('ends the progress banner with an error frame when the install rejects', async () => {
+    installModel.mockRejectedValueOnce(new Error('pull stream dropped'));
+
+    const { app, emit } = makeApp();
+    const res = await request(app).post('/api/local-llm/install').send(payload);
+
+    expect(res.status).toBe(500);
+    const frames = emit.mock.calls.filter(([event]) => event === 'localLlm:progress').map(([, frame]) => frame);
+    expect(frames).toEqual([
+      expect.objectContaining({ event: 'start', ...scope }),
+      { event: 'error', message: 'Install failed: pull stream dropped', ...scope },
+    ]);
   });
 });
 

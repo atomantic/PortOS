@@ -1245,3 +1245,19 @@ describe('TaskItem keyboard focus across inline edit', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: `Edit task ${task.id}` })).toHaveFocus());
   });
 });
+
+describe('TaskItem blocked modal heading and status touch target', () => {
+  it('titles the Mark Task as Blocked dialog with an h2', () => {
+    render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
+    fireEvent.click(screen.getByRole('button', { name: `Mark task as blocked ${task.id}` }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Mark Task as Blocked' })).toHaveAttribute('id', 'blocked-modal-title');
+    expect(screen.queryByRole('heading', { level: 3, name: 'Mark Task as Blocked' })).not.toBeInTheDocument();
+  });
+
+  it('gives the status toggle a button type and a coarse-pointer 44px hit area', () => {
+    render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
+    const toggle = screen.getByRole('button', { name: new RegExp(`^Task ${task.id}\\. Status:`) });
+    expect(toggle).toHaveAttribute('type', 'button');
+    expect(toggle).toHaveClass('pointer-coarse:min-h-11', 'pointer-coarse:min-w-11', 'inline-flex', 'items-center', 'justify-center');
+  });
+});

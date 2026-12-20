@@ -1,7 +1,7 @@
 import { beforeEach, afterAll, expect, it as vitestIt, vi } from 'vitest';
 import { join } from 'node:path';
 import { UPSTREAM_FULL_NAME } from '../../lib/gitRemote.js';
-import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 const mocks = vi.hoisted(() => ({
   root: {}, apps: [], rosterError: false, records: {}, dir: null,
@@ -260,6 +260,33 @@ it('allows one post-fix recurrence while keeping the open-issue duplicate bounda
   const comparableTurn = { turnId: 'comparable-clean' }; const comparable = (await next(comparableTurn)).jobs[0];
   await audit.recordProcessAuditOutcome({ appId: 'example', receiptId: comparable.receiptId, outcome: 'clean' }, comparableTurn);
   expect((await audit.readProcessAuditSummary({ appIds: ['example'] })).sources[0].fixes[0].cleanObservations).toBe(1);
+});
+it('does not strand a pending finding when a grant is revoked while the tracker is listed', async () => {
+  const receipt = (await next()).jobs[0].receiptId;
+  mocks.list.mockImplementationOnce(async () => { mocks.apps[1].granted = false; return { transient: false, issues: [] }; });
+  await expect(audit.recordProcessAuditOutcome(finding(receipt), turn)).rejects.toThrow('revoked');
+  expect(JSON.parse(await readFile(storePath(), 'utf8')).findings).toEqual({});
+  expect(mocks.file).not.toHaveBeenCalled();
+  mocks.apps[1].granted = true;
+  expect(await audit.recordProcessAuditOutcome(finding(receipt), turn)).toMatchObject({ outcome: 'filed' });
+  expect(mocks.file).toHaveBeenCalledOnce();
+});
+it('does not persist a post-fix recurrence count when the recurrence filing fails', async () => {
+  const receipt = (await next()).jobs[0].receiptId;
+  const request = { ...finding(receipt), targetAppId: 'example', anchors: ['server/services/example.js'] };
+  const filed = await audit.recordProcessAuditOutcome(request, turn);
+  mocks.git.mockImplementation(async args => {
+    if (args[0] === 'symbolic-ref') return { stdout: 'refs/remotes/origin/main\n' };
+    if (args[0] === 'rev-parse') return { stdout: 'b'.repeat(40) };
+    if (args[0] === 'merge-base') return { exitCode: 0 };
+    return { stdout: args.slice(3).join('\0') + '\0', exitCode: 0 };
+  });
+  await audit.recordProcessAuditFix({ appId: 'example', fingerprint: filed.fingerprint, revision: 'a'.repeat(40) });
+  await addJob('agent-failed-recurrence', 'unknown tool: example', { primaryCheckoutBaseline: { head: 'b'.repeat(40) } });
+  const context = { turnId: 'failed-post-fix' }; const job = (await next(context)).jobs[0];
+  mocks.file.mockResolvedValueOnce({ ok: false, error: 'tracker rejected' });
+  expect(await audit.recordProcessAuditOutcome({ ...request, receiptId: job.receiptId }, context)).toMatchObject({ ok: false });
+  expect((await audit.readProcessAuditSummary({ appIds: ['example'] })).sources[0].fixes[0].recurrences).toBe(0);
 });
 it('does not let unrelated or unreadable source state become a finding', async () => {
   await rm(join(mocks.dir, mocks.records['agent-example'].completedAt.slice(0, 10), 'agent-example', 'output.txt'));

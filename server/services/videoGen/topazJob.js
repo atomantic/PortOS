@@ -133,7 +133,8 @@ export async function recoverTopazResult(jobId) {
 
 export function cancel(jobId) {
   const entry = active.get(jobId);
-  if (!entry) return false;
+  // Once the history commit begins the publication is no longer cancelable; the caller reports it terminal.
+  if (!entry?.cancelable) return false;
   entry.cancelRequested = true;
   entry.abort.abort();
   return true;
@@ -301,7 +302,7 @@ function failureMessage(error, { cancelRequested, confirmedCancel, status, reque
 export async function runVideoUpscale(params) {
   const renderStartedAtMs = Date.now();
   const { jobId, historyId, filename, size, mtimeMs, preparedId, source, target, requestId, model, musicVideo } = params;
-  const entry = { cancelRequested: params.topazCancelRequested === true, abort: new AbortController() };
+  const entry = { cancelRequested: params.topazCancelRequested === true, cancelable: true, abort: new AbortController() };
   active.set(jobId, entry);
   let delivered = false;
   let confirmedCancel = false;
@@ -321,10 +322,11 @@ export async function runVideoUpscale(params) {
     const related = listJobs({ kind: 'video-upscale' }).filter(job => job.id !== jobId && job.params?.mode === 'topaz'
       && job.params?.historyId === historyId && job.params?.requestId === requestId && job.result?.topazRecoveryAvailable === true);
     for (const job of related) {
+      // Runs after the video is published, so a persistence failure must not turn the delivered job into a failed one.
       await updateJobResult(job.id, { topazRecoveryAvailable: false }).catch(() => {
         maintenance.markCurrentUnsettled();
         maintenance.markResourceUnsettled('media', jobId);
-        throw safeError('Could not save Topaz recovery settlement; the recovery offer was retained.');
+        console.error(`❌ Topaz recovery settlement could not be saved: job=${job.id}; the recovery offer was retained.`);
       });
     }
   };
@@ -332,7 +334,7 @@ export async function runVideoUpscale(params) {
     if (!isRunnableTopazRecord(params, { preparedPath, downloadPath })) throw safeError('Invalid Topaz job record.');
     const history = await loadHistory();
     const existing = history.find(row => row.id === jobId && row.upscaledFrom === historyId && row.upscaleMethod === 'topaz');
-    if (existing) { delivered = true; await retireRecoveryOffers(); videoGenEvents.emit('completed', { generationId: jobId, ...existing }); return existing; }
+    if (existing) { entry.cancelable = false; delivered = true; await retireRecoveryOffers(); videoGenEvents.emit('completed', { generationId: jobId, ...existing }); return existing; }
     if (!await hasTopazStaging(preparedId)) throw safeError('Topaz staging ownership is missing; the provider request may still need reconciliation.');
     const key = await topazKey();
     if (topazKeyFingerprint(key) !== params.keyFingerprint) throw safeError('The Topaz credential changed since the estimate; check the provider request before retrying.');
@@ -421,6 +423,7 @@ export async function runVideoUpscale(params) {
     if (await hashTopazFile(path) !== params.sourceDigest) throw safeError('The source changed while the result was being finalized.');
     const result = await withBackupAssetPublication(async () => {
       try {
+        if (entry.cancelRequested) throw safeError('Canceled before publication.');
         await link(finalPath, outputPath);
         ownsOutput = true;
         const candidate = join(PATHS.videoThumbnails, `${jobId}.jpg`);
@@ -430,6 +433,7 @@ export async function runVideoUpscale(params) {
           thumbnail = await generateThumbnail(outputPath, jobId);
           if (!thumbnail) { await unlink(candidate).catch(error => { if (error.code !== 'ENOENT') throw error; }); thumbnailPath = null; }
         }
+        if (entry.cancelRequested) throw safeError('Canceled before publication.');
         const row = buildUpscaleHistoryEntry(item, {
           id: jobId,
           filename: `${jobId}.mp4`,
@@ -446,6 +450,8 @@ export async function runVideoUpscale(params) {
           upscaleRuntime: 'topaz',
           upscaleModel: TOPAZ_MODELS[model],
         });
+        // No await since the last cancel check, so a cancel cannot slip between it and this point.
+        entry.cancelable = false;
         await mutateVideoHistory(rows => { rows.unshift(row); return rows; });
         return row;
       } catch (error) {

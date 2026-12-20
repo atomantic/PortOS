@@ -95,7 +95,7 @@ export default function Banner({
           aria-hidden={iconAriaHidden ? 'true' : undefined}
         />
       ) : null}
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
         {srLabel ? <span className="sr-only">{toneWord}: </span> : null}
         {title ? <div className="font-medium">{title}</div> : null}
         {children}

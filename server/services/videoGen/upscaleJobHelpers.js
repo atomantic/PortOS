@@ -81,10 +81,14 @@ export function publishUpscaledVideo(options) {
   return publishDerivedVideo(options, UPSCALE_PUBLICATION);
 }
 
-/** The caller owns the staged mux. Roll back installed bytes and poster before releasing admission. */
+/**
+ * The caller owns the staged mux. Roll back installed bytes and poster before releasing admission.
+ * `beginPublication` closes cancellation once the history write starts, so a cancel
+ * during that write (or its cleanup) cannot report success for a published row.
+ */
 export async function publishDerivedVideo({
   jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
-  isCanceled, buildFields, formatSuccessLog,
+  isCanceled, buildFields, formatSuccessLog, beginPublication,
 }, { relationField, logLabel, cancelMessage, cancelCode }) {
   const assertActive = () => {
     if (isCanceled()) throw new ServerError(cancelMessage, { status: 499, code: cancelCode });
@@ -105,6 +109,7 @@ export async function publishDerivedVideo({
         id: newId, filename: newFilename, thumbnail, duration, musicVideo, renderStartedAtMs,
         ...buildFields(measured),
       });
+      beginPublication?.();
       await mutateVideoHistory(rows => { rows.unshift(row); return rows; });
       return row;
     } catch (error) {

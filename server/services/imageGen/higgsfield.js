@@ -147,10 +147,7 @@ async function runHiggsfield(job, jobId, {
   const deadline = Date.now() + HIGGSFIELD_IMAGE_TIMEOUT_MS;
   try {
     const signal = entry.controller.signal;
-    if (entry.aborted) {
-      entry.controller.abort();
-      return finalizeCanceled(job, jobId);
-    }
+    if (entry.aborted) return finalizeCanceled(job, jobId);
     // A reviewed edit's snapshot replaces the first input's bytes (assertSnapshotForAdapter).
     const imageUrls = [];
     for (const [index, path] of inputImages.paths.entries()) {

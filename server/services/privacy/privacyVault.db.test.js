@@ -207,9 +207,9 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
     await grantOptOut();
     const record = await vault.createVaultRecord({ type: 'email', label: 'Scan email', value });
     created.push(record.id);
-    const createDraft = (vaultRecordIds, generatedBy = 'privacy-optout') => drafts.createDraft({
+    const createDraft = (vaultRecordIds, generatedBy = 'privacy-optout', text = value) => drafts.createDraft({
       accountId: 'account-example', to: ['broker@example.com'], generatedBy,
-      subject: `Removal request for ${value}`, body: `Please remove ${value}`,
+      subject: `Removal request for ${text}`, body: `Please remove ${text}`,
       privacyMeta: { vaultRecordIds, subjectId: selfSubjectId },
     });
     const queued = await createDraft([record.id]);
@@ -225,7 +225,9 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
     }
     const sentSnapshot = await drafts.getDraft(sent.id);
     expect(sentSnapshot.status).toBe('sent');
-    const otherRecord = await createDraft(['another-record']);
+    const otherRecord = await createDraft(['another-record'], 'privacy-optout', 'unrelated@example.com');
+    // Provenance names another record, but the revoked value is in the text.
+    const textMatch = await createDraft(['another-record']);
     const otherGenerator = await createDraft([record.id], 'privacy-change');
     emitToOperators.mockClear();
 
@@ -237,7 +239,8 @@ describe.skipIf(!runDb)('privacy vault DB round-trip', () => {
     expect(await drafts.listDrafts()).toEqual(expect.arrayContaining([sentSnapshot, otherRecord, otherGenerator]));
     expect(await drafts.getDraft(queued.id)).toBeNull();
     expect(await drafts.getDraft(approved.id)).toBeNull();
-    expect(emitToOperators).toHaveBeenCalledExactlyOnceWith('messages:changed', {});
+    expect(await drafts.getDraft(textMatch.id)).toBeNull();
+    expect(emitToOperators).toHaveBeenCalledWith('messages:changed', {});
 
     const afterWithdrawal = await createDraft([record.id]);
     emitToOperators.mockClear();

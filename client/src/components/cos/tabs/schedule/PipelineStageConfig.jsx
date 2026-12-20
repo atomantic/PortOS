@@ -118,7 +118,7 @@ export default function PipelineStageConfig({ taskType, config, providers, provi
 
   return (
     <div>
-      <h4 className="text-sm font-medium text-gray-400 mb-3">Pipeline Stages</h4>
+      <h3 className="text-sm font-medium text-gray-400 mb-3">Pipeline Stages</h3>
       {needsSecurityModelPolicy && (
         <div className="rounded-lg border border-port-accent-2/30 bg-port-bg/60 px-3 py-3 mb-3">
           <div className="flex items-center justify-between gap-3">

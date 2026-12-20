@@ -423,6 +423,7 @@ async function runFal(job, jobId, {
   const deadline = Date.now() + FAL_IMAGE_TIMEOUT_MS;
   let currentStep = inputPaths.length ? 'input encoding' : 'submit';
   try {
+    if (entry.aborted) return finalizeCanceled(job, jobId);
     const encoded = [];
     // A reviewed edit's snapshot leads (no init image); later inputs are read from disk.
     for (const [index, path] of inputPaths.entries()) encoded.push(await encodeInputImage(path, index === 0 ? reviewedReferenceBytes : null));

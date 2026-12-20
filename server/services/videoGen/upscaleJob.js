@@ -226,7 +226,7 @@ const runUpscaleChild = async ({ jobId, bin, args, runtime, signal, handoffTo })
 };
 
 async function upscaleVideo({
-  jobId, signal, handoffTo, params: {
+  jobId, signal, handoffTo, beginPublication, params: {
     historyId, sourceFilename, runtime, adapterPath, adapterKey, baseModelPath,
     icMinReferences, icMaxReferences, seed, source, alignment, target, musicVideo,
   },
@@ -309,6 +309,7 @@ async function upscaleVideo({
     return await publishUpscaledVideo({
       jobId, newId, newFilename, deliverablePath, item, musicVideo, renderStartedAtMs,
       isCanceled: () => signal.aborted,
+      beginPublication,
       buildFields: measured => ({
         width: measured.width ?? source.width * UPSCALE_SCALE,
         height: measured.height ?? source.height * UPSCALE_SCALE,

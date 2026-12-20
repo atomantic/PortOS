@@ -5,7 +5,7 @@
 import { basename, join } from 'path';
 import { atomicWrite, PATHS, safeJSONParse } from '../../lib/fileUtils.js';
 import { COS_AGENT_ID_RE, COS_ARCHIVE_DATE_RE } from '../../lib/peer/peerSyncValidation.js';
-import { hasStoredPrivacyFacts, redactActivePrivateOutput, redactStoredPrivacyPrompt } from '../../lib/privacyPrompt.js';
+import { hasStoredPrivacyFacts, redactActivePrivateOutput, redactStoredPrivacyPrompt, scrubOutsideStoredNotice } from '../../lib/privacyPrompt.js';
 import { withRuntimeFileTurn } from '../../lib/runtimeFilePublication.js';
 import { invalidateArchivedRecord } from '../cos/cosAgentIndex.js';
 import { scrubAgentRecordings } from '../cos/cosAgentStorage.js';
@@ -34,6 +34,28 @@ function scrubStrings(value, scrubValue) {
   return value;
 }
 
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Free-text record keys that can echo a vault value; ids, paths and branch names stay untouched.
+const AGENT_PROSE_KEYS = ['output', 'result', 'error', 'taskDescription'];
+const AGENT_METADATA_PROSE_KEYS = [
+  'taskSummary', 'simplifySummary', 'taskDescription', 'outputSummary', 'prompt',
+  'taskOutcome', 'auditAssessment', 'error', 'warnings',
+];
+
+// Scrub the named keys of `record` in place and report whether any changed.
+function scrubKeys(record, keys, scrubValue) {
+  let changed = false;
+  if (!record || typeof record !== 'object') return changed;
+  for (const key of keys) {
+    const value = record[key];
+    if (value === undefined || value === null) continue;
+    const cleaned = scrubStrings(value, scrubValue);
+    if (!sameJson(cleaned, value)) { record[key] = cleaned; changed = true; }
+  }
+  return changed;
+}
+
 async function scrubDirectory(directory, scrubValue, privateAgentIds, values) {
   const promptPath = join(directory, 'prompt.txt');
   const prompt = await readArtifact(promptPath);
@@ -56,7 +78,7 @@ async function scrubDirectory(directory, scrubValue, privateAgentIds, values) {
     privateAgentIds.add(basename(directory));
     await scrubAgentRecordings(directory, values);
   }
-  const stored = promptHasFacts ? redactStoredPrivacyPrompt(prompt) : prompt;
+  const stored = promptHasFacts ? scrubOutsideStoredNotice(redactStoredPrivacyPrompt(prompt), scrubValue) : prompt;
   const output = await readArtifact(outputPath);
   const metadataPatch = {};
   if (output !== null) {
@@ -65,9 +87,21 @@ async function scrubDirectory(directory, scrubValue, privateAgentIds, values) {
     const size = Buffer.byteLength(cleaned);
     if (typeof metadata?.outputSize === 'number' && size !== metadata.outputSize) metadataPatch.outputSize = size;
   }
+  // TUI providers keep the complete model answer beside output.txt.
+  const tuiResponsePath = join(directory, 'tui-response.txt');
+  const tuiResponse = await readArtifact(tuiResponsePath);
+  if (tuiResponse !== null) {
+    const cleaned = scrubValue(tuiResponse);
+    if (cleaned !== tuiResponse) await atomicWrite(tuiResponsePath, cleaned);
+  }
   if (previewHasFacts || (promptHasFacts && preview !== null)) {
-    const storedPreview = (promptHasFacts ? stored : redactStoredPrivacyPrompt(preview)).slice(0, 500);
+    const storedPreview = (promptHasFacts ? stored : scrubOutsideStoredNotice(redactStoredPrivacyPrompt(preview), scrubValue)).slice(0, 500);
     if (storedPreview !== preview) metadataPatch.prompt = storedPreview;
+  }
+  // Runs scrubbed without `values` skip the whole-record pass, so cover the failure text here.
+  if (!values && metadata && typeof metadata === 'object') {
+    const failure = { error: metadata.error, errorAnalysis: metadata.errorAnalysis };
+    if (scrubKeys(failure, ['error', 'errorAnalysis'], scrubValue)) Object.assign(metadataPatch, failure);
   }
   if (metadataHasFacts || Object.keys(metadataPatch).length) {
     await atomicWrite(metadataPath, { ...scrubbedMetadata, ...metadataPatch });
@@ -85,21 +119,9 @@ async function scrubStoredAgents(scrubValue) {
   const state = await loadState();
   const changedAgentIds = [];
   for (const [agentId, agent] of Object.entries(state.agents ?? {})) {
-    let changed = false;
-    if (Array.isArray(agent?.output)) {
-      for (const entry of agent.output) {
-        if (typeof entry?.line !== 'string') continue;
-        const cleaned = scrubValue(entry.line);
-        if (cleaned !== entry.line) { entry.line = cleaned; changed = true; }
-      }
-    }
-    for (const key of ['taskSummary', 'simplifySummary']) {
-      const value = agent?.metadata?.[key];
-      if (typeof value !== 'string') continue;
-      const cleaned = scrubValue(value);
-      if (cleaned !== value) { agent.metadata[key] = cleaned; changed = true; }
-    }
-    if (changed) changedAgentIds.push(agentId);
+    if (!agent || typeof agent !== 'object') continue;
+    const changed = scrubKeys(agent, AGENT_PROSE_KEYS, scrubValue);
+    if (scrubKeys(agent.metadata, AGENT_METADATA_PROSE_KEYS, scrubValue) || changed) changedAgentIds.push(agentId);
   }
   if (changedAgentIds.length) await saveState(state, { changedAgentIds });
 }

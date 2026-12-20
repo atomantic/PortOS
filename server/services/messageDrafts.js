@@ -406,8 +406,13 @@ export async function erasePrivacyDrafts(predicate, {
  * that predate `privacyMeta` and tagged ones whose meta names no vault record
  * (opt-out drafts disclose several fields). Mirrors
  * privacyPromptScrub: whole-token match, `[redacted]` replacement.
+ * `generatedBy` limits which draft kinds are touched. `onlyUnsent` (a scan
+ * revocation) deletes matching unsent drafts, redacts send-locked ones and
+ * leaves settled sent drafts alone, like erasePrivacyDrafts.
  */
-export async function scrubLegacyPrivacyDraftValues(values, { optOutRecipient } = {}) {
+export async function scrubLegacyPrivacyDraftValues(values, {
+  onlyUnsent = false, generatedBy = PRIVACY_GENERATORS, optOutRecipient,
+} = {}) {
   const needles = [...new Set((values || []).filter(v => typeof v === 'string' && v.trim()))];
   if (needles.length === 0) return 0;
   const alternatives = needles.sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
@@ -415,6 +420,7 @@ export async function scrubLegacyPrivacyDraftValues(values, { optOutRecipient } 
   return queueWrite(async () => {
     const drafts = await loadDrafts({ ensure: false });
     let changed = 0;
+    const deleted = new Set();
     const scrub = value => typeof value === 'string' ? value.replace(pattern, '[redacted]') : value;
     // An edited recipient can carry the erased value. Remove matching
     // addresses altogether because partial redaction leaves an invalid target.
@@ -423,13 +429,18 @@ export async function scrubLegacyPrivacyDraftValues(values, { optOutRecipient } 
       return scrub(recipients) === recipients ? recipients : [];
     };
     for (const [index, d] of drafts.entries()) {
-      if (d.privacyErased || !isPrivacyDraft(d)) continue;
+      if (d.privacyErased || !isPrivacyDraft(d) || !generatedBy.includes(d.generatedBy)) continue;
       const body = scrub(d.body);
       const subject = scrub(d.subject);
       const to = scrubRecipients(d.to);
       const cc = scrubRecipients(d.cc);
       if (body === d.body && subject === d.subject && isDeepStrictEqual(to, d.to) && isDeepStrictEqual(cc, d.cc)) continue;
+      if (onlyUnsent && !UNSENT_STATUSES.includes(d.status) && !isSendLocked(d)) continue;
       changed += 1;
+      if (onlyUnsent && UNSENT_STATUSES.includes(d.status)) {
+        deleted.add(d.id);
+        continue;
+      }
       if (isSendLocked(d) || (d.generatedBy === 'privacy-optout' && d.status === 'sent')) {
         drafts[index] = erasedPrivacyDraft(d, optOutRecipient?.(d));
         continue;
@@ -438,7 +449,7 @@ export async function scrubLegacyPrivacyDraftValues(values, { optOutRecipient } 
       d.updatedAt = new Date().toISOString();
       if (d.status === 'approved') d.status = 'draft';
     }
-    if (changed) await saveDrafts(drafts);
+    if (changed) await saveDrafts(deleted.size ? drafts.filter(d => !deleted.has(d.id)) : drafts);
     return changed;
   });
 }

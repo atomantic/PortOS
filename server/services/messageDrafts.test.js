@@ -213,6 +213,23 @@ describe('privacy draft erasure (#17233)', () => {
     expect(stored().find(d => d.id === 'sent').body).toBe('Name: Alex Example');
   });
 
+  it('onlyUnsent scrub deletes matching queued opt-outs and leaves other kinds and sent drafts untouched', async () => {
+    const leaky = { privacyMeta: undefined, body: 'Listing: https://broker.example/Alex-Example/OR' };
+    seed([
+      priv('queued', 'approved', leaky), priv('failed', 'failed', leaky),
+      priv('sent', 'sent', leaky), priv('chg', 'draft', { ...leaky, generatedBy: 'privacy-change' }),
+      priv('clean', 'draft', { privacyMeta: undefined, body: 'Name: Someone Else' }),
+      priv('unknown', 'delivery_unknown', { ...leaky, sendAttemptId: attempt.id, sendAttempts: [attempt] }),
+    ]);
+    const changed = await scrubLegacyPrivacyDraftValues(['Alex-Example'], { onlyUnsent: true, generatedBy: ['privacy-optout'] });
+    expect(changed).toBe(3);
+    const left = Object.fromEntries(stored().map(d => [d.id, d]));
+    expect(Object.keys(left).sort()).toEqual(['chg', 'clean', 'sent', 'unknown']);
+    expect(left.sent.body).toBe(leaky.body);
+    expect(left.chg.body).toBe(leaky.body);
+    expect(left.unknown).toMatchObject({ privacyErased: true, body: PRIVACY_DRAFT_REDACTION_NOTICE });
+  });
+
   it('scrubs revoked values from legacy untagged privacy drafts only on whole-token matches', async () => {
     seed([
       priv('legacy', 'draft', { privacyMeta: undefined, body: 'Name: Alex Example, Alex Examples Jr' }),

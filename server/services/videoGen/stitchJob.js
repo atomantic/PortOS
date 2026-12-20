@@ -44,7 +44,8 @@ const runner = createDerivedJobRunner({
   label: 'Video stitch',
   events: videoGenEvents,
   started: (id, { videoIds }) => ({ id, stitchedFrom: videoIds, etaMs: null }),
-  run: ({ jobId, params: { videoIds }, signal }) => stitchVideos(videoIds, { id: jobId, signal }),
+  run: ({ jobId, params: { videoIds }, signal, beginPublication }) =>
+    stitchVideos(videoIds, { id: jobId, signal, beginPublication }),
 });
 
 export const { cancel } = runner;

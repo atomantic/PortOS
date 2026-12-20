@@ -949,6 +949,21 @@ describe('standalone lip-sync take', () => {
 });
 
 describe('videoGen/fal — cancel input transfer and submission', () => {
+  it('reads, strips and uploads nothing when canceled while the job is still preparing', async () => {
+    const frame = join(TEST_ROOT, 'frame.png');
+    const audio = join(TEST_ROOT, 'voice.wav');
+    await Promise.all([writeFile(frame, 'png'), writeFile(audio, 'wav')]);
+    vi.stubGlobal('fetch', vi.fn());
+    ffmpeg.stripMediaContainerMetadata.mockClear();
+    const jobId = 'preamble-cancel-inputs-videoGen-fal';
+    const pending = fal.generateVideo({ apiKey: 'test-key', modelId: 'fal-ai/bytedance/omnihuman/v1.5', jobId, sourceImagePath: frame, audioFilePath: audio });
+    expect(fal.cancel(jobId)).toBe('pending');
+    await pending;
+    expect(await waitForTerminal(jobId)).toMatchObject({ type: 'failed', error: 'Canceled' });
+    expect(ffmpeg.stripMediaContainerMetadata).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each(['hosted upload', 'queue submission'])('aborts requests during %s', async (phase) => {
     const hosted = phase === 'hosted upload';
     const modelId = hosted ? 'fal-ai/bytedance/omnihuman/v1.5' : 'fal-ai/x';

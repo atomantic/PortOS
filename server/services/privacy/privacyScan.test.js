@@ -26,7 +26,7 @@ vi.mock('./privacySubjects.js', () => ({
 }));
 
 const {
-  buildSearchVectors, fillSearchUrl, classifyScanResult, scanBroker, runScanPass,
+  buildSearchVectors, fillSearchUrl, classifyScanResult, scanBroker, probeBroker, runScanPass,
 } = await import('./privacyScan.js');
 const brokers = await import('./privacyBrokers.js');
 
@@ -159,6 +159,18 @@ describe('scanBroker — classify → record wiring', () => {
     const res = await scanBroker(broker, vectors, { fetchImpl, urlSafe: async () => true });
     expect(brokers.recordScanVerdict).toHaveBeenCalledWith('spokeo', 'found', expect.objectContaining({ found: true }));
     expect(res.state).toBe('found');
+  });
+
+  it('records the vault records behind a found listing URL, and none when nothing is listed', async () => {
+    const sourced = { ...vectors, sources: [{ id: 'name-1', version: '1' }, { id: 'addr-1', version: '2' }] };
+    const found = await probeBroker(broker, sourced, {
+      fetchImpl: async () => ({ status: 200, text: async () => 'Found: Jane Q Doe in Portland, OR — full profile' }), urlSafe: async () => true,
+    });
+    expect(found.evidence).toMatchObject({ listing_urls: ['https://b.example/Jane-Doe/OR'], source_record_ids: ['name-1', 'addr-1'] });
+    const walled = await probeBroker(broker, sourced, {
+      fetchImpl: async () => ({ status: 403, text: async () => 'Access denied' }), browserFetch: async () => null, urlSafe: async () => true,
+    });
+    expect(walled.evidence).toMatchObject({ listing_urls: [], source_record_ids: [] });
   });
 
   it('skips a broker with no search URL (blind-scan not possible here)', async () => {

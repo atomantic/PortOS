@@ -49,8 +49,8 @@ const runner = createDerivedJobRunner({
   label: 'Vertical export',
   events: videoGenEvents,
   started: (id, { historyId }) => ({ id, verticalFrom: historyId, etaMs: null }),
-  run: ({ jobId, params: { historyId, ratio }, signal }) =>
-    verticalReframeHistoryItem(historyId, ratio, { id: jobId, signal }),
+  run: ({ jobId, params: { historyId, ratio }, signal, beginPublication }) =>
+    verticalReframeHistoryItem(historyId, ratio, { id: jobId, signal, beginPublication }),
 });
 
 export const { cancel } = runner;

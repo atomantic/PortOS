@@ -445,6 +445,8 @@ async function runFalVideo(job, jobId, {
   const { signal } = entry.controller;
   const deadline = Date.now() + FAL_RENDER_TIMEOUT_MS;
   try {
+    // Canceled while preparing: read, strip and upload nothing.
+    if (entry.aborted) return finishFailure('Canceled');
     // A Music Video clip's frames are cropped to its project's aspect, since
     // most routes size the output canvas from the start frame (falFrameAspect.js).
     const frame = sourceImagePath ? await frameDataUriAtAspect(sourceImagePath, frameAspect) : null;

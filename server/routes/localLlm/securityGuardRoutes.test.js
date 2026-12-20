@@ -10,7 +10,8 @@ import {
   removeModelAbuseGuardCandidate,
 } from '../../services/modelAbuseGuardCandidate.js';
 import { readModelAbuseGuardShadowStats } from '../../services/modelAbuseGuardShadow.js';
-import { installModelAbuseGuard, runModelAbuseScan } from '../../services/modelAbuseGuard.js';
+import { getModelAbuseGuardStatus, installModelAbuseGuard, runModelAbuseScan } from '../../services/modelAbuseGuard.js';
+import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import securityGuardRoutes from './securityGuardRoutes.js';
 
 // asyncHandler emits to errorEvents on every route failure when `io` is set;
@@ -30,11 +31,19 @@ vi.mock('../../services/modelAbuseGuardCandidate.js', () => ({
   removeModelAbuseGuardCandidate: vi.fn(),
 }));
 vi.mock('../../services/modelAbuseGuardShadow.js', () => ({ readModelAbuseGuardShadowStats: vi.fn() }));
+vi.mock('../../services/untrustedContent.js', () => ({ getContributionAssessmentReadiness: vi.fn(async () => ({ ready: false })) }));
 
-function makeApp(emit = vi.fn()) {
+const operator = { enabled: true, authenticated: true, method: 'session' };
+const peer = { ...operator, method: 'peer' };
+
+function makeApp(emit = vi.fn(), auth) {
   const app = express();
   app.use(express.json());
   app.set('io', recordingOperatorIo(emit));
+  app.use((req, _res, next) => {
+    req.portosAuthContext = auth;
+    next();
+  });
   app.use('/api/local-llm', securityGuardRoutes);
   app.use(errorMiddleware);
   return { app, emit };
@@ -152,5 +161,70 @@ describe('shadow guard candidate routes (#21704)', () => {
     const busy = await request(app).delete('/api/local-llm/security-guard/candidate');
     expect(busy.status).toBe(409);
     expect(busy.body).toMatchObject({ code: 'guard-candidate-busy', error: 'The candidate is being installed. Cancel the install before removing it.' });
+  });
+});
+
+// Open status reads must not let a non-operator caller make the server spawn a
+// fresh Python probe per request (#24184); only the operator forces a live probe.
+describe.each([
+  ['/api/local-llm/security-guard/status', getModelAbuseGuardStatus],
+  ['/api/local-llm/security-guard/candidate/status', getModelAbuseGuardCandidateStatus],
+])('GET %s reuses the cached probe for non-operators only', (path, readStatus) => {
+  it.each([
+    ['an operator session', operator, false],
+    ['a peer credential', peer, true],
+    ['an unauthenticated caller', undefined, true],
+  ])('for %s', async (_label, auth, reuseProbe) => {
+    readStatus.mockResolvedValue(absent);
+    const res = await request(makeApp(vi.fn(), auth).app).get(path);
+    expect(res.status).toBe(200);
+    expect(readStatus).toHaveBeenCalledExactlyOnceWith({ reuseProbe });
+  });
+});
+
+describe('POST /api/local-llm/security-guard/install', () => {
+  it('forwards installer events to operators under the security-guard scope', async () => {
+    const result = { ok: true, ready: true };
+    installModelAbuseGuard.mockImplementationOnce(async ({ onEvent }) => {
+      onEvent({ event: 'stage', message: 'Verifying the classifier…', stage: 'self-test' });
+      return result;
+    });
+    const { app, emit } = makeApp();
+    const res = await request(app).post('/api/local-llm/security-guard/install').send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(result);
+    expect(emit).toHaveBeenCalledExactlyOnceWith('localLlm:progress', {
+      event: 'stage', message: 'Verifying the classifier…', scope: 'security-guard', stage: 'self-test',
+    });
+  });
+
+  it.each([
+    ['security-guard-huggingface-token-required', 'Add a Hugging Face read token before installing Prompt Guard.'],
+    ['security-guard-huggingface-access-required', 'Hugging Face has not granted Prompt Guard access yet. Submit the usage request on its model card, then retry.'],
+    ['security-guard-python-unavailable', 'Install Python 3.11 or newer on this machine, restart PortOS if needed to detect it, then refresh Abuse Guard status.'],
+    ['security-guard-self-test-failed', `Prompt Guard could not complete its local verification. Repair the dedicated runtime from ${ABUSE_GUARD_PAGE_BREADCRUMB} before retrying.`],
+    ['security-guard-runtime-install-failed', `Classifier package installation failed. Check internet access and Python compatibility, then retry from ${ABUSE_GUARD_PAGE_BREADCRUMB}.`],
+    ['security-guard-unmapped-example', 'security-guard-unmapped-example'],
+    [undefined, 'security-guard-install-failed'],
+  ])('reports %s as a 502 and tells operators', async (code, message) => {
+    installModelAbuseGuard.mockResolvedValueOnce({ ok: false, code });
+    const { app, emit } = makeApp();
+    const res = await request(app).post('/api/local-llm/security-guard/install').send({});
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({ error: message, code: code ?? 'security-guard-install-failed' });
+    expect(emit).toHaveBeenCalledWith('localLlm:progress', { event: 'error', message, scope: 'security-guard', stage: undefined });
+  });
+
+  it('appends the diagnostic message and repair action and reports the failed stage', async () => {
+    installModelAbuseGuard.mockResolvedValueOnce({
+      ok: false, code: 'security-guard-runtime-install-failed',
+      diagnostic: { stage: 'packages', message: 'A package index was unreachable.', action: 'Check the network and retry.' },
+    });
+    const { app, emit } = makeApp();
+    const res = await request(app).post('/api/local-llm/security-guard/install').send({});
+    const message = `Classifier package installation failed. Check internet access and Python compatibility, then retry from ${ABUSE_GUARD_PAGE_BREADCRUMB}. A package index was unreachable. Check the network and retry.`;
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({ error: message, code: 'security-guard-runtime-install-failed' });
+    expect(emit).toHaveBeenCalledWith('localLlm:progress', { event: 'error', message, scope: 'security-guard', stage: 'packages' });
   });
 });

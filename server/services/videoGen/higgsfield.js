@@ -157,6 +157,8 @@ async function runHiggsfieldVideo(job, jobId, {
   const deadline = Date.now() + HIGGSFIELD_RENDER_TIMEOUT_MS;
   try {
     const signal = entry.controller.signal;
+    // Canceled while preparing: crop and upload nothing.
+    if (entry.aborted) return finishFailure('Canceled');
     const start = sourceImagePath ? await uploadFrame({ apiKey, path: sourceImagePath, aspect: frameAspect, signal }) : null;
     const end = lastImagePath ? await uploadFrame({ apiKey, path: lastImagePath, aspect: frameAspect, signal }) : null;
     if (start?.conformed || end?.conformed) {
