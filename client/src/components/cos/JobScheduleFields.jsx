@@ -1,4 +1,5 @@
 import CronSchedulePicker from '../CronSchedulePicker';
+import { formatDurationMs } from '../../lib/formatters';
 import ScheduleAnchorSelect from './ScheduleAnchorSelect';
 import { DEFAULT_CRON, buildCronFromRecurrence, JOB_INTERVAL_OPTIONS as INTERVAL_OPTIONS, ON_DEMAND_INTERVAL, scheduleAnchorKindForInterval } from '../../lib/cronHelpers';
 
@@ -25,6 +26,8 @@ export function normalizeJobSchedule(formData) {
     payload.scheduledTime = payload.scheduledTime || null;
     if (!payload.scheduledTime) payload.scheduleAnchor = null;
   }
+  // A custom duration only belongs to the custom cadence.
+  if (payload.interval !== 'custom') delete payload.intervalMs;
   delete payload.scheduleMode;
   return payload;
 }
@@ -86,6 +89,9 @@ export function ScheduleFields({ data, onChange, timezone }) {
             }}
             className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
           >
+            {data.interval === 'custom' && (
+              <option value="custom">Custom ({data.intervalMs ? formatDurationMs(data.intervalMs) : 'unset'})</option>
+            )}
             {INTERVAL_OPTIONS.map(opt => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
