@@ -1,4 +1,4 @@
-/** Serialize a frame-aligned rough cut as portable OpenTimelineIO JSON. */
+/** Serialize a frame-aligned cut (Music Video rough cut or Film) as portable OpenTimelineIO JSON. */
 
 const rational = (value, rate) => ({ OTIO_SCHEMA: 'RationalTime.1', value, rate });
 const range = (start, frames, fps) => ({
@@ -38,22 +38,29 @@ function clip({ label, target, sourceStart = 0, frames, availableFrames, mediaFp
   };
 }
 
-export function buildOtioTimeline({ fps, segments, markers, coldOpenFrames, audioFrames }) {
+/** One audio track: its clips in order, each placed `startFrame` into the timeline and read from `sourceStart` frames into its file. */
+function audioTrack({ name, clips }, fps) {
+  let cursor = 0;
+  const children = clips.flatMap(({ startFrame = 0, gapLabel = 'Gap', ...entry }) => {
+    const lead = startFrame > cursor ? [gap(gapLabel, startFrame - cursor, fps)] : [];
+    cursor = Math.max(cursor, startFrame) + entry.frames;
+    return [...lead, clip(entry, fps)];
+  });
+  return track(name, 'Audio', children);
+}
+
+export function buildOtioTimeline({ name, fps, segments, markers, audioTracks }) {
   const video = segments.map(segment => segment.target
     ? clip(segment, fps)
     : gap(segment.label, segment.frames, fps));
-  const audio = [
-    ...(coldOpenFrames > 0 ? [gap('Cold open silence', coldOpenFrames, fps)] : []),
-    clip({ label: 'Song master', target: 'media/song-master.wav', frames: audioFrames, availableFrames: audioFrames }, fps),
-  ];
   return {
-    ...named('Timeline.1', 'Music video rough cut'),
+    ...named('Timeline.1', name),
     global_start_time: rational(0, fps),
     tracks: {
       ...item('Stack.1', 'Tracks', null),
       children: [
         track('V1', 'Video', video, markers.map(entry => marker(entry, fps))),
-        track('A1', 'Audio', audio),
+        ...audioTracks.map(entry => audioTrack(entry, fps)),
       ],
     },
   };

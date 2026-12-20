@@ -33,6 +33,7 @@ import {
   jobsPageSchema,
   exportParamsSchema,
   projectPageSchema,
+  projectListSchema,
   revisionParamsSchema,
   soundtrackSchema,
   revisionBodySchema,
@@ -156,7 +157,7 @@ router.delete('/jobs/:id', asyncHandler(async (req, res) => {
 }));
 
 router.get('/projects', asyncHandler(async (req, res) => {
-  res.json(await listProductionProjects(validateRequest(projectPageSchema, req.query)));
+  res.json(await listProductionProjects(validateRequest(projectListSchema, req.query)));
 }));
 router.post('/projects', asyncHandler(async (req, res) => {
   res.status(201).json(await createProductionProject(validateRequest(codeAnimationProjectSchema, req.body)));

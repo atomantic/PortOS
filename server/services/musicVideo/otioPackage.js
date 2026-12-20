@@ -8,9 +8,18 @@ import { FFMPEG_SCAN_TIMEOUT_MS, probeFrameCount, runFfmpegProcess } from '../..
 import { ServerError } from '../../lib/errorHandler.js';
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { streamStoredZip } from '../../lib/streamingZip.js';
-import { buildOtioTimeline } from '../../lib/musicVideo/otioExport.js';
+import { buildOtioTimeline } from '../../lib/video/otioExport.js';
 import { buildMusicVideoFfmpegArgs } from './render/renderFfmpegArgs.js';
 import { OTIO_INPUT_OPTIONS } from './otioPlan.js';
+
+/** The Music Video cut: its song master sits after any cold-open silence on A1. */
+const musicVideoTimelineArgs = ({ fps, segments, markers, coldOpenFrames, audioFrames }) => ({
+  name: 'Music video rough cut', fps, segments, markers,
+  audioTracks: [{ name: 'A1', clips: [{
+    label: 'Song master', target: 'media/song-master.wav', frames: audioFrames, availableFrames: audioFrames,
+    startFrame: coldOpenFrames, gapLabel: 'Cold open silence',
+  }] }],
+});
 
 const STRIP_METADATA = ['-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1'];
 async function renderCard(text, color, { width, height }, path) {
@@ -67,7 +76,7 @@ export async function writeOtioPackage(plan, archive, dir, { signal, onProgress 
   const total = 1 + plan.sources.size + plan.segments.filter(segment => segment.clip).length;
   let completed = 0;
   async function* entries() {
-    yield { name: 'content.otio', data: JSON.stringify(buildOtioTimeline(plan), null, 2) };
+    yield { name: 'content.otio', data: JSON.stringify(buildOtioTimeline(musicVideoTimelineArgs(plan)), null, 2) };
     yield { name: 'export-report.json', data: JSON.stringify(plan.report, null, 2) };
     const audio = join(dir, 'song-master.wav');
     onProgress({ stage: 'Preparing the stereo song master', completed, total });

@@ -133,6 +133,12 @@ export const projectPageSchema = z.object({
   cursor: z.string().min(1).max(512).regex(/^[A-Za-z0-9_-]+$/).optional(),
 }).strict();
 
+// The project list also filters by kind and can sort by last edit. That sort is a bounded head, so a cursor is refused.
+export const projectListSchema = projectPageSchema.extend({
+  kind: z.enum(['film', 'package']).optional(),
+  sort: z.enum(['updated']).optional(),
+}).refine((query) => !(query.sort && query.cursor), { message: 'sort cannot be combined with a cursor', path: ['cursor'] });
+
 export const revisionParamsSchema = exportParamsSchema.extend({ revisionId: z.string().uuid() });
 
 export const soundtrackSchema = z.object({
