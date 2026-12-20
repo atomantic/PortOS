@@ -18,7 +18,9 @@ const SLOTS = ['soundtrack', 'finishing', 'previz'];
 const PARTS = new Set(['body', 'meta', ...SLOTS]);
 // Renders skipped by one batch arrive as separate events; one toast covers those within this window.
 const SKIP_TOAST_MS = 400;
-const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle'];
+const META_FIELDS = ['title', 'status', 'kind', 'folderId', 'imageStyle', 'releaseUrl'];
+// Absent on a fresh copy means cleared (the server deletes them); the rest always arrive.
+const CLEARABLE_FIELDS = new Set(['folderId', 'imageStyle', 'releaseUrl']);
 
 /** Replace the named slots of the matching draft(s) with the fresh copy; a null draftId means every draft. */
 const mergeSlots = (current, fresh, slots, draftId) => ({
@@ -47,8 +49,8 @@ export default function useFilmWorkSync({ work, onChange, draft, renaming, onTex
       change((previous) => mergeSlots(previous, fresh, part === 'all' ? SLOTS : [part], target));
     }
     if (part === 'meta' || part === 'all') {
-      const fields = META_FIELDS.filter((field) => fresh[field] !== undefined && !(field === 'title' && renamingNow));
-      change((previous) => ({ ...previous, ...Object.fromEntries(fields.map((field) => [field, fresh[field]])) }));
+      const fields = META_FIELDS.filter((field) => (fresh[field] !== undefined || CLEARABLE_FIELDS.has(field)) && !(field === 'title' && renamingNow));
+      change((previous) => ({ ...previous, ...Object.fromEntries(fields.map((field) => [field, fresh[field] ?? undefined])) }));
     }
     if (part !== 'body' && part !== 'all') return;
     const sameText = fresh.activeDraftVersionId === current.activeDraftVersionId && (fresh.activeDraftBody ?? '') === editor.savedBodyRef.current;

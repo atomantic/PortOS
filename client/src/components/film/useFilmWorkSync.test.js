@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import useFilmWorkSync from './useFilmWorkSync.js';
 
 const socketListeners = vi.hoisted(() => new Map());
@@ -39,5 +39,35 @@ describe('useFilmWorkSync take-skipped', () => {
     push({ workId: 'other', part: 'take-skipped', shotId: 'pier', reason: 'inactive' });
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
     expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('useFilmWorkSync metadata merge', () => {
+  afterEach(() => socketListeners.clear());
+
+  it('applies releaseUrl and clears optional fields the server no longer has', async () => {
+    const { getWritersRoomWork } = await import('../../services/apiWritersRoom');
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'example', activeDraftVersionId: 'one', title: 'New', status: 'drafting', kind: 'film' });
+    const onChange = vi.fn();
+    renderHook(() => useFilmWorkSync({ work, onChange, draft, renaming: false, onTextApplied: vi.fn() }));
+    push({ part: 'meta' });
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const previous = { id: 'example', title: 'Old', releaseUrl: 'https://example.com/film', folderId: 'f1', imageStyle: 'ink' };
+    const next = onChange.mock.calls.reduce((state, [updater]) => updater(state), previous);
+    expect(next.title).toBe('New');
+    expect(next.releaseUrl).toBeUndefined();
+    expect(next.folderId).toBeUndefined();
+    expect(next.imageStyle).toBeUndefined();
+  });
+
+  it('adopts a newly set releaseUrl', async () => {
+    const { getWritersRoomWork } = await import('../../services/apiWritersRoom');
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'example', activeDraftVersionId: 'one', releaseUrl: 'https://example.com/out' });
+    const onChange = vi.fn();
+    renderHook(() => useFilmWorkSync({ work, onChange, draft, renaming: false, onTextApplied: vi.fn() }));
+    push({ part: 'meta' });
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const next = onChange.mock.calls.reduce((state, [updater]) => updater(state), { id: 'example' });
+    expect(next.releaseUrl).toBe('https://example.com/out');
   });
 });

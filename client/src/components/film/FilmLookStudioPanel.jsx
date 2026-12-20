@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Aperture } from '../icons';
 import FilmLookStudio from '../media/FilmLookStudio.jsx';
+import FilmSaveError from './FilmSaveError.jsx';
 import ShotFilmLook from '../musicVideo/shot/ShotFilmLook.jsx';
 import useFilmLookPresets from '../../hooks/useFilmLookPresets.js';
 import { FRAME_ASPECTS, FRAME_HEIGHTS, frameSize } from '../../../../server/lib/film/filmFrame.js';
@@ -53,6 +54,8 @@ export default function FilmLookStudioPanel({ project, shot, posters, playheadFr
           {on ? 'Active on film' : 'Clean'}
         </span>
       </div>
+
+      <FilmSaveError label="Finishing" error={finishing.error} onRetry={finishing.retry} />
 
       {!finishing.available && (
         <p className="rounded border border-port-border bg-port-bg/60 px-2 py-1.5 text-[11px] text-port-text-muted">

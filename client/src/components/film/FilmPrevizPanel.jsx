@@ -5,6 +5,7 @@ import { plural } from '../../lib/formatters.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { PREVIZ_PAWN_COLORS } from '../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
 import { FILM_PREVIZ_LIMITS, FILM_PREVIZ_POSES, FILM_PREVIZ_SETS } from '../../../../server/lib/film/filmPrevizVocabulary.js';
+import FilmSaveError from './FilmSaveError.jsx';
 import {
   FILM_PREVIZ_BUILTIN_SETS, buildFilmPreviz, defaultFilmPrevizShot, filmPrevizInstanceNames, filmPrevizSet, keyFilmBlocking, keyFilmCamera,
   newFilmPrevizInstanceId, pruneFilmPrevizShots, relinkFilmPrevizShot, sampleFilmBlocking, sampleFilmCamera,
@@ -344,7 +345,7 @@ function RelinkBlocking({ ids, onRelink }) {
   );
 }
 
-export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, loop, onToggleLoop }) {
+export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, catalog, problems, at, frameCamera, commit, available, busy, error, onRetry, loop, onToggleLoop }) {
   if (!available) return <p className="text-xs text-port-text-muted">Save the screenplay to block its shots in 3D.</p>;
   const blockedCount = [...stableIds].filter((id) => Object.hasOwn(previz.shots, id)).length;
   const names = filmPrevizInstanceNames(previz.cast);
@@ -363,6 +364,7 @@ export default function FilmPrevizPanel({ scenes, stableIds, scene, previz, cata
         <button type="button" className={`port-studio-btn ${loop ? 'port-studio-btn-primary' : ''}`} aria-pressed={loop} onClick={onToggleLoop}>Loop shot</button>
         {catalog.status === 'loading' && <span className={label}>Reading the linked cast…</span>}
       </div>
+      <FilmSaveError label="Blocking" error={error} onRetry={onRetry} />
       <Problems problems={problems} catalog={catalog} scenes={scenes} commit={commit} />
       <CastList cast={previz.cast} names={names} catalog={catalog} commit={commit} retainedCastIds={retainedCastIds} />
       {scene && (

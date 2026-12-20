@@ -422,6 +422,8 @@ export default function FilmWorkspace({
             commit={previz.commit}
             available={previz.available && !dirty}
             busy={previz.busy}
+            error={previz.error}
+            onRetry={previz.retry}
             loop={loopShot}
             onToggleLoop={() => setLoopShot((on) => !on)}
           />

@@ -22,8 +22,14 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
   // `{ lineCount, overruns }` after a render, `{ error, speakers }` after a refusal.
   const [voiceReport, setVoiceReport] = useState(null);
   const mounted = useMounted();
+  // A report belongs to the draft it was rendered for.
+  const [reportDraftId, setReportDraftId] = useState(draftId);
+  if (reportDraftId !== draftId) {
+    setReportDraftId(draftId);
+    setVoiceReport(null);
+  }
   // A body carries `voices` only once they are edited, so a track edit leaves the saved voices alone.
-  const { pending, commit, retry, error } = useDraftSlotSave({
+  const { pending, inFlight, commit, retry, error } = useDraftSlotSave({
     work, draftId, slot: 'soundtrack', baseRevision: stored?.revision, label: 'Soundtrack', onChange, onConflict,
     save: ({ draftId: id, body, baseRevision }) => saveWritersRoomSoundtrack(work.id, id, {
       tracks: body.tracks, ...(body.voices ? { voices: body.voices } : {}), baseRevision,
@@ -96,6 +102,7 @@ export default function useFilmSoundtrack({ work, onChange, onConflict }) {
     error,
     retry,
     busy: uploading || rendering || pending !== null,
+    inFlight: uploading || rendering || inFlight,
     bind,
     upload,
     setVoice,
