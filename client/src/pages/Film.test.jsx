@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
@@ -174,6 +174,89 @@ describe('Film', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
     expect(saveWritersRoomDraft).toHaveBeenLastCalledWith('example', changed, { silent: true, baseDraft });
     await screen.findByText('Saved in Writers Room');
+  });
+
+  describe('a take change with the shot script editor open', () => {
+    const baseDraft = { id: 'one', contentHash: 'a'.repeat(64) };
+    const reordered = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]\n[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE pier.png | Frame]]');
+    const typed = (body) => body.replace('My return.', 'My return!');
+
+    // Script beside the stage and the takes, so each stays visible while the shot editor is open.
+    beforeEach(() => {
+      vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: () => 'blob:local', revokeObjectURL: () => {} }));
+      saveWritersRoomDraft.mockClear();
+      const tree = createDockSplit('root', 'row', [
+        createDockPane('split-script', ['script'], 'script'),
+        createDockSplit('split-side', 'col', [
+          createDockPane('split-stage', ['stage'], 'stage'),
+          createDockPane('split-takes', ['takes'], 'takes'),
+        ], [0.5, 0.5]),
+      ], [0.5, 0.5]);
+      localStorage.setItem('portos.dock.film-studio.v1', JSON.stringify({ tree, presetId: null }));
+    });
+    afterEach(() => {
+      localStorage.removeItem('portos.dock.film-studio.v1');
+      vi.unstubAllGlobals();
+    });
+
+    async function openShotEditor() {
+      getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [baseDraft] });
+      open('/film/example/shot/pier');
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit shot pier' }));
+      return screen.getByLabelText('Shot pier text');
+    }
+    const typeOne = (field) => fireEvent.change(field, { target: { value: field.value.replace('My return.', 'My return!') } });
+    async function savedBody() {
+      saveWritersRoomDraft.mockResolvedValueOnce({ ...draft });
+      fireEvent.click(screen.getByRole('button', { name: 'Done editing' }));
+      await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalled());
+      return saveWritersRoomDraft.mock.calls.at(-1)[1];
+    }
+
+    it('keeps "Use as default" when the next keystroke lands in the open editor', async () => {
+      const field = await openShotEditor();
+      fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Use as default' }));
+      expect(screen.getByLabelText('Shot pier text')).toBe(field);
+      typeOne(field);
+      expect(await savedBody()).toBe(typed(reordered));
+    });
+
+    it('keeps "Keep this take" when the next keystroke lands in the open editor', async () => {
+      const field = await openShotEditor();
+      const clip = new File(['x'], 'rehearsal.mp4', { type: 'video/mp4' });
+      fireEvent.change(screen.getByLabelText('Try frames or clips'), { target: { files: [clip] } });
+      uploadGalleryVideo.mockResolvedValueOnce({ id: 'upload-1234ab56', filename: 'upload-1234ab56.mp4' });
+      fireEvent.click(screen.getByRole('button', { name: 'Keep this take' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Keep this take' })).not.toBeInTheDocument());
+      expect(screen.getByLabelText('Shot pier text')).toBe(field);
+      typeOne(field);
+      const kept = draft.activeDraftBody.replace('[[TAKE test.mp4 | Motion]]', '[[TAKE test.mp4 | Motion]]\n[[TAKE upload-1234ab56.mp4 | rehearsal.mp4]]');
+      expect(await savedBody()).toBe(typed(kept));
+    });
+
+    it('keeps "Use in draft" from the takes dialog when the next keystroke lands in the open editor', async () => {
+      const field = await openShotEditor();
+      fireEvent.click(screen.getByRole('button', { name: 'Shot editor' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Shot editor' }));
+      fireEvent.click(dialog.getByRole('button', { name: /Clips · 1/ }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Use in draft' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+      expect(screen.getByLabelText('Shot pier text')).toBe(field);
+      typeOne(field);
+      expect(await savedBody()).toBe(typed(reordered));
+    });
+
+    it('keeps text typed before the take change and never remounts the editor for typing alone', async () => {
+      const field = await openShotEditor();
+      typeOne(field);
+      expect(screen.getByLabelText('Shot pier text')).toBe(field);
+      fireEvent.change(screen.getByLabelText('Take'), { target: { value: '1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Use as default' }));
+      expect(screen.getByLabelText('Shot pier text')).toHaveValue(field.value);
+      expect(field.value).toContain('My return!');
+      expect(await savedBody()).toBe(typed(reordered));
+    });
   });
 
   it('keeps a local audition in the gallery as a TAKE note and carries auditions and narration through New version but not a version switch', async () => {
