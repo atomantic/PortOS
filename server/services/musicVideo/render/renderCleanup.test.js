@@ -62,6 +62,7 @@ const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
 const { createProject, updateProject } = await import('../projects/projects.js');
 const { listBoards } = await import('../../moodBoard/db.js');
 const loomStore = await import('../../fableLoom/store.js');
+const { SEEKED_RENDERERS } = await import('../seekedRenderers.js');
 afterAll(cleanupTempDataRoots);
 beforeEach(async () => {
   rmSync(root(), { recursive: true, force: true });
@@ -529,4 +530,28 @@ describe('previous final retention', () => {
     await seed([entry('current')]);
     expect(await renderCleanup.getPreviousFinal('example-project')).toBeNull();
   });
+});
+
+describe('seeked mode final renders', () => {
+  const onDisk = id => existsSync(join(PATHS.videos, `${id}.mp4`));
+  const finalIds = async () => (await loadHistory()).map(item => item.id);
+
+  it('recognizes the final model of every seeked mode', () => {
+    for (const renderer of Object.values(SEEKED_RENDERERS)) expect(renderCleanup.FINAL_MODELS.has(renderer.modelId)).toBe(true);
+  });
+
+  it.each(Object.values(SEEKED_RENDERERS).map(renderer => renderer.modelId))(
+    '%s keeps the previous final and retires older superseded finals',
+    async (modelId) => {
+      await seed([entry('current', { modelId }), entry('previous', { modelId }), entry('oldest', { modelId })]);
+      expect((await getRenderCleanup('example-project')).finals).toEqual([
+        expect.objectContaining({ id: 'previous', previous: true }),
+        expect.objectContaining({ id: 'oldest', reason: null }),
+      ]);
+      expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+      expect(await finalIds()).toEqual(['current', 'previous']);
+      expect(onDisk('oldest')).toBe(false);
+      expect((await renderCleanup.getPreviousFinal('example-project'))?.id).toBe('previous');
+    },
+  );
 });
