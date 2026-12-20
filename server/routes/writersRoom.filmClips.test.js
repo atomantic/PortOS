@@ -166,6 +166,16 @@ describe('Film clips batch', () => {
     expect(loose.shots.map((shot) => shot.shotId)).toEqual(['P1']);
   });
 
+  it('refuses a To shot that comes before the From shot on the preview and the queue, queueing nothing', async () => {
+    const { workId, snapshot } = await screenplay();
+    const inverted = { ...snapshot, fromShot: 'A5', toShot: 'A1' };
+    for (const path of ['/preview', '']) {
+      const res = await request(app).post(url(workId, path)).send(inverted);
+      expect([res.status, res.body.code], JSON.stringify(res.body)).toEqual([422, 'FILM_CLIPS_RANGE']);
+    }
+    expect(state.submit).not.toHaveBeenCalled();
+  });
+
   it('prices a hosted lane per clip and requires the tick for a lane with no price', async () => {
     const { workId, snapshot } = await screenplay();
     state.settings = { videoGen: { fal: { apiKey: 'example-key' } }, imageGen: { grok: { enabled: true } } };

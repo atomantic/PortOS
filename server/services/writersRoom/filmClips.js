@@ -79,6 +79,7 @@ export function filmClipsPlan(work, body, input, { characters = [], places = [],
   };
   const from = bound(input.fromShot, 0);
   const to = bound(input.toShot, order.length - 1);
+  if (from > to) throw fail('The To shot comes before the From shot. Choose a To shot at or after it.', 422, 'FILM_CLIPS_RANGE');
   const eligible = [];
   const skipped = [];
   for (const [index, shot] of plan.scenes.entries()) {
