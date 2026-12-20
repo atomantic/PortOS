@@ -97,7 +97,8 @@ export const sceneFramePrompt = (project, scene) => musicVideoFrameModelInput(pr
  * video submit send for a take that hears the song, so the exported prompt names
  * the shot's camera style, picture style, camera move and shot actions the same way.
  */
-export const sceneShotPrompt = (project, scene) => musicVideoShotModelInput(project, scene, { hears: true }).prompt;
+// The handoff manifest's shot prompt is the plain motion text; the clip render's "People in frame" lock is not part of it.
+export const sceneShotPrompt = (project, scene) => musicVideoShotModelInput(project, scene, { hears: true, castLock: false }).prompt;
 
 /** Build the export manifest for a project. */
 export function buildHandoffManifest(project, { now = new Date().toISOString() } = {}) {

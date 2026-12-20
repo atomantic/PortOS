@@ -290,6 +290,20 @@ Press **Space** to play or pause, **←** or **→** to step one frame on the so
 timeline while paused, **A** or **B** (or **1** or **2**) to focus a take, and
 **Esc** to close. **Use this take** changes the shot's active take.
 
+## People in frame
+
+Image-to-video models add people a shot never asked for. A clip prompt that
+PortOS composes (a shot with no typed prompt, or an autonomous run) carries a
+labeled **People in frame** addition: "No people appear at any point in the
+shot." when the shot has no cast or cameo, otherwise "Only the people in the
+opening frame appear. No one new enters the frame." The addition is left out
+when the shot's own text or action contract names someone entering, for an
+audio-reactive shot, and when the prompt is sent as typed. On the shot card,
+untick **People in frame** under **Sent to the model** to leave it out of one
+render. A sequence take carries the addition once for the whole take. This
+changes the composer only; no shipped prompt template or integrity snapshot
+changes.
+
 ## Refine a clip
 
 In the shot editor's **Clip** tab, choose **Refine clip** on any saved local

@@ -50,6 +50,8 @@ export async function composeShotPrompt({ body, params, project, scene, prepared
       audioReactive: musicVideo.audioReactive === true, offsetSec, fixes: body._clipFixes || '',
       // The director's note on the last clip take, unless the card switched it off for this render.
       takeNote: musicVideo.takeNote === false ? '' : slotTakeNote(scene, 'clip'),
+      // The "People in frame" addition, unless the card switched it off for this render.
+      castLock: musicVideo.castLock !== false,
       // A music-driven take on a reference model hears the song slice as "Audio 1" / @Audio1.
       audioReferenceModelId: backend === VIDEO_GEN_MODE.FAL ? performance?.modelId || null : null,
     });
