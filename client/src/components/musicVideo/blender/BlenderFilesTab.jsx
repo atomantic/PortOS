@@ -124,6 +124,23 @@ export default function BlenderFilesTab({ blender, copy = FILM_COPY }) {
     const result = await blender.saveFile(path, content);
     if (result.ok) setLoaded((current) => (current.path === path ? { ...current, content } : current));
   };
+  const handleEditorKeyDown = (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (dirty && ready && !saving) void save();
+      return;
+    }
+    if (event.key !== 'Enter' || !path?.toLowerCase().endsWith('.py') || event.nativeEvent.isComposing) return;
+    const editor = event.currentTarget;
+    const { selectionStart, selectionEnd } = editor;
+    const before = value.slice(0, selectionStart);
+    const line = before.slice(before.lastIndexOf('\n') + 1);
+    const indent = line.match(/^[ \t]*/)[0];
+    const insertion = '\n' + indent + (line.trimEnd().endsWith(':') ? '    ' : '');
+    event.preventDefault();
+    edit(before + insertion + value.slice(selectionEnd));
+    requestAnimationFrame(() => editor.setSelectionRange(selectionStart + insertion.length, selectionStart + insertion.length));
+  };
   const remove = async () => {
     setConfirmingDelete(false);
     const result = await blender.deleteFile(path);
@@ -238,7 +255,7 @@ export default function BlenderFilesTab({ blender, copy = FILM_COPY }) {
             {loaded.error && loaded.path === path && <ListLoadError what={`src/${path}`} error={{ message: loaded.error }} onRetry={() => setReadRetry((count) => count + 1)} />}
             {loaded.status !== 'error' && (
               <textarea id="mv-blender-file-editor" value={value} disabled={!ready || saving} spellCheck={false} autoCapitalize="off" autoCorrect="off" wrap="off"
-                onChange={(event) => edit(event.target.value)}
+                onChange={(event) => edit(event.target.value)} onKeyDown={handleEditorKeyDown}
                 className="h-[55dvh] min-h-[16rem] w-full min-w-0 resize-y rounded border border-port-border bg-port-bg p-2 font-mono text-xs leading-5 focus:outline-none focus:ring-2 focus:ring-port-accent disabled:opacity-60" />
             )}
             <p className="text-[11px] text-port-text-muted">

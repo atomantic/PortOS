@@ -28,10 +28,10 @@
  * remote copy.
  */
 
-import { DEV_ARTIFACT_NOTE_MAX, DEV_ARTIFACT_TARGET_MAX, DEV_ARTIFACT_TITLE_MAX, canonicalDevArtifactExt, createDevArtifactModel } from '../../lib/devArtifacts/devArtifactModel.js';
+import { canonicalDevArtifactExt, createDevArtifactModel } from '../../lib/devArtifacts/devArtifactModel.js';
 import { MUSIC_VIDEO_DEV_ARTIFACT_KINDS, MUSIC_VIDEO_DEV_ARTIFACT_STATUSES } from '../../lib/musicVideo/musicVideoValidation.js';
 
-export { DEV_ARTIFACT_NOTE_MAX, DEV_ARTIFACT_TARGET_MAX, DEV_ARTIFACT_TITLE_MAX, canonicalDevArtifactExt };
+export { canonicalDevArtifactExt };
 
 // Extension → served media type. The only formats a development file may be.
 export const DEV_ARTIFACT_TYPES = Object.freeze({
@@ -42,7 +42,7 @@ export const DEV_ARTIFACT_TYPES = Object.freeze({
   jpg: 'image/jpeg',
 });
 
-// The shared transforms (lib/devArtifactModel.js) bound to Music Video's kinds and id prefixes.
+// The shared transforms (lib/devArtifacts/devArtifactModel.js) bound to Music Video's kinds and id prefixes.
 export const {
   liveDevArtifacts,
   findDevArtifact,

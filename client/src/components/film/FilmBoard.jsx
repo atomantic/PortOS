@@ -26,14 +26,13 @@ import FilmPrevizPanel from './FilmPrevizPanel.jsx';
 import FilmDevelopmentPanel from './FilmDevelopmentPanel.jsx';
 import useFilmPrevizCatalog from './useFilmPrevizCatalog.js';
 import useFilmPromptCast from './useFilmPromptCast.js';
-import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
 import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
 import { FilmTakesPromptPanel } from './FilmShotPrompt.jsx';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmTake, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmTake, setFilmTakeReview, splitFilmShot } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;

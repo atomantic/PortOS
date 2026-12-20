@@ -53,6 +53,22 @@ it('renders in the isolated image, checks output and muxes only the matching mas
   expect(result).toMatchObject({ durationSec: 4, boundaryTimes: [0] });
   await expect(access(outputRoot(args))).rejects.toThrow();
 });
+it('mixes the sound bed and audio layers on song time before cutting the window, and keeps the bare mux without them', async () => {
+  const plan = await prepareEidoverseRender(project);
+  const soundBed = { path: '/example/bed.wav', volume: 0.5, layers: [{ assetPath: '/example/hit.wav', offsetSec: 0, startSec: 3, durationSec: 2, volume: 0.8 }] };
+  await encodeEidoverseComposition({ plan, project, audioPath: '/example/song.wav', soundBed, outputPath: '/example/final.mp4', windowStart: 2, windowEnd: 6 });
+  const args = runFfmpegProcess.mock.calls[0][0].args;
+  expect(args.filter((arg, index) => args[index - 1] === '-i').slice(1)).toEqual(['/example/song.wav', '/example/bed.wav', '/example/hit.wav']);
+  expect(args).toEqual(expect.arrayContaining(['-map', '0:v:0', '-map', '[outa]', '-t', '4']));
+  expect(args).not.toContain('-af');
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  expect(graph).toContain('adelay=3000|3000');
+  expect(graph).toMatch(/\[mixa\]atrim=start=2:end=6,asetpts=PTS-STARTPTS,apad=whole_dur=4\[outa\]$/);
+  // The full-song final mixes the same inputs, window from 0.
+  runFfmpegProcess.mockClear();
+  await encodeEidoverseComposition({ plan, project, audioPath: '/example/song.wav', soundBed, outputPath: '/example/final.mp4' });
+  expect(runFfmpegProcess.mock.calls[0][0].args[runFfmpegProcess.mock.calls[0][0].args.indexOf('-filter_complex') + 1]).toContain('[mixa]atrim=start=0:end=10');
+});
 it('reports the resolver verdict, not the build-image text, when no engine is ready', async () => {
   for (const [state, message] of [['docker-stopped', 'Docker is installed but no local engine answered.'], ['docker-remote-refused', 'The Docker endpoint (remote) is not local.']]) {
     resolveDockerEngine.mockResolvedValue({ state, ready: false, message, engine: null, cli: null });

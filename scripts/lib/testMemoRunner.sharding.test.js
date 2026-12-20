@@ -20,7 +20,7 @@ import {
   writeSelectionFile,
 } from './testMemoRunner.js';
 import { isClientBrowserSuite } from './importReach.js';
-import { CLIENT_HEAVY_BROWSER_OWNERS } from './testMemoSharding.js';
+import { CLIENT_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
 import { createDiskFs } from './testMemo.js';
 import { FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, shardIndexes } from './ciPlanOutput.js';
@@ -46,47 +46,49 @@ describe('test inventory and sharding', () => {
     expect(slices(posix, '/repo').flat().sort()).toEqual([...files].sort());
   });
 
-  it('pins heavy client browser suites on the full matrix and partitions the client inventory', () => {
+  it('pins heavy client suites on the full matrix and partitions the client inventory', () => {
     const files = listWorkspaceTests('client', { repoRoot: repoRootDir }).map((file) => toRepoPath('client', file));
     const browser = files.filter(isClientBrowserSuite);
     const plain = files.filter((file) => !isClientBrowserSuite(file));
     const count = FULL_SUITE_SHARDS.client;
+    const pinned = (file) => Number.isInteger(CLIENT_HEAVY_SHARD_OWNERS[file]);
     const shardOptions = (index) => ({ repoRoot: '/repo', scope: 'client', index, count });
     const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, shardOptions(index)));
     expect(slices.flat().sort()).toEqual([...files].sort());
     expect(new Set(slices.flat()).size).toBe(files.length);
 
-    const owners = Object.entries(CLIENT_HEAVY_BROWSER_OWNERS);
-    expect(owners.map(([, index]) => index).sort()).toEqual(shardIndexes('full', count));
+    const owners = Object.entries(CLIENT_HEAVY_SHARD_OWNERS);
+    expect(owners.length).toBeGreaterThan(0);
     for (const [file, index] of owners) {
-      expect(browser).toContain(file);
-      expect(slices[index - 1]).toContain(file);
+      expect(files, file).toContain(file);
+      expect(index, file).toBeGreaterThanOrEqual(1);
+      expect(index, file).toBeLessThanOrEqual(count);
+      expect(slices[index - 1], file).toContain(file);
     }
-    const roundRobin = browser.filter((file) => !CLIENT_HEAVY_BROWSER_OWNERS[file]).sort();
+    // Every shard owns at least one heavy suite, pinned or not a browser one alike.
+    expect(new Set(owners.map(([, index]) => index)).size).toBe(count);
+
+    const roundRobin = browser.filter((file) => !pinned(file)).sort();
     slices.forEach((slice, i) => {
-      expect(slice.filter((file) => isClientBrowserSuite(file) && !CLIENT_HEAVY_BROWSER_OWNERS[file]))
+      expect(slice.filter((file) => isClientBrowserSuite(file) && !pinned(file)))
         .toEqual(roundRobin.filter((_, pos) => pos % count === i));
+      const hashed = vitestShardSlice(files, shardOptions(i + 1)).filter((file) => !isClientBrowserSuite(file) && !pinned(file));
+      expect(slice.filter((file) => !isClientBrowserSuite(file) && !pinned(file))).toEqual(hashed);
     });
 
-    const browserCounts = slices.map((slice) => slice.filter(isClientBrowserSuite).length);
-    expect(Math.max(...browserCounts) - Math.min(...browserCounts)).toBeLessThanOrEqual(1);
-    slices.forEach((slice, i) => {
-      const hashed = vitestShardSlice(files, shardOptions(i + 1)).filter((file) => !isClientBrowserSuite(file));
-      expect(slice.filter((file) => !isClientBrowserSuite(file))).toEqual(hashed);
-    });
-
-    // Deterministic regardless of input order, and balances arbitrary multi-shard widths.
+    // Deterministic regardless of input order.
     const reversed = [...files].reverse();
     for (let index = 1; index <= count; index++) {
-      expect(serverShardSlice(reversed, shardOptions(index)).filter(isClientBrowserSuite))
-        .toEqual(slices[index - 1].filter(isClientBrowserSuite));
+      expect([...serverShardSlice(reversed, shardOptions(index))].sort())
+        .toEqual([...slices[index - 1]].sort());
     }
+    // Other widths ignore the full-width pins and balance browser suites round-robin.
     const sortedBrowser = [...browser].sort();
     [1, 2].forEach((index) => {
       const slice = serverShardSlice(files, { ...shardOptions(index), count: 2 });
       expect(slice.filter(isClientBrowserSuite)).toEqual(sortedBrowser.filter((_, pos) => pos % 2 === index - 1));
     });
-    expect(serverShardSlice(plain, shardOptions(1))).toEqual(vitestShardSlice(plain, shardOptions(1)));
+    expect(serverShardSlice(plain, { ...shardOptions(1), owners: {} })).toEqual(vitestShardSlice(plain, shardOptions(1)));
   });
 
   it('pins heavy server suites on the full-width matrix and leaves all other files on their hash slices', () => {

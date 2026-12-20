@@ -1,17 +1,25 @@
 /** A Blender film's unsaved settings, shot notes and scripts survive step changes but not leaving the project (#23753). */
 import { beforeAll, expect, it, vi } from 'vitest';
-import { installMusicVideoPageHooks, MV_ROUTES, PROJECT_WITH_CLIP } from '../../test/musicVideoPageMocks.jsx';
+import { installMusicVideoPageHooks, MV_ROUTES, PROJECT_WITH_CLIP, pushSocket } from '../../test/musicVideoPageMocks.jsx';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
-import { getMusicVideoProject } from '../../services/apiMusicVideo.js';
+import { getMusicVideoProject, musicVideoFilmApi } from '../../services/apiMusicVideo.js';
 
 // The real hook, with its latest return captured so a test can stage drafts the way the film panel's editors do.
-const live = vi.hoisted(() => ({ blender: null }));
+const live = vi.hoisted(() => ({ blender: null, stageProject: null, previewItems: null }));
 vi.mock('../../hooks/useMusicVideoBlender.js', async (importOriginal) => {
   const { default: real } = await importOriginal();
   return { default: (...args) => { const result = real(...args); live.blender = result; return result; } };
 });
 
+vi.mock('./WorkspacePreviewDock.jsx', async (importOriginal) => {
+  const { default: Dock } = await importOriginal();
+  return { default: (props) => { live.stageProject = props.stageProject; return <Dock {...props} />; } };
+});
+vi.mock('../../hooks/useHydratedPreviewRoute.js', async (importOriginal) => {
+  const { default: real } = await importOriginal();
+  return { default: (items) => { live.previewItems = items; return real(items); } };
+});
 installMusicVideoPageHooks();
 beforeAll(async () => { await import('./ProjectWorkspace.jsx'); });
 
@@ -60,4 +68,15 @@ it('does not prompt with nothing unsaved', async () => {
   const router = await openDirty(() => {});
   await act(async () => { router.navigate(OTHER); });
   expect(router.state.location.pathname).toBe(OTHER);
+});
+
+it('keeps stage and preview references stable across Blender job progress', async () => {
+  musicVideoFilmApi.getMusicVideoBlender.mockResolvedValueOnce({ manifest: { shots: [] }, renders: {}, jobs: [] });
+  await openDirty(() => {});
+  await waitFor(() => expect(live.blender.state).not.toBeNull());
+  const { stageProject, previewItems } = live;
+  await pushSocket('music-video:blender', { projectId: project.id, kind: 'job', job: { id: 'job-1', progress: 25 } });
+  expect(live.blender.state.jobs).toHaveLength(1);
+  expect(live.stageProject).toBe(stageProject);
+  expect(live.previewItems).toBe(previewItems);
 });

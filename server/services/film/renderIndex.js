@@ -107,7 +107,7 @@ const songChanged = (recorded, songHashes) => recorded != null && !songHashes.in
 
 /**
  * Why a render recorded as `meta` is out of date, in the order of
- * MUSIC_VIDEO_BLENDER_STALE_REASONS; empty when it is current. `source` is the
+ * the render dependency comparison; empty when it is current. `source` is the
  * shot's dependency files; a shot that moved on the song is `timing` (its
  * source may have changed as well: the one hash covers both).
  */

@@ -58,7 +58,7 @@ import { musicVideoSongDocument } from './compositionRender.js';
 import { buildSongDocument } from './codeTimeline.js';
 import { resolveNarrativeEvents, narrativeFrameState } from '../../../lib/musicVideo/musicVideoNarrativeEvents.js';
 import { DOCUMENT_RENDER_FPS, documentRenderClock, documentSongDuration } from './documentTiming.js';
-import { buildSongAudioMix, clipSoundVoice } from '../clipSoundMix.js';
+import { clipSoundVoice, songWindowMux } from '../clipSoundMix.js';
 
 import { safeUnder, findFfmpeg, runFfmpegProcess, H264_ENCODE_ARGS, probeVideoGeometry, probeVideoAudioPresence, edgeFadeFilter } from '../../../lib/ffmpeg.js';
 import { htmlCompositionContractSchemaFor } from '../../../lib/htmlCompositionValidation.js';
@@ -601,20 +601,9 @@ async function documentClipSoundVoices(project, data, media, window) {
 // starting inside a shot hears the same point in the take as the final.
 function documentMuxArgs(videoPath, audioPath, outputPath, { startSec, durationSec, songDurationSec, soundBed, voices, fade = '' }) {
   if (audioPath === null) return ['-hide_banner', '-loglevel', 'error', '-i', videoPath, '-map', '0:v:0', '-c:v', 'copy', '-movflags', '+faststart', '-y', outputPath];
-  const mix = buildSongAudioMix({ mainLabel: '[1:a]', soundBed, voices, firstInputIdx: 2, durationSec: songDurationSec, outLabel: '[mixa]' });
-  if (!mix) {
-    const args = ['-hide_banner', '-loglevel', 'error', '-i', videoPath];
-    if (startSec > 0) args.push('-ss', String(startSec));
-    args.push('-i', audioPath, '-map', '0:v:0', '-map', '1:a:0', '-t', String(durationSec), '-c:v', 'copy',
-      '-af', `atrim=duration=${durationSec},apad=whole_dur=${durationSec},asetpts=PTS-STARTPTS${fade}`,
-      '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-y', outputPath);
-    return args;
-  }
-  const filters = [...mix.filters,
-    `[mixa]atrim=start=${startSec}:end=${startSec + durationSec},asetpts=PTS-STARTPTS,apad=whole_dur=${durationSec}${fade}[outa]`];
-  return ['-hide_banner', '-loglevel', 'error', '-i', videoPath, '-i', audioPath, ...mix.inputs,
-    '-filter_complex', filters.join(';'), '-map', '0:v:0', '-map', '[outa]', '-t', String(durationSec), '-c:v', 'copy',
-    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-y', outputPath];
+  const { inputArgs, mapArgs, filterArgs } = songWindowMux({ audioPath, startSec, durationSec, songDurationSec, soundBed, voices, fade });
+  return ['-hide_banner', '-loglevel', 'error', '-i', videoPath, ...inputArgs, '-map', '0:v:0', ...mapArgs, '-t', String(durationSec),
+    '-c:v', 'copy', ...filterArgs, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-y', outputPath];
 }
 
 /**

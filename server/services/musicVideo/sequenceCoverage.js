@@ -6,10 +6,7 @@
  * or a local model, then cut back onto each scene's existing in/out points
  * (musicVideoSequenceVideoHook.js).
  *
- * `previewSequenceCoverage` is read-only: the runs, the exact prompt and fal
- * body, each scene's cut inside the clip, and why other shots stay per-shot.
- * `submitSequenceCoverage` queues one run's request. The preview and the submit
- * build the request with the same code, so what the preview shows is what is sent.
+ * `submitSequenceCoverage` queues one planned run.
  */
 
 import { basename } from 'path';
@@ -19,36 +16,6 @@ import {
   planProjectSequenceCoverage, SEQUENCE_PROMPT_EXPANSION, sequenceGroupInput, sequenceModelId,
 } from '../../lib/musicVideo/musicVideoSequenceCoverage.js';
 import { assertShotActionContract } from '../../lib/musicVideo/musicVideoActionContract.js';
-
-function previewRequest(project, group, { modelId, members, prompt, resolution, promptAdditions }) {
-  const backend = project?.videoSettings?.backend;
-  if (backend === 'grok') return { seconds: group.requestSec };
-  if (backend === 'local') return { seconds: group.durationSec, numFrames: group.numFrames };
-  try {
-    // Placeholder image URLs: the preview shows the body's shape, not hosted inputs.
-    const built = buildFalVideoRequest({
-      modelId, prompt, seconds: group.durationSec, resolution,
-      referenceImageUrls: members.map((s) => s.referenceImageId || 'pending-frame'),
-      promptExpansion: SEQUENCE_PROMPT_EXPANSION,
-    });
-    return { body: built.body, seconds: built.seconds, estimatedCostUsd: built.estimatedCostUsd, promptAdditions };
-  } catch (err) {
-    return { refusal: err.message };
-  }
-}
-
-export function previewSequenceCoverage(project) {
-  const modelId = sequenceModelId(project);
-  const { groups, perShot } = planProjectSequenceCoverage(project, { modelId });
-  return {
-    modelId,
-    perShot,
-    groups: groups.map((group) => {
-      const input = sequenceGroupInput(project, group);
-      return { ...group, prompt: input.prompt, request: previewRequest(project, group, { modelId, ...input }), spans: input.spans };
-    }),
-  };
-}
 
 const refuse = (status, code, message) => { throw new ServerError(message, { status, code }); };
 

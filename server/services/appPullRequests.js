@@ -18,7 +18,7 @@ import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { forkHeadFromGithubPr } from '../lib/forkHead.js';
-import { createForgeListCache } from '../lib/github/forgeListCache.js';
+import { createForgeListCache, FORGE_LIST_CACHE_SWR_MS } from '../lib/github/forgeListCache.js';
 
 const GH_LIST_LIMIT = 200;
 const GL_PER_PAGE = 100;
@@ -266,8 +266,12 @@ export async function listAppPullRequests(app, { interactive = false } = {}) {
 
 // The cross-app batch read (a page the user opened, so interactive) shares one short cache; the per-app route and every
 // route that re-reads before acting on a request keep calling the uncached
-// `listAppPullRequests`. A transient answer is never stored.
-const batchCache = createForgeListCache({ shouldCache: result => !result?.transient });
+// `listAppPullRequests`. A transient answer is never stored. Past its TTL an entry is still served at once for a few
+// minutes while one background read refreshes it, so reopening the tab never waits on every app's forge CLIs.
+const batchCache = createForgeListCache({
+  shouldCache: result => !result?.transient,
+  staleWhileRevalidateMs: FORGE_LIST_CACHE_SWR_MS,
+});
 
 export const listAppPullRequestsCached = (app, { refresh = false } = {}) =>
   batchCache.get(app.id, () => listAppPullRequests(app, { interactive: true }), { refresh });

@@ -135,12 +135,16 @@ export default function ProjectWorkspace({
   // render) on the record it answers; the film state on this page is newer than that read, so the
   // same reading is recomputed from it as renders land.
   // The same goes for a final video left behind by a shot that changed or was rendered again.
+  const blenderShots = blenderState?.manifest?.shots;
+  const blenderRenders = blenderState?.renders;
+  const blenderFinalStale = blenderState?.finalStale;
+  const hasBlenderState = Boolean(blenderState);
   const stageProject = useMemo(
-    () => (blenderState ? {
-      ...selected, blenderShots: summarizeBlenderShots(blenderState.manifest?.shots, blenderState.renders),
-      ...(blenderState.finalStale === true ? { renderDependencyState: { status: 'stale', reasons: ['Blender shots changed or were rendered again after this final was joined'] } } : {}),
+    () => (hasBlenderState ? {
+      ...selected, blenderShots: summarizeBlenderShots(blenderShots, blenderRenders),
+      ...(blenderFinalStale === true ? { renderDependencyState: { status: 'stale', reasons: ['Blender shots changed or were rendered again after this final was joined'] } } : {}),
     } : selected),
-    [selected, blenderState],
+    [selected, hasBlenderState, blenderShots, blenderRenders, blenderFinalStale],
   );
   const publish = publishProgress(publishing);
   const progress = deriveStages(stageProject, productionReview.readiness, publish);
@@ -218,7 +222,7 @@ export default function ProjectWorkspace({
     story: selected.makingOfStory || null,
     openCapture: openMakingOfCapture,
   }), [selected.makingOfStory, openMakingOfCapture]);
-  const previewItems = useMemo(() => buildMusicVideoPreviewItems(selected, finalVideo.src, blenderState), [selected, finalVideo.src, blenderState]);
+  const previewItems = useMemo(() => buildMusicVideoPreviewItems(selected, finalVideo.src, { manifest: { shots: blenderShots }, renders: blenderRenders }), [selected, finalVideo.src, blenderShots, blenderRenders]);
   const [preview, setPreview] = useHydratedPreviewRoute(previewItems);
   const openPreview = useCallback((key) => {
     if (!key) return;

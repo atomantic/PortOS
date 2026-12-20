@@ -422,7 +422,18 @@ jobs:
           CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 25
+          # Record per-file durations on full runs on main so client shard owners can be regenerated from measured timings (#24829).
+          PORTOS_CI_TIMINGS_FILE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).client_mode == 'full' && format('{0}/client-test-timings-{1}of{2}.json', runner.temp, matrix.shard, strategy.job-total) || '' }}
         run: node scripts/run-ci-tests.js client
+
+      - name: Upload client test timings
+        if: steps.client-tests.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).client_mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/client-test-timings-${{ matrix.shard }}of${{ strategy.job-total }}.json
 
       - name: Save the test memo
         if: steps.client-tests.outcome == 'success' && steps.client-tests.outputs.memo-written == 'true'
