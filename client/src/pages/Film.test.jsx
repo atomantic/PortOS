@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
 import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills, cancelQueuedFilmStills, retryFailedFilmStills } from '../services/apiWritersRoom.js';
@@ -8,6 +8,7 @@ import { uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
 import { filmLookPreset } from '../lib/filmLook.js';
+import { filmScript, filmVoiceSource } from '../lib/filmScript.js';
 import toast from '../components/ui/Toast';
 
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
@@ -799,6 +800,61 @@ describe('Film voice lines', () => {
     expect(screen.getByText('Shot pier: lines run 1.4 s over')).toBeInTheDocument();
     expect(screen.getByText('Voice lines', { selector: 'p' })).toBeInTheDocument();
     expect(document.querySelector('audio[data-soundtrack="dialogue"]')).toHaveAttribute('src', '/data/music/film-dialogue-1.wav');
+  });
+});
+
+describe('Film Dialogue track follow-ups', () => {
+  const voices = { ME: 'piper:alpha', CAPTAIN: 'piper:beta' };
+  const lines = [
+    { shotId: 'pier', speaker: 'ME', text: 'My return.', startSec: 0, durationSec: 1.5 },
+    { shotId: 'cabin', speaker: 'CAPTAIN', text: 'Come in.', startSec: 4, durationSec: 1 },
+  ];
+  const dialogue = (extra) => ({ role: 'dialogue', filename: 'film-dialogue-1.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: false, ...extra });
+  const openWith = async (track) => {
+    const source = filmVoiceSource(filmScript(draft.activeDraftBody).scenes, voices);
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{
+      id: 'one', contentHash: 'c'.repeat(64), soundtrack: { revision: 'r1', voices, tracks: [track(source)] },
+    }] });
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    await screen.findAllByRole('option', { name: 'alpha' });
+  };
+
+  it('warns once a spoken line changes, and shows nothing for a track without a signature', async () => {
+    await openWith((source) => dialogue({ source, lines }));
+    expect(screen.queryByText(/Voice lines are out of date/)).not.toBeInTheDocument();
+    cleanup();
+    await openWith(() => dialogue({ lines }));
+    expect(screen.queryByText(/Voice lines are out of date/)).not.toBeInTheDocument();
+    cleanup();
+    await openWith((source) => dialogue({ source: `${source.slice(1)}0`, lines }));
+    expect(screen.getByText(/Voice lines are out of date/)).toBeInTheDocument();
+  });
+
+  it('lengthens an overrunning shot in the unsaved script only', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'c'.repeat(64) }] });
+    renderFilmVoiceLines.mockResolvedValueOnce({
+      soundtrack: { revision: 'r2', voices, tracks: [dialogue({})] }, filename: 'film-dialogue-1.wav', lineCount: 2,
+      overruns: [{ sceneId: 'pier', overSec: 1.2 }],
+    });
+    saveWritersRoomSoundtrack.mockImplementation(async (_id, _draftId, { tracks, voices: saved }) => ({ revision: 'r1', tracks, voices: saved }));
+    open('/film/example');
+    await screen.findByText('A boat drifts.');
+    fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
+    await screen.findAllByRole('option', { name: 'alpha' });
+    fireEvent.change(screen.getByLabelText('ME'), { target: { value: 'piper:alpha' } });
+    fireEvent.change(screen.getByLabelText('CAPTAIN'), { target: { value: 'piper:beta' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Render voice lines' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Render voice lines' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lengthen shot by 1.2 s' }));
+    expect(screen.queryByRole('button', { name: 'Lengthen shot by 1.2 s' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save script' })).toBeEnabled();
+    expect(saveWritersRoomDraft).not.toHaveBeenCalled();
+    const lengthened = draft.activeDraftBody.replace('[[SHOT pier 4s | Long lens.]]', '[[SHOT pier 5.2s | Long lens.]]');
+    saveWritersRoomDraft.mockResolvedValueOnce({ ...draft, activeDraftBody: lengthened });
+    fireEvent.click(screen.getByRole('button', { name: 'Save script' }));
+    await waitFor(() => expect(saveWritersRoomDraft).toHaveBeenCalledWith('example', lengthened, expect.anything()));
   });
 });
 

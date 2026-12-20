@@ -1,0 +1,66 @@
+/**
+ * Pure helpers for the Film Dialogue track: the signature that says which script and voices
+ * it was spoken from, SRT subtitles from its stored lines, and the one-click shot lengthening.
+ * Shared with the client, so no Node-only imports.
+ */
+import { filmScript, filmSpokenLines } from './filmScript.js';
+
+// Mirrors the 600 spoken lines a render accepts.
+export const FILM_DIALOGUE_LINES_MAX = 600;
+
+// cyrb53: a small deterministic string hash that behaves the same in Node and the browser.
+function hash(text) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
+}
+
+/**
+ * Signature of what the Dialogue stem depends on: each spoken line's speaker, text, voice,
+ * shot and shot start, in order. TAKE notes and unspoken prose are not part of it.
+ */
+export function filmVoiceSource(scenes, voices = {}) {
+  const spoken = filmSpokenLines(scenes).map(({ shot, speaker, text }) => [speaker, text, voices[speaker] ?? null, shot.sceneId, shot.startSec]);
+  return hash(JSON.stringify(spoken));
+}
+
+/** `unknown` for a track made before signatures, else whether the script and voices still match it. */
+export function filmVoiceLinesStatus(track, source) {
+  if (!track?.source || !source) return 'unknown';
+  return track.source === source ? 'current' : 'stale';
+}
+
+const srtTime = (seconds) => {
+  const ms = Math.max(0, Math.round(seconds * 1000));
+  const part = (value, size) => String(value).padStart(size, '0');
+  return `${part(Math.floor(ms / 3_600_000), 2)}:${part(Math.floor(ms / 60_000) % 60, 2)}:${part(Math.floor(ms / 1000) % 60, 2)},${part(ms % 1000, 3)}`;
+};
+
+/** One cue per stored line; the speaker prefixes a line only when its shot has more than one speaker. */
+export function filmSrt(lines) {
+  const speakers = new Map();
+  for (const line of lines) speakers.set(line.shotId, new Set(speakers.get(line.shotId)).add(line.speaker));
+  return lines.map((line, index) => {
+    const text = speakers.get(line.shotId).size > 1 ? `${line.speaker}: ${line.text}` : line.text;
+    return `${index + 1}\n${srtTime(line.startSec)} --> ${srtTime(line.startSec + line.durationSec)}\n${text}\n`;
+  }).join('\n');
+}
+
+/**
+ * Lengthen one shot's `[[SHOT id Ns]]` note by `addSec`, leaving the rest of the script alone.
+ * Returns null when the shot has no note of its own (a provisional shot) or the length would leave the 3600 s limit.
+ */
+export function lengthenFilmShot(body, shotId, addSec) {
+  const shot = filmScript(body).scenes.find(entry => entry.sceneId === shotId);
+  if (!shot?.markerText || !(addSec > 0)) return null;
+  const seconds = Math.round((Number(shot.seconds) + addSec) * 1000) / 1000;
+  if (seconds > 3600) return null;
+  const marker = shot.markerText.replace(/(\[\[SHOT\s+[\w-]+\s+)\d+(?:\.\d{1,3})?s/i, `$1${seconds}s`);
+  return body.slice(0, shot.markerStart) + marker + body.slice(shot.markerStart + shot.markerText.length);
+}

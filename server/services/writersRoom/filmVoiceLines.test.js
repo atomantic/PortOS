@@ -1,0 +1,59 @@
+import { createHash } from 'node:crypto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const body = '[[SHOT A1 4s]]\nME\nHello there.\n\nME\nSecond line.\n\n[[SHOT A2 2s]]\nCAPTAIN\nReady.\n';
+const music = mkdtempSync(join(tmpdir(), 'portos-voice-lines-test-'));
+const saved = vi.hoisted(() => ({ call: null }));
+const draft = vi.hoisted(() => ({ value: null }));
+
+vi.mock('../../lib/fileUtils.js', async (original) => ({
+  ...(await original()),
+  PATHS: { ...(await original()).PATHS, music, audio: music },
+  copyFileGuarded: vi.fn(async () => {}),
+  ensureDir: vi.fn(async () => {}),
+}));
+vi.mock('node:fs/promises', async (original) => ({ ...(await original()), stat: vi.fn(async () => ({ isFile: () => true })) }));
+vi.mock('./local.js', () => ({
+  getWorkWithBody: vi.fn(async () => ({ manifest: { activeDraftVersionId: 'd1', drafts: [draft.value] }, body })),
+  saveDraftSoundtrack: vi.fn(async (_w, _d, payload) => { saved.call = payload; return { revision: 'next', tracks: payload.tracks }; }),
+}));
+vi.mock('../pipeline/audio.js', () => ({ listAllVoices: vi.fn(async () => [{ id: 'piper:alpha' }, { id: 'piper:beta' }]) }));
+vi.mock('../pipeline/projectVoiceOver.js', () => ({
+  renderProjectVoices: vi.fn(async (lines) => lines.map((line) => ({ filename: `${line.id}.wav`, durationSec: 1.5 }))),
+}));
+
+const { renderFilmVoiceLines } = await import('./filmVoiceLines.js');
+const contentHash = createHash('sha256').update(body).digest('hex');
+
+describe('renderFilmVoiceLines', () => {
+  beforeEach(() => {
+    saved.call = null;
+    draft.value = {
+      id: 'd1', contentHash,
+      soundtrack: { revision: 'r1', voices: { ME: 'piper:alpha', CAPTAIN: 'piper:beta' }, tracks: [
+        { role: 'dialogue', filename: 'old.wav', label: 'Voice lines', offsetSec: 0, gain: 0.4, muted: true },
+      ] },
+    };
+  });
+
+  it('keeps the Dialogue track muted and stores its signature and exact line times', async () => {
+    await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
+    const [track] = saved.call.tracks;
+    expect(track).toMatchObject({ role: 'dialogue', muted: true, gain: 0.4 });
+    expect(track.source).toMatch(/^[a-f0-9]+$/);
+    expect(track.lines).toEqual([
+      { shotId: 'A1', speaker: 'ME', text: 'Hello there.', startSec: 0, durationSec: 1.5 },
+      { shotId: 'A1', speaker: 'ME', text: 'Second line.', startSec: 1.75, durationSec: 1.5 },
+      { shotId: 'A2', speaker: 'CAPTAIN', text: 'Ready.', startSec: 4, durationSec: 1.5 },
+    ]);
+  });
+
+  it('binds an unmuted track when none was bound before', async () => {
+    draft.value.soundtrack.tracks = [];
+    await renderFilmVoiceLines('w1', 'd1', { contentHash, baseRevision: 'r1' });
+    expect(saved.call.tracks[0]).toMatchObject({ muted: false, gain: 1 });
+  });
+});

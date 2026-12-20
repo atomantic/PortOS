@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { downloadBlob } from '../../lib/downloadBlob.js';
+import { filmSrt } from '../../lib/filmScript.js';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { FilmShotsPanel } from './FilmBoard.jsx';
 
@@ -7,12 +9,14 @@ const scene = (sceneId, startSec) => ({
   action: '', narration: [], dialogue: [], takes: [{ src: `/data/images/${sceneId}.png` }],
 });
 
-function renderRail(posters) {
+vi.mock('../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
+
+function renderRail(posters, extra = {}) {
   const scenes = [scene('door', 0), scene('table', 4)];
   const props = {
     plan: { sections: [], duration: 8, issues: [] }, scenes, shot: scenes[0], position: { t: 0 },
     select: vi.fn(), lines: [], recording: null, setRecording: vi.fn(), preview: null, read: false,
-    blockedShots: new Set(), posters, takes: {}, onEdit: vi.fn(), onOpenEditor: vi.fn(),
+    blockedShots: new Set(), posters, takes: {}, onEdit: vi.fn(), onOpenEditor: vi.fn(), ...extra,
   };
   return render(<FilmShotsPanel {...props} />);
 }
@@ -25,5 +29,21 @@ describe('FilmShotsPanel rail', () => {
     expect(rail.getAttribute('src')).toBe('/data/image-thumbnails/door.webp');
     fireEvent.error(rail);
     expect(rail.getAttribute('src')).toBe('/data/images/door.png');
+  });
+});
+
+describe('FilmShotsPanel subtitles', () => {
+  it('downloads the stored cues, and names why it cannot when the track is missing or out of date', () => {
+    const text = filmSrt([{ shotId: 'door', speaker: 'ME', text: 'Hello.', startSec: 0, durationSec: 1.5 }]);
+    renderRail(new Map(), { subtitles: { text, blocked: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Subtitles (.srt)' }));
+    expect(downloadBlob).toHaveBeenCalledWith('1\n00:00:00,000 --> 00:00:01,500\nHello.\n', 'Subtitles.srt', 'application/x-subrip');
+  });
+
+  it('disables the download with a reason', () => {
+    renderRail(new Map(), { subtitles: { text: '', blocked: 'Voice lines are out of date. Render them again.' } });
+    const button = screen.getByRole('button', { name: 'Subtitles (.srt)' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', 'Voice lines are out of date. Render them again.');
   });
 });

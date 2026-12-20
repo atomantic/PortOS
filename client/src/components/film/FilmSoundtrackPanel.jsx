@@ -119,7 +119,7 @@ function TrackRow({ role, label, track, missing, blocked, soundtrack, library, l
 }
 
 // Speak each saved line with its speaker's local voice, bound as the Dialogue track.
-function VoiceLines({ soundtrack, speakers, scriptDirty }) {
+function VoiceLines({ soundtrack, speakers, scriptDirty, voiceStale, onLengthenShot }) {
   const report = soundtrack.voiceReport;
   const unvoiced = speakers.filter((speaker) => !soundtrack.voices[speaker]);
   const blocked = scriptDirty ? 'Save the script to render its voice lines.'
@@ -148,6 +148,11 @@ function VoiceLines({ soundtrack, speakers, scriptDirty }) {
         </button>
         {blocked && <span className="text-[11px] text-port-text-subtle">{blocked}</span>}
       </div>
+      {voiceStale && (
+        <p role="status" className="text-[11px] text-port-warning">
+          Voice lines are out of date: a spoken line, a voice or a shot start changed since they were rendered.
+        </p>
+      )}
       {report?.error && (
         <p role="alert" className="text-[11px] text-port-error">
           {report.error}{' '}
@@ -158,7 +163,12 @@ function VoiceLines({ soundtrack, speakers, scriptDirty }) {
         <div role="status" className="space-y-0.5 text-[11px] text-port-text-muted">
           <p>Bound {report.lineCount === 1 ? '1 line' : `${report.lineCount} lines`} as the Dialogue track.</p>
           {report.overruns.map(({ sceneId, overSec }) => (
-            <p key={sceneId} className="text-port-warning">Shot {sceneId}: lines run {overSec.toFixed(1)} s over</p>
+            <p key={sceneId} className="flex flex-wrap items-center gap-1.5 text-port-warning">
+              Shot {sceneId}: lines run {overSec.toFixed(1)} s over
+              <button type="button" className="port-studio-btn" onClick={() => onLengthenShot(sceneId, overSec)}>
+                Lengthen shot by {overSec.toFixed(1)} s
+              </button>
+            </p>
           ))}
         </div>
       )}
@@ -166,7 +176,7 @@ function VoiceLines({ soundtrack, speakers, scriptDirty }) {
   );
 }
 
-export default function FilmSoundtrackPanel({ soundtrack, missing, speakers = [], scriptDirty = false }) {
+export default function FilmSoundtrackPanel({ soundtrack, missing, speakers = [], scriptDirty = false, voiceStale = false, onLengthenShot }) {
   const [library, setLibrary] = useState(null);
   const mounted = useMounted();
   if (!soundtrack.available) {
@@ -206,7 +216,7 @@ export default function FilmSoundtrackPanel({ soundtrack, missing, speakers = []
           />
         ))}
       </ul>
-      <VoiceLines soundtrack={soundtrack} speakers={speakers} scriptDirty={scriptDirty} />
+      <VoiceLines soundtrack={soundtrack} speakers={speakers} scriptDirty={scriptDirty} voiceStale={voiceStale} onLengthenShot={onLengthenShot} />
     </div>
   );
 }
