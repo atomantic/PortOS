@@ -621,3 +621,47 @@ describe('Tabletop page', () => {
     expect(await screen.findByRole('form', { name: 'Edit Clone B' })).toBeInTheDocument();
   });
 });
+
+describe('Tabletop delete with unsaved changes', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    socket.removeAllListeners();
+  });
+
+  it('deletes a dirty game and navigates to the index without a discard prompt or beforeunload', async () => {
+    api.deleteTabletopGame.mockResolvedValueOnce(undefined);
+    renderAt('/tabletop/tabletop-1/overview');
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Unsaved harbor' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByText('Start a game')).toBeInTheDocument();
+    expect(api.deleteTabletopGame).toHaveBeenCalledWith('tabletop-1', expect.anything());
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+    expect(screen.queryByText('This game may have been deleted.')).not.toBeInTheDocument();
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it('keeps the unsaved draft and the guard when the delete request fails', async () => {
+    api.deleteTabletopGame.mockRejectedValueOnce(new Error('server down'));
+    renderAt('/tabletop/tabletop-1/overview');
+    const field = await screen.findByLabelText('Name');
+    fireEvent.change(field, { target: { value: 'Unsaved harbor' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(api.deleteTabletopGame).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Unsaved harbor');
+    const unload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByRole('tab', { name: 'Print' }));
+    expect(await screen.findByRole('button', { name: 'Discard' })).toBeInTheDocument();
+  });
+});
