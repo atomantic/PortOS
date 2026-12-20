@@ -209,7 +209,8 @@ describe('Film', () => {
     expect(within(list).getByRole('button', { name: /pier.*Still approved/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(filter, { target: { value: 'still-approved' } });
-    expect(within(list).getAllByRole('button').filter(b => !/Shot editor/.test(b.textContent))).toHaveLength(1);
+    expect(within(list).getAllByRole('button', { name: /Still approved/ })).toHaveLength(1);
+    expect(within(list).queryByRole('button', { name: /cabin/ })).not.toBeInTheDocument();
     await act(async () => {});
   });
 
