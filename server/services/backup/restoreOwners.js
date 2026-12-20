@@ -100,7 +100,12 @@ function collectLiveFileReconcileFailures(scope, ownerRefreshes) {
   ]);
 }
 
-const COS_RESTORE_SCOPES = ['cos', 'cos/config.json', 'cos/state.json', 'cos/agents', 'cos/persistent-mind-journal.json'];
+// Files a running daemon, mind or agent writes: a scoped restore of one needs the same stopped-CoS check as a folder restore.
+const COS_RESTORE_SCOPES = ['cos', 'cos/config.json', 'cos/state.json', 'cos/agents',
+  'cos/persistent-mind-journal.json', 'cos/persistent-mind-rollups.json', 'cos/persistent-mind-process-audit.json',
+  'cos/maintainer-inference.json', 'cos/persistent-mind-local-context.json',
+  'cos/mind-events.jsonl', 'cos/mind-events.1.jsonl', 'cos/persistent-mind-sequences.json',
+  'cos/run-events.jsonl', 'cos/run-events.1.jsonl'];
 const MEATSPACE_HEALTH_RESTORE_PATHS = ['blood-tests.json', 'epigenetic-tests.json', 'eyes.json', 'health-metrics.json', 'workouts.json']
   .map(name => `meatspace/${name}`);
 
@@ -366,6 +371,18 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     hold: async inner => (await import('../twinEnrichment.js')).withLiveRestore(inner),
   },
   queuedStoreOwner('cos/maintenance-runs.json', () => import('../maintenanceRun.js')),
+  // Persistent Mind file-primary stores. Their queue callbacks touch only their
+  // own file (process audit first warms the agent index outside its queue), and
+  // the local-context writer takes its queue inside the CoS state queue held above.
+  queuedStoreOwner('cos/persistent-mind-journal.json', () => import('../persistent/persistentMindJournal.js')),
+  {
+    name: 'cos/persistent-mind-rollups.json',
+    appliesTo: scope => restoresPath(scope, 'cos/persistent-mind-rollups.json'),
+    hold: async inner => (await import('../persistent/persistentMindContext.js')).withLiveRollupsRestore(inner),
+  },
+  queuedStoreOwner('cos/persistent-mind-process-audit.json', () => import('../persistent/persistentMindProcessAudit.js')),
+  queuedStoreOwner('cos/maintainer-inference.json', () => import('../persistent/persistentMindMaintainerInference.js')),
+  queuedStoreOwner('cos/persistent-mind-local-context.json', () => import('../persistent/persistentMindLocalContext.js')),
   // Auth and ingest leaves: their write callbacks never await another owner.
   queuedStoreOwner('sharing/sync_base_hashes.json', () => import('../../lib/conflictJournal.js')),
   queuedStoreOwner('calendar/google-auth', () => import('../googleAuth.js')),
