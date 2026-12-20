@@ -16,7 +16,7 @@ import { loadHistory } from '../videoGen/history.js';
 import { getTrack } from '../tracks/index.js';
 import { nameShots } from './productionReview.js';
 import { resolveMasterAudioPath } from './masterAudioPath.js';
-import { COVERAGE_TOLERANCE_SEC, MUSIC_VIDEO_FRAME_FITS, clipLoops, clipNeedsMoreFootage, clipPlaybackWindow, clipReversed, sceneHasAuthoredSpan, sceneUsesAuthoredTiming, sceneVisualLayer, wordTimedScenes } from '../../lib/musicVideo/musicVideoLayers.js';
+import { COVERAGE_TOLERANCE_SEC, MUSIC_VIDEO_FRAME_FITS, clipLoops, clipMirrored, clipNeedsMoreFootage, clipPlaybackWindow, clipReversed, sceneHasAuthoredSpan, sceneUsesAuthoredTiming, sceneVisualLayer, wordTimedScenes } from '../../lib/musicVideo/musicVideoLayers.js';
 import { assertSongAudioCurrent } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { coldOpenPlan, withSongScenesOnly } from '../../lib/musicVideo/musicVideoColdOpen.js';
@@ -326,12 +326,12 @@ export async function resolveSceneClips(project, { layered = false, stillForMiss
         const span = authoredSpan(scene);
         const base = { sceneId: scene.sceneId, inSec: 0, outSec: span, duration: span, ...sceneTransitions(shot), ...cutEffectOf(shot, planned) };
         const imagePath = span && await roughCut.localMedia(PATHS.images, played.referenceImageId);
-        if (span) clips.push(imagePath ? { ...base, layer: 'still', imagePath, move: 'hold' } : { ...base, layer: 'gap' });
+        if (span) clips.push(imagePath ? withMirror({ ...base, layer: 'still', imagePath, move: 'hold' }, played) : { ...base, layer: 'gap' });
         else if (reason !== 'untimed') roughCut.problems.push({ sceneId: scene.sceneId, reason: 'untimed' });
         continue;
       }
     }
-    if (cut.clip) clips.push(withCameraPicture(cut.clip, played, project));
+    if (cut.clip) clips.push(withMirror(withCameraPicture(cut.clip, played, project), played));
     else problems[cut.problem].push(scene);
   }
   const missingShots = problems['missing-clip'];
@@ -453,6 +453,9 @@ async function footageFrameFit(scene, project, roughCut) {
   if (roughCut && !stillPath) roughCut.problems.push({ sceneId: scene.sceneId, reason: 'missing-frame-fit-image' });
   return stillPath ? { frameFit: 'still', stillPath } : { frameFit: 'black' };
 }
+
+/** A mirrored shot's footage or still is flipped left to right as the chain reads it; cards, gaps and every overlay stay as drawn. */
+const withMirror = (clip, scene) => (clipMirrored(scene) && (!clip.layer || clip.layer === 'still') ? { ...clip, mirror: true } : clip);
 
 /** Camera frame, overscan and OSD on a footage or still clip. Cards stay full frame, and an unset camera leaves the chain unchanged. */
 function withCameraPicture(clip, scene, project) {

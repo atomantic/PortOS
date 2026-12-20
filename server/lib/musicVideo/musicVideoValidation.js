@@ -604,6 +604,8 @@ const sceneLayerFields = {
   clipModelId: z.string().trim().min(1).max(120).nullable().optional(),
   // The clip plays backwards (a footage shot; never a lip-sync performance).
   reverse: z.boolean().nullable().optional(),
+  // The shot's clip and still are flipped left to right for screen direction; null clears it.
+  mirror: z.boolean().nullable().optional(),
   // A clip shorter than its shot holds its last frame for the rest of the shot; null clears it.
   holdLastFrame: z.boolean().nullable().optional(),
   // Shared per-shot film look, cut transitions, wipes, in-shot glitches and cut handovers (shotEffectsValidation.js).

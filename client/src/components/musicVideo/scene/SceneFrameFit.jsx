@@ -8,6 +8,9 @@ export const FRAME_FIT_LABELS = Object.freeze({
   black: 'Keep ratio, black bars',
 });
 
+/** The inline style that flips a mirrored shot's still or clip, as the render's hflip does; undefined leaves a shot as is. */
+export const sceneMirrorStyle = (scene) => (scene?.mirror === true ? { transform: 'scaleX(-1)' } : undefined);
+
 /** The shot's frame fit: an unset or unknown value zooms to fill. */
 export const sceneFrameFit = (scene) => (MUSIC_VIDEO_FRAME_FITS.includes(scene?.frameFit) ? scene.frameFit : 'fill');
 
