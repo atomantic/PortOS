@@ -10,7 +10,7 @@ vi.doUnmock('../components/videoGen/VideoGenGallery');
 vi.doUnmock('../components/media/MediaJobsQueue');
 vi.doMock('../services/apiMediaJobs.js', () => ({
   listQueueMediaJobs: vi.fn(async () => []),
-  listMediaVideoHolds: vi.fn(async () => []),
+  listMediaHolds: vi.fn(async () => []),
 }));
 vi.doMock('../hooks/useGpuQuietHours.js', () => ({ useGpuQuietHours: () => ({ data: null }) }));
 vi.doMock('../components/media/AddToCollectionMenu', () => ({ default: () => null }));

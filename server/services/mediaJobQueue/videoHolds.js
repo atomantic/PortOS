@@ -61,6 +61,7 @@ export function createVideoHolds() {
     // Only cohort holds persist under `videoHolds`.
     cohortSnapshot: () => recoveryHold ? [recoveryHold] : [...holds.values()],
     has: (cohort) => Boolean(holdFor(cohort)),
+    holdForJob,
     clear() { clearCohorts(); laneHolds.clear(); },
     async resolveCohorts(jobs) {
       const local = jobs.filter(isLocalVideo);

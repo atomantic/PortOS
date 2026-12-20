@@ -4,7 +4,9 @@
  * failed list that links each row to its shot, and the three project-scoped actions: Cancel
  * queued, Retry failed and Clear failed. Use when: the board needs to say what its batch left
  * behind. The list arrives through `useMusicVideoSceneMedia`'s `renders` and its
- * `media-jobs:changed` subscription; this component never polls.
+ * `media-jobs:changed` subscription; this component never polls. A render the queue holds (a
+ * provider lane that kept failing the same way) or parks for a busy provider's retry says so here
+ * (#24705), with a Resume for each hold.
  */
 
 import { useState } from 'react';
@@ -13,9 +15,9 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair.jsx';
 import { ChevronDown, ChevronRight } from '../../icons';
 import { compactButtonClass as buttonCls } from '../controlClasses.js';
 import { cancelQueuedMusicVideoSceneJobs, retryFailedMusicVideoSceneJobs } from '../../../services/apiMusicVideo.js';
-import { deleteMediaJob } from '../../../services/apiMediaJobs';
+import { deleteMediaJob, resumeMediaHold } from '../../../services/apiMediaJobs';
 import { batchSceneName } from '../../../lib/musicVideoBatchPlan.js';
-import { formatCount, plural } from '../../../lib/formatters.js';
+import { formatCount, formatTimeOfDay, plural } from '../../../lib/formatters.js';
 
 const SLOT_LABEL = { start: 'frame', end: 'end frame', clip: 'clip', upscale: 'upscale' };
 
@@ -25,7 +27,7 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
   const [open, setOpen] = useState(false);
   if (!renders && submitting === 0) return null;
 
-  const { queued = 0, running = 0, failed = [] } = renders || {};
+  const { queued = 0, running = 0, failed = [], holds = [], nextTryAt = null } = renders || {};
   const failedCount = failed.filter((job) => job.status === 'failed').length;
   const canceledCount = failed.length - failedCount;
   if (submitting === 0 && queued + running + failed.length === 0) return null;
@@ -63,6 +65,12 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
     if (cleared.size < ids.length) toast.error(`${plural(ids.length - cleared.size, 'render')} could not be cleared`);
   });
 
+  const resumeHold = (holdId) => run(`resume:${holdId}`, async () => {
+    await resumeMediaHold(holdId);
+    toast.success('Held renders resumed');
+    onRenders?.((prev) => (prev ? { ...prev, holds: (prev.holds || []).filter((hold) => hold.holdId !== holdId) } : prev));
+  });
+
   const summary = [
     submitting > 0 && `Submitting ${formatCount(submitting)}…`,
     queued > 0 && `${formatCount(queued)} queued`,
@@ -98,6 +106,15 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
           <button type="button" onClick={() => setConfirming('clear')} disabled={busy !== null} className={`${buttonCls} !py-1`}>Clear failed</button>
         )}
       </div>
+      {holds.map((hold) => (
+        <div key={hold.holdId} className="flex min-w-0 flex-wrap items-center gap-2 text-port-warning">
+          <span className="min-w-0 break-words">Held: {hold.cause}</span>
+          <button type="button" onClick={() => resumeHold(hold.holdId)} disabled={busy !== null} className={`${buttonCls} !py-1`}>
+            {busy === `resume:${hold.holdId}` ? 'Resuming…' : 'Resume'}
+          </button>
+        </div>
+      ))}
+      {nextTryAt && <div>Provider busy: next try at {formatTimeOfDay(nextTryAt)}</div>}
       {open && failed.length > 0 && (
         <ul className="flex flex-col gap-1">
           {failed.map((job) => (

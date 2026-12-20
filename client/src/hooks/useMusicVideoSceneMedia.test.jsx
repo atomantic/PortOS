@@ -282,7 +282,7 @@ describe('useMusicVideoSceneMedia project render list (#24583)', () => {
     ], failed: [failed('f1', 's1')] });
     const { result } = setup();
     expect(result.current.renders).toBeNull();
-    await waitFor(() => expect(result.current.renders).toEqual({ queued: 1, running: 1, failed: [failed('f1', 's1')] }));
+    await waitFor(() => expect(result.current.renders).toEqual({ queued: 1, running: 1, failed: [failed('f1', 's1')], holds: [], nextTryAt: null }));
   });
 
   it('stays unread when the server sends no failed list, and refreshes from the push event', async () => {
@@ -293,7 +293,7 @@ describe('useMusicVideoSceneMedia project render list (#24583)', () => {
     getMusicVideoSceneJobs.mockResolvedValue({ jobs: [], failed: [failed('f2', 's2')] });
     act(() => handlers.get('media-jobs:changed')({}));
     await act(async () => { await vi.advanceTimersByTimeAsync(600); });
-    await waitFor(() => expect(result.current.renders).toEqual({ queued: 0, running: 0, failed: [failed('f2', 's2')] }));
+    await waitFor(() => expect(result.current.renders).toEqual({ queued: 0, running: 0, failed: [failed('f2', 's2')], holds: [], nextTryAt: null }));
   });
 });
 
