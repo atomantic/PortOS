@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Zap, ZoomIn, ZoomOut } from '../../icons';
+import { ChevronLeft, ChevronRight, FilePlus2, Maximize2, Pause, Play, Repeat, Scissors, Undo2, Zap, ZoomIn, ZoomOut } from '../../icons';
 import { formatTimecode } from '../../../lib/formatters.js';
 import { TIMELINE_ZOOM_STEP, timelineSplitAt } from '../../../lib/musicVideoTimeline.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../../../../server/lib/musicVideo/musicVideoTransitions.js';
@@ -9,7 +9,7 @@ const zoomButtonCls = 'flex min-h-[44px] min-w-[44px] shrink-0 items-center just
 
 export default function ShotTimelineToolbar({
   playhead, effects, durationSec, cutDrag, draggedCut, onTogglePlay, onReorder, activeIndex, savedShots, onSplitShot,
-  effectOptions, onEditShot, onAddAudioLayer, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
+  effectOptions, onEditShot, onAddAudioLayer, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, addingLayer, addLayer, zoomBy, zoomTo, atFit, atMax, fitLabel = 'Fit the whole song',
 }) {
   const { readoutRef, playing, timeRef } = playhead;
   const { playheadShot, playheadGlitches, addEffect, loopOn, loopRange, setLoopOn } = effects;
@@ -43,6 +43,12 @@ export default function ShotTimelineToolbar({
         <button type="button" className={zoomButtonCls} onClick={() => { const at = timelineSplitAt(savedShots, timeRef.current); if (at) onSplitShot(at.sceneId, at.atSec); }}
           disabled={!playheadShot} aria-label="Split the shot at the playhead" title="Split the shot at the playhead">
           <Scissors size={14} aria-hidden="true" />
+        </button>
+      )}
+      {onUndoBoardEdit && boardUndo?.count > 0 && (
+        <button type="button" className={`${zoomButtonCls} gap-1 px-2`} onClick={() => onUndoBoardEdit()} disabled={undoingBoard}
+          aria-label={`Undo ${boardUndo.label}`} title={`Undo ${boardUndo.label} (⌘Z)`}>
+          <Undo2 size={14} aria-hidden="true" />{boardUndo.count > 1 && <span className="text-xs tabular-nums">{boardUndo.count}</span>}
         </button>
       )}
       {effectOptions && onEditShot && (
