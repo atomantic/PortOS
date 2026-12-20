@@ -1,12 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTrafficAccumulator } from '../perf/collectionTraffic.js';
 import { createEndpointRedactor } from '../perf/liveTraffic.js';
 import { readSoloTimes, runEndpointsAudit, runPagesAudit } from './liveAudits.js';
-import { walkPages } from '../perf/livePageVisit.js';
+import { imageFacts, walkPages } from '../perf/livePageVisit.js';
 import {
-  RELATIVE_MIN_PAGES, REPORT_ROW_CAP, THRESHOLDS, buildPagesReport, classifyRequestKind, countUnnamedControls, createTimingTracker, flagsFor, isConnectionRefused, largestFields,
+  LARGE_RESPONSE_BYTES, RELATIVE_MIN_PAGES, REPORT_ROW_CAP, THRESHOLDS, buildPagesReport, classifyRequestKind, countUnnamedControls, createTimingTracker, flagsFor, isConnectionRefused, largestFields,
   applySoloReads, overflowPx, parseAuditCliArgs, planPages, rankEndpoints, rankPages, renderEndpointsReport, renderPagesReport, safeFieldName,
-  slowWalkReads, summarizePage,
+  slowWalkReads, summarizeOversizedImages, summarizePage,
 } from './pageAuditCore.js';
 
 const ORIGIN = 'http://127.0.0.1:5553';
@@ -275,7 +275,7 @@ describe('parseAuditCliArgs', () => {
 });
 
 describe('walkPages', () => {
-  const fakeBrowser = ({ failures = {}, onVisit = () => {} } = {}) => {
+  const fakeBrowser = ({ failures = {}, onVisit = () => {}, images = [] } = {}) => {
     const attempts = {};
     const newPage = async () => {
       let current = '';
@@ -289,6 +289,7 @@ describe('walkPages', () => {
         },
         evaluate: async fn => {
           const text = String(fn);
+          if (text.includes('getEntriesByType')) return images;
           if (text.includes('requestAnimationFrame')) return undefined;
           if (text.includes('getElementById')) return true;
           return { elements: 12, headings: 1, scrollWidth: 400, clientWidth: 400, scrolledX: 0 };
@@ -403,3 +404,151 @@ describe('slow walk reads re-read alone', () => {
   });
 });
 
+
+const MIB = 1024 * 1024;
+const imageFact = (extra = {}) => ({
+  naturalWidth: 2048, naturalHeight: 1152, renderedWidth: 160, renderedHeight: 90, bytes: 2 * MIB, classes: [['thumb', 'rounded-lg'], ['card'], ['grid', 'gap-2']], ...extra,
+});
+
+describe('oversized images', () => {
+  it('reports a 2048x1152 image drawn at 160x90 with its sizes and a class-only locator, and not a 512 px thumbnail', () => {
+    const thumbnail = imageFact({ naturalWidth: 512, naturalHeight: 512, renderedWidth: 160, renderedHeight: 90, bytes: 40 * 1024, classes: [['tiny']] });
+    const summary = summarizeOversizedImages([imageFact(), thumbnail]);
+    expect(summary).toEqual({
+      count: 1, bytes: 2 * MIB,
+      top: [{ naturalWidth: 2048, naturalHeight: 1152, renderedWidth: 160, renderedHeight: 90, bytes: 2 * MIB, locator: '.thumb.rounded-lg in .card in .grid.gap-2' }],
+    });
+  });
+
+  it('applies both the 4x area ratio and the 200 KiB floor, and skips hidden images', () => {
+    expect(summarizeOversizedImages([imageFact({ bytes: 200 * 1024 })]).count).toBe(0);
+    expect(summarizeOversizedImages([imageFact({ naturalWidth: 319, naturalHeight: 180 })]).count).toBe(0);
+    expect(summarizeOversizedImages([imageFact({ naturalWidth: 320, naturalHeight: 180 })]).count).toBe(1);
+    expect(summarizeOversizedImages([imageFact({ renderedWidth: 0 })]).count).toBe(0);
+    expect(summarizeOversizedImages(undefined)).toEqual({ count: 0, bytes: 0, top: [] });
+  });
+
+  it('keeps the five largest and totals every oversized image', () => {
+    const many = Array.from({ length: 7 }, (_, index) => imageFact({ bytes: (index + 1) * MIB }));
+    const summary = summarizeOversizedImages(many);
+    expect(summary.count).toBe(7);
+    expect(summary.bytes).toBe(28 * MIB);
+    expect(summary.top.map(({ bytes }) => bytes / MIB)).toEqual([7, 6, 5, 4, 3]);
+  });
+
+  it('prints only class-name syntax and never an alt, src, id or data-shaped class', () => {
+    const hostile = imageFact({
+      src: 'http://127.0.0.1:5553/data/photo-of-sample-person.png', alt: 'Sample Person at 192.0.2.10', id: 'avatar-7',
+      text: 'caption', classes: [['hero', 'w-[url(/data/x.png)]', 'bad class', 'p"x', 'photo-0b1f9c2e11', 'id-123456', 'md:w-1/2'], [], ['card<script>']],
+    });
+    const { top } = summarizeOversizedImages([hostile]);
+    expect(top[0].locator).toBe('.hero.md:w-1/2');
+    expect(top[0].locator).toMatch(/^[A-Za-z0-9_:/.% -]+$/);
+    expect(Object.keys(top[0]).sort()).toEqual(['bytes', 'locator', 'naturalHeight', 'naturalWidth', 'renderedHeight', 'renderedWidth']);
+
+    const visited = page('/film', { images: [hostile] });
+    const report = buildPagesReport({ width: 1280, planned: ['/film'], skipped: [], visited: [visited], blocked: new Map(), interrupted: false });
+    const output = JSON.stringify(report) + renderPagesReport(report);
+    for (const secret of ['Sample Person', 'photo-of-sample-person', '192.0.2.10', 'avatar-7', 'caption', '<script', 'url(']) expect(output).not.toContain(secret);
+  });
+
+  it('truncates a long locator to 80 characters', () => {
+    const long = imageFact({ classes: [Array.from({ length: 20 }, (_, index) => `class-name-${index}`)] });
+    expect(summarizeOversizedImages([long]).top[0].locator).toHaveLength(80);
+  });
+
+  it('flags the page and renders the Oversized images section and --json field', () => {
+    const visited = page('/film', { images: [imageFact()] });
+    expect(visited.oversizedImages.count).toBe(1);
+    expect(flagsFor(visited).map(({ kind }) => kind)).toContain('oversized-images');
+    const report = buildPagesReport({ width: 1280, planned: ['/film'], skipped: [], visited: [visited], blocked: new Map(), interrupted: false });
+    expect(report.pages[0].oversizedImages.top[0].locator).toBe('.thumb.rounded-lg in .card in .grid.gap-2');
+    const text = renderPagesReport(report);
+    expect(text).toContain('## Oversized images');
+    expect(text).toContain('| /film | 1 | 2048 KiB | 2048x1152 | 160x90 | 2048 KiB | .thumb.rounded-lg in .card in .grid.gap-2 |');
+    expect(renderPagesReport(buildPagesReport({ width: 1280, planned: ['/a'], skipped: [], visited: [page('/a')], blocked: new Map(), interrupted: false }))).not.toContain('Oversized images');
+  });
+
+  it('reaches the report through a page walk', async () => {
+    const attempts = {};
+    const browser = {
+      newContext: async () => ({
+        route: async () => {}, routeWebSocket: async () => {}, addCookies: async () => {}, close: async () => {},
+        newCDPSession: async () => ({ on: () => {}, send: async () => {} }),
+        newPage: async () => {
+          let current = '';
+          return {
+            on: () => {}, setDefaultTimeout: () => {}, url: () => ORIGIN + current, close: async () => {},
+            goto: async url => { current = new URL(url).pathname; attempts[current] = true; },
+            evaluate: async fn => {
+              const text = String(fn);
+              if (text.includes('getEntriesByType')) return [imageFact({ src: 'http://example.invalid/secret.png' })];
+              if (text.includes('requestAnimationFrame')) return undefined;
+              if (text.includes('getElementById')) return true;
+              return { elements: 12, headings: 1, scrollWidth: 400, clientWidth: 400, scrolledX: 0 };
+            },
+            locator: () => ({ ariaSnapshot: async () => '' }),
+          };
+        },
+      }),
+    };
+    const walked = await walkPages({ browser, origin: ORIGIN, token: null, pages: ['/film'], width: 1280, request: async () => ({ status: 200 }), tailMs: 0 });
+    expect(walked.visited[0].oversizedImages).toMatchObject({ count: 1, bytes: 2 * MIB });
+    expect(JSON.stringify(walked.visited[0])).not.toContain('secret.png');
+  });
+});
+
+describe('imageFacts (runs in the page)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const element = (classes, box, parent = null) => ({ classList: classes, parentElement: parent, getBoundingClientRect: () => box });
+
+  it('measures loaded images from resource timing and collects class chains without a src', async () => {
+    const outer = element(['grid'], {});
+    const classless = element([], {}, outer);
+    const card = element(['card'], {}, classless);
+    const img = { ...element(['thumb'], { width: 160, height: 90 }, card), complete: true, naturalWidth: 2048, naturalHeight: 1152, currentSrc: 'http://host.invalid/a.png', alt: 'Sample Person' };
+    const unloaded = { ...element(['x'], { width: 1, height: 1 }), complete: false, naturalWidth: 0, naturalHeight: 0, currentSrc: 'http://host.invalid/b.png' };
+    vi.stubGlobal('document', { images: [img, unloaded], querySelectorAll: () => [] });
+    vi.stubGlobal('performance', { getEntriesByType: () => [{ name: 'http://host.invalid/a.png', encodedBodySize: 5, transferSize: 2 * MIB }] });
+    const facts = await imageFacts();
+    expect(facts).toEqual([{
+      naturalWidth: 2048, naturalHeight: 1152, renderedWidth: 160, renderedHeight: 90, bytes: 2 * MIB, classes: [['thumb'], ['card'], ['grid']],
+    }]);
+    expect(JSON.stringify(facts)).not.toMatch(/Sample Person|a\.png/);
+  });
+
+  it('decodes a video poster for its natural size', async () => {
+    const video = { ...element(['poster-frame'], { width: 160, height: 90 }), poster: 'http://host.invalid/p.jpg' };
+    vi.stubGlobal('document', { images: [], querySelectorAll: () => [video, { ...element([], {}), poster: 'http://host.invalid/none.jpg' }] });
+    vi.stubGlobal('performance', { getEntriesByType: () => [{ name: 'http://host.invalid/p.jpg', encodedBodySize: MIB, transferSize: 0 }] });
+    vi.stubGlobal('Image', function ProbeImage() {
+      Object.defineProperty(this, 'src', { set: () => { this.naturalWidth = 1920; this.naturalHeight = 1080; queueMicrotask(() => this.onload()); } });
+    });
+    expect(await imageFacts()).toEqual([{
+      naturalWidth: 1920, naturalHeight: 1080, renderedWidth: 160, renderedHeight: 90, bytes: MIB, classes: [['poster-frame']],
+    }]);
+  });
+});
+
+describe('large responses', () => {
+  const okRow = (endpoint, bytes, fields = []) => ({ endpoint, status: 'ok', timesMs: [5, 6], minMs: 5, maxMs: 6, bytes, fields });
+
+  it('lists endpoints over 512 KiB with their largest fields above the timing table', () => {
+    const rows = [okRow('/api/small', 1024), okRow('/api/big', 2 * MIB, [{ name: 'items', bytes: 1.5 * MIB }, { name: 'items[].body', bytes: MIB }]),
+      okRow('/api/edge', LARGE_RESPONSE_BYTES), { endpoint: '/api/broken', status: 500 }];
+    const text = renderEndpointsReport({ endpoints: rows, planned: 4, unreached: [], interrupted: false });
+    expect(text).toContain('## Large responses (over 512 KiB)');
+    expect(text).toContain('| /api/big | 2048 KiB | items 1536 KiB, items[].body 1024 KiB |');
+    const large = text.slice(text.indexOf('## Large responses'), text.indexOf('## Timing'));
+    expect(large).not.toContain('/api/small');
+    expect(large).not.toContain('/api/edge');
+    expect(large).not.toContain('/api/broken');
+    expect(text.indexOf('## Large responses')).toBeLessThan(text.indexOf('| Endpoint | Times (ms)'));
+  });
+
+  it('omits the section when nothing is large', () => {
+    const text = renderEndpointsReport({ endpoints: [okRow('/api/small', 10)], planned: 1, unreached: [], interrupted: false });
+    expect(text).not.toContain('Large responses');
+    expect(text).toContain('| /api/small |');
+  });
+});

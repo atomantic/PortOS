@@ -43,6 +43,49 @@ const domFacts = () => {
   };
 };
 
+/**
+ * Runs in the page: loaded images (and video posters) with natural and drawn
+ * size, transferred bytes from resource timing, and class-name chains for a
+ * locator. It never returns a src, alt, text or id. Posters are decoded in a
+ * probe `Image` for their natural size.
+ */
+export const imageFacts = async () => {
+  const sizes = new Map();
+  // globalThis: this module imports Node's `performance`, which is not the page's resource-timing source.
+  for (const entry of globalThis.performance.getEntriesByType('resource')) {
+    sizes.set(entry.name, Math.max(sizes.get(entry.name) || 0, entry.encodedBodySize || 0, entry.transferSize || 0));
+  }
+  const chains = element => {
+    const found = [Array.from(element.classList || [])];
+    let node = element.parentElement;
+    for (let depth = 0; node && found.length < 3 && depth < 12; depth++, node = node.parentElement) {
+      if (node.classList?.length) found.push(Array.from(node.classList));
+    }
+    return found;
+  };
+  const fact = (element, naturalWidth, naturalHeight, url) => {
+    const box = element.getBoundingClientRect();
+    return { naturalWidth, naturalHeight, renderedWidth: box.width, renderedHeight: box.height, bytes: sizes.get(url) || 0, classes: chains(element) };
+  };
+  const facts = [];
+  for (const img of document.images) {
+    if (img.complete && img.naturalWidth > 0 && img.currentSrc) facts.push(fact(img, img.naturalWidth, img.naturalHeight, img.currentSrc));
+  }
+  for (const video of document.querySelectorAll('video[poster]')) {
+    const url = video.poster;
+    if (!url || !sizes.get(url)) continue;
+    const natural = await new Promise(resolve => {
+      const probe = new Image();
+      const timer = setTimeout(() => resolve(null), 2000);
+      probe.onload = () => { clearTimeout(timer); resolve(probe); };
+      probe.onerror = () => { clearTimeout(timer); resolve(null); };
+      probe.src = url;
+    });
+    if (natural) facts.push(fact(video, natural.naturalWidth, natural.naturalHeight, url));
+  }
+  return facts;
+};
+
 async function visitOnce({ context, origin, path, redact, tailMs, blocked }) {
   const traffic = createTrafficAccumulator({ label: redact });
   const timings = createTimingTracker({ label: redact });
@@ -81,9 +124,11 @@ async function visitOnce({ context, origin, path, redact, tailMs, blocked }) {
     await delay(tailMs);
     const dom = await page.evaluate(domFacts);
     dom.unnamedControls = countUnnamedControls(await page.locator('body').ariaSnapshot());
+    // Traffic is read before the image pass: decoding a poster issues one more request that must not count.
+    const measured = { rows: traffic.snapshot().cold ?? {}, timings: timings.endpoints(), byKind: timings.byKind(), assets: timings.assets() };
+    const images = await page.evaluate(imageFacts);
     const result = summarizePage({
-      path, status, settleMs, rows: traffic.snapshot().cold ?? {}, timings: timings.endpoints(), dom, consoleErrors,
-      byKind: timings.byKind(), assets: timings.assets(), blocked: blocked.byEndpoint, blockedWrites: blocked.writes,
+      path, status, settleMs, ...measured, dom, consoleErrors, images, blocked: blocked.byEndpoint, blockedWrites: blocked.writes,
     });
     return { result, readUrls: timings.readUrls() };
   } finally {
