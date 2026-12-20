@@ -6,6 +6,7 @@ import { realpath } from 'fs/promises';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { commandExists } from '../lib/commandExists.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import {
   LLAMA_CPP_BREW_FORMULA,
   LLAMA_CPP_DOWNLOAD_URL,
@@ -341,6 +342,7 @@ async function repairBinaryOnPath(plan, onProgress) {
  * macOS/Linux, winget on Windows.
  */
 export async function installLlamaServer({ onProgress = () => {} } = {}) {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const plan = getLlamaServerInstallPlan();
   const { release } = acquireSoftwareJob('llama.cpp', {
     label: 'A llama.cpp install',

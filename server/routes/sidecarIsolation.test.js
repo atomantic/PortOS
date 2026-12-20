@@ -17,6 +17,11 @@ import browserRoutes from './browser.js';
 import jevRoutes from './localLlm/jevRoutes.js';
 import localLlmRuntimeRoutes from './localLlmRuntimes.js';
 import voiceRoutes from './voice.js';
+import { createReadinessSetupRoutes } from './providers/readinessSetup.js';
+import { installLlamaServer } from '../services/llamaServerInstall.js';
+import { LOCAL_RUNTIMES } from '../lib/localProviderRuntime.js';
+import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
+import { runLocalRuntimeSetup, readRuntimeWeights, runtimeSetupBlockedReason } from '../services/localRuntimeSetup.js';
 
 const fake = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -56,6 +61,9 @@ const routeApp = () => {
   app.use('/api/browser', browserRoutes);
   app.use('/api/local-llm', jevRoutes, localLlmRuntimeRoutes);
   app.use('/api/voice', voiceRoutes);
+  app.use('/api/providers', createReadinessSetupRoutes({
+    getAllProviders: async () => ({ providers: [{ id: 'llama', llamaBacked: true, type: 'api', endpoint: LOCAL_RUNTIMES.llama.defaultBaseUrl, defaultModel: 'example-model' }] }),
+  }, {}));
   app.use(errorMiddleware);
   return app;
 };
@@ -159,6 +167,26 @@ describe('install sidecar isolation', () => {
     expect(fake.fetch).not.toHaveBeenCalled();
     expect(fake.pm2).not.toHaveBeenCalled();
     expect(fake.portCheck).not.toHaveBeenCalled();
+    expect(fake.runCommand).not.toHaveBeenCalled();
+    expect(fake.spawn).not.toHaveBeenCalled();
+  });
+
+  it('refuses setup, weight reads, installs and serve-model before touching any sidecar', async () => {
+    for (const kind of Object.keys(MANAGED_RUNTIME_APPS)) {
+      await expect(runLocalRuntimeSetup(kind, { action: 'pull-start' })).resolves.toEqual({ success: false, error: ISOLATED_SIDECARS_REASON });
+      await expect(readRuntimeWeights(kind)).resolves.toBe('unknown');
+      await expect(runtimeSetupBlockedReason({ kind, label: kind, endpoint: 'http://127.0.0.1:1/v1', defaultBaseUrl: 'http://127.0.0.1:1/v1' }))
+        .resolves.toBe(ISOLATED_SIDECARS_REASON);
+    }
+    await expect(installLlamaServer()).rejects.toMatchObject({ status: 503, code: 'SIDECAR_UNAVAILABLE' });
+    expect(await request('/api/local-llm/llama-server/install', 'POST')).toMatchObject({
+      status: 503, body: { code: 'SIDECAR_UNAVAILABLE', error: ISOLATED_SIDECARS_REASON },
+    });
+    expect(await request('/api/providers/readiness/serve-model?provider=llama', 'POST')).toMatchObject({
+      status: 503, body: { code: 'SIDECAR_UNAVAILABLE', error: ISOLATED_SIDECARS_REASON },
+    });
+    expect(fake.fetch).not.toHaveBeenCalled();
+    expect(fake.pm2).not.toHaveBeenCalled();
     expect(fake.runCommand).not.toHaveBeenCalled();
     expect(fake.spawn).not.toHaveBeenCalled();
   });
