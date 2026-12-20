@@ -1,4 +1,5 @@
 import { pcmToWavBuffer } from '../../lib/chiptuneRender.js';
+import { ServerError } from '../../lib/errorHandler.js';
 import { spawn } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
@@ -501,9 +502,9 @@ export async function encodeContactSheet(page, contract, outputPath, { times, bo
  */
 export async function encodeReferenceContactSheet(videoPath, outputPath, { everySec = 0.5, timeoutMs = FFMPEG_SCAN_TIMEOUT_MS, bin = null, durationSec: knownDurationSec = null, inputOptions = [] } = {}) {
   const ffmpeg = bin || await findFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg not found on PATH');
+  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
   const durationSec = knownDurationSec ?? await probeVideoDuration(videoPath, { inputOptions });
-  if (!durationSec) throw new Error('Could not read the style reference video duration');
+  if (!durationSec) throw new ServerError('Could not read the style reference video duration', { status: 400, code: 'INVALID_STYLE_REFERENCE' });
   const { times } = proofTimes(durationSec, everySec);
   const columns = Math.min(PROOF_COLUMNS, times.length);
   const rows = Math.ceil(times.length / columns);
@@ -515,7 +516,7 @@ export async function encodeReferenceContactSheet(videoPath, outputPath, { every
       '-frames:v', '1', '-y', outputPath],
     timeoutMs,
   });
-  if (!result.ok) throw new Error(`Style reference contact sheet failed: ${result.reason}`);
+  if (!result.ok) throw new ServerError(`Style reference contact sheet failed: ${result.reason}`, { status: 400, code: 'STYLE_REFERENCE_ENCODE_FAILED' });
   return { columns, rows, times };
 }
 
