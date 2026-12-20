@@ -76,6 +76,16 @@ runs those cases and still leaves the explicitly tagged `[local-performance]`
 case to local fidelity runs. Render settings, tolerances and cleanup assertions
 apply in both profiles.
 
+A multi-shard browser plan is pre-filtered in the impact job
+(`scripts/lib/browserShardPrune.js`): it restores the merged browser memo
+read-only, installs `ffmpeg` and plans each shard under the browser job's own
+keyed environment and profile, then drops the shards with nothing left to run.
+`browser_shard_count`, and so `CI_SHARD` and the shard memo lineages, never
+changes; the merged-memo publish uses the full count. If every shard is covered,
+a run the Full CI Gate reads keeps its first shard so the job still reports
+`success`, and any other pull request skips the browser job. A missing memo or
+tool, or any error, keeps the planned shards.
+
 ## Native jobs on a push to `main`
 
 Windows runs the curated `WINDOWS_CONTRACT_TESTS` on one runner. They cover

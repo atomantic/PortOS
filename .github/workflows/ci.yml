@@ -68,14 +68,18 @@ jobs:
       # `fromJSON(needs.impact.outputs.plan).<key>` (githubPlanOutput() in
       # scripts/ci-test-plan.js; a test fails on a key it does not emit). A
       # new gated job adds a key there and reads it in its own `if:`.
-      plan: ${{ steps.plan.outputs.plan }}
+      # The browser pre-filter below replaces `plan` only to drop the browser job
+      # when the memo covers every shard on a run that needs no browser evidence.
+      plan: ${{ steps.browser-prune.outputs.plan || steps.plan.outputs.plan }}
       # JSON arrays of shard indexes — `[1]` for a scoped plan, `[1..n]` for a
       # full one. Each leaf job builds its matrix from these, because a
       # job-level `if` cannot read `matrix` and so cannot skip extra shards on
       # its own. See FULL_SUITE_SHARDS in scripts/ci-test-plan.js.
       server_shards: ${{ steps.plan.outputs.server_shards }}
       client_shards: ${{ steps.plan.outputs.client_shards }}
-      browser_shards: ${{ steps.plan.outputs.browser_shards }}
+      # Pruned by the pre-filter when it ran; `browser_shard_count` stays the
+      # planner's so CI_SHARD and the shard memo keys do not move.
+      browser_shards: ${{ steps.browser-prune.outputs.browser_shards || steps.plan.outputs.browser_shards }}
       browser_shard_count: ${{ steps.plan.outputs.browser_shard_count }}
       # The DB job's `services:` image cannot run a script, so it reads the
       # reference docker-compose.yml pins through this job's output.
@@ -139,6 +143,65 @@ jobs:
           # already covers. It stays honored so the declared input is real.
           CI_FORCE_FULL: ${{ github.event_name != 'pull_request' || inputs.full == true }}
         run: node scripts/ci-test-plan.js
+
+      # Browser shard pre-filter (#24522). A shard the merged browser memo fully
+      # covers would boot a runner, install ffmpeg and run nothing. Multi-shard
+      # browser plans ask the memo here first; every other run pays nothing.
+      # Each step is continue-on-error and the job outputs fall back to the
+      # planner's, so a miss, a missing tool or an error keeps every shard.
+      - name: Decide the browser shard pre-filter
+        id: browser-prefilter
+        if: fromJSON(steps.plan.outputs.plan).browser && fromJSON(steps.plan.outputs.browser_shards)[1] != null && !(github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing))
+        run: echo "run=true" >> "$GITHUB_OUTPUT"
+
+      # The memo key carries the Node version; the browser job runs 26.x.
+      - name: Use Node.js 26.x for the browser memo keys
+        if: steps.browser-prefilter.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.x
+          package-manager-cache: false
+
+      # Read-only: the impact job never saves a memo.
+      - name: Restore the merged browser test memo
+        id: browser-memo
+        if: steps.browser-prefilter.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/portos-test-memo
+          key: test-memo-${{ runner.os }}-${{ runner.arch }}-browser-merged-${{ github.run_id }}
+          restore-keys: test-memo-${{ runner.os }}-${{ runner.arch }}-browser-merged-
+
+      # Memo verdicts are keyed on the verified ffmpeg/ffprobe pair.
+      - name: Install audio verification tools for the memo check
+        if: steps.browser-prefilter.outputs.run == 'true' && steps.browser-memo.outputs.cache-matched-key != ''
+        continue-on-error: true
+        timeout-minutes: 9
+        uses: ./.github/actions/db-tools
+        with:
+          include-postgres: 'false'
+          save-cache: 'false'
+
+      - name: Prune browser shards the memo covers
+        id: browser-prune
+        if: steps.browser-prefilter.outputs.run == 'true' && steps.browser-memo.outputs.cache-matched-key != ''
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
+          CI_PLAN: ${{ steps.plan.outputs.plan }}
+          CI_BROWSER_SHARDS: ${{ steps.plan.outputs.browser_shards }}
+          CI_BROWSER_SHARD_COUNT: ${{ steps.plan.outputs.browser_shard_count }}
+          # The browser job's own profile and test-step keyed environment.
+          PORTOS_BROWSER_TEST_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke' && 'smoke') || (github.event_name == 'pull_request' && !fromJSON(steps.plan.outputs.plan).release_version_changed && inputs.full != true && 'smoke' || 'full') }}
+          PORTOS_CI_BROWSER_OWNER: browser
+          PORTOS_REQUIRE_BROWSER_SUITES: '1'
+          PORTOS_TEST_QUIET: 1
+          # Whether the Full CI Gate job below reads this run's browser result.
+          CI_FULL_GATE_ELIGIBLE: ${{ fromJSON(steps.plan.outputs.plan).full && fromJSON(steps.plan.outputs.plan).windows && !fromJSON(steps.plan.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(steps.plan.outputs.plan).release_version_changed || inputs.full == true) }}
+        run: node scripts/ci-test-plan.js --prune-browser-shards
 
       # The entry-point syntax check must not ride a skippable job.
       - name: Check server entry-point syntax
@@ -645,7 +708,9 @@ jobs:
         uses: ./.github/actions/db-tools
         with:
           include-postgres: 'false'
-          save-cache: ${{ matrix.shard == 1 }}
+          # The first shard that runs writes the daily APT cache: shard 1 may
+          # have been pruned.
+          save-cache: ${{ matrix.shard == fromJSON(needs.impact.outputs.browser_shards)[0] }}
 
       - name: Recheck browser suites after audio setup
         id: browser-recheck
@@ -1281,4 +1346,5 @@ jobs:
         uses: ./.github/actions/publish-merged-memo
         with:
           suite: browser
-          shards: ${{ needs.impact.outputs.browser_shards }}
+          # Every shard lineage, whichever ones the pre-filter pruned from this run.
+          shard-count: ${{ needs.impact.outputs.browser_shard_count }}

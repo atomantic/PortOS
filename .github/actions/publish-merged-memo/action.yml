@@ -8,8 +8,15 @@ inputs:
     description: The job family (server, client, browser).
     required: true
   shards:
-    description: JSON array of shard indices from the impact plan.
-    required: true
+    description: JSON array of the shard indices that ran; its length is the shard count.
+    required: false
+    default: ''
+  shard-count:
+    description: >-
+      The matrix's full shard count, for a suite whose run can omit shards.
+      Takes precedence over `shards`.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -19,9 +26,10 @@ runs:
       shell: bash
       env:
         SHARDS_JSON: ${{ inputs.shards }}
+        SHARD_COUNT: ${{ inputs.shard-count }}
         SUITE: ${{ inputs.suite }}
       run: |
-        count=$(node -e "const s = JSON.parse(process.env.SHARDS_JSON || '[]'); console.log(Array.isArray(s) ? s.length : 0)")
+        count=$(node -e "const n = Number(process.env.SHARD_COUNT); if (process.env.SHARD_COUNT && Number.isInteger(n) && n > 0) { console.log(n) } else { const s = JSON.parse(process.env.SHARDS_JSON || '[]'); console.log(Array.isArray(s) ? s.length : 0) }")
         if [ "$count" -gt 8 ]; then
           echo "::error::Suite $SUITE has $count shards; publish-merged-memo supports up to 8"
           exit 1

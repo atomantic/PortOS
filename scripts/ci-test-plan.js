@@ -517,7 +517,21 @@ function fullPlan(changedFiles, reason, options = {}) {
   }, options);
 }
 
+/**
+ * `--prune-browser-shards`: the impact job's second pass, after the plan step. Never fails the job: any
+ * error leaves the planner's matrix in place, because ci.yml reads the pruned outputs only when set.
+ */
+async function pruneBrowserShardsMain() {
+  try {
+    const { pruneBrowserShardsFromEnv } = await import('./lib/browserShardPrune.js');
+    pruneBrowserShardsFromEnv();
+  } catch (error) {
+    console.log(`🧠 Browser shard pre-filter skipped, keeping the planned shards: ${String(error?.message ?? error).split('\n')[0]}`);
+  }
+}
+
 async function main() {
+  if (process.argv.includes('--prune-browser-shards')) return pruneBrowserShardsMain();
   const requestedFull = process.env.CI_FORCE_FULL === 'true';
   // A pull-request checkout is GitHub's merge ref; its first parent is the
   // base used for this exact plan. Non-PR full runs need no PR diff base.

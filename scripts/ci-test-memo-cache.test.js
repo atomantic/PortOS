@@ -154,7 +154,9 @@ describe('trusted CI test-memo cache reuse', () => {
       {
         id: 'publish-merged-memo-browser',
         suite: 'browser',
-        shardsOutput: 'browser_shards',
+        // The full count, not the pruned `browser_shards`: pruned shards still own memo lineages.
+        shardsOutput: 'browser_shard_count',
+        shardsInput: 'shard-count',
         ifExpr: `github.event_name != 'pull_request' && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && !(${coldDispatch})`,
       },
     ];
@@ -164,7 +166,7 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(jobs['full-gate']).not.toContain('publish-merged-memo');
 
     const maxShards = Math.max(...Object.values(FULL_SUITE_SHARDS));
-    for (const { id, suite, shardsOutput, ifExpr } of suiteJobs) {
+    for (const { id, suite, shardsOutput, shardsInput = 'shards', ifExpr } of suiteJobs) {
       const job = jobs[id];
       expect(job, `${id} should exist in ci.yml`).toBeTruthy();
       expect(job).toContain(`needs: [impact, ${suite}]\n`);
@@ -175,7 +177,7 @@ describe('trusted CI test-memo cache reuse', () => {
       const invoke = step(job, 'Publish merged test memo');
       expect(invoke).toContain('uses: ./.github/actions/publish-merged-memo');
       expect(invoke).toContain(`suite: ${suite}\n`);
-      expect(invoke).toContain(`shards: \${{ needs.impact.outputs.${shardsOutput} }}`);
+      expect(invoke).toContain(`${shardsInput}: \${{ needs.impact.outputs.${shardsOutput} }}`);
 
       // Every shard up to max(FULL_SUITE_SHARDS) has a restore+park slot using the exact shard key lineage.
       const save = step(job, 'Save merged test memo');
@@ -362,7 +364,7 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(jobs['full-gate']).toContain(`&& !(${manualSmoke})`);
     expect(jobs['publish-merged-memo-browser']).toContain(`&& !(${coldDispatch})`);
     for (const [id, job] of Object.entries(jobs)) {
-      if (id === 'browser' || id === 'full-gate' || id === 'publish-merged-memo-browser') continue;
+      if (['browser', 'impact', 'full-gate', 'publish-merged-memo-browser'].includes(id)) continue;
       expect(job).not.toContain('inputs.browser_timing');
     }
   });
