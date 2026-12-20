@@ -157,7 +157,12 @@ async function runManagedStep(run, { emit, isCancelled, signal }, onProgress = e
   }
 }
 
+const SGLANG_INSTALL_REFUSED = 'PortOS does not install this stack. On the Hopper or Blackwell host, set up Docker with the NVIDIA Container Toolkit, then follow docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell — it carries the compose file (with the verified launch line) and the one-time weight download.';
+
 /**
+ * `installBlockedReason` (string) declares an install that is always refused; `weightsBlockedReason` (string or
+ * `(runtime, ctx) => string`) names why an empty/partial cache blocks start on a row with no `provision` step (default: the
+ * runtime's `modelsHint`).
  * One row per local runtime PortOS can set up. `platforms` is the HARD gate (empty/absent = every platform). `install` and
  * `start` are async steps taking `({ emit, endpoint, isCancelled, signal })` returning `{ success, error?, note? }`; `start: null`
  * means PortOS cannot start it unattended. `provision: { action, run }` is the optional gigabyte-spending step (`action`
@@ -236,6 +241,7 @@ const SETUP_ROWS = Object.freeze({
   }),
 
   splash: Object.freeze({
+    weightsBlockedReason: (runtime, { splashModel }) => expandPageToken(`Prepare ${SETUP_ROWS.splash.installDownload(splashModel)} on the Splash card in {page}.`, runtime),
     installDownload(modelId = SPLASH_MODEL) {
       const model = splashModelById(modelId);
       return `${model.label} (~${Math.round(model.downloadBytes / 1e9)} GB)`;
@@ -303,6 +309,8 @@ const SETUP_ROWS = Object.freeze({
     // CUDA + Marlin + FlashInfer in a Linux container; macOS has no card and DFlash 2 on Apple Silicon is unproven here.
     platforms: ['linux', 'win32'],
     unsupportedReason: 'The vLLM Qwen3.8-27B stack needs an NVIDIA GPU (RTX 3090) and a Linux container runtime. On Apple Silicon use the MTPLX or llama.cpp DSpark presets instead.',
+    installBlockedReason: VLLM_PROVISION_RETIRED,
+    weightsBlockedReason: VLLM_PROVISION_RETIRED,
     async install() { return { success: false, error: VLLM_PROVISION_RETIRED }; },
     weights: readVllmQwenSetupState,
     start: startVllmQwenProject,
@@ -313,12 +321,10 @@ const SETUP_ROWS = Object.freeze({
     // Ampere 24 GB card keeps the vLLM stack). `sglangUnsupportedReason` says which case, never collapsing a wedged `nvidia-smi` into "no GPU".
     platforms: ['linux', 'win32'],
     unsupportedReason: SGLANG_PLATFORM_UNSUPPORTED_REASON,
+    installBlockedReason: SGLANG_INSTALL_REFUSED,
     async install() {
       // Never installs, same reasons as vLLM (host-level operator decisions).
-      return {
-        success: false,
-        error: 'PortOS does not install this stack. On the Hopper or Blackwell host, set up Docker with the NVIDIA Container Toolkit, then follow docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell — it carries the compose file (with the verified launch line) and the one-time weight download.',
-      };
+      return { success: false, error: SGLANG_INSTALL_REFUSED };
     },
     async start({ emit, isCancelled }) {
       const cuda = await getCudaCapability().catch(() => null);
@@ -448,9 +454,11 @@ export function describeRuntimeSetup(kind, { installed, running, weights = 'unkn
   if (!needsInstall && !needsStart) return null;
 
   blockedReason ||= platformSupported(row) ? null : row.unsupportedReason;
-  if (kind === 'vllm' && (needsInstall || weightsBlockStart(weights))) blockedReason ||= VLLM_PROVISION_RETIRED;
-  if (kind === 'splash' && installed && weightsBlockStart(weights)) {
-    blockedReason ||= expandPageToken(`Prepare ${row.installDownload(splashModel)} on the Splash card in {page}.`, runtime);
+  if (needsInstall) blockedReason ||= row.installBlockedReason || null;
+  if (!needsInstall && needsStart && row.weights && !rowProvisionAction(row) && weightsBlockStart(weights)) {
+    const declared = row.weightsBlockedReason;
+    blockedReason ||= typeof declared === 'function' ? declared(runtime, { splashModel })
+      : declared || expandPageToken(runtime.modelsHint, runtime);
   }
   if (blockedReason) {
     return { runtime: kind, label: runtime.label, action: null, actionLabel: null, provisions: false, blockedReason };
