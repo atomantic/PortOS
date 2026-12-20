@@ -1,13 +1,14 @@
 /** Snapshot bundle media into private bounded staging and stream a STORE ZIP64. */
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdtemp, open, rm, statfs } from 'node:fs/promises';
+import { lstat, mkdtemp, open, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ServerError } from '../errorHandler.js';
 import { streamStoredZip } from '../streamingZip.js';
+import { assertBundleSpace } from './bundleSpace.js';
 import { PRODUCTION_FILM_MAX_ZIP_ENTRIES } from './productionFilmBundleLimits.js';
 
 const CHUNK = 64 * 1024;
@@ -25,10 +26,7 @@ export async function withStagedBundleExport(operation, { signal } = {}) {
       signal?.throwIfAborted();
       const before = await lstat(path).catch(error => { if (error.code === 'ENOENT') throw fail('A referenced media file is missing'); throw error; });
       if (!before.isFile() || !Number.isSafeInteger(before.size) || before.size > ENTRY_LIMIT || total + before.size > TOTAL_LIMIT) throw fail('A media file is unsafe or exceeds export limits', 413);
-      const space = await statfs(directory);
-      const free = space.bavail * space.bsize;
-      const reserve = Math.max(256 * 1024 * 1024, Math.floor(free * 0.05));
-      if (before.size > free - reserve) throw new ServerError('Insufficient temporary space for bundle export', { status: 507, code: 'BUNDLE_NO_SPACE' });
+      await assertBundleSpace(directory, before.size, 'Insufficient temporary space for bundle export');
       const input = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
       const target = join(directory, randomUUID());
       let output;

@@ -92,6 +92,7 @@ export const SCENE_FIELD_RULES = {
   clipLengthSec: rule('keep', 'drop', true),
   clipModelId: rule('keep', 'drop', true),
   reverse: rule('keep', 'drop', true),
+  mirror: rule('keep', 'drop', true),
   holdLastFrame: rule('keep', 'drop', true),
   filmLook: rule('keep', 'copy', true),
   templateEffects: rule('keep', 'drop', true),

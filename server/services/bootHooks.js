@@ -95,6 +95,7 @@ const mediaTerminalHooks = [
   [tag('catalogAttach'), () => import('./catalog/catalogImageAttachHook.js'), m => m.initCatalogImageAttachHook()],
   [tag('blenderModelReference'), () => import('./blenderModels/referenceImageHook.js'), m => m.initBlenderModelReferenceHook()],
   [tag('writersRoom'), () => import('./writersRoomSceneImageHook.js'), m => m.initWritersRoomSceneImageHook()],
+  [tag('filmShot'), () => import('./film/filmTakeHook.js'), m => m.initFilmTakeHook()],
   [tag('fableLoom'), () => import('./fableLoomSceneImageHook.js'), m => m.initFableLoomSceneImageHook()],
   [tag('fableLoom'), () => import('./fableLoomSceneVideoHook.js'), m => m.initFableLoomSceneVideoHook()],
   [tag('musicVideo'), () => import('./musicVideoSceneImageHook.js'), m => m.initMusicVideoSceneImageHook()],

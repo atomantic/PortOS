@@ -5,6 +5,7 @@ import { RotateCcw, Wand2 } from '../../icons';
 import useMediaJobProgress from '../../../hooks/useMediaJobProgress';
 import { detailTabPath, libraryById } from '../../../lib/creativeLibraries';
 import { formatCount } from '../../../lib/formatters';
+import { dependentCount, pinnedLabel } from './castAndSetsRegenerate.js';
 import { normalizeImage } from '../../media/normalize.js';
 import CastAndSetsItemActions from './CastAndSetsItemActions.jsx';
 
@@ -118,6 +119,7 @@ function ReferenceCard({ item, stage, onOpenPreview, actions, subjects, olderLoo
         <h4 className="text-xs font-medium break-words [overflow-wrap:anywhere]">{item.label || item.key}</h4>
         <span className="text-[11px] text-port-text-muted break-words" role="status">{status}</span>
       </div>
+      {pinnedLabel(image) && <p className="w-fit rounded border border-port-border px-1.5 py-0.5 text-[11px] text-port-text-muted">{pinnedLabel(image)}</p>}
       {currentImage && <figure className="space-y-1">
         <img src={currentImage} alt={`${item.label || item.key} — in-progress render`} className="w-full max-h-64 rounded object-contain" />
         <figcaption className="text-[11px] text-port-text-muted">In-progress preview</figcaption>
@@ -183,7 +185,7 @@ function ReferenceCard({ item, stage, onOpenPreview, actions, subjects, olderLoo
         )}
       </details>
       {castingId && <ReviseLookLink ingredientId={castingId} />}
-      {actions && <CastAndSetsItemActions key={actions.projectId} item={item} image={image} direction={stage.direction} revision={stage.revision} {...actions} />}
+      {actions && <CastAndSetsItemActions key={actions.projectId} item={item} image={image} direction={stage.direction} revision={stage.revision} dependents={dependentCount(stage, item.key)} {...actions} />}
     </article>
   );
 }

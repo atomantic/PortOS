@@ -33,6 +33,7 @@ import toast from '../ui/Toast';
 import { buildFormData, cancelImageGen, generateImageMultipart, getActiveImageJob, getFlux2Status, getRegenAvailability, previewImagePrompt, regenerateGalleryImage, generateImage, getImageGenStatus } from '../../services/apiImageVideo.js';
 import { listMediaJobs } from '../../services/apiMediaJobs.js';
 import { musicVideoFilingFields } from '../../lib/musicVideoFiling';
+import { filmFilingFields } from '../../lib/filmFiling';
 
 // The style presets folded into the prompt, recorded beside it on the render (#11317).
 const promptAdditionsField = (presets) => {
@@ -386,7 +387,7 @@ export function useImageGenPageRuntime() {
       denoise: fields.denoise,
     };
     payload.verifyImage = fields.verifyImage;
-    Object.assign(payload, musicVideoFilingFields(searchParams), continuity, promptAdditionsField(presets));
+    Object.assign(payload, musicVideoFilingFields(searchParams), filmFilingFields(searchParams), continuity, promptAdditionsField(presets));
     const hasInitImage = derived.i2iCapable && images.initImage.source != null;
     const hasReferenceImages = derived.populatedRefs.length > 0;
     const initFields = hasInitImage ? {

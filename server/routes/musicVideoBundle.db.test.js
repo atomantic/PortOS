@@ -13,6 +13,12 @@ import { createTempDataRoot, makePathsProxy, mockNoPeers, mockNoPeerSync } from 
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 
 const fixture = vi.hoisted(() => ({ root: '', instance: 'fictional-mv-bundle', fail: false }));
+const space = vi.hoisted(() => ({ calls: 0, exhaustAfter: Infinity }));
+// Admission (the first statfs of an upload) sees real space; later calls see a full disk once armed.
+vi.mock('node:fs/promises', async original => {
+  const actual = await original();
+  return { ...actual, statfs: async (...args) => (space.calls++ >= space.exhaustAfter ? { bavail: 0, bsize: 4096 } : actual.statfs(...args)) };
+});
 vi.mock('../lib/paths.js', async original => {
   const actual = await original(), wrapped = makePathsProxy(actual, { dataRoot: () => fixture.root });
   return { ...actual, PATHS: new Proxy({}, { get: (_target, key) => wrapped.PATHS[key] }) };
@@ -128,6 +134,11 @@ it.skipIf(!ready)('restores the board, pool, soundtrack, history and canonical C
     await query('INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, metadata) VALUES ($1,$2,$3,$4::jsonb)', [canonicalId, 'new-reference.png', 'reference', '{}']);
     const before = (await query('SELECT id, name, payload, updated_at FROM catalog_ingredients WHERE id = ANY($1) ORDER BY id', [[canonicalId, otherId]])).rows;
     const upload = () => { const form = new FormData(); form.append('file', new Blob([zip]), 'music-video.zip'); return fetch(`${base}/import-bundle`, { method: 'POST', body: form }); };
+    space.calls = 0; space.exhaustAfter = 1;
+    const full = await upload();
+    space.exhaustAfter = Infinity;
+    expect(full.status).toBe(507);
+    expect(await full.json()).toMatchObject({ code: 'BUNDLE_NO_SPACE', error: expect.stringContaining('stage Music Video') });
     fixture.fail = true; expect((await upload()).status).toBe(500); fixture.fail = false;
     expect((await query('SELECT id FROM music_video_projects WHERE data->>\'name\' = $1', [project.name])).rows).toEqual([{ id: project.id }]);
     const partialImage = (await readdir(PATHS.images)).find(name => name.startsWith('film-'));

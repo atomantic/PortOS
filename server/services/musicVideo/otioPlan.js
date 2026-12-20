@@ -52,6 +52,7 @@ function bakeReasons(clip, fps, frames, sourceStart, filter, grade, canvas) {
   if (clip.layer) return [clip.layer];
   const reasons = [];
   if (clip.reverse) reasons.push('reverse');
+  if (clip.mirror) reasons.push('mirror');
   if (clip.rate && clip.rate !== 1) reasons.push('speed');
   if (clip.leadSec) reasons.push('first-frame-hold');
   if ((sourceStart + frames) / fps > clip.mediaDuration + 1e-6) reasons.push(clip.loop ? 'loop' : 'last-frame-hold');

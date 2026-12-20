@@ -175,6 +175,8 @@ export const clipSpeedRate = (scene) => (CLIP_TIMING_FPS + whole(scene?.speedFps
 export const clipOffsetSec = (scene) => whole(scene?.offsetFrames, CLIP_OFFSET_FRAMES_RANGE) / CLIP_TIMING_FPS;
 // A footage shot's clip set to play backwards. A lip-sync performance never reverses: its mouth follows the song.
 export const clipReversed = (scene) => scene?.reverse === true && scene?.shotMode !== 'performance';
+// A shot flipped left to right for screen direction: its clip and its still alike, never its text or overlays.
+export const clipMirrored = (scene) => scene?.mirror === true;
 
 export const COVERAGE_TOLERANCE_SEC = 0.25;
 

@@ -5,6 +5,7 @@
 import { LTX_VIDEO_DECODERS } from '../ltxVideoDecoder.js';
 import { z } from '../schema/index.js';
 import { historyRecordIdSchema } from './videoHistoryReadValidation.js';
+import { filmShotTagFieldSchema } from '../film/filmShotTagValidation.js';
 import { VIDEO_GEN_MODES } from '../generationModes.js';
 import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLoraStageValidation.js';
 import { grokVideoLengthSchema, modelDownloadQuerySchema } from '../sharedSchemas.js';
@@ -417,6 +418,8 @@ export const generateBodySchema = z.object({
       // The shot card's Whole sung line: a performance take's song slice covers
       // the full lyric line the shot sits in; its edit points still frame the shot.
       wholeLine: z.boolean().optional(),
+      // The shot card's "Note on the last take" chip: false leaves the last clip take's note out of this render.
+      takeNote: z.boolean().optional(),
       // The shot card's "Start frame for layout only" (Grok): the frame is sent as a
       // scene reference instead of the locked first frame, so its people can take the references' likeness.
       startFrameLayout: z.boolean().optional(),
@@ -429,6 +432,8 @@ export const generateBodySchema = z.object({
       tier: z.enum(['draft', 'final']).optional(),
     }).optional(),
   ),
+  // Film shot this clip is for: filmTakeHook appends it as a TAKE note (#24562).
+  filmShot: filmShotTagFieldSchema,
   // File the clip into this music video's media collection even when no shot
   // keeps it (musicVideoCollectionHook). Collection only; the render is unchanged.
   musicVideoProjectId: z.string().min(1).max(200).optional(),

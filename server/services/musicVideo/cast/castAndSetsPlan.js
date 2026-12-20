@@ -790,9 +790,10 @@ export function buildCastAndSetsImagePlan(project, direction, { revisionNotes = 
 /**
  * The plan keys a revised direction must re-render: a key whose prompt or
  * references changed, plus everything that depends on a re-rendered key.
- * `force` adds keys the director flagged directly.
+ * `force` adds keys the director flagged directly. A `keep` key (an image the
+ * director edited or chose) is never re-rendered only because a dependency was.
  */
-export function affectedImageKeys(previousPlan, nextPlan, force = []) {
+export function affectedImageKeys(previousPlan, nextPlan, force = [], keep = []) {
   const out = new Set(force.filter((k) => nextPlan[k]));
   for (const [key, item] of Object.entries(nextPlan)) {
     const before = previousPlan?.[key];
@@ -803,7 +804,7 @@ export function affectedImageKeys(previousPlan, nextPlan, force = []) {
   while (grew) {
     grew = false;
     for (const [key, item] of Object.entries(nextPlan)) {
-      if (!out.has(key) && item.deps.some((d) => out.has(d))) { out.add(key); grew = true; }
+      if (!out.has(key) && !keep.includes(key) && item.deps.some((d) => out.has(d))) { out.add(key); grew = true; }
     }
   }
   return [...out];

@@ -20,6 +20,7 @@ const musicVideoProjectAspect = async (projectId) => musicVideoAspect(await getP
 export const submissionTagParams = (body) => ({
   ...(body.musicVideo ? { musicVideo: body.musicVideo } : {}),
   ...(body.fableLoom ? { fableLoom: body.fableLoom } : {}),
+  ...(body.filmShot ? { filmShot: body.filmShot } : {}),
   ...(body.musicVideoProjectId ? { musicVideoProjectId: body.musicVideoProjectId } : {}),
   ...(body.collectionName ? { collectionName: body.collectionName } : {}),
   ...(body.visualConditioning ? { visualConditioning: body.visualConditioning } : {}),

@@ -6,6 +6,7 @@ import { sceneActiveEndImageId } from '../../../../../server/lib/musicVideo/musi
 import { getRunwayVideoModel } from '../../../lib/runwayVideoModels.js';
 import { shotActionContractProblem } from '../../../../../server/lib/musicVideo/musicVideoActionContract.js';
 import { authoredShotPrompt, musicVideoShotModelInput } from '../../../../../server/lib/musicVideo/musicVideoShotPrompt.js';
+import { slotTakeNote } from '../../../../../server/lib/musicVideo/musicVideoTakeNote.js';
 import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { formatCount } from '../../../lib/formatters.js';
 import SentPromptPanel from '../../media/SentPromptPanel';
@@ -38,11 +39,12 @@ const clock = (sec) => {
  *
  * `settings` is the renderer this render uses (the project's, or the card's
  * Render on pick merged over it); `inputs` holds the card's toggles,
- * `{ endFrame, songAudio, wholeLine }`, each undefined until the director flips it.
+ * `{ endFrame, songAudio, wholeLine, takeNote }`, each undefined until the director flips it.
  * `plan` is the performance shot's planned song window (planPerformanceWindow),
  * which names the line a Whole sung line take covers.
- * Returns `{ authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, contractProblem }`, where each
- * input is `{ state: 'on' | 'off' | 'required' | 'unavailable', note }` (`wholeLine` is null off a performance shot).
+ * Returns `{ authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote, contractProblem }`, where each
+ * input is `{ state: 'on' | 'off' | 'required' | 'unavailable', note }` (`wholeLine` is null off a performance shot;
+ * `takeNote` is null while the clip slot's last take has no note, else on unless the director switched it off).
  */
 export function shotCardRenderRequest({
   project = null, greybox = null, scene, settings = {}, performance = false, endFramePlan = null, models = [], defaultModel = '', inputs = {}, plan = null,
@@ -69,8 +71,11 @@ export function shotCardRenderRequest({
   const contract = scene?.direction?.actionContract;
   const contractProblem = contract != null ? shotActionContractProblem(contract, scene) : null;
   const authored = authoredShotPrompt(scene);
+  const lastTakeNote = slotTakeNote(scene, 'clip');
+  const takeNote = lastTakeNote ? { state: inputs.takeNote === false ? 'off' : 'on', note: null } : null;
   const { prompt: composedPrompt, promptAdditions: composedAdditions } = musicVideoShotModelInput(contractProblem ? null : project, scene, {
     greybox, authored, asTyped: true, hears, backend: settings.backend, audioReactive,
+    takeNote: takeNote?.state === 'on' ? lastTakeNote : '',
     audioReferenceModelId: performance && falHearsAudioReference(falModel) ? falModel.id : null,
   });
   let endFrame = null;
@@ -101,6 +106,7 @@ export function shotCardRenderRequest({
     endFrame,
     songAudio,
     wholeLine,
+    takeNote,
     contractProblem,
   };
 }
@@ -119,7 +125,7 @@ function InputToggle({ id, label, input, onChange }) {
 
 /** The card's "Sent to the model" block: the exact prompt and the inputs going with it. `shown` false (the shot editor is on its frames view) holds the prompt preview request until the clip view shows. */
 export default function SceneRenderInputs({ id, request, onChange, previewBody = null, previewRevision = null, shown = true }) {
-  const { authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine } = request;
+  const { authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote } = request;
   // Background project updates may affect the server composer. Recheck without
   // pulling the chips out from under someone reading or scrolling the card.
   const preview = useModelInputPreview(previewVideoPrompt, previewBody, {
@@ -152,6 +158,7 @@ export default function SceneRenderInputs({ id, request, onChange, previewBody =
         {endFrame && <InputToggle id={`${id}-end`} label="End frame" input={endFrame} onChange={(on) => onChange({ endFrame: on })} />}
         <InputToggle id={`${id}-audio`} label="Song audio" input={songAudio} onChange={(on) => onChange({ songAudio: on })} />
         {wholeLine && <InputToggle id={`${id}-line`} label="Whole sung line" input={wholeLine} onChange={(on) => onChange({ wholeLine: on })} />}
+        {takeNote && <InputToggle id={`${id}-note`} label="Note on the last take" input={takeNote} onChange={(on) => onChange({ takeNote: on })} />}
       </div>
     </div>
   );

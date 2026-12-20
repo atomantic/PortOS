@@ -616,11 +616,16 @@ export const threadQuerySchema = z.object({
   priority: threadPriorityEnum.optional(),
   tag: z.string().trim().min(1).max(50).optional(),
   refKind: threadRefKindValue.optional(),
+  // One record's threads: only meaningful with a kind, since ids are unique per kind, not globally.
+  refId: z.string().trim().min(1).max(2000).optional(),
   // Tri-state on purpose: absent = don't filter, 'true'/'false' = filter to that
   // value. A bare `?pinned` (empty string) reads as true, matching how the UI
   // would emit a flag-shaped param.
   pinned: z.enum(['true', 'false', '']).optional(),
   q: z.string().trim().max(200).optional()
+}).refine((query) => query.refId === undefined || query.refKind !== undefined, {
+  message: 'refId requires refKind',
+  path: ['refId'],
 });
 
 // On-demand discovery of assigned GitHub issues for one saved managed app.
