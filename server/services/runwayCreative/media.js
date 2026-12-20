@@ -237,7 +237,7 @@ export async function importRunwayCreativeTask({
   }
   // The operator's selections from this tab; gallery filenames only, never paths or provider URLs.
   const generation = {
-    ...(model ? { model } : {}), ...(ratio ? { aspectRatio: ratio } : {}),
+    ...(model ? { model, modelId: `runway-creative:${model}` } : {}), ...(ratio ? { aspectRatio: ratio } : {}),
     ...(referenceImages?.length ? { referenceImageFilenames: referenceImages } : {}),
   };
   const saved = await saveUploadedGalleryImage(file.buffer.toString('base64'), null, generationPrompt, generation);

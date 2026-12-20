@@ -421,3 +421,101 @@ describe('Runway Creative preview for images/audio and catalog defaults', () => 
     expect(screen.getByText(/Runway did not provide an estimate for this request/)).toBeInTheDocument();
   });
 });
+
+describe('Runway Creative Remix hand-off', () => {
+  const frames = { end: true, ratios: ['16:9', '9:16'], mimeTypes: ['image/png'] };
+  const prime = {
+    id: 'wan-3.0-prime', label: 'WAN 3.0 Prime', ratios: ['16:9'], durations: [5],
+    resolutions: [{ value: '720p', durations: [5, 6] }], frames, audio: true,
+  };
+  const still = { id: 'gen4_image', label: 'Gen-4 Image', ratios: ['16:9', '1:1'], references: { min: 2, max: 3 } };
+  const clip = {
+    id: 'upload-ab12cd34', modelId: `runway-creative:${prime.id}`, prompt: 'Dawn over the platform', aspectRatio: '16:9',
+    duration: 6, resolution: '720p', generatedAudio: true, sourceImageFile: 'previz.png', lastImageFile: 'cast.png',
+  };
+  const picture = {
+    filename: 'upload-ef56ab78.png', model: still.id, modelId: `runway-creative:${still.id}`, prompt: 'Morning sun', aspectRatio: '1:1',
+    referenceImageFilenames: ['previz.png', 'cast.png'],
+  };
+  const mockApi = (records = {}, models = { video: [prime], image: [still] }) => api.mockImplementation(async (path) => {
+    if (path.startsWith('/video-gen/history/')) return records.video ?? null;
+    if (path.includes('/variants')) return { items: records.image ? [records.image] : [] };
+    return ({
+      status: { connected: true },
+      callback: { connected: true },
+      models: { catalog: { status: 'ready' }, models },
+    })[path.split('/').at(-1)];
+  });
+  const writes = () => api.mock.calls.filter(([path]) => /\/(generate|import|preview)$/.test(path));
+
+  it('prefills a clip remix from its record, clears the param and makes no generation request', async () => {
+    window.history.replaceState(null, '', '/media/runway?remix=video:upload-ab12cd34');
+    mockApi({ video: clip });
+    page();
+    expect(await screen.findByRole('textbox', { name: 'Prompt' })).toHaveValue('Dawn over the platform');
+    expect(window.location.search).toBe('');
+    expect(screen.getByRole('combobox', { name: 'Output' })).toHaveValue('video');
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(prime.id);
+    expect(screen.getByRole('combobox', { name: 'Aspect ratio' })).toHaveValue('16:9');
+    expect(screen.getByRole('combobox', { name: 'Resolution' })).toHaveValue('720p');
+    expect(screen.getByRole('combobox', { name: 'Duration' })).toHaveValue('6');
+    expect(screen.getByRole('checkbox', { name: 'Generate audio' })).toBeChecked();
+    expect(screen.getByText('previz.png')).toBeInTheDocument();
+    expect(screen.getByText('cast.png')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(api.mock.calls.map(([path]) => path)).toContain('/video-gen/history/upload-ab12cd34');
+    expect(writes()).toEqual([]);
+  });
+
+  it('prefills an image remix with its references and ratio', async () => {
+    window.history.replaceState(null, '', '/media/runway?remix=image:upload-ef56ab78.png');
+    mockApi({ image: picture });
+    page();
+    expect(await screen.findByRole('textbox', { name: 'Prompt' })).toHaveValue('Morning sun');
+    expect(screen.getByRole('combobox', { name: 'Output' })).toHaveValue('image');
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(still.id);
+    expect(screen.getByRole('combobox', { name: 'Aspect ratio' })).toHaveValue('1:1');
+    expect(screen.getByText('previz.png')).toBeInTheDocument();
+    expect(screen.getByText('cast.png')).toBeInTheDocument();
+    expect(writes()).toEqual([]);
+  });
+
+  it('prefills the rest and says so when the recorded model is no longer offered', async () => {
+    window.history.replaceState(null, '', '/media/runway?remix=video:upload-ab12cd34');
+    mockApi({ video: { ...clip, modelId: 'runway-creative:retired-model' } });
+    page();
+    expect(await screen.findByRole('textbox', { name: 'Prompt' })).toHaveValue('Dawn over the platform');
+    expect(screen.getByRole('status')).toHaveTextContent('That model is no longer offered');
+    expect(screen.getByRole('combobox', { name: 'Output' })).toHaveValue('video');
+    expect(screen.getByText('previz.png')).toBeInTheDocument();
+    expect(writes()).toEqual([]);
+  });
+
+  it('ignores a remix beside an OAuth return', async () => {
+    window.history.replaceState(null, '', '/media/runway?code=synthetic&state=nonce&remix=video:upload-ab12cd34');
+    mockApi({ video: clip });
+    page();
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    expect(api.mock.calls[0][0]).toBe(`${root}/callback`);
+    expect(window.location.search).toBe('');
+    expect(api.mock.calls.map(([path]) => path)).not.toContain('/video-gen/history/upload-ab12cd34');
+  });
+
+  it('shows an error and leaves the form blank when the record is gone', async () => {
+    window.history.replaceState(null, '', '/media/runway?remix=video:missing');
+    mockApi({ video: null });
+    page();
+    expect(await screen.findByRole('alert')).toHaveTextContent('no longer in Media History');
+    expect(writes()).toEqual([]);
+  });
+
+  it('remixes a saved result from its own card without generating', async () => {
+    mockApi({ video: clip });
+    localStorage.setItem('portos-runway-creative-tasks', JSON.stringify([{ id: 'done', kind: 'video', key: 'video:upload-ab12cd34', status: 'imported' }]));
+    page();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remix' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Prompt' })).toHaveValue('Dawn over the platform'));
+    expect(screen.getByRole('combobox', { name: 'Duration' })).toHaveValue('6');
+    expect(writes()).toEqual([]);
+  });
+});

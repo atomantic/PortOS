@@ -12,6 +12,7 @@ import { normalizeVideoTiling } from '../lib/videoTilingOptions';
 import { hydrateMediaItem } from '../components/media/mediaDetail';
 import { MUSIC_VIDEO_FILING_PARAM, musicVideoOf } from '../lib/musicVideoFiling';
 import { filmShotParamsOf } from '../lib/filmFiling';
+import { runwayCreativeRemixPath } from '../lib/runwayCreativeRemix';
 
 // Handoffs that copy a record's prompt/settings into a generator form read the
 // FULL record: a compact gallery item (#8292) only holds a prompt preview, so
@@ -110,6 +111,13 @@ export default function useMediaPreviewActions({ onCleanComplete = null } = {}) 
   // needs hydrating here.
   const handleRemix = useCallback((item) => {
     if (!item) return;
+    // Image Gen and Video Gen cannot run a Runway Creative model, so its results
+    // remix back into Runway Creative with the record's settings, frames and references.
+    const runwayPath = runwayCreativeRemixPath(item);
+    if (runwayPath) {
+      navigate(runwayPath);
+      return;
+    }
     if (item.kind === 'video') {
       if (item.id != null && item.id !== '') {
         const projectId = musicVideoOf(item);

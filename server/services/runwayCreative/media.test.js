@@ -496,7 +496,7 @@ describe('Runway Creative stills with aspect ratio and gallery references', () =
     expect(await post('import', { ...image, prompt: still.prompt, ...selections }))
       .toMatchObject({ status: 200, body: { key: 'image:saved.png', width: 2752, height: 1536 } });
     expect(mocks.saveImage).toHaveBeenCalledExactlyOnceWith(Buffer.from('synthetic').toString('base64'), null, still.prompt, {
-      model: imageModel.id, aspectRatio: '16:9', referenceImageFilenames: ['previz.png', 'cast.jpg'],
+      model: imageModel.id, modelId: `runway-creative:${imageModel.id}`, aspectRatio: '16:9', referenceImageFilenames: ['previz.png', 'cast.jpg'],
     });
   });
 });
