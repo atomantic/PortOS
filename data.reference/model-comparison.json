@@ -65044,6 +65044,231 @@
       "tokensPerSecond": null,
       "quota": null,
       "notes": "Retrieved 2026-12-18. Launch post: https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/ ; docs: https://docs.cloud.google.com/gemini/platform/models/gemini/helium . 1,048,576-token context; no context-length tiers published; implicit cache read discount 95% (AA); Batch API generic 50% reduction not tied to Helium. Google says Helium matches Hydrogen's top intelligence score at default thinking with >40% fewer output tokens (vendor claim)."
+    },
+    {
+      "id": "aa-web-v5.1-muse-glimmer-1.5-xhigh",
+      "provider": "Meta",
+      "model": "muse-glimmer-1.5",
+      "effort": "xhigh",
+      "configuration": "Muse Glimmer 1.5 30B; Artificial Analysis public evaluation",
+      "billing": "unknown",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 31,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/muse-glimmer-1.5",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent Intelligence Index v5.1 evaluation (published headline index points); xhigh reasoning effort."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-terminal-bench-v4.1-muse-glimmer-1.5-xhigh",
+      "provider": "Meta",
+      "model": "muse-glimmer-1.5",
+      "effort": "xhigh",
+      "configuration": "Muse Glimmer 1.5 30B; Artificial Analysis public evaluation",
+      "billing": "unknown",
+      "benchmark": "Terminal-Bench 4.1",
+      "quality": {
+        "value": 34.8,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/muse-glimmer-1.5",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent Terminal-Bench 4.1 evaluation (percent); xhigh reasoning effort."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-frontiercode-aa-v2.0-muse-glimmer-1.5-xhigh",
+      "provider": "Meta",
+      "model": "muse-glimmer-1.5",
+      "effort": "xhigh",
+      "configuration": "Muse Glimmer 1.5 30B; Artificial Analysis public evaluation",
+      "billing": "unknown",
+      "benchmark": "FrontierCode-AA 2.0",
+      "quality": {
+        "value": 26.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/muse-glimmer-1.5",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent FrontierCode-AA 2.0 evaluation (percent); xhigh reasoning effort."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-web-v5.1-qwen4-35b-a3b-xhigh",
+      "provider": "Alibaba",
+      "model": "qwen4-35b-a3b",
+      "effort": "xhigh",
+      "configuration": "Qwen4 35B A3B; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 24,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/qwen4-35b-a3b",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent Intelligence Index v5.1 evaluation (published headline index points); xhigh reasoning effort."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-terminal-bench-v4.1-qwen4-35b-a3b-xhigh",
+      "provider": "Alibaba",
+      "model": "qwen4-35b-a3b",
+      "effort": "xhigh",
+      "configuration": "Qwen4 35B A3B; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "Terminal-Bench 4.1",
+      "quality": {
+        "value": 21.2,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/qwen4-35b-a3b",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent Terminal-Bench 4.1 evaluation (percent); xhigh reasoning effort."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-frontiercode-aa-v2.0-qwen4-35b-a3b-xhigh",
+      "provider": "Alibaba",
+      "model": "qwen4-35b-a3b",
+      "effort": "xhigh",
+      "configuration": "Qwen4 35B A3B; Artificial Analysis public evaluation",
+      "billing": "api",
+      "benchmark": "FrontierCode-AA 2.0",
+      "quality": {
+        "value": 16.1,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/qwen4-35b-a3b",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent FrontierCode-AA 2.0 evaluation (percent); xhigh reasoning effort."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-web-v5.1-inkling-2-mini",
+      "provider": "Thinking Machines",
+      "model": "inkling-2-mini",
+      "effort": "unspecified",
+      "configuration": "Inkling 2 Mini; Artificial Analysis public evaluation",
+      "billing": "unknown",
+      "benchmark": "Artificial Analysis Intelligence Index v5.1",
+      "quality": {
+        "value": 19,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/inkling-2-mini",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent Intelligence Index v5.1 evaluation (published headline index points); no separate reasoning effort published."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-terminal-bench-v4.1-inkling-2-mini",
+      "provider": "Thinking Machines",
+      "model": "inkling-2-mini",
+      "effort": "unspecified",
+      "configuration": "Inkling 2 Mini; Artificial Analysis public evaluation",
+      "billing": "unknown",
+      "benchmark": "Terminal-Bench 4.1",
+      "quality": {
+        "value": 5.6,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/inkling-2-mini",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent Terminal-Bench 4.1 evaluation (percent); no separate reasoning effort published."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
+    },
+    {
+      "id": "aa-frontiercode-aa-v2.0-inkling-2-mini",
+      "provider": "Thinking Machines",
+      "model": "inkling-2-mini",
+      "effort": "unspecified",
+      "configuration": "Inkling 2 Mini; Artificial Analysis public evaluation",
+      "billing": "unknown",
+      "benchmark": "FrontierCode-AA 2.0",
+      "quality": {
+        "value": 15.1,
+        "source": {
+          "url": "https://artificialanalysis.ai/models/inkling-2-mini",
+          "retrievedAt": "2026-12-20T07:54:00.000Z",
+          "methodology": "Artificial Analysis independent FrontierCode-AA 2.0 evaluation (percent); no separate reasoning effort published."
+        }
+      },
+      "costPerTask": null,
+      "inputPerMillion": null,
+      "outputPerMillion": null,
+      "reasoningPerMillion": null,
+      "responseSeconds": null,
+      "tokensPerSecond": null,
+      "quota": null,
+      "notes": "Published model-level evidence. Not a measurement of a PortOS runtime, local quantization, throughput, memory, or cost."
     }
   ]
 }

@@ -839,7 +839,8 @@
         "unsloth/Qwen4-35B-A3B-GGUF",
         "ggml-org/Qwen4-35B-A3B-GGUF",
         "bartowski/Qwen4-35B-A3B-GGUF"
-      ]
+      ],
+      "benchmarkModel": "qwen4-35b-a3b"
     },
     {
       "key": "inkling-2-mini",
@@ -969,6 +970,34 @@
       "context": 131072,
       "ollama": "muse-glimmer:30b",
       "lmstudio": "lmstudio-community/Muse-Glimmer-30B-GGUF"
+    },
+    {
+      "key": "muse-glimmer-1.5-30b",
+      "name": "Muse Glimmer 1.5 30B",
+      "category": "coding",
+      "recommendedFor": [
+        "coding",
+        "reasoning",
+        "vision"
+      ],
+      "params": "30B",
+      "size": "19 GB",
+      "family": "muse-glimmer",
+      "description": "Meta’s Apache-2.0 dense coding and tool-use model. The Ollama build supports tool calling, adjustable reasoning and image input.",
+      "note": "Requires Ollama 0.40.25 or newer. Start with 64K context and increase only if memory permits. The 1M context is a model limit, not a hardware recommendation.",
+      "repository": "meta-models/Muse-Glimmer-1.5-30B",
+      "capabilities": [
+        "chat",
+        "reasoning",
+        "tools",
+        "vision"
+      ],
+      "context": 1048576,
+      "ollama": "muse-glimmer-1.5:30b",
+      "ollamaAliases": [
+        "muse-glimmer-1.5"
+      ],
+      "benchmarkModel": "muse-glimmer-1.5"
     },
     {
       "key": "glm-4.7-flash",

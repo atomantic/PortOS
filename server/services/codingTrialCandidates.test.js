@@ -25,3 +25,19 @@ it('drops the pinned Splash model when a curated catalog does not list it', asyn
   const splash = (await listCodingTrialCandidates()).filter(({ runtime }) => runtime === 'splash');
   expect(splash.map(({ id }) => id)).toEqual(['splash']);
 });
+
+it('offers Muse Glimmer 1.5 alongside the default Ollama coding model only when selectable', async () => {
+  const provider = {
+    ...reference['opencode-ollama-tui'], enabled: true,
+    defaultModel: 'qwen4:35b-a3b', models: ['qwen4:35b-a3b', 'muse-glimmer-1.5:30b'],
+  };
+  providers.list = [provider];
+  const ollama = () => listCodingTrialCandidates().then(candidates =>
+    candidates.filter(({ runtime }) => runtime === 'ollama').map(({ id, model }) => [id, model]));
+  expect(await ollama()).toEqual([
+    ['ollama', 'qwen4:35b-a3b'],
+    ['ollama-muse-glimmer-1.5', 'muse-glimmer-1.5:30b'],
+  ]);
+  providers.list = [{ ...provider, models: ['qwen4:35b-a3b'] }];
+  expect(await ollama()).toEqual([['ollama', 'qwen4:35b-a3b']]);
+});

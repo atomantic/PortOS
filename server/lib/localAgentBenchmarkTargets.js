@@ -62,6 +62,15 @@ export const LOCAL_TUI_AGENT_BENCHMARK_TARGETS = Object.freeze({
     runtime: 'ollama',
     pinModel: true,
   }),
+  'ollama-muse-glimmer-1.5': Object.freeze({
+    providerId: 'opencode-ollama-tui',
+    label: 'OpenCode Ollama TUI (Muse Glimmer 1.5 30B)',
+    command: 'opencode',
+    modelId: 'muse-glimmer-1.5:30b',
+    aliases: Object.freeze(['muse-glimmer-1.5:latest', 'muse-glimmer-1.5']),
+    runtime: 'ollama',
+    pinModel: true,
+  }),
   'claude-ollama': Object.freeze({
     providerId: 'claude-ollama-tui',
     label: 'Claude Ollama TUI',
