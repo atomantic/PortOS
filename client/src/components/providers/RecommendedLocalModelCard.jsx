@@ -204,8 +204,8 @@ function useHarnessSelection(recommendation) {
 
 export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, onInstallRuntime, onApplied, embedded = false, configured = false }) {
   const [confirmation, setConfirmation] = useState(null);
-  const confirmAction = (description, action) => {
-    if (embedded) setConfirmation({ description, action });
+  const confirmAction = (description, action, label) => {
+    if (embedded) setConfirmation({ description, action, label });
     else action();
   };
   const recommendation = status?.recommendation || null;
@@ -223,7 +223,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
     onApplied?.();
   }, [streamModal, recommendation, refetch, onApplied]);
 
-  const runDirectAction = (key, fn, successMessage, description) => confirmAction(description || key, async () => {
+  const runDirectAction = (key, fn, successMessage, description, label) => confirmAction(description || key, async () => {
     if (busyActionRef.current) return;
     busyActionRef.current = true;
     setBusyAction(key);
@@ -243,7 +243,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
       busyActionRef.current = false;
       setBusyAction(null);
     }
-  });
+  }, label);
 
   const activeInstall = streamModal && (
     <RuntimeInstallModal
@@ -311,7 +311,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
       description,
       urlBase,
       params: params ?? { runtime: runtime.kind, ...(action ? { action } : {}) },
-    }));
+    }), action?.label || title);
   };
 
   const openHarnessInstall = () => {
@@ -333,20 +333,20 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
   const steps = buildSetupSteps({ status, recommendation, selectedOption, harnessStatus, presetMeta, embedded });
 
   function runStepAction(action) {
-    const { kind, description, successMessage } = action;
+    const { kind, description, successMessage, label } = action;
     switch (kind) {
       case 'runtime-setup':
         return openRuntimeSetupModal(action);
       case 'pull-ollama':
-        return runDirectAction(kind, () => installLocalLlmModel('ollama', action.modelId, { silent: true }), successMessage, description);
+        return runDirectAction(kind, () => installLocalLlmModel('ollama', action.modelId, { silent: true }), successMessage, description, label);
       case 'download-llama':
-        return runDirectAction(kind, () => downloadSpecDecodeModel(action.presetId, 'model', { silent: true }), successMessage, description);
+        return runDirectAction(kind, () => downloadSpecDecodeModel(action.presetId, 'model', { silent: true }), successMessage, description, label);
       case 'start-llama':
-        return runDirectAction(kind, () => startLlamaServer(action.params, { silent: true }), successMessage, description);
+        return runDirectAction(kind, () => startLlamaServer(action.params, { silent: true }), successMessage, description, label);
       case 'install-harness':
-        return confirmAction(description, openHarnessInstall);
+        return confirmAction(description, openHarnessInstall, label);
       case 'apply-preset':
-        return runDirectAction(kind, () => applyRecommendedLocalSetup({ ...action.params, setDefault }, { silent: true }), successMessage, description);
+        return runDirectAction(kind, () => applyRecommendedLocalSetup({ ...action.params, setDefault }, { silent: true }), successMessage, description, label);
       default:
         return undefined;
     }
@@ -422,7 +422,7 @@ export function RecommendedLocalSteps({ status, loadError, refetch, runtimes, on
       </section>
 
       <ConfirmModal open={Boolean(confirmation)} onClose={() => setConfirmation(null)}
-        titleId={`${defaultCheckboxId}-confirm`} title="Confirm setup change" confirmLabel="Confirm"
+        titleId={`${defaultCheckboxId}-confirm`} title={confirmation?.label || 'Confirm setup change'} confirmLabel={confirmation?.label || 'Apply setup step'}
         onConfirm={() => { setConfirmation(null); confirmation.action(); }}>
         <p className="break-words">{confirmation?.description}</p>
       </ConfirmModal>

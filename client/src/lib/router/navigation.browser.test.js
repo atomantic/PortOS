@@ -377,7 +377,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       expect(await readyHeading.locator('svg.text-port-success[aria-hidden="true"]').count()).toBe(1);
       expect((await readyHeading.boundingBox()).y).toBeGreaterThan((await pendingHeading.boundingBox()).y);
       await dialog.getByRole('button', { name: 'Install example model' }).click();
-      const confirmation = page.getByRole('dialog', { name: 'Confirm setup change' });
+      const confirmation = page.getByRole('dialog', { name: 'Install example model' });
       await confirmation.getByRole('button', { name: 'Cancel' }).click();
       await confirmation.waitFor({ state: 'hidden' });
       await page.keyboard.press('Escape');

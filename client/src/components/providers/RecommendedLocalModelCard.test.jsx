@@ -418,10 +418,10 @@ it('confirms local setup actions in Getting Started and applies the observed pre
   expect(within(setup).queryByLabelText('Also set as default provider')).not.toBeInTheDocument();
   fireEvent.click(within(setup).getByRole('button', { name: 'Show all setup steps' }));
   fireEvent.click(within(setup).getByRole('button', { name: 'Enable & configure preset' }));
-  const confirmation = screen.getByRole('dialog', { name: 'Confirm setup change' });
+  const confirmation = screen.getByRole('dialog', { name: 'Enable & configure preset' });
   expect(within(confirmation).getByText(/Update Claude Code.*→ enabled/)).toBeInTheDocument();
   expect(providerApi.applyRecommendedLocalSetup).not.toHaveBeenCalled();
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Enable & configure preset' }));
   await waitFor(() => expect(providerApi.applyRecommendedLocalSetup).toHaveBeenCalledWith(
     { harnessId, setDefault: false, expectedRevision: 'rev-1' },
     { silent: true },
