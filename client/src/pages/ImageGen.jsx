@@ -33,7 +33,7 @@ export default function ImageGen() {
         form={form}
         backend={backend}
         generation={generation}
-        onSendToVideo={gallery.cards.sendToVideo}
+        onSendToVideo={gallery.cards.handleSendToVideo}
       />
       <MediaJobsQueue kind="image" />
       <ImageGenGallerySections gallery={gallery.view} cards={gallery.cards} />

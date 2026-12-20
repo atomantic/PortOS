@@ -313,3 +313,21 @@ describe('useMediaPreviewActions.handleClean', () => {
     expect(cleanGalleryImage).not.toHaveBeenCalled();
   });
 });
+
+describe('useMediaPreviewActions.handleSendToVideo filing', () => {
+  beforeEach(() => navigate.mockReset());
+
+  it('hands on the Film shot a still was made for, and nothing for an untagged still', async () => {
+    const { result } = renderHook(() => useMediaPreviewActions());
+    const filmShot = { workId: 'work-example', draftId: 'draft-example', shotId: 'shot-example' };
+    await result.current.handleSendToVideo({ kind: 'image', filename: 'shot.png', raw: { filmShot } });
+    const { params } = parseNav();
+    expect(params.get('film')).toBe('work-example');
+    expect(params.get('filmDraft')).toBe('draft-example');
+    expect(params.get('filmShot')).toBe('shot-example');
+    expect(params.get('sourceImageFile')).toBe('shot.png');
+
+    await result.current.handleSendToVideo({ kind: 'image', filename: 'plain.png', raw: { filmShot: { workId: 'work-example' } } });
+    expect([...parseNav().params.keys()]).toEqual(['sourceImageFile']);
+  });
+});
