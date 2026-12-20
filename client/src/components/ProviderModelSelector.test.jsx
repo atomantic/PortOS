@@ -379,6 +379,29 @@ describe('ProviderModelSelector', () => {
     expect(onModelChange).toHaveBeenCalledWith('m2');
   });
 
+  it('clears an inherited Codex speed override after a new preset is accepted', async () => {
+    const onProviderChange = vi.fn();
+    const onExecutionOptionsChange = vi.fn();
+    const onModelChange = vi.fn();
+    const props = {
+      providers: [
+        { id: 'codex', name: 'Codex', type: 'cli', command: 'codex' },
+        { id: 'claude', name: 'Claude Code', type: 'tui', command: 'claude' },
+      ],
+      selectedProviderId: '', effectiveProviderId: 'codex', emptyProviderOption: 'Default',
+      executionOptions: { serviceTier: 'standard' },
+      onProviderChange, onExecutionOptionsChange, onModelChange,
+    };
+    let view;
+    await act(async () => { view = renderSelector(props); });
+    await act(async () => { fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'claude' } }); });
+    expect(onProviderChange).toHaveBeenCalledExactlyOnceWith('claude');
+    expect(onExecutionOptionsChange).not.toHaveBeenCalled();
+    await act(async () => { view.rerender(<ProviderModelSelector {...props} selectedProviderId="claude" effectiveProviderId={undefined} />); });
+    expect(onExecutionOptionsChange).toHaveBeenCalledExactlyOnceWith({});
+    expect(onModelChange).not.toHaveBeenCalled();
+  });
+
   it('filters out disabled providers from the dropdown', () => {
     renderSelector({
       providers: [

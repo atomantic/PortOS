@@ -123,3 +123,14 @@ it('isolates pending pin writes when the active task changes', async () => {
   ]);
   expect(result.current).toMatchObject({ providerId: AGY.id, model: 'gemini-3.6-flash', effort: 'low', saving: false });
 });
+
+it('clears the old route’s speed in the same save when switching providers', async () => {
+  const { result, onUpdate } = mount({
+    providerId: 'codex-cli', executionOptions: { serviceTier: 'standard' },
+  });
+  await act(async () => { await result.current.changeProvider('claude-code-tui'); });
+  expect(onUpdate).toHaveBeenCalledWith('code-review', {
+    providerId: 'claude-code-tui', model: null, effort: null, executionOptions: {},
+  });
+  expect(result.current.executionOptions).toEqual({});
+});
