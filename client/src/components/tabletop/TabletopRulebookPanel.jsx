@@ -3,10 +3,11 @@
  */
 
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Plus, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import TabletopWriterPanel from './TabletopWriterPanel.jsx';
+import useMounted from '../../hooks/useMounted';
 import { TABLETOP_ITEM_STATUS, TABLETOP_LIMITS } from '../../lib/tabletop.js';
 import {
   addTabletopSections, deleteTabletopSection, updateTabletopSection,
@@ -18,12 +19,22 @@ const ICON_BUTTON = 'inline-flex h-11 w-11 items-center justify-center rounded-l
 
 export default function TabletopRulebookPanel({ game, mutate, onDirtyChange }) {
   const [newTitle, setNewTitle] = useState('');
+  const [adding, setAdding] = useState(false);
+  const addingRef = useRef(false);
+  const mounted = useMounted();
 
   const addSection = async (event) => {
     event.preventDefault();
-    if (!newTitle.trim()) return;
-    const next = await mutate(() => addTabletopSections(game.id, [{ title: newTitle.trim() }], silent));
-    if (next) setNewTitle('');
+    if (addingRef.current || !newTitle.trim()) return;
+    addingRef.current = true;
+    setAdding(true);
+    try {
+      const next = await mutate(() => addTabletopSections(game.id, [{ title: newTitle.trim() }], silent));
+      if (next) setNewTitle('');
+    } finally {
+      addingRef.current = false;
+      if (mounted.current) setAdding(false);
+    }
   };
 
   return (
@@ -70,10 +81,10 @@ export default function TabletopRulebookPanel({ game, mutate, onDirtyChange }) {
         />
         <button
           type="submit"
-          disabled={!newTitle.trim()}
+          disabled={!newTitle.trim() || adding}
           className="port-btn port-btn-primary min-h-[44px] gap-2"
         >
-          <Plus className="h-4 w-4" aria-hidden="true" /> Add section
+          <Plus className="h-4 w-4" aria-hidden="true" /> {adding ? 'Adding…' : 'Add section'}
         </button>
       </form>
     </div>
