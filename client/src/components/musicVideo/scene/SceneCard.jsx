@@ -78,7 +78,7 @@ function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow
         {(failure.mode || failure.model) && <span className="block text-port-text-muted" data-testid="scene-failure-backend">{[failure.mode, failure.model].filter(Boolean).join(' · ')}</span>}
       </span>
       {failure.jobId && (
-        <Link to={`/media/history#job-${encodeURIComponent(failure.jobId)}`}
+        <Link to={`/media/${isVideo ? 'video' : 'image'}?job=${encodeURIComponent(failure.jobId)}`}
           className="inline-flex min-h-[44px] shrink-0 items-center rounded border border-port-error/40 px-2 py-1 font-medium hover:bg-port-error/10 pointer-fine:sm:min-h-0">
           Open job
         </Link>

@@ -5,6 +5,7 @@ import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from 
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
 import { mediaJobLane } from '../../lib/imageGenModes';
+import { filmShotPath } from '../../lib/filmFiling.js';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../lib/providers/providerModels';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
@@ -54,12 +55,29 @@ const KIND_ICON = { video: Film, image: ImageIcon, training: Cpu };
 const isCreativeDirectorJob = (job) => typeof job?.owner === 'string'
   && (job.owner.startsWith('cd:') || job.owner.startsWith('creative-director:'));
 
-// Project/shot a tagged job belongs to (server-projected `origin`, ids only).
-// Links to the shot on the produce stage; an untagged job renders as before.
-const originLabel = (origin) => origin?.app === 'music-video' && origin.projectId
-  ? ['Music video', origin.sceneId ? 'Shot' : null, origin.slot === 'end' ? 'end frame' : null].filter(Boolean).join(' · ')
-  : null;
-const originHref = (origin) => `/music-video/${encodeURIComponent(origin.projectId)}/produce${origin.sceneId ? `#scene-${encodeURIComponent(origin.sceneId)}` : ''}`;
+// Where a tagged job belongs (server-projected `origin`, ids only), one row per app:
+// the label and the page that shows it. An untagged job renders as before.
+const e = encodeURIComponent;
+const ORIGIN_LINKS = {
+  'music-video': {
+    label: (origin) => {
+      if (origin.castKey && !origin.sceneId) return `Cast & Sets · ${origin.castKey}`;
+      if (!origin.sceneId) return 'Music video';
+      return [origin.shotNumber ? `Shot ${origin.shotNumber}` : 'Shot', origin.slot === 'end' ? 'end frame' : null].filter(Boolean).join(' · ');
+    },
+    href: (origin) => {
+      const base = `/music-video/${e(origin.projectId)}`;
+      if (origin.castKey && !origin.sceneId) return `${base}/cast-sets`;
+      return `${base}/produce${origin.sceneId ? `#scene-${e(origin.sceneId)}` : ''}`;
+    },
+  },
+  film: {
+    label: (origin) => `Film · Shot ${origin.shotId}`,
+    href: (origin) => filmShotPath(origin),
+  },
+};
+const originLabel = (origin) => ORIGIN_LINKS[origin?.app]?.label(origin) ?? null;
+const originHref = (origin) => ORIGIN_LINKS[origin.app].href(origin);
 
 const ownerLabel = (job) => isCreativeDirectorJob(job) ? 'Creative Director' : job?.owner;
 
@@ -261,7 +279,7 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const badge = modelLabel(job.params, job.renderer);
   return (
-    <div id={`job-${job.id}`} className="bg-port-bg border border-port-border rounded p-2.5">
+    <div id={`job-${job.id}`} tabIndex={-1} className="bg-port-bg border border-port-border rounded p-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <Icon className="w-4 h-4 text-port-accent shrink-0" />

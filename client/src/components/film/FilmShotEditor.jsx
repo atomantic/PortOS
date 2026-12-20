@@ -7,6 +7,7 @@ import ShotStepper from '../musicVideo/shot/ShotStepper.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
+import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 
 function Picture({ take, thumbnail = false }) {
   const url = useFileObjectUrl(take.file);
@@ -34,7 +35,7 @@ const keyOf = item => item.file || item.src;
 const matches = (item, group) => group === 'all' || item.video === (group === 'clip');
 
 export default function FilmShotEditor({
-  shot, scenes, choices, onSelect, onClose, onChoose, onKeep, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  shot, scenes, choices, shortfalls, onSelect, onClose, onChoose, onKeep, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -64,6 +65,7 @@ export default function FilmShotEditor({
                 : <p className="p-2 text-sm text-white">{choices.length ? 'No takes in this view.' : 'No takes linked to this shot.'}</p>}
             </div>
             {preview && <p className="mt-2 break-words text-sm font-medium">{preview.name}</p>}
+            {preview?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(preview.filename)} className="mt-1" />}
             <p className="mt-1 text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
             <p className="mt-1 whitespace-pre-line text-sm">{shot.action}</p>
           </section>
@@ -88,6 +90,7 @@ export default function FilmShotEditor({
                       <Picture take={item} thumbnail />
                     </span>
                     <span className="mt-1 block break-words px-1 text-xs">{item.name}</span>
+                    {item.filename && <FilmTakeShortfall shortfall={shortfalls?.get(item.filename)} className="px-1" />}
                     <span className={`block px-1 text-[11px] ${linked ? 'text-port-accent' : 'text-port-text-muted'}`}>
                       {item.video ? 'Clip' : 'Frame'}{linked ? ' · In draft' : item.file ? ' · Local' : ''}
                     </span>

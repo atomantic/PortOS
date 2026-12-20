@@ -41,6 +41,8 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
+import FilmTakeShortfall from './FilmTakeShortfall.jsx';
+import useFilmTakeShortfalls from './useFilmTakeShortfalls.js';
 import { failedStillShots, shotChoices, shotPosters } from './filmTakes.js';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import useFilmStillJobs from './useFilmStillJobs.js';
@@ -495,7 +497,7 @@ function ClipFinishing({ shotId, saved, onPatch }) {
   );
 }
 
-function FilmTakesPromptPanel({ shot, take, choices, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
+function FilmTakesPromptPanel({ shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -535,6 +537,7 @@ function FilmTakesPromptPanel({ shot, take, choices, savedFinishing, onPatchFini
             ))}
           </div>
         )}
+        {take?.filename && <FilmTakeShortfall shortfall={shortfalls?.get(take.filename)} />}
         {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
           <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
         )}
@@ -680,6 +683,7 @@ export default function FilmWorkspace({
 
   const choices = shot ? shotChoices(shot, takes) : [];
   const take = choices[0] ?? null;
+  const shortfalls = useFilmTakeShortfalls(choices);
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
 
@@ -964,6 +968,7 @@ export default function FilmWorkspace({
           shot={shot}
           take={take}
           choices={choices}
+          shortfalls={shortfalls}
           savedFinishing={finishing.shots[shot.sceneId]}
           onPatchFinishing={finishing.available ? finishing.patchShot : null}
           changeTakes={changeTakes}
@@ -1065,7 +1070,7 @@ export default function FilmWorkspace({
         className="flex-1 min-h-0"
       />
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices}
+        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
