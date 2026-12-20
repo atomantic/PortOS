@@ -119,6 +119,37 @@ describe('composeSequenceTakePrompt', () => {
     expect(promptAdditions.some((a) => a.text.includes('action 1'))).toBe(false);
   });
 
+  describe('camera picture style', () => {
+    const cameras = [
+      { id: 'old', name: 'Flashback', kind: 'in-world', style: 'sepia, soft focus' },
+      { id: 'old2', name: 'Flashback B', kind: 'in-world', style: 'sepia, soft focus' },
+      { id: 'tape', name: 'Tape', kind: 'in-world', style: 'grainy VHS' },
+      { id: 'plain', name: 'Plain', kind: 'observer' },
+    ];
+    const styled = project([], { concept: { style: 'warm 16mm' }, cameras });
+    const onCameras = (...ids) => ids.map((cameraId, i) => shot(i + 1, i * 2, i * 2 + 2, { shotSheet: { cameraId } }));
+    const styleOf = (run) => composeSequenceTakePrompt({ project: styled, members: run, modelId: H3, references: [] })
+      .promptAdditions.find((a) => a.id === 'project-style');
+
+    it('sends the camera style, not the project style, when every shot is on one styled camera', () => {
+      const run = onCameras('old', 'old', 'old');
+      const { prompt } = composeSequenceTakePrompt({ project: styled, members: run, modelId: H3, references: [] });
+      expect(styleOf(run)).toEqual({ id: 'project-style', label: 'Camera style', text: 'sepia, soft focus' });
+      expect(prompt).toContain('sepia, soft focus');
+      expect(prompt).not.toContain('warm 16mm');
+    });
+
+    it('treats cameras that share the same style as one style', () => {
+      expect(styleOf(onCameras('old', 'old2'))).toMatchObject({ label: 'Camera style', text: 'sepia, soft focus' });
+    });
+
+    it('keeps the project style when the shots disagree or a shot has no camera style', () => {
+      for (const run of [onCameras('old', 'tape'), onCameras('old', 'plain'), onCameras('old', undefined), onCameras('plain', 'plain')]) {
+        expect(styleOf(run)).toEqual({ id: 'project-style', label: 'Project style', text: 'warm 16mm' });
+      }
+    });
+  });
+
   it('describes a shared comparison sheet as several people, not one face', () => {
     const pair = [...references.slice(0, 3), { kind: 'reference', label: 'Alice and Bob · comparison sheet', role: 'character', comparison: { names: ['Alice', 'Bob'], sides: true } }];
     const { prompt } = composeSequenceTakePrompt({ project: project(members), members, modelId: H3, references: pair });

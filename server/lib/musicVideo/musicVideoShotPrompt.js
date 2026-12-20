@@ -134,9 +134,14 @@ function audioReferencePrompt(modelId) {
   return `${frame}${model.referenceAudio.promptName || 'Audio 1'} is the song playing under this shot: time the movement to its beat.`;
 }
 
-/** The shot's style addition: its camera's picture style in place of the project's, else the project's. */
-function styleAddition(project, scene, { finishing = false } = {}) {
-  const cameraStyle = shotCameraStyle(project, scene);
+/**
+ * The style addition for one shot, or for a run of shots sent as one prompt: the
+ * camera's picture style in place of the project's when every shot has the same
+ * non-empty one, else the project's.
+ */
+export function styleAddition(project, shots, { finishing = false } = {}) {
+  const styles = [].concat(shots).map((scene) => shotCameraStyle(project, scene));
+  const cameraStyle = styles.length && styles[0] && styles.every((style) => style === styles[0]) ? styles[0] : '';
   const style = cameraStyle || project?.concept?.style;
   return addition('project-style', cameraStyle ? 'Camera style' : 'Project style', finishing ? finishingStyleText(style) : style);
 }

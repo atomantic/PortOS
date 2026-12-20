@@ -17,7 +17,7 @@
  */
 
 import { getFalVideoModel, FAL_VIDEO_MODELS, falReferenceImageName } from '../falVideoModels.js';
-import { authoredShotPrompt, visualDirection } from './musicVideoShotPrompt.js';
+import { authoredShotPrompt, styleAddition, visualDirection } from './musicVideoShotPrompt.js';
 import { shotCameraPrompt } from '../cameraMovements.js';
 import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isContinuingScene } from './musicVideoSourceTake.js';
@@ -177,7 +177,8 @@ export function composeSequenceTakePrompt({ project, members, modelId, reference
     frameNames.length ? `${frameNames.join(', ')} ${frameNames.length === 1 ? 'is' : 'are'} the opening frame${frameNames.length === 1 ? '' : 's'} of the shot${frameNames.length === 1 ? '' : 's'} below, in order.` : '',
     ...references.map((ref, i) => (ref.kind === 'reference' ? referenceLine(nameOf(i), ref) : '')),
   ].filter(Boolean).join(' '));
-  const style = add('project-style', 'Project style', project?.concept?.style);
+  const styleChip = styleAddition(project, members);
+  const style = styleChip && add(styleChip.id, styleChip.label, styleChip.text);
   const direction = add('visual-direction', 'Palette and camera rules', visualDirection(project?.visualSpec));
   const shots = members.map((scene, i) => {
     const window = windows[i];
