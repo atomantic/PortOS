@@ -49,11 +49,13 @@ const FILM_FPS = 24;
 const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const EMPTY_FINISHING = Object.freeze({
   filmLook: null,
+  frame: { aspect: '16:9', height: 1080 },
   shots: {},
   available: false,
   busy: false,
   setFilmLookLocal: () => {},
   saveFilmLook: () => {},
+  saveFrame: () => {},
   patchShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
@@ -230,6 +232,7 @@ function FilmStagePanel({
               read={read}
               orbit={previz3d.orbit}
               onBuildShot={previz3d.onBuildShot}
+              frameAspect={previz3d.frameAspect}
             />
           </div>
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
@@ -709,7 +712,7 @@ export default function FilmWorkspace({
   const buildShot = shot && stableIds.has(shot.sceneId) && previz.available && !dirty && !blockedShots.has(shot.sceneId)
     ? () => previz.commit((current) => ({ ...current, shots: { ...current.shots, [shot.sceneId]: defaultFilmPrevizShot(shot, current.cast) } }))
     : null;
-  const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, model: previzModel, setNotes, onBuildShot: buildShot };
+  const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, model: previzModel, setNotes, onBuildShot: buildShot, frameAspect: finishing.frame?.aspect };
 
   // Ensure a blank or broken draft opens directly on the Script panel.
   useEffect(() => {
@@ -979,7 +982,7 @@ export default function FilmWorkspace({
         className="flex-1 min-h-0"
       />
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={shot.sceneId} shot={shot} scenes={filmProject.scenes} choices={choices}
+        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled} />

@@ -313,7 +313,7 @@ describe('Film', () => {
     fireEvent.change(input, { target: { value: 'Slow push in.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open Video Gen' }));
     // The shot has no still, so Video Gen gets only the shot to file the clip under.
-    expect(await screen.findByText('/media/video?film=example&filmDraft=one&filmShot=cabin • A Journey. Slow push in.')).toBeInTheDocument();
+    expect(await screen.findByText(/^\/media\/video\?w=1920&h=1080&shotSec=[\d.]+&film=example&filmDraft=one&filmShot=cabin • A Journey\. Slow push in\.$/)).toBeInTheDocument();
   });
 
   it('opens a bookmarked shot and steps back to a frame prompt without narration', async () => {
@@ -324,19 +324,20 @@ describe('Film', () => {
     fireEvent.click(screen.getByText('Prepare a frame or clip'));
     fireEvent.click(screen.getByRole('button', { name: 'Open Image Gen' }));
     // A work with no saved version has nothing to file a take under.
-    expect(await screen.findByText('/media/image • A Journey. EXT. HARBOUR - DAY Long lens. A boat drifts.')).toBeInTheDocument();
+    expect(await screen.findByText('/media/image?width=1920&height=1080 • A Journey. EXT. HARBOUR - DAY Long lens. A boat drifts.')).toBeInTheDocument();
   });
 
   it.each([
-    ['Open Image Gen', '/media/image?film=example&filmDraft=one&filmShot=pier'],
-    ['Open Video Gen', '/media/video?film=example&filmDraft=one&filmShot=pier&sourceImageFile=pier.png'],
+    ['Open Image Gen', '/media/image?width=1920&height=1080&film=example&filmDraft=one&filmShot=pier'],
+    ['Open Video Gen', '/media/video?w=1920&h=1080&shotSec=N&film=example&filmDraft=one&filmShot=pier&sourceImageFile=pier.png'],
   ])('%s hands over the shot to file the render under, and Video Gen starts from its still', async (button, path) => {
     const body = draft.activeDraftBody.replace('[[TAKE pier.png | Frame]]', '[[TAKE gone.png | Old | rejected]]\n[[TAKE pier.png | Frame]]');
     getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftBody: body, activeDraftVersionId: 'one', drafts: [{ id: 'one', label: 'Draft 1' }] });
     open('/film/example/shot/pier');
     fireEvent.click(await screen.findByText('Prepare a frame or clip'));
     fireEvent.click(screen.getByRole('button', { name: button }));
-    expect(await screen.findByText(`${path} • A Journey. EXT. HARBOUR - DAY Long lens. A boat drifts.`)).toBeInTheDocument();
+    const landed = await screen.findByText(/^\/media\/.* • A Journey\. EXT\. HARBOUR - DAY Long lens\. A boat drifts\.$/);
+    expect(landed.textContent.replace(/\s+/g, ' ').replace(/shotSec=[\d.]+/, 'shotSec=N')).toBe(`${path} • A Journey. EXT. HARBOUR - DAY Long lens. A boat drifts.`);
   });
 
   it.each([NaN, Infinity])('syncs a take whose duration is %s and keeps narration through an empty pick', async duration => {

@@ -31,12 +31,12 @@ function usePlayheadTime(position, read) {
   return t;
 }
 
-export default function FilmPrevizView({ model, setNotes, duration, position, read, orbit, onBuildShot }) {
+export default function FilmPrevizView({ model, setNotes, duration, position, read, orbit, onBuildShot, frameAspect = '16:9' }) {
   const labelPortal = useRef(null);
   const t = usePlayheadTime(position, read);
   const frame = useMemo(() => filmPrevizFrameAt(model, t, duration), [model, t, duration]);
   const set = frame ? setNotes[frame.cut.sceneId] : null;
-  const ratio = aspectRatio(frame?.camera.aspect || '16:9');
+  const ratio = aspectRatio(frame?.camera.aspect || frameAspect);
   const pov = frame?.actors.find((actor) => actor.holder);
   const empty = !frame ? 'This shot has no blocking yet.' : !frame.greybox ? 'Loading the set…' : null;
 
