@@ -15,6 +15,9 @@ vi.mock('../components/FolderPicker', () => ({
   default: () => <div data-testid="folder-picker" />,
 }));
 
+const toastMock = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('../components/ui/Toast', () => ({ default: toastMock }));
+
 import Templates from './Templates';
 
 describe('Templates list resources (#12171)', () => {
@@ -126,5 +129,37 @@ describe('Templates list resources (#12171)', () => {
     fireEvent.change(await screen.findByLabelText(/App Name/), { target: { value: 'my-app' } });
     fireEvent.click(screen.getByText('swap'));
     await waitFor(() => expect(screen.getByLabelText(/App Name/)).toHaveValue(''));
+  });
+
+  const PORTS_TPL = [{ id: 'tpl-1', name: 'React App', description: 'd', icon: 'code', ports: { ui: true, api: false } }];
+  const fill = async () => {
+    fireEvent.change(await screen.findByLabelText(/App Name/), { target: { value: 'my-app' } });
+    fireEvent.change(screen.getByLabelText(/Target Directory/), { target: { value: '/tmp/x' } });
+  };
+
+  it('shows only port inputs the template uses and sends populated options', async () => {
+    api.getTemplates.mockResolvedValue(PORTS_TPL);
+    api.createFromTemplate.mockResolvedValue({ success: true, steps: [] });
+    renderAt('/templates?template=tpl-1');
+    await fill();
+    expect(screen.queryByLabelText('API Port')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('UI Port'), { target: { value: '4100' } });
+    fireEvent.click(screen.getByLabelText(/Create private GitHub repository/));
+    fireEvent.change(screen.getByLabelText(/GitHub Organization/), { target: { value: 'acme' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create App' }));
+    await waitFor(() => expect(api.createFromTemplate).toHaveBeenCalledWith(
+      { templateId: 'tpl-1', name: 'my-app', targetPath: '/tmp/x', uiPort: 4100, createGitHubRepo: true, githubOrg: 'acme' },
+      { silent: true }
+    ));
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it('surfaces failed scaffold steps instead of silently navigating', async () => {
+    api.getTemplates.mockResolvedValue(TPL);
+    api.createFromTemplate.mockResolvedValue({ success: true, steps: [{ name: 'npm install', status: 'error', error: 'offline' }] });
+    renderAt('/templates?template=tpl-1');
+    await fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Create App' }));
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith(expect.stringContaining('npm install failed (offline)')));
   });
 });

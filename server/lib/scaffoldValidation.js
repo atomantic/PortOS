@@ -62,4 +62,13 @@ export const scaffoldSchema = z.object({
   }).nullable().optional())
 });
 
-export const scaffoldTemplateCreateBodySchema = z.object({ templateId: nonEmptyString, name: nonEmptyString, targetPath: nonEmptyString });
+export const scaffoldTemplateCreateBodySchema = z.object({
+  templateId: nonEmptyString,
+  name: nonEmptyString,
+  targetPath: nonEmptyString,
+  // Optional extras reuse the POST /api/scaffold validators; scaffoldApp re-validates the forwarded body.
+  uiPort: scaffoldSchema.shape.uiPort,
+  apiPort: scaffoldSchema.shape.apiPort,
+  createGitHubRepo: z.boolean().optional(),
+  githubOrg: scaffoldSchema.shape.githubOrg
+});

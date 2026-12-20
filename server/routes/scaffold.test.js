@@ -288,6 +288,16 @@ describe('POST /api/scaffold — request validation before filesystem mutation (
         env: expect.objectContaining({ GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' }) }));
   });
 
+  it('forwards optional ports and GitHub options from templates/create and validates them', async () => {
+    const res = await request(app).post('/api/scaffold/templates/create')
+      .send({ templateId: 'vite-react', name: 'my-app', targetPath: validBody.parentDir, uiPort: 4100, createGitHubRepo: true, githubOrg: 'acme' });
+    expect(res.status).toBe(200);
+    expect(runCliBounded).toHaveBeenCalledWith('gh', expect.arrayContaining(['acme/my-app']), expect.anything());
+    const bad = await request(app).post('/api/scaffold/templates/create')
+      .send({ templateId: 'vite-react', name: 'my-app', targetPath: validBody.parentDir, uiPort: 70000 });
+    expect(bad.status).toBe(400);
+  });
+
   // Regression (#9650): a failed scaffold left the directory behind, so a retry
   // with the same name was permanently blocked by DIR_EXISTS.
   it('removes the partial directory on failure so a retry with the same name succeeds', async () => {

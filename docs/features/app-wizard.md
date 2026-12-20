@@ -44,6 +44,8 @@ Use that lifecycle to install dependencies, run migrations, or build the app. Po
 | GET /api/scaffold/directories | Browse directories for the location picker (host control — operator session, or a local connection when no password is set) |
 | POST /api/scaffold/templates/create | Create an app from a template (user-friendly wrapper around POST /api/scaffold) |
 
+`POST /api/scaffold` body: `name`, `template`, `parentDir` (required); `uiPort`, `apiPort` (optional 1–65535; auto-allocated when omitted); `createGitHubRepo` (optional boolean; creates a private repo via `gh`); `githubOrg` (optional GitHub owner for that repo). `POST /api/scaffold/templates/create` takes `templateId`, `name`, `targetPath` plus the same four optional fields, which the Templates page exposes (port inputs only when the template uses that port). A failed `npm install` or `gh repo create` still returns HTTP 200 with a `steps` entry of `status: 'error'`; the Templates page shows those failures in a toast.
+
 The wizard detects an existing repo over the `detect:start` Socket.IO event (`server/sockets/apps.js`, streamed by `server/services/streamingDetect.js`); there is no REST detection or standardization route. Standardizing an app likewise runs over the `app:standardize` and `standardize:start` socket events.
 
 ## Related Features
