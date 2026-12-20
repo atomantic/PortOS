@@ -147,6 +147,30 @@ describe('useMediaPreviewActions.handleRemix', () => {
   });
 });
 
+describe('useMediaPreviewActions.handleRemix for Runway Creative results', () => {
+  beforeEach(() => navigate.mockReset());
+
+  it('sends a Runway Creative clip to Runway Creative by history id', () => {
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix({ kind: 'video', id: 'upload-ab12cd34', modelId: 'runway-creative:gen-4.5', prompt: 'dawn' });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/runway?remix=video:upload-ab12cd34');
+  });
+
+  it('sends a Runway Creative image to Runway Creative by filename', () => {
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix({ kind: 'image', filename: 'upload-ab12cd34.png', modelId: 'runway-creative:gen4_image', prompt: 'dawn' });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/runway?remix=image:upload-ab12cd34.png');
+  });
+
+  it('still sends an ordinary clip to Video Gen and an ordinary image to Image Gen', () => {
+    const { result } = renderHook(() => useMediaPreviewActions());
+    result.current.handleRemix({ kind: 'video', id: 'vid-1', modelId: 'ltx2-dev', prompt: 'dawn' });
+    expect(navigate).toHaveBeenLastCalledWith('/media/video?remix=vid-1');
+    result.current.handleRemix({ kind: 'image', filename: 'plain.png', modelId: 'gpt-image-2', prompt: 'dawn' });
+    expect(navigate).toHaveBeenLastCalledWith('/media/image?remix=plain.png');
+  });
+});
+
 describe('useMediaPreviewActions.handleSendToImage', () => {
   beforeEach(() => navigate.mockReset());
 
