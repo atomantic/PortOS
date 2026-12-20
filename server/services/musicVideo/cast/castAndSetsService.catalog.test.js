@@ -222,10 +222,10 @@ describe('rebuilding a catalog stage guide (#15086)', () => {
     const unchanged = await request(app).patch(`/api/music-video/${project.id}/cast-and-sets/direction-text`).send({ look: edit.look });
     expect(unchanged.status).toBe(422);
     const legacy = await seed();
-    await projects.mutateProjectRecord(legacy.id, (c) => ({ project: { ...c, castAndSets: { status: 'review', revision: 1, direction, images: {} } } }));
+    await projects.mutateProjectRecord(legacy.id, (c) => ({ project: { ...c, castAndSets: { status: 'imaging', revision: 1, direction, images: {} } } }));
     const refused = await request(app).patch(`/api/music-video/${legacy.id}/cast-and-sets/direction-text`).send({ look: 'x' });
     expect(refused.status).toBe(409);
-    expect(refused.body.code || refused.body.error?.code).toBe('CAST_SETS_NOT_CATALOG');
+    expect(refused.body.code || refused.body.error?.code).toBe('CAST_SETS_NOT_IN_REVIEW');
     expect(runPrompt).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();
   });

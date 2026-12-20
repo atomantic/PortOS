@@ -38,10 +38,9 @@ const asWritten = (body, extra = {}) => ({
 });
 
 export async function previewVideoPrompt({ previewUploads = [], ...body }) {
-  // FableLoom scenes and non-Grok shots rebuild their prompt on their own surfaces.
-  if (body.fableLoom || (body.musicVideo && ((body.backend && body.backend !== VIDEO_GEN_MODE.GROK)
-    || !body.musicVideo.compose || !body.musicVideo.promptAsTyped))) {
-    throw new ServerError('Prompt preview covers only a Grok music video shot sent as its card sends it (musicVideo.compose and musicVideo.promptAsTyped); preview other shots and FableLoom scenes from their own card', { status: 400, code: 'VALIDATION_ERROR' });
+  // FableLoom scenes rebuild their prompt on their own surface; a shot is previewed as its card sends it.
+  if (body.fableLoom || (body.musicVideo && (!body.musicVideo.compose || !body.musicVideo.promptAsTyped))) {
+    throw new ServerError('Prompt preview covers only a Music Video shot sent as its card sends it (musicVideo.compose and musicVideo.promptAsTyped); preview FableLoom scenes from their own card', { status: 400, code: 'VALIDATION_ERROR' });
   }
   if (body.musicVideo) {
     const { applyProjectRenderPool } = await import('../musicVideo/renderPool.js');
@@ -55,9 +54,8 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   body = continuity.body;
   const applyContinuity = (input) => applyContinuityText(input, continuity.chips, continuity.files);
   const backend = resolveRequestedVideoBackend({ body, uploads, settings, localOnlyParamKeys: VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES });
-  // A project using the install default may resolve to a different renderer.
-  // Its card retains the existing shot-composer preview instead of Grok's wrapper.
-  if (body.musicVideo && backend !== VIDEO_GEN_MODE.GROK) return { backend, shotPreviewUnavailable: true };
+  // Reactor renders no Music Video shot; its card shows the typed prompt alone.
+  if (body.musicVideo && backend === VIDEO_GEN_MODE.REACTOR) return { backend, shotPreviewUnavailable: true };
   // A federated provider receives the prompt as written; its own backend may add lines there.
   if (body.mediaProviderPeerId) return asWritten(applyContinuity(body), { backend: 'remote', remote: true });
   assertReactorNegativePromptSupported(backend, body.negativePrompt);
@@ -66,6 +64,10 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   // The same refusal POST /video-gen gives a backend that is off or has no key.
   if (hosted && !hosted.prepare(settings).usable) {
     throw new ServerError(hosted.errorMessage, { status: 400, code: hosted.errorCode });
+  }
+  if (body.musicVideo && backend !== VIDEO_GEN_MODE.GROK) {
+    const sourceImagePath = continuity.anchor?.filename ?? (body.sourceImageFile ? resolveGalleryImage(body.sourceImageFile) : null);
+    return (await import('./musicVideoShotPreview.js')).previewMusicVideoShot({ body, backend, sourceImagePath, continuity });
   }
   const hasSourceImage = !!uploads.sourceImage || !!body.sourceImageFile;
   const sourceImagePath = continuity.anchor?.filename ?? (uploads.sourceImage ? UPLOADED_SOURCE_IMAGE

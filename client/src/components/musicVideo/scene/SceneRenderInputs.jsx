@@ -1,5 +1,5 @@
 import { getHiggsfieldVideoModel, HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../../../../../server/lib/higgsfieldVideoModels.js';
-import { falHearsAudioReference, falPromptExpansionAddition, falPromptExpansionMode, getFalVideoModel } from '../../../lib/falVideoModels.js';
+import { falHearsAudioReference, getFalVideoModel } from '../../../lib/falVideoModels.js';
 import { hostedVideoClipOptions } from '../../../lib/hostedVideoClipOptions.js';
 import { falSceneTake, runwaySceneTake } from '../../../lib/musicVideoShotTiming.js';
 import { sceneActiveEndImageId } from '../../../../../server/lib/musicVideo/musicVideoEndFrame.js';
@@ -8,9 +8,6 @@ import { shotActionContractProblem } from '../../../../../server/lib/musicVideo/
 import { authoredShotPrompt, musicVideoShotModelInput } from '../../../../../server/lib/musicVideo/musicVideoShotPrompt.js';
 import { slotTakeNote } from '../../../../../server/lib/musicVideo/musicVideoTakeNote.js';
 import { localModelTakesSongAudio } from '../../../../../server/lib/musicVideo/musicVideoLocalModels.js';
-import { musicVideoClipConditioningReferences, musicVideoClipReferenceCapacity } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
-import { geminiWebSentPromptText } from '../../../../../server/lib/geminiWebVideo.js';
-import { falClipReferenceAddition } from '../../../../../server/lib/storyboard/storyboardGuidance.js';
 import { formatCount } from '../../../lib/formatters.js';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import ModelInputPreview from '../../media/ModelInputPreview';
@@ -23,6 +20,9 @@ function hostedPromptMaxChars(settings, falModel, runwayModel) {
   return modelId ? hostedVideoClipOptions(settings.backend, modelId)?.promptMaxChars ?? null : null;
 }
 
+// The clip references ride beside the start frame; the preview lists them in the order they are sent.
+const CLIP_REFERENCES_INTRO = 'Sent with the clip, in this order, beside its start frame.';
+
 const clock = (sec) => {
   const whole = Math.max(0, sec || 0);
   const minutes = Math.floor(whole / 60);
@@ -30,13 +30,12 @@ const clock = (sec) => {
 };
 
 /**
- * Exactly what the shot card's Render sends: the director's text, then what
- * the card itself adds (its camera move, its applied shot actions, Grok's
- * approximate phrase timing, the audio-reactive guard) as labeled additions,
- * and which inputs go with it. The composer is the server's own
- * (lib/musicVideo/musicVideoShotPrompt.js): Render sends the director's text and the
- * server composes the same prompt (a performance shot's action times shift to
- * its padded song slice). The project's style and bible are not added.
+ * The shot card's render inputs: the director's text with the shot composer's own
+ * additions (camera move, applied shot actions, approximate phrase timing, the
+ * audio-reactive guard), the toggles and the provider's prompt cap. The composer
+ * is the server's (lib/musicVideo/musicVideoShotPrompt.js). What each renderer
+ * finally sends, its own additions and its clip references included, is the
+ * server's preview (POST /video-gen/prompt-preview), never composed here.
  *
  * `settings` is the renderer this render uses (the project's, or the card's
  * Render on pick merged over it); `inputs` holds the card's toggles,
@@ -48,7 +47,7 @@ const clock = (sec) => {
  * `takeNote` is null while the clip slot's last take has no note, else on unless the director switched it off).
  */
 export function shotCardRenderRequest({
-  project = null, castMedia = null, greybox = null, scene, settings = {}, performance = false, endFramePlan = null, models = [], defaultModel = '', inputs = {}, plan = null,
+  project = null, greybox = null, scene, settings = {}, performance = false, endFramePlan = null, models = [], defaultModel = '', inputs = {}, plan = null,
 }) {
   const falModel = settings.backend === 'fal' ? getFalVideoModel(falSceneTake({ scene, videoSettings: settings }).modelId) : null;
   const runwayModel = settings.backend === 'runway' ? getRunwayVideoModel(runwaySceneTake({ scene, videoSettings: settings }).modelId) : null;
@@ -79,13 +78,6 @@ export function shotCardRenderRequest({
     takeNote: takeNote?.state === 'on' ? lastTakeNote : '',
     audioReferenceModelId: performance && falHearsAudioReference(falModel) ? falModel.id : null,
   });
-  // The server sends music-video fal takes with provider expansion disabled (fal.js).
-  const clipReferences = falModel?.referenceImages && scene?.referenceImageId
-    ? falClipReferenceAddition(falModel, musicVideoClipConditioningReferences(project, scene, castMedia,
-      { limit: musicVideoClipReferenceCapacity('fal', falModel) }), { hasImage: true, prompt: composedPrompt }) : null;
-  const falPrompt = clipReferences ? [composedPrompt, clipReferences.text].filter(Boolean).join('\n') : composedPrompt;
-  const falAdditions = [...composedAdditions, clipReferences, falPromptExpansionAddition(falPromptExpansionMode(falModel, 'disabled'))].filter(Boolean);
-
   let endFrame = null;
   if (sceneActiveEndImageId(scene)) {
     if (songAudio.state === 'on') endFrame = { state: 'unavailable', note: 'Not with song audio' };
@@ -93,21 +85,6 @@ export function shotCardRenderRequest({
     // The card says why under Render on (its end-frame line), so no note repeats it here.
     else endFrame = { state: 'unavailable', note: null };
   }
-
-  // Most Runway models cannot mix keyframes with references, so an end frame sends none there.
-  const runwayReferenceLimit = musicVideoClipReferenceCapacity('runway', runwayModel, { endFrame: endFrame?.state === 'on' });
-  const runwayReferences = runwayModel?.referenceImages && scene?.referenceImageId && runwayReferenceLimit > 0
-    ? musicVideoClipConditioningReferences(project, scene, castMedia, { limit: runwayReferenceLimit }) : [];
-  const runwayAddition = runwayReferences.length ? falClipReferenceAddition(runwayModel, runwayReferences, { hasImage: true, prompt: composedPrompt }) : null;
-  // Gemini attaches start frame as Image 1, end frame as Image 2, and clip references as Image 3+.
-  const geminiEndFrameOn = settings.backend === 'gemini' && endFrame?.state === 'on' && Boolean(scene?.referenceImageId);
-  const geminiReferences = geminiEndFrameOn
-    ? musicVideoClipConditioningReferences(project, scene, castMedia, { limit: musicVideoClipReferenceCapacity('gemini', null, { endFrame: true }) }) : [];
-  const geminiBuilt = geminiEndFrameOn
-    ? geminiWebSentPromptText({ prompt: falPrompt, hasImage: true, hasEndImage: true, references: geminiReferences }) : null;
-  const prompt = geminiBuilt ? geminiBuilt.prompt : (runwayAddition ? [falPrompt, runwayAddition.text].filter(Boolean).join('\n') : falPrompt);
-  const promptAdditions = geminiBuilt?.addition ? [geminiBuilt.addition, ...falAdditions]
-    : (runwayAddition ? [...falAdditions, runwayAddition] : falAdditions);
 
   // A performance take can hear the whole lyric line the shot sits in, so the
   // clip can play the full line or be cut down to the shot.
@@ -122,8 +99,8 @@ export function shotCardRenderRequest({
 
   return {
     authored,
-    prompt,
-    promptAdditions,
+    prompt: composedPrompt,
+    promptAdditions: composedAdditions,
     promptUsed: falModel?.prompt !== 'none',
     maxChars: hostedPromptMaxChars(settings, falModel, runwayModel),
     endFrame,
@@ -147,14 +124,16 @@ function InputToggle({ id, label, input, onChange }) {
 }
 
 /** The card's "Sent to the model" block: the exact prompt and the inputs going with it. `shown` false (the shot editor is on its frames view) holds the prompt preview request until the clip view shows. */
-export default function SceneRenderInputs({ id, request, onChange, grokPreview = null, previewRevision = null, shown = true }) {
+export default function SceneRenderInputs({ id, request, onChange, previewBody = null, previewRevision = null, shown = true }) {
   const { authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote } = request;
   // Background project updates may affect the server composer. Recheck without
   // pulling the chips out from under someone reading or scrolling the card.
-  const preview = useModelInputPreview(previewVideoPrompt, grokPreview, {
-    enabled: !!grokPreview && shown, revision: previewRevision, retainOnContextChange: true,
+  const preview = useModelInputPreview(previewVideoPrompt, previewBody, {
+    enabled: !!previewBody && shown, revision: previewRevision, retainOnContextChange: true,
   });
-  const over = maxChars != null && prompt.length > maxChars;
+  // The provider counts what it receives: the server's sent prompt once the preview has it.
+  const sentLength = preview.preview?.sentPrompt?.length ?? prompt.length;
+  const over = maxChars != null && sentLength > maxChars;
   return (
     <div className="min-w-0 space-y-1 rounded border border-port-border p-2 text-xs" data-testid="render-inputs" aria-busy={preview.refreshing}>
       <div className="text-port-text-muted">Sent to the model{preview.refreshing && <span> · Refreshing preview…</span>}</div>
@@ -164,14 +143,14 @@ export default function SceneRenderInputs({ id, request, onChange, grokPreview =
           ? (
             // The motion prompt box above already shows the director's words, so only what is added
             // (and the full prompt on request) shows here; a prompt sent as written shows once.
-            grokPreview && !preview.preview?.shotPreviewUnavailable ? <ModelInputPreview prompt={authored} preview={preview} />
+            previewBody && !preview.preview?.shotPreviewUnavailable ? <ModelInputPreview prompt={authored} preview={preview} referencesIntro={CLIP_REFERENCES_INTRO} />
               : promptAdditions.length > 0 ? <SentPromptPanel prompt={authored} sentPrompt={prompt} additions={promptAdditions} />
                 : <p className="whitespace-pre-wrap break-words">{prompt}</p>
           )
           : <p className="text-port-text-muted">No prompt</p>}
       {promptUsed && maxChars != null && (
         <p className={over ? 'text-port-warning' : 'text-port-text-muted'}>
-          {formatCount(prompt.length)} of {formatCount(maxChars)} characters{over ? ' · shorten the prompt to render' : ''}
+          {formatCount(sentLength)} of {formatCount(maxChars)} characters{over ? ' · shorten the prompt to render' : ''}
         </p>
       )}
       <div className="flex flex-wrap gap-x-3 gap-y-1">

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { filmChapterCutPlan } from './filmChapterCut.js';
+import { moveFilmTakeFirst } from '../../lib/film/filmScript.js';
 import { filmLookPreset } from '../../lib/film/filmLook.js';
 import { timelineFinishingSchema } from '../../lib/video/videoTimelineValidation.js';
 
@@ -66,4 +67,26 @@ it('leaves finishing off a cut whose looks change nothing', () => {
   const optOut = { ...clean, filmLook: filmLookPreset('kodak-double-x') };
   const graded = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing: optOut }] }, body, { ...snapshot, target: 'film' }, history);
   expect(graded.finishing.scenes).toEqual([{ startSec: 0, endSec: 3, filmLook: filmLookPreset('none') }]);
+});
+
+it('cuts each shot with the take the director made its default', () => {
+  const picked = moveFilmTakeFirst('[[SHOT room 3s]]\n[[TAKE room.png]]\n[[TAKE alt.png]]\nReady.', 'room', 'alt.png');
+  const hash = createHash('sha256').update(picked).digest('hex');
+  const saved = { ...work, drafts: [{ ...draft, contentHash: hash }] };
+  const cut = filmChapterCutPlan(saved, picked, { ...snapshot, contentHash: hash, target: 'film' }, []);
+  expect(cut.segments).toMatchObject([{ type: 'still', assetFile: 'alt.png', durationSec: 3 }]);
+});
+
+it('gives the cut the film frame as its canvas, defaulting to 16:9 at 1080 and sizing a stills-only cut', () => {
+  const still = [
+    '[[CHAPTER start | Start]]', 'INT. ROOM', '[[SHOT room 3s]]', '[[TAKE room.png]]', 'Ready.',
+  ].join('\n');
+  const hash = createHash('sha256').update(still).digest('hex');
+  const snap = { draftId: draft.id, contentHash: hash, soundtrackRevision: 'a' };
+  const cut = (finishing) => filmChapterCutPlan(
+    { ...work, drafts: [{ ...draft, contentHash: hash, finishing }] }, still, { ...snap, target: 'film' }, [],
+  );
+  expect(cut(undefined).canvas).toEqual({ width: 1920, height: 1080 });
+  expect(cut({ revision: 'f', frame: { aspect: '9:16', height: 720 } }).canvas).toEqual({ width: 406, height: 720 });
+  expect(cut({ revision: 'f', frame: { aspect: '2.39:1', height: 1080 } }).canvas).toEqual({ width: 2582, height: 1080 });
 });

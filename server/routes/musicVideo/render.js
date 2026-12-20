@@ -5,10 +5,12 @@
  */
 
 import { assertCancelResult } from '../../lib/cancelResponse.js';
+import { requestHasOperatorHostControl } from '../../lib/requestOrigin.js';
 import {
   musicVideoCodeGenerateSchema,
   musicVideoHandoffImportSchema,
   musicVideoRenderCleanupSchema,
+  musicVideoSceneJobsQuerySchema,
   musicVideoTakeInputSchema,
 } from '../../lib/musicVideo/routeValidation/project.js';
 import { Router } from '../../lib/http/index.js';
@@ -17,7 +19,8 @@ import { validateRequest } from '../../lib/validateRequest.js';
 import { appendTakesAcrossScenes } from '../../services/musicVideo/projects.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
 import { buildHandoffManifest, buildHandoffBundle, matchSceneByFileTag } from '../../services/musicVideo/handoff.js';
-import { listInFlightSceneJobs } from '../../services/musicVideo/sceneJobs.js';
+import { listInFlightSceneJobs, listFailedSceneJobs } from '../../services/musicVideo/sceneJobs.js';
+import { cancelQueuedSceneJobs, retryFailedSceneJobs } from '../../services/musicVideo/sceneJobBatch.js';
 import { renderMusicVideo, attachRenderSseClient, cancelRender, getActiveRenderJobId } from '../../services/musicVideo/render.js';
 import { prepareCodeRender } from '../../services/musicVideo/codeRender.js';
 import { DIRECTOR_STARTED } from '../../services/musicVideo/productionReview.js';
@@ -55,9 +58,23 @@ router.post('/:id/render-cleanup', asyncHandler(async (req, res) => {
 }));
 
 // Read-only: in-flight scene frame/clip renders (#10154) for page reload recovery.
+// `?include=failed` adds the archive's failed/canceled renders so the Renders strip survives a reload (#24583).
 router.get('/:id/scene-jobs', (req, res) => {
-  res.json({ jobs: listInFlightSceneJobs(req.params.id) });
+  const { include } = validateRequest(musicVideoSceneJobsQuerySchema, req.query);
+  res.json({ jobs: listInFlightSceneJobs(req.params.id), ...(include === 'failed' ? { failed: listFailedSceneJobs(req.params.id) } : {}) });
 });
+
+// Cancel only this project's queued renders (running ones finish); the Render Queue's bulk cancel is per kind across projects.
+router.post('/:id/scene-jobs/cancel-queued', asyncHandler(async (req, res) => {
+  await requireProject(req.params.id);
+  res.json(await cancelQueuedSceneJobs(req.params.id));
+}));
+
+// Re-queue this project's failed renders exactly as they ran; a shot with a newer take is skipped.
+router.post('/:id/scene-jobs/retry-failed', asyncHandler(async (req, res) => {
+  const project = await requireProject(req.params.id);
+  res.json(await retryFailedSceneJobs(project, { operatorHostControl: requestHasOperatorHostControl(req) }));
+}));
 
 // SSE progress stream and cancel for a render job.
 router.get('/render/:jobId/events', (req, res) => {

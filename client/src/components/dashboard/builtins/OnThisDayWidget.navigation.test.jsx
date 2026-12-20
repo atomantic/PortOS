@@ -25,6 +25,8 @@ vi.mock('../../../services/apiBrain.js', () => ({
   updateBrainMemory: api.updateBrainMemory,
   updateBrainIdea: api.updateBrainIdea,
 }));
+// Idea cards look up the threads that developed them.
+vi.mock('../../../services/apiBrainThreads.js', () => ({ listThreads: vi.fn().mockResolvedValue({ threads: [] }), attachToThread: vi.fn(), developIdea: vi.fn() }));
 vi.mock('../../../services/apiMemory.js', () => ({ getMemoryBackendStatus: api.getMemoryBackendStatus }));
 vi.mock('../../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 

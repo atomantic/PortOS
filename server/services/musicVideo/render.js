@@ -271,7 +271,7 @@ async function assertColdOpenRenderable(project, seeked) {
   const stray = cold.filter((scene) => !allowed.has(scene.sceneId));
   if (stray.length) {
     throw new ServerError(`${nameShots(project, stray.map((scene) => scene.sceneId))}: a cold open before the song plays in a footage render. Switch the render style to composed or footage, or move ${stray.length === 1 ? 'the shot' : 'the shots'} back onto the song`,
-      { status: 422, code: 'PRE_MUSIC_NEEDS_FOOTAGE' });
+      { status: 422, code: 'PRE_MUSIC_NEEDS_FOOTAGE', context: { sceneIds: stray.map((scene) => scene.sceneId) } });
   }
 }
 

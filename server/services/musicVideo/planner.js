@@ -365,7 +365,12 @@ async function tryProposeScenePrompts(project, shots, { providerId, model, effor
  * @param {'replace'|'append'|'require'} [options.mode='append'] — what to do when the
  *   board already has scenes: `replace` swaps the board (keeping work on scenes
  *   whose time span is reused), `append` adds to it, `require` refuses with a
- *   409 `PLAN_MODE_REQUIRED` so a caller must choose (the HTTP route).
+ *   409 `PLAN_MODE_REQUIRED` so a caller must choose (the HTTP route). A replace
+ *   is one undoable board edit ("re-plan").
+ * @param {number[]} [options.sectionIndexes] — with `replace`, re-plan only these
+ *   analyzed sections (#24589): only their planned shots are prompted and only
+ *   the board shots whose midpoint lies in them are replaced; a locked shot
+ *   there stays (sceneListLogic.replaceSectionScenes). Omitted = the whole song.
  * @param {string} [options.directive] — a production run's directive (#9066),
  *   added to the director guidance the first-pass prompts are written under.
  * @returns {Promise<{ project: object, scenesAdded: number, promptsSeeded: boolean, promptsSkippedReason: string|null, pacing: object, llmRoute: object|null }>}
@@ -373,7 +378,7 @@ async function tryProposeScenePrompts(project, shots, { providerId, model, effor
  *   used (null when none was made); a project with an automation brief also
  *   keeps it under `automation.routes.plan`.
  */
-export async function planProject(id, { seedPrompts = true, providerId, model, effort, directive, mode = 'append' } = {}) {
+export async function planProject(id, { seedPrompts = true, providerId, model, effort, directive, mode = 'append', sectionIndexes } = {}) {
   const project = await requireProject(id);
   // The storyboard sync rewrites shots from its panels on the next board edit, so a plan here would not survive.
   if (boardFollowsShots(project)) {
@@ -396,17 +401,27 @@ export async function planProject(id, { seedPrompts = true, providerId, model, e
     );
   }
 
+  const ranges = sectionIndexes === undefined ? null : chosenSectionRanges(sections, sectionIndexes, mode);
+
   // One shot list drives both the seeded scenes and the prompt, so prompt
-  // indices agree 1:1 with `sceneInputs`.
-  const { shots, pacing } = directedShotPlan(project, sections);
+  // indices agree 1:1 with `sceneInputs`. A section re-plan keeps only the
+  // chosen sections' shots, minus any a locked board shot there keeps.
+  const plan = directedShotPlan(project, sections);
+  const { pacing } = plan;
+  let { shots } = plan;
+  if (ranges) {
+    const { lockedShotsInSections, plannedAroundShots } = await import('./sceneListLogic.js');
+    const chosen = new Set(sectionIndexes);
+    shots = plannedAroundShots(shots.filter((shot) => chosen.has(shot.sectionIndex)), lockedShotsInSections(project, ranges));
+  }
   const sets = castSets(project);
   const sceneInputs = sceneInputsFromShots(shots, sets);
 
   let promptsSeeded = false;
-  let promptsSkippedReason = seedPrompts ? null : 'not-requested';
+  let promptsSkippedReason = !seedPrompts ? 'not-requested' : shots.length ? null : 'no-shots';
   let llmRoute = null;
   let proposedCameras = new Map();
-  if (seedPrompts) {
+  if (seedPrompts && shots.length) {
     // The run's brief comes first; the project's live guidance is edited later
     // and wins where they disagree (a director's mid-run course change).
     const live = project.automation?.guidance?.trim();
@@ -452,9 +467,11 @@ export async function planProject(id, { seedPrompts = true, providerId, model, e
   const hasCards = sceneInputs.some((s) => s.visualLayer === 'card');
   // Persist card scenes and the mode that renders them in the same transaction.
   // Read the current composition under the lock so concurrent edits survive.
-  const { project: persisted, scenes, rejected } = await persistPlan(id, sceneInputs, { hasCards, replace: mode === 'replace', scenesBasis });
+  const { project: persisted, scenes, rejected } = await persistPlan(id, sceneInputs, { hasCards, replace: mode === 'replace', ranges, scenesBasis });
   // Only a project with an automation brief keeps the route it planned on.
-  const updated = (persisted.automation && await recordLlmRoute(id, 'plan', llmRoute)) || persisted;
+  const routed = (persisted.automation && await recordLlmRoute(id, 'plan', llmRoute)) || persisted;
+  // The re-plan's undo summary is read-time state the route write does not return.
+  const updated = persisted.boardUndo && !routed.boardUndo ? { ...routed, boardUndo: persisted.boardUndo } : routed;
   console.log(`🪄 Music Video plan: seeded ${scenes.length} scene${scenes.length === 1 ? '' : 's'} for ${id} (prompts ${promptsSeeded ? 'seeded' : `skipped: ${promptsSkippedReason || 'n/a'}`})`);
   return { project: updated, scenesAdded: rejected ? 0 : scenes.length, promptsSeeded, promptsSkippedReason, pacing, llmRoute };
 }
@@ -534,20 +551,38 @@ export async function proposeShotRevisions(project, feedback, { providerId, mode
   return updates;
 }
 
-async function persistPlan(id, sceneInputs, { hasCards, replace, scenesBasis }) {
+/** The chosen sections' spans for a section re-plan; refuses a non-replace mode or an index the analysis lacks. */
+function chosenSectionRanges(sections, sectionIndexes, mode) {
+  if (mode !== 'replace') {
+    throw new ServerError('Sections can only be chosen to replace their shots (mode "replace").', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  const valid = Array.isArray(sectionIndexes) && sectionIndexes.length > 0 && new Set(sectionIndexes).size === sectionIndexes.length
+    && sectionIndexes.every((index) => Number.isInteger(index) && index >= 0 && index < sections.length);
+  if (!valid) {
+    throw new ServerError(`Choose distinct analyzed sections, numbered 0 to ${sections.length - 1}.`, { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  return sectionIndexes.map((index) => ({ startSec: sections[index].startSec, endSec: sections[index].endSec }));
+}
+
+async function persistPlan(id, sceneInputs, { hasCards, replace, ranges, scenesBasis }) {
   if (!hasCards && !replace) return addProjectScenes(id, sceneInputs, { source: 'shot-planner' });
 
-  const { addScenes, replaceScenes } = await import('./projectsLogic.js');
+  const { addScenes, replaceScenes, replaceSectionScenes } = await import('./projectsLogic.js');
   const { normalizeComposition } = await import('./composition.js');
-  return mutateProjectRecord(id, (current) => {
+  const transform = (current) => {
     if (replace && canonicalSnapshotChecksum(current.scenes || []) !== scenesBasis) {
       throw new ServerError('The shots changed while the plan was being prepared. Review them and plan again.', { status: 409, code: 'SHOT_PLAN_STALE' });
     }
-    const outcome = (replace ? replaceScenes : addScenes)(current, sceneInputs);
+    const outcome = !replace ? addScenes(current, sceneInputs)
+      : ranges ? replaceSectionScenes(current, sceneInputs, { ranges }) : replaceScenes(current, sceneInputs);
     // An authored whole-song code/document renderer remains the operator's choice.
     if (hasCards && (!current.composition?.mode || current.composition.mode === 'concat')) {
       outcome.project.composition = normalizeComposition({ ...current.composition, mode: 'composed' });
     }
     return outcome;
-  }, { source: 'shot-planner' });
+  };
+  if (!replace) return mutateProjectRecord(id, transform, { source: 'shot-planner' });
+  // A replace is a structural board edit the director can undo.
+  const { replanProjectBoard } = await import('./projects/projectBoardEdits.js');
+  return replanProjectBoard(id, transform, { source: 'shot-planner' });
 }

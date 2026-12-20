@@ -56,6 +56,12 @@ async function alignedShotInstruction(instruction, videoHistoryId) {
   return aligned;
 }
 
+// #24585: how far the delivered clip fell short of its request, copied from its history entry onto the take.
+async function clipDeliveryShortfall(videoHistoryId) {
+  const entry = await getHistoryItem(videoHistoryId).catch(() => null);
+  return entry?.deliveryShortfall ?? null;
+}
+
 // #16150: a hosted extension lands as an unselected child take. Whether fal returned the extension alone or
 // the source joined with it is read off the delivered length, which sets the in-point of the new footage.
 async function extendRecord(extend, videoHistoryId) {
@@ -112,6 +118,7 @@ const hook = createMediaJobImageHook({
       return appendSceneTakes(projectId, sceneId, [{
         kind: 'video', assetId: videoHistoryId, source: 'generated', provider: job.params.mode,
         jobId: job.id, prompt: job.params.prompt, autoSelect: false,
+        deliveryShortfall: await clipDeliveryShortfall(videoHistoryId),
         costUsd: job.params.musicVideoCostUsd ?? null, costModelId: job.params.musicVideoCostModelId ?? null,
       }]);
     }
@@ -129,6 +136,7 @@ const hook = createMediaJobImageHook({
     provider: 'portos',
     jobId: typeof job.id === 'string' ? job.id : null,
     prompt: typeof job.params?.prompt === 'string' ? job.params.prompt : null,
+    deliveryShortfall: await clipDeliveryShortfall(videoHistoryId),
     // The frame this clip was generated from — a basename only; job params
     // carry the server's absolute path, which never belongs on a synced record.
     sourceImageId: firstFrame || job.params?.musicVideoDependencies?.references?.find(ref => ref.role === 'plate')?.assetId || (typeof job.params?.sourceImagePath === 'string' ? basename(job.params.sourceImagePath) : null),

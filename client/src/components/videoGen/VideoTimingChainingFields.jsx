@@ -3,13 +3,13 @@ import { LTX25_INGREDIENTS_MIN_FRAMES } from '../../../../server/lib/icLoraRegis
 import { FormField } from '../ui/FormField';
 import {
   frameDurationLabel, frameOptionsForModel, fpsOptionsForModel, CHUNK_OPTIONS,
-  isIcLoraMode, isModelAllowedForMode,
+  isIcLoraMode, isModelAllowedForMode, framesCoveringShot,
   contextFrameOptionsForModel, selectedContextFramesForModel, supportsContextWindow,
 } from '../../lib/videoGenParams.js';
 
 export default function VideoTimingChainingFields({
   mode, currentModel, fieldId, inputCls,
-  numFrames, onNumFramesChange,
+  numFrames, onNumFramesChange, shotHandoff = null,
   chunks, onChunksChange, keyframesActive,
   chunkPrompts = [], onChunkPromptChange, chainingActive,
   contextFrames, onContextFramesChange,
@@ -29,6 +29,7 @@ export default function VideoTimingChainingFields({
   const frameOptions = frameOptionsForModel(currentModel, numFrames, minFrames);
   const frameSelection = minFrames && !frameOptions.includes(numFrames) ? '' : numFrames;
   const fpsOptions = fpsOptionsForModel(currentModel);
+  const shotFit = showFrames && shotHandoff ? framesCoveringShot(currentModel, fps, shotHandoff.sec) : null;
   const supportsWarmBatch = currentModel?.supportsWarmBatch;
 
   return (
@@ -46,6 +47,17 @@ export default function VideoTimingChainingFields({
             </option>
           ))}
         </select>
+        {shotHandoff && (
+          <p className="mt-1 text-[10px] text-gray-400" data-testid="shot-length-note">
+            {shotHandoff.id ? `Shot ${shotHandoff.id}` : 'This shot'} runs {Math.round(shotHandoff.sec * 10) / 10} s.
+            {shotFit && !shotFit.covers && (
+              <span className="text-port-warning"> This model&apos;s longest option is {frameDurationLabel(shotFit.frames, fps)}, shorter than the shot — the cut will refuse it. Pick another model or fps, or shorten the shot.</span>
+            )}
+            {shotFit?.covers && numFrames / fps < shotHandoff.sec - 1e-6 && (
+              <span className="text-port-warning"> The selected length is shorter than the shot.</span>
+            )}
+          </p>
+        )}
         {minFrames && (
           <p className="mt-1 text-[10px] text-gray-500">
             LTX reference sheets need at least {minFrames} frames. Switch to Image to video or Text to video for shorter clips.

@@ -227,6 +227,8 @@ function StartForm({ project, production }) {
   const [maxGenerations, setMaxGenerations] = useState(() => boardJobEstimate(project).suggestedMaxGenerations);
   const [maxReviewAttempts, setMaxReviewAttempts] = useState(3);
   const [spendCap, setSpendCap] = useState('');
+  // A stills-only run (`stopBefore: 'clips'`) ends for review before any clip job, so it needs no video route.
+  const [stillsFirst, setStillsFirst] = useState(false);
   const {
     providers, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel,
   } = useProviderModels({ allowDefault: true, silent: true });
@@ -236,15 +238,22 @@ function StartForm({ project, production }) {
   const capValue = spendCap === '' ? null : Number(spendCap);
   const hasImage = pool.some((id) => id.startsWith('image:'));
   const hasVideo = pool.some((id) => id.startsWith('video:'));
-  const routesValid = assets ? (!assets.requiredRoutes.image || hasImage) && (!assets.requiredRoutes.video || hasVideo) : hasImage && hasVideo;
+  const needsImage = assets ? assets.requiredRoutes.image : true;
+  const needsVideo = !stillsFirst && (assets ? assets.requiredRoutes.video : true);
+  const routesValid = (!needsImage || hasImage) && (!needsVideo || hasVideo);
   const valid = !isTextOverLimit(directive, DIRECTIVE_LIMIT) && routesValid && (!assets || (project.scenes?.length > 0 && assets.conflicts.length === 0 && supportsToolFreeOneShot(author.providers.find((entry) => entry.id === author.selectedProviderId)) && author.selectedProviderId && author.selectedModel))
     && Number.isInteger(maxGenerations) && maxGenerations >= 1 && maxGenerations <= 500
     && Number.isInteger(maxReviewAttempts) && maxReviewAttempts >= 1 && maxReviewAttempts <= 10
     && (capValue == null || (Number.isFinite(capValue) && capValue >= 0));
 
   const toggle = (id) => setPool((cur) => (cur.includes(id) ? cur.filter((t) => t !== id) : [...cur, id]));
+  const toggleStillsFirst = (on) => {
+    setStillsFirst(on);
+    if (on) setPool((cur) => cur.filter((id) => !id.startsWith('video:')));
+  };
   const start = () => production.start({
     ...(directive.trim() ? { directive: directive.trim() } : {}),
+    ...(stillsFirst ? { stopBefore: 'clips' } : {}),
     pool: POOL_TOOLS.filter((t) => picked.has(t.id)).map((t) => {
       const [kind, mode] = t.id.split(':');
       return { kind, mode };
@@ -275,6 +284,10 @@ function StartForm({ project, production }) {
             />
           ))}
         </div>
+        <label htmlFor={idFor('stills-first')} className="mt-2 flex items-center gap-1.5 min-h-[44px] pointer-fine:sm:min-h-0">
+          <input id={idFor('stills-first')} type="checkbox" checked={stillsFirst} disabled={production.busy} onChange={(e) => toggleStillsFirst(e.target.checked)} />
+          Stop after stills for review
+        </label>
         {!routesValid && <p className="text-port-warning mt-1">{assets ? 'Allow routes only for the still/video jobs required by the approved plan.' : 'Allow at least one image and one video route.'}</p>}
       </fieldset>
       <div>

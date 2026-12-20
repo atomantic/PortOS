@@ -6,7 +6,7 @@ import { createFilmChapterCut } from '../../services/apiWritersRoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { formatDurationSec } from '../../lib/formatters.js';
 
-export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, revision, onChange, onJump }) {
+export default function FilmChapters({ workId, workTitle, body, plan, disabled, cutDisabled, auditioning, revision, onChange, onJump }) {
   const formId = useId();
   const mounted = useMounted();
   const [cut, setCut] = useState({ pending: false });
@@ -58,6 +58,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
           <p className="text-xs text-port-text-muted">Creates a new Video Timeline for review and MP4 rendering. Uses first saved takes, soundtrack, Film Look and shot looks. Transitions, wipes and glitches stay preview-only.</p>
           {cutDisabled && <p className="text-xs text-port-warning">Save the script and soundtrack before preparing a cut.</p>}
+          {auditioning && <p role="status" className="text-xs text-port-warning">The cut uses each shot's default take.</p>}
           {cut.pending && <p role="status" className="text-xs">Checking takes and soundtrack…</p>}
           {cut.projectId && <Link className="port-studio-btn" to={`/media/timeline/${encodeURIComponent(cut.projectId)}`}>Open cut in Video Timeline</Link>}
           {cut.error && <p role="alert" className="text-xs text-port-error">{cut.error}</p>}

@@ -254,6 +254,25 @@ describe('mediaJobQueue', () => {
     await flush();
   });
 
+  it('cancelQueuedJobs({ match }) cancels only the jobs the predicate selects', async () => {
+    let resolveBlocker;
+    stubs.generateVideo.mockImplementation(() => new Promise((r) => { resolveBlocker = r; }));
+    const blocker = await mediaJobQueue.enqueueJob({ kind: 'video', params: {} });
+    const mine = await mediaJobQueue.enqueueJob({ kind: 'video', params: { owner: 'mine' } });
+    const theirs = await mediaJobQueue.enqueueJob({ kind: 'video', params: { owner: 'theirs' } });
+    await flush();
+
+    const r = await mediaJobQueue.cancelQueuedJobs({ match: (job) => job.params.owner === 'mine' });
+    expect(r).toEqual({ canceled: 1 });
+    expect(mediaJobQueue.getJob(mine.jobId).status).toBe('canceled');
+    expect(mediaJobQueue.getJob(theirs.jobId).status).toBe('queued');
+
+    await mediaJobQueue.cancelQueuedJobs();
+    videoGenEvents.emit('failed', { generationId: blocker.jobId, error: 'cleanup' });
+    if (resolveBlocker) resolveBlocker();
+    await flush();
+  });
+
   it('does not signal cancellation for a job promoted during a bulk clear', async () => {
     mediaJobQueue.setCodexParallelLimit(1);
     stubs.generateImageCodex.mockImplementation(() => new Promise(() => {}));

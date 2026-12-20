@@ -135,6 +135,9 @@ const MUSIC_VIDEO_MODES = ['director', 'autonomous'];
 // Explicit cleanup keeps comparison looks unless the director opts to purge them.
 export const musicVideoRenderCleanupSchema = z.object({ unusedLooks: z.boolean().optional(), previousFinal: z.boolean().optional() }).strict();
 
+// `?include=failed` adds the archive's failed and canceled scene renders to the live list (#24583).
+export const musicVideoSceneJobsQuerySchema = z.object({ include: z.enum(['failed']).optional() });
+
 // The rendered-so-far player: `light` asks for the lighter phone copy.
 export const musicVideoRenderPreviewSchema = z.object({ light: z.boolean().optional() }).strict();
 
@@ -742,7 +745,14 @@ export const musicVideoPlanRequestSchema = z.object({
   effort: z.enum(EFFORT_LEVELS).optional(),
   // Required once the board has scenes (409 PLAN_MODE_REQUIRED otherwise).
   mode: z.enum(['replace', 'append']).optional(),
-}).strict();
+  // With `replace`: re-plan only these analyzed sections (#24589). The planner
+  // refuses an index the analysis does not have.
+  sectionIndexes: z.array(z.number().int().min(0).max(63)).min(1).max(64)
+    .refine((indexes) => new Set(indexes).size === indexes.length, { message: 'Section indexes must be unique' })
+    .optional(),
+}).strict().refine((body) => body.sectionIndexes === undefined || body.mode === 'replace', {
+  message: 'sectionIndexes needs mode "replace"', path: ['sectionIndexes'],
+});
 
 // Manual-tempo fallback (see services/musicVideo/audioAnalysis.js for why bpm
 // can come back null from auto-detection). `bpm` range is loosened from the

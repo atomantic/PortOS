@@ -1,6 +1,8 @@
 import { useNavigate } from '../../../../lib/router/index.js';
 import { Edit2, Trash2, Save, CheckCircle2, Library, MessageSquareText, Target } from '../../../icons';
 import AddToThreadButton from '../../../threads/AddToThreadButton';
+import DevelopAsMenu from '../../../threads/DevelopAsMenu';
+import DevelopedAsLinks from '../../../threads/DevelopedAsLinks';
 import { createGoal } from '../../../../services/apiGoals.js';
 import toast from '../../../ui/Toast';
 import Banner from '../../../ui/Banner';
@@ -120,6 +122,7 @@ export default function MemoryRecordCard({
               <div className="mt-2">
                 <DevelopIdeaButton idea={record} onQueued={id => navigate(`/brain/ideas?view=workbench&draft=${encodeURIComponent(id)}`)} />
               </div>
+              <DevelopedAsLinks kind="brain.idea" id={record.id} />
             </>
           )}
 
@@ -202,6 +205,7 @@ export default function MemoryRecordCard({
             size="sm"
             ariaLabel={`Add ${record.name || record.title || 'record'} to Brain thread`}
           />
+          {type === 'ideas' && <DevelopAsMenu source={{ kind: 'brain.idea', id: record.id }} />}
           {type === 'projects' && (
             <button
               type="button"

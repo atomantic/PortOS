@@ -251,7 +251,7 @@ export async function runDirection(projectId, expected, { providerId, model, eff
  * mood board's composed style prompt verbatim (people and places included);
  * such a look falls back to the project's visual style.
  */
-async function withoutBoardLook(project, direction) {
+export async function withoutBoardLook(project, direction) {
   const boardId = project?.visualSpec?.moodBoardId;
   if (!direction?.look || !boardId) return direction;
   const board = await castAndSetsDeps.loadBoard(boardId).catch(() => null);

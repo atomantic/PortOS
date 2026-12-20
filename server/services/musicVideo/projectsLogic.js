@@ -18,6 +18,7 @@ export {
   addScene,
   addScenes,
   replaceScenes,
+  replaceSectionScenes,
   applyStoryboardShotSync,
   applySceneUpdate,
   varySceneWipes,

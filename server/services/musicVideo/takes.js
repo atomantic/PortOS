@@ -29,6 +29,7 @@ import { musicVideoCastInputsRecord } from '../../lib/musicVideo/musicVideoCastL
 import { captureImageFrameDependencies, captureTakeDependencies, musicVideoTakeChanges, retainMusicVideoDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoTakeCharacterReferenceState } from '../../lib/musicVideo/musicVideoCharacterReferenceAge.js';
 import { extendTakeRecord, sequenceTakeRecord, sequenceTakeSelectionPatch } from '../../lib/musicVideo/musicVideoSequenceTake.js';
+import { normalizeDeliveryShortfall } from '../../lib/video/deliveryShortfall.js';
 import { isMusicVideoRenderTier } from '../../lib/musicVideo/musicVideoRenderTier.js';
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -58,10 +59,11 @@ const clip = (v, max) => (isNonBlankStr(v) ? trimTo(v, max) : null);
 // A basename only — an imported file's name is provenance, never a path.
 const takeOriginalName = (name) => (isNonBlankStr(name) ? clip(name.split(/[\\/]/).pop(), 200) : null);
 
-function buildTake({ kind, assetId, source, provider = null, jobId = null, prompt = null, sourceImageId = null, originalName = null, shotInstruction = null, use = 'final', dependencies = null, frameDependencies = null, inputAssets = null, castInputs = null, costUsd = null, spendKind = null, costModelId = null, sequence = null, extend = null, tier = null, greyboxMotion = null, now }) {
+function buildTake({ kind, assetId, source, provider = null, jobId = null, prompt = null, sourceImageId = null, originalName = null, shotInstruction = null, use = 'final', dependencies = null, frameDependencies = null, inputAssets = null, castInputs = null, costUsd = null, spendKind = null, costModelId = null, sequence = null, extend = null, tier = null, greyboxMotion = null, deliveryShortfall = null, now }) {
   const sequenceRecord = kind === 'video' ? sequenceTakeRecord(sequence) : null;
   const extendRecord = kind === 'video' ? extendTakeRecord(extend) : null;
   // A clip records the character references it was sent too (#16473).
+  const shortfall = normalizeDeliveryShortfall(deliveryShortfall);
   const recordedCastInputs = TAKE_SLOT[kind] ? musicVideoCastInputsRecord(castInputs) : null;
   return {
     takeId: `mvt-${randomUUID()}`,
@@ -83,6 +85,8 @@ function buildTake({ kind, assetId, source, provider = null, jobId = null, promp
     ...(kind === 'video' && use === 'motion-reference' && greyboxMotion ? { greyboxMotion: structuredClone(greyboxMotion) } : {}),
     note: null,
     createdAt: now,
+    // #24585: a clip or still delivered short of its request; absent on a clean delivery.
+    ...(shortfall ? { deliveryShortfall: shortfall } : {}),
     // #10157: the quoted generation cost, present only on a priced paid take.
     ...(Number.isFinite(costUsd) && costUsd >= 0 ? {
       costUsd, spendKind: spendKind === 'autoReview' ? 'autoReview' : 'manual',

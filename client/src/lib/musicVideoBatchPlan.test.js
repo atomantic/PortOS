@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { batchActive, batchSummary, scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from './musicVideoBatchPlan.js';
+import { summarizeSceneRenders, scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from './musicVideoBatchPlan.js';
 
 const scene = (order, extra = {}) => ({ sceneId: `s${order}`, order, startSec: order * 5, endSec: order * 5 + 5, ...extra });
 
@@ -57,11 +57,14 @@ describe('musicVideoBatchPlan', () => {
     expect(videosButtonLabel({ renderableCount: 3, footageCount: 3, waiting: [] })).toBe('Videos 3/3');
   });
 
-  it('summarises a batch and knows when it is still running', () => {
-    expect(batchSummary('Videos', { total: 14, done: 6, failed: 2, canceled: 0 })).toBe('Videos: 6 of 14 done · 2 failed');
-    expect(batchSummary('Videos', { total: 14, done: 6, failed: 0, canceled: 8 })).toBe('Videos: 6 of 14 done · 8 canceled');
-    expect(batchActive({ total: 3, done: 1, failed: 1, canceled: 0 })).toBe(true);
-    expect(batchActive({ total: 3, done: 1, failed: 1, canceled: 1 })).toBe(false);
-    expect(batchActive(null)).toBe(false);
+  it('counts queued and running renders by job, so a sequence clip covering two shots counts once', () => {
+    const jobs = [
+      { jobId: 'a', status: 'queued', sceneId: 's1' },
+      { jobId: 'b', status: 'running', sceneId: 's1' },
+      { jobId: 'b', status: 'running', sceneId: 's2' },
+    ];
+    const failed = [{ jobId: 'f', sceneId: 's3', status: 'failed' }];
+    expect(summarizeSceneRenders(jobs, failed)).toEqual({ queued: 1, running: 1, failed });
+    expect(summarizeSceneRenders([], [])).toEqual({ queued: 0, running: 0, failed: [] });
   });
 });

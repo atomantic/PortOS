@@ -155,7 +155,7 @@ describe('PlanStage', () => {
     );
 
     render(<PlanStage board={board} />);
-    fireEvent.click(screen.getByRole('button', { name: /Reopen storyboard/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Reopen for rework/i }));
 
     await waitFor(() => expect(saveProjectFields).toHaveBeenCalledTimes(1));
     expect(editProjectLocal).toHaveBeenNthCalledWith(1, { storyboardReopenedAt: expect.any(String) });
@@ -174,7 +174,7 @@ describe('PlanStage', () => {
     );
 
     render(<PlanStage board={board} />);
-    fireEvent.click(screen.getByRole('button', { name: /Approve storyboard/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Rework done/i }));
 
     await waitFor(() => expect(saveProjectFields).toHaveBeenCalledWith({ storyboardReopenedAt: null }));
     expect(editProjectLocal).toHaveBeenNthCalledWith(1, { storyboardReopenedAt: null });

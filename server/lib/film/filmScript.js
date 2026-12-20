@@ -174,6 +174,19 @@ export function chooseFilmTake(body, shot, src) {
   return body.slice(0, shot.markerStart) + updated.join('\n') + body.slice(shot.sourceEnd);
 }
 
+// A shot ID names one shot only when no other shot shares it; a duplicate leaves the edit ambiguous.
+function uniqueShot(body, shotId) {
+  const matches = filmScript(body).scenes.filter(scene => scene.sceneId === shotId);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** Make a shot's saved take its default (the first TAKE note). Unchanged when the shot or take is not found exactly once. */
+export function moveFilmTakeFirst(body, shotId, filename) {
+  const shot = uniqueShot(body, shotId);
+  const saved = shot?.takes.find(item => item.filename === filename);
+  return saved ? chooseFilmTake(body, shot, saved.src) : body;
+}
+
 /** A blocking identity must name exactly one explicit, non-provisional shot. */
 export function stableFilmShotIds(scenes = []) {
   const ids = new Set();

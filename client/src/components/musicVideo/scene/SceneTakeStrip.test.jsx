@@ -235,3 +235,18 @@ it('keeps the greybox guide out of timeline selection and flags a changed source
   fireEvent.click(screen.getByRole('menuitem', { name: 'Refine from guide' }));
   expect(onRefine).toHaveBeenCalledWith(guide);
 });
+
+// #24585: a clip or still delivered short of its request says so on the take; a clean delivery shows nothing.
+it('shows a visible chip for each delivery shortfall and none for a clean take or an older record', () => {
+  const shorted = { takeId: 'v1', kind: 'video', assetId: 'clip-1', status: 'candidate', source: 'generated',
+    deliveryShortfall: { resolution: { asked: '720p', width: 720, height: 416 }, seconds: { asked: 10, delivered: 6 } } };
+  const cropped = take('t9', 'c.png', { deliveryShortfall: { aspectCrop: { from: '1536x1024', to: '1820x1024' } } });
+  const clean = { takeId: 'v2', kind: 'video', assetId: 'clip-2', status: 'candidate', source: 'generated' };
+  const { unmount } = render(<SceneTakeStrip scene={{ ...scene, takes: [shorted, clean] }} kind="video" />);
+  expect(screen.getAllByTestId('take-delivery-shortfall').map((el) => el.textContent)).toEqual([
+    '720p asked · 480p delivered', '10 s asked · 6 s delivered',
+  ]);
+  unmount();
+  render(<SceneTakeStrip scene={{ ...scene, takes: [cropped, take('t10', 'd.png')] }} kind="image" />);
+  expect(screen.getAllByTestId('take-delivery-shortfall').map((el) => el.textContent)).toEqual(['Cropped from 1536x1024']);
+});

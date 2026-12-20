@@ -10,9 +10,12 @@ import { findPaneForPanel } from '../../lib/dockLayout.js';
 import { isFilmLookNeutral } from '../../lib/filmLook.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Loader2, Music, Orbit, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
+import { uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
+import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 import { defaultFilmPrevizShot, filmPrevizFrameAt, filmPrevizProblems, filmPrevizProject, filmPrevizSet } from '../../../../server/lib/film/filmPreviz.js';
 import FilmLookFrame from '../media/FilmLookFrame.jsx';
@@ -38,9 +41,10 @@ import { composeShotPrompt, scriptShotPrompt } from '../../lib/filmShotPrompt.js
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { chooseFilmTake, stableFilmShotIds } from '../../../../server/lib/film/filmScript.js';
 import FilmShotEditor from './FilmShotEditor.jsx';
+import { shotChoices } from './filmTakes.js';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import useFilmStillJobs from './useFilmStillJobs.js';
-import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel, filmSpeakers, setFilmTakeReview } from '../../lib/filmScript.js';
+import { FILM_SHOT_STATUSES, filmScript, filmShotStatus, filmShotStatusLabel, filmSpeakers, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from '../../lib/filmScript.js';
 
 const CatalogCastPanel = lazyWithReload(() => import('../CatalogCastPanel'));
 const shotName = (shot) => `shot ${shot.sceneId}`;
@@ -49,11 +53,13 @@ const FILM_FPS = 24;
 const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
 const EMPTY_FINISHING = Object.freeze({
   filmLook: null,
+  frame: { aspect: '16:9', height: 1080 },
   shots: {},
   available: false,
   busy: false,
   setFilmLookLocal: () => {},
   saveFilmLook: () => {},
+  saveFrame: () => {},
   patchShot: () => {},
 });
 const NO_SCENES = Object.freeze([]);
@@ -230,6 +236,7 @@ function FilmStagePanel({
               read={read}
               orbit={previz3d.orbit}
               onBuildShot={previz3d.onBuildShot}
+              frameAspect={previz3d.frameAspect}
             />
           </div>
           <div className="max-h-28 shrink-0 overflow-y-auto border-t border-port-border/60 px-3 py-2">
@@ -446,7 +453,7 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, lines, re
   );
 }
 
-function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext }) {
+function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, promptContext, onUseDefault, onKeep }) {
   return (
     <div className="space-y-2.5">
       <div className="space-y-1.5">
@@ -486,6 +493,12 @@ function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, on
             ))}
           </div>
         )}
+        {take && !take.file && take.filename && onUseDefault && take.src !== shot.takes[0]?.src && (
+          <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
+        )}
+        {take?.file && onKeep && (
+          <button type="button" className="port-studio-btn" onClick={() => onKeep(take)}>Keep this take</button>
+        )}
         {take && !take.file && take.filename && onReview && (
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`Review ${take.name}`}>
             {['approved', 'rejected'].map((review) => (
@@ -503,7 +516,7 @@ function FilmTakesPromptPanel({ shot, take, choices, changeTakes, onTryFiles, on
           </div>
         )}
         <p className="text-[11px] text-port-text-subtle">
-          Local files stay for this visit; short clips hold their final frame.
+          Local files stay for this visit unless you keep them; short clips hold their final frame.
         </p>
       </div>
 
@@ -532,13 +545,15 @@ export default function FilmWorkspace({
   workId, title, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '',
   disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null,
-  dockLayout, onDockLayoutChange, castLoaded, onLoadCast,
+  dockLayout, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
   useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
-  const [takes, setTakes] = useState({});
   const [reviewing, setReviewing] = useState(false);
-  const [recording, setRecording] = useState(null);
+  const [keeping, setKeeping] = useState(false);
+  const mounted = useMounted();
+  const bodyRef = useRef(body);
+  bodyRef.current = body;
   const [effectsEl, setEffectsEl] = useState(null);
   const [stageLookOn, setStageLookOn] = useState(true);
   const [stage3d, setStage3d] = useState(false);
@@ -614,11 +629,7 @@ export default function FilmWorkspace({
     }
   }, [workId, activeDraftId, currentShotId, reading, dirty, disabled]);
 
-  const audition = shot && Object.hasOwn(takes, shot.sceneId) ? takes[shot.sceneId] : [];
-  const choices = shot ? [
-    ...audition.map((item) => (item.file ? item : shot.takes.find((t) => t.src === item.src))).filter(Boolean),
-    ...shot.takes.filter((item) => !audition.some((t) => t.src === item.src)),
-  ] : [];
+  const choices = shot ? shotChoices(shot, takes) : [];
   const take = choices[0] ?? null;
   const localUrl = useFileObjectUrl(take?.file);
   const src = take?.file ? localUrl : take?.src;
@@ -663,6 +674,37 @@ export default function FilmWorkspace({
   const onTryFiles = (event) => {
     const files = Array.from(event.target.files, (file) => ({ file, name: file.name, video: file.type.startsWith('video/') }));
     if (files.length) changeTakes([...files, ...choices]);
+  };
+  // The Take select and buttons only preview. This writes the on-screen saved take to the top of the shot's TAKE notes, an unsaved script edit.
+  const setDefaultTake = (saved) => {
+    if (!shot || !saved.filename) return;
+    const next = moveFilmTakeFirst(body, shot.sceneId, saved.filename);
+    if (next !== body) onChange(next);
+  };
+  // Upload a local audition into the gallery, then list it in the shot's TAKE notes under its original name.
+  const keepTake = async (item) => {
+    if (!item.file || !shot || keeping || disabled) return;
+    const { sceneId } = shot;
+    setKeeping(true);
+    const saved = await (item.video
+      ? uploadGalleryVideo(item.file, item.file.name, { silent: true })
+      : uploadGalleryImage(item.file, { silent: true })
+    ).catch((err) => { if (mounted.current) toast.error(`Could not keep ${item.name}: ${err.message}`); return null; });
+    if (!mounted.current) return;
+    setKeeping(false);
+    if (!saved) return;
+    // The gallery owns the bytes now; the script may have moved on while they uploaded.
+    const next = saved.filename ? insertFilmTake(bodyRef.current, sceneId, saved.filename, item.name) : bodyRef.current;
+    const listed = filmScript(next).scenes.find((scene) => scene.sceneId === sceneId)?.takes.some((t) => t.filename === saved.filename);
+    if (!listed) {
+      toast.error(`${item.name} is in the gallery, but shot ${sceneId} changed. Add a TAKE note for ${saved.filename || 'it'} in Script.`);
+      return;
+    }
+    if (next !== bodyRef.current) onChange(next);
+    setTakes((prev) => ({ ...prev, [sceneId]: (prev[sceneId] || []).map((entry) => (
+      entry === item ? { name: item.name, video: item.video, src: `/data/${item.video ? 'videos' : 'images'}/${saved.filename}` } : entry
+    )) }));
+    toast.success('Take added to the script. Save script to keep it.');
   };
   const reviewTake = (saved, review) => {
     const next = setFilmTakeReview(body, saved, review);
@@ -709,7 +751,7 @@ export default function FilmWorkspace({
   const buildShot = shot && stableIds.has(shot.sceneId) && previz.available && !dirty && !blockedShots.has(shot.sceneId)
     ? () => previz.commit((current) => ({ ...current, shots: { ...current.shots, [shot.sceneId]: defaultFilmPrevizShot(shot, current.cast) } }))
     : null;
-  const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, model: previzModel, setNotes, onBuildShot: buildShot };
+  const previz3d = { on: stage3d, setOn: setStage3d, orbit, setOrbit, model: previzModel, setNotes, onBuildShot: buildShot, frameAspect: finishing.frame?.aspect };
 
   // Ensure a blank or broken draft opens directly on the Script panel.
   useEffect(() => {
@@ -884,6 +926,8 @@ export default function FilmWorkspace({
           choices={choices}
           changeTakes={changeTakes}
           onTryFiles={onTryFiles}
+          onUseDefault={disabled ? null : setDefaultTake}
+          onKeep={disabled || keeping ? null : keepTake}
           onGenerate={onGenerate}
           generateBlocked={generateBlocked}
           promptContext={{
@@ -979,8 +1023,9 @@ export default function FilmWorkspace({
         className="flex-1 min-h-0"
       />
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={shot.sceneId} shot={shot} scenes={filmProject.scenes} choices={choices}
+        <FilmShotEditor key={shot.sceneId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices}
           onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
+          onKeep={disabled || keeping ? null : keepTake}
           onEditText={() => { setReviewing(false); editShot(shot.sceneId); }}
           onSave={onSave} dirty={dirty} busy={saving || disabled} />
       )}

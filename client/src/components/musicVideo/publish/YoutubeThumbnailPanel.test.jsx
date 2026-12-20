@@ -25,6 +25,13 @@ describe('YoutubeThumbnailPanel', () => {
     expect(thumbnailSources(project()).map((s) => s.label)).toEqual(['Video frame 1 (best)', 'Video frame 2', 'Shot 1 (Verse 1)']);
   });
 
+  it('offers every shot still of a 60-shot board, under a Shot stills heading', () => {
+    const scenes = Array.from({ length: 60 }, (_, i) => ({ sceneId: `s${i}`, referenceImageId: `still-${i}.png` }));
+    render(<YoutubeThumbnailPanel project={{ ...project(), scenes }} publishKit={hook()} />);
+    expect(screen.getByText('Shot stills')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /^Make the thumbnail from Shot / })).toHaveLength(60);
+  });
+
   it('makes the thumbnail from a tapped shot still, with the title', () => {
     const k = hook();
     render(<YoutubeThumbnailPanel project={project()} publishKit={k} />);
