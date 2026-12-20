@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { filmScript, filmShotStatus, setFilmTakeReview } from './filmScript.js';
+import { filmScript, filmShotStatus, insertFilmTake, moveFilmTakeFirst, setFilmTakeReview } from './filmScript.js';
 
 it('separates dialogue and direction, preserving scenes without explicit shots', () => {
   const plan = filmScript('EXT. SHORE - DAY\r\n\r\nWaves.\r\n\r\nLEE (V.O.)\r\nOne\r\ntwo\r\n\r\nINT. BUS\nA seat.');
@@ -83,4 +83,40 @@ it('ranks a shot by its best unrejected saved take', () => {
   expect(status('[[TAKE a.png | x | approved]]\n[[TAKE a.mp4]]')).toBe('still-approved');
   expect(status('[[TAKE a.png | x | approved]]\n[[TAKE a.mp4 | y | approved]]')).toBe('clip-approved');
   expect(status('[[TAKE a.png | x | rejected]]')).toBe('none');
+});
+
+const twoShots = [
+  'EXT. BAY', '[[SHOT a 2s]]', '[[TAKE one.png | First]]', 'Rain.', '[[TAKE two.mp4 | Motion | approved]]', '[[TAKE three.png]]',
+  '[[SHOT b 2s]]', '[[TAKE two.mp4 | Other shot]]', 'Wind.',
+].join('\n');
+
+it('moves one saved take first without touching other shots, labels, reviews or the order of the rest', () => {
+  const moved = moveFilmTakeFirst(twoShots, 'a', 'two.mp4');
+  expect(moved).toBe(twoShots.replace('[[TAKE one.png | First]]', '[[TAKE two.mp4 | Motion | approved]]')
+    .replace('[[TAKE two.mp4 | Motion | approved]]\n[[TAKE three', '[[TAKE one.png | First]]\n[[TAKE three'));
+  expect(filmScript(moved).scenes.map(shot => shot.takes.map(item => item.filename))).toEqual([['two.mp4', 'one.png', 'three.png'], ['two.mp4']]);
+  expect(moveFilmTakeFirst(twoShots, 'a', 'one.png')).toBe(twoShots);
+  expect(moveFilmTakeFirst(twoShots, 'a', 'missing.png')).toBe(twoShots);
+  expect(moveFilmTakeFirst(twoShots, 'nope', 'two.mp4')).toBe(twoShots);
+  expect(moveFilmTakeFirst(`${twoShots}\n[[SHOT a 1s]]`, 'a', 'two.mp4')).toBe(`${twoShots}\n[[SHOT a 1s]]`);
+});
+
+it('adds a gallery take after the last note without changing the default and keeps CRLF', () => {
+  const added = insertFilmTake(twoShots, 'a', 'upload-1234ab56.mp4', 'my | [take]\n.mp4');
+  expect(added).toBe(twoShots.replace('[[TAKE three.png]]', '[[TAKE three.png]]\n[[TAKE upload-1234ab56.mp4 | my take .mp4]]'));
+  expect(filmScript(added).scenes[0].takes.map(item => item.filename)).toEqual(['one.png', 'two.mp4', 'three.png', 'upload-1234ab56.mp4']);
+  expect(filmScript(added).issues).toEqual([]);
+  const crlf = twoShots.replaceAll('\n', '\r\n');
+  expect(insertFilmTake(crlf, 'b', 'x.png')).toBe(crlf.replace('[[TAKE two.mp4 | Other shot]]', '[[TAKE two.mp4 | Other shot]]\r\n[[TAKE x.png]]'));
+  const bare = '[[SHOT a 2s]]\nRain.';
+  expect(insertFilmTake(bare, 'a', 'x.png', 'Frame')).toBe('[[SHOT a 2s]]\n[[TAKE x.png | Frame]]\nRain.');
+  expect(insertFilmTake('[[SHOT a 2s]]', 'a', 'x.png')).toBe('[[SHOT a 2s]]\n[[TAKE x.png]]');
+});
+
+it('refuses to add a take to a missing, provisional or ambiguous shot or a non-gallery name, and does not repeat a file', () => {
+  expect(insertFilmTake(twoShots, 'nope', 'x.png')).toBeNull();
+  expect(insertFilmTake('EXT. BAY\nRain.', 'auto-1', 'x.png')).toBeNull();
+  expect(insertFilmTake(`${twoShots}\n[[SHOT a 1s]]`, 'a', 'x.png')).toBeNull();
+  expect(insertFilmTake(twoShots, 'a', '../x.png')).toBeNull();
+  expect(insertFilmTake(twoShots, 'a', 'one.png')).toBe(twoShots);
 });

@@ -160,6 +160,39 @@ export function chooseFilmTake(body, shot, src) {
   return body.slice(0, shot.markerStart) + updated.join('\n') + body.slice(shot.sourceEnd);
 }
 
+// A shot ID names one shot only when no other shot shares it; a duplicate leaves the edit ambiguous.
+function uniqueShot(body, shotId) {
+  const matches = filmScript(body).scenes.filter(scene => scene.sceneId === shotId);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** Make a shot's saved take its default (the first TAKE note). Unchanged when the shot or take is not found exactly once. */
+export function moveFilmTakeFirst(body, shotId, filename) {
+  const shot = uniqueShot(body, shotId);
+  const saved = shot?.takes.find(item => item.filename === filename);
+  return saved ? chooseFilmTake(body, shot, saved.src) : body;
+}
+
+/**
+ * Add a gallery take after a shot's last TAKE note (or its shot note), leaving the default take alone.
+ * Returns null when the shot is missing or ambiguous, or the filename cannot be a take;
+ * returns `body` unchanged when the shot already lists that file.
+ */
+export function insertFilmTake(body, shotId, filename, label = '') {
+  const shot = uniqueShot(body, shotId);
+  if (!shot || shot.estimated || !take.test(`[[TAKE ${filename}]]`)) return null;
+  if (shot.takes.some(item => item.filename === filename)) return body;
+  // The label field is `|`-delimited and the note closes at `]]`.
+  const name = String(label).replace(/[|[\]\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const note = `[[TAKE ${filename}${name ? ` | ${name}` : ''}]]`;
+  const anchor = shot.takes.length ? shot.takes[shot.takes.length - 1].end : shot.markerStart + shot.markerText.length;
+  const newline = body.indexOf('\n', anchor);
+  const crlf = body.includes('\r\n');
+  // Insert before the line break that ends the anchor line so the next line keeps its text and ending.
+  if (newline === -1) return `${body}${crlf ? '\r\n' : '\n'}${note}`;
+  return `${body.slice(0, newline)}\n${note}${crlf ? '\r' : ''}${body.slice(newline)}`;
+}
+
 /** A blocking identity must name exactly one explicit, non-provisional shot. */
 export function stableFilmShotIds(scenes = []) {
   const ids = new Set();

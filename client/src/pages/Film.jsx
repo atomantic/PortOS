@@ -14,6 +14,7 @@ import useFilmDevelopment from '../components/film/useFilmDevelopment.js';
 import useFilmWorkSync from '../components/film/useFilmWorkSync.js';
 import DockLayoutMenu from '../components/ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../components/film/FilmChapters.jsx';
+import { hasUnsavedDefaultTake } from '../components/film/filmTakes.js';
 import FilmWorkspace from '../components/film/FilmBoard';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { STATUS_LABELS } from '../components/writers-room/labels.js';
@@ -167,6 +168,9 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const [rename, setRename] = useState(false);
   const playingShotRef = useRef(null);
   const [scriptEditReset, setScriptEditReset] = useState(0);
+  // Auditions and the narration take are valid in any copy of this text, so they outlive the workspace remount a new version causes.
+  const [takes, setTakes] = useState({});
+  const [recording, setRecording] = useState(null);
   const workId = data.id;
   const base = `/film/${encodeURIComponent(workId)}`;
   const draft = useWorkDraftPersistence({ work: data, guardScopePath: base, onChange: (updated, meta) => {
@@ -270,6 +274,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                   {revision && <label className="flex flex-col gap-1 text-xs">Active version
                     <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={async event => {
                       if (await draft.switchToDraft(event.target.value)) {
+                        setTakes({});
+                        setRecording(null);
                         setScriptEditReset(value => value + 1);
                         onView(undefined, script);
                       }
@@ -329,7 +335,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                 Export .fountain
               </button>
               <FilmChapters key={revision?.id} workId={workId} workTitle={data.title} body={draft.body} plan={plan} disabled={busy}
-                revision={revision} cutDisabled={draft.dirty || busy || soundtrack.busy}
+                revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy}
                 onChange={replaceBody} onJump={(id) => onView(id, script)} />
               <details className="relative">
                 <summary className="port-studio-btn cursor-pointer">Export bundle</summary>
@@ -405,6 +411,10 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         key={data.activeDraftVersionId}
         workId={workId}
         scriptEditReset={scriptEditReset}
+        takes={takes}
+        setTakes={setTakes}
+        recording={recording}
+        setRecording={setRecording}
         soundtrack={soundtrack}
         finishing={finishing}
         previz={previz}
