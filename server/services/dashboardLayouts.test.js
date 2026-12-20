@@ -40,6 +40,17 @@ describe('dashboardLayouts service', () => {
     rmSync(scratch.dir, { recursive: true, force: true });
   });
 
+  it('ships the creative in progress widget in Everything and a built-in Studio layout', async () => {
+    const { layouts } = await svc.getState();
+    const everything = layouts.find(layout => layout.id === 'default');
+    expect(everything.widgets).toContain('creative-in-progress');
+    expect(everything.grid.some(item => item.id === 'creative-in-progress')).toBe(true);
+    const studio = layouts.find(layout => layout.id === 'studio');
+    expect(studio).toMatchObject({ name: 'Studio', builtIn: true });
+    expect(studio.widgets).toEqual(expect.arrayContaining(['creative-in-progress', 'open-threads']));
+    expect(studio.grid.map(item => item.id).sort()).toEqual([...studio.widgets].sort());
+  });
+
   it('seeds one Actions preview while preserving saved legacy widget IDs and geometry', async () => {
     const fresh = await svc.getState();
     for (const layout of fresh.layouts) {

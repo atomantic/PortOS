@@ -6,7 +6,7 @@
  * each id. Persisted to data/dashboard-layouts.json.
  *
  * Built-ins seeded on first read: Everything, Focus, Morning Review, Ops,
- * Deep Work, Health, Agent Watch. The intent-named trio (Deep Work / Health
+ * Deep Work, Health, Agent Watch, Studio. The intent-named trio (Deep Work / Health
  * / Agent Watch) is also exported as INTENT_LAYOUTS so migration 030 can
  * seed them into existing installs without forking the grid geometry.
  */
@@ -102,7 +102,21 @@ const seedDailyActions = (layout) => {
   };
 };
 
-const DEFAULT_LAYOUTS = [
+// Creative work in flight beside the Brain's open loops and the review queue.
+// Existing installs get the shipped (post-mapping) entry from migration 502.
+const STUDIO_LAYOUT = {
+  id: 'studio',
+  name: 'Studio',
+  builtIn: true,
+  widgets: ['creative-in-progress', 'open-threads', 'review-hub'],
+  grid: [
+    { id: 'creative-in-progress', x: 0, w: 6, order: 0, h: 6 },
+    { id: 'open-threads',         x: 6, w: 6, order: 1, h: 4 },
+    { id: 'review-hub',           x: 6, w: 6, order: 2, h: 3 },
+  ],
+};
+
+export const DEFAULT_LAYOUTS = [
   {
     id: 'default',
     name: 'Everything',
@@ -112,7 +126,7 @@ const DEFAULT_LAYOUTS = [
       'apps',
       'cos', 'goal-progress', 'upcoming-tasks',
       'proactive-alerts', 'review-hub', 'while-away', 'system-health', 'active-processing', 'network-exposure', 'backup', 'death-clock', 'quick-stats', 'decision-log',
-      'tribe-care', 'feeds', 'today-agenda', 'on-this-day', 'open-threads',
+      'tribe-care', 'feeds', 'today-agenda', 'on-this-day', 'open-threads', 'creative-in-progress',
     ],
     // Above-the-fold capture row stretches to h=5 so the Quick Task card
     // can show its expanded options (worktree/PR/simplify/etc.) without
@@ -156,6 +170,8 @@ const DEFAULT_LAYOUTS = [
       // Open loops from the Brain bullet journal (#7664) — the same list the
       // Threads tab shows, so the next action on each is one glance away.
       { id: 'open-threads',     x: 8, w: 4,  order: 23, h: 4 },
+      // Music Video, Film and Creative Director work in flight, waiting-on-you first.
+      { id: 'creative-in-progress', x: 0, w: 6, order: 24, h: 5 },
     ],
   },
   {
@@ -222,6 +238,7 @@ const DEFAULT_LAYOUTS = [
     ],
   },
   ...INTENT_LAYOUTS.map((l) => ({ ...l, builtIn: true })),
+  STUDIO_LAYOUT,
 ].map(seedDailyActions).map((layout) => {
   // Only first-read defaults change. Saved ids, placement and custom layouts
   // continue to render through compatible filtered wrappers.

@@ -49,6 +49,15 @@ animation atlases for your apps. Game tools also cover tabletop design.
 - [Music Video](./music-video.md), [PortOS Synth](./portos-synth.md), and [music renderer benchmarks](./music-renderer-benchmarks.md)
 - [Blender models](./blender-models.md)
 
+The dashboard's **Creative in progress** widget lists Music Video projects,
+Film screenplays and Creative Director projects that are still being made.
+Work waiting on you (a Music Video run awaiting approval, or a paused or
+failed Creative Director project) comes first, and each row opens its project.
+A dot marks work updated since you last chose **Mark seen**, a per-browser
+marker. If one suite fails to load, that suite shows its own error with a
+retry and the others still render. Add it from the layout editor, or use the
+built-in **Studio** layout.
+
 ### Procedural Three.js
 
 In **Create → Three.js Models**, choose a primary gallery image and an
