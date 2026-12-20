@@ -13,9 +13,21 @@ import {
   ENDPOINT_RUNS, applySoloReads, buildPagesReport, largestFields, planPages, rankEndpoints, slowWalkReads, timeSummary,
 } from './pageAuditCore.js';
 
-export const PAGES_USAGE = 'Usage: npm run audit:pages -- [--width 1280|390] [--only <regex over nav paths>] [--json]';
-export const ENDPOINTS_USAGE = 'Usage: npm run audit:endpoints -- [/api/path ...] [--width 1280] [--only <regex over nav paths>] [--json]';
+export const PAGES_USAGE = 'Usage: npm run audit:pages -- [--width 1280|390] [--only <regex over nav paths>] [--with-endpoints [--runs 1..10]] [--json]';
+export const ENDPOINTS_USAGE = 'Usage: npm run audit:endpoints -- [/api/path ...] [--width 1280] [--only <regex over nav paths>] [--runs 1..10] [--json]';
 const READ_TIMEOUT_MS = 30000;
+// Endpoint discovery walks only collect GET URLs: short settle tail, warm static bundles.
+const DISCOVERY_WALK = Object.freeze({ collectDom: false, disableCache: false, tailMs: 250 });
+
+/** One representative URL per redacted route label (first in sorted order), so `:id` and query variants read once. */
+function urlsByRouteLabel(readUrls, redact, origin) {
+  const byLabel = new Map();
+  for (const url of [...readUrls].sort()) {
+    const label = redact(origin + url);
+    if (!byLabel.has(label)) byLabel.set(label, url);
+  }
+  return byLabel;
+}
 
 /**
  * One solo GET per endpoint, outside the walk's load: `endpoint -> ms` for the
@@ -49,25 +61,24 @@ export async function runPagesAudit({ options, chromium, env = process.env, sign
     if (walked.unverified) return { unverified: walked.unverified, nextStep: nextStepFor(walked.unverified) };
     // A slow walk read counts only if a solo re-read is slow too (the walk shares its load with other pages).
     const redact = createEndpointRedactor({ origin, pages: [] });
-    const urlsByLabel = new Map();
-    for (const url of [...walked.readUrls].sort()) {
-      const label = redact(origin + url);
-      if (!urlsByLabel.has(label)) urlsByLabel.set(label, url);
-    }
+    const urlsByLabel = urlsByRouteLabel(walked.readUrls, redact, origin);
     const endpoints = slowWalkReads(visited).map(({ endpoint }) => endpoint);
     const soloMs = signal?.aborted ? new Map() : await readSoloTimes({ endpoints, urlsByLabel, origin, token, request });
-    return buildPagesReport({ width: options.width, planned: pages, skipped, visited: applySoloReads(visited, soloMs), blocked: walked.blocked, interrupted: Boolean(signal?.aborted) });
+    const report = buildPagesReport({ width: options.width, planned: pages, skipped, visited: applySoloReads(visited, soloMs), blocked: walked.blocked, interrupted: Boolean(signal?.aborted) });
+    // The concrete URLs stay in memory: only redacted labels reach the report.
+    if (options.withEndpoints) report.endpointAudit = await measureEndpoints({ urls: [...urlsByLabel.values()], origin, token, runs: options.runs, signal, request: request ?? requestApi });
+    return report;
   } finally {
     await browser.close().catch(() => {});
   }
 }
 
-/** Read one endpoint ENDPOINT_RUNS times. The payload is measured and dropped. */
-async function readEndpoint({ origin, token, url, label, request }) {
+/** Read one endpoint `runs` times. The payload is measured and dropped. */
+async function readEndpoint({ origin, token, url, label, runs, request }) {
   const headers = { Accept: 'application/json', ...(token && { Authorization: `Bearer ${token}` }) };
   const timesMs = [];
   let last;
-  for (let run = 0; run < ENDPOINT_RUNS; run++) {
+  for (let run = 0; run < runs; run++) {
     const started = performance.now();
     try { last = await request(origin + url, { method: 'GET', headers, body: null, timeoutMs: READ_TIMEOUT_MS }); } catch { return { endpoint: label, status: 'error' }; }
     if (last.status !== 200) return { endpoint: label, status: last.status };
@@ -76,6 +87,22 @@ async function readEndpoint({ origin, token, url, label, request }) {
   let payload;
   try { payload = JSON.parse(last.text); } catch { payload = undefined; }
   return { endpoint: label, status: 'ok', ...timeSummary(timesMs), bytes: last.bytes.length, fields: payload === undefined ? [] : largestFields(payload) };
+}
+
+/** Read every URL `runs` times and build the endpoint report. */
+export async function measureEndpoints({ urls, origin, token, runs = ENDPOINT_RUNS, signal, request = requestApi }) {
+  const redact = createEndpointRedactor({ origin, pages: [] });
+  const endpoints = [];
+  for (const url of urls) {
+    if (signal?.aborted) break;
+    endpoints.push(await readEndpoint({ origin, token, url, label: redact(origin + url), runs, request }));
+  }
+  const done = endpoints.length;
+  return {
+    version: 1, kind: 'live-endpoint-audit', live: true, runs, interrupted: Boolean(signal?.aborted),
+    planned: urls.length, unreached: urls.slice(done).map(url => redact(origin + url)),
+    endpoints: rankEndpoints(endpoints),
+  };
 }
 
 /** Run the audit; returns the report, or `{ unverified, nextStep }` when the install cannot be audited. */
@@ -88,24 +115,12 @@ export async function runEndpointsAudit({ options, chromium, env = process.env, 
   try {
     if (!explicit) {
       const { pages } = planPages(commands, { only: options.only });
-      const walked = await walkPages({ browser, origin, token, pages, width: options.width, signal, request });
+      const walked = await walkPages({ browser, origin, token, pages, width: options.width, signal, request, ...DISCOVERY_WALK });
       if (walked.unverified) return { unverified: walked.unverified, nextStep: nextStepFor(walked.unverified) };
-      urls = [...walked.readUrls].sort();
+      urls = [...urlsByRouteLabel(walked.readUrls, createEndpointRedactor({ origin, pages: [] }), origin).values()];
     }
   } finally {
     await browser?.close().catch(() => {});
   }
-  const redact = createEndpointRedactor({ origin, pages: [] });
-  const endpoints = [];
-  for (const url of urls) {
-    if (signal?.aborted) break;
-    endpoints.push(await readEndpoint({ origin, token, url, label: redact(origin + url), request }));
-  }
-  const done = endpoints.length;
-  return {
-    version: 1, kind: 'live-endpoint-audit', live: true, runs: ENDPOINT_RUNS, interrupted: Boolean(signal?.aborted),
-    planned: urls.length, unreached: urls.slice(done).map(url => redact(origin + url)),
-    endpoints: rankEndpoints(endpoints),
-  };
+  return measureEndpoints({ urls, origin, token, runs: options.runs, signal, request });
 }
-
