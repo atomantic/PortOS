@@ -225,9 +225,10 @@ function appendToScene(project, scene, inputs, now) {
     }
   }
   next.takes = pruneTakes(takes, next);
-  // A take landing for the lane a failure was recorded against is the retry
-  // succeeding — drop the "failed" chip (#10154).
-  if (next.lastFailure && appended.some((t) => t.kind === next.lastFailure.lane && !t.greyboxMotion)) delete next.lastFailure;
+  // A take landing in the slot a failure was recorded against is the retry
+  // succeeding — drop the "failed" chip (#10154). A start-frame take does not
+  // clear an end-frame failure, nor the reverse.
+  if (next.lastFailure && appended.some((t) => t.kind === failureTakeKind(next.lastFailure) && !t.greyboxMotion)) delete next.lastFailure;
   return { scene: next, appended };
 }
 
@@ -248,12 +249,20 @@ export function setSceneLastFailure(project, sceneId, failure) {
   const scene = failure
     ? { ...rest, lastFailure: {
       lane: failure.lane === 'video' ? 'video' : 'image',
+      ...(failure.lane !== 'video' && failure.slot === 'end' ? { slot: 'end' } : {}),
       error: message.length > MAX_FAILURE_ERROR_CHARS ? `${message.slice(0, half)} … ${message.slice(-half)}` : message,
       at: failure.at || new Date().toISOString(),
       ...(failure.lane === 'video' && isMusicVideoRenderTier(failure.tier) ? { tier: failure.tier } : {}),
     } }
     : rest;
   return { project: replaceScene(project, idx, scene), scene };
+}
+
+// The take kind that retires a recorded failure: a video failure by a clip,
+// an end-frame failure by an end-frame take, a start-frame failure by a start-frame take.
+function failureTakeKind(failure) {
+  if (failure.lane === 'video') return 'video';
+  return failure.slot === 'end' ? 'endImage' : 'image';
 }
 
 /** Append takes to one scene. Throws 404 for a deleted/unknown scene. */

@@ -252,6 +252,32 @@ describe('failed video retry behind the speaker save gate (#11040)', () => {
     expect(onGenerateFrame).toHaveBeenCalledTimes(1);
     expect(onGenerateVideo).not.toHaveBeenCalled();
   });
+
+  it('names an end-frame failure and Retry renders the end frame, not the start frame (#24607)', () => {
+    const onGenerateFrame = vi.fn();
+    const onGenerateEndFrame = vi.fn();
+    const scene = { sceneId: 's1', shotMode: 'performance', startSec: 0, endSec: 5, referenceImageId: 'frame.png', endFramePrompt: 'pencil sketch', takes: [],
+      lastFailure: { lane: 'image', slot: 'end', error: 'sketch broke', at: '2026-10-05T00:00:00.000Z' } };
+    render(<SceneCard scene={scene} position={{ index: 0 }} media={{ lipSyncBackend: 'fal' }} composition={{ songDurationSec: 30 }}
+      actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateFrame, onGenerateEndFrame }} />);
+    expect(screen.getByRole('alert').textContent).toMatch(/^End frame render failed: sketch broke/);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onGenerateEndFrame).toHaveBeenCalledWith(expect.objectContaining({ sceneId: 's1' }));
+    expect(onGenerateFrame).not.toHaveBeenCalled();
+  });
+
+  it('reads a failure with no slot as a start-frame failure (#24607)', () => {
+    const onGenerateFrame = vi.fn();
+    const onGenerateEndFrame = vi.fn();
+    const scene = { sceneId: 's1', shotMode: 'performance', startSec: 0, endSec: 5, referenceImageId: 'frame.png', takes: [],
+      lastFailure: { lane: 'image', error: 'frame broke', at: '2026-10-05T00:00:00.000Z' } };
+    render(<SceneCard scene={scene} position={{ index: 0 }} media={{ lipSyncBackend: 'fal' }} composition={{ songDurationSec: 30 }}
+      actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateFrame, onGenerateEndFrame }} />);
+    expect(screen.getByRole('alert').textContent).toMatch(/^Frame failed: frame broke/);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onGenerateFrame).toHaveBeenCalledTimes(1);
+    expect(onGenerateEndFrame).not.toHaveBeenCalled();
+  });
 });
 
 describe('Render', () => {

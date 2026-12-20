@@ -65,20 +65,22 @@ function SceneAboveBodyNotices({
   );
 }
 
-function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow, tierChoices, generateVideo, onRetryFrame }) {
+function SceneFailureBanner({ failure, renderBlocked, videoRefusal, sourceWindow, tierChoices, generateVideo, onRetryFrame, onRetryEndFrame }) {
   if (!failure) return null;
   const isVideo = failure.lane === 'video';
+  const isEndFrame = !isVideo && failure.slot === 'end';
   return (
     <div role="alert" className="mt-1 flex items-start gap-2 rounded border border-port-error/40 bg-port-error/10 px-2 py-1 text-xs text-port-error">
       <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1 break-words">
-        {isVideo ? 'Video' : 'Frame'} failed: {failure.error}
+        {isVideo ? 'Video failed' : isEndFrame ? 'End frame render failed' : 'Frame failed'}: {failure.error}
       </span>
       <button type="button"
         onClick={() => {
           // #16178: repeat the failed tier; a failure with none recorded retries the cheap draft on a tiered lane.
           if (isVideo) { generateVideo(tierChoices ? failure.tier || 'draft' : null); return; }
           if (sourceWindow) return;
+          if (isEndFrame) { onRetryEndFrame(); return; }
           onRetryFrame();
         }}
         disabled={(isVideo && renderBlocked) || (!isVideo && !!sourceWindow)}
@@ -249,7 +251,9 @@ export default function SceneCard({
   const songChange = composition.songReview?.[scene.sceneId];
   // #10154: the server-persisted failure of the last render, shown until a
   // retry is in flight (or lands a take, which clears it server-side).
-  const failure = lastFailureStands(scene.lastFailure, { frame: media.generatingFrame, video: media.generatingVideo }) ? scene.lastFailure : null;
+  // An end-frame failure stands down while the end frame re-renders, not while the start frame does.
+  const failedFrameInFlight = scene.lastFailure?.slot === 'end' ? media.generatingEndFrame : media.generatingFrame;
+  const failure = lastFailureStands(scene.lastFailure, { frame: failedFrameInFlight, video: media.generatingVideo }) ? scene.lastFailure : null;
   // A composed still shows its picture (the still, or the still playing its image effect) in place of a clip.
   const stillPicture = composition.layered && layer === 'still';
   const endFrameEffect = stillPicture && isEndFrameImageEffect(scene.imageEffect);
@@ -394,7 +398,7 @@ export default function SceneCard({
       <SceneFailureBanner
         failure={failure} renderBlocked={renderPlan.renderBlocked} videoRefusal={renderPlan.videoRefusal}
         sourceWindow={sourceWindow} tierChoices={renderPlan.tierChoices}
-        generateVideo={generateVideo} onRetryFrame={retryFrame}
+        generateVideo={generateVideo} onRetryFrame={retryFrame} onRetryEndFrame={() => actions.onGenerateEndFrame?.(scene)}
       />
     </div>
   );
