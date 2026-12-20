@@ -35,7 +35,8 @@ vi.mock('./settings.js', () => ({ getSettings: vi.fn() }));
 import { getSettings } from './settings.js';
 import { listManagedBackendModels } from './localLlm.js';
 
-import { listEndpointRuntimeModels, listRuntimeModels } from './localRuntimeEndpoints.js';
+import { listEndpointRuntimeModels, listRuntimeModels, runtimeApiKey } from './localRuntimeEndpoints.js';
+import { listProviders } from './provider/providers.js';
 import { ASSESSABLE_RUNTIMES, isEndpointRuntime } from '../lib/localProviderRuntime.js';
 
 describe('listEndpointRuntimeModels', () => {
@@ -158,5 +159,27 @@ describe('durable models for stopped runtimes', () => {
   ])('keeps an unavailable %s install or cache out of the offline catalog', async (kind, readInstall, installation) => {
     readInstall.mockResolvedValue(installation);
     expect(await listRuntimeModels(kind)).toMatchObject({ models: null, inactive: true });
+  });
+});
+
+describe('runtimeApiKey', () => {
+  it('uses only a local-instance provider key, never a remote fleet host key', async () => {
+    listProviders.mockResolvedValueOnce([
+      { id: 'fleet-vllm', vllmBacked: true, endpoint: 'http://peer.example.ts.net:5565/v1', apiKey: 'remote-key' },
+      { id: 'local-vllm', vllmBacked: true, endpoint: 'http://127.0.0.1:18020/v1', apiKey: 'local-key' },
+    ]);
+    expect(await runtimeApiKey('vllm')).toBe('local-key');
+  });
+
+  it('returns the key of a local vllm provider with no explicit endpoint (default loopback)', async () => {
+    listProviders.mockResolvedValueOnce([{ id: 'default-vllm', vllmBacked: true, apiKey: 'default-key' }]);
+    expect(await runtimeApiKey('vllm')).toBe('default-key');
+  });
+
+  it('returns empty when only a remote fleet host carries a key', async () => {
+    listProviders.mockResolvedValueOnce([
+      { id: 'fleet-vllm', vllmBacked: true, endpoint: 'http://peer.example.ts.net:5565/v1', apiKey: 'remote-key' },
+    ]);
+    expect(await runtimeApiKey('vllm')).toBe('');
   });
 });

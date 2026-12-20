@@ -17,7 +17,7 @@ import {
   MANAGED_ASSESSMENT_BACKENDS,
   isEndpointRuntime,
   isInstallSidecarRuntime,
-  localRuntimeKind,
+  localRuntimeForProvider,
 } from '../lib/localProviderRuntime.js';
 import { getSettings } from './settings.js';
 import { listProviders } from './provider/providers.js';
@@ -46,13 +46,13 @@ export async function runtimeEndpoint(runtime) {
 /**
  * The API key a bare endpoint runtime is served behind, or `''` for an unauthenticated loopback
  * daemon (a key-gated vLLM answers 401 otherwise). Resolved like `providerReadiness.js`, keyed on the
- * same `localRuntimeKind` classifier.
+ * same `localRuntimeForProvider` classifier, so a remote fleet host's key never leaks onto loopback.
  */
 export async function runtimeApiKey(runtime) {
   // `listProviders`: `getAllProviders` resolves an envelope, not an array.
   // behind VLLM_API_KEY then 401'd on every sample.
   const match = (await listProviders())
-    .find((p) => localRuntimeKind(p) === runtime && typeof p?.apiKey === 'string' && p.apiKey !== '');
+    .find((p) => localRuntimeForProvider(p)?.kind === runtime && typeof p?.apiKey === 'string' && p.apiKey !== '');
   return match?.apiKey || '';
 }
 
