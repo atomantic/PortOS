@@ -3,6 +3,8 @@ import { Link } from '../../lib/router/index.js';
 import { WEEKDAYS } from '../../lib/cronHelpers';
 import { applyAppQualitySchedule, getAppQualitySchedule, previewAppQualitySchedule } from '../../services/apiApps';
 import FormField from '../ui/FormField';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
 import toast from '../ui/Toast';
 
 // The planner lays the week out Monday-first, so the preview reads in the same
@@ -52,6 +54,9 @@ export default function AppQualityScheduleForm({ app }) {
   // Whether the app has a saved schedule the form was seeded from. Tracked here
   // because previews (which carry the form's own state) never repeat the flag.
   const [hasSaved, setHasSaved] = useState(false);
+  // The last loaded-or-applied {selected, modes, options}; the form is dirty
+  // when it drifts from this. Null until the first seed.
+  const [baseline, setBaseline] = useState(null);
   // Bumping this re-runs the load effect, which is how the failure state retries.
   const [reloadToken, setReloadToken] = useState(0);
   // True while the form describes something the rendered plan does not yet.
@@ -74,14 +79,19 @@ export default function AppQualityScheduleForm({ app }) {
 
   // The response already carries the plan for the form it seeds, so the preview
   // effect is told to skip its next run.
-  const seedForm = response => {
+  const seedForm = (response, { keepBaseline = false } = {}) => {
     const nextSelected = response.selectedTaskTypes ?? response.plan.slots.map(slot => slot.taskType);
     untouched.current = true;
     setData(response);
     setHasSaved(Boolean(response.hasExistingSchedule));
     setSelected(nextSelected);
-    setModes(response.selectedFileIssuesByType ?? Object.fromEntries(response.plan.slots.map(slot => [slot.taskType, slot.fileIssues])));
-    setOptions(clampChecksPerDay(response.plan.options, nextSelected.length));
+    const nextModes = response.selectedFileIssuesByType ?? Object.fromEntries(response.plan.slots.map(slot => [slot.taskType, slot.fileIssues]));
+    const nextOptions = clampChecksPerDay(response.plan.options, nextSelected.length);
+    // Reset-to-defaults keeps the saved baseline so the replaced schedule stays
+    // dirty until Apply persists it.
+    if (!keepBaseline) setBaseline({ selected: nextSelected, modes: nextModes, options: nextOptions });
+    setModes(nextModes);
+    setOptions(nextOptions);
   };
 
   useEffect(() => {
@@ -95,6 +105,7 @@ export default function AppQualityScheduleForm({ app }) {
     setOptions(null);
     setModes({});
     setHasSaved(false);
+    setBaseline(null);
     setError('');
     setPlanStale(false);
     setReplanning(false);
@@ -157,6 +168,7 @@ export default function AppQualityScheduleForm({ app }) {
     setBusy(false);
     if (result?.failure) return toast.error(result.failure.message || 'Could not save the quality schedule');
     setData(result);
+    setBaseline({ selected, modes, options });
     setHasSaved(true);
     toast.success(`Scheduled ${result.plan.slots.length} quality checks across the week`);
   };
@@ -174,7 +186,18 @@ export default function AppQualityScheduleForm({ app }) {
     setPlanStale(false);
     setReplanning(false);
     setPreviewFailed(false);
-    seedForm(result);
+    seedForm(result, { keepBaseline: true });
+  };
+
+  const isDirty = !!baseline && !!selected && !!options
+    && JSON.stringify({ selected, modes, options }) !== JSON.stringify(baseline);
+  const guard = useUnsavedChangesGuard(isDirty && !busy, { searchParam: 'qualityPanel' });
+  const discard = () => {
+    untouched.current = true;
+    setSelected(baseline.selected);
+    setModes(baseline.modes);
+    setOptions(baseline.options);
+    guard.proceed();
   };
 
   if (error && !data) return <section aria-label="Weekly quality schedule">
@@ -217,6 +240,13 @@ export default function AppQualityScheduleForm({ app }) {
   return (
     <section aria-label="Weekly quality schedule" className="space-y-3">
       <h4 className="sr-only">Weekly quality schedule</h4>
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!busy}
+        question="Discard your unapplied schedule changes?"
+        label="Discard unapplied quality schedule changes"
+        onDiscard={discard}
+      />
       <p className="text-xs text-gray-400">
         {applicable.length} of {checks.length} checks apply to this repository
         {complete ? '' : ' (scan incomplete, so every check is offered)'}

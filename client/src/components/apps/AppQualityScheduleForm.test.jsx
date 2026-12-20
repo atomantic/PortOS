@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, RouterProvider, createMemoryRouter } from '../../lib/router/index.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AppQualityScheduleForm from './AppQualityScheduleForm';
 import { findEnabledByRole } from '../../test/enabledBarrier.js';
@@ -295,5 +295,70 @@ describe('AppQualityScheduleForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /Apply schedule/ }));
     await waitFor(() => expect(applyAppQualitySchedule).toHaveBeenCalled());
     expect(applyAppQualitySchedule.mock.calls[0][1].checksPerDay).toBeNull();
+  });
+
+  describe('unsaved-edit guard', () => {
+    const renderRouted = () => {
+      const router = createMemoryRouter([
+        { path: '/apps/:id', element: <AppQualityScheduleForm app={app} /> },
+        { path: '/cos/schedule', element: <div>schedule page</div> },
+      ], { initialEntries: ['/apps/example-app?qualityPanel=schedule'] });
+      render(<RouterProvider router={router} />);
+      return router;
+    };
+    const navigate = (router, to) => act(async () => { await router.navigate(to); });
+    const closeDrawer = router => navigate(router, '/apps/example-app');
+    const edit = async () => {
+      await screen.findByRole('heading', { name: 'Weekly quality schedule' });
+      fireEvent.change(screen.getByLabelText('Earliest hour'), { target: { value: '5' } });
+    };
+
+    it('lets a clean form close without a prompt', async () => {
+      const router = renderRouted();
+      await screen.findByRole('heading', { name: 'Weekly quality schedule' });
+      await closeDrawer(router);
+      expect(router.state.location.search).toBe('');
+      expect(screen.queryByText('Discard your unapplied schedule changes?')).toBeNull();
+    });
+
+    it('parks a dirty drawer close and keeps the edits on Keep editing', async () => {
+      const router = renderRouted();
+      await edit();
+      await closeDrawer(router);
+      expect(await screen.findByText('Discard your unapplied schedule changes?')).toBeInTheDocument();
+      expect(router.state.location.search).toBe('?qualityPanel=schedule');
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+      await waitFor(() => expect(screen.queryByText('Discard your unapplied schedule changes?')).toBeNull());
+      expect(screen.getByLabelText('Earliest hour')).toHaveValue('5');
+    });
+
+    it('closes the drawer on Discard', async () => {
+      const router = renderRouted();
+      await edit();
+      await closeDrawer(router);
+      fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+      await waitFor(() => expect(router.state.location.search).toBe(''));
+    });
+
+    it('parks navigation via the Schedule page link', async () => {
+      const router = renderRouted();
+      await edit();
+      fireEvent.click(screen.getByRole('link', { name: 'Review on the Schedule page' }));
+      expect(await screen.findByText('Discard your unapplied schedule changes?')).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/apps/example-app');
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(await screen.findByText('schedule page')).toBeInTheDocument();
+    });
+
+    it('closes without a prompt after Apply schedule', async () => {
+      const router = renderRouted();
+      await edit();
+      fireEvent.click(await findEnabledByRole('button', { name: /Apply schedule/ }));
+      await waitFor(() => expect(applyAppQualitySchedule).toHaveBeenCalled());
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      await closeDrawer(router);
+      expect(router.state.location.search).toBe('');
+      expect(screen.queryByText('Discard your unapplied schedule changes?')).toBeNull();
+    });
   });
 });
