@@ -1,0 +1,64 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
+
+const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-film-take-usage-' });
+vi.mock('../../lib/fileUtils.js', async original => makeProxy(await original()));
+vi.mock('../../lib/paths.js', async original => makeProxy(await original()));
+const store = vi.hoisted(() => ({ works: [] }));
+vi.mock('./store.js', () => ({ writersRoomStore: () => ({ listWorks: async () => store.works }) }));
+const { PATHS } = await import('../../lib/fileUtils.js');
+const { listFilmTakeUsageRows } = await import('./filmTakeUsage.js');
+afterAll(cleanup);
+
+const workId = 'wr-work-00000000-0000-4000-8000-000000000001';
+const active = 'wr-draft-00000000-0000-4000-8000-0000000000a1';
+const older = 'wr-draft-00000000-0000-4000-8000-0000000000a2';
+
+const script = (...notes) => `INT. HARBOR - DAY\n\n[[SHOT s1 4s | wide]]\nThe boat drifts in.\n${notes.join('\n')}\n\n[[SHOT s2 3s]]\nA gull lands.\n`;
+
+async function seed(bodies, { kind = 'screenplay', activeId = active } = {}) {
+  await mkdir(join(PATHS.data, 'writers-room', 'works', workId, 'drafts'), { recursive: true });
+  for (const [draftId, body] of Object.entries(bodies)) {
+    await writeFile(join(PATHS.data, 'writers-room', 'works', workId, 'drafts', `${draftId}.md`), body);
+  }
+  store.works = [{ id: workId, title: 'Example Film', kind, activeDraftVersionId: activeId, drafts: Object.keys(bodies).map(id => ({ id })) }];
+}
+
+beforeEach(() => { store.works = []; });
+
+describe('listFilmTakeUsageRows', () => {
+  it('lists every take file of the active draft by shot, rejected takes included', async () => {
+    await seed({ [active]: script('[[TAKE still-a.png | first]]', '[[TAKE clip-a.mp4 | clip | approved]]', '[[TAKE dud.png | miss | rejected]]') });
+    expect(await listFilmTakeUsageRows()).toEqual([{ id: workId, title: 'Example Film', data: { shots: [
+      { shotId: 's1', file: 'still-a.png', earlier: false },
+      { shotId: 's1', file: 'clip-a.mp4', earlier: false },
+      { shotId: 's1', file: 'dud.png', earlier: false },
+    ] } }]);
+  });
+
+  it('marks takes only an older version lists as earlier, without repeating one the active draft keeps', async () => {
+    await seed({
+      [active]: script('[[TAKE still-a.png]]'),
+      [older]: script('[[TAKE still-a.png]]', '[[TAKE old-take.png]]'),
+    });
+    const [row] = await listFilmTakeUsageRows();
+    expect(row.data.shots).toEqual([
+      { shotId: 's1', file: 'still-a.png', earlier: false },
+      { shotId: 's1', file: 'old-take.png', earlier: true },
+    ]);
+  });
+
+  it('skips works with no take notes, missing draft files and unusable draft ids', async () => {
+    await seed({ [active]: script() });
+    expect(await listFilmTakeUsageRows()).toEqual([]);
+    store.works = [{ id: workId, title: 'Example Film', activeDraftVersionId: 'wr-draft-missing', drafts: [{ id: 'wr-draft-missing' }, { id: '../escape' }, {}] }];
+    expect(await listFilmTakeUsageRows()).toEqual([]);
+  });
+
+  it('reads a story that Film opened as well as a screenplay', async () => {
+    await seed({ [active]: script('[[TAKE still-a.png]]') }, { kind: 'short-story' });
+    expect((await listFilmTakeUsageRows())[0].data.shots).toHaveLength(1);
+  });
+});
