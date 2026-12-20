@@ -210,6 +210,52 @@ describe.skipIf(!runDb)('privacy opt-out engine DB round-trip', () => {
     expect((await brokers.getCaseForBroker(emailBrokerId)).state).toBe('confirmed_removed');
   });
 
+  describe('revoking scan use for the address behind a listing URL', () => {
+    let subjectId;
+    let nameId;
+    let oldAddressId;
+    const listingUrl = 'https://test-optout.example/p/Alex-Example/Salem';
+    const runOptOut = () => svc.runOptOutPass({ subjectId, runVerification: false, settingsProvider: async () => ({}) });
+    const getCase = () => brokers.getCaseForBroker(emailBrokerId, { subjectId });
+
+    beforeEach(async () => {
+      subjectId = (await subjects.createSubject({ displayName: 'Example', consentMethod: 'verbal' })).id;
+      await subjects.recordConsent({ subjectId, scope: 'broker_optout', method: 'verbal' });
+      nameId = (await vault.createVaultRecord({ subjectId, type: 'legal_name', label: 'Legal name', value: 'Alex Example', useForScans: true })).id;
+      oldAddressId = (await vault.createVaultRecord({
+        subjectId, type: 'address', label: 'Old home', value: 'Salem, OR', status: 'previous', useForScans: true,
+      })).id;
+      await vault.createVaultRecord({ subjectId, type: 'address', label: 'Home', value: 'Portland, OR', status: 'current', useForScans: true });
+    });
+
+    afterEach(async () => {
+      if (subjectId) await subjects.deleteSubject(subjectId);
+      subjectId = null;
+    });
+
+    // `recorded` simulates a case scanned before listing provenance existed.
+    it.each([[true], [false]])('withdraws the queued request, clears the sealed evidence and recovers the case (provenance recorded: %s)', async (recorded) => {
+      const sources = buildSearchVectors(await vault.listScanEligibleValues({ subjectId })).sources;
+      await brokers.recordScanVerdict(emailBrokerId, 'found', {
+        subjectId, found: true, scanSources: sources,
+        evidence: { listing_urls: [listingUrl], ...(recorded ? { source_record_ids: [nameId, oldAddressId] } : {}) },
+      });
+      const { submitted: [prepared] } = await runOptOut();
+      const queued = await draftStore.getDraft(prepared.draftId);
+      expect(queued.body).toContain(listingUrl);
+      expect(queued.privacyMeta.vaultRecordIds.includes(oldAddressId)).toBe(recorded);
+
+      await vault.updateVaultRecord(oldAddressId, { useForScans: false });
+
+      expect(await draftStore.getDraft(prepared.draftId)).toBeNull();
+      const kase = await getCase();
+      expect(kase).toMatchObject({ state: 'found', reason: 'optout_draft_removed' });
+      expect(await brokers.revealCaseEvidence(kase.id)).toMatchObject({ sealed: false, evidence: {} });
+      const { submitted: [replacement] } = await runOptOut();
+      expect((await draftStore.getDraft(replacement.draftId)).body).not.toContain(listingUrl);
+    });
+  });
+
   describe('draft recovery through opt-out and verification passes', () => {
     let subjectId;
     let nameId;

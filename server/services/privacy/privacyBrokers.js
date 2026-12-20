@@ -503,7 +503,9 @@ const CASE_COLUMNS = `id, subject_id, broker_id, state, found, evidence, disclos
 // `confirmed_removed`, and when the vault record it was derived from is
 // deleted.
 
-export const IDENTITY_EVIDENCE_KEYS = Object.freeze(['matched_name', 'matched_location', 'search_url', 'listing_urls', 'verification_url']);
+// `source_record_ids` names the vault records the search/listing URLs were built
+// from, so an opt-out draft carrying a listing URL can cite them (#24488).
+export const IDENTITY_EVIDENCE_KEYS = Object.freeze(['matched_name', 'matched_location', 'search_url', 'listing_urls', 'source_record_ids', 'verification_url']);
 const SEALED_EVIDENCE_KEY = 'sealed_identity';
 const EVIDENCE_ENVELOPE_VERSION = 1;
 // Every key that must be gone from a row whose identity evidence is erased.

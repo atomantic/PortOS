@@ -248,6 +248,33 @@ describe('updateVaultRecord', () => {
     expect(draftScrubMock).toHaveBeenCalledWith(['555-0100'], { optOutRecipient: expect.any(Function) });
   });
 
+  it.each(['legal_name', 'address'])('clears sealed broker evidence in the transaction when scan use is disabled on %s', async (type) => {
+    clearEvidenceMock.mockClear();
+    const client = mockLockedRow({ id: 'r1', type, subject_id: SELF, value_enc: OLD_ENC, use_for_scans: true });
+    await updateVaultRecord('r1', { useForScans: false });
+    expect(clearEvidenceMock).toHaveBeenCalledExactlyOnceWith(SELF, { client });
+  });
+
+  it('does not clear broker evidence when scan use is disabled on a type that is not an evidence source', async () => {
+    clearEvidenceMock.mockClear();
+    mockLockedRow({ id: 'r2', type: 'email', subject_id: SELF, value_enc: OLD_ENC, use_for_scans: true });
+    await updateVaultRecord('r2', { useForScans: false });
+    expect(clearEvidenceMock).not.toHaveBeenCalled();
+  });
+
+  it('withdraws queued opt-outs by provenance and by value needle when scan use is disabled', async () => {
+    eraseMock.mockClear(); draftScrubMock.mockClear();
+    mockLockedRow({ id: 'r1', type: 'address', subject_id: SELF, value_enc: encryptValue('1 Elm St, Salem, OR 97301'), use_for_scans: true });
+    await updateVaultRecord('r1', { useForScans: false });
+    const [predicate, options] = eraseMock.mock.calls[0];
+    expect(predicate({ privacyMeta: { vaultRecordIds: ['r1'] } })).toBe(true);
+    expect(options).toMatchObject({ onlyUnsent: true, generatedBy: ['privacy-optout'] });
+    expect(draftScrubMock).toHaveBeenCalledWith(
+      ['1 Elm St, Salem, OR 97301', 'Salem', 'Salem, OR'],
+      expect.objectContaining({ onlyUnsent: true, generatedBy: ['privacy-optout'] }),
+    );
+  });
+
   it('adds parsed city and city+state scrub needles when an address is overwritten', async () => {
     draftScrubMock.mockClear();
     mockLockedRow({ id: 'r1', type: 'address', subject_id: SELF, value_enc: encryptValue('1 Main St, Portland, OR 97201') });

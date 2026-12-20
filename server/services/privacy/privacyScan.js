@@ -251,7 +251,11 @@ export async function probeBroker(broker, vectors, {
 
   // search_url lets the UI offer "check manually in your browser" on blocked
   // cases — the human IS the sanctioned path past an antibot wall.
-  const evidence = { ...classified.evidence, search_url: url, listing_urls: classified.verdict === 'found' ? [url] : [] };
+  const listed = classified.verdict === 'found';
+  const evidence = {
+    ...classified.evidence, search_url: url, listing_urls: listed ? [url] : [],
+    source_record_ids: listed ? (vectors.sources || []).map(s => s.id) : [],
+  };
   if (classified.inconclusive || !classified.verdict) {
     return { skipped: true, reason: classified.evidence?.match_basis || 'inconclusive', verdict: null, evidence };
   }
