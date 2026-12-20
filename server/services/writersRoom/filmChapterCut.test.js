@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { filmChapterCutPlan } from './filmChapterCut.js';
+import { filmLookPreset } from '../../lib/film/filmLook.js';
+import { timelineFinishingSchema } from '../../lib/video/videoTimelineValidation.js';
 
 const body = [
   '[[CHAPTER start | Start]]', 'INT. ROOM', '[[SHOT room 3s]]', '[[TAKE room.png]]', 'Ready.',
@@ -36,4 +38,32 @@ it('fails closed on stale snapshots, unknown chapters and missing or too-short t
   expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'chapter', chapterId: 'absent' }, history)).toThrow(/no longer/);
   expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, [])).toThrow(/Media History/);
   expect(() => filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, [{ ...history[0], numFrames: 24 }])).toThrow(/longer/);
+});
+
+it('carries the Film Look and shot looks onto the cut with shot windows in cut time', () => {
+  const finishing = { revision: 'f1', filmLook: filmLookPreset('kodak-double-x'), shots: {
+    room: { filmLook: filmLookPreset('polaroid'), transitionOut: 'vhs-glitch' },
+    street: { filmLook: filmLookPreset('super8-trix'), wipeIn: { style: 'iris' } },
+  } };
+  const finished = { ...work, drafts: [{ ...draft, finishing }] };
+  const film = filmChapterCutPlan(finished, body, { ...snapshot, target: 'film' }, history);
+  const chapter = filmChapterCutPlan(finished, body, { ...snapshot, target: 'chapter', chapterId: 'travel' }, history);
+  expect(film.finishing).toEqual({ filmLook: filmLookPreset('kodak-double-x'), scenes: [
+    { startSec: 0, endSec: 3, filmLook: filmLookPreset('polaroid') },
+    { startSec: 3, endSec: 5, filmLook: filmLookPreset('super8-trix') },
+  ] });
+  // The chapter cut starts at zero, so its one shot's look covers 0–2 s and nothing of the other shot comes along.
+  expect(chapter.finishing.scenes).toEqual([{ startSec: 0, endSec: 2, filmLook: filmLookPreset('super8-trix') }]);
+  expect(timelineFinishingSchema.parse(chapter.finishing)).toEqual(chapter.finishing);
+});
+
+it('leaves finishing off a cut whose looks change nothing', () => {
+  const clean = { revision: 'f2', filmLook: null, shots: { room: { filmLook: filmLookPreset('none') }, street: { transitionIn: 'vhs-glitch' } } };
+  const cut = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing: clean }] }, body, { ...snapshot, target: 'film' }, history);
+  expect(cut).not.toHaveProperty('finishing');
+  expect(filmChapterCutPlan(work, body, { ...snapshot, target: 'film' }, history)).not.toHaveProperty('finishing');
+  // A shot that opts out with Clean keeps its window so the film's look skips it.
+  const optOut = { ...clean, filmLook: filmLookPreset('kodak-double-x') };
+  const graded = filmChapterCutPlan({ ...work, drafts: [{ ...draft, finishing: optOut }] }, body, { ...snapshot, target: 'film' }, history);
+  expect(graded.finishing.scenes).toEqual([{ startSec: 0, endSec: 3, filmLook: filmLookPreset('none') }]);
 });

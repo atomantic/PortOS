@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filmScript } from '../../lib/film/filmScript.js';
+import { isFilmLookNeutral, normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
@@ -9,6 +10,24 @@ import { validateSegments, validateAudio } from '../videoTimeline/segments.js';
 
 const invalid = (message, status = 422) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT' });
 const rounded = value => Math.round(value * 1e3) / 1e3;
+
+/**
+ * The draft's Film Look and the cut's shots' own looks, each shot window re-timed
+ * to cut time (the cut starts at zero), in the `{ filmLook, scenes }` shape the
+ * footage film-look pass reads. A shot's explicit Clean look is kept so it still
+ * opts out of the film's look. Null when no look would change a frame.
+ * Transitions, wipes and glitches stay preview-only.
+ */
+function cutFinishing(finishing, shots, start) {
+  const filmLook = normalizeFilmLook(finishing?.filmLook);
+  const scenes = shots.flatMap(shot => {
+    const look = normalizeFilmLook(finishing?.shots?.[shot.sceneId]?.filmLook);
+    return look ? [{ startSec: rounded(shot.startSec - start), endSec: rounded(shot.endSec - start), filmLook: look }] : [];
+  });
+  const baseOn = !isFilmLookNeutral(filmLook);
+  if (!baseOn && scenes.every(scene => isFilmLookNeutral(scene.filmLook))) return null;
+  return { filmLook: baseOn ? filmLook : null, scenes };
+}
 
 /** Translate the saved Film rehearsal clock into a standalone editable Video Timeline. */
 export function filmChapterCutPlan(work, body, input, history) {
@@ -49,7 +68,11 @@ export function filmChapterCutPlan(work, body, input, history) {
     }];
   });
   const suffix = chapter ? ` · ${chapter.title}` : ' · Full film';
-  return { name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }) };
+  const finishing = cutFinishing(active.finishing, shots, start);
+  return {
+    name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }),
+    ...(finishing ? { finishing } : {}),
+  };
 }
 
 export async function createFilmChapterCut(workId, input) {

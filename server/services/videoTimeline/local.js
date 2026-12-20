@@ -51,6 +51,7 @@ import {
 import { AUDIO_NORM, buildAudioBedMix, fmtSec } from './audioBedMix.js';
 import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan } from '../../lib/video/videoTimelineSourceSpans.js';
 import { trackedRenderMap } from '../renderActivity.js';
+import { timelineFinishingSchema } from '../../lib/video/videoTimelineValidation.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 
@@ -59,6 +60,17 @@ const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
 const PROBE_CONCURRENCY = 8;
 // A stills-only project has no clip to take geometry from.
 const DEFAULT_CANVAS = { width: 1280, height: 720, fps: 24 };
+
+// A Film cut's finishing (Writers Room → Prepare cut): `{ filmLook, scenes }`
+// for the footage film-look pass, or null when the timeline has none.
+const validateFinishing = (finishing) => {
+  if (finishing == null) return null;
+  const parsed = timelineFinishingSchema.safeParse(finishing);
+  if (!parsed.success) {
+    throw new ServerError(`Invalid film finishing: ${parsed.error.issues[0]?.message || 'malformed'}`, { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  return parsed.data;
+};
 
 // Per-project render mutex map. Keyed by projectId so two different projects
 // can render in parallel. A reserved ID has no jobs entry until setup succeeds,
@@ -131,10 +143,11 @@ export async function getProject(id) {
 
 export const createProject = (name, lanes) => queueProjectWrite(() => createProjectNow(name, lanes));
 
-async function createProjectNow(name, { segments: input, audio } = {}) {
+async function createProjectNow(name, { segments: input, audio, finishing: finishingInput } = {}) {
   const trimmed = (name || '').trim();
   if (!trimmed) throw new ServerError('Project name required', { status: 400, code: 'VALIDATION_ERROR' });
   const segments = input == null ? [] : validateSegments(input);
+  const finishing = validateFinishing(finishingInput);
   const projects = await loadProjects();
   const now = new Date().toISOString();
   const project = {
@@ -147,6 +160,7 @@ async function createProjectNow(name, { segments: input, audio } = {}) {
     overlays: [],
     audio: validateAudio(audio),
     clips: deriveLegacyClips(segments),
+    ...(finishing ? { finishing } : {}),
   };
   projects.unshift(project);
   await saveProjects(projects);
@@ -214,6 +228,11 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   }
   if (patch.overlays != null) project.overlays = validateOverlays(patch.overlays);
   if (patch.audio != null) project.audio = validateAudio(patch.audio);
+  if (patch.finishing !== undefined) {
+    const finishing = validateFinishing(patch.finishing);
+    if (finishing) project.finishing = finishing;
+    else delete project.finishing;
+  }
   // `clips` is a derived mirror, never an input to the render — rebuild it from
   // the authoritative lane on every write so it can't drift.
   project.schemaVersion = TIMELINE_SCHEMA_VERSION;
@@ -563,6 +582,12 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
 export function cancelRender(jobId) {
   const job = jobs.get(jobId);
   if (!job) return false;
+  // The film-look pass runs after ffmpeg exits; its browsers stop on this signal.
+  if (job.lookPass && !job.lookPass.signal.aborted) {
+    job.cancelRequested = true;
+    job.lookPass.abort();
+    return true;
+  }
   const proc = job.process;
   if (!proc || proc.exitCode != null || proc.signalCode != null) return CANCEL_ALREADY_TERMINAL;
   // ffmpeg can handle SIGTERM itself and report an exit code with no signal.
@@ -609,6 +634,11 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
   const filename = `timeline-${projectId.slice(0, 8)}-${Date.now()}.mp4`;
   const outputPath = join(PATHS.videos, filename);
   const { args, totalDuration, canonW, canonH, fps } = buildFfmpegArgs(timeline, outputPath, { colorTagFilter: await bt709TagFilter() });
+  // Loaded only for a Film cut: the pass pulls in the composition browser and the look runtimes.
+  const filmLook = project.finishing ? await import('../musicVideo/filmLookFinish.js') : null;
+  const lookPass = filmLook?.filmLookFinishNeeded(project.finishing, { shotLooks: true }) ? filmLook : null;
+  // With a film look the encode takes the first half of the progress bar and the pass the rest.
+  const encodeShare = lookPass ? 0.5 : 1;
 
   const proc = spawn(ffmpeg, args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
   const job = {
@@ -621,14 +651,14 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
   };
   jobs.set(jobId, job);
 
-  console.log(`🎞️ Rendering timeline [${jobId.slice(0, 8)}]: project=${projectId.slice(0, 8)} segments=${timeline.segments.length} overlays=${timeline.overlays.length} beds=${timeline.audioTracks.length} duration=${totalDuration.toFixed(2)}s`);
+  console.log(`🎞️ Rendering timeline [${jobId.slice(0, 8)}]: project=${projectId.slice(0, 8)} segments=${timeline.segments.length} overlays=${timeline.overlays.length} beds=${timeline.audioTracks.length} duration=${totalDuration.toFixed(2)}s filmLook=${lookPass ? 'on' : 'off'}`);
 
   // Spawn-state tracking + exactly-once terminal guard + pre-vs-post-spawn
   // dispatch live in the shared helper; only the finalize bodies below are
   // service-specific (timeline does NOT mutate any project status).
   attachFfmpegProgress(proc, {
     durationUs: totalDuration * 1_000_000,
-    onProgress: (progress) => broadcastSse(job, { type: 'progress', progress }),
+    onProgress: (progress) => broadcastSse(job, { type: 'progress', progress: progress * encodeShare }),
     label: `Timeline render [${jobId.slice(0, 8)}]`,
     onProcessError: (err) => {
       // Post-spawn error (e.g. a failed kill during cancel). The ffmpeg is
@@ -655,21 +685,36 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
       // wrap the body and surface the failure over SSE instead.
       try {
         job.process = null;
-        const canceled = job.cancelRequested || signal === 'SIGTERM' || signal === 'SIGKILL';
-        if (canceled || code !== 0) {
+        const fail = async (canceled, reason) => {
           // 'canceled' (single l) matches every other SSE emitter in the app —
           // useSseProgress treats it as terminal.
           job.status = canceled ? 'canceled' : 'error';
-          const reason = canceled
-            ? 'Render cancelled'
-            : signal ? `Killed by signal ${signal}` : `ffmpeg exit ${code}`;
           job.lastError = reason;
           // A cancel is a user action (stdout); a non-zero exit is a failure (#7945).
           const logClose = canceled ? console.log : console.error;
           logClose(`${canceled ? '🛑' : '❌'} Timeline render ${canceled ? 'cancelled' : 'failed'} [${jobId.slice(0, 8)}]: ${reason}`);
           await unlink(outputPath).catch((err) => { if (err.code !== 'ENOENT') maintenance.markCurrentUnsettled(); });
           broadcastSse(job, { type: canceled ? 'canceled' : 'error', error: reason });
+        };
+        const canceled = job.cancelRequested || signal === 'SIGTERM' || signal === 'SIGKILL';
+        if (canceled || code !== 0) {
+          await fail(canceled, canceled ? 'Render cancelled' : signal ? `Killed by signal ${signal}` : `ffmpeg exit ${code}`);
           return;
+        }
+        if (lookPass) {
+          // The pass leaves the encode untouched when it fails or is cancelled, so
+          // `fail` removes the whole render and no history entry is written.
+          job.lookPass = new AbortController();
+          const failure = await lookPass.applyFilmLookFinish({
+            project: project.finishing, shotLooks: true, path: outputPath, jobId, signal: job.lookPass.signal,
+            label: 'Video Timeline film look',
+            onProgress: (fraction) => broadcastSse(job, { type: 'progress', progress: encodeShare + (1 - encodeShare) * fraction }),
+          }).then(() => null, (err) => err);
+          job.lookPass = null;
+          if (failure || job.cancelRequested) {
+            await fail(job.cancelRequested, job.cancelRequested ? 'Render cancelled' : `Film look failed: ${failure.message}`);
+            return;
+          }
         }
         const thumb = await withBackupAssetPublication(async () => {
           try {

@@ -14,10 +14,13 @@ vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngr
 vi.mock('../../services/videoGen/history.js', async importOriginal => ({ ...await importOriginal(), loadHistory: async () => [] }));
 
 const { default: router } = await import('../writersRoom.js');
+const { default: timelineRouter } = await import('../videoTimeline.js');
+const { filmLookPreset } = await import('../../lib/film/filmLook.js');
 const { getProject, loadProjects } = await import('../../services/videoTimeline/local.js');
 const app = express();
 app.use(express.json());
 app.use('/api/writers-room', router);
+app.use('/api/video-timeline', timelineRouter);
 app.use(errorMiddleware);
 afterAll(cleanupTempDataRoots);
 
@@ -45,4 +48,40 @@ it('creates complete independent timeline projects for chapter and whole film us
   expect((await cut({ target: 'film', contentHash: '0'.repeat(64) })).status).toBe(409);
   expect(await loadProjects()).toHaveLength(2);
   expect((await request(app).get(base)).body.activeDraftBody).toBe(body);
+});
+
+it('copies the Film Look onto the prepared cut and Remove clears it from that timeline only', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Graded Film', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const body = '[[CHAPTER first | First]]\nINT. ROOM\n[[SHOT a 2s]]\n[[TAKE a.png]]\nWait.\n'
+    + '[[CHAPTER second | Second]]\nEXT. FIELD\n[[SHOT b 3s]]\n[[TAKE b.png]]\nRun.';
+  const saved = await request(app).put(`${base}/draft`).send({ body });
+  const revision = saved.body.drafts.find(draft => draft.id === saved.body.activeDraftVersionId);
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  await writeFile(join(ROOT(), 'images', 'a.png'), 'fixture');
+  await writeFile(join(ROOT(), 'images', 'b.png'), 'fixture');
+  const look = filmLookPreset('kodak-double-x');
+  const shotLook = filmLookPreset('polaroid');
+  const finishing = await request(app).put(`${base}/versions/${revision.id}/finishing`)
+    .send({ baseRevision: null, filmLook: look, shots: { b: { filmLook: shotLook } } });
+  expect(finishing.status).toBe(200);
+  const input = { draftId: revision.id, contentHash: revision.contentHash, soundtrackRevision: null };
+  const cut = await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'chapter', chapterId: 'second' });
+  expect(cut.status).toBe(201);
+  const expected = { filmLook: look, scenes: [{ startSec: 0, endSec: 3, filmLook: shotLook }] };
+  expect((await request(app).get(`/api/video-timeline/projects/${cut.body.id}`)).body.finishing).toEqual(expected);
+  const other = (await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film' })).body;
+
+  const removed = await request(app).patch(`/api/video-timeline/projects/${cut.body.id}`)
+    .send({ finishing: null, expectedUpdatedAt: cut.body.updatedAt });
+  expect(removed.status).toBe(200);
+  expect(removed.body).not.toHaveProperty('finishing');
+  expect(await getProject(cut.body.id)).not.toHaveProperty('finishing');
+  expect((await getProject(other.id)).finishing.filmLook).toEqual(look);
+  // Undo puts the same finishing back; a malformed look is refused.
+  const restored = await request(app).patch(`/api/video-timeline/projects/${cut.body.id}`).send({ finishing: expected });
+  expect(restored.body.finishing).toEqual(expected);
+  const bad = await request(app).patch(`/api/video-timeline/projects/${cut.body.id}`)
+    .send({ finishing: { filmLook: { grain: 99 }, scenes: [] } });
+  expect(bad.status).toBe(400);
 });
