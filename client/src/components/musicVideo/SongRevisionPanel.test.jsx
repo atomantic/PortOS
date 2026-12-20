@@ -4,8 +4,9 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from '../../lib/router/index.js';
 import SongRevisionPanel from './SongRevisionPanel.jsx';
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }));
-const api = vi.hoisted(() => ({ save: vi.fn(), act: vi.fn(), get: vi.fn() }));
+const api = vi.hoisted(() => ({ save: vi.fn(), act: vi.fn(), get: vi.fn(), track: vi.fn() }));
 vi.mock('../../services/apiMusicVideo.js', () => ({ saveMusicVideoSongRevision: api.save, actOnMusicVideoSongRevision: api.act, getMusicVideoProject: api.get }));
+vi.mock('../../services/apiTracks.js', () => ({ getTrack: api.track, trackAudioUrl: (name) => `/data/music/${name}` }));
 vi.mock('../../services/socket', () => ({ default: socket }));
 const fields = { title: 'Example song', style: 'Pop', lyrics: 'New morning', instrumental: false };
 const base = { id: 'fork', parentProjectId: 'original', version: 2, songRevision: { id: 'rev', fields, status: 'draft', candidates: [] } };
@@ -13,8 +14,24 @@ function Harness({ initial = base, disabled }) {
   const [project, setProject] = useState(initial);
   return <MemoryRouter><SongRevisionPanel project={project} onUpdated={setProject} onFork={() => {}} disabled={disabled} /></MemoryRouter>;
 }
-beforeEach(() => { vi.clearAllMocks(); api.get.mockResolvedValue(base); });
+beforeEach(() => { vi.clearAllMocks(); api.get.mockResolvedValue(base); api.track.mockResolvedValue({ id: 'track-a' }); });
 describe('song revision UI', () => {
+  // Uniquely catches a fork's first draft losing the track's style and lyrics now the library lists summaries.
+  it('seeds a fork with no saved draft from the linked track record, and never edits over typing', async () => {
+    api.track.mockResolvedValue({ id: 'track-a', prompt: 'Warm synth pop', lyrics: 'Track lyric line' });
+    const fresh = { id: 'fork', name: 'Example fork', parentProjectId: 'original', version: 2, trackId: 'track-a', songRevision: null };
+    api.get.mockResolvedValue(fresh);
+    render(<Harness initial={fresh} />);
+    await waitFor(() => expect(screen.getByLabelText('Revision lyrics')).toHaveValue('Track lyric line'));
+    expect(screen.getByLabelText('Suno musical style')).toHaveValue('Warm synth pop');
+    expect(api.track).toHaveBeenCalledWith('track-a', { silent: true });
+  });
+  it('does not read the track when the fork already has a saved draft', async () => {
+    render(<Harness initial={{ ...base, trackId: 'track-a' }} />);
+    await act(async () => {});
+    expect(api.track).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Revision lyrics')).toHaveValue('New morning');
+  });
   it('gates generation on saving and selection on listening, then exposes the rebuild path', async () => {
     api.save.mockImplementation(async (_id, next) => ({ project: { ...base, songRevision: { ...base.songRevision, fields: { ...next, style: next.style.trim() } } } }));
     api.act.mockImplementation(async (_id, action) => ({ project: { ...base, songRevision: {

@@ -6,7 +6,7 @@ import { MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import { importMusicVideoBundle, trustImportedMusicVideoSource, createMusicVideoProject, startAutonomousMusicVideo, listMusicVideoProjects, listMusicVideoProjectVersions, planMusicVideoProject, analyzeMusicVideoProject, importMusicVideoTrackLyrics, getMusicVideoProject, approveMusicVideoCastAndSets, stopMusicVideoProduction, buildMusicVideoPublishKit } from '../services/apiMusicVideo.js';
-import { listTracks } from '../services/apiTracks.js';
+import { listTrackSummaries } from '../services/apiTracks.js';
 
 installMusicVideoPageHooks();
 
@@ -377,7 +377,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     };
 
     it('docks the preview on every stage and seeks it to a scene\'s start when its card is opened', async () => {
-      listTracks.mockResolvedValue([{ id: 't1', title: 'Neon Song', audioFilename: 'neon.mp3' }]);
+      listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'Neon Song', audioFilename: 'neon.mp3' }]);
       await openProject(docProject, 'setup');
       expect(await screen.findByTitle('Composition document preview')).toBeTruthy();
 

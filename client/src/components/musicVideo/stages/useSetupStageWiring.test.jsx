@@ -26,13 +26,13 @@ import {
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import toast from '../../ui/Toast';
 import { listMusicVideoProjects, createMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, transcribeMusicVideoMidi, prepareMusicVideoSong, importMusicVideoLyrics, alignMusicVideoLyrics, getMusicVideoActiveJobs, getMusicVideoProject } from '../../../services/apiMusicVideo.js';
-import { importTrackFromYoutube, importTrackFromSuno, trackImportEventsUrl, listTracks } from '../../../services/apiTracks.js';
+import { importTrackFromYoutube, importTrackFromSuno, trackImportEventsUrl, listTrackSummaries, listTracks, getTrack } from '../../../services/apiTracks.js';
 
 installMusicVideoPageHooks();
 
 describe('MusicVideo audio preview + download', () => {
   it('shows preview player + download link for a linked track', async () => {
-    listTracks.mockResolvedValue([{ id: 't1', title: 'Neon Song', audioFilename: 'neon song.mp3' }]);
+    listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'Neon Song', audioFilename: 'neon song.mp3' }]);
     await openProject(PROJECT_WITH_CLIP, 'setup');
     const player = await screen.findByLabelText('Preview track audio');
     expect(player.getAttribute('src')).toBe('/data/music/neon%20song.mp3');
@@ -42,10 +42,11 @@ describe('MusicVideo audio preview + download', () => {
   });
 
   it('labels a linked track whose active take was imported from a Suno export (#8967)', async () => {
-    listTracks.mockResolvedValue([{
+    listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'Neon Song', audioFilename: 'neon.mp3' }]);
+    getTrack.mockResolvedValue({
       id: 't1', title: 'Neon Song', audioFilename: 'neon.mp3',
       renders: [{ id: 'r-old', audioFilename: 'old.wav', source: '' }, { id: 'r-1', audioFilename: 'neon.mp3', source: 'suno' }],
-    }]);
+    });
     await openProject(PROJECT_WITH_CLIP, 'setup');
     expect(await screen.findByTitle('Audio imported from Suno')).toHaveTextContent('Suno');
   });
@@ -108,7 +109,7 @@ describe('MusicVideo audio → MIDI transcription (MuScriptor)', () => {
   });
 
   it('shows the MIDI download link once the project carries a transcription pointer', async () => {
-    listTracks.mockResolvedValue([{ id: 't1', title: 'Neon Song', audioFilename: 'neon.mp3' }]);
+    listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'Neon Song', audioFilename: 'neon.mp3' }]);
     await openProject({ ...PROJECT_WITH_CLIP, midiTranscription: { filename: 'neon-midi.mid', model: 'medium' } });
     await openSettings('Audio');
     // Two links now: the download button and the MidiVisualization panel's
@@ -202,9 +203,9 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     let resolveOld;
     let resolveFresh;
     const track = { id: 'track-new', title: 'New imported song' };
-    listTracks.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
-    if (fails) listTracks.mockRejectedValueOnce(new Error('Library reconciliation offline'));
-    else listTracks.mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve; }));
+    listTrackSummaries.mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }));
+    if (fails) listTrackSummaries.mockRejectedValueOnce(new Error('Library reconciliation offline'));
+    else listTrackSummaries.mockImplementationOnce(() => new Promise((resolve) => { resolveFresh = resolve; }));
     renderMV();
     await openCreateForm();
     const input = await screen.findByPlaceholderText(/Paste a YouTube or Suno link/i);
@@ -217,7 +218,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     if (fails) {
       expect(await screen.findByRole('alert')).toHaveTextContent('Library reconciliation offline');
       expect(screen.queryByText(/No tracks in the music library yet/)).not.toBeInTheDocument();
-      listTracks.mockResolvedValueOnce([track]);
+      listTrackSummaries.mockResolvedValueOnce([track]);
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     } else {
       await waitFor(() => expect(resolveFresh).toBeTypeOf('function'));
@@ -436,7 +437,8 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
 
   it('selects track first in create drawer, auto-fills name, reads track metadata, and passes concept/style on create', async () => {
     listMusicVideoProjects.mockResolvedValue([]);
-    listTracks.mockResolvedValue([{
+    listTrackSummaries.mockResolvedValue([{ id: 'track-cool', title: 'Neon Horizon', artist: 'SynthWave Artist', durationSec: 180 }]);
+    getTrack.mockResolvedValue({
       id: 'track-cool',
       title: 'Neon Horizon',
       artist: 'SynthWave Artist',
@@ -444,7 +446,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
       concept: 'Futuristic city chase',
       prompt: 'Cyberpunk neon aesthetics',
       durationSec: 180,
-    }]);
+    });
     createMusicVideoProject.mockResolvedValue({ ...PROJECT_NO_CLIP, id: 'mv-cool', name: 'Neon Horizon', trackId: 'track-cool' });
     renderMV();
     await openCreateForm();
@@ -455,7 +457,9 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     // Project name was auto-filled from track title
     expect(screen.getByPlaceholderText('Project name')).toHaveValue('Neon Horizon');
     // Track info badge showing lyrics and concept detected
-    expect(screen.getByText(/3 lyric lines loaded/i)).toBeInTheDocument();
+    expect(await screen.findByText(/3 lyric lines loaded/i)).toBeInTheDocument();
+    expect(getTrack).toHaveBeenCalledWith('track-cool', { silent: true });
+    expect(listTracks).not.toHaveBeenCalled();
     expect(screen.getByText(/Concept loaded/i)).toBeInTheDocument();
     expect(screen.getByText(/Style prompt loaded/i)).toBeInTheDocument();
 
@@ -470,14 +474,40 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     await waitFor(() => expect(prepareMusicVideoSong).toHaveBeenCalledWith('mv-cool', { silent: true }));
   });
 
+  // Uniquely catches a failed single-track read blocking the project, or collapsing into "no lyrics".
+  it('says when the chosen track could not be read and still lets the project be created', async () => {
+    listMusicVideoProjects.mockResolvedValue([]);
+    listTrackSummaries.mockResolvedValue([{ id: 'track-cool', title: 'Neon Horizon', durationSec: 180 }]);
+    let rejectRead;
+    getTrack.mockImplementation(() => new Promise((_resolve, reject) => { rejectRead = reject; }));
+    createMusicVideoProject.mockResolvedValue({ ...PROJECT_NO_CLIP, id: 'mv-cool', name: 'Neon Horizon', trackId: 'track-cool' });
+    renderMV();
+    await openCreateForm();
+    fireEvent.change(await screen.findByLabelText(/Track/i), { target: { value: 'track-cool' } });
+    expect(await screen.findByText(/Loading lyrics/)).toBeInTheDocument();
+    await act(async () => rejectRead(new Error('track offline')));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Could not read this track's lyrics/);
+    expect(screen.queryByText(/No lyrics in track/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Create/ }));
+    await waitFor(() => expect(createMusicVideoProject).toHaveBeenCalled());
+    expect(createMusicVideoProject.mock.calls[0][0]).toMatchObject({ trackId: 'track-cool' });
+  });
+
+  it('still relinks the track when its concept cannot be read, and says the concept was not copied', async () => {
+    const project = { ...PROJECT_NO_CLIP, trackId: null, concept: null };
+    listTrackSummaries.mockResolvedValue([{ id: 'track-new', title: 'Solar Flare' }]);
+    getTrack.mockRejectedValue(new Error('track offline'));
+    updateMusicVideoProject.mockResolvedValue({ ...project, trackId: 'track-new' });
+    await openProject(project, 'setup');
+    fireEvent.change(screen.getByLabelText('Change track'), { target: { value: 'track-new' } });
+    await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(project.id, { trackId: 'track-new' }, { silent: true }));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/concept, so it was not copied/));
+  });
+
   it('changing a track in the edit view auto-seeds the track concept, leaving the song style to the server', async () => {
     const project = { ...PROJECT_NO_CLIP, trackId: null, concept: null };
-    listTracks.mockResolvedValue([{
-      id: 'track-new',
-      title: 'Solar Flare',
-      concept: 'Space journey',
-      prompt: 'Cosmic sci-fi',
-    }]);
+    listTrackSummaries.mockResolvedValue([{ id: 'track-new', title: 'Solar Flare' }]);
+    getTrack.mockResolvedValue({ id: 'track-new', title: 'Solar Flare', concept: 'Space journey', prompt: 'Cosmic sci-fi' });
     updateMusicVideoProject.mockResolvedValue({ ...project, trackId: 'track-new', concept: { prompt: 'Space journey', songStyle: 'Cosmic sci-fi' } });
     await openProject(project, 'setup');
 

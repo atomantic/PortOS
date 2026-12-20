@@ -16,6 +16,7 @@ import { render, screen, waitFor, fireEvent, within, act } from '@testing-librar
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from '../lib/router/index.js';
 import MusicVideo from '../pages/MusicVideo.jsx';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, getMusicVideoProject, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
+import { getTrack, listTrackSummaries } from '../services/apiTracks.js';
 vi.mock('../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: () => Promise.resolve() }));
 vi.mock('../services/apiCatalog.js', async (importOriginal) => ({ ...await importOriginal(), listCatalogIngredientMedia: vi.fn(async () => []), listCatalogIngredientsMedia: vi.fn(async () => ({})) }));
 vi.mock('../hooks/usePrevizJobs.js', () => ({ default: () => ({ running: [], finished: null, drafted: 0, setCount: 0, step: null }) }));
@@ -293,7 +294,11 @@ vi.mock('../services/apiImageVideo.js', () => ({
     : { items: [], total: 0 }),
 }));
 vi.mock('../services/apiTracks.js', () => ({
+  // The page reads the library as summary rows; `listTracks` (full records) stays mocked so a test can
+  // assert the page never asks for it. Fields a summary omits come from `getTrack`.
   listTracks: vi.fn(async () => []),
+  listTrackSummaries: vi.fn(async () => []),
+  getTrack: vi.fn(async (id) => ({ id })),
   trackAudioUrl: (filename) => `/data/music/${encodeURIComponent(filename)}`,
   importTrackFromYoutube: vi.fn(async () => ({ jobId: 'yt-job-1' })),
   importTrackFromSuno: vi.fn(async () => ({ jobId: 'suno-job-1' })),
@@ -494,6 +499,8 @@ export function installMusicVideoPageHooks() {
     getMusicVideoProject.mockReset();
     getMusicVideoProject.mockImplementation(async id => (await listMusicVideoProjects({ silent: true })).find(project => project.id === id));
     getMusicVideoCatalogCompletion.mockReset();
+    listTrackSummaries.mockReset().mockResolvedValue([]);
+    getTrack.mockReset().mockImplementation(async (id) => ({ id }));
     sseState.latest = null;
     sseState.closed = false;
     sseState.isOpen = true;
