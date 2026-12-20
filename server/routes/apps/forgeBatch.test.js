@@ -77,5 +77,15 @@ describe('cross-app forge batch routes', () => {
     const readSets = new Set(listWithActionState.mock.calls.map(([, options]) => options.reads));
     expect(readSets.size).toBe(1);
     expect(listAppPullRequestsCached).toHaveBeenCalledWith(APPS[0], { refresh: true });
+    // ?refresh must also bypass the remembered pr-reviewer scope, not just the cached list.
+    expect(listWithActionState.mock.calls.every(([, options]) => options.refresh === true)).toBe(true);
+  });
+
+  it('keeps the remembered pr-reviewer scope on a plain read', async () => {
+    listWithActionState.mockResolvedValue({ result: { forge: 'github', reason: 'ok', transient: false, pullRequests: [] } });
+
+    await request(app).get('/api/apps/pull-requests?ids=app-a');
+
+    expect(listWithActionState.mock.calls[0][1].refresh).toBe(false);
   });
 });

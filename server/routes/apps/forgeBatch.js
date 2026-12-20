@@ -58,7 +58,7 @@ async function listBatch(req, res, readApp) {
 router.get('/pull-requests', asyncHandler(async (req, res) => {
   const reads = createActionStateReads();
   await listBatch(req, res, async (app, options) => {
-    const { result } = await listWithActionState(app, { list: () => listAppPullRequestsCached(app, options), reads });
+    const { result } = await listWithActionState(app, { list: () => listAppPullRequestsCached(app, options), reads, refresh: options.refresh });
     return result;
   });
 }));
