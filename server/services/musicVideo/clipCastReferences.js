@@ -1,10 +1,11 @@
 /**
  * The character sheets a Music Video shot's Grok clip carries beside its still
- * (videoGen/grok.js sends them to reference_to_video). The still fixes the
- * opening frame; these keep the people the same once the clip moves past it,
- * as when a hidden face turns into view. They are the identity
- * references the shot's still was conditioned on (productionDispatch.js), set
- * plates and the storyboard panel left out: the still already holds the place.
+ * (videoGen/grok.js sends them to reference_to_video).
+ *
+ * The still fixes the opening frame; these keep the people the same once the clip moves past it, as
+ * when a hidden face turns into view. They are the identity references the shot's still was
+ * conditioned on (productionDispatch.js), set plates and the storyboard panel left out: the still
+ * already holds the place.
  */
 
 import { basename } from 'node:path';

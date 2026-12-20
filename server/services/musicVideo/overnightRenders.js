@@ -1,4 +1,6 @@
 /**
+ * Overnight local clip batches (#15498): shots queued on local models and held by the media queue until a start time.
+ *
  * Overnight local clip batches (#15498): the director picks shots and local
  * reference-conditioned models, and each shot × model is queued as the same
  * request its Shot card's Render sends, held by the media queue's run window

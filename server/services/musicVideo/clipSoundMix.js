@@ -1,4 +1,6 @@
 /**
+ * Music Video — the song's audio mix for a final render: master, optional sound bed and a shot's own clip sound, as ffmpeg inputs and filters.
+ *
  * Music Video — the song's audio mix for a final render: the master, an
  * optional sound-design bed under it (soundBed.js) and any song shot's own
  * clip sound over it (lib/musicVideo/musicVideoClipSound.js), with the song

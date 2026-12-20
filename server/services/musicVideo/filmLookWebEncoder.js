@@ -1,3 +1,4 @@
+// Encodes the finishing page's browser-captured film-look frames into video with ffmpeg.
 import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 

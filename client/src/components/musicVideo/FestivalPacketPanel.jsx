@@ -137,8 +137,8 @@ function PacketEditor({ project }) {
   </div>;
 }
 
-export default function FestivalPacketPanel({ project }) {
-  return <PublishCard projectId={project.id} cardId="festival" label="Festival packet" icon={FileText}>
+export default function FestivalPacketPanel({ project, defaultOpen = true }) {
+  return <PublishCard projectId={project.id} cardId="festival" label="Festival packet" icon={FileText} defaultOpen={defaultOpen} lazy>
     <PacketEditor key={project.id} project={project} />
   </PublishCard>;
 }

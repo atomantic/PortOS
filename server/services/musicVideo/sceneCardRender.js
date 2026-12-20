@@ -1,6 +1,7 @@
-// Shot-card frame and clip submission (#15583). Frames resolve on the server;
-// short-form clips use the same request builder as the board. Prepared clip
-// bodies still pass through video-gen validation and submission guards.
+// Shot-card frame and clip submission (#15583).
+//
+// Frames resolve on the server; short-form clips use the same request builder as the board.
+// Prepared clip bodies still pass through video-gen validation and submission guards.
 
 import { ServerError, failValidation } from '../../lib/errorHandler.js';
 import {

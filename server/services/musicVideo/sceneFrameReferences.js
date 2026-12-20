@@ -1,4 +1,5 @@
 // The shot card's frame references, resolved on the server (#15583).
+//
 // The card, prompt preview and POST /image-gen/generate share this set, so a
 // caller that only has the project JSON cannot drop a picked cast sheet.
 

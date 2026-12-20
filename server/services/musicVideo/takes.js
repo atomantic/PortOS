@@ -1,6 +1,3 @@
-import { TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
-import { currentPlateEvidence, plateFrameRole, plateRequirementBasis } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
-import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 /**
  * Music Video scene takes (#8965) — pure record transforms.
  *
@@ -24,6 +21,9 @@ import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolic
  * `takes`; `ensureSceneTakes` materializes their selected asset as a `legacy`
  * take the first time a take operation touches the scene (no record rewrite).
  */
+import { TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
+import { currentPlateEvidence, plateFrameRole, plateRequirementBasis } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
+import { assertMusicVideoMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 
 import { musicVideoCastInputsRecord } from '../../lib/musicVideo/musicVideoCastLook.js';
 import { captureImageFrameDependencies, captureTakeDependencies, musicVideoTakeChanges, retainMusicVideoDependencies } from '../../lib/musicVideo/musicVideoDependencies.js';

@@ -1,3 +1,4 @@
+// Music Video story: proposes and applies a story summary, beats and art guides for a project, as reviewable proposals.
 import { activeMusicVideoSubjects } from '../../lib/musicVideo/musicVideoCastSelection.js';
 import { MUSIC_VIDEO_MAX_SUBJECTS } from '../../lib/musicVideo/musicVideoLimits.js';
 import { randomUUID } from 'node:crypto';

@@ -1,0 +1,31 @@
+---
+name: portos-music-video
+description: Drive a footage Music Video (plan, stills, review, Cast & Sets, clips, draft excerpt, approve, render) through the PortOS API. Invoke when an outside agent or terminal session makes or advances a Music Video project without the UI. For a Blender film use portos-music-video-blender.
+---
+
+# Making a footage Music Video through the API
+
+Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). `:id` is the project id and `:sceneId` a shot's id. Read `GET /api/music-video/:id` after a step to see the board. Provider calls spend quota, so run each stage only when asked.
+
+## Stage order
+
+1. **Plan.** `POST /api/music-video` creates the project, `POST /api/music-video/:id/analyze` reads the song, `POST /api/music-video/:id/plan` tiles it into timed shots.
+   `POST /api/music-video/autonomous` runs the whole path from a brief, with checkpoints you resume at `POST /api/music-video/:id/autonomous/resume`.
+2. **Stills.** `POST /api/music-video/:id/scenes/:sceneId/frame` queues one shot's still. Edit prompts first with `PATCH /api/music-video/:id/scenes/:sceneId`.
+3. **Review.** `GET /api/music-video/:id/production-review/readiness` names what blocks approval. Record notes with `POST /api/music-video/:id/production-review/feedback`.
+4. **Cast & Sets.** `POST /api/music-video/:id/cast-and-sets` starts the check-in, `GET` reads it, `POST /api/music-video/:id/cast-and-sets/approve` accepts it.
+5. **Clips.** `POST /api/music-video/:id/scenes/:sceneId/clip` queues a shot's clip. Outside the board, `POST /api/video-gen` takes JSON with `sourceImageFile` (a gallery image name).
+6. **Draft excerpt.** `POST /api/music-video/:id/excerpt` renders a cheap song window to check timing and look before the full render.
+7. **Approve.** `POST /api/music-video/:id/production-review/approve` after readiness is clear. Final public posting stays with the human.
+8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state.
+9. **Jobs.** `GET /api/music-video/:id/active-jobs` and `GET /api/media-jobs` list work in flight. `POST /api/media-jobs/:id/cancel` stops one.
+
+## Known traps
+
+- **Codex stills run one at a time** by default (`imageGen.codex.parallelLimit` is 1). Queue them all and wait; raising the limit is the operator's choice.
+- **Pace Grok clips.** They share one quota and the queue cools down for a minute after a rate-limit signal. Send a few, check `GET /api/media-jobs`, then send more.
+- **Regenerate re-renders every image** of the Cast & Sets sheet (`POST /api/music-video/:id/cast-and-sets/regenerate`). To fix one image, send a note with `.../cast-and-sets/feedback` and use `.../feedback/render`.
+- **`POST /api/video-gen` accepts JSON** with `sourceImageFile`; do not upload a file for a still already in the gallery.
+- A `422 MUSIC_VIDEO_MEDIA_POLICY` means the project's media mode forbids that asset kind. Change the mode on purpose, not to get past the error.
+
+Details: [Music Video guide](../../../docs/features/music-video.md) and [implementation notes](../../../docs/internal/music-video-implementation.md).

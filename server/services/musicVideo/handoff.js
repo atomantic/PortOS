@@ -1,10 +1,3 @@
-import { shotActionPrompt } from '../../lib/musicVideo/musicVideoActionContract.js';
-import { shotCameraPrompt } from '../../lib/cameraMovements.js';
-import { musicVideoCreativeContext, musicVideoDirectorLook } from '../../lib/musicVideo/musicVideoCreativeContext.js';
-import { MOTION_CONTINUITY_CLAUSE } from '../../lib/musicVideo/musicVideoMotion.js';
-import { isOutsideMusicVideoReference } from '../../lib/musicVideo/musicVideoConditioning.js';
-import { musicVideoFrameModelInput, visualDirection } from '../../lib/musicVideo/musicVideoShotPrompt.js';
-import { isQuickEditPrompt } from '../../lib/quickEditPrompt.js';
 /**
  * Music Video external-asset handoff (#8965) — provider-neutral export/import
  * for tools PortOS does not drive, such as Midjourney.
@@ -22,6 +15,13 @@ import { isQuickEditPrompt } from '../../lib/quickEditPrompt.js';
  * The manifest is built from an explicit field allowlist, so machine-local
  * render pins, renderer settings and server paths never leave the install.
  */
+import { shotActionPrompt } from '../../lib/musicVideo/musicVideoActionContract.js';
+import { shotCameraPrompt } from '../../lib/cameraMovements.js';
+import { musicVideoCreativeContext, musicVideoDirectorLook } from '../../lib/musicVideo/musicVideoCreativeContext.js';
+import { MOTION_CONTINUITY_CLAUSE } from '../../lib/musicVideo/musicVideoMotion.js';
+import { isOutsideMusicVideoReference } from '../../lib/musicVideo/musicVideoConditioning.js';
+import { musicVideoFrameModelInput, visualDirection } from '../../lib/musicVideo/musicVideoShotPrompt.js';
+import { isQuickEditPrompt } from '../../lib/quickEditPrompt.js';
 
 import { readFile } from 'fs/promises';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';

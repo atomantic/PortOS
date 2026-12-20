@@ -1,8 +1,10 @@
 /**
  * Music Video render plan: resolve the master audio, every shot's clip, the
  * beat snap, the cold open and the sound bed into the clip list the final
- * render and the shot segment cache both cut from. Split out of render.js so
- * shotSegments.js can plan without importing the render orchestrator (#17578).
+ * render and the shot segment cache both cut from.
+ *
+ * Split out of render.js so shotSegments.js can plan without importing the render orchestrator
+ * (#17578).
  */
 import { shotImageTreatmentAspect } from '../../lib/musicVideo/musicVideoImageTreatments.js';
 import { stat } from 'fs/promises';

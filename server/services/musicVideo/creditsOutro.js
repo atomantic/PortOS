@@ -1,4 +1,6 @@
 /**
+ * Music Video — the credits ending's prefill, read from the project's track, its artist and its album.
+ *
  * Music Video — the credits ending's prefill (lib/musicVideo/musicVideoCreditsOutro.js):
  * what PortOS already knows about the song, read from the project's track,
  * the track's artist (Create › Music › Artists) and its album. Read-only;

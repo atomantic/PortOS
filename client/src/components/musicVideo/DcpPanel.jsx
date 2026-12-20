@@ -6,7 +6,7 @@ import { formatCount, formatDateTime } from '../../lib/formatters.js';
 
 const button = 'rounded border border-port-border px-3 py-2 min-h-[44px] disabled:opacity-50';
 
-export default function DcpPanel({ project, dcp }) {
+export default function DcpPanel({ project, dcp, defaultOpen = true }) {
   const gradeId = useId();
   const [inspection, setInspection] = useState(null);
   const [grade, setGrade] = useState('');
@@ -28,7 +28,7 @@ export default function DcpPanel({ project, dcp }) {
   };
   const current = inspection?.renderHistoryId === renderId ? inspection : null;
   const source = current?.source;
-  return <PublishCard projectId={project?.id} cardId="dcp" label="Cinema DCP" icon={Film}>
+  return <PublishCard projectId={project?.id} cardId="dcp" label="Cinema DCP" icon={Film} defaultOpen={defaultOpen} lazy>
     <p>Create a local unencrypted SMPTE 2K Flat package from the final render. The 1998 × 1080 container fits the whole image with padding; it does not add detail or make a smaller source native 2K.</p>
     <p>Install DCP-o-matic 2.18.51 from <a className="text-port-accent underline" href="https://dcpomatic.com/download" target="_blank" rel="noreferrer">the vendor</a> on the PortOS host, including its command-line encoder and verifier, and install ffprobe. No software is downloaded by PortOS.</p>
     <p>Encoding and verification can take considerable time and disk space. The package stays local. FilmFreeway’s DCP slot accepts only packages ordered through its own paid service; ask the festival or venue how to deliver a local package.</p>

@@ -1,12 +1,13 @@
 // Names a look reference after the Casting, Environments or Objects record its
 // image belongs to, so a sheet picked from the gallery or a mood board reads
-// "Nora" instead of an empty label. Only empty labels are filled: a director's
-// own label always stands. The label is the plain name because conditioning and
-// the cast/sets pass find a cast member's sheet by its reference label
-// (musicVideoConditioning.js, catalogCast.js): a video's linked cast member is
-// named as the video names it, any other record by its catalog name.
-// The caller hands in the project store's `getProject` and `mutateProjectRecord`,
-// so this module, which the store imports, never imports it back.
+// "Nora" instead of an empty label.
+//
+// Only empty labels are filled: a director's own label always stands. The label is the plain name
+// because conditioning and the cast/sets pass find a cast member's sheet by its reference label
+// (musicVideoConditioning.js, catalogCast.js): a video's linked cast member is named as the video
+// names it, any other record by its catalog name. The caller hands in the project store's
+// `getProject` and `mutateProjectRecord`, so this module, which the store imports, never imports it
+// back.
 
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 

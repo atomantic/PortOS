@@ -1,7 +1,7 @@
 /**
- *  Versioned Music Video provenance. Only pointers/checksums live on project rows.
+ * Music Video render staleness: versioned take and evidence provenance, dependency comparisons that flag stale renders, and bounded selective-repair previews.
  *
- * Versioned take/evidence provenance, dependency comparisons and bounded selective-repair previews.
+ * Only pointers and checksums live on project rows.
  */
 import { canonicalSnapshotChecksum } from '../snapshotChecksum.js';
 import { isFilmLookNeutral } from '../film/filmLook.js';

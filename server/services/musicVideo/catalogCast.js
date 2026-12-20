@@ -1,7 +1,8 @@
 // Saves a music video's cast, sets and props to the catalog so Casting,
-// Environments and Objects hold them for reuse. Three callers share it: approving
-// Cast & Sets saves the check-in's new cast automatically, the importer (dry run,
-// review, commit) backfills videos made before the catalog link, and Save to
+// Environments and Objects hold them for reuse.
+//
+// Three callers share it: approving Cast & Sets saves the check-in's new cast automatically, the
+// importer (dry run, review, commit) backfills videos made before the catalog link, and Save to
 // catalog creates one subject's record from Manage catalog links.
 //
 // A subject is saved by stamping `ingredientId` on it; catalogLinks.js then

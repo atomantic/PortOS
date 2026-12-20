@@ -1,4 +1,6 @@
 /**
+ * AI edits to a music video's previz, always as a proposal the director reviews before anything saves.
+ *
  * AI edits to a music video's previz, always as a proposal: the director writes
  * what to change, picks the provider › model › effort, and gets back a world
  * map, a timeline, cut edits, pawn colors or camera styles to review. Nothing here

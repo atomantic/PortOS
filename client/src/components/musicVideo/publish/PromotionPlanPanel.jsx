@@ -19,7 +19,7 @@ const DAY_CHOICES = [3, 7, 14];
  * instructions and the exact text to paste. The steps land in Review Hub ›
  * Actions and send a notification when due; PortOS never posts anything.
  */
-export default function PromotionPlanPanel({ project }) {
+function PromotionPlanBody({ project }) {
   const projectId = project?.id;
   const [goal, setGoal] = useState('');
   const [audience, setAudience] = useState('');
@@ -51,8 +51,7 @@ export default function PromotionPlanPanel({ project }) {
 
   const idFor = (name) => `mv-promo-${name}`;
   return (
-    <PublishCard projectId={projectId} cardId="promotion" label="Promotion plan" icon={CalendarClock}
-      summary={steps.length ? `${steps.length} step${steps.length === 1 ? '' : 's'}` : ''}>
+    <>
       <p className="text-port-text-muted">Schedules the steps only you can take, with the text ready to paste. Each one shows up in <Link to="/review" className="text-port-accent underline">Actions</Link> and notifies you when it&apos;s time. Planning again replaces the open steps.</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <label htmlFor={idFor('goal')} className="space-y-1">
@@ -90,6 +89,15 @@ export default function PromotionPlanPanel({ project }) {
           ))}
         </ol>
       )}
+    </>
+  );
+}
+
+/** Loads the plan only once the card has been opened, so a folded card makes no request. */
+export default function PromotionPlanPanel({ project, defaultOpen = true }) {
+  return (
+    <PublishCard projectId={project?.id} cardId="promotion" label="Promotion plan" icon={CalendarClock} defaultOpen={defaultOpen} lazy>
+      <PromotionPlanBody project={project} />
     </PublishCard>
   );
 }

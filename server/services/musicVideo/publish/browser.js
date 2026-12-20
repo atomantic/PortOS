@@ -1,7 +1,8 @@
 /**
  * Music Video publishing (#9282) — the PortOS Browser session every platform
- * adapter drives, plus the editor/file helpers the platforms need. Lessons
- * from driving these UIs by hand are encoded here once:
+ * adapter drives, plus the editor/file helpers the platforms need.
+ *
+ * Lessons from driving these UIs by hand are encoded here once:
  *
  * - Connect with `isLocal: true`: Playwright otherwise refuses to hand a file
  *   over 50 MB to a browser it thinks is remote, and every video upload is.

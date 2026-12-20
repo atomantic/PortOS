@@ -1,5 +1,3 @@
-import { basename } from 'node:path';
-import { currentPlateEvidence } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 /**
  * Music Video production run (#9066) — server-side scene generation.
  *
@@ -25,6 +23,8 @@ import { currentPlateEvidence } from '../../../lib/musicVideo/musicVideoPlateEvi
  * lanes with a tag that names no production run: only the production-step
  * reservation is skipped, the revision guard still charges the spend limit.
  */
+import { basename } from 'node:path';
+import { currentPlateEvidence } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
 
 import { withMusicVideoStyle } from '../styleReferences.js';
 import { ServerError } from '../../../lib/errorHandler.js';

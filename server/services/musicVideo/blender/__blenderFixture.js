@@ -1,4 +1,6 @@
 /**
+ * Test double for the Blender tool a film job runs through, playing the driver's part without starting Blender.
+ *
  * Test double for the Blender tool a film job runs through: an execution
  * report, a `resolveBlenderTool` and a worker that plays the driver's part
  * (reads the staged job.json, writes frames where the real driver would, and

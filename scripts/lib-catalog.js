@@ -8,12 +8,15 @@
  * `SUMMARY_MAX` characters. Longer rationale follows in the same comment, next
  * to the code it describes. The structural guard
  * `server/test/guards/modules/moduleSummaries.test.js` fails on a missing or
- * over-length summary, and this
+ * over-length summary (also in `server/services/musicVideo/**` and the Writers
+ * Room `film*.js` services), and this
  * script prints `path — summary — exported names` for every module whose path,
  * exports or header matches all of the given terms (case-insensitive).
  *
  * Search ranks shared modules and then server services. It skips fixtures,
- * vendored code, toolkit internals and feature-specific component folders.
+ * vendored code, toolkit internals and feature-specific component folders;
+ * `--dir client/src/components/musicVideo` (or `.../film`) searches one of those
+ * folders on request.
  *
  *   node scripts/lib-catalog.js [term ...] [--dir <search dir>] [--all]
  *   node scripts/lib-catalog.js --routes [term ...]
@@ -26,7 +29,7 @@ import { basename, extname, isAbsolute, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { staticImportSpecifiersFromSource } from '../server/lib/staticImportGraph.js';
-import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, exportedNames, isCatalogModuleFile, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
+import { CATALOG_ROOTS, COMPONENT_CATALOG_DIRS, OPT_IN_SEARCH_ROOTS, SERVICE_SUMMARY_DIRS, SERVICE_SUMMARY_EXCLUDED_DIRS, SERVICE_SUMMARY_FILE_GUARDS, exportedNames, isCatalogModuleFile, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
 export { exportedNames, leadingCommentLines, moduleSummary, SUMMARY_MAX } from './lib/moduleCatalog.js';
 
@@ -52,6 +55,9 @@ export const discoverSearchDirs = (root = ROOT) => CATALOG_ROOTS.flatMap((base) 
   : walkDirs(base, root));
 
 const defaultSearchDirs = (root = ROOT) => [...discoverSearchDirs(root), ...walkDirs('server/services', root)];
+
+/** Directories only a `--dir` search reaches: feature component trees and their subfolders. */
+const optInSearchDirs = (root = ROOT) => OPT_IN_SEARCH_ROOTS.flatMap((base) => walkDirs(base, root));
 
 /** Module filenames directly inside `dir` (repo-relative), without loading their source. */
 export function catalogModuleNames(dir, root = ROOT) {
@@ -82,6 +88,17 @@ export function summaryProblems(dir, root = ROOT) {
     .map(({ path, summary }) => (summary
       ? `${path}: summary is ${summary.length} chars (max ${SUMMARY_MAX}); split the first header paragraph`
       : `${path}: missing header — open the file with a one-sentence summary comment`));
+}
+
+/** Summary problems in the guarded service areas (`SERVICE_SUMMARY_DIRS` trees and `SERVICE_SUMMARY_FILE_GUARDS` files). */
+export function serviceSummaryProblems(root = ROOT) {
+  const trees = SERVICE_SUMMARY_DIRS.flatMap((base) => walkDirs(base, root))
+    .filter((dir) => !SERVICE_SUMMARY_EXCLUDED_DIRS.some((skip) => dir === skip || dir.startsWith(`${skip}/`)))
+    .flatMap((dir) => summaryProblems(dir, root));
+  const files = SERVICE_SUMMARY_FILE_GUARDS.flatMap(({ dir, prefix }) => existsSync(join(root, dir))
+    ? summaryProblems(dir, root).filter((line) => line.startsWith(`${dir}/${prefix}`))
+    : []);
+  return [...trees, ...files];
 }
 
 const words = (text) => text
@@ -299,9 +316,10 @@ function runModuleSearch(args, { log = console.log, error = console.error } = {}
     else if (args[i] !== '--services') terms.push(args[i]);
   }
   const known = defaultSearchDirs();
-  const unknown = dirs.filter((dir) => !known.includes(dir));
+  const selectable = [...known, ...optInSearchDirs()];
+  const unknown = dirs.filter((dir) => !selectable.includes(dir));
   if (unknown.length) {
-    error(`❌ Not a search directory: ${unknown.join(', ')} (one of ${known.join(', ')})`);
+    error(`❌ Not a search directory: ${unknown.join(', ')} (one of ${selectable.join(', ')})`);
     return 2;
   }
   const searched = dirs.length ? dirs : known;

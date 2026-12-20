@@ -1,3 +1,4 @@
+// Forwards Music Video render-completion events to the auto-review service, loaded on demand.
 import { musicVideoEvents } from './events.js';
 
 // Recovery can emit these before a route loads the review orchestrator.

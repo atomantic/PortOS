@@ -1,4 +1,6 @@
 /**
+ * Generates a Suno song in the signed-in PortOS Browser, exports its WAV and imports it as the project's song.
+ *
  * Generate a Suno song in the signed-in PortOS Browser, wait until that render
  * has finished, export only WAV through its Download UI, validate the completed
  * file, check that it is the requested song, and import it directly. Retries

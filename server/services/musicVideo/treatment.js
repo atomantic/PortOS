@@ -1,4 +1,3 @@
-import { shotActionContractProblem } from '../../lib/musicVideo/musicVideoActionContract.js';
 /**
  * Music Video — pre-production treatment record transforms (#8980).
  *
@@ -36,6 +35,7 @@ import { shotActionContractProblem } from '../../lib/musicVideo/musicVideoAction
  * Peer sync: musicVideoProjects v12 gates medium plans and production policy
  * against older writers that would discard them during treatment edits.
  */
+import { shotActionContractProblem } from '../../lib/musicVideo/musicVideoActionContract.js';
 
 import { createHash, randomUUID } from 'crypto';
 import { MUSIC_VIDEO_MEDIA, normalizeMusicVideoProductionPolicy, summarizeMusicVideoMediumPlan } from '../../lib/musicVideo/musicVideoMediumPlan.js';

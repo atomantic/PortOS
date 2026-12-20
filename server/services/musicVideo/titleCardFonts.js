@@ -1,4 +1,6 @@
 /**
+ * The opening title card's bundled font faces as data URLs, and the card runtime with them registered.
+ *
  * The opening title card's bundled faces (lib/musicVideo/musicVideoTitleCard.js
  * TITLE_CARD_FONT_FACES, SIL OFL 1.1 — licences beside the files in
  * titleCardFonts/) as data URLs, and the card runtime with them registered.

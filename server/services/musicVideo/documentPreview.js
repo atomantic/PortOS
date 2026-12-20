@@ -1,10 +1,3 @@
-import { PREVIEW_DOCUMENT_BASE, inlineDocumentModule, previewDocumentPath } from './documentModules.js';
-import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
-import { documentFilmLookRuntime } from '../../lib/musicVideo/musicVideoFilmLook.js';
-import { documentShotColorMatchRuntime, hasMusicVideoColorMatch } from '../../lib/shotColorMatch.js';
-import { titleCardRuntime } from './titleCardFonts.js';
-import { musicVideoGlitchRuntime } from '../../lib/musicVideo/musicVideoGlitchCanvas.js';
-import { musicVideoWipeRuntime } from '../../lib/musicVideo/musicVideoWipes.js';
 /**
  * Music Video — HTML for a composition preview document.
  *
@@ -32,6 +25,13 @@ import { musicVideoWipeRuntime } from '../../lib/musicVideo/musicVideoWipes.js';
  * `assets` lists what the client may fetch when asked: `{ key, url }` with
  * `url` a same-origin PortOS path. The page never fetches an unlisted key.
  */
+import { PREVIEW_DOCUMENT_BASE, inlineDocumentModule, previewDocumentPath } from './documentModules.js';
+import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
+import { documentFilmLookRuntime } from '../../lib/musicVideo/musicVideoFilmLook.js';
+import { documentShotColorMatchRuntime, hasMusicVideoColorMatch } from '../../lib/shotColorMatch.js';
+import { titleCardRuntime } from './titleCardFonts.js';
+import { musicVideoGlitchRuntime } from '../../lib/musicVideo/musicVideoGlitchCanvas.js';
+import { musicVideoWipeRuntime } from '../../lib/musicVideo/musicVideoWipes.js';
 
 import { readFile } from 'fs/promises';
 import { injectPreviewHead } from '../../lib/htmlPreviewHead.js';

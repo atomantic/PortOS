@@ -1,3 +1,4 @@
+// Reads a project's festival submission packet and previews it with the render's measured geometry and duration.
 import { lstat, realpath } from 'node:fs/promises';
 import { sep } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';

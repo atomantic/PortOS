@@ -1,11 +1,11 @@
 /**
- * YouTube + YouTube Shorts adapter (#9282), driving YouTube Studio's upload
- * dialog. A Short is the same upload of a vertical cut under 3 minutes.
- * prepare() uploads and fills everything up to the Visibility step with
- * Public selected (Unlisted when `payload.visibility` is 'unlisted', the
- * link-only upload a festival variant uses); submit() presses Publish (Save). Studio saves an upload as a
- * private draft as soon as the file lands, so a discarded draft stays in the
- * channel's Content list as Private.
+ * YouTube + YouTube Shorts adapter (#9282), driving YouTube Studio's upload dialog.
+ *
+ * A Short is the same upload of a vertical cut under 3 minutes. prepare() uploads and fills
+ * everything up to the Visibility step with Public selected (Unlisted when `payload.visibility` is
+ * 'unlisted', the link-only upload a festival variant uses); submit() presses Publish (Save).
+ * Studio saves an upload as a private draft as soon as the file lands, so a discarded draft stays
+ * in the channel's Content list as Private.
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, loginRequired, step } from './browser.js';
 

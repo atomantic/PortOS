@@ -1,4 +1,6 @@
 /**
+ * Music Video — start a project from a library track with the track's cached audio intelligence already on it.
+ *
  * Music Video — start a project from a library track with the track's cached audio intelligence
  * already on it: beat/section/key analysis, an aligned lyric sheet, the Demucs vocal stem and the
  * MuScriptor MIDI transcription. Nothing is measured here; each piece the track does not have yet is

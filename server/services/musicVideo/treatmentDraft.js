@@ -1,8 +1,3 @@
-import { activeMusicVideoSubjects } from '../../lib/musicVideo/musicVideoCastSelection.js';
-import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
-import { shotActionContractProblem } from '../../lib/musicVideo/musicVideoActionContract.js';
-import { musicVideoStyleBasis, musicVideoStylePrompt } from '../../lib/musicVideo/musicVideoConditioning.js';
-import { musicVideoCreativeContext, musicVideoSongStyleContext } from '../../lib/musicVideo/musicVideoCreativeContext.js';
 /**
  * Music Video — treatment compiler (#8980).
  *
@@ -25,6 +20,11 @@ import { musicVideoCreativeContext, musicVideoSongStyleContext } from '../../lib
  * prompt quotes them inside a delimited block as creative context only. URLs
  * are never fetched.
  */
+import { activeMusicVideoSubjects } from '../../lib/musicVideo/musicVideoCastSelection.js';
+import { musicVideoMediaMode } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
+import { shotActionContractProblem } from '../../lib/musicVideo/musicVideoActionContract.js';
+import { musicVideoStyleBasis, musicVideoStylePrompt } from '../../lib/musicVideo/musicVideoConditioning.js';
+import { musicVideoCreativeContext, musicVideoSongStyleContext } from '../../lib/musicVideo/musicVideoCreativeContext.js';
 
 import { ServerError } from '../../lib/errorHandler.js';
 import { extractJson } from '../../lib/jsonExtract.js';

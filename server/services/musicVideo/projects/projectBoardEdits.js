@@ -1,4 +1,6 @@
 /**
+ * Music Video board edits: the shot, take and project writes the editing tab makes, each answering with the board edit result.
+ *
  * Music Video board edits: the shot, take and project writes the editing tab
  * makes, each answering with the board edit result (editResult.js, #16247)
  * rather than the whole project, plus the edits that keep a following

@@ -36,6 +36,9 @@ describe('MusicVideo stage tabs (#9243)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'go-/music-video/mv-other/publish' }));
     await screen.findByRole('heading', { level: 2, name: second.name });
     expect(await screen.findByLabelText(/Making-of notes/)).toHaveValue('Example second story');
+    // The festival packet card starts folded and reads the packet only once opened.
+    expect(getMusicVideoFestivalPacket).not.toHaveBeenCalledWith(second.id, expect.anything());
+    fireEvent.click(screen.getByRole('button', { name: /Festival packet/ }));
     await waitFor(() => expect(getMusicVideoFestivalPacket).toHaveBeenLastCalledWith(second.id, { silent: true }));
     expect(screen.getByLabelText(/Full video URL/)).toHaveValue('https://example.com/second');
     fireEvent.click(screen.getByRole('button', { name: 'Draft copy' }));

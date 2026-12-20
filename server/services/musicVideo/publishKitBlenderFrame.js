@@ -1,3 +1,4 @@
+// Picks the clean current Blender shot frame at a song time for the publishing kit, falling back to the master.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { blenderShotFrameRange } from '../../lib/musicVideo/musicVideoBlender.js';

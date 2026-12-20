@@ -1,4 +1,3 @@
-import { normalizeMusicVideoGrade } from '../../lib/musicVideo/musicVideoGrade.js';
 /**
  * Music Video — composition manifest + deterministic typography (#8984, part of #8966).
  *
@@ -16,6 +15,7 @@ import { normalizeMusicVideoGrade } from '../../lib/musicVideo/musicVideoGrade.j
  * HTML composition (see services/htmlComposition/browser.js) that
  * compositionRender.js captures into transparent overlay clips.
  */
+import { normalizeMusicVideoGrade } from '../../lib/musicVideo/musicVideoGrade.js';
 
 import { randomUUID } from 'crypto';
 import { trimTo } from '../../lib/textUtils.js';

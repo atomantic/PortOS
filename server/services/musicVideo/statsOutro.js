@@ -1,4 +1,6 @@
 /**
+ * Music Video — the ending after the song (cutting room floor, then credits): the floor's tally and the render pass that appends it.
+ *
  * Music Video — the ending after the song (lib/musicVideo/musicVideoEnding.js: the
  * cutting room floor, then the film credits, each optional): the floor's tally
  * read from the project's records, and the final-render pass that appends the

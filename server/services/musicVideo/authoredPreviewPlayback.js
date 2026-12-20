@@ -1,3 +1,4 @@
+// Reads an authored preview's opt-in playback declaration and binds it to a project's scenes.
 import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';

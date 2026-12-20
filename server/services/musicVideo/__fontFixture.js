@@ -1,7 +1,9 @@
 /**
  * Tiny font files for tests (#10345): a `name` table wrapped in a bare sfnt or
- * WOFF2 container. Enough for the family-name reader and the upload path; they
- * carry no glyphs, so nothing renders from them (the suites fake the renderer).
+ * WOFF2 container.
+ *
+ * Enough for the family-name reader and the upload path; they carry no glyphs, so nothing renders
+ * from them (the suites fake the renderer).
  */
 import { brotliCompressSync } from 'zlib';
 

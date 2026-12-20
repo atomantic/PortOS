@@ -140,7 +140,7 @@ export async function planShotSegments(project, options) {
   const { ffmpeg, audioPath, clips, coldOpen, audioDurationSec, soundBed, aspect } = await planMusicVideoRender(project, options);
   const grade = project.composition?.grade;
   const beats = project.audioAnalysis?.beats;
-  const common = { audioDurationSec, frameGrid: true, grade, beats, aspect };
+  const common = { audioDurationSec, grade, beats, aspect };
   const full = buildMusicVideoFfmpegArgs(clips, audioPath, join(tmpdir(), 'portos-segment-plan.mp4'), common);
   const { sections, totalDuration, canonW: width, canonH: height, fps, voices } = full;
   const { cues, style } = projectTypographyPlan(project, clips, sections, totalDuration);
@@ -207,7 +207,7 @@ export async function planShotSegments(project, options) {
  * what each shot sounds like (coldOpen.js), mixed when the cut is stitched.
  */
 async function planColdOpenSegments(project, coldOpen, { dir, width, height, fps, grade, aspect, tagFilter }) {
-  const common = { frameGrid: true, grade, aspect, canvas: { width, height, fps } };
+  const common = { grade, aspect, canvas: { width, height, fps } };
   const full = buildMusicVideoFfmpegArgs(coldOpen.clips, null, join(tmpdir(), 'portos-cold-open-plan.mp4'), common);
   const leadSec = full.sections.reduce((end, section) => Math.max(end, section.endSec), 0);
   const scenes = new Map((project.scenes || []).map((scene) => [scene.sceneId, scene]));

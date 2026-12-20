@@ -1,8 +1,9 @@
 /**
- * The filled-tab lifecycle shared by publish drafts and Making-Of X drafts. Each
- * draft owns a dedicated PortOS Browser tab, which outlives its CDP session: a
- * detached draft finds its tab again by Chromium target id, and a replacement
- * fill or a discard closes it inside the shared browser queue.
+ * The filled-tab lifecycle shared by publish drafts and Making-Of X drafts.
+ *
+ * Each draft owns a dedicated PortOS Browser tab, which outlives its CDP session: a detached draft
+ * finds its tab again by Chromium target id, and a replacement fill or a discard closes it inside
+ * the shared browser queue.
  */
 import { randomUUID } from 'node:crypto';
 import { browserOperationInProgress, connectPortosBrowser, pageTargetId, serializeBrowserOperation } from './browser.js';

@@ -1,4 +1,3 @@
-import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 /**
  * Music Video — publishing kit (#9281).
  *
@@ -13,6 +12,7 @@ import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
  * composition lays itself out at that frame; the copy is ONE user-triggered
  * LLM call (AI Provider Usage Policy) and every field stays editable afterwards.
  */
+import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 import { randomUUID } from 'crypto';
 import { existsSync } from 'fs';
 import { copyFile, unlink, writeFile } from 'fs/promises';

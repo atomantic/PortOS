@@ -1,4 +1,6 @@
 /**
+ * Music Video — server-owned production run (#9066): the orchestrator that advances the run's next step until it must wait.
+ *
  * Music Video — server-owned production run (#9066): the orchestrator over the
  * pure checkpoint in production.js, the pool rules in productionPool.js and
  * the browserless scene lanes in productionDispatch.js.

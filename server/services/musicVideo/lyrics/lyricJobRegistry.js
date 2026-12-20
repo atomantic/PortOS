@@ -1,3 +1,4 @@
+// Tracks running lyric alignment and verification jobs per project so the two never overlap.
 import { trackedRenderMap } from '../../renderActivity.js';
 
 const link = projectId => `/music-video/${encodeURIComponent(projectId)}`;

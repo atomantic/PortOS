@@ -1,3 +1,4 @@
+// DCP readiness checks: locates the DCP tools and inspects a project's source for problems before a build.
 import { access, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { constants, createReadStream } from 'node:fs';

@@ -65,7 +65,7 @@ function Inspection({ report }) {
   </div>;
 }
 
-export default function OtioExportPanel({ projectId, cardId = 'otio' }) {
+export default function OtioExportPanel({ projectId, cardId = 'otio', defaultOpen = true }) {
   const [report, setReport] = useState(null);
   const jobId = useSyncExternalStore(subscribe, () => jobs.get(projectId) ?? safeReadSession(jobKey(projectId)));
   const [pending, setPending] = useState(null);
@@ -116,7 +116,7 @@ export default function OtioExportPanel({ projectId, cardId = 'otio' }) {
     }
   }
 
-  return <PublishCard projectId={projectId} cardId={cardId} label="Export editable cut (OTIO)" icon={Film}>
+  return <PublishCard projectId={projectId} cardId={cardId} label="Export editable cut (OTIO)" icon={Film} defaultOpen={defaultOpen} lazy>
     <p>Download the rough cut, its local media, and a stereo song master. Unzip the package and open <code>content.otio</code> in your editor.</p>
     <button type="button" className={button} disabled={!!pending || active} onClick={check}>
       {pending === 'check' ? 'Checking…' : report ? 'Check cut again' : 'Check editable cut'}

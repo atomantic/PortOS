@@ -237,7 +237,7 @@ describe('beatSnapClips', () => {
     const { totalDuration, args } = buildMusicVideoFfmpegArgs(clips, '/music/example.wav', '/out.mp4', { audioDurationSec: 20 });
     expect(totalDuration).toBe(12);
     const filters = args[args.indexOf('-filter_complex') + 1];
-    for (const shot of shots) expect(filters).toContain(`trim=start=0:end=${shot.endSec - shot.startSec}`);
+    for (const shot of shots) expect(filters).toContain(`trim=end_frame=${Math.round((shot.endSec - shot.startSec) * 24)}`);
   });
 
   it('returns clips unchanged when there is no beat grid', () => {
@@ -503,7 +503,8 @@ describe('resolveSceneClips', () => {
     expect(snapped.outSec).toBeCloseTo(3.275, 9);
     const { args } = buildMusicVideoFfmpegArgs([snapped], '/music/song.wav', '/o.mp4');
     const fc = args[args.indexOf('-filter_complex') + 1];
-    expect(fc).toContain('trim=start=1.775:end=3.275');
+    // 1.775s and 3.275s at 24 fps: start frame 43 (rounded), 36 frames long.
+    expect(fc).toContain('trim=start_frame=43:end_frame=79');
     expect(args).not.toContain('-stream_loop');
   });
 });
@@ -593,7 +594,7 @@ describe('partial-board production pilot rendering (#9351)', () => {
     const projected = productionPilotRenderProject(project, 'pilot');
     const plan = await planMusicVideoRender(projected);
     const excerpt = buildMusicVideoFfmpegArgs(plan.clips, plan.audioPath, '/out.mp4',
-      { audioDurationSec: 20, frameGrid: plan.composed, excerpt: { startSec: 10, endSec: 15 } });
+      { audioDurationSec: 20, excerpt: { startSec: 10, endSec: 15 } });
     expect(excerpt.totalDuration).toBe(5);
     expect(excerpt.sections).toEqual([{ sceneId: 'pilot', layer: 'footage', startSec: 0, endSec: 5 }]);
     const graph = excerpt.args[excerpt.args.indexOf('-filter_complex') + 1];

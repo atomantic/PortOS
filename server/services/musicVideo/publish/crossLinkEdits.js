@@ -1,9 +1,10 @@
 /**
  * Backfill cross-links: open a post that is already up and add the links to
- * the release's posts made after it. Each prepare() fills a form in its own
- * tab and stops there: the director reviews it and presses Save (YouTube,
- * Suno), Reply (X, Stacker News) or Enter (a Facebook comment). PortOS never
- * saves, posts or deletes.
+ * the release's posts made after it.
+ *
+ * Each prepare() fills a form in its own tab and stops there: the director reviews it and presses
+ * Save (YouTube, Suno), Reply (X, Stacker News) or Enter (a Facebook comment). PortOS never saves,
+ * posts or deletes.
  *
  * `row` is one `crossLinkBackfill()` entry: `{ target, url, missing, text }`,
  * `text` being the `Label: url` lines to add.

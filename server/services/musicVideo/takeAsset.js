@@ -1,3 +1,4 @@
+// Checks that a take's image or clip already exists in this install's media stores.
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { getHistoryItem } from '../videoGen/history.js';
 

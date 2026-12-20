@@ -1,4 +1,6 @@
 /**
+ * Music Video festival variants: per-festival lines, the variant render and publishing a variant's render to a submission destination.
+ *
  * Music Video festival variants: the per-festival lines on the project, the
  * variant render (renderMusicVideoVariant beside the master final), and
  * publishing a variant's render to a festival submission destination.

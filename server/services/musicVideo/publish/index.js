@@ -1,5 +1,6 @@
 /**
  * Prepare external platform drafts for manual review and publication.
+ *
  * Draft preparation requires an existing authenticated session, including agents.
  * PortOS never submits a draft; the operator publishes in the destination
  * platform. Where a platform lands the filled tab on the new post's own page,

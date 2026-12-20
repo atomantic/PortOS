@@ -1,8 +1,9 @@
 /**
  * Substack adapter: a newsletter post on the director's publication with the
- * full video embedded at the top, then the title, subtitle and body. Substack
- * turns a YouTube link pasted on its own line into a video embed; when it does
- * not, the link stays in the post as plain text, and the summary says which.
+ * full video embedded at the top, then the title, subtitle and body.
+ *
+ * Substack turns a YouTube link pasted on its own line into a video embed; when it does not, the
+ * link stays in the post as plain text, and the summary says which.
  *
  * Substack saves a post as a draft in the publication the moment it is typed
  * into, so a filled draft also appears under the publication's Drafts. PortOS

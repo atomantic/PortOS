@@ -1,13 +1,13 @@
 /**
  * Music Video cover art: one square image for the song's release (Spotify via
- * DistroKid, Suno). A photo or still, cropped square, with the title and the
- * artist set by code from the song's own cover design: where the title sits,
- * its typeface, weight, case, spacing and colors, and what sits behind it.
- * Each song gets its own design (coverArt.js drafts it from the song); this
- * module only renders one: the layout itself is lib/musicVideo/musicVideoCoverOverlay.js
- * (shared with the client's live Lettering preview), and this adds the
- * measuring and the sharp composite. Lettering is set here rather than drawn
- * by an image model, so it stays crisp.
+ * DistroKid, Suno).
+ *
+ * A photo or still, cropped square, with the title and the artist set by code from the song's own
+ * cover design: where the title sits, its typeface, weight, case, spacing and colors, and what sits
+ * behind it. Each song gets its own design (coverArt.js drafts it from the song); this module only
+ * renders one: the layout itself is lib/musicVideo/musicVideoCoverOverlay.js (shared with the
+ * client's live Lettering preview), and this adds the measuring and the sharp composite. Lettering
+ * is set here rather than drawn by an image model, so it stays crisp.
  *
  * Pure apart from the files it reads and writes; `sharp` is loaded lazily so
  * the many suites that reach the publish services never pay for it.

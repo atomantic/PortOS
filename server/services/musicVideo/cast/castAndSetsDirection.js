@@ -1,6 +1,3 @@
-import { activeMusicVideoSubjects } from '../../../lib/musicVideo/musicVideoCastSelection.js';
-import { midiSongSummary, midiWindowFacts } from '../../../lib/musicVideo/musicVideoMidiDigest.js';
-import { musicVideoAllowsMedia } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 /**
  * Music Video — Cast & Sets creative direction (pure): the LLM prompt, the
  * response parser and the absent-vs-empty merge.
@@ -40,6 +37,9 @@ import { musicVideoAllowsMedia } from '../../../lib/musicVideo/musicVideoMediaPo
  * a key the model left out keeps the current value; a key present with an
  * empty value is an intentional clear (for the optional fields that allow it).
  */
+import { activeMusicVideoSubjects } from '../../../lib/musicVideo/musicVideoCastSelection.js';
+import { midiSongSummary, midiWindowFacts } from '../../../lib/musicVideo/musicVideoMidiDigest.js';
+import { musicVideoAllowsMedia } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 
 import { createHash } from 'crypto';
 import { z } from '../../../lib/schema/index.js';

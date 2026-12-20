@@ -1,5 +1,6 @@
-import { shotImageTreatment } from '../../lib/musicVideo/musicVideoImageTreatments.js';
 /**
+ * Music Video sequence takes (#16128): render a director-picked run of 2-6 consecutive shots as one hosted reference-to-video take.
+ *
  * Music Video sequence takes (#16128): render a director-picked run of 2-6
  * consecutive shots as ONE hosted reference-to-video take. `dryRun` returns the
  * exact prompt, references, length and price without sending anything; the
@@ -9,6 +10,7 @@ import { shotImageTreatment } from '../../lib/musicVideo/musicVideoImageTreatmen
  * The preview and the submit build the request with the same code, so what the
  * board shows is what is sent.
  */
+import { shotImageTreatment } from '../../lib/musicVideo/musicVideoImageTreatments.js';
 
 import { basename } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';

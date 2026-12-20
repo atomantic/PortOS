@@ -1,4 +1,6 @@
 /**
+ * What a Blender film's assembly paints over the joined shots: color grade, fades and each scene's timed cut effects. Pure.
+ *
  * What a Blender film's assembly paints over the joined shots, as the footage
  * encoder does at the same point: the project's color grade, fades through
  * black on the cuts, and the timed effects each Board scene sets on its cuts

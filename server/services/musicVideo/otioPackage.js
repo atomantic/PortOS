@@ -52,7 +52,7 @@ async function bakeSegment(segment, output, plan, dir, signal) {
       Object.assign(picture, { layer: 'still', imagePath: card, move: 'hold' });
     }
     const args = buildMusicVideoFfmpegArgs([{ ...picture, outSec: clip.inSec + frames / fps }], null, output, {
-      frameGrid: true, canvas, grade, segment: { index: 0, tagFilter },
+      canvas, grade, segment: { index: 0, tagFilter },
     }).args;
     await encode(plan.ffmpeg, args, dir, signal, segment.label.toLowerCase());
     if (await probeFrameCount(output) !== frames) {

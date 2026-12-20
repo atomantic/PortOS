@@ -1,3 +1,4 @@
+// Checks each shot's frame and clip reference picks for missing or unusable images, with the director's dismissals.
 import { createHash } from 'node:crypto';
 import { activeMusicVideoSubjects, isIncludedShotReference, musicVideoReferenceSubjectIds } from '../../../lib/musicVideo/musicVideoCastSelection.js';
 import { listPickableImages } from '../../../lib/catalog/catalogMediaLibrary.js';

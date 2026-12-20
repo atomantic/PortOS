@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import PublishCard from './PublishCard.jsx';
+import { findFoldedAnchorHost, openAnchorHost } from '../../../lib/unfoldToAnchor.js';
 
 const card = (props = {}) => (
   <PublishCard projectId="mv-1" cardId="assets" label="Release assets" summary="Built" {...props}>
@@ -39,5 +40,35 @@ describe('PublishCard', () => {
     render(card({ actions: <button type="button">Rebuild kit</button> }));
     fireEvent.click(screen.getByRole('button', { name: /Release assets/ }));
     expect(screen.getByRole('button', { name: 'Rebuild kit' })).toBeInTheDocument();
+  });
+
+  it('renders a lazy card body on first open, keeps it mounted after, and still exposes its own body id while folded', () => {
+    render(card({ defaultOpen: false, lazy: true }));
+    const toggle = screen.getByRole('button', { name: /Release assets/ });
+    expect(screen.queryByText('Card body')).toBeNull();
+    expect(document.getElementById('mv-publish-card-assets')).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByText('Card body')).toBeVisible();
+    fireEvent.click(toggle);
+    expect(screen.getByText('Card body')).not.toBeVisible();
+  });
+
+  it('renders a lazy card that was remembered open straight away', () => {
+    const { unmount } = render(card({ defaultOpen: false, lazy: true }));
+    fireEvent.click(screen.getByRole('button', { name: /Release assets/ }));
+    unmount();
+    render(card({ defaultOpen: false, lazy: true }));
+    expect(screen.getByText('Card body')).toBeVisible();
+  });
+
+  it('opens a folded lazy card for an anchor that only exists inside its body', () => {
+    render(card({ defaultOpen: false, lazy: true, anchors: ['mv-example-anchor'] }));
+    const host = findFoldedAnchorHost('mv-example-anchor');
+    expect(host).not.toBeNull();
+    expect(document.getElementById('mv-example-anchor')).toBeNull();
+    act(() => openAnchorHost(host));
+    expect(screen.getByText('Card body')).toBeVisible();
+    act(() => openAnchorHost(host)); // already open: does not fold it again
+    expect(screen.getByText('Card body')).toBeVisible();
   });
 });

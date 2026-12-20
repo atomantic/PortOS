@@ -1,3 +1,5 @@
+// Keeps a music video's catalog links in step with the subjects it cast from Casting, Environments and Objects.
+//
 // Keeps a music video's catalog links (catalog_ingredient_refs, ref_kind
 // 'music-video') in step with the subjects it cast from Casting, Environments
 // and Objects, so a catalog record shows which videos use it. The subjects keep

@@ -1,7 +1,8 @@
 /**
- * Music Video: the terminal project write of a final render (#15154). A render
- * planned on the old song must not mark the project complete, so every terminal
- * write runs `settleMusicVideoRender` inside the project mutation.
+ * Music Video: the terminal project write of a final render (#15154).
+ *
+ * A render planned on the old song must not mark the project complete, so every terminal write runs
+ * `settleMusicVideoRender` inside the project mutation.
  */
 import { audioRevisionOf } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { applyProjectPatch } from './projectsLogic.js';

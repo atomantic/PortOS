@@ -41,6 +41,15 @@ describe.skipIf(!available)('shot download with real media', () => {
       expect(crossings).toBeLessThan(480);
     } finally { await output.cleanup(); }
   });
+  it('cuts the video to a whole number of frames on the frame grid, not to the shot span in seconds', async () => {
+    // 1.01s at 24 fps is 24.24 frames; the frame grid rounds the cut to 24, where a seconds trim would keep 25.
+    state.project = { uploadedAudioFilename: 'song.wav', scenes: [{ sceneId: 's', startSec: 0.5, endSec: 1.51, videoHistoryId: 'clip', loop: false }] };
+    const output = await renderShotDownload('p', 's');
+    try {
+      const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'json', output.path]));
+      expect(Number(probe.streams[0].nb_read_frames)).toBe(24);
+    } finally { await output.cleanup(); }
+  });
   it('resolves a return into its source take and shortens a non-looping source', async () => {
     state.project = { uploadedAudioFilename: 'song.wav', scenes: [
       { sceneId: 'owner', startSec: 0, endSec: 1, videoHistoryId: 'clip' },

@@ -1,4 +1,6 @@
 /**
+ * Mirrors a Blender film's shots onto the project's Board scenes, one scene per shot.
+ *
  * Mirrors a Blender film's shots onto the project's Board scenes, one scene
  * per shot, so the storyboard, the beat timeline, lyric anchors and the
  * production review read the film without knowing it is made in Blender.

@@ -1,9 +1,10 @@
 /**
  * Held non-lexical lines ("Ooh, ooh", "Ah, ah") defeat CTC: with no consonants
  * to anchor on, the aligner squeezes them into a fraction of a second beside a
- * neighbouring line (#15528). After the CTC pass, each run of vocable-only
- * cues is re-spread over the voiced stem regions between its confident
- * neighbours, and those words are marked `interpolated` (estimated).
+ * neighbouring line (#15528).
+ *
+ * After the CTC pass, each run of vocable-only cues is re-spread over the voiced stem regions
+ * between its confident neighbours, and those words are marked `interpolated` (estimated).
  */
 
 import { detectVocalPhrases } from './lyricAlignCore.js';

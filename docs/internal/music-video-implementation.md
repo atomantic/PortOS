@@ -7,6 +7,8 @@ The [project schema](../../server/lib/musicVideo/musicVideoValidation.js),
 [API router](../../server/routes/musicVideo/index.js) define supported fields and
 operations. See [agent API access](../AGENT_API_KEY.md) for session setup.
 
+An outside agent drives a footage project stage by stage with the [portos-music-video skill](../../.agents/skills/portos-music-video/SKILL.md), and a Blender film with the [Blender skill](../../.agents/skills/portos-music-video-blender/SKILL.md).
+
 ## Autonomous production
 
 `POST /api/music-video/autonomous` starts a run and returns `202 { project, run }`.

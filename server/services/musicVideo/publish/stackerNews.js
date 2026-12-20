@@ -1,8 +1,10 @@
 /**
  * Stacker News adapter (#9282): a link post in a territory (10 sats in ~art),
  * the body in the post's "context" editor, and the optional first comment
- * (for example the starter prompt) posted as a reply. The url field is read
- * back after the body is written, because a stray keystroke once landed in it.
+ * (for example the starter prompt) posted as a reply.
+ *
+ * The url field is read back after the body is written, because a stray keystroke once landed in
+ * it.
  */
 import { PUBLISH_STEP_TIMEOUT_MS as T, landedOnPost, loginRequired, pasteText, step } from './browser.js';
 

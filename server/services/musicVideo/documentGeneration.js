@@ -1,5 +1,3 @@
-import { musicVideoMediaMode, musicVideoDocumentRenderer, assertMusicVideoMediaSelections } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
-import { assertProductionApproval } from './productionReview.js';
 /**
  * User-triggered mixed-media document authoring. No provider runs on read or boot.
  *
@@ -7,6 +5,8 @@ import { assertProductionApproval } from './productionReview.js';
  * federated, excluded from backup by `/cache/`. One checkpoint per unfinished authoring attempt, keyed
  * on basis/prompt/provider/document pointers so edits replace it; publication removes it, absent is empty.
  */
+import { musicVideoMediaMode, musicVideoDocumentRenderer, assertMusicVideoMediaSelections } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
+import { assertProductionApproval } from './productionReview.js';
 import { generatedDocumentFiles } from './generatedDocumentFiles.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';

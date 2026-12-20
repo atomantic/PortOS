@@ -1,5 +1,3 @@
-import { normalizeTitleCard, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
-
 /**
  * Music Video — choosing the video frames worth a YouTube thumbnail.
  *
@@ -7,6 +5,7 @@ import { normalizeTitleCard, titleCardWindows } from '../../lib/musicVideo/music
  * from the image alone, and keeps the best frame of each shot, best first.
  * Pure apart from reading the frames; `sharp` is loaded lazily.
  */
+import { normalizeTitleCard, titleCardWindows } from '../../lib/musicVideo/musicVideoTitleCard.js';
 
 const MAX_THUMBNAILS = 6;
 // Frames looked at to find those six: two per shot, spread across the song.

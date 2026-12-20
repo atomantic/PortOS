@@ -1,3 +1,4 @@
+// Keeps music video subject descriptions in step with their linked catalog records, falling back to the stored snapshot.
 import { ServerError } from '../../lib/errorHandler.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from '../../lib/musicVideo/musicVideoSubjectLimits.js';
 
