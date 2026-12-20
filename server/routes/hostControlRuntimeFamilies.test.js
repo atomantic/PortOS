@@ -151,6 +151,14 @@ vi.mock('../services/modelAbuseGuardCandidate.js', () => ({
   removeModelAbuseGuardCandidate: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock('../services/modelAbuseGuardShadow.js', () => ({ readModelAbuseGuardShadowStats: vi.fn(async () => ({ sources: [] })) }));
+vi.mock('../services/voice/conversationalGemmaAccess.js', () => ({
+  checkConversationalGemmaAccess: vi.fn(async () => ({ status: 'ready' })),
+}));
+vi.mock('../services/voice/conversationalGemmaSetup.js', () => ({
+  getConversationalGemmaSetupStatus: vi.fn(async () => ({ state: 'idle' })),
+  startConversationalGemmaSetup: vi.fn(async () => ({ state: 'running' })),
+  cancelConversationalGemmaSetup: vi.fn(async () => ({ state: 'cancelled' })),
+}));
 vi.mock('../services/layaMlxWorker.js', () => ({
   stopLayaWorker: vi.fn(() => true),
 }));
@@ -243,7 +251,9 @@ import { adoptEmbeddingHead, discardEmbeddingHead } from '../services/embeddingH
 import { deleteDecisionExamples } from '../services/decisionExamples.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { stopLayaWorker } from '../services/layaMlxWorker.js';
-import { installModelAbuseGuardCandidate, removeModelAbuseGuardCandidate } from '../services/modelAbuseGuardCandidate.js';
+import { getModelAbuseGuardCandidateStatus, installModelAbuseGuardCandidate, removeModelAbuseGuardCandidate } from '../services/modelAbuseGuardCandidate.js';
+import { checkConversationalGemmaAccess } from '../services/voice/conversationalGemmaAccess.js';
+import { cancelConversationalGemmaSetup, getConversationalGemmaSetupStatus, startConversationalGemmaSetup } from '../services/voice/conversationalGemmaSetup.js';
 import { decideAdHoc } from '../services/adHocDecision.js';
 import { runLocalLlmTest } from '../services/localLlmPlayground.js';
 import { runCapabilityTest } from '../services/modelCapabilityTests.js';
@@ -276,6 +286,10 @@ const embeddingHeadWrites = [
 const decide = ['post', '/api/local-llm/decide', { premise: 'Synthetic text.', question: 'Is this a question?', options: ['yes', 'no'] }, decideAdHoc];
 const candidateInstall = ['post', '/api/local-llm/security-guard/candidate/install', {}, installModelAbuseGuardCandidate];
 const candidateRemoval = ['delete', '/api/local-llm/security-guard/candidate', undefined, removeModelAbuseGuardCandidate];
+const gemmaAccess = ['post', '/api/local-llm/conversational-gemma/access', {}, checkConversationalGemmaAccess];
+const gemmaSetup = ['post', '/api/local-llm/conversational-gemma/setup', {}, startConversationalGemmaSetup];
+const gemmaCancel = ['post', '/api/local-llm/conversational-gemma/cancel', {}, cancelConversationalGemmaSetup];
+const gemmaStatus = ['get', '/api/local-llm/conversational-gemma/status', undefined, getConversationalGemmaSetupStatus];
 const writes = [
   candidateInstall,
   candidateRemoval,
@@ -296,6 +310,9 @@ const writes = [
   ['post', '/api/local-llm/install-backend', { backend: 'ollama' }, installBackend],
   ['post', '/api/local-llm/assessments/agent-benchmark', { backend: 'ollama', modelId: 'example-model' }, runOpenCodeAgentBenchmark],
   ['put', '/api/local-llm/jev/policy', { scopeAdherenceEnabled: false }, updateSettingsWith],
+  gemmaAccess,
+  gemmaSetup,
+  gemmaCancel,
 ];
 
 describe('operator authority for browser, harness and local-runtime management', () => {
@@ -336,12 +353,21 @@ describe('operator authority for browser, harness and local-runtime management',
     // Installing the shadow guard candidate downloads over a gigabyte onto the host; removing it deletes that.
     await expectRemoteRefusal(mounts, candidateInstall);
     await expectRemoteRefusal(mounts, candidateRemoval);
+    // Access probing spends the stored Hugging Face token; setup installs and converts a model on the host.
+    await expectRemoteRefusal(mounts, gemmaAccess);
+    await expectRemoteRefusal(mounts, gemmaSetup);
+    await expectRemoteRefusal(mounts, gemmaCancel);
+  });
+
+  it('refuses a remote Conversational Gemma status read, which probes host disk and binaries', async () => {
+    await expectRemoteRefusal(mounts, gemmaStatus);
   });
 
   it('preserves local and delegated-agent runtime management and inference', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ...writes.map(([method, path, body, effect]) => [method, path, body, effect, 200]),
       [...codingTrialsStart, 202],
+      [...gemmaStatus, 200],
       ['post', '/api/local-llm/install', { backend: 'ollama', modelId: 'example-model' }, installModel, 200],
       ['post', '/api/local-llm/test/stream', { backend: 'ollama', modelId: 'example-model', prompt: 'Example' }, runLocalLlmTest, 200],
     ] });
@@ -353,6 +379,8 @@ describe('operator authority for browser, harness and local-runtime management',
       expect((await callRoute(app, ['get', path])).status, path).toBe(200);
     }
     expect(listHarnesses).toHaveBeenCalledExactlyOnceWith({ fresh: false });
+    // A remote read must reuse the cached probe instead of spawning a fresh one per request (#24184).
+    expect(getModelAbuseGuardCandidateStatus).toHaveBeenCalledExactlyOnceWith({ reuseProbe: true });
   });
 
   it('requires host control for a forced harness refresh', async () => {

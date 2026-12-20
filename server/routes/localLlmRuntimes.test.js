@@ -345,6 +345,7 @@ it.each([
   ['slotstream', slotstream.getSlotstreamServerStatus],
   ['splash', getSplashRuntimeStatus],
   ['mkserve', mkserve.getMkserveRuntimeStatus],
+  ['omlx', omlx.getOmlxRuntimeStatus],
 ])('GET /%s/status includes runtime logs for operator sessions only', async (runtime, readStatus) => {
   const status = { installed: true, recentLogs: [] };
   const withLogs = { ...status, recentLogs: ['fixture output'] };
@@ -828,6 +829,27 @@ it('validates and saves the Splash context only while the runtime is idle', asyn
   expect(response.status).toBe(200);
   expect(response.body).toEqual(result);
   expect(splash.saveSplashContextWindow).toHaveBeenCalledExactlyOnceWith(contextWindow);
+});
+
+it('refuses a Splash model change while a Splash operation is running, without saving it', async () => {
+  const { post, put } = makeApp();
+  const work = Promise.withResolvers();
+  splash.installSplashRuntime.mockReturnValue(work.promise);
+  try {
+    expect((await post('splash/install')).status).toBe(202);
+    const blocked = await put('splash/model', { model: 'qwen4-35b-a3b' });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toBe('Splash already has an operation in progress.');
+    expect(splash.saveSplashModel).not.toHaveBeenCalled();
+  } finally {
+    work.resolve();
+  }
+
+  const result = { selectedModel: 'qwen4-35b-a3b', preparedModels: [], selectedModelPrepared: false };
+  splash.saveSplashModel.mockResolvedValue(result);
+  const response = await put('splash/model', { model: 'qwen4-35b-a3b' });
+  expect(response.status).toBe(200);
+  expect(splash.saveSplashModel).toHaveBeenCalledExactlyOnceWith('qwen4-35b-a3b');
 });
 
 it('saves only a reviewed Splash model choice', async () => {
