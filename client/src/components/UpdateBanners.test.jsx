@@ -12,6 +12,7 @@ vi.mock('../services/socket', () => ({
     on: (event, fn) => { handlers.set(event, fn); },
     off: (event, fn) => { if (handlers.get(event) === fn) handlers.delete(event); },
   },
+  onSocketReconnect: () => () => {},
 }));
 
 const getUpdateStatus = vi.fn();
