@@ -156,7 +156,7 @@ describe('pure helper filters', () => {
       { name: 'node@22', kind: 'formula', risk: 'safe' },
       { name: 'pm2', kind: 'formula', risk: 'safe' },
     ];
-    expect(selectSafeHomebrewFormulae(packages)).toEqual(['jq', 'ripgrep']);
+    expect(selectSafeHomebrewFormulae([...packages, { name: 'ignored', kind: 'formula', risk: 'safe', ignored: true }])).toEqual(['jq', 'ripgrep']);
   });
 
   it('identifies repairable Homebrew fallout (pgvector and pyenv Python only)', () => {

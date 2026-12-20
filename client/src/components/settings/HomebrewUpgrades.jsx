@@ -7,6 +7,7 @@ import {
   getHomebrewStatus,
   holdHomebrewPackages,
   repairHomebrewFallout,
+  setHomebrewIgnored,
   upgradeHomebrewPackages,
 } from '../../services/apiSystem.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
@@ -24,8 +25,10 @@ const RISKS = {
   safe: { label: 'Safe', tone: 'success' },
   pinned: { label: 'Held', tone: 'note' },
 };
-// Breaking upgrades start unticked; everything else is repaired after if needed.
-const preselected = (packages) => new Set(packages.filter((pkg) => pkg.risk === 'safe' || pkg.risk === 'caution').map((pkg) => pkg.name));
+const keyFor = ({ kind, name }) => `${kind}:${name}`;
+const selectable = pkg => !pkg.ignored && pkg.risk !== 'pinned';
+// Breaking upgrades start unticked; everything else eligible is checked by default.
+const preselected = packages => new Set(packages.filter(pkg => !pkg.ignored && (pkg.risk === 'safe' || pkg.risk === 'caution')).map(keyFor));
 
 const LOG_LINES = 6;
 const LOG_KEEP = 200;
@@ -33,7 +36,7 @@ const buttonClass = 'inline-flex min-h-[36px] items-center gap-1.5 rounded borde
 const secondaryButton = `${buttonClass} border-port-border text-gray-300 hover:border-port-accent hover:text-white`;
 const primaryButton = `${buttonClass} border-port-accent/40 bg-port-accent/10 text-port-accent hover:bg-port-accent/20`;
 
-function PackageRow({ pkg, checked, disabled, onToggle, onHold }) {
+function PackageRow({ pkg, checked, disabled, onToggle, onHold, onIgnore }) {
   const risk = RISKS[pkg.risk] || RISKS.safe;
   const holdable = pkg.kind === 'formula' && pkg.risk !== 'safe';
   const id = `brew-${pkg.kind}-${pkg.name}`;
@@ -44,27 +47,35 @@ function PackageRow({ pkg, checked, disabled, onToggle, onHold }) {
         type="checkbox"
         className="mt-1 h-4 w-4 shrink-0 accent-port-accent"
         checked={checked}
-        disabled={disabled || pkg.risk === 'pinned'}
-        onChange={() => onToggle(pkg.name)}
+        disabled={disabled || !selectable(pkg)}
+        onChange={() => onToggle(keyFor(pkg))}
       />
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={id} className="text-sm font-medium text-white break-all">{pkg.name}</label>
           {pkg.kind === 'cask' && <span className="text-xs text-gray-500">app</span>}
           <Pill tone={risk.tone} size="xs">{risk.label}</Pill>
+          {pkg.ignored && <Pill tone="note" size="xs">Ignored</Pill>}
           <span className="font-mono text-xs text-gray-300">
             {pkg.installed || '—'} <span className="text-gray-500">→</span> <span className="text-port-accent">{pkg.current}</span>
           </span>
         </div>
         {pkg.reasons.map((reason) => <p key={reason} className="text-xs text-gray-400 break-words">{reason}</p>)}
       </div>
-      {holdable && (
-        <button type="button" onClick={() => onHold(pkg)} disabled={disabled} className={`${secondaryButton} h-fit shrink-0`}
-          title={pkg.risk === 'pinned' ? 'brew unpin: allow upgrades again' : 'brew pin: Homebrew skips it, also in a terminal'}>
-          {pkg.risk === 'pinned' ? <Unlock size={13} /> : <Lock size={13} />}
-          {pkg.risk === 'pinned' ? 'Release' : 'Hold'}
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <button type="button" onClick={() => onIgnore(pkg)} disabled={disabled} className={secondaryButton}
+          aria-label={`${pkg.ignored ? 'Stop ignoring' : 'Ignore'} ${pkg.name}`}
+          title="Skip this package in PortOS; doesn’t change Homebrew itself">
+          {pkg.ignored ? 'Stop ignoring' : 'Ignore'}
         </button>
-      )}
+        {holdable && (
+          <button type="button" onClick={() => onHold(pkg)} disabled={disabled} className={`${secondaryButton} h-fit shrink-0`}
+            title={pkg.risk === 'pinned' ? 'brew unpin: allow upgrades again' : 'brew pin: Homebrew skips it, also in a terminal'}>
+            {pkg.risk === 'pinned' ? <Unlock size={13} /> : <Lock size={13} />}
+            {pkg.risk === 'pinned' ? 'Release' : 'Hold'}
+          </button>
+        )}
+      </div>
     </li>
   );
 }
@@ -78,6 +89,7 @@ function PackageRow({ pkg, checked, disabled, onToggle, onHold }) {
 export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onActivity }) {
   const { data, refetch, updateData } = useSocketResource(readStatus, { events: EVENTS });
   const [selected, setSelected] = useState(null);
+  const [savingIgnore, setSavingIgnore] = useState(false);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
   const [liveLines, setLiveLines] = useState([]);
@@ -100,16 +112,17 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
 
   const packages = data?.packages || [];
   const checkRef = useRef(async () => {});
+  const actionableCount = packages.filter(selectable).length;
   useEffect(() => {
-    onActivity?.({ outdated: data?.supported ? packages.length : 0, checking });
-  }, [data, packages.length, checking, onActivity]);
+    onActivity?.({ outdated: data?.supported ? actionableCount : 0, checking: checking || savingIgnore });
+  }, [data?.supported, actionableCount, checking, savingIgnore, onActivity]);
   useEffect(() => {
     if (!refreshNonce || !data?.supported) return;
     checkRef.current();
   }, [refreshNonce, data?.supported]);
   // The selection follows the list until the owner changes it.
   const chosen = selected ?? preselected(packages);
-  const chosenNames = packages.filter((pkg) => chosen.has(pkg.name) && pkg.risk !== 'pinned').map((pkg) => pkg.name);
+  const chosenNames = [...new Set(packages.filter(pkg => chosen.has(keyFor(pkg)) && selectable(pkg)).map(pkg => pkg.name))];
 
   if (!data?.supported) return null;
 
@@ -139,7 +152,7 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
   };
   checkRef.current = checkNow;
 
-  const selectSafe = () => setSelected(new Set(packages.filter((pkg) => pkg.risk === 'safe').map((pkg) => pkg.name)));
+  const selectSafe = () => setSelected(new Set(packages.filter(pkg => pkg.risk === 'safe' && !pkg.ignored).map(keyFor)));
   const breakingNames = packages.filter((pkg) => pkg.risk === 'breaking' && pkg.kind === 'formula').map((pkg) => pkg.name);
   const holdBreaking = async () => {
     if (!breakingNames.length) return;
@@ -154,6 +167,26 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
     if (next.has(name)) next.delete(name); else next.add(name);
     return next;
   });
+
+  const ignore = async (pkg) => {
+    setPrompt(null);
+    setSavingIgnore(true);
+    try {
+      const { ignored } = await setHomebrewIgnored({ name: pkg.name, kind: pkg.kind, ignored: !pkg.ignored }, { silent: true });
+      updateData(current => current && ({ ...current, packages: (current.packages || []).map(row => keyFor(row) === keyFor(pkg) ? { ...row, ignored } : row) }),
+        { reconcilePending: true });
+      // Don't upgrade it in this session merely because it was unignored.
+      setSelected(current => {
+        const next = new Set(current ?? chosen);
+        next.delete(keyFor(pkg));
+        return next;
+      });
+    } catch (error) {
+      toast.error(error?.message || 'Could not save the Homebrew preference.');
+    } finally {
+      setSavingIgnore(false);
+    }
+  };
 
   const hold = async (pkg) => {
     const holding = pkg.risk !== 'pinned';
@@ -181,7 +214,7 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
           <button type="button" onClick={repair} disabled={running} className={secondaryButton}>
             <Wrench size={13} /> Check &amp; repair
           </button>
-          <button type="button" onClick={checkNow} disabled={checking || running} className={secondaryButton}>
+          <button type="button" onClick={checkNow} disabled={checking || running || savingIgnore} className={secondaryButton}>
             <RefreshCw size={13} className={checking ? 'animate-spin' : undefined} /> Check Homebrew
           </button>
         </div>
@@ -253,12 +286,12 @@ export default function HomebrewUpgrades({ className = '', refreshNonce = 0, onA
             {/* Wide (Homebrew below the inventory): packages fill two columns. */}
             <ul className="divide-y divide-port-border/60 @4xl/brew:columns-2 @4xl/brew:gap-0 @4xl/brew:[&>li]:break-inside-avoid">
               {packages.map((pkg) => (
-                <PackageRow key={`${pkg.kind}:${pkg.name}`} pkg={pkg} checked={chosen.has(pkg.name) && pkg.risk !== 'pinned'}
-                  disabled={running} onToggle={toggle} onHold={hold} />
+                <PackageRow key={keyFor(pkg)} pkg={pkg} checked={chosen.has(keyFor(pkg)) && selectable(pkg)}
+                  disabled={running || savingIgnore || checking} onToggle={toggle} onHold={hold} onIgnore={ignore} />
               ))}
             </ul>
             <div className="flex flex-wrap items-center gap-2 border-t border-port-border px-3 py-2">
-              <button type="button" onClick={() => upgrade()} disabled={running || chosenNames.length === 0} className={primaryButton}>
+              <button type="button" onClick={() => upgrade()} disabled={running || savingIgnore || chosenNames.length === 0} className={primaryButton}>
                 {running ? <BrailleSpinner /> : <ArrowUpCircle size={13} />} Upgrade {formatCount(chosenNames.length)}
               </button>
               <button type="button" onClick={selectSafe} disabled={running} className={secondaryButton}>Select safe</button>

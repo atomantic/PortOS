@@ -183,7 +183,7 @@ export function selectSafeHomebrewFormulae(packages) {
   const names = [];
   const seen = new Set();
   for (const pkg of packages) {
-    if (!pkg || pkg.kind !== 'formula' || pkg.risk !== 'safe') continue;
+    if (!pkg || pkg.kind !== 'formula' || pkg.risk !== 'safe' || pkg.ignored) continue;
     if (typeof pkg.name !== 'string' || !pkg.name || seen.has(pkg.name)) continue;
     if (RESTARTING_RUNTIME_FORMULA_RE.test(pkg.name)) continue;
     seen.add(pkg.name);

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import HomebrewUpgrades from './HomebrewUpgrades';
-import { getHomebrewStatus, holdHomebrewPackages, repairHomebrewFallout, upgradeHomebrewPackages } from '../../services/apiSystem.js';
+import { getHomebrewStatus, holdHomebrewPackages, repairHomebrewFallout, setHomebrewIgnored, upgradeHomebrewPackages } from '../../services/apiSystem.js';
 
 const listeners = vi.hoisted(() => new Map());
 vi.mock('../../services/socket', () => ({ default: {
@@ -12,7 +12,7 @@ const fire = (name, payload) => (listeners.get(name) || []).forEach((handler) =>
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('../ui/Toast', () => ({ default: toast }));
 vi.mock('../../services/apiSystem.js', () => ({
-  getHomebrewStatus: vi.fn(), upgradeHomebrewPackages: vi.fn(), repairHomebrewFallout: vi.fn(), holdHomebrewPackages: vi.fn(),
+  getHomebrewStatus: vi.fn(), setHomebrewIgnored: vi.fn(), upgradeHomebrewPackages: vi.fn(), repairHomebrewFallout: vi.fn(), holdHomebrewPackages: vi.fn(),
 }));
 
 const status = {
@@ -53,6 +53,33 @@ describe('Settings › Software › Homebrew', () => {
     act(() => fire('software:homebrew', { jobId: 'brew-job', kind: 'upgrade', event: 'complete', step: 'complete', status: 'done', message: 'Upgraded 3; all checks pass' }));
     expect(toast.success).toHaveBeenCalledWith('Upgraded 3; all checks pass');
     expect(screen.getByText('Upgraded 3; all checks pass')).toBeInTheDocument();
+  });
+
+  it('remembers an ignored cask across refresh and remount without pinning it', async () => {
+    const cask = { name: 'little-snitch', kind: 'cask', installed: '6.0', current: '7.0', risk: 'safe', reasons: [] };
+    let ignored = false;
+    getHomebrewStatus.mockImplementation(async () => ({ ...status, packages: [...status.packages, { ...cask, ignored }] }));
+    setHomebrewIgnored.mockImplementation(async choice => { ignored = choice.ignored; return choice; });
+    upgradeHomebrewPackages.mockResolvedValue({ started: false });
+    const first = render(<HomebrewUpgrades />);
+    expect(await screen.findByLabelText('little-snitch')).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Ignore little-snitch' }));
+    await waitFor(() => expect(screen.getByLabelText('little-snitch')).toBeDisabled());
+    expect(screen.getByLabelText('little-snitch')).not.toBeChecked();
+    expect(holdHomebrewPackages).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check Homebrew' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Select safe' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Select safe' }));
+    expect(screen.getByLabelText('little-snitch')).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Upgrade 1' }));
+    expect(upgradeHomebrewPackages).toHaveBeenCalledWith(['wget'], expect.any(Object));
+    first.unmount();
+    render(<HomebrewUpgrades />);
+    expect(await screen.findByLabelText('little-snitch')).toBeDisabled();
+    expect(screen.getByLabelText('little-snitch')).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop ignoring little-snitch' }));
+    await waitFor(() => expect(screen.getByLabelText('little-snitch')).toBeEnabled());
+    expect(screen.getByLabelText('little-snitch')).not.toBeChecked();
   });
 
   it('offers an acknowledged checkpoint retry only for the same selection', async () => {

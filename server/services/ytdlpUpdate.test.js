@@ -148,6 +148,7 @@ describe('ytdlpUpdate', () => {
     const refresh = { fresh: true, deps: {
       platform: 'darwin', brew: '/opt/homebrew/bin/brew', stream: vi.fn(async () => ({ success: true })),
       read: async () => ({ formulae: [] }), readPostgres: async () => ({}), listPythons: async () => [],
+      readIgnored: async () => ({}),
     } };
     try {
       await vi.waitFor(() => expect(runStreamingCommand).toHaveBeenCalledOnce());
