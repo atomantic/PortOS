@@ -17,6 +17,10 @@ vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredi
 vi.mock('../services/settings.js', () => ({ getSettings: async () => state.settings }));
 vi.mock('../services/videoGen/submitJob.js', () => ({ submitVideoGenJob: state.submit }));
 vi.mock('../services/videoGen/promptPreview.js', () => ({ previewVideoPrompt: state.preview }));
+// The install's local catalog depends on the host platform; the batch only needs a model that starts from a still.
+vi.mock('../lib/mediaModels.js', async (original) => ({
+  ...await original(), getVideoModels: () => [{ id: 'ltx23_unified', name: 'Example local model', supportedModes: ['text', 'image'] }],
+}));
 vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(), assertMediaQueueRoom: state.room, listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
   cancelQueuedJobs: async ({ kind, match }) => {
