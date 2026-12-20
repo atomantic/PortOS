@@ -9,6 +9,7 @@ import {
 import { birthDateCta } from '../lib/characterXp';
 import BrailleSpinner from '../components/BrailleSpinner';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import MediaImage from '../components/MediaImage';
 import GoalsCard from '../components/character/GoalsCard';
 import toast from '../components/ui/Toast';
 import { timeAgo, formatCompactCount, formatCount } from '../lib/formatters';
@@ -451,7 +452,7 @@ export default function CharacterSheet() {
                     className="w-full h-full object-cover"
                   />
                 ) : char.avatarPath ? (
-                  <img src={char.avatarPath} alt={char.name} className="w-full h-full object-cover" />
+                  <MediaImage thumbnail src={char.avatarPath} alt={char.name} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-gray-600">
                     <UserRound className="w-8 h-8" />

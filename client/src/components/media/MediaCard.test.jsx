@@ -46,13 +46,13 @@ it.each([['card', MediaCard], ['gallery tile', MediaGalleryTile]])('exposes sele
   const onPreview = vi.fn();
   const view = (props) => <Tile item={imageItem} showCollectionMenu={false} showMoodBoardMenu={false} {...props} />;
   const { rerender } = render(view({ onClick, selected: false }));
-  const tile = screen.getByRole('button', { name: imageItem.prompt, pressed: false });
+  const tile = screen.getByRole('button', { name: `Select image: ${imageItem.prompt}`, pressed: false });
   expect(tile).toHaveAttribute('type', 'button');
 
   fireEvent.click(tile);
   expect(onClick).toHaveBeenCalledExactlyOnceWith(imageItem);
   rerender(view({ onClick, selected: true, selectionLabel: 2 }));
-  expect(screen.getByRole('button', { name: imageItem.prompt, pressed: true })).toBe(tile);
+  expect(screen.getByRole('button', { name: `Select image: ${imageItem.prompt}`, pressed: true })).toBe(tile);
   expect(tile).toHaveAccessibleDescription('Selection order 2');
 
   rerender(view({ onPreview }));
@@ -62,9 +62,21 @@ it.each([['card', MediaCard], ['gallery tile', MediaGalleryTile]])('exposes sele
   expect(onPreview).toHaveBeenCalledExactlyOnceWith(imageItem);
 });
 
+it('caps long prompts and trims whitespace in the tile accessible name', () => {
+  const longPrompt = `  ${'lantern-lit alley '.repeat(40)}  `;
+  const { rerender } = render(<MediaCard item={{ ...imageItem, prompt: longPrompt }} onPreview={vi.fn()} />);
+  const name = screen.getByRole('button', { name: /^Preview image: lantern-lit alley/ }).getAttribute('aria-label');
+  expect(name.length).toBeLessThanOrEqual(140);
+  expect(name).toMatch(/…$/);
+  expect(name).not.toMatch(/^\s|\s$/);
+
+  rerender(<MediaCard item={{ ...imageItem, prompt: '   ' }} onPreview={vi.fn()} />);
+  expect(screen.getByRole('button', { name: 'Preview image' })).toBeInTheDocument();
+});
+
 it('keeps one-shot media picker actions as plain buttons', () => {
   render(<MediaCard item={imageItem} onClick={vi.fn()} hideActions />);
-  expect(screen.getByRole('button', { name: imageItem.prompt })).not.toHaveAttribute('aria-pressed');
+  expect(screen.getByRole('button', { name: `Select image: ${imageItem.prompt}` })).not.toHaveAttribute('aria-pressed');
 });
 
 describe('MediaCard', () => {
@@ -265,7 +277,7 @@ describe('MediaCard', () => {
 
     // Visible buttons on the card: tile preview + Favorite + Remix + More actions (3 action buttons).
     const cardButtons = within(container).getAllByRole('button');
-    const actionButtons = cardButtons.filter((button) => button.getAttribute('aria-label') !== imageItem.prompt);
+    const actionButtons = cardButtons.filter((button) => button.getAttribute('aria-label') !== `Preview image: ${imageItem.prompt}`);
     expect(actionButtons).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Favorite' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remix' })).toBeInTheDocument();
@@ -358,7 +370,7 @@ describe('MediaCard', () => {
 
     const { container } = render(<MediaCard item={videoItem} {...handlers} />);
     const actionButtons = within(container).getAllByRole('button')
-      .filter((button) => button.getAttribute('aria-label') !== videoItem.prompt);
+      .filter((button) => button.getAttribute('aria-label') !== `Preview video: ${videoItem.prompt}`);
     expect(actionButtons).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Favorite' })).toBeInTheDocument();

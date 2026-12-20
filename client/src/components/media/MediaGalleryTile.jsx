@@ -2,6 +2,7 @@ import { memo, useId } from 'react';
 import { Film, Image as ImageIcon, Star } from '../icons';
 import MediaImage from '../MediaImage';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
+import { tileAriaLabel } from './tileAriaLabel';
 
 /**
  * Pure full-bleed media tile for gallery grids — hides all card metadata and
@@ -39,7 +40,7 @@ function MediaGalleryTile({
       <button
         type="button"
         onClick={() => handleTileClick(item)}
-        aria-label={prompt || `${onClick ? 'Select' : 'Preview'} ${isVideo ? 'video' : 'image'}`}
+        aria-label={tileAriaLabel(onClick ? 'Select' : 'Preview', isVideo ? 'video' : 'image', prompt)}
         aria-pressed={onClick ? Boolean(selected) : undefined}
         aria-describedby={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
         title={prompt || undefined}

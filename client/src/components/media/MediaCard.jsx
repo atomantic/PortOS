@@ -14,6 +14,7 @@ import { loraDisplayName } from './normalize';
 import { formatBytes, formatDurationMs } from '../../lib/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
+import { tileAriaLabel } from './tileAriaLabel';
 
 const PRIMARY_BTN = 'min-h-[44px] min-w-0 flex-1 px-2.5 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5';
 
@@ -146,7 +147,7 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pr
     <button
       type="button"
       onClick={() => handleTileClick(item)}
-      aria-label={prompt || `${onClick ? 'Select' : 'Preview'} ${isVideo ? 'video' : 'image'}`}
+      aria-label={tileAriaLabel(onClick ? 'Select' : 'Preview', isVideo ? 'video' : 'image', prompt)}
       aria-pressed={pressed}
       aria-describedby={selectionOrderId}
       disabled={disabled}

@@ -29,6 +29,8 @@ const CHARACTER = {
 const JOB = { jobId: 'job-1', generationId: 'job-1', path: '/data/images/job-1.png', status: 'running' };
 
 const emit = (event, data) => act(async () => { socket.emit(event, data); });
+// MediaImage serves the 512px WebP derivative of a gallery PNG first.
+const thumbOf = (src) => src.replace(/^\/data\/images\/(.+)\.png$/, '/data/image-thumbnails/$1.webp');
 const avatar = () => screen.getByRole('img', { name: CHARACTER.name });
 const button = () => screen.getByRole('button', { name: 'Generate avatar' });
 
@@ -53,13 +55,13 @@ describe('Character avatar generation', () => {
     await emit('image-gen:completed', { generationId: 'other-job', path: '/data/images/other-job.png' });
 
     expect(button()).toBeDisabled();
-    expect(avatar()).toHaveAttribute('src', CHARACTER.avatarPath);
+    expect(avatar()).toHaveAttribute('src', thumbOf(CHARACTER.avatarPath));
 
     await emit('image-gen:progress', { generationId: 'job-1', step: 3, totalSteps: 20, progress: 0.15 });
     expect(screen.getByText('3/20')).toBeInTheDocument();
 
     await emit('image-gen:completed', { generationId: 'job-1', path: JOB.path });
-    expect(avatar()).toHaveAttribute('src', JOB.path);
+    expect(avatar()).toHaveAttribute('src', thumbOf(JOB.path));
     expect(button()).toBeEnabled();
     expect(screen.queryByText('3/20')).not.toBeInTheDocument();
   });
@@ -68,7 +70,7 @@ describe('Character avatar generation', () => {
     await startRender();
     await emit('image-gen:failed', { generationId: 'job-1', error: 'Example render failure' });
 
-    expect(avatar()).toHaveAttribute('src', CHARACTER.avatarPath);
+    expect(avatar()).toHaveAttribute('src', thumbOf(CHARACTER.avatarPath));
     expect(button()).toBeEnabled();
     expect(toast.error).toHaveBeenCalledWith('Example render failure');
   });
@@ -76,7 +78,7 @@ describe('Character avatar generation', () => {
   it('keeps the previous avatar and enables Render when the queue cancels the job', async () => {
     await startRender();
     await emit('image-gen:canceled', { generationId: 'job-1' });
-    expect(avatar()).toHaveAttribute('src', CHARACTER.avatarPath);
+    expect(avatar()).toHaveAttribute('src', thumbOf(CHARACTER.avatarPath));
     expect(button()).toBeEnabled();
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -98,7 +100,7 @@ describe('Character avatar generation', () => {
     await act(async () => { respond({ jobId: JOB.jobId }); });
     expect(toast.error).not.toHaveBeenCalled();
 
-    expect(avatar()).toHaveAttribute('src', JOB.path);
+    expect(avatar()).toHaveAttribute('src', thumbOf(JOB.path));
     expect(button()).toBeEnabled();
   });
 
@@ -111,7 +113,7 @@ describe('Character avatar generation', () => {
     getMediaJob.mockResolvedValueOnce({ status: 'completed', result: { path: JOB.path } });
     await emit('connect');
 
-    expect(avatar()).toHaveAttribute('src', JOB.path);
+    expect(avatar()).toHaveAttribute('src', thumbOf(JOB.path));
     expect(button()).toBeEnabled();
   });
 
@@ -124,7 +126,7 @@ describe('Character avatar generation', () => {
     getMediaJob.mockResolvedValue({ status: 'completed', result: { path: JOB.path } });
     await act(async () => { respond({ jobId: JOB.jobId }); });
 
-    expect(avatar()).toHaveAttribute('src', JOB.path);
+    expect(avatar()).toHaveAttribute('src', thumbOf(JOB.path));
     expect(button()).toBeEnabled();
   });
 });
