@@ -298,3 +298,12 @@ describe('recordVerdictInstruction', () => {
     expect(text).toMatch(/`repoPath` and `replacedBy` are both mandatory/);
   });
 });
+
+it('rechecks the exact default revision and landed replacement before using a closed-claim verdict', () => {
+  const verdict = entry({ comparedDefaultTip: 'main-1', replacedBy: ['landed'] });
+  const branch = { ...verdict, comparedDefaultStillValid: true, closedClaimReplacement: { baseTip: 'main-1', mergeCommit: 'landed' } };
+  const options = { repoPath: verdict.repoPath };
+  expect(isVerdictFresh(verdict, branch, options)).toBe(true);
+  expect(isVerdictFresh(verdict, { ...branch, closedClaimReplacement: null }, options)).toBe(false);
+  expect(isVerdictFresh(verdict, { ...branch, comparedDefaultStillValid: false, closedClaimReplacement: { ...branch.closedClaimReplacement, baseTip: 'main-2' } }, options)).toBe(false);
+});

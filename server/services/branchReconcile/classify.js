@@ -77,6 +77,10 @@ export function prioritizeBranches(branches) {
  */
 const CLASSIFY_RULES = [
   { id: 'draft', state: 'WIP', when: ({ openPr }) => Boolean(openPr?.isDraft) },
+  { id: 'compare-shipped-claim', state: 'COMPARE_SHIPPED_CLAIM',
+    when: ({ closedClaimReplacement, openPr, liveOwnerReason, worktreeLocked, worktreeStatusUnavailable, prStateUnavailable,
+      completionPolicyReason }) => Boolean(closedClaimReplacement && completionPolicyReason === 'pr-completion-review-required'
+        && !openPr && !liveOwnerReason && !worktreeLocked && !worktreeStatusUnavailable && !prStateUnavailable) },
   { id: 'completion-policy', state: 'WIP', when: ({ completionPolicyReason, completionReviewUnshipped, isMerged, openPr }) => Boolean(completionPolicyReason)
     && !(completionReviewUnshipped && !isMerged && !openPr) },
   { id: 'abandoned-wip', state: 'ABANDONED_WIP', when: ({ worktreeDirty, liveOwnerReason, abandonedAgentWorktree, abandonedClaimWorktree }) => Boolean(worktreeDirty && !liveOwnerReason && (abandonedAgentWorktree || abandonedClaimWorktree)) },
@@ -115,7 +119,7 @@ const CLASSIFY_RULES = [
  *   an inactive dirty claim is actionable only when `abandonedClaimWorktree` is true.
  *   `completionPolicyReason` is a non-null policy hold (e.g. pr-completion-review-required).
  *   An `openPr.isDraft` is an explicit human-review handoff.
- * @returns {{state:'ABANDONED_WIP'|'MERGED'|'CONFLICTED'|'IN_REVIEW'|'NEEDS_PR'|'WIP', rule:string}}
+ * @returns {{state:'ABANDONED_WIP'|'COMPARE_SHIPPED_CLAIM'|'MERGED'|'CONFLICTED'|'IN_REVIEW'|'NEEDS_PR'|'WIP', rule:string}}
  */
 function classifyBranchRule(input) {
   const rule = CLASSIFY_RULES.find((candidate) => candidate.when({ hasOrigin: false, ahead: null, ...input }));
@@ -126,7 +130,7 @@ function classifyBranchRule(input) {
  * Same as classifyBranchRule, state only. Input is the same facts object (see
  * classifyBranchRule); a draft is deliberately `draft`, never `completion-policy`.
  * @param {Parameters<typeof classifyBranchRule>[0]} input
- * @returns {'ABANDONED_WIP'|'MERGED'|'CONFLICTED'|'IN_REVIEW'|'NEEDS_PR'|'WIP'}
+ * @returns {'ABANDONED_WIP'|'COMPARE_SHIPPED_CLAIM'|'MERGED'|'CONFLICTED'|'IN_REVIEW'|'NEEDS_PR'|'WIP'}
  */
 export function classifyBranch(input) {
   return classifyBranchRule(input).state;

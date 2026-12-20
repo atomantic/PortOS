@@ -41,7 +41,7 @@ import { claimCheckoutOwnerReason } from '../lib/claimContinuation.js';
 import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { gatheredHoldReason, resolveLiveOwnerReason } from './branchRetirementDecision.js';
-import { readBranchUnshipped } from './branchReconcile/forgeShipment.js';
+import { isClosedClaimComparisonCurrent, readBranchUnshipped, readClosedClaimReplacement } from './branchReconcile/forgeShipment.js';
 import {
   classifyBranches, gitLines, isAbandonedAgentWorktree, isAbandonedClaimWorktree, parseRemoteHeads,
   partitionRemoteOrphans, prioritizeBranches, RECONCILED_REMOTE, upstreamBranchName,
@@ -526,8 +526,17 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
     // which review branches are unshipped, so both ask the same forge question.
     const completionReviewUnshipped = completionHold.unshipped === true
       && await readBranchUnshipped(repoPath, b.name, { origin, forgeExec, forgeAccount }) === true;
+    const liveOwnerReason = gatheredHoldReason({
+      liveOwnerReason: resolveLiveOwnerReason({ branch: b.name, path: worktreePath, locked: worktreeLocked, activeAgentIds }),
+      claimOwnerReason, pendingMergeBranches, branch: b.name, worktreeStatusUnavailable,
+    });
+    const closedClaimReplacement = completionPolicyReason === 'pr-completion-review-required'
+      && !completionReviewUnshipped && !liveOwnerReason && !worktreeLocked && !worktreeStatusUnavailable
+      && !prsByHead.has(b.name) && !prStateUnavailable
+      ? await readClosedClaimReplacement(repoPath, b.name, { origin, forgeExec, forgeAccount, defaultBranch }) : null;
     inputs.push({
       branch: b.name,
+      ...(closedClaimReplacement && { closedClaimReplacement }),
       tip,
       completionPolicyReason,
       completionReviewUnshipped,
@@ -577,10 +586,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
       // receipt or a merge-on-green PR) has an open PR and no live agent, yet the
       // coordinator owns its merge: a reconcile agent waiting on CI or rebasing
       // would race it and invalidate the handoff's head binding.
-      liveOwnerReason: gatheredHoldReason({
-        liveOwnerReason: resolveLiveOwnerReason({ branch: b.name, path: worktreePath, locked: worktreeLocked, activeAgentIds }),
-        claimOwnerReason, pendingMergeBranches, branch: b.name, worktreeStatusUnavailable,
-      }),
+      liveOwnerReason,
       claimOwnerReason,
       behind: divergence.behind,
       ahead: divergence.ahead,
@@ -718,7 +724,7 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   // (claim/cos/next/feature/fix/…) before anything unrecognized. The order flows
   // straight through filterActionable (a stable filter) into the prompt block.
   const allInFlight = prioritizeBranches(
-    classified.filter((c) => ['ABANDONED_WIP', 'CONFLICTED', 'IN_REVIEW', 'NEEDS_PR'].includes(c.state))
+    classified.filter((c) => ['ABANDONED_WIP', 'COMPARE_SHIPPED_CLAIM', 'CONFLICTED', 'IN_REVIEW', 'NEEDS_PR'].includes(c.state))
   );
   // A branch already judged SUPERSEDED is left untouched by design and is never
   // `isMerged` (its work landed under other names), so nothing reaps it and it
@@ -732,7 +738,7 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   // the branch merged. Retain it by default; an explicit caller opt-in uses the
   // clean-checkout retirement path and the same owner/holder gates as merged work.
   const supersededReap = reapSuperseded
-    ? await reapSupersededBranches(repoPath, defaultBranch, superseded, { activeAgentIds, claimOwners, appId })
+    ? await reapSupersededBranches(repoPath, defaultBranch, superseded, { activeAgentIds, claimOwners, appId, forgeAccount })
     : { reaped: [], held: superseded, skipped: superseded.map((b) => ({ branch: b.branch, reason: 'reap-superseded-disabled' })) };
   // Every WIP entry carries its `liveOwnerReason`, so a caller that needs the
   // "held by a live owner" subset (to report "the only branches left belong to
@@ -823,36 +829,48 @@ async function applySupersededLedger(repoPath, inFlight, defaultBranch, entries 
   entries ??= await readVerdictLedger().catch(() => []);
   if (!entries.length || !inFlight.length) return { actionable: inFlight, superseded: [] };
 
-  // Only the SHAs belonging to entries that could still match are probed, so a
-  // large stale ledger costs nothing.
-  const relevant = new Set(inFlight.map((b) => b.branch));
-  const shas = [...new Set(
-    entries.filter((e) => e.repoPath === repoPath && relevant.has(e.branch)).flatMap((e) => e.replacedBy || [])
-  )];
-  const reachable = new Set();
-  for (const sha of shas) {
-    const ok = await execGit(['merge-base', '--is-ancestor', sha, defaultBranch], repoPath, { ignoreExitCode: true })
-      .then((r) => r?.exitCode === 0)
-      .catch(() => false);
-    if (ok) reachable.add(sha);
+  // A closed-claim assessment compares the forge's pinned default revision;
+  // the local default ref may lag it. Unrelated verdicts keep their normal base.
+  const relevant = new Map(inFlight.map(row => [row.branch, row]));
+  const proofs = new Map();
+  const comparisonProofs = new Set();
+  const baseFor = branch => relevant.get(branch)?.closedClaimReplacement?.baseTip || defaultBranch;
+  const latest = new Map(entries.filter(entry => entry.repoPath === repoPath && relevant.has(entry.branch)).map(entry => [entry.branch, entry]));
+  for (const entry of latest.values()) {
+    if (!Array.isArray(entry.replacedBy)) continue;
+    const branch = relevant.get(entry.branch);
+    if (branch.closedClaimReplacement
+      && await isClosedClaimComparisonCurrent(repoPath, branch, entry, branch.closedClaimReplacement)) comparisonProofs.add(entry.branch);
+    const base = baseFor(entry.branch);
+    for (const sha of entry.replacedBy) {
+      const key = JSON.stringify([base, sha]);
+      if (proofs.has(key)) continue;
+      const ok = await execGit(['merge-base', '--is-ancestor', sha, base], repoPath, { ignoreExitCode: true })
+        .then(result => result?.exitCode === 0).catch(() => false);
+      proofs.set(key, ok);
+    }
   }
-  return partitionSuperseded(
-    inFlight, entries, (e) => (e.replacedBy || []).every((s) => reachable.has(s)), { repoPath }
-  );
+  const compared = inFlight.map(branch => comparisonProofs.has(branch.branch) ? { ...branch, comparedDefaultStillValid: true } : branch);
+  return partitionSuperseded(compared, entries, entry =>
+    Array.isArray(entry.replacedBy) && entry.replacedBy.every(sha => proofs.get(JSON.stringify([baseFor(entry.branch), sha])) === true), { repoPath });
 }
 
 /** Recheck a supersession hold for the exact checkout assigned to an audit.
  * The ledger describes delivery, while the live dirty-path evidence requires
  * retention. Neither is authority to remove the checkout. */
-export async function hasDirtySupersededCheckout(repoPath, defaultBranch, { branch, path, head }) {
+export async function hasDirtySupersededCheckout(repoPath, defaultBranch, { branch, path, head }, { forgeAccount = null } = {}) {
   if (!defaultBranch || branch === defaultBranch || !path) return false;
   const entries = (await readVerdictLedger()).filter(entry => entry.repoPath === repoPath
     && entry.branch === branch);
-  if (entries.at(-1)?.tip !== head) return false;
+  const verdict = entries.at(-1);
+  if (verdict?.tip !== head) return false;
+  const closedClaimReplacement = verdict.comparedDefaultTip
+    ? await readClosedClaimReplacement(repoPath, branch, { defaultBranch, forgeAccount }) : null;
+  if (verdict.comparedDefaultTip && !closedClaimReplacement) return false;
   const dirtyPaths = await worktreeDirtyPaths(path);
   if (!dirtyPaths?.length) return false;
   const { collisionPaths } = await gatherDivergence(repoPath, head, defaultBranch, dirtyPaths);
-  const { superseded } = await applySupersededLedger(repoPath, [{ branch, tip: head, dirtyPaths, collisionPaths }], defaultBranch, entries);
+  const { superseded } = await applySupersededLedger(repoPath, [{ branch, tip: head, dirtyPaths, collisionPaths, closedClaimReplacement }], defaultBranch, entries);
   if (!superseded.length) return false;
   const holders = await listWorktrees(repoPath);
   return holders.some(tree => tree.branch === `refs/heads/${branch}` && tree.head === head

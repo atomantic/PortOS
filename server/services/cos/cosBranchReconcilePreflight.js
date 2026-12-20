@@ -156,12 +156,15 @@ const MERGEABLE_RECONCILE_STATES = new Set(['NEEDS_PR', 'IN_REVIEW', 'CONFLICTED
 
 // Only this deterministic scan writes the assignment. Schedule/run overrides
 // cannot supply it; registration snapshots it before any coordinator executes.
-const buildReconcileAssignment = (app, origin, actionable, actions) => (origin ? {
-  appId: app.id, repoPath: app.repoPath,
-  origin: { host: origin.host, fullName: origin.fullName },
-  targets: actionable.map(branch => ({ branch: branch.branch, workspacePath: branch.worktreePath || null,
-    merge: actions.autoMerge !== false && MERGEABLE_RECONCILE_STATES.has(branch.state) })),
-} : null);
+const buildReconcileAssignment = (app, origin, actionable, actions) => {
+  const targets = actionable.filter(branch => branch.state !== 'COMPARE_SHIPPED_CLAIM');
+  return origin && targets.length ? {
+    appId: app.id, repoPath: app.repoPath,
+    origin: { host: origin.host, fullName: origin.fullName },
+    targets: targets.map(branch => ({ branch: branch.branch, workspacePath: branch.worktreePath || null,
+      merge: actions.autoMerge !== false && MERGEABLE_RECONCILE_STATES.has(branch.state) })),
+  } : null;
+};
 
 /**
  * branch-reconcile deterministic pre-step: run the peer-safe reconcile on the

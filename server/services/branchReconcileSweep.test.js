@@ -56,6 +56,17 @@ describe('manual branch reconciliation sweep', () => {
     expect(await schedule.isPerpetualParkActive('branch-reconcile', app.id)).toBe(true);
   });
 
+  it('dispatches comparison even without a writable reconciliation assignment', async () => {
+    const metadata = { branchesPerAgent: 2 };
+    reconcile.mockResolvedValueOnce(scan([{ branch: 'claim/issue-9', state: 'COMPARE_SHIPPED_CLAIM' }]))
+      .mockResolvedValueOnce(scan([], { reapedSuperseded: ['claim/issue-9'] }));
+    expect(await resolveBranchReconcileBlock(app, 'branch-reconcile', metadata, schedule))
+      .toMatchObject({ skip: false, block: 'claim/issue-9' });
+    expect(metadata.reconcileAssignment).toBeNull();
+    expect(await run()).toEqual({ skip: true });
+    expect(outcome()).toMatchObject({ status: 'drained', remaining: [] });
+  });
+
   it('attempts later batches before declaring unchanged branches incomplete', async () => {
     reconcile.mockResolvedValue(scan(['a', 'b', 'c'].map(branch)));
     expect(await run()).toMatchObject({ block: 'a,b' });

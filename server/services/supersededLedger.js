@@ -101,6 +101,9 @@ export function isVerdictFresh(entry, branch, { replacedByPresent = true, repoPa
   if (!Array.isArray(entry.replacedBy) || entry.replacedBy.length === 0) return false;
   if (!replacedByPresent) return false;
   if (!entry.tip || entry.tip !== branch.tip) return false;
+  if (branch.closedClaimReplacement && (!entry.comparedDefaultTip || !branch.comparedDefaultStillValid
+    || !entry.replacedBy.includes(branch.closedClaimReplacement.mergeCommit))) return false;
+  if (entry.comparedDefaultTip && !branch.closedClaimReplacement) return false;
   if (!coversCollisions(branch.collisionPaths, entry.collisionPaths)) return false;
   return sameDirtyPaths(entry.dirtyPaths, branch.dirtyPaths);
 }

@@ -178,6 +178,16 @@ describe('classifyBranches rule ids and wipParkCause', () => {
     expect(rule({ hasUpstream: false })).toEqual(['WIP', 'bare-pointer']);
     expect(rule({ isMerged: true })).toEqual(['MERGED', 'merged']);
   });
+  it('dispatches redundant-branch comparison without weakening review or ownership rules', () => {
+    const candidate = { ...base, closedClaimReplacement: { mergedPr: 12 }, completionPolicyReason: 'pr-completion-review-required' };
+    expect(classifyBranch(candidate)).toBe('COMPARE_SHIPPED_CLAIM');
+    expect(classifyBranch({ ...candidate, worktreeDirty: true })).toBe('COMPARE_SHIPPED_CLAIM');
+    for (const guard of [{ worktreeLocked: true }, { liveOwnerReason: 'active-agent' },
+      { openPr: {} }, { prStateUnavailable: true }, { worktreeStatusUnavailable: true },
+      { completionPolicyReason: 'pr-completion-human-handoff' }]) {
+      expect(classifyBranch({ ...candidate, ...guard })).toBe('WIP');
+    }
+  });
   it('parks a policy hold with a live owner as WIP under the live-owner cause', () => {
     const entry = classifyBranches([{ ...base, completionPolicyReason: 'pr-completion-review-required', liveOwnerReason: 'active-agent' }])[0];
     expect(entry).toMatchObject({ state: 'WIP', rule: 'completion-policy' });

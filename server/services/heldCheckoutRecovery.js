@@ -275,9 +275,9 @@ async function removeHeldCheckout({ repoPath, release, tree, branch, defaultBran
 /** The live SUPERSEDED verdict for this exact checkout, or null: recorded at
  * `release.head`, its replacing commits still on the default branch, and its
  * recorded dirty paths still the checkout's dirty paths. */
-async function readSupersededVerdict(repoPath, defaultBranch, release) {
+async function readSupersededVerdict(repoPath, defaultBranch, release, forgeAccount) {
   const { hasDirtySupersededCheckout } = await import('./branchReconcile.js');
-  if (!await hasDirtySupersededCheckout(repoPath, defaultBranch, release).catch(() => false)) return null;
+  if (!await hasDirtySupersededCheckout(repoPath, defaultBranch, release, { forgeAccount }).catch(() => false)) return null;
   return (await readVerdictLedger()).filter(entry => entry.repoPath === repoPath && entry.branch === release.branch).at(-1) ?? null;
 }
 
@@ -291,7 +291,7 @@ async function readSupersededVerdict(repoPath, defaultBranch, release) {
  * @returns {Promise<{ ok: true, branchDeleted: boolean, archiveDir: string, branchRetainedReason?: string } | { ok: false, reason: string }>}
  */
 async function retireSupersededCheckout({ repoPath, release }, opts = {}) {
-  const { readAgents = readClaimOwnershipAgents } = opts;
+  const { readAgents = readClaimOwnershipAgents, forgeAccount } = opts;
   const branch = release.branch ?? null;
   if (branch && PROTECTED_BRANCHES.includes(branch)) return { ok: false, reason: 'protected-branch' };
   const defaultBranch = await getDefaultBranch(repoPath, { allowRemote: false, strict: true }).catch(() => null);
@@ -304,11 +304,11 @@ async function retireSupersededCheckout({ repoPath, release }, opts = {}) {
     const step = await decideWith(facts => decideSupersededCheckoutRetirement({ repoPath, release, facts }), {
       trees: () => listWorktrees(repoPath).catch(() => null),
       samePhysical: (_facts, { path }) => samePhysicalCheckout(path, release.path),
-      supersededVerdict: async () => Boolean(await readSupersededVerdict(repoPath, defaultBranch, release)),
+      supersededVerdict: async () => Boolean(await readSupersededVerdict(repoPath, defaultBranch, release, forgeAccount)),
       ...ownerReaders({ repoPath, branch, readAgents }),
     });
     if (step.hold) return refuse(step.hold.reason);
-    const verdict = await readSupersededVerdict(repoPath, defaultBranch, release);
+    const verdict = await readSupersededVerdict(repoPath, defaultBranch, release, forgeAccount);
     if (!verdict) return refuse('superseded-verdict-invalid');
     if (opts.requireShipped && !DELIVERED.has(await readForgeDelivery(repoPath, branch, release.head))) return refuse('superseded-delivery-unverified');
     const snapshot = await readCheckoutSnapshot(release.path);
@@ -322,7 +322,7 @@ async function retireSupersededCheckout({ repoPath, release }, opts = {}) {
     if (kept?.exitCode !== 0) return refuse('recovery-ref-failed');
     const verify = async () => {
       if (opts.requireShipped && !DELIVERED.has(await readForgeDelivery(repoPath, branch, release.head))) return 'superseded-delivery-unverified';
-      if (!await readSupersededVerdict(repoPath, defaultBranch, release)) return 'superseded-verdict-invalid';
+      if (!await readSupersededVerdict(repoPath, defaultBranch, release, forgeAccount)) return 'superseded-verdict-invalid';
       const current = await readCheckoutSnapshot(release.path);
       return current.ok && current.fingerprint === snapshot.fingerprint ? null : 'worktree-changed-since-backup';
     };
@@ -382,7 +382,7 @@ export async function retireInventoriedCheckout({ appId, release, superseded = f
   if (!release) return { ok: false, reason: 'release-not-in-inventory' };
   const inventoryCurrent = async () => (await outcomes.getBranchReconcileOutcome(appId))?.remaining?.some(entry => sameRelease(entry, release)) === true;
   const result = superseded
-    ? await retireSupersededCheckout({ repoPath: app.repoPath, release }, { ...opts, appId, inventoryCurrent })
+    ? await retireSupersededCheckout({ repoPath: app.repoPath, release }, { ...opts, appId, inventoryCurrent, forgeAccount: opts.forgeAccount ?? app.forgeAccount })
     : await retireHeldCheckout({ repoPath: app.repoPath, release }, { ...opts, inventoryCurrent });
   if (!result.ok && result.reason === 'checkout-not-found') {
     await outcomes.getBranchReconcileInventory(appId);
