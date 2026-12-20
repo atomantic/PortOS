@@ -174,6 +174,13 @@ when the composition supports it. Finishing applies the current project grade,
 film look, timing effects and titles. Sound design mixes beneath the master
 at its original level.
 
+A draft excerpt can cover the whole song while shots are unfinished. It holds
+the last frame of a clip shorter than its shot, draws a footage shot that has a
+still and no clip as its still, and leaves a shot with neither as a gap. The
+excerpt card lists each one under the player ("Shot 14 held 1.2 s", "Shot 20
+shows its still", "Shot 31 has no picture") with a link to the shot. A final
+render still refuses a short clip with `INSUFFICIENT_CLIP_COVERAGE`.
+
 The Board supports repeated still sequences at frame, time or musical intervals
 without changing shot length. A paused frame capture includes the active
 transition, film look and text shown in preview.
