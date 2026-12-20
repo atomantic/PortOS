@@ -56,6 +56,42 @@ function excerpt(body, shot, scenes) {
   };
 }
 
+const TAKE_LINE = /^\s*\[\[TAKE\b/;
+const unixLines = (text) => text.replace(/\r\n/g, '\n').split('\n');
+
+// Typed text keeps its place when only TAKE lines moved: swap its take lines
+// for the new ones. Any other outside change makes the typed text stale.
+function mergeTakeLines(typed, was, now) {
+  const wasLines = unixLines(was);
+  const nowLines = unixLines(now);
+  const rest = (lines) => lines.filter(line => !TAKE_LINE.test(line));
+  if (rest(wasLines).join('\n') !== rest(nowLines).join('\n')) return undefined;
+  const takes = nowLines.filter(line => TAKE_LINE.test(line));
+  const lines = unixLines(typed);
+  const kept = rest(lines);
+  const slot = (list) => {
+    const first = list.findIndex(line => TAKE_LINE.test(line));
+    return first < 0 ? -1 : rest(list.slice(0, first)).length;
+  };
+  const own = slot(lines);
+  const at = Math.min(own >= 0 ? own : Math.max(slot(nowLines), 0), kept.length);
+  return [...kept.slice(0, at), ...takes, ...kept.slice(at)].join('\n');
+}
+
+// The body changed under an open shot editor (a take chosen, kept or made the
+// default). Re-derive its frozen text from the new body, or the next keystroke
+// would write the old surroundings back.
+function rebuildExcerpt(editing, body, plan) {
+  const shot = plan.scenes.find(item => item.sceneId === editedShotId(editing))
+    || plan.scenes.find(item => item.sceneId === editing.shot.sceneId);
+  if (!shot || plan.issues.length) return {};
+  const next = excerpt(body, shot, plan.scenes);
+  const text = editing.text === undefined || editing.text === editing.initial
+    ? undefined
+    : mergeTakeLines(editing.text, editing.initial, next.initial);
+  return text === undefined ? next : { ...next, text };
+}
+
 function editedShotId({ shot, explicitId, seconds, direction }) {
   return seconds === shot.seconds && direction === shot.direction ? shot.sceneId : explicitId;
 }
@@ -112,11 +148,21 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
     if (!editing) current.current?.scrollIntoView?.({ block: 'nearest' });
   }, [editing, selected?.sceneId]);
 
+  // Only the editor's own typing is already reflected in its excerpt; any other body change must be folded in
+  // before the next keystroke, so it is adjusted during render rather than in an effect.
+  const [syncedBody, setSyncedBody] = useState(body);
+  if (body !== syncedBody) {
+    setSyncedBody(body);
+    if (editing?.shot) setEditing(rebuildExcerpt(editing, body, plan));
+  }
+
   const shot = editing?.shot;
   function revise(patch) {
     const next = { ...editing, ...patch };
+    const written = replaceExcerpt(next);
+    setSyncedBody(written);
     setEditing(next);
-    onChange(replaceExcerpt(next));
+    onChange(written);
     if (editedShotId(next) !== editedShotId(editing)) onSelect(editedShotId(next));
   }
   const label = shot ? `Shot ${editedShotId(editing)} text` : 'Full screenplay';
