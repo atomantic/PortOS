@@ -952,3 +952,57 @@ describe('Tabletop inline add forms guard duplicate submits', () => {
     await unmountInAct(view);
   });
 });
+
+describe('Tabletop gallery toggle with a dirty component editor', () => {
+  const GALLERY_KEY = 'portos:tabletopComponentsGalleryView';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    socket.removeAllListeners();
+  });
+
+  const openDirtyEditor = async () => {
+    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    const field = await screen.findByLabelText('Deck or set');
+    fireEvent.change(field, { target: { value: 'New deck' } });
+    return field;
+  };
+
+  it('leaves the toggle, storage and later close untouched after Keep editing', async () => {
+    const field = await openDirtyEditor();
+    const galleryBtn = screen.getByRole('button', { name: /^gallery$/i });
+    fireEvent.click(galleryBtn);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(field).toHaveValue('New deck');
+    expect(galleryBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(localStorage.getItem(GALLERY_KEY)).toBeNull();
+
+    // Reverting the edit lets the editor close cleanly without jumping into gallery.
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Storm Surge/ }));
+    expect(screen.queryByRole('list', { name: 'Component art gallery' })).not.toBeInTheDocument();
+    expect(localStorage.getItem(GALLERY_KEY)).toBeNull();
+  });
+
+  it('enters gallery and persists the choice after Discard', async () => {
+    await openDirtyEditor();
+    fireEvent.click(screen.getByRole('button', { name: /^gallery$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^gallery$/i })).toHaveAttribute('aria-pressed', 'true'));
+    expect(localStorage.getItem(GALLERY_KEY)).toBe('1');
+    expect(screen.queryByLabelText('Deck or set')).not.toBeInTheDocument();
+  });
+
+  it('switches straight to gallery from a clean editor', async () => {
+    renderAt('/tabletop/tabletop-1/components?component=cmp-1');
+    await screen.findByLabelText('Deck or set');
+    fireEvent.click(screen.getByRole('button', { name: /^gallery$/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^gallery$/i })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument();
+    expect(localStorage.getItem(GALLERY_KEY)).toBe('1');
+  });
+});
