@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Film from './Film.jsx';
-import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
+import { getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, saveWritersRoomSoundtrack, renderFilmVoiceLines, saveWritersRoomFinishing, saveWritersRoomPreviz, importFilmBundle, createFilmChapterCut, updateWritersRoomWork, setWritersRoomActiveDraft, listFilmStills, previewFilmStills, queueFilmStills } from '../services/apiWritersRoom.js';
 import { uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { uploadFilmDevelopmentFile } from '../services/apiFilmDevelopment.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
@@ -24,7 +24,9 @@ vi.mock('../services/apiWritersRoom.js', () => ({
   getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), createFilmChapterCut: vi.fn(), importFilmBundle: vi.fn(), exportFilmBundle: vi.fn(),
   saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(),
   saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(),
+  listFilmStills: vi.fn(async () => ({ jobs: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
 }));
+const pushSocket = (event, payload) => act(() => { (socketListeners.get(event) || []).forEach((handler) => handler(payload)); });
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
 vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
@@ -1061,5 +1063,53 @@ describe('Film changes made elsewhere', () => {
     expect(screen.queryByText('Saved text changed elsewhere')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Shots/ }));
     expect(screen.getByLabelText('Shot pier text')).toHaveValue('A boat sails.');
+  });
+
+  it('previews a stills batch without queueing, queues it on confirm and shows each shot rendering across a reload', async () => {
+    const saved = { id: 'wr-draft-1', label: 'First', contentHash: 'a'.repeat(64) };
+    const work = { ...draft, activeDraftVersionId: saved.id, drafts: [saved] };
+    getWritersRoomWork.mockResolvedValue(work);
+    // A reload: the queue still holds a still for pier.
+    listFilmStills.mockResolvedValueOnce({ jobs: [{ jobId: 'old-job', shotId: 'pier', draftId: saved.id, status: 'running' }] });
+    open('/film/example/shot/pier');
+    const list = await screen.findByRole('list', { name: 'Shot list' });
+    const row = (id) => within(list).getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
+    await waitFor(() => expect(within(row('pier')).getByLabelText('Rendering a still')).toBeInTheDocument());
+    expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
+    pushSocket('image-gen:completed', { generationId: 'old-job' });
+    expect(within(row('pier')).queryByLabelText('Rendering a still')).toBeNull();
+
+    const input = { draftVersionId: saved.id, expectedContentHash: saved.contentHash };
+    previewFilmStills.mockResolvedValue({ draftId: saved.id, mode: 'codex', model: 'gpt-image-2', count: 1, perImageUsd: null, estimateUsd: null, shots: [{
+      shotId: 'cabin', number: 2, heading: 'INT. CABIN - DAY', direction: 'Close.', hasTake: false, composed: true,
+      prompt: 'A Journey. Close.\nA door opens.', promptAdditions: [{ id: 'scene-title', label: 'Work title', text: 'A Journey.' }],
+      sentPrompt: 'A Journey. Close.\nA door opens.',
+    }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Stills for shots without a picture (1)' }));
+    const panel = within(await screen.findByRole('region', { name: 'Render stills' }));
+    expect(await panel.findByText('Render 1 still on Codex · gpt-image-2. No price estimate for this renderer.')).toBeInTheDocument();
+    expect(previewFilmStills).toHaveBeenCalledWith('example', input, { silent: true });
+    expect(panel.getByText('Composed from the script')).toBeInTheDocument();
+    expect(queueFilmStills).not.toHaveBeenCalled();
+
+    queueFilmStills.mockResolvedValueOnce({ draftId: saved.id, mode: 'codex', model: 'gpt-image-2', jobs: [{ jobId: 'new-job', shotId: 'cabin' }] });
+    fireEvent.click(panel.getByRole('button', { name: 'Render 1 still' }));
+    await waitFor(() => expect(queueFilmStills).toHaveBeenCalledWith('example', input, { silent: true }));
+    await waitFor(() => expect(within(row('cabin')).getByLabelText('Rendering a still')).toBeInTheDocument());
+    expect(screen.queryByRole('region', { name: 'Render stills' })).toBeNull();
+    pushSocket('image-gen:failed', { generationId: 'new-job' });
+    expect(within(row('cabin')).queryByLabelText('Rendering a still')).toBeNull();
+  });
+
+  it('asks for a saved script before rendering stills', async () => {
+    getWritersRoomWork.mockResolvedValue({ ...draft, activeDraftVersionId: 'wr-draft-1', drafts: [{ id: 'wr-draft-1', contentHash: 'a'.repeat(64) }] });
+    open('/film/example/script/pier');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit shot pier' }));
+    const text = screen.getByLabelText('Shot pier text');
+    fireEvent.change(text, { target: { value: text.value.replace('drifts', 'docks') } });
+    fireEvent.click(screen.getByRole('tab', { name: /Shots/ }));
+    expect(screen.getByRole('button', { name: 'Stills for shots without a picture (1)' })).toBeDisabled();
+    expect(screen.getByText('Save the script before rendering stills.')).toBeInTheDocument();
+    expect(previewFilmStills).not.toHaveBeenCalled();
   });
 });

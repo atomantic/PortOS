@@ -13,6 +13,15 @@ export const createFilmChapterCut = (id, input, options = {}) => request(`/write
   ...options, method: 'POST', body: JSON.stringify(input),
 });
 
+// Film stills batch (#24606): `input` is { draftVersionId, expectedContentHash, shotIds?, mode?, model? }.
+export const listFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, options);
+export const previewFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/preview`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const queueFilmStills = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+
 // Folders
 export const listWritersRoomFolders = (options = {}) => request('/writers-room/folders', options);
 export const createWritersRoomFolder = (data, options = {}) => request('/writers-room/folders', {
