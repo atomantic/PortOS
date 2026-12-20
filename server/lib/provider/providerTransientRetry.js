@@ -21,6 +21,7 @@
  * of its errors qualify through `isTransient`.
  */
 import { isHardProviderUsageLimitError } from '../persistent/persistentMindUsageLimit.js';
+import { retryWithBackoff } from '../retryWithBackoff.js';
 
 /** Waits before each resend: about 15 minutes in all before the lane gives up. */
 export const TRANSIENT_RETRY_DELAYS_MS = Object.freeze([60_000, 2 * 60_000, 4 * 60_000, 8 * 60_000]);
@@ -90,21 +91,32 @@ export async function runWithTransientRetry(attempt, {
   now = Date.now,
   wait = waitTick,
 } = {}) {
-  for (let n = 0; ; n += 1) {
+  // The failure that started the current wait, handed from onRetry to the countdown sleep.
+  let waiting = null;
+  // The signal is deliberately not given to retryWithBackoff: an abort here rethrows the failure
+  // that started the wait, not the abort reason, so the countdown sleep owns the abort check.
+  return retryWithBackoff(async (n) => {
     try {
       return await attempt(n);
     } catch (error) {
-      if (signal?.aborted || !isTransient(error)) throw error;
-      if (n >= delaysMs.length) {
-        if (error && typeof error === 'object' && n > 0) error.transientRetriesExhausted = n;
-        throw error;
+      if (n > 0 && n >= delaysMs.length && !signal?.aborted && isTransient(error) && error && typeof error === 'object') {
+        error.transientRetriesExhausted = n;
       }
-      const resumeAt = now() + delaysMs[n];
-      for (let remainingMs = delaysMs[n]; remainingMs > 0; remainingMs = resumeAt - now()) {
-        onRetryWait?.({ retry: n + 1, retries: delaysMs.length, remainingMs, error });
+      throw error;
+    }
+  }, {
+    attempts: delaysMs.length + 1,
+    retryIf: (error) => !signal?.aborted && isTransient(error),
+    delayFn: (n) => delaysMs[n],
+    onRetry: (error, { nextAttempt }) => { waiting = { error, retry: nextAttempt }; },
+    sleep: async (ms) => {
+      const { error, retry } = waiting;
+      const resumeAt = now() + ms;
+      for (let remainingMs = ms; remainingMs > 0; remainingMs = resumeAt - now()) {
+        onRetryWait?.({ retry, retries: delaysMs.length, remainingMs, error });
         await wait(Math.min(tickMs, remainingMs), signal);
         if (signal?.aborted) throw error;
       }
-    }
-  }
+    },
+  });
 }

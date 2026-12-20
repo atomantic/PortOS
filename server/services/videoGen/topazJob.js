@@ -13,6 +13,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { withAbortTimeout } from '../../lib/abortTimeout.js';
+import { retryWithBackoff } from '../../lib/retryWithBackoff.js';
 import { enqueueJob, getJob, listJobs, updateJobResult } from '../mediaJobQueue/index.js';
 import { HISTORY_UNCHANGED, getHistoryItem, loadHistory, mutateVideoHistory } from './history.js';
 import { finalizeUpscaleOutput } from './upscaleFfmpeg.js';
@@ -171,6 +172,7 @@ async function uploadParts(urls, path, size, signal, jobId) {
 // must not fail a run whose credits are already spent. Other Topaz calls are never retried, and a
 // canceling run keeps its existing fail-fast confirmation path.
 const TOPAZ_MAX_STATUS_RETRIES = 2;
+const CANCEL_DURING_RETRY = Symbol('cancel-during-retry');
 const isTransientStatusError = error => error?.code === 'TOPAZ_UNAVAILABLE'
   || (error?.code === 'TOPAZ_REQUEST_FAILED' && (error.upstreamStatus === 429 || error.upstreamStatus >= 500));
 // Wakes early when `signal` aborts so local cancellation does not sit through the poll sleep.
@@ -370,7 +372,6 @@ export async function runVideoUpscale(params) {
     const renderTimeoutMs = resolveTopazRenderTimeoutMs();
     const renderDeadline = Date.now() + renderTimeoutMs;
     let cancelDeadline = null;
-    let statusFailures = 0;
     const pollWait = () => {
       if (entry.cancelRequested && cancelDeadline === null) return null;
       const activeDeadline = entry.cancelRequested ? cancelDeadline : renderDeadline;
@@ -387,16 +388,22 @@ export async function runVideoUpscale(params) {
       } else if (Date.now() >= renderDeadline) {
         throw safeError(`Topaz processing timed out after ${Math.round(renderTimeoutMs / 1000)}s.`);
       }
-      try {
-        status = await topazRequest(`/video/${requestId}/status`, { key });
-        statusFailures = 0;
-      } catch (error) {
-        if (entry.cancelRequested || !isTransientStatusError(error) || ++statusFailures > TOPAZ_MAX_STATUS_RETRIES) throw error;
-        videoGenEvents.emit('activity', { generationId: jobId });
-        videoGenEvents.emit('progress', { generationId: jobId, progress: 0, message: 'Topaz: status check failed, retrying' });
-        await pollWait();
-        continue;
-      }
+      // Each retry waits one poll tick (clamped to the active deadline, waking early on local cancel).
+      const read = await retryWithBackoff(async (attempt) => {
+        // Cancel arrived during the backoff: leave the read so the loop top sends the DELETE first.
+        if (attempt > 0 && entry.cancelRequested) return CANCEL_DURING_RETRY;
+        return topazRequest(`/video/${requestId}/status`, { key });
+      }, {
+        attempts: TOPAZ_MAX_STATUS_RETRIES + 1,
+        retryIf: error => !entry.cancelRequested && isTransientStatusError(error),
+        sleep: pollWait,
+        onRetry: () => {
+          videoGenEvents.emit('activity', { generationId: jobId });
+          videoGenEvents.emit('progress', { generationId: jobId, progress: 0, message: 'Topaz: status check failed, retrying' });
+        },
+      });
+      if (read === CANCEL_DURING_RETRY) continue;
+      status = read;
       if (status.status === 'canceled') { confirmedCancel = true; providerTerminal = true; throw safeError('Topaz confirmed cancellation.'); }
       if (entry.cancelRequested && status.status !== 'canceling') throw safeError('Local cancellation could not be confirmed by Topaz; remote processing or charges may continue.');
       if (status.status === 'failed') { providerTerminal = true; throw safeError('Topaz reported that processing failed.'); }
