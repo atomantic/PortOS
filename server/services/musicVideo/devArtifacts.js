@@ -42,7 +42,7 @@ export const DEV_ARTIFACT_TYPES = Object.freeze({
   jpg: 'image/jpeg',
 });
 
-// The shared transforms (lib/devArtifactModel.js) bound to Music Video's kinds and id prefixes.
+// The shared transforms (lib/devArtifacts/devArtifactModel.js) bound to Music Video's kinds and id prefixes.
 export const {
   liveDevArtifacts,
   findDevArtifact,
