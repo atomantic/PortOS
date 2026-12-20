@@ -30,6 +30,16 @@ export const queueFilmStills = (id, input, options = {}) => request(`/writers-ro
 // Only this work's queued stills are canceled; failed ones are re-queued as they ran (answers the new jobs).
 export const cancelQueuedFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/cancel-queued`, { ...options, method: 'POST' });
 export const retryFailedFilmStills = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/stills/retry-failed`, { ...options, method: 'POST' });
+// Film clips batch (#24730): `input` is { draftVersionId, expectedContentHash, lane, model?, onlyApproved?, fromShot?, toShot?, acceptUnpriced? }.
+export const listFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips`, options);
+export const previewFilmClips = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/preview`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const queueFilmClips = (id, input, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips`, {
+  ...options, method: 'POST', body: JSON.stringify(input),
+});
+export const cancelQueuedFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/cancel-queued`, { ...options, method: 'POST' });
+export const retryFailedFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/retry-failed`, { ...options, method: 'POST' });
 
 // Folders
 export const listWritersRoomFolders = (options = {}) => request('/writers-room/folders', options);
