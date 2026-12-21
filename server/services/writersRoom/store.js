@@ -24,7 +24,7 @@ import {
 } from './syncLogic.js';
 import {
   WORK_ID_RE, wrRoot, wrFoldersFile, wrExercisesFile, wrWorksDir, wrManifestPath,
-  queueWorkWrite, queueFolderWrite, queueExerciseWrite, summarizeWork,
+  queueWorkWrite, queueFolderWrite, queueExerciseWrite, summarizeWork, announceSyncedWorks,
 } from './_shared.js';
 
 // Shared CRUD/LWW/tombstone primitives for body-less JSON-array collections
@@ -194,7 +194,7 @@ function makeFileBackend() {
     },
     mergeWorksFromSync: async (remoteWorks, { source = { via: 'sync', peerId: null } } = {}) => {
       if (!Array.isArray(remoteWorks)) return { applied: false, count: 0 };
-      let changed = 0;
+      const changedWorks = [];
       for (const remote of remoteWorks) {
         const applied = await queueWorkWrite(remote?.id, async () => {
           const local = await loadManifest(remote?.id).catch(() => null);
@@ -205,12 +205,13 @@ function makeFileBackend() {
           }
           await saveManifest(next.id, next);
           await setSyncBaseHash(WRITERS_ROOM_WORK_KIND, next.id, contentHashForRecord(WRITERS_ROOM_WORK_KIND, next));
-          return true;
+          return next;
         });
-        if (applied) changed += 1;
+        if (applied) changedWorks.push(applied);
       }
       await flushBaseHashes();
-      return changed === 0 ? { applied: false, count: 0 } : { applied: true, count: changed };
+      announceSyncedWorks(changedWorks);
+      return changedWorks.length === 0 ? { applied: false, count: 0 } : { applied: true, count: changedWorks.length };
     },
     listPrunableWorkIds: async (olderThanMs) => {
       if (!Number.isFinite(olderThanMs)) return [];

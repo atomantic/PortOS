@@ -12,11 +12,10 @@
 // the file that emits them); the guard keeps the two in step.
 export const CHANNELED_RECORD_KINDS = Object.freeze([
   'creativeDirectorProject', 'creativeCommission', 'storyboard', 'series', 'universe', 'musicVideoProject',
-  'deck', 'mediaCollection', 'moodBoard', 'track', 'album', 'artist', 'author',
+  'deck', 'mediaCollection', 'moodBoard', 'track', 'album', 'artist', 'author', 'writersRoomWork',
 ]);
 
 export const NO_CLIENT_CHANNEL = Object.freeze({
-  writersRoomWork: 'Writers Room loads a work when it opens and the work is edited from one tab; no page follows another writer.',
   writersRoomFolder: 'Folders change only from the Writers Room tree the user is editing, which applies its own responses.',
   writersRoomExercise: 'Exercises are read when their page opens and have no live view.',
   fableLoom: 'FableLoom pages follow the run events on the fableloom channels, not the record.',

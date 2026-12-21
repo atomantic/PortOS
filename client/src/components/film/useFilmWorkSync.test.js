@@ -103,4 +103,15 @@ describe('useFilmWorkSync metadata merge', () => {
     const next = onChange.mock.calls.reduce((state, [updater]) => updater(state), { id: 'example' });
     expect(next.releaseUrl).toBe('https://example.com/out');
   });
+
+  it('re-reads the whole work when a peer sync replaces it', async () => {
+    const { getWritersRoomWork } = await import('../../services/apiWritersRoom');
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'example', activeDraftVersionId: 'one', title: 'Synced', status: 'drafting', kind: 'film', drafts: [] });
+    const onChange = vi.fn();
+    renderHook(() => useFilmWorkSync({ work, onChange, draft, renaming: false, onTextApplied: vi.fn() }));
+    push({ part: 'all' });
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const next = onChange.mock.calls.reduce((state, [updater]) => (typeof updater === 'function' ? updater(state) : updater), { id: 'example', title: 'Old', drafts: [] });
+    expect(next.title).toBe('Synced');
+  });
 });
