@@ -19,7 +19,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 import { capitalize, formatCount, formatDateTime } from '../../lib/formatters';
 import { copyToClipboard } from '../../lib/clipboard.js';
-import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS, replyLikesMode } from '../../lib/xSavedPosts.js';
+import { X_SAVED_ACTIONS, X_SAVED_ACTION_LABELS, X_SAVED_INTERVALS, canStudyXSavedVideo, replyLikesMode, xSavedVideoSource } from '../../lib/xSavedPosts.js';
 
 const DONE_NOTE_LIMIT = 2_000;
 const repoUrl = (repo) => `https://${repo.forge === 'gitlab' ? 'gitlab.com' : 'github.com'}/${repo.slug}`;
@@ -227,6 +227,11 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
   const canRefresh = Boolean(signals.screeningHold) || signals.readable !== true || storedVersion < signalsVersion;
   const suggested = new Map((post.suggestions || []).map((entry) => [entry.action, entry.reason]));
   const run = (action, extra = {}) => onAction(post, { action, ...extra });
+  const videoSource = xSavedVideoSource(signals);
+  const blocked = {
+    'download-video': !videoSource,
+    'study-video-style': !canStudyXSavedVideo(signals, post.actions),
+  };
   const lastDownload = post.actions.findLastIndex((entry) => entry.action === 'download-video');
   const markDone = () => {
     const trimmed = doneNote.trim();
@@ -274,7 +279,7 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
             type="button"
             title={suggested.get(action) || undefined}
             className={suggested.has(action) ? buttonClass : secondaryButton}
-            disabled={busy}
+            disabled={busy || blocked[action]}
             onClick={() => (action === 'add-to-mood-board' ? setPickingBoard(true) : run(action))}
           >
             {X_SAVED_ACTION_LABELS[action]}
@@ -299,6 +304,8 @@ function SavedPostCard({ post, signalsVersion, busy, refreshing, boards, onActio
           )
           : <button type="button" className={secondaryButton} disabled={busy} onClick={() => onState(post, 'new')}>Reopen</button>}
       </div>
+      {!videoSource && <p className="mt-2 text-xs text-gray-500">No video to download on this post or the post it replies to.</p>}
+      {videoSource === 'parent' && <p className="mt-2 text-xs text-gray-500">Video actions use the video from the post this replies to.</p>}
       {suggested.size > 0 && <p className="mt-2 text-xs text-gray-500">Suggested: {[...suggested.values()].join(' ')}</p>}
       {pickingBoard && <MoodBoardPicker boards={boards} busy={busy} onCancel={() => setPickingBoard(false)} onPick={(extra) => { setPickingBoard(false); run('add-to-mood-board', extra); }} />}
       {post.note && <p className="mt-2 wrap-anywhere text-xs text-gray-400">{post.note}{post.decidedBy ? ` (${post.decidedBy})` : ''}</p>}

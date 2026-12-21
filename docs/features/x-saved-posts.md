@@ -45,6 +45,8 @@ A check that starts while another check of the same account is running joins it 
 
 Each agent that handles a post also files a GitHub issue on PortOS (after searching for an existing one) when it finds a missing feature, API or kind of data storage, or a redundancy or inconsistency in PortOS. Issues stay generic, unassigned and unlabeled as in progress.
 
+When a saved reply has no video of its own, the video actions use the video on the post it replies to. If neither has one, both are unavailable and a style study is refused before an agent is queued. A quoted post's video is shown as context only.
+
 Every action and its result (with links to the downloaded video, the mood board, Media History or the CoS task) is listed under the post. You can run or re-run any action yourself.
 
 A style study stays **In progress** until its CoS task settles, and a post runs one pending study at a time. The study agent records its reusable prompt and the Video Gen history id of its test render on the post. When its task completes with that result, the study shows **Done** with the prompt (copyable) and an **Open test render** link to that exact clip in Media History. A study whose task is blocked shows **Blocked** with the reason and returns to **In progress** if the task is retried; you can also start a new study over it. A study that finishes without a result, or whose render or task no longer exists, shows **Failed** with the reason. Each attempt keeps its own entry. Every check also settles studies whose task changed while the server was not listening.

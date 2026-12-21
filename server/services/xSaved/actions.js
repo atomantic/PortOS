@@ -9,8 +9,10 @@ import { toPgJson } from '../../lib/pgJson.js';
 import { xSavedExternalVideoSchema } from '../../lib/xValidation.js';
 import {
   X_SAVED_ACTIONS,
+  canStudyXSavedVideo,
   isOpenXSavedStudy,
   normalizeXSavedWatch,
+  xSavedVideoSource,
 } from '../../lib/xSavedPosts.js';
 import { buildXSavedResearchPrompt, buildXSavedStylePrompt } from '../xSavedPrompts.js';
 import {
@@ -100,14 +102,20 @@ function automaticInvestigationSkip(row, action, actor, note) {
   return null;
 }
 
+const noVideoError = () => new ServerError('This post has no video, and neither does a post it replies to', { status: 400, code: 'NO_VIDEO' });
+
+function videoUrlFor(row) {
+  const source = xSavedVideoSource(row.signals);
+  if (source === 'post') return row.source_url;
+  if (source === 'parent') return `https://x.com/i/status/${row.signals.replyParent.statusId}`;
+  const external = xSavedExternalVideoSchema.safeParse(row.signals.externalVideo);
+  if (!external.success) throw noVideoError();
+  return external.data.url;
+}
+
 const ACTION_RUNNERS = {
   'download-video': async ({ row, accountId }) => {
-    let url = row.source_url;
-    if (row.signals?.readable && !row.signals.hasVideo) {
-      const external = xSavedExternalVideoSchema.safeParse(row.signals.externalVideo);
-      if (!external.success) throw new ServerError('This post has no video', { status: 400, code: 'NO_VIDEO' });
-      url = external.data.url;
-    }
+    const url = videoUrlFor(row);
     const { startVideoDownload } = await import('../videoDownload.js');
     const { jobId } = await startVideoDownload(url, {
       onSettled: (outcome, videoId) => settleDownloadAction(accountId, row.remote_id, videoId, outcome),
@@ -124,7 +132,10 @@ const ACTION_RUNNERS = {
     // and makes each attempt its own CoS task rather than a duplicate of an earlier one.
     const studyId = randomUUID();
     const { taskId } = await queuePostTask(accountId, row.remote_id, 'study-video-style',
-      buildXSavedStylePrompt({ accountId, remoteId: row.remote_id, sourceUrl: row.source_url, videoId, pendingVideoId, studyId, note }), PORTOS_APP_ID, { studyId });
+      buildXSavedStylePrompt({
+        accountId, remoteId: row.remote_id, sourceUrl: row.source_url, videoId, pendingVideoId, studyId, note,
+        videoFromReplyParent: xSavedVideoSource(row.signals) === 'parent',
+      }), PORTOS_APP_ID, { studyId });
     return { taskId, studyId };
   },
   'add-to-mood-board': async ({ row, input, actor }) => {
@@ -194,6 +205,8 @@ export async function runSavedPostAction(accountId, remoteId, input, { actor = '
     if (input.action === 'study-video-style' && (row.actions || []).some((entry) => entry.action === 'study-video-style' && entry.status === 'pending')) {
       throw new ServerError('A style study for this post is still running', { status: 409, code: 'STUDY_IN_PROGRESS' });
     }
+    // An agent given nothing to watch can only fail, so refuse before queueing one.
+    if (input.action === 'study-video-style' && !canStudyXSavedVideo(row.signals, row.actions)) throw noVideoError();
     let failure = null;
     try {
       entry.ref = await ACTION_RUNNERS[input.action]({ row, accountId, input, actor, note: entry.note });

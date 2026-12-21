@@ -361,6 +361,22 @@ export function xSavedPostFromFallback(json, source) {
   return null;
 }
 
+/**
+ * Where a saved post's video can be fetched from: the post itself (`post`), its
+ * YouTube card (`external`), the post it replies to (`parent`), or null when none
+ * is reachable. An unreadable preview proves nothing, so the post itself is tried.
+ * A quoted post's video is context only.
+ */
+export function xSavedVideoSource(signals) {
+  if (!signals?.readable || signals.hasVideo) return 'post';
+  if (signals.externalVideo?.provider === 'youtube') return 'external';
+  return signals.replyParent?.hasVideo === true && numericStatusId(signals.replyParent.statusId) ? 'parent' : null;
+}
+
+/** Whether a style study has something to work from: a reachable video, or a download already recorded on the post. */
+export const canStudyXSavedVideo = (signals, actions) => Boolean(xSavedVideoSource(signals))
+  || (actions || []).some((entry) => entry?.action === 'download-video' && ['pending', 'done'].includes(entry.status));
+
 /** The ordered checklist a reviewer starts from, each with the observed reason. */
 export function suggestXSavedActions(signals) {
   if (!signals?.readable) return [];
