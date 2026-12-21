@@ -298,3 +298,38 @@ it('carries Mood Board and universe links through export and import, dropping an
     expect('moodBoardId' in cleared || 'universeId' in cleared).toBe(false);
   } finally { await closeLoopbackServer(server); }
 });
+
+it('chooses a poster for the library cover, falls back when its file is gone, clears, and carries it through a bundle', async () => {
+  await mkdir(PATHS.images, { recursive: true });
+  await writeFile(join(PATHS.images, 'slate.png'), 'fictional title slate');
+  await writeFile(join(PATHS.images, 'poster.png'), 'fictional hero frame');
+  await writeFile(join(PATHS.images, 'hero.png'), 'fictional take');
+  const work = await createWork({ title: 'Fictional poster film', kind: 'screenplay' });
+  await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE slate.png]]\n[[SHOT s2 3s]]\n[[TAKE hero.png]]\nSecond.');
+  const server = await startLoopbackServer(app);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const patch = body => fetch(`${base}/api/writers-room/works/${work.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const cover = async () => (await (await fetch(`${base}/api/writers-room/works`)).json()).find(item => item.id === work.id).film.poster;
+  try {
+    expect(await cover()).toBe('slate.png');
+    expect((await patch({ posterFile: '../secret.png' })).status).toBe(400);
+    expect((await patch({ posterFile: 'notes.txt' })).status).toBe(400);
+    expect((await patch({ posterFile: 'poster.png' })).status).toBe(200);
+    expect(await cover()).toBe('poster.png');
+    const exported = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    const form = new FormData();
+    form.append('file', new Blob([await exported.arrayBuffer()]), 'film.zip');
+    const imported = (await (await fetch(`${base}/api/writers-room/works/import-film-bundle`, { method: 'POST', body: form })).json()).work;
+    expect(imported.posterFile).toBeTruthy();
+    expect(await (await fetch(`${base}/data/images/${imported.posterFile}`)).text()).toBe('fictional hero frame');
+    await unlink(join(PATHS.images, 'poster.png'));
+    expect(await cover()).toBe('slate.png');
+    const withoutFile = await fetch(`${base}/api/writers-room/works/${work.id}/film-bundle`);
+    expect(withoutFile.status).toBe(200);
+    await writeFile(join(PATHS.images, 'poster.png'), 'fictional hero frame');
+    expect(await cover()).toBe('poster.png');
+    const cleared = await patch({ posterFile: '' });
+    expect('posterFile' in await cleared.json()).toBe(false);
+    expect(await cover()).toBe('slate.png');
+  } finally { await closeLoopbackServer(server); }
+});

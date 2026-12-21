@@ -18,6 +18,7 @@ import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
+import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 
 // The peer-sync record kind + the asset kind its draft bodies ride. Exported so
 // peerSync.js / sync.js reference one source of truth instead of bare strings.
@@ -57,6 +58,8 @@ export function sanitizeWorkForSync(raw) {
   for (const key of ['moodBoardId', 'universeId']) {
     if (key in out && (!isStr(out[key]) || !out[key].trim() || out[key].length > 100)) delete out[key];
   }
+  // posterFile names a gallery file the image routes serve, so a peer value that is not a plain image filename is dropped.
+  if ('posterFile' in out && !isFilmPosterFile(out.posterFile)) delete out.posterFile;
   const ids = new Set(out.drafts.map((d) => d.id));
   out.activeDraftVersionId = isStr(raw.activeDraftVersionId) && ids.has(raw.activeDraftVersionId)
     ? raw.activeDraftVersionId

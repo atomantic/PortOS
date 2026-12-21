@@ -45,7 +45,7 @@ describe('Film Add shot (#24807)', () => {
   it('inserts an explicit shot after the open one without touching its takes, then opens it in Script', () => {
     const { onReplaceBody, onView } = mount(body);
     fireEvent.click(screen.getByRole('button', { name: 'Add shot' }));
-    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.png]]\n\n[[SHOT shot-3 5s]]\n\n[[SHOT b 6s]]\nTwo.');
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 4s]]\nOne.\n[[TAKE a.png]]\n\n[[SHOT shot-3 5s]]\n\n[[SHOT b 6s]]\nTwo.', 'Add shot');
     expect(onView).toHaveBeenCalledWith('shot-3', true);
   });
 

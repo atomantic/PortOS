@@ -172,7 +172,7 @@ function ShotNotes({ shot, onAddNote, onDoneNote }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, onUseDefault, onKeep, onStoryboardTake, moodBoardId = null, onAddNote = null, onDoneNote = null }) {
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, moodBoardId = null, onAddNote = null, onDoneNote = null }) {
   return (
     <div className="space-y-2.5">
       <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
@@ -210,7 +210,7 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
                 className={`port-studio-btn text-[11px] ${i === 0 ? 'port-studio-btn-primary' : ''}`}
                 onClick={() => changeTakes([choices[i], ...choices.filter((_, idx) => idx !== i)])}
               >
-                {item.name}
+                {item.name}{posterFile && item.filename === posterFile && <span className="ml-1 text-port-accent">(Poster)</span>}
               </button>
             ))}
           </div>
@@ -219,6 +219,12 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
         {take && !take.file && take.filename && onUseDefault && take.review !== 'rejected' && take.src !== filmDefaultTake(shot)?.src && (
           <button type="button" className="port-studio-btn" onClick={() => onUseDefault(take)}>Use as default</button>
         )}
+        {take && !take.file && take.filename && !take.video && onSetPoster && (take.filename === posterFile
+          ? <span className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded border border-port-accent px-1 text-[11px] text-port-accent">Poster</span>
+            <button type="button" className="port-studio-btn" onClick={() => onSetPoster('')}>Clear poster</button>
+          </span>
+          : <button type="button" className="port-studio-btn" onClick={() => onSetPoster(take.filename)}>Use as poster</button>)}
         {take && !take.file && onRemove && (
           <button type="button" className="port-studio-btn" onClick={() => onRemove(take)}>Remove from shot</button>
         )}

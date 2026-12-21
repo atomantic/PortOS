@@ -22,10 +22,11 @@ import { atomicWrite, ensureDir, rmGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { afterTransactionCommit } from '../../lib/db.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
+import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { WORK_KINDS, WORK_STATUSES } from '../../lib/writersRoomPresets.js';
 import { sanitizeVoiceExemplars } from '../../lib/styleGuide.js';
 import { emitRecordUpdated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
-import { nowIso, badRequest, notFound, wrWorkDir, wrDraftPath, queueWorkWrite } from './_shared.js';
+import { applyFilmPosters, nowIso, badRequest, notFound, wrWorkDir, wrDraftPath, queueWorkWrite } from './_shared.js';
 import { writersRoomStore } from './store.js';
 import { WRITERS_ROOM_WORK_KIND } from './syncLogic.js';
 import { publishFilmWorkFiles } from './filmBundleWorkFiles.js';
@@ -96,7 +97,7 @@ export async function repointWorkMediaCollections(fromIds, toId) {
 }
 
 export async function listWorks() {
-  return (await store().listWorkSummaries())
+  return (await applyFilmPosters(await store().listWorkSummaries()))
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 }
 
@@ -156,7 +157,7 @@ export async function listWorksPage(query = {}) {
     workSnapshots.set(snapshot.id, snapshot);
   }
   const ids = snapshot.ids.slice(position, position + limit);
-  const items = await withScriptMatches(await store().listWorkSummaries(ids), snapshot.q);
+  const items = await withScriptMatches(await applyFilmPosters(await store().listWorkSummaries(ids)), snapshot.q);
   const next = position + ids.length;
   return { items, total: snapshot.ids.length, limit, offset: position,
     nextCursor: next < snapshot.ids.length ? `${snapshot.id}.${next}` : null };
@@ -224,7 +225,7 @@ export async function createWork({ folderId = null, title, kind = 'short-story',
 }
 
 /** Persist a validated Film import under fresh IDs; callers hold the backup publication lease. */
-export function createImportedFilmWork({ id, title, kind, status, releaseUrl, moodBoardId, universeId, style, drafts, activeDraftVersionId, bibles, provenance, mediaCollectionId, client, timestamp }) {
+export function createImportedFilmWork({ id, title, kind, status, releaseUrl, posterFile, moodBoardId, universeId, style, drafts, activeDraftVersionId, bibles, provenance, mediaCollectionId, client, timestamp }) {
   return queueWorkWrite(id, async () => withBackupAssetPublication(async () => {
     const directory = wrWorkDir(id);
     if (client) {
@@ -232,7 +233,7 @@ export function createImportedFilmWork({ id, title, kind, status, releaseUrl, mo
       if (rowCount) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     } else if (await store().readWork(id, { includeDeleted: true })) throw new ServerError('Film import ID already exists', { status: 409, code: 'FILM_BUNDLE_CONFLICT' });
     const now = timestamp ?? nowIso();
-    const manifest = { id, folderId: null, title, kind, status, ...(releaseUrl ? { releaseUrl } : {}), ...(moodBoardId ? { moodBoardId } : {}), ...(universeId ? { universeId } : {}), ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
+    const manifest = { id, folderId: null, title, kind, status, ...(releaseUrl ? { releaseUrl } : {}), ...(posterFile ? { posterFile } : {}), ...(moodBoardId ? { moodBoardId } : {}), ...(universeId ? { universeId } : {}), ...style, activeDraftVersionId, ...(mediaCollectionId ? { mediaCollectionId } : {}),
       drafts: drafts.map(({ body, ...meta }) => buildDraftMeta(body, meta, kind)), createdAt: now, updatedAt: now, filmBundle: provenance };
     if (client) {
       await publishFilmWorkFiles({ id, drafts, bibles, timestamp: now });
@@ -300,7 +301,7 @@ export function resolveLiveMode(manifest) {
 export async function updateWork(id, patch) {
   return queueWorkWrite(id, async () => {
     const manifest = await getWork(id);
-    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl', 'moodBoardId', 'universeId'];
+    const allowed = ['title', 'folderId', 'kind', 'status', 'imageStyle', 'releaseUrl', 'posterFile'];
     const next = { ...manifest, updatedAt: nowIso() };
     for (const key of allowed) {
       if (patch[key] === undefined) continue;
@@ -312,8 +313,12 @@ export async function updateWork(id, patch) {
         else throw badRequest('releaseUrl must be an http(s) URL');
         continue;
       }
-      // A null link is removed rather than stored, so unlinked works carry no key (summaries and sync stay unchanged).
-      if ((key === 'moodBoardId' || key === 'universeId') && patch[key] === null) { delete next[key]; continue; }
+      if (key === 'posterFile') {
+        if (patch.posterFile === '') delete next.posterFile;
+        else if (isFilmPosterFile(patch.posterFile)) next.posterFile = patch.posterFile;
+        else throw badRequest('posterFile must be a gallery image filename');
+        continue;
+      }
       next[key] = patch[key];
     }
     // liveMode is a partial merge (the UI PATCHes one knob at a time) onto the

@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef } from 'react';
-import useBoardUndoShortcut, { isTypingTarget } from '../hooks/useBoardUndoShortcut.js';
+import useBoardUndoShortcut, { isTypingTarget } from '../../../hooks/useBoardUndoShortcut.js';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
 import { Plus, Image as ImageIcon, Film, Code2, Type, FlagTriangleRight, CheckCircle2, Undo2, X } from '../../icons';
 import Drawer from '../../Drawer';
