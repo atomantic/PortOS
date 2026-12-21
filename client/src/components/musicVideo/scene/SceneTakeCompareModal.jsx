@@ -7,6 +7,13 @@ import Modal from '../../ui/Modal.jsx';
 import { SECONDARY_BUTTON } from './sceneCardProps.js';
 import TakeComparePane from './TakeComparePane.jsx';
 import useTakeCompareTransport from './useTakeCompareTransport.js';
+import TakeRepairPanel from '../../media/TakeRepairPanel.jsx';
+import useTakeRepairPin from '../../../hooks/useTakeRepairPin.js';
+import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../../server/lib/film/takeRepair/takeRepairPin.js';
+import { authoredShotPrompt, musicVideoShotModelInput, shotCameraLine } from '../../../../../server/lib/musicVideo/musicVideoShotPrompt.js';
+import { musicVideoClipConditioningReferences } from '../../../../../server/lib/musicVideo/musicVideoConditioning.js';
+import { slotTakeNote } from '../../../../../server/lib/musicVideo/musicVideoTakeNote.js';
+import { shotActionContractProblem } from '../../../../../server/lib/musicVideo/musicVideoActionContract.js';
 
 const SELECT_CLASS = 'min-h-11 w-full min-w-0 rounded border border-port-border bg-port-bg px-2 text-sm';
 
@@ -14,7 +21,40 @@ function newestFirst(a, b) {
   return (b.createdAt || '').localeCompare(a.createdAt || '');
 }
 
-export default function SceneTakeCompareModal({ scene, videoTakes, songUrl, preMusic, aspect, onClose, onSelect, busy }) {
+// What a clip take recorded about its own request (#25126). A field it never recorded stays null (unknown).
+function takeRequest(take) {
+  const sheets = take.castInputs?.sheets;
+  return {
+    prompt: typeof take.prompt === 'string' ? take.prompt : null,
+    model: take.modelId ?? null,
+    references: Array.isArray(sheets) ? sheets.map((sheet) => ({ id: sheet.imageId, role: 'character' })) : null,
+  };
+}
+
+// The request this shot's next clip render would send, from the same composer the render uses.
+function nextRequest(project, scene) {
+  // As on the shot card: a saved action contract that outgrew its shot composes without the project.
+  const contract = scene?.direction?.actionContract;
+  const composer = contract != null && shotActionContractProblem(contract, scene) ? null : project;
+  const input = musicVideoShotModelInput(composer, scene, {
+    authored: authoredShotPrompt(scene), backend: project?.videoSettings?.backend ?? null, takeNote: slotTakeNote(scene, 'clip'),
+  });
+  return {
+    prompt: input.prompt,
+    promptAdditions: input.promptAdditions.map((addition) => addition.label),
+    references: musicVideoClipConditioningReferences(project, scene).map((ref) => ({ id: ref.imageId, role: ref.role ?? null })),
+    model: project?.videoSettings?.modelId ?? null,
+    camera: shotCameraLine(project, scene) || null,
+  };
+}
+
+// A neighbor shot's active clip, so its frames play in the handles around this cut.
+function activeClip(scene) {
+  if (!scene?.videoHistoryId) return null;
+  return scene.takes?.find((take) => take.kind === 'video' && take.assetId === scene.videoHistoryId) ?? { assetId: scene.videoHistoryId };
+}
+
+export default function SceneTakeCompareModal({ project = null, scene, videoTakes, songUrl, preMusic, aspect, onClose, onSelect, busy }) {
   const heading = useId();
   const transportRef = useRef(null);
   const panesRef = useRef(null);
@@ -33,6 +73,23 @@ export default function SceneTakeCompareModal({ scene, videoTakes, songUrl, preM
     || ordered.find((take) => take.assetId !== pinnedB?.assetId);
   const b = pinnedB || ordered.find((take) => take.assetId !== a?.assetId);
   const pair = { A: a, B: b };
+
+  // The repair pin (#25126): independent of the active take, approval and recency.
+  const repair = useTakeRepairPin({ domain: 'musicVideo', ownerId: project?.id ?? null, shotId: scene.sceneId });
+  const repairTake = (take) => (take ? {
+    kind: 'clip', id: take.assetId, takeId: take.takeId ?? null,
+    label: take.originalName || `Take ${videoTakes.indexOf(take) + 1}`, request: takeRequest(take), version: project?.updatedAt ?? null,
+  } : null);
+  const proposed = useMemo(() => (project ? nextRequest(project, scene) : null), [project, scene]);
+  const pinnedId = repair.pin?.media.id;
+  const candidate = repairTake([b, a].find((take) => take && take.assetId !== pinnedId));
+  const { previous, next } = takeRepairNeighbors(project?.scenes, scene.sceneId);
+  const keepButton = (take) => {
+    if (!project || repair.status !== 'ready') return null;
+    if (take.assetId === pinnedId) return <span className="text-xs font-medium text-port-accent">Repair baseline</span>;
+    const pinTake = repairTake(take);
+    return <button type="button" className={SECONDARY_BUTTON} disabled={repair.busy} onClick={() => repair.keep(pinTake, pinTake)}>Keep from this take</button>;
+  };
 
   const cutStart = Number.isFinite(scene.startSec) ? scene.startSec : 0;
   const cutEnd = Number.isFinite(scene.endSec) ? scene.endSec : cutStart;
@@ -143,9 +200,27 @@ export default function SceneTakeCompareModal({ scene, videoTakes, songUrl, preM
           {Object.entries(pair).map(([slot, take]) => take && (
             <TakeComparePane key={`${slot}:${take.assetId}`} label={slot} scene={scene} take={take} aspect={aspect}
               audioRef={transport.audioRef} time={transport.time} hidden={matched && slot !== focus}
-              matched={matched} focused={slot === focus} busy={busy} onSelect={onSelect} />
+              matched={matched} focused={slot === focus} busy={busy} onSelect={onSelect} extraActions={keepButton(take)} />
           ))}
         </div>
+        {transport.handles > 0 && (previous || next) && (
+          <section aria-label="Adjacent cuts" className="grid grid-cols-2 gap-2">
+            {[['Previous cut', previous], ['Next cut', next]].map(([label, neighbor]) => {
+              const clip = activeClip(neighbor);
+              return clip ? (
+                <TakeComparePane key={label} label={label} scene={neighbor} take={clip} aspect={aspect}
+                  audioRef={transport.audioRef} time={transport.time} hidden={false} matched={false} focused={false} busy={busy} />
+              ) : <p key={label} className="text-sm text-port-text-muted">{neighbor ? `${label}: no clip yet` : `${label}: sequence boundary`}</p>;
+            })}
+          </section>
+        )}
+        {project && (
+          <TakeRepairPanel repair={repair} candidate={candidate} proposed={proposed}
+            mediaStatus={resolveTakeRepairPin(repair.pin, videoTakes, (take) => take.assetId).status}
+            baselineSec={cutEnd - cutStart || null} candidateSec={cutEnd - cutStart || null}
+            onSeek={ready ? (sec) => transport.seek(cutStart + sec) : null}
+            neighbors={{ previous: previous?.label || previous?.sceneId || null, next: next?.label || next?.sceneId || null }} />
+        )}
       </div>
     </Modal>
   );

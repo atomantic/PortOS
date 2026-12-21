@@ -208,7 +208,9 @@ function footageSectionChain(c, inputRefs, { canonW, canonH, fps, trim }) {
   return `[${id}:v]${flip}${fit},pad=${canonW}:${canonH}:(ow-iw)/2:(oh-ih)/2${osd ? `,${osd}` : ''},${timed}`;
 }
 
-function planSections(clips, { fps }) {
+// Exported for the export review's edit map (lib/video/exportReviewMap.js), which must place each clip
+// exactly where this cut does.
+export function planMusicVideoSections(clips, { fps }) {
   let cursorSec = 0;
   let cursorFrame = 0;
   const plan = [];
@@ -460,7 +462,7 @@ export function buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioD
   if (!Array.isArray(clips) || clips.length === 0) throw new Error('buildMusicVideoFfmpegArgs: empty clips');
   const { width: canonW, height: canonH, fps } = canvas || musicVideoRenderLayout(clips, aspect);
   const layout = { canonW, canonH, fps, beats };
-  const plan = planSections(clips, { fps });
+  const plan = planMusicVideoSections(clips, { fps });
   const graph = buildSectionGraph(plan, layout, grade);
   if (segment) return buildSegmentArgs(segment, plan, graph, { layout, overlays, outputPath });
   return buildSongArgs(plan, graph, { layout, audioPath, outputPath, audioDurationSec, audioStartSec, overlays, excerpt, soundBed });

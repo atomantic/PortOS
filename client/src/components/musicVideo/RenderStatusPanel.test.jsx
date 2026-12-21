@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import RenderStatusPanel, { RenderFailure } from './RenderStatusPanel.jsx';
 
+// The final's "Review export" button reads the export's reviews once; this suite has none.
+vi.mock('../../services/apiExportReview.js', () => ({ listExportReviews: vi.fn(async () => []) }));
+
 afterEach(cleanup);
 it('keeps a persisted render failure visible after reload and isolates another project’s SSE failure', () => {
   const project = { id: 'mv-example', status: 'failed', renderError: 'Edit durationSec to a whole-frame duration and re-import.' };

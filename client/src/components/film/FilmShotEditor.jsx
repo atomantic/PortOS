@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { formatCount } from '../../lib/formatters.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import Modal from '../ui/Modal.jsx';
@@ -10,8 +10,12 @@ import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
+import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
+import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
+import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
+import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
 
-function Picture({ take, thumbnail = false }) {
+function Picture({ take, thumbnail = false, onDuration = null }) {
   const url = useFileObjectUrl(take.file);
   const src = take.src || url;
   const [failed, setFailed] = useState(null);
@@ -26,6 +30,7 @@ function Picture({ take, thumbnail = false }) {
   if (!take.video) return <img {...props} loading="eager" alt={take.name} />;
   return (
     <video {...props} controls={!thumbnail} muted={thumbnail} playsInline preload="metadata"
+      onLoadedMetadata={onDuration ? (event) => onDuration(src, event.currentTarget.duration) : undefined}
       aria-hidden={thumbnail} aria-label={thumbnail ? undefined : take.name}>
       <track kind="captions" />
     </video>
@@ -37,7 +42,11 @@ const REVIEWS = [['approved', 'Approve'], ['rejected', 'Reject']];
 const keyOf = item => item.file || item.src;
 const matches = (item, group) => group === 'all' || item.video === (group === 'clip');
 
-function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine }) {
+// A saved take as a repair pin's media. Film takes record no request, so every request field stays unknown.
+const repairTake = (take, version) => (take && !take.file && take.filename
+  ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
+
+function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair = null, version = null }) {
   const selected = take && !take.file && take.src === current?.src;
   // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
@@ -58,6 +67,14 @@ function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, on
       {take?.file && onKeep && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy} onClick={() => onKeep(take)}>Keep this take</button>
       )}
+      {repair && repairTake(take, version) && (
+        repair.pin?.media.id === take.filename
+          ? <span className="text-xs font-medium text-port-accent">Repair baseline</span>
+          : (
+            <button type="button" className="port-btn port-btn-secondary" disabled={repair.busy || repair.status !== 'ready'}
+              onClick={() => repair.keep(repairTake(take, version), { request: {}, version })}>Keep from this take</button>
+          )
+      )}
       {take && !take.file && onRemove && (
         <button type="button" className="port-btn port-btn-secondary" disabled={busy}
           onClick={() => onRemove(take)}>Remove from shot</button>
@@ -71,7 +88,7 @@ function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, on
   );
 }
 
-function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, travel, actions }) {
+function ComparisonPane({ side, take, other, choices, onPick, frameAspect, shortfalls, travel, actions, onDuration }) {
   return (
     <MediaComparePane ariaLabel={`${side} take`} ratio={frameRatio(frameAspect)} stageClassName="grid w-full min-w-0 grid-cols-1 grid-rows-1 place-items-center rounded-lg"
       stageStyle={{ maxWidth: `${60 * frameRatio(frameAspect)}vh` }}
@@ -93,13 +110,38 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
         </>
       )}
       actions={<TakeActions take={take} {...actions} />}>
-      <Picture take={take} />
+      <Picture take={take} onDuration={onDuration} />
     </MediaComparePane>
   );
 }
 
+function FilmRepairPanel({ repair, shot, scenes, pair, owner, durations, compareRef }) {
+  const pinnedId = repair.pin?.media.id;
+  const candidateTake = pair.find((take) => repairTake(take) && take.filename !== pinnedId) ?? null;
+  const pinnedTake = shot.takes.find((take) => take.filename === pinnedId);
+  const { previous, next } = takeRepairNeighbors(scenes, shot.sceneId);
+  // Both compare players jump to the same moment of their takes.
+  const seek = (sec) => {
+    for (const video of compareRef.current?.querySelectorAll('video') ?? []) video.currentTime = sec;
+  };
+  return (
+    <TakeRepairPanel repair={repair} candidate={repairTake(candidateTake, owner.version)} proposed={owner.proposed}
+      mediaStatus={resolveTakeRepairPin(repair.pin, shot.takes, (take) => take.filename).status}
+      baselineSec={pinnedTake ? durations[pinnedTake.src] ?? null : null} candidateSec={candidateTake ? durations[candidateTake.src] ?? null : null}
+      onSeek={seek} neighbors={{ previous: previous?.sceneId ?? null, next: next?.sceneId ?? null }} />
+  );
+}
+
+// `continuity` is `{ workId, draftId, stable }` for a film whose active draft is saved; null hides the ledger.
+function continuityBlock({ stable }, dirty) {
+  if (!stable) return 'Give this shot its own [[SHOT <id> …]] note to bind continuity to it.';
+  return dirty ? 'Save the draft to bind continuity: bindings follow the saved script.' : '';
+}
+
 export default function FilmShotEditor({
   shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
+  continuity = null,
+  repairOwner = null,
 }) {
   const [group, setGroup] = useState('all');
   const [candidate, setCandidate] = useState(null);
@@ -112,7 +154,13 @@ export default function FilmShotEditor({
   const left = preview ?? choices[0];
   const nextChoice = choices[choices.indexOf(left) + 1] ?? choices[0];
   const right = choices.find(item => item !== left && keyOf(item) === otherCandidate) ?? nextChoice;
-  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine };
+  // The repair pin (#25126): `repairOwner` is { workId, version, proposed }, the request the shot's next render would send.
+  const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
+  const version = repairOwner?.version ?? null;
+  const [durations, setDurations] = useState({});
+  const compareRef = useRef(null);
+  const onDuration = (src, sec) => { if (Number.isFinite(sec) && sec > 0) setDurations((current) => ({ ...current, [src]: sec })); };
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair: repairOwner ? repair : null, version };
   const toggleCompare = () => {
     if (!comparing) {
       setCandidate(left ? keyOf(left) : null);
@@ -132,6 +180,8 @@ export default function FilmShotEditor({
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-port-border px-3 py-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">Shot editor · {shot.sceneId}</h2>
         <ShotStepper scenes={scenes} time={shot.startSec} onSeek={skip} disabled={busy} keys />
+        {continuity && <ShotContinuityLedger kind="film" projectId={continuity.workId} draftId={continuity.draftId} shotId={shot.sceneId}
+          bindable={!continuityBlock(continuity, dirty)} unbindableReason={continuityBlock(continuity, dirty)} />}
         <button type="button" className="port-btn port-btn-secondary" aria-pressed={comparing}
           disabled={choices.length < 2} onClick={toggleCompare}>Compare</button>
         <button type="button" className="port-btn port-btn-secondary" onClick={onClose}>Close</button>
@@ -139,12 +189,16 @@ export default function FilmShotEditor({
       <div className="@container min-h-0 overflow-auto">
         {comparing ? (
           <div className="space-y-2 p-3">
-            <div className="grid min-w-0 gap-3 @lg:grid-cols-2">
+            <div ref={compareRef} className="grid min-w-0 gap-3 @lg:grid-cols-2">
               <ComparisonPane side="Left" take={left} other={right} choices={choices} onPick={item => setCandidate(keyOf(item))}
-                frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} />
+                frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} />
               <ComparisonPane side="Right" take={right} other={left} choices={choices} onPick={item => setOtherCandidate(keyOf(item))}
-                frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} />
+                frameAspect={frameAspect} shortfalls={shortfalls} travel={travel} actions={actions} onDuration={onDuration} />
             </div>
+            {repairOwner && (
+              <FilmRepairPanel repair={repair} shot={shot} scenes={scenes} pair={[right, left]} owner={repairOwner}
+                durations={durations} compareRef={compareRef} />
+            )}
             <p className="text-xs text-port-text-muted">{shot.direction || shot.heading}</p>
             <p className="whitespace-pre-line text-sm">{shot.action}</p>
           </div>

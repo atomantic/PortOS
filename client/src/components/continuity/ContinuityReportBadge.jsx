@@ -19,13 +19,17 @@ export default function ContinuityReportBadge({ assetId }) {
 
 function ReportForAsset({ assetId }) {
   const [opened, setOpened] = useState(false);
-  const load = useCallback(async () => [(await getContinuityReport(assetId, silent)).report], [assetId]);
+  const load = useCallback(async () => {
+    const { report, factsChanged = null } = await getContinuityReport(assetId, silent);
+    return report ? [{ report, factsChanged }] : [];
+  }, [assetId]);
   const { items, setItems, state, retry } = useListResource(load, { enabled: opened, retainOnRetry: true });
+  // A report that just arrived checked the facts in effect for this render.
   useSocketEvent('continuity:report', report => {
-    if (report?.assetId === assetId) setItems([report]);
+    if (report?.assetId === assetId) setItems([{ report, factsChanged: false }]);
   }, { reconcile: opened ? retry : undefined });
-  const report = items[0];
-  if (report) return <ReportDetails report={report} />;
+  const current = items[0];
+  if (current) return <ReportDetails report={current.report} factsChanged={current.factsChanged} />;
   if (!opened) return <button type="button" className={continuityButton} onClick={() => setOpened(true)}>Continuity report</button>;
   if (state === 'error') return <button type="button" className={continuityButton} onClick={retry}>Retry continuity report</button>;
   return <p className="text-sm text-port-text-muted" role="status">
@@ -33,7 +37,7 @@ function ReportForAsset({ assetId }) {
   </p>;
 }
 
-function ReportDetails({ report }) {
+function ReportDetails({ report, factsChanged }) {
   const navigate = useNavigate();
   const [annotate, annotating] = useAsyncAction(async (filename) => {
     const result = await annotateContinuityFrame(report.jobId, filename, silent);
@@ -41,6 +45,7 @@ function ReportDetails({ report }) {
   });
   return <details className="space-y-2 text-sm">
     <summary className={`inline-block cursor-pointer rounded border px-2 py-1 ${colors[report.status]}`}>Continuity {report.status}</summary>
+    {factsChanged && <p role="status" className="text-port-warning">The shot's continuity facts changed after this audit, so its verdict no longer covers them. Render the shot again to audit the current facts.</p>}
     {report.error && <p role="status">{report.error}</p>}
     {report.frames.filter(frame => frame.findings.length).map(frame => <div key={frame.filename} className="space-y-1">
       <img src={`/api/continuity/reports/${report.jobId}/frames/${frame.filename}`} alt={`Flagged at ${frame.atSeconds.toFixed(2)} seconds`}

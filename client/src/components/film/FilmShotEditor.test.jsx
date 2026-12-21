@@ -5,6 +5,12 @@ vi.mock('../../services/apiImageVideo.js', () => ({
   getGalleryImages: vi.fn().mockResolvedValue([]),
   getVideoHistoryByIds: vi.fn().mockResolvedValue([]),
 }));
+vi.mock('../../services/apiContinuity.js', () => ({
+  getContinuityLedger: vi.fn().mockResolvedValue({
+    universeId: null, draftId: 'draft-1', shotIds: ['door'], entities: [], bindings: [], rangeIssues: [],
+  }),
+}));
+const { getContinuityLedger } = await import('../../services/apiContinuity.js');
 
 const { default: FilmShotEditor } = await import('./FilmShotEditor.jsx');
 
@@ -76,6 +82,13 @@ it('steps within the modal and leaves select, video and repeated keys alone', ()
 it('disables comparison for a single take', () => {
   renderEditor([saved(null)]);
   expect(screen.getByRole('button', { name: 'Compare' })).toBeDisabled();
+});
+
+it('opens the shot\'s continuity ledger on the saved draft and holds binding while the script is unsaved', async () => {
+  renderEditor([], { continuity: { workId: 'work-1', draftId: 'draft-1', stable: true }, dirty: true });
+  fireEvent.click(screen.getByRole('button', { name: 'Continuity ledger' }));
+  expect(await screen.findByText('Save the draft to bind continuity: bindings follow the saved script.')).toBeInTheDocument();
+  expect(getContinuityLedger).toHaveBeenCalledWith({ kind: 'film', id: 'work-1', draftId: 'draft-1' }, { silent: true });
 });
 
 // #25120: Refine clip edits a saved clip take; the request is checked against the saved script.

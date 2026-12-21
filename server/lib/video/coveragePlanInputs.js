@@ -12,6 +12,7 @@ import { cameraMovementFromText, getCameraMovement } from '../cameraMovements.js
 import { clipAudioOffsetSec, selectedPerformanceInstruction } from '../musicVideo/musicVideoShotTiming.js';
 import { clipOffsetSec, clipSpeedRate } from '../musicVideo/musicVideoLayers.js';
 import { filmSpeakerName } from '../film/filmScript.js';
+import { filmShotCamera } from '../film/camera/filmCameraSetups.js';
 
 const timed = (n) => typeof n === 'number' && Number.isFinite(n);
 const overlaps = (start, end, window) => end > window.startSec && start < window.endSec;
@@ -120,23 +121,32 @@ function estimatedFilmLines(shot) {
 
 /**
  * A Plan coverage request for `window` of a parsed Film script (`filmScript(body)`): each shot's usable
- * clip takes (playing from the shot's start), the shot boundaries as authored cuts, and dialogue lines —
- * measured from the rendered Dialogue track when it is current, else estimated from the script.
+ * clip takes (playing from the shot's clip start), the shot boundaries as authored cuts, and dialogue lines —
+ * measured from the rendered Dialogue track when it is current, else estimated from the script. Opted-in
+ * `transcript` words (local Whisper on the takes) are observed word cues. A draft's camera setups (#25113)
+ * are the cameras: each take carries its shot's setup, shot size and move, which outrank the direction text.
  */
-export function filmCoverageInput(plan, window, { revision, dialogue = null, clipSeconds = {}, marks = [], holds = [], preferences, locks, fps = 24 } = {}) {
+export function filmCoverageInput(plan, window, {
+  revision, dialogue = null, clipSeconds = {}, clipStarts = {}, finishing = null, transcript = [], marks = [], holds = [], preferences, locks, fps = 24,
+} = {}) {
   const shots = (plan?.scenes || []).filter((shot) => overlaps(shot.startSec, shot.endSec, window));
+  const setups = finishing?.cameras?.setups || [];
   const takes = shots.flatMap((shot) => {
     const speakers = [...new Set((shot.blocks || []).filter((block) => block.name).map((block) => filmSpeakerName(block.name)))];
+    const camera = filmShotCamera(finishing, shot.sceneId);
+    const setupMove = camera?.fields.motion?.move;
+    const clipStart = timed(clipStarts[shot.sceneId]) ? clipStarts[shot.sceneId] : 0;
     return (shot.takes || []).filter((take) => take.video && take.review !== 'rejected').map((take) => ({
       id: `${shot.sceneId}:${take.filename}`,
       label: `${shot.sceneId} · ${take.label || take.name}`,
-      cameraId: null,
-      framing: framingFromText(shot.direction),
-      move: cameraMovementFromText(shot.direction) || null,
+      cameraId: camera?.setup ? camera.setupId : null,
+      framing: camera?.fields.shotSize || framingFromText(shot.direction),
+      move: setupMove || cameraMovementFromText(shot.direction) || null,
       ...(speakers.length ? { subjects: speakers.slice(0, 20) } : {}),
-      syncSec: shot.startSec,
+      // Source second clipStart plays at the shot's start; earlier frames are handles a moved cut can use.
+      syncSec: shot.startSec - clipStart,
       inSec: 0,
-      outSec: timed(clipSeconds[take.src]) && clipSeconds[take.src] > 0 ? clipSeconds[take.src] : shot.endSec - shot.startSec,
+      outSec: timed(clipSeconds[take.src]) && clipSeconds[take.src] > 0 ? clipSeconds[take.src] : clipStart + shot.endSec - shot.startSec,
     }));
   });
   const measured = dialogue?.current && Array.isArray(dialogue.lines) && dialogue.lines.length;
@@ -146,15 +156,17 @@ export function filmCoverageInput(plan, window, { revision, dialogue = null, cli
       text: String(line.text || '').slice(0, 500), ...(line.speaker ? { speaker: String(line.speaker).slice(0, 120) } : {}), source: 'observed',
     }))
     : shots.flatMap(estimatedFilmLines);
+  const words = measured ? [] : (transcript || []).filter((word) => timed(word.startSec) && timed(word.endSec) && word.endSec > word.startSec)
+    .map((word) => ({ kind: 'word', startSec: word.startSec, endSec: word.endSec, text: String(word.text || '').slice(0, 500), source: 'observed' }));
   return {
     editor: 'film',
     revision,
     fps,
     window: { startSec: window.startSec, endSec: window.endSec },
     takes,
-    cameras: [],
+    cameras: setups.map((setup) => ({ id: setup.id, label: setup.name })),
     holds,
-    cues: [...lines.filter((cue) => overlaps(cue.startSec, cue.endSec, window)), ...markCues(marks, window)],
+    cues: [...[...lines, ...words].filter((cue) => overlaps(cue.startSec, cue.endSec, window)), ...markCues(marks, window)],
     cuts: cutsInside(shots.map((shot) => shot.startSec), window),
     ...(preferences ? { preferences } : {}),
     ...(locks?.length ? { locks } : {}),

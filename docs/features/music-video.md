@@ -159,7 +159,11 @@ storyboard panel; split a shot from the shot editor instead.
 song without changing it: authored cuts are kept, a sung line may carry across a
 cut on the fixed soundtrack, and a cut inside a word is a warning that names the
 nearest word gap. Each shot's take keeps its alignment to the master, so a
-performance never slides. It shares the read-only API and panel with Film; see
+performance never slides. A take's contact sheet places observed marks on the
+frame you pick. **Apply to timeline…** rechecks the plan against the board, lists
+its start-handle moves and splits, and runs them as ordinary undoable board edits
+when you confirm. A split's new shot starts without a clip, so choose its take on
+the shot card. It shares the API and panel with Film; see
 the [portos-plan-coverage skill](../../.agents/skills/portos-plan-coverage/SKILL.md).
 
 Save the visual guide and art direction before approving the storyboard. Include
@@ -369,6 +373,53 @@ Press **Space** to play or pause, **←** or **→** to step one frame on the so
 timeline while paused, **A** or **B** (or **1** or **2**) to focus a take, and
 **Esc** to close. **Use this take** changes the shot's active take.
 
+### Repair baseline
+
+When one take has the performance you want but needs one fix, pin it with
+**Keep from this take** on its side of **Compare takes**. The pin is
+independent of the active take, approvals and which take is newest: later
+takes and prompt edits are compared with it until you change it. Film's shot
+editor uses the same pin, panel and service.
+
+- **Keep from this take** lists what must survive, one per line (up to 8), and
+  **The one fault to change**. A clip can also mark the usable part of the
+  take, in seconds from the start of the shot.
+- **Next request vs baseline** compares the pinned take's recorded request with
+  what the shot's next render would send: prompt sentences, prompt additions,
+  references (added, removed, role changed or reordered), model, camera and
+  other settings. A field the take never recorded shows **Unknown (not
+  recorded)**. A protected detail whose wording was removed or appears fewer
+  times is flagged. Wording is text evidence only and never approves a take.
+- **In edge**, **Middle** and **Out edge** move the song playhead to the same
+  moment of the shot in both takes. With **Handles** on, the previous and next
+  cuts' active clips play beside them; at the start or end of the video the
+  missing side says so.
+- **Check <take>** records, for the take compared with the pin, whether each
+  protected detail was kept or lost, and separately whether the fault was
+  fixed. A lost detail shows as a regression even when the fault is fixed. For a
+  still (Film), **Full image** records a new problem outside the corrected
+  region the same way.
+- **Make <take> the baseline** is the only way the baseline changes. The pin
+  then names the take it replaced, and the panel lists the takes checked
+  against it. **Clear pin** leaves the shot with no baseline. If the pinned
+  file stops being one of the shot's takes, the panel says so; no other take
+  stands in for it.
+- Pinning, checking and comparing start no render and change no take,
+  selection, approval, grade or script. The take note forwarded to the next
+  render is still the newest take's note.
+
+API: `GET /api/music-video/:id/take-repair-pins`,
+`PUT /api/music-video/:id/scenes/:sceneId/take-repair-pin` with
+`{ baseRevision, pin }` (`pin: null` clears),
+`POST .../take-repair-pin/checks` with `{ baseRevision, check }` and
+`POST .../take-repair-pin/compare` with `{ proposed, candidateId?, baselineSec?, candidateSec? }`
+(read-only: the request diff, check times, neighbors, whether the pinned media
+is still a take and the candidate's recorded check). `baseRevision` is the
+pin's own revision (null for a shot without one); a stale write answers 409
+`TAKE_REPAIR_PIN_CONFLICT`. Film uses the same bodies under
+`/api/writers-room/works/:id/film/take-repair-pins` and
+`/api/writers-room/works/:id/film/shots/:shotId/take-repair-pin`.
+
 ## People in frame
 
 Image-to-video models add people a shot never asked for. A clip prompt that
@@ -517,6 +568,7 @@ in place.
 | --- | --- |
 | Publish kit | Build from the approved final. As mixed is the default. The Web preset targets −14 LUFS and −1.5 dBTP per generated copy, measures the output and preserves the source. Failed or canceled builds retain the previous kit. A final with a cold open is cut on its own clock: captions, chapters, the teaser, the hook vertical, the framed vertical's lyric footer and the thumbnail frames all follow the song's first note, **Song only** runs from it for the song's recorded length (at most 3:00), and the cold open is one thumbnail candidate. A shot moved before the song no longer shapes chapters, hook scoring or thumbnail slots. |
 | Cover and thumbnail frame | **Use a frame from the video** steps one frame at a time with the frame stepper: ← and → move one frame, Shift with an arrow one second, at the video's own frame rate. The source is the final render once one exists, or any shot's selected clip (or its still, when it has no clip) while the cut is still being built, so cover art can be chosen before a final. A shot with neither is refused by name. Each taken frame records its source (final render, or shot clip/still) in the kit's `frameSources`. |
+| Review export | **Review export** on the final render panel opens the same export review as a Film cut ([Review an exported cut](./film.md#review-an-exported-cut)). Shot action-contract events are placed on the final through the clip trims and speeds it was rendered with, and voice-over lines on the song clock. The button shows how many items are still open. |
 | Previous final | A successful rerender keeps the newest earlier final and retires only older ones. The final render panel lists it as **Previous final** with its date. **Use previous final** switches the project back to it, judges it stale against the evidence it was rendered from and keeps the swapped-out final as the new previous. Production cleanup lists it under its own heading, and **Remove previous final** deletes it after a confirm. Variants, upscales and publishing-kit retention are unchanged. |
 | Private sharing copy | Prepare and download a local size-limited copy from the final render panel. The full-quality download remains available. |
 | Making-of export | Select planning artifacts and explicit rights/attribution, preview the inventory, then download a local ZIP bound to that preview's digest. Changes require a fresh preview. |

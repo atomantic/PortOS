@@ -49,7 +49,7 @@ function TakeFrames({ scene, src, fps, audioRef, time, label, onMeasure, onError
   );
 }
 
-export default function TakeComparePane({ scene, take, label, aspect, audioRef, time, hidden, matched, focused, onSelect, busy }) {
+export default function TakeComparePane({ scene, take, label, aspect, audioRef, time, hidden, matched, focused, onSelect, busy, extraActions = null }) {
   const file = useVideoFileSrc(take.assetId, { geometry: true });
   const [size, setSize] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -94,8 +94,9 @@ export default function TakeComparePane({ scene, take, label, aspect, audioRef, 
           {size && isLowResVideo(size) && <p>Low resolution · under 720p</p>}
         </>
       )}
-      actions={(failed || (!selected && take.takeId && onSelect)) && (
+      actions={(failed || extraActions || (!selected && take.takeId && onSelect)) && (
         <>
+          {extraActions}
           {failed && <button type="button" className={SECONDARY_BUTTON} onClick={retry}>Retry media</button>}
           {!selected && take.takeId && onSelect && (
             <button type="button" className={SECONDARY_BUTTON} disabled={busy || failed || !size} onClick={() => onSelect(take)}>Use this take</button>

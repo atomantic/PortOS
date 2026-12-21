@@ -50,6 +50,8 @@ import { approveFinal, upgradeApproved } from '../services/musicVideo/finalUpgra
 import { renderSceneClips, renderSceneFrames } from '../services/musicVideo/sceneCardRender.js';
 import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
 import { renderedTakeCost } from '../services/musicVideo/render/renderSpend.js';
+import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../lib/film/takeRepair/takeRepairPinValidation.js';
+import { compareTakeRepairPin, readTakeRepairPins, recordTakeRepairCheck, writeTakeRepairPin } from '../services/musicVideo/shots/takeRepairPins.js';
 
 const router = Router();
 
@@ -387,6 +389,32 @@ router.patch('/:id/scenes/:sceneId/takes/:takeId', asyncHandler(async (req, res)
   if (review.acknowledgeRenderQuality || review.confirmFrame || review.acceptCharacterReferences) review.reviewer = req.portosAuthContext.enabled ? await requireProductionReviewer(req) : { kind: 'local', label: 'Local operator' };
   const { scene, edit } = await reviewSceneTake(req.params.id, req.params.sceneId, req.params.takeId, review);
   res.json({ ...scene, edit });
+}));
+
+// Repair pins (#25126): one saved take per shot that later repairs are compared against. Writes
+// carry the pin's revision (409 when stale) and change nothing but the pin.
+router.get('/:id/take-repair-pins', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  res.json(await readTakeRepairPins('musicVideo', req.params.id));
+}));
+
+router.put('/:id/scenes/:sceneId/take-repair-pin', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(takeRepairPinWriteSchema, req.body ?? {});
+  res.json(await writeTakeRepairPin('musicVideo', req.params.id, req.params.sceneId, body));
+}));
+
+router.post('/:id/scenes/:sceneId/take-repair-pin/checks', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(takeRepairCheckSchema, req.body ?? {});
+  res.json(await recordTakeRepairCheck('musicVideo', req.params.id, req.params.sceneId, body));
+}));
+
+// Read-only: compares a proposed request (and a candidate's recorded check) with the pin; starts no render.
+router.post('/:id/scenes/:sceneId/take-repair-pin/compare', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const body = validateRequest(takeRepairCompareSchema, req.body ?? {});
+  res.json(await compareTakeRepairPin('musicVideo', req.params.id, req.params.sceneId, body));
 }));
 
 export default router;

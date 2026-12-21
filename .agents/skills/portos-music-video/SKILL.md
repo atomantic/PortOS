@@ -19,10 +19,21 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 5b. **Test the riskiest shot first.** `POST /api/music-video/:id/shot-tests/suggest` names the shot whose own words show the most risk (a handoff, a required angle, a reaction). `POST .../shot-tests/preview` with `{"sceneId","condition","window"?,"constraints"?,"requirements"?,"route"?,"tier"?,"model"?,"productionModel"?,"batchSceneIds"?}` returns the plan (route `still` or `clip` and why, price or unknown, dependents, fallback, rehearsal vs production model, a reusable current result or the production pilot's own passing review) and queues nothing. `POST .../shot-tests` (same body) queues only that shot's still or clip. `POST .../shot-tests/:testId/record` with `{"coverage":"final-pose|still|clip","media":"<take assetId>","observations":[{"requirementId","result":"met|violated|unseen"}]}` files pass, fail or inconclusive; motion, reaction and audio need `coverage:"clip"`, and a finished job proves nothing. `refused:true` records a provider refusal separately. `GET .../shot-tests` lists tests with `current`, `stale` and the shot's pilot review record. A pilot review (including a director's manual acceptance) stays the authority for a shot it judged; changed direction, prompts, references, style, video settings, model or length make a test stale, renames and takes do not. The Footage section of the Shots stage shows the same plan and result.
 6. **Draft excerpt.** `POST /api/music-video/:id/excerpt` renders a cheap song window to check timing and look before the full render.
 7. **Approve.** `POST /api/music-video/:id/production-review/approve` after readiness is clear. Final public posting stays with the human.
-8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state.
+8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state. To check the final against its shot actions and voice-over cues, follow [portos-review-cut](../portos-review-cut/SKILL.md).
 9. **Jobs.** `GET /api/music-video/:id/active-jobs` and `GET /api/media-jobs` list work in flight. `POST /api/media-jobs/:id/cancel` stops one.
 
 To match a reference frame's lighting and color on the video or one shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md).
+
+## Continuity ledger
+
+Record a physical fact once and carry it across shots. The ledger is shared with Film and Creative Director; read, bind, override and review work the same way, with `:kind` `music-video` and `:id` the project id (see the [Film skill's continuity section](../portos-film/SKILL.md#continuity-ledger) for the full field list).
+
+- **Read.** `GET /api/continuity/music-video/:id` (`?shotId=` for one shot's effective bindings, plus `rangeIssues`); `GET .../shots/:sceneId` for the labelled chips a render adds.
+- **Author.** `POST .../entities` (`side` `anatomical` keeps a character's own side through reverse angles; `status:"suggested"` keeps a proposal out of prompts and audits until accepted).
+- **Bind and override.** `PUT .../shots/:sceneId/bindings/:entityId` with `{range,fromSeconds,muted,override}`; an override or mute is an exception for that shot only.
+- **Review.** `PUT .../shots/:sceneId/settings` opts future clips into a keyframe audit on the operator's request; `GET /api/continuity/assets/:assetId` returns the report and `factsChanged`.
+
+Music Video has no draft versions: a `draftId` is refused.
 
 ## Known traps
 
@@ -30,6 +41,7 @@ To match a reference frame's lighting and color on the video or one shot (Develo
 - **Grok clips share one quota.** Queue the batch and watch `GET /api/media-jobs`; the queue waits out a rate limit and retries a busy provider.
 - **Regenerate keeps edited and chosen images** (`POST /api/music-video/:id/cast-and-sets/regenerate`). With no `keys` it skips pinned (edited or chosen) images; naming a slot in `keys` re-renders it. To fix one image from a note, use `.../cast-and-sets/feedback` and `.../feedback/render`.
 - **`POST /api/video-gen` accepts JSON** with `sourceImageFile`; do not upload a file for a still already in the gallery.
+- **Repairing one take, keep the pinned baseline.** Before rerendering a shot whose take has a repair pin, `POST /api/music-video/:id/scenes/:sceneId/take-repair-pin/compare` with `{ proposed }` (the request you will send) and read `diff.flagged` and `mediaStatus`. Record what you saw with `.../take-repair-pin/checks` (`baseRevision` is the pin's revision). Never move the pin to the newest take; only the director promotes it.
 - A `422 MUSIC_VIDEO_MEDIA_POLICY` means the project's media mode forbids that asset kind. Change the mode on purpose, not to get past the error.
 - `productionMedium` (`stepped`, `beat-graphic`, or `null` to clear) is set with `PATCH /api/music-video/:id`; a stepped project's final holds frame pairs (not lip-sync shots) and the animatic previews the same. Changing it stales the final.
 

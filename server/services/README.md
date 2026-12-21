@@ -29,6 +29,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `footageArchive/` | Instance-local footage catalog, search, and mirrored file discovery. |
 | `devArtifacts/` | Versioned development-file storage (staging, no-replace publish, path confinement) shared by Music Video projects and Film works. |
 | `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `videoTimeline/` | Media generation and music-video render pipelines. |
+| `exportReview/` | Director-invoked review of one rendered Film cut or Music Video final against its required actions, cues, holds and joins. |
 | [`film/`](film/README.md) | Blender and code film rendering engine, including the generator take-filing hook. |
 | [`writersRoom/`](writersRoom/README.md) | Writers Room work and draft services, including the script-driven Film suite in `film*.js`. |
 | `pipeline/`, `storyboards/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |

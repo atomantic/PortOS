@@ -240,6 +240,11 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
     expect(mutateVideoHistory).toHaveBeenCalledOnce();
     expect(fileOwnedMediaBestEffort).toHaveBeenCalledOnce();
     expect(unlink).not.toHaveBeenCalledWith(outputPath());
+    // A footage cut records where each clip plays for an export review; a seeked render has no clips to place,
+    // and this suite's composed plan carries none.
+    const [[append]] = mutateVideoHistory.mock.calls;
+    if (pipeline.name === 'footage') expect(append([])[0].exportEditMap).toMatchObject({ source: 'music-video', leadSec: 0, segments: [expect.objectContaining({ kind: 'clip', outStartSec: 0 })] });
+    else expect(append([])[0]).not.toHaveProperty('exportEditMap');
     expect(getRenderJobStatus(jobId)).toEqual({ status: 'complete', error: undefined });
     if (pipeline.name === 'seeked') expect(only('published')[0].input).toEqual({ projectId: pid, jobId, encoded: expect.objectContaining(ENCODED) });
   });

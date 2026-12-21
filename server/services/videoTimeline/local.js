@@ -56,6 +56,7 @@ import { planTimelineFinish } from './finish.js';
 import { historySourceDuration, resolveClipSpan, resolveStillFades, resolveAudioSpan } from '../../lib/video/videoTimelineSourceSpans.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
+import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
 
 const PROJECTS_FILE = join(PATHS.data, 'video-projects.json');
@@ -806,6 +807,8 @@ async function renderAdmittedProject(projectId, jobId, { posterSec } = {}, permi
               thumbnail: thumb,
               createdAt: new Date().toISOString(),
               timelineProjectId: projectId,
+              // Where each take plays in this file, for an export review (lib/video/exportReviewMap.js).
+              exportEditMap: videoTimelineEditMap(timeline),
             };
             // Serialized append through the single shared history tail so a concurrent
             // download/render/timeline write can't clobber this entry.

@@ -211,7 +211,7 @@ function buildSceneParams({
 }
 
 async function buildContinuityRenderParams({ project, scene, settings, videoPin, useLocal, sceneParams }) {
-  const { applyContinuityText, continuityClipId, continuityForRender, verifiedPreviousFrame } = await import('../continuityAudit/renderInputs.js');
+  const { applyContinuityText, continuityClipId, continuityFactsHash, continuityForRender, verifiedPreviousFrame } = await import('../continuityAudit/renderInputs.js');
   const shot = { kind: 'creative-director', id: project.id, shotId: scene.sceneId };
   const continuity = await continuityForRender(shot, { settings: true });
   if (!continuity) {
@@ -252,7 +252,10 @@ async function buildContinuityRenderParams({ project, scene, settings, videoPin,
     else params.castReferences = references.cast;
   }
   if (continuitySettings && continuityChips.length) {
-    params.continuityAudit = { shot, settings: continuitySettings, chips: continuityChips, previousFrame, previousAssetId: continuityClipId(continuity.previousShot) };
+    params.continuityAudit = {
+      shot, settings: continuitySettings, chips: continuityChips, factsHash: continuityFactsHash(continuityChips),
+      previousFrame, previousAssetId: continuityClipId(continuity.previousShot),
+    };
   }
   return params;
 }

@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+import { mapSourceSpan, musicVideoEditMap } from './exportReviewMap.js';
+
+// A Music Video cut's section plan (render/renderFfmpegArgs.js `planMusicVideoSections`): song-time
+// sections, each a clip with its playback window on its own (possibly retimed) stream.
+const section = (c, startSec, endSec) => ({ c, startSec, endSec });
+
+describe('musicVideoEditMap', () => {
+  it('maps a retimed, trimmed clip after a cold open and in a changed order', () => {
+    const map = musicVideoEditMap([
+      // Shot b plays first: 2x speed from source 2 s, so its 4 s of song cover source 2–10 s.
+      section({ sceneId: 'b', videoPath: '/v/take-b.mp4', rate: 2, inSec: 1, outSec: 5, sourceSec: 6 }, 0, 4),
+      // Shot a plays second at normal speed from source 0.5 s.
+      section({ sceneId: 'a', videoPath: '/v/take-a.mp4', inSec: 0.5, outSec: 3.5, sourceSec: 5.5 }, 4, 7),
+    ], { leadSec: 1.5, sceneTakes: new Map([['b', 'hist-b']]) });
+    expect(map.segments[0]).toMatchObject({ shotId: 'b', takeFile: 'take-b.mp4', takeHistoryId: 'hist-b', rate: 2, sourceInSec: 2, sourceOutSec: 10, outStartSec: 1.5, outEndSec: 5.5 });
+    // An action at source 6–8 s of take b lands 2 s into its shot (retimed by half), plus the cold open.
+    expect(mapSourceSpan(map, { takeFile: 'take-b.mp4', startSec: 6, endSec: 8 })).toEqual({
+      status: 'mapped', ranges: [{ segmentIndex: 0, startSec: 3.5, endSec: 4.5, sourceStartSec: 6, sourceEndSec: 8 }],
+    });
+    // Take a's first half second was trimmed: an action at 0–1 s keeps only 0.5–1 s.
+    expect(mapSourceSpan(map, { takeFile: 'take-a.mp4', startSec: 0, endSec: 1 })).toMatchObject({ status: 'partial', ranges: [{ startSec: 5.5, endSec: 6 }] });
+    expect(mapSourceSpan(map, { takeFile: 'take-a.mp4', startSec: 4, endSec: 5 })).toEqual({ status: 'trimmed-out', ranges: [] });
+    expect(mapSourceSpan(map, { takeFile: 'take-z.mp4', startSec: 0, endSec: 1 })).toEqual({ status: 'not-in-edit', ranges: [] });
+    expect(mapSourceSpan(null, { takeFile: 'take-a.mp4', startSec: 0, endSec: 1 })).toEqual({ status: 'unmapped', ranges: [] });
+  });
+
+  it('marks a looping or reversed clip ambiguous instead of guessing a placement', () => {
+    const map = musicVideoEditMap([
+      section({ sceneId: 'a', videoPath: '/v/take-a.mp4', inSec: 0, outSec: 8, sourceSec: 3 }, 0, 8),
+      section({ sceneId: 'b', videoPath: '/v/take-b.mp4', inSec: 0, outSec: 2, sourceSec: 2, reverse: true }, 8, 10),
+    ]);
+    expect(map.segments[0].loop).toBe(true);
+    expect(mapSourceSpan(map, { takeFile: 'take-a.mp4', startSec: 1, endSec: 2 }).status).toBe('ambiguous');
+    expect(mapSourceSpan(map, { takeFile: 'take-b.mp4', startSec: 0, endSec: 1 }).status).toBe('ambiguous');
+  });
+});

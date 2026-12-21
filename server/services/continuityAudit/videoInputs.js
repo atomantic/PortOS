@@ -14,7 +14,7 @@ import { resolveRequestedVideoBackend, resolveVideoRequestModel } from '../video
 import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES } from '../videoGen/requestFields.js';
 import { hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
 import {
-  continuityClipId, continuityForRender, renderContinuityShot, reportFrameUrl, selectContinuityReferences, verifiedPreviousFrame,
+  continuityClipId, continuityFactsHash, continuityForRender, renderContinuityShot, reportFrameUrl, selectContinuityReferences, verifiedPreviousFrame,
 } from './renderInputs.js';
 
 export async function installVerifiedAnchor(frame) {
@@ -75,7 +75,10 @@ export async function prepareContinuityVideo(body, uploads, { preview = false, s
     },
     chips: model?.prompt === 'none' ? [] : continuity.chips, files, anchor,
     ...(continuity.settings && continuity.chips.length && {
-      audit: { shot, settings: continuity.settings, chips: continuity.chips, previousFrame, previousAssetId: continuityClipId(continuity.previousShot) },
+      audit: {
+        shot, settings: continuity.settings, chips: continuity.chips, factsHash: continuityFactsHash(continuity.chips),
+        previousFrame, previousAssetId: continuityClipId(continuity.previousShot),
+      },
     }),
   };
 }
