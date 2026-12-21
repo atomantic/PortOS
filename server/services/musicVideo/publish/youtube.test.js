@@ -6,8 +6,10 @@
 import { describe, expect, it } from 'vitest';
 import { shortsAdapter, youtubeAdapter } from './youtube.js';
 
-function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, link = null, thumbnailInput = false, published = true, radioChecked = true } = {}) {
+function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, link = null, thumbnailInput = false, published = true, radioChecked = true, menuOpensOnClick = 1, panelsSlow = false } = {}) {
   const log = [];
+  let menuClicks = 0;
+  let visibilityWaits = 0;
   const element = (sel, name) => {
     const el = {
       first: () => el,
@@ -20,7 +22,7 @@ function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, 
         return 1;
       },
       isVisible: async () => false,
-      waitFor: async () => {},
+      waitFor: async (opts) => { if (panelsSlow && opts?.state === 'visible' && /PUBLIC|UNLISTED/.test(sel) && ++visibilityWaits < 2) throw new Error('Timeout'); },
       click: async () => { log.push(['click', sel]); },
       setInputFiles: async (path) => { log.push(['setFiles', sel, path]); },
       evaluate: async () => radioChecked,
@@ -35,11 +37,15 @@ function fakePage({ url = 'https://studio.youtube.com/', captionsInput = false, 
     keyboard: { press: async (key) => { log.push(['press', key]); }, insertText: async (text) => { log.push(['type', text]); } },
     locator: (sel) => element(sel),
     evaluate: async (_fn, arg) => {
+      if (typeof arg === 'string' && arg.includes('category')) { menuClicks += 1; log.push(['openMenu']); return undefined; }
       if (arg === 'Music') return true;
       if (typeof arg === 'string' && arg.startsWith('(https?')) return link;
       return undefined;
     },
-    waitForFunction: async () => { if (!published) throw new Error('timeout'); },
+    waitForFunction: async (_fn, arg) => {
+      if (arg === 'Music') { if (menuClicks < menuOpensOnClick) throw new Error('Timeout'); return; }
+      if (!published) throw new Error('timeout');
+    },
   };
 }
 
@@ -86,6 +92,53 @@ describe.each([['YouTube', youtubeAdapter], ['YouTube Shorts', shortsAdapter]])(
       return el;
     };
     await expect(adapter.prepare(page, { ...payload, youtubeAiDisclosure: 'yes' })).rejects.toThrow(/set AI disclosure to yes/);
+  });
+
+  it('waits for a slow category menu and reopens it once when it never shows', async () => {
+    const reopened = fakePage({ menuOpensOnClick: 2 });
+    await adapter.prepare(reopened, payload);
+    expect(reopened.log.filter(([kind]) => kind === 'openMenu')).toHaveLength(2);
+    expect(reopened.log).toContainEqual(['press', 'Escape']);
+    const never = fakePage({ menuOpensOnClick: 3 });
+    await expect(adapter.prepare(never, payload)).rejects.toMatchObject({ code: 'PUBLISH_PARTIAL_FILL' });
+    expect(never.log.filter(([kind]) => kind === 'openMenu')).toHaveLength(2);
+  });
+
+  it('presses Next again until the Visibility options show instead of sleeping', async () => {
+    const page = fakePage({ panelsSlow: true });
+    await adapter.prepare(page, payload);
+    expect(clicked(page).filter((sel) => sel === '#next-button')).toHaveLength(3);
+  });
+
+  it('says a Private draft exists when the fill fails after the upload', async () => {
+    const page = fakePage();
+    const base = page.locator;
+    page.locator = (sel) => {
+      const el = base(sel);
+      if (/NOT_MFK/.test(sel)) el.click = async () => { throw new Error('no such radio'); };
+      return el;
+    };
+    await expect(adapter.prepare(page, payload)).rejects.toMatchObject({
+      status: 409, code: 'PUBLISH_PARTIAL_FILL', context: { uploaded: true },
+      message: expect.stringMatching(/^The video was uploaded to YouTube as a Private draft\. Finish it in the open tab, or delete it in Studio before filling again\./),
+    });
+  });
+
+  it('does not claim an upload when the failure comes before the file lands', async () => {
+    const page = fakePage();
+    page.locator = (sel) => ({ first: () => ({ setInputFiles: async () => { throw new Error('no input'); } }) , sel });
+    await expect(adapter.prepare(page, payload)).rejects.toMatchObject({ code: 'PUBLISH_STEP_FAILED' });
+  });
+
+  it('tells the director to delete the Private draft when the tab closed after the upload', async () => {
+    const page = fakePage();
+    const base = page.locator;
+    page.locator = (sel) => {
+      const el = base(sel);
+      if (/NOT_MFK/.test(sel)) el.click = async () => { throw new Error('Target page, context or browser has been closed'); };
+      return el;
+    };
+    await expect(adapter.prepare(page, payload)).rejects.toMatchObject({ code: 'PUBLISH_PARTIAL_FILL', message: expect.stringContaining('Delete it in Studio before filling again.') });
   });
 
   it('leaves captions for the director when Studio shows no subtitles control', async () => {

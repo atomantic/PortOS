@@ -230,6 +230,8 @@ export const musicVideoPublishPrepareSchema = z.object({
   cutId: z.string().min(1).max(100),
   // Fill a draft for a platform the release was already posted to.
   again: z.boolean(),
+  // Fill again after a failed fill left an upload on the platform (a YouTube Private draft).
+  uploadAgain: z.boolean(),
   // DistroKid (the song as a Spotify single): who it is by and the store flags.
   artistName: z.string().trim().min(1).max(100),
   songwriterFirst: z.string().trim().min(1).max(100),
