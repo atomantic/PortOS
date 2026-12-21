@@ -12,3 +12,12 @@ export const filmChapterCutSchema = z.object({
 }).strict().refine(value => value.target === 'film' ? value.chapterId === undefined : value.chapterId !== undefined, {
   path: ['chapterId'], message: 'Choose a chapter only for a chapter cut',
 });
+
+// Update cut: the row's own target is reused, so the body carries only the saved identity and the row's `updatedAt`.
+export const filmCutUpdateSchema = z.object({
+  draftId: z.string().regex(/^wr-draft-[0-9a-f-]+$/i),
+  contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+  soundtrackRevision: z.string().max(128).nullable(),
+  finishingRevision: z.string().max(128).nullable().optional(),
+  expectedUpdatedAt: z.string().min(1).max(64),
+}).strict();

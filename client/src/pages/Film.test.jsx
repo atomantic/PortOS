@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { draft, open } from '../test/filmPageMocks.jsx';
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
-import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, listFilmStills } from '../services/apiFilm.js';
+import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
+import toast from '../components/ui/Toast';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { listImageStylePresets, uploadGalleryVideo } from '../services/apiImageVideo.js';
 import { createDockPane, createDockSplit } from '../lib/dockLayout.js';
@@ -518,6 +519,34 @@ describe('Film', () => {
     await waitFor(() => expect(createFilmChapterCut).toHaveBeenLastCalledWith('example', expect.objectContaining({ target: 'film', finishingRevision: 'f2' }), { silent: true }));
     expect(await screen.findByRole('link', { name: 'Open Journey · Full film' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Hold the last frame/ })).not.toBeInTheDocument();
+  });
+
+  it('updates a stale cut in place with its list timestamp, clears the chip and warns about overlays past the end', async () => {
+    getWritersRoomWork.mockResolvedValue({
+      ...draft, activeDraftVersionId: 'wr-draft-1',
+      drafts: [{ id: 'wr-draft-1', contentHash: 'hash-now', soundtrack: { revision: 's1', tracks: [] }, finishing: { revision: 'f1' } }],
+    });
+    const row = { projectId: 'old', name: 'Old cut', chapterId: null, createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-02T00:00:00.000Z',
+      draftId: 'wr-draft-1', contentHash: 'hash-before', soundtrackRevision: 's1', finishingRevision: 'f1' };
+    listFilmCuts.mockResolvedValueOnce([row, { ...row, projectId: 'fresh', name: 'Fresh cut', contentHash: 'hash-now' }]);
+    updateFilmCut.mockResolvedValueOnce({
+      overlaysPastEnd: [{ assetFile: 'logo.png' }, { assetFile: 'title.png' }],
+      project: { id: 'old', name: 'Old cut', createdAt: row.createdAt, updatedAt: '2026-01-04T00:00:00.000Z',
+        source: { kind: 'film', workId: 'example', draftId: 'wr-draft-1', contentHash: 'hash-now', chapterId: null, soundtrackRevision: 's1', finishingRevision: 'f1' } },
+    });
+    const toastInfo = vi.spyOn(toast, 'info').mockImplementation(() => 'toast');
+    open('/film/example/script');
+    fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+    expect(await screen.findByRole('link', { name: 'Open Fresh cut' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update Fresh cut' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Update Old cut' }));
+    await waitFor(() => expect(updateFilmCut).toHaveBeenCalledWith('example', 'old', {
+      draftId: 'wr-draft-1', contentHash: 'hash-now', soundtrackRevision: 's1', finishingRevision: 'f1', expectedUpdatedAt: row.updatedAt,
+    }, { silent: true }));
+    await waitFor(() => expect(screen.queryByText('Stale')).not.toBeInTheDocument());
+    expect(toastInfo).toHaveBeenCalledWith('2 overlays now run past the end');
+    expect(screen.getAllByRole('link', { name: /^Open (Old|Fresh) cut$/ })).toHaveLength(2);
+    toastInfo.mockRestore();
   });
 
   it('disables Prepare cut and Export timeline while a finishing save is in flight', async () => {

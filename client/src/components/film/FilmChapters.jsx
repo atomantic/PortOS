@@ -3,8 +3,9 @@ import { useEffect, useId, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import useMounted from '../../hooks/useMounted';
 import { useSocketResource } from '../../hooks/useSocketResource';
-import { createFilmChapterCut, exportFilmOtio, listFilmCuts } from '../../services/apiFilm.js';
+import { createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut } from '../../services/apiFilm.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
+import toast from '../ui/Toast';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
@@ -53,6 +54,25 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
       }
     } catch (error) {
       if (mounted.current) setCut({ error: error.message || 'Could not prepare this cut.', shortShotIds: error.context?.shortShotIds, again: { action: 'prepare', chapter } });
+    }
+  }
+  async function updateCut(item) {
+    if (cutBlocked) return;
+    setCut({ pending: true });
+    try {
+      const { project, overlaysPastEnd } = await updateFilmCut(workId, item.projectId, {
+        draftId: revision.id, contentHash: revision.contentHash,
+        soundtrackRevision: revision.soundtrack?.revision ?? null, finishingRevision: revision.finishing?.revision ?? null,
+        expectedUpdatedAt: item.updatedAt,
+      }, { silent: true });
+      if (!mounted.current) return;
+      setCut({ pending: false });
+      updateCuts(previous => (previous ?? []).map(row => (row.projectId === project.id ? { ...cutRow(project), ...(row.lastRender ? { lastRender: row.lastRender } : {}) } : row)));
+      const past = overlaysPastEnd.length;
+      if (past) toast.info(`${past} overlay${past === 1 ? '' : 's'} now run${past === 1 ? 's' : ''} past the end`);
+      else toast.success('Cut updated');
+    } catch (error) {
+      if (mounted.current) setCut({ error: error.message || 'Could not update this cut.' });
     }
   }
   async function exportTimeline(chapter, retrying = false) {
@@ -162,6 +182,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                         {stale && <span className="ml-1 rounded border border-port-warning px-1 text-port-warning" title="The script, soundtrack, or finishing changed since this cut was prepared.">Stale</span>}
                       </span>
                       <span className="flex gap-1">
+                        {stale && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
                         {item.lastRender && <Link className="port-studio-btn" aria-label={`Open render of ${item.name}`} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>Open render</Link>}
                       </span>

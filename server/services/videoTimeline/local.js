@@ -251,6 +251,9 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
     if (finishing) project.finishing = finishing;
     else delete project.finishing;
   }
+  // Service-only (not in the HTTP PATCH keys): a Film cut refreshed in place records the revisions it now matches.
+  if (patch.source !== undefined) project.source = timelineSourceSchema.parse(patch.source);
+  if (validCanvas(patch.canvas)) project.canvas = { width: patch.canvas.width, height: patch.canvas.height };
   // `clips` is a derived mirror, never an input to the render — rebuild it from
   // the authoritative lane on every write so it can't drift.
   project.schemaVersion = TIMELINE_SCHEMA_VERSION;
@@ -258,7 +261,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   project.updatedAt = new Date().toISOString();
   projects[idx] = project;
   await saveProjects(projects);
-  if (patch.name != null) announceFilmCuts(project);
+  if (patch.name != null || patch.source !== undefined) announceFilmCuts(project);
   return project;
 }
 
