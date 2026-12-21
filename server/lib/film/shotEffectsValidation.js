@@ -73,4 +73,6 @@ export const shotFinishingSchema = z.object({
   clipStartSec: z.number().min(0).max(3600).nullable().optional(),
   // A take shorter than its shot holds its last frame for the rest of it (Prepare cut and the OTIO export); false/null clears it.
   holdLastFrame: z.boolean().nullable().optional(),
+  // Flip the shot's picture left to right in the cut and rehearsal (Music Video's Mirror); false/null clears it.
+  mirror: z.boolean().nullable().optional(),
 }).strict();

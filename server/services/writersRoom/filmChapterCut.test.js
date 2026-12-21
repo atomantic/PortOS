@@ -204,3 +204,12 @@ it('places anchored cues at their shots, stops a cue early with a fade, and keep
     { assetFile: 'two.wav', offsetSec: 0, startSec: 0.5, durationSec: 1, fadeOutSec: 0.5 },
   ]);
 });
+
+it('carries a shot\'s Mirror onto its segment and leaves unmirrored shots unchanged', () => {
+  const long = [{ ...history[0], numFrames: 240 }];
+  const cut = filmChapterCutPlan(heldWork({ mirror: true }), body, { ...snapshot, target: 'film' }, long);
+  expect(cut.segments[1]).toMatchObject({ type: 'clip', mirror: true });
+  expect(cut.segments[0]).not.toHaveProperty('mirror');
+  const plain = filmChapterCutPlan(heldWork({ mirror: false }), body, { ...snapshot, target: 'film' }, long);
+  expect(plain.segments[1]).not.toHaveProperty('mirror');
+});

@@ -234,7 +234,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
     // lane from one erases every layered field it cannot express — a still
     // outright, and a clip's fades and volume back to their neutral defaults.
     const wouldDrop = (project.segments || []).filter((s) => s.type !== 'clip'
-      || s.fadeInSec > 0 || s.fadeOutSec > 0 || (s.volume != null && s.volume !== 1) || s.filmLook || Object.keys(segmentEffects(s)).length > 0);
+      || s.fadeInSec > 0 || s.fadeOutSec > 0 || (s.volume != null && s.volume !== 1) || s.filmLook || s.mirror || Object.keys(segmentEffects(s)).length > 0);
     if (wouldDrop.length > 0) {
       throw new ServerError('Project uses the layered timeline — a clips-only save would drop its stills, fades, volume, shot looks or shot effects', {
         status: 409,
@@ -398,6 +398,7 @@ export async function resolveTimeline(rawProject) {
       duration: p.duration,
       fadeInSec: p.fades.fadeInSec,
       fadeOutSec: p.fades.fadeOutSec,
+      ...(p.seg.mirror ? { mirror: true } : {}),
       ...segmentEffects(p.seg),
     }
     : {
@@ -417,6 +418,7 @@ export async function resolveTimeline(rawProject) {
       volume: p.seg.volume,
       ...(p.holdSec ? { holdSec: p.holdSec } : {}),
       sourceSec: historySourceDuration(p.entry),
+      ...(p.seg.mirror ? { mirror: true } : {}),
       ...segmentEffects(p.seg),
     }));
 
@@ -513,7 +515,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
       ? `trim=start=0:end=${fmt(duration)}`
       : `trim=start=${fmt(seg.inSec)}:end=${fmt(seg.outSec)}`;
     filters.push(
-      `[${vIdx}:v]${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${holdVideo}${fadeChain('fade', seg, duration)}[v${i}]`
+      `[${vIdx}:v]${seg.mirror ? 'hflip,' : ''}${fitToCanvas},format=yuv420p,fps=${fps},${trim},setpts=PTS-STARTPTS${holdVideo}${fadeChain('fade', seg, duration)}[v${i}]`
     );
 
     // The silent stub must share the real-audio branches' sample format and
@@ -564,7 +566,7 @@ export function buildFfmpegArgs(timeline, outputPath, { colorTagFilter = null } 
         const inIdx = inputIdx++;
         inputs.push('-i', half.path);
         const ramp = side === 'before' ? 'in' : 'out';
-        filters.push(`[${inIdx}:v]${fitToCanvas},format=rgba,fps=${fps},trim=start=${fmt(half.startFrame / fps)}:end=${fmt((half.startFrame + half.frames) / fps)},`
+        filters.push(`[${inIdx}:v]${half.mirror ? 'hflip,' : ''}${fitToCanvas},format=rgba,fps=${fps},trim=start=${fmt(half.startFrame / fps)}:end=${fmt((half.startFrame + half.frames) / fps)},`
           + `setpts=PTS-STARTPTS,colorchannelmixer=aa=0.5,fade=t=${ramp}:st=0:d=${fmt(half.frames / fps)}:alpha=1,setpts=PTS+${fmt(startFrame / fps)}/TB${label}`);
         const out = `[dm${k}${side}]`;
         filters.push(`${picture}${label}overlay=eof_action=pass:enable='between(t,${fmt(startFrame / fps)},${fmt((startFrame + half.frames) / fps)})'${out}`);

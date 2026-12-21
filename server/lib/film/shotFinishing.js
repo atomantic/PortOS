@@ -23,6 +23,7 @@ export function cleanShotFinishing(entry) {
   if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(1, entry.clipVolume);
   if (Number.isFinite(entry.clipStartSec) && entry.clipStartSec > 0) cleaned.clipStartSec = entry.clipStartSec;
   if (entry.holdLastFrame === true) cleaned.holdLastFrame = true;
+  if (entry.mirror === true) cleaned.mirror = true;
   if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }

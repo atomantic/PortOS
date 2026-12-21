@@ -14,7 +14,7 @@ import useMounted from '../../hooks/useMounted.js';
 import useFilmPlayheadFrame from '../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap } from '../icons';
 import { trackAudioUrl } from '../../services/apiTracks.js';
-import { uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
+import { trimVideo, uploadGalleryImage, uploadGalleryVideo } from '../../services/apiImageVideo.js';
 import { createFilmHandoffFrame } from '../../services/apiFilm.js';
 import toast from '../ui/Toast';
 import { shotFilmLook } from '../../../../server/lib/musicVideo/musicVideoFilmLook.js';
@@ -198,7 +198,8 @@ export default function FilmWorkspace({
   const take = choices[0] ?? null;
   const shortfalls = useFilmTakeShortfalls(choices);
   const screenTravel = shot ? finishing.shots?.[shot.sceneId]?.screenTravel ?? null : null;
-  const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel });
+  const mirrored = shot ? finishing.shots?.[shot.sceneId]?.mirror === true : false;
+  const travel = useClipTravelAdvice(filmTakeTravelEntries(choices), { screenTravel, mirrored });
   // The checklist's short-clip item needs every clip's delivery record, not only the open shot's.
   const clipTakes = useMemo(() => filmProject.scenes.flatMap((item) => item.takes.filter((t) => t.video)), [filmProject.scenes]);
   const clipShortfalls = useFilmTakeShortfalls(clipTakes);
@@ -269,6 +270,27 @@ export default function FilmWorkspace({
       entry === item ? { name: item.name, video: item.video, src: `/data/${item.video ? 'videos' : 'images'}/${saved.filename}` } : entry
     )) }));
     toast.success('Take added to the script. Save script to keep it.');
+  };
+  // A trimmed copy of a saved clip (the server writes a new gallery video) is listed as a take of the open shot and made its default, an unsaved script edit like Keep this take.
+  const trimTake = async (item, range) => {
+    if (!shot || keeping || disabled || !item.filename) return;
+    const { sceneId } = shot;
+    setKeeping(true);
+    const id = item.filename.replace(/\.[^.]+$/, '');
+    const saved = await trimVideo(id, range, { silent: true })
+      .catch((err) => { if (mounted.current) toast.error(`Could not trim ${item.name}: ${err.message}`); return null; });
+    if (!mounted.current) return;
+    setKeeping(false);
+    const filename = saved?.video?.filename;
+    if (!filename) return;
+    const next = moveFilmTakeFirst(insertFilmTake(bodyRef.current, sceneId, filename, 'Trimmed'), sceneId, filename);
+    const listed = filmScript(next).scenes.find((scene) => scene.sceneId === sceneId)?.takes.some((t) => t.filename === filename);
+    if (!listed) {
+      toast.error(`The trimmed clip is in the gallery, but shot ${sceneId} changed. Add a TAKE note for ${filename} in Script.`);
+      return;
+    }
+    if (next !== bodyRef.current) onChange(next, 'Trim take');
+    toast.success('Trimmed clip is now the default take. Save script to keep it.');
   };
   // A storyboard picture becomes a take of the open shot, an unsaved script edit like Keep this take.
   const addStoryboardTake = (filename, label = 'Storyboard') => {
@@ -537,6 +559,7 @@ export default function FilmWorkspace({
           videoRef={playback.video}
           clipVolume={finishing.shots[shot.sceneId]?.clipVolume ?? 0}
           clipStartSec={finishing.shots[shot.sceneId]?.clipStartSec ?? 0}
+          mirrored={mirrored}
           onClipLength={(loadedSrc, sec) => setLoadedClip(Number.isFinite(sec) && sec > 0 ? { src: loadedSrc, sec } : null)}
           stageMediaRef={stageMediaRef}
           sync={playback.sync}
@@ -660,6 +683,7 @@ export default function FilmWorkspace({
           onSetPoster={onSetPoster}
           onUseDefault={disabled ? null : setDefaultTake}
           onKeep={disabled || keeping ? null : keepTake}
+          onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
@@ -671,6 +695,7 @@ export default function FilmWorkspace({
             title, worldStyle, cast: promptCast,
             savedPrompt: finishing.shots[shot.sceneId]?.prompt,
             screenTravel,
+            mirrored,
             onOpen: () => setPromptOpened(true),
             onSavePrompt: (value) => finishing.patchShot(shot.sceneId, { prompt: value }),
           }}

@@ -26,7 +26,7 @@ const sheetFile = (character) => readSheetPointer(character, LEGACY_SHEET_VARIAN
  * style and the shot's `screenTravel` (#25030) could make (`{ id, label, text, dropped }`); an id in `dropped` is left out of `prompt` and
  * the references. `prompt` is exactly what is sent and `additions` the labelled parts of it.
  */
-export function composeShotPrompt({ title, shot, text, worldStyle = '', characters = [], places = [], dropped = [], screenTravel = null }) {
+export function composeShotPrompt({ title, shot, text, worldStyle = '', characters = [], places = [], dropped = [], screenTravel = null, mirrored = false }) {
   const out = new Set(dropped);
   // Speakers first, then anyone the shot's action, direction or prompt names (silent characters), once each.
   const matchedCharacters = [...matchSceneCharacters(shotSpeakers(shot), buildCharByKey(characters))];
@@ -43,7 +43,7 @@ export function composeShotPrompt({ title, shot, text, worldStyle = '', characte
     out.has('scene-style') ? '' : worldStyle,
     out.has('scene-setting') ? null : matchedPlace,
   );
-  const travelText = screenTravelPromptText(screenTravel);
+  const travelText = screenTravelPromptText(screenTravel, { mirrored });
   const travel = travelText ? { id: 'screen-travel', label: 'Screen travel', text: travelText } : null;
   const sendTravel = travel && !out.has(travel.id);
   const prompt = sendTravel ? [parts.prompt, travel.text].filter(Boolean).join(' ') : parts.prompt;

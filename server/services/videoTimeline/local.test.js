@@ -58,6 +58,14 @@ describe('buildFfmpegArgs', () => {
     expect(filter).toContain('[v0][a0]concat=n=1:v=1:a=1[outv][outa]');
   });
 
+  it('flips only the mirrored segment before fitting it to the canvas', () => {
+    const { args } = buildFfmpegArgs(lane([baseClip({ mirror: true }), baseClip({ index: 1 })]), '/out.mp4');
+    const filter = args[args.indexOf('-filter_complex') + 1];
+    expect(filter).toContain('[0:v]hflip,scale=768:512');
+    expect(filter).not.toContain('hflip,scale=768:512:force_original_aspect_ratio=decrease,pad=768:512:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,fps=24,trim=start=0:end=4,setpts=PTS-STARTPTS[v1]');
+    expect(filter.match(/hflip/g)).toHaveLength(1);
+  });
+
   it('inserts anullsrc inputs for clips without audio', () => {
     const clips = [
       baseClip({ hasAudio: false, duration: 3, outSec: 3 }),

@@ -50,9 +50,10 @@ function cutFinishing(finishing) {
 }
 
 const shotFinish = (finishing, shot) => {
-  const { filmLook, cutEffect, transitionIn, transitionOut, glitches } = cleanShotFinishing(finishing?.shots?.[shot.sceneId]) ?? {};
+  const { filmLook, cutEffect, transitionIn, transitionOut, glitches, mirror } = cleanShotFinishing(finishing?.shots?.[shot.sceneId]) ?? {};
   return {
     ...(filmLook ? { filmLook } : {}),
+    ...(mirror ? { mirror: true } : {}),
     ...(cutEffect ? { cutEffect } : {}), ...(transitionIn ? { transitionIn } : {}),
     ...(transitionOut ? { transitionOut } : {}), ...(glitches ? { glitches } : {}),
   };
