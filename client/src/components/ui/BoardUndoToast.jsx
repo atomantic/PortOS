@@ -1,6 +1,7 @@
+// Success toast for a structural board edit with an inline Undo button; shared by Music Video, Film, Music and the Video Timeline.
 import { useState } from 'react';
 import { Check, Loader2, Undo2 } from '../icons';
-import toast from '../ui/Toast';
+import toast from './Toast';
 
 /**
  * Success toast for a structural Music Video board edit (merge, split, delete,

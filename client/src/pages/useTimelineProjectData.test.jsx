@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getGalleryImages, getTimelineProject, getVideoHistoryByIds, updateTimelineProject } from '../services/apiImageVideo.js';
 import { listMusicLibrary } from '../services/apiTracks.js';
-import { showBoardUndoToast } from '../components/musicVideo/BoardUndoToast.jsx';
+import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 import toast from '../components/ui/Toast';
 import { useTimelineProjectData } from './useTimelineProjectData';
 
@@ -15,7 +15,7 @@ vi.mock('../hooks/useGalleryPage', () => {
   return { useGalleryPage: () => page };
 });
 vi.mock('../hooks/useUnsavedChangesGuard', () => ({ default: (dirty) => ({ dirty, proceed: vi.fn() }) }));
-vi.mock('../components/musicVideo/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
+vi.mock('../components/ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
 vi.mock('../components/ui/Toast', () => ({ default: { error: vi.fn() } }));
 
 const clip = { type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 4 };

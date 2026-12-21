@@ -6,7 +6,7 @@ import { EventEmitter } from 'events';
 //   'scene-image'      → { workId, analysisId, sceneId, image }
 //   'film-development' → { workId, artifactId }  (a Film Development library changed)
 //   'work-changed'     → { workId, draftId, part }  (a work's saved state changed; part is
-//                        body | soundtrack | finishing | previz | meta)
+//                        body | soundtrack | finishing | previz | meta | spend)
 //
 // emitted by `writersRoomSceneImageHook` once an async (local/Codex) storyboard
 // render has been durably filed onto the analysis snapshot. socket.js bridges

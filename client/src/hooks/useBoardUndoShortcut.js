@@ -1,3 +1,4 @@
+// Cmd/Ctrl+Z undoes the last board or timeline edit unless focus is in a text field; shared by Music Video and Film.
 import { useEffect } from 'react';
 
 export const isTypingTarget = (el) => !!el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));

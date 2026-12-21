@@ -20,9 +20,14 @@ import { hasUnsavedDefaultTake } from '../components/film/filmTakes.js';
 import FilmWorkspace from '../components/film/FilmWorkspace';
 import { FILM_LAYOUT_PRESETS, FILM_PANEL_IDS, FILM_STUDIO_LAYOUT } from '../components/film/filmDockLayout.js';
 import { STATUS_LABELS } from '../components/writers-room/labels.js';
+import FilmSpend from '../components/film/spend/FilmSpend.jsx';
 import FilmReleaseLink from '../components/film/FilmReleaseLink.jsx';
 import FilmProjectLibrary from '../components/film/FilmLibrary.jsx';
 import '../components/film/film.css';
+import toast from '../components/ui/Toast';
+import useFilmBodyUndo from '../components/film/undo/useFilmBodyUndo.js';
+import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
+import useBoardUndoShortcut from '../hooks/useBoardUndoShortcut.js';
 import useDockLayout from '../hooks/useDockLayout.js';
 import useMounted from '../hooks/useMounted';
 import useAsyncAction from '../hooks/useAsyncAction';
@@ -191,7 +196,23 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     else onChange(updated);
   } });
   // A body rewritten outside the script editor must remount it, or the editor keeps its stale excerpt.
-  const replaceBody = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
+  const replaceBodyRaw = (body) => { draft.setBody(body); setScriptEditReset(value => value + 1); };
+  const bodyUndo = useFilmBodyUndo({ bodyRef: draft.bodyRef, baseline: `${data.activeDraftVersionId}\n${draft.savedBody}`, restore: replaceBodyRaw });
+  const { record, undo } = bodyUndo;
+  const recordEdit = useCallback((label) => {
+    const id = record(label);
+    showBoardUndoToast(label, async () => {
+      if (undo(id)) return true;
+      toast('That edit can no longer be undone.', { icon: 'ℹ️' });
+      return false;
+    });
+  }, [record, undo]);
+  // A labelled edit is undoable; typing passes no label. Stable, because the script editor's keystrokes go through it.
+  const { setBody } = draft;
+  const editBody = useCallback((body, label) => { if (label) recordEdit(label); setBody(body); }, [recordEdit, setBody]);
+  const replaceBody = (body, label) => { if (label) recordEdit(label); else bodyUndo.record('Edit script'); replaceBodyRaw(body); };
+  const undoEdit = () => { bodyUndo.undo(); };
+  useBoardUndoShortcut({ locked: draft.switchingDraft || draft.saving, boardUndo: bodyUndo, undoing: false, onUndo: undoEdit });
   const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
@@ -300,6 +321,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
                     </select>
                   </label>
                   <FilmReleaseLink work={data} busy={busy} draft={draft} />
+                  <FilmSpend workId={workId} />
                   {revision && <label className="flex flex-col gap-1 text-xs">Active version
                     <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={draft.dirty || busy || soundtrack.busy || finishing.busy || previz.busy} onChange={event => {
                       const target = event.target.value;
@@ -469,7 +491,7 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
         saving={draft.saving}
         onSave={draft.handleSave}
         dirty={draft.dirty}
-        onChange={draft.setBody}
+        onChange={editBody}
         onReplaceBody={replaceBody}
         onView={onView}
         playingShotRef={playingShotRef}

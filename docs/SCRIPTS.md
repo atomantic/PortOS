@@ -56,3 +56,25 @@ GLB layouts require a primitive replacement to use motion guides.
 Run `node scripts/smoke-message-bridge-sdks.mjs` to verify both independently locked
 SDKs in a disposable install. It downloads registry packages with lifecycle scripts
 disabled and constructs the clients without linking or sending messages.
+
+### Read Persistent Mind wake evidence for a CoS audit
+
+Run `node scripts/mind-wake-audit.js '<previous-audit-cursor>' --max-wakes 10`
+from the PortOS checkout. The optional count defaults to 10 and selects the oldest
+unreviewed wakes first. The result includes the last reviewed wake ID and end
+time; the checkpoint never crosses an unreviewed wake, so backlog carries over.
+Use an authenticated local PortOS agent connection. The cursor is the exact
+`sequence:eventId` of the last reviewed trajectory event. To bootstrap, read the retained tail with
+`node scripts/portos-api.js get '/api/cos/mind?limit=500'`, verify the wake
+ending at your intended start point, and construct the cursor from its
+`sequence` and `eventId`. After a retention gap, record what is unavailable
+before deliberately selecting a reviewed retained boundary the same way.
+Do not copy the response cursor before reviewing its coverage. The command reads
+the Mind ledger without waking it and summarizes completed wakes, call counts
+and tool outcomes separately from the Mind's narrative. Keep the cursor in
+the scheduling job's notepad. Save the proposed checkpoint only after the
+audit has durably recorded the reviewed results. A missing cursor must be
+re-established explicitly; never advance across a retention gap. Incomplete
+wakes are reread from their start on the next invocation. Audit output stays
+local and may contain a short, untrusted excerpt of a wake report. It does not
+grant authority to change settings, capabilities, runtimes or accounts.

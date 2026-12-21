@@ -111,6 +111,7 @@ function ProjectRow({ work, search, thread }) {
       <span className="min-w-0"><strong className="block break-words font-semibold">{work.title}</strong>
         <span className="text-xs text-port-text-muted">{KIND_LABELS[work.kind]} · {plural(work.wordCount, 'word')}
           {film && <> · <span className="tabular-nums">{formatDurationSec(film.runtimeSec)}</span></>}</span>
+        {work.scriptMatch && <span className="mt-0.5 block break-words text-xs italic text-port-text-muted" data-testid="film-row-script-match">{work.scriptMatch}</span>}
         {film && <span className="mt-1 block max-w-xs">
           <span className="flex h-1 gap-px overflow-hidden rounded bg-port-border" aria-hidden="true" data-testid="film-row-coverage">
             {FILM_COVERAGE_SEGMENTS.map(({ id }) => film.byStatus[id] > 0 && <span key={id} data-status={id} style={{ flex: film.byStatus[id] }}
@@ -156,7 +157,7 @@ export default function FilmLibrary() {
     <div className="flex flex-wrap items-center gap-2">
       <h2 className="mr-auto flex items-center gap-2 text-lg font-semibold">Projects {library.total != null && <span className="film-count">{formatCount(library.total)}</span>}</h2>
       <div className="min-w-40 flex-1 sm:w-64 sm:flex-none">
-        <SearchField label="Search projects" placeholder="Search titles" value={term} onChange={value => {
+        <SearchField label="Search projects" placeholder="Search titles and scripts" value={term} onChange={value => {
           if (value) changeTerm(value);
           else { cancel(); setTerm(''); updateParams({ q: null }, { replace: true }); }
         }} />
