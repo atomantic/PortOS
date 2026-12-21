@@ -171,7 +171,7 @@ function ShotNotes({ shot, onAddNote, onDoneNote }) {
   );
 }
 
-export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, onAddNote = null, onDoneNote = null }) {
+export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, savedFinishing, onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked, onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake, startFromPrevious = null, onAddNote = null, onDoneNote = null }) {
   return (
     <div className="space-y-2.5">
       <ShotNotes shot={shot} onAddNote={onAddNote} onDoneNote={onDoneNote} />
@@ -197,6 +197,14 @@ export function FilmTakesPromptPanel({ workId, shot, take, choices, shortfalls, 
             </div>
           )}
         </div>
+        {startFromPrevious && (
+          <div className="space-y-0.5">
+            <button type="button" className="port-studio-btn" disabled={Boolean(startFromPrevious.blocked) || startFromPrevious.busy} onClick={startFromPrevious.onStart}>
+              {startFromPrevious.busy ? 'Taking the frame…' : 'Start from previous shot'}
+            </button>
+            {startFromPrevious.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
+          </div>
+        )}
         {onStoryboardTake && <FilmStoryboardPicks workId={workId} shotId={shot.sceneId} onPick={onStoryboardTake} />}
         {choices.length > 1 && (
           <div className="flex flex-wrap gap-1">

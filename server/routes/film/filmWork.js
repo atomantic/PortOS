@@ -12,7 +12,7 @@ import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { requestHasOperatorHostControl } from '../../lib/requestOrigin.js';
 import { writersRoomFilmStillsSchema, writersRoomFilmClipsSchema } from '../../lib/writersRoomValidation.js';
 import { writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema } from '../../lib/pipeline/pipelineValidation.js';
-import { filmChapterCutSchema } from '../../lib/film/filmChapterValidation.js';
+import { filmChapterCutSchema, filmCutUpdateSchema } from '../../lib/film/filmChapterValidation.js';
 import { writersRoomPrevizSchema } from '../../lib/film/filmPrevizValidation.js';
 import { saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz } from '../../services/writersRoom/local.js';
 
@@ -36,6 +36,14 @@ router.post('/works/:id/film-otio-export', asyncHandler(async (req, res) => {
     const { streamFilmOtioExport } = await import('../../services/writersRoom/filmOtioExport.js');
     await streamFilmOtioExport(req.params.id, input, res, { signal: abort.signal });
   } finally { res.off('close', onClose); }
+}));
+
+// Re-prepare a stale cut in place: Film's lanes are replaced, overlays and extra audio stay.
+router.post('/works/:id/film-cuts/:projectId/update', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const input = validateRequest(filmCutUpdateSchema, req.body);
+  const { updateFilmChapterCut } = await import('../../services/writersRoom/filmChapterCut.js');
+  res.json(await updateFilmChapterCut(req.params.id, req.params.projectId, input));
 }));
 
 router.get('/works/:id/film-cuts', asyncHandler(async (req, res) => {
@@ -116,6 +124,13 @@ router.post('/works/:id/film/clips', asyncHandler(async (req, res) => {
   const input = validateRequest(writersRoomFilmClipsSchema, req.body ?? {});
   const { queueFilmClips } = await import('../../services/writersRoom/filmClips.js');
   res.status(202).json(await queueFilmClips(req.params.id, input));
+}));
+
+// Film "Start from previous shot" (#24998): the previous shot's last frame, extracted into the gallery as a still for this shot.
+router.post('/works/:id/film/shots/:shotId/handoff-frame', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { createFilmHandoffFrame } = await import('../../services/writersRoom/film/handoff.js');
+  res.json(await createFilmHandoffFrame(req.params.id, req.params.shotId));
 }));
 
 router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {
