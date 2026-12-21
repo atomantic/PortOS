@@ -362,6 +362,8 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/film/filmTakeHook*',
       'client/src/services/apiFilmDevelopment.js',
       'client/src/services/apiFilm.js',
+      'server/services/filmLook/**',
+      'client/src/services/apiFilmStyles.js',
     ],
   }),
   area({

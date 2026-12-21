@@ -485,6 +485,10 @@ Finished frame cleanup retains the encoded shot videos, stills and cuts. A fork
 copies editable source, settings and synced inventory into its own workspace
 and renders independently.
 
+## Develop look from a reference
+
+The editor's **Film Look** tab has **Develop look from a reference**, shared with Film. Pick a gallery image, a video frame or a Mood Board item as the reference. Pick a shot still as the take, or choose no footage to plan a capture. Then preview the plan. It measures palettes locally, or uses the vision provider you pick and shows what was sent. It anchors suggestions to surfaces the take shows and lists what a grade cannot do. **Apply** saves only the checked Film Look changes to the whole video or to the playhead shot's override. Unrelated controls, the shot's other settings and the media stay as they were. A plan made before the project last changed is refused. API and adoption steps: [portos-look-development](../../.agents/skills/portos-look-development/SKILL.md).
+
 ## CRT display finish
 
 Choose **CRT** in the Film look editor for a curved tube display. Apply it as
