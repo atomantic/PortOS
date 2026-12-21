@@ -477,6 +477,7 @@ export function createPersistentMindTurnRunner({
         thinkingPresetId: result?.thinkingPresetId || null,
         summaryText: typeof result?.summary === 'string' ? result.summary : null,
         elapsedMs: updated.value.event.elapsedMs,
+        ...(result?.outputFeedbackIds?.length && { outputFeedbackIds: result.outputFeedbackIds }),
       },
     });
     emitMindStatus(updated.state);
@@ -788,7 +789,7 @@ export function createPersistentMindTurnRunner({
         success: true,
       },
     });
-    await completeTurn(turn.id, { ...result, ...target, thinkingPresetId }, generation);
+    await completeTurn(turn.id, { ...result, ...target, thinkingPresetId, outputFeedbackIds: context.outputFeedbackIds }, generation);
   }
 
   // Each phase re-checks `alive()` after every wait that precedes its next step,

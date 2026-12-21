@@ -1,0 +1,10 @@
+{
+  "name": "maintenance.updates",
+  "description": "Read cached local software update evidence, including pending restarts and inspection links. Does not refresh, install, restart or dismiss anything. An incomplete check is not an empty check.",
+  "schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "sideEffect": "read"
+}

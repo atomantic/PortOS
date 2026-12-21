@@ -87,6 +87,36 @@ it('leaves arrows to the open review or script editor when its keys are disabled
   expect(select).not.toHaveBeenCalled();
 });
 
+describe('FilmShotsPanel checklist (#25001)', () => {
+  const noPicture = (sceneId, startSec) => ({ ...scene(sceneId, startSec), takes: [] });
+
+  it('collapses to a count, names the open shots when expanded and opens one on click', () => {
+    const scenes = [scene('door', 0), noPicture('table', 4), noPicture('hall', 8)];
+    const select = vi.fn();
+    const onOpenPanel = vi.fn();
+    render(<FilmShotsPanel plan={{ sections: [], duration: 12, issues: [] }} scenes={scenes} shot={scenes[0]} position={{ t: 0 }}
+      select={select} lines="" recording={null} setRecording={vi.fn()} preview={null} read={false} blockedShots={new Set()}
+      posters={new Map()} onEdit={vi.fn()} onOpenEditor={vi.fn()}
+      checklist={{ voiceStatus: 'stale', cuts: [], shortfalls: new Map(), revision: null, onOpenPanel }} />);
+    const toggle = screen.getByRole('button', { name: '2 to do' });
+    fireEvent.click(toggle);
+    const shots = screen.getByRole('list', { name: 'Every shot has a picture shots' });
+    expect(shots.textContent).toContain('No picture');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Soundtrack' }));
+    expect(onOpenPanel).toHaveBeenCalledWith('soundtrack');
+    fireEvent.click(screen.getAllByRole('button', { name: /^Shot/ })[0]);
+    expect(select).toHaveBeenCalledWith(scenes[1]);
+  });
+
+  it('says Ready for a cut when nothing is open', () => {
+    const scenes = [scene('door', 0)];
+    render(<FilmShotsPanel plan={{ sections: [], duration: 4, issues: [] }} scenes={scenes} shot={scenes[0]} position={{ t: 0 }}
+      select={vi.fn()} lines="" recording={null} setRecording={vi.fn()} preview={null} read={false} blockedShots={new Set()}
+      posters={new Map()} onEdit={vi.fn()} onOpenEditor={vi.fn()} checklist={{ voiceStatus: 'current' }} />);
+    expect(screen.getByText('Ready for a cut')).toBeTruthy();
+  });
+});
+
 describe('FilmShotsPanel notes (#24996)', () => {
   it('counts notes on the row and filters to shots with notes', () => {
     const noted = { ...scene('door', 0), notes: [{ text: 'redo the hands', start: 0, end: 10 }, { text: 'softer', start: 12, end: 20 }] };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeProductionMedium, productionMediumAddition, rendersIntercut, steppedHoldPlan } from './musicVideoProductionMedium.js';
+import { normalizeProductionMedium, productionMediumAddition, rendersIntercut, steppedClock, steppedHoldPlan } from './musicVideoProductionMedium.js';
 
 describe('production medium policy', () => {
   it('keeps an unrecognized or absent medium as today (null, no chip, scene cutting stays)', () => {
@@ -59,5 +59,29 @@ describe('steppedHoldPlan', () => {
       { startFrame: 0, endFrame: 23, held: false },
       { startFrame: 23, endFrame: 48, held: true },
     ]);
+  });
+});
+
+describe('steppedClock', () => {
+  const sections = [
+    { sceneId: 'a', startSec: 0, endSec: 2 },
+    { sceneId: 'perf', startSec: 2, endSec: 4 },
+  ];
+  const project = { productionMedium: 'stepped', scenes: [{ sceneId: 'perf', shotMode: 'performance' }] };
+
+  it('is null unless the project is stepped', () => {
+    expect(steppedClock({ productionMedium: 'beat-graphic' }, sections)).toBeNull();
+    expect(steppedClock({}, sections)).toBeNull();
+  });
+
+  it('holds frames in pairs on held shots and leaves performance shots alone', () => {
+    const clock = steppedClock(project, sections, { fps: 24 });
+    expect(clock.holds('a')).toBe(true);
+    expect(clock.holds('perf')).toBe(false);
+    // Frames 4 and 5 both show frame 4 (middle of its interval).
+    expect(clock.timeAt(4 / 24)).toBeCloseTo(4.5 / 24, 6);
+    expect(clock.timeAt(5.2 / 24)).toBeCloseTo(4.5 / 24, 6);
+    expect(clock.timeAt(6 / 24)).toBeCloseTo(6.5 / 24, 6);
+    expect(clock.timeAt(3)).toBe(3);
   });
 });

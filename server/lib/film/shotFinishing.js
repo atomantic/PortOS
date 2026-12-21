@@ -25,3 +25,17 @@ export function cleanShotFinishing(entry) {
   if (Array.isArray(entry.glitches) && entry.glitches.length > 0) cleaned.glitches = entry.glitches;
   return Object.keys(cleaned).length > 0 ? cleaned : null;
 }
+
+/** The ids in a per-shot finishing map that no shot in `liveIds` uses (settings left behind by a removed shot). */
+export function staleShotFinishingIds(shots, liveIds) {
+  const live = new Set(liveIds);
+  return Object.keys(shots ?? {}).filter((id) => !live.has(id));
+}
+
+/** `shots` without the entries of shots not in `liveIds`; the same object when nothing is stale. */
+export function pruneShotFinishing(shots, liveIds) {
+  const stale = staleShotFinishingIds(shots, liveIds);
+  if (stale.length === 0) return shots;
+  const gone = new Set(stale);
+  return Object.fromEntries(Object.entries(shots).filter(([id]) => !gone.has(id)));
+}

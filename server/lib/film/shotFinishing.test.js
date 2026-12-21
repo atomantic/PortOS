@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanShotFinishing } from './shotFinishing.js';
+import { cleanShotFinishing, pruneShotFinishing, staleShotFinishingIds } from './shotFinishing.js';
 import { FILM_SHOT_PROMPT_MAX, shotFinishingSchema } from './shotEffectsValidation.js';
 import { writersRoomFinishingSchema } from '../writersRoomValidation.js';
 
@@ -45,5 +45,17 @@ describe('Film screen travel in finishing (#25030)', () => {
     expect(cleanShotFinishing({ screenTravel: null, clipVolume: 0.5 })).toEqual({ clipVolume: 0.5 });
     expect(shotFinishingSchema.safeParse({ screenTravel: 'up' }).success).toBe(false);
     expect(cleanShotFinishing({ screenTravel: 'up' })).toBeNull();
+  });
+});
+
+describe('pruning finishing for removed shots (#24981)', () => {
+  const shots = { a: { prompt: 'x' }, gone: { cutEffect: 'flash' } };
+  it('lists and drops only entries for shots not live', () => {
+    expect(staleShotFinishingIds(shots, ['a'])).toEqual(['gone']);
+    expect(pruneShotFinishing(shots, ['a'])).toEqual({ a: { prompt: 'x' } });
+  });
+  it('returns the same object when nothing is stale', () => {
+    expect(pruneShotFinishing(shots, ['a', 'gone'])).toBe(shots);
+    expect(pruneShotFinishing(undefined, ['a'])).toBeUndefined();
   });
 });

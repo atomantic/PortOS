@@ -6,10 +6,13 @@ import { access, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname } from 'node:path';
 import { findFfmpeg, findFfprobe, hasAudioStream, probeVideoDuration, probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
 import { handheldFfmpegFilter } from '../../lib/handheldCamera.js';
 import { clipNeedsMoreFootage } from '../../lib/musicVideo/musicVideoLayers.js';
+import { endingParts, endingSeconds } from '../../lib/musicVideo/musicVideoEnding.js';
+import { normalizeTitleCard, titleCardVisible } from '../../lib/musicVideo/musicVideoTitleCard.js';
 import { songAudioChange } from '../../lib/musicVideo/musicVideoSongAudio.js';
 import { normalizeMusicVideoGrade } from '../../lib/musicVideo/musicVideoGrade.js';
 import { templateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
@@ -17,6 +20,7 @@ import { activeShotColorMatch, colorMatchVideoFilter } from '../../lib/shotColor
 import { musicVideoRenderLayout } from './render/renderFfmpegArgs.js';
 import { planMusicVideoRoughCut } from './render/renderPlan.js';
 import { resolveMasterAudioPath } from './masterAudioPath.js';
+import { projectFrameHold } from './frameHold.js';
 
 // FFmpeg inputs are local media only. In particular a playlist, concat script
 // or sequence demuxer must not open a second file selected by the input.
@@ -167,6 +171,12 @@ function planCut(project, { clips, coldOpen, aspect, problems }, audioDuration) 
   if (cursor < coldOpenFrames + audioFrames) {
     putGap('Uncut song tail', coldOpenFrames + audioFrames - cursor, cursor, 'uncut-song-tail');
   }
+  // The ending plays after the song; the package carries it only as a named gap to cut in.
+  const endingSec = endingSeconds(project);
+  if (endingSec > 0) {
+    const names = endingParts(project).map(part => (part.kind === 'floor' ? 'cutting room floor' : 'credits')).join(' / ');
+    putGap(`Ending: ${names}, ${round3(endingSec)} s`, Math.max(1, Math.round(endingSec * fps)), Math.max(cursor, coldOpenFrames + audioFrames), 'ending');
+  }
   const warnings = [...problems.map(({ sceneId, reason }) => ({
     label: scenes.get(sceneId)?.label || 'Shot', frame: shotStarts.get(sceneId) ?? null, reason,
   })), ...unplaced];
@@ -217,7 +227,13 @@ export async function inspectOtioPlan(project) {
     })),
     hardCuts: plan.hardCuts,
     warnings: [...plan.warnings, ...(timingChange ? [{ label: 'Song master', frame: plan.coldOpenFrames, reason: 'song-timing-stale' }] : [])],
-    omitted: ['Composition code, lyric overlays, camera displays, image treatments, in-shot glitches and film looks', ...(hasExtraAudio ? ['Sound bed, audio layers, shot sound and cold open audio'] : [])],
+    omitted: [
+      'Composition code, lyric overlays, camera displays, image treatments, in-shot glitches and film looks',
+      ...(hasExtraAudio ? ['Sound bed, audio layers, shot sound and cold open audio'] : []),
+      ...(titleCardVisible(normalizeTitleCard(project.titleCard)) ? ['Title card'] : []),
+      ...(endingSeconds(project) > 0 ? ['Ending (credits and cutting room floor are a gap in this cut)'] : []),
+      ...(projectFrameHold(project) ? ['Frame hold'] : []),
+    ],
     blocking,
     estimatedBytes: [...plan.sources.keys()].reduce((total, path) => total + files.get(path).bytes, 0)
       + Math.ceil((audioDuration || 0) * STEREO_PCM_BYTES_PER_SEC)

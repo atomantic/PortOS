@@ -202,7 +202,7 @@ export function adaptNotification(notification) {
   const drillTo = toText(notification.link) || toText(policy.fallbackDrillTo);
   if (!sourceRef || !drillTo) return null;
 
-  const operations = policy.operations.map(({ id, label, available }) => operation(id, label, available));
+  const operations = policy.operations.map(({ id, label, available, input }) => ({ ...operation(id, label, available), ...(input && { input }) }));
   return {
     id: canonicalActionId(policy.actionSource, sourceRef),
     sourceRef,

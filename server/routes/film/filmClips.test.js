@@ -1,33 +1,33 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { makePathsProxy, lazyTempDataRoot } from '../lib/mockPathsDataRoot.js';
-import express from '../lib/http/index.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
-import { request } from '../lib/testHelper.js';
-import { PATHS } from '../lib/fileUtils.js';
-import { composeShotPrompt, scriptShotPrompt } from '../lib/film/filmShotPrompt.js';
-import { filmScript } from '../lib/film/filmScript.js';
+import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
+import express from '../../lib/http/index.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
+import { PATHS } from '../../lib/fileUtils.js';
+import { composeShotPrompt, scriptShotPrompt } from '../../lib/film/filmShotPrompt.js';
+import { filmScript } from '../../lib/film/filmScript.js';
 
 const state = vi.hoisted(() => ({ submit: vi.fn(), preview: vi.fn(), room: vi.fn(), jobs: [], settings: {}, linked: [] }));
 // Both modules: the gallery resolver reads `paths.js`, the stores read `fileUtils.js`.
-vi.mock('../lib/paths.js', async (importOriginal) =>
+vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-clips-') }));
-vi.mock('../lib/fileUtils.js', async (importOriginal) =>
+vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-film-clips-') }));
-vi.mock('../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
+vi.mock('../../services/catalog/catalogExtraction.js', () => ({ scanProseForIngredientRefs: vi.fn(async () => []) }));
 // The Film Cast tab's links live in Postgres; a test names them directly.
-vi.mock('../services/catalog/catalogDB.js', async (original) => ({
+vi.mock('../../services/catalog/catalogDB.js', async (original) => ({
   ...await original(), listIngredientsForRef: async () => state.linked,
 }));
-vi.mock('../services/settings.js', () => ({ getSettings: async () => state.settings }));
-vi.mock('../services/videoGen/submitJob.js', () => ({ submitVideoGenJob: state.submit }));
-vi.mock('../services/videoGen/promptPreview.js', () => ({ previewVideoPrompt: state.preview }));
+vi.mock('../../services/settings.js', () => ({ getSettings: async () => state.settings }));
+vi.mock('../../services/videoGen/submitJob.js', () => ({ submitVideoGenJob: state.submit }));
+vi.mock('../../services/videoGen/promptPreview.js', () => ({ previewVideoPrompt: state.preview }));
 // The install's local catalog depends on the host platform; the batch only needs a model that starts from a still.
-vi.mock('../lib/mediaModels.js', async (original) => ({
+vi.mock('../../lib/mediaModels.js', async (original) => ({
   ...await original(), getVideoModels: () => [{ id: 'ltx23_unified', name: 'Example local model', supportedModes: ['text', 'image'] }],
 }));
-vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
+vi.mock('../../services/mediaJobQueue/index.js', async (original) => ({
   ...await original(), assertMediaQueueRoom: state.room, enqueueJob: async () => ({ jobId: 'retry-job' }), listJobs: ({ kind } = {}) => state.jobs.filter(job => !kind || job.kind === kind),
   cancelQueuedJobs: async ({ kind, match }) => {
     const waiting = state.jobs.filter(job => job.status === 'queued' && (!kind || job.kind === kind) && (!match || match(job)));
@@ -36,7 +36,7 @@ vi.mock('../services/mediaJobQueue/index.js', async (original) => ({
   },
 }));
 
-const { default: writersRoomRoutes } = await import('./writersRoom.js');
+const { default: writersRoomRoutes } = await import('../writersRoom.js');
 
 const app = express();
 app.use(express.json());
