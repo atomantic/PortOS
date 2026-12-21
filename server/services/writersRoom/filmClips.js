@@ -15,7 +15,7 @@
 import { ServerError, failValidation } from '../../lib/errorHandler.js';
 import { frameSize } from '../../lib/film/filmFrame.js';
 import { FILM_CLIPS_MAX_BATCH, FILM_CLIP_LANES } from '../../lib/film/filmClipLanes.js';
-import { filmDefaultTake } from '../../lib/film/filmScript.js';
+import { filmDefaultTake, hasUsableFilmClip } from '../../lib/film/filmScript.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_IMAGE_VIDEO_MODELS, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, googleShotRequestFields } from '../../lib/googleVideoModels.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel, higgsfieldShotRequestFields } from '../../lib/higgsfieldVideoModels.js';
@@ -49,13 +49,11 @@ function clipSize({ width, height }) {
 // A clip starts from the still, so the cast's reference sheets (a still's inputs) are not carried.
 const omitReferences = ({ referenceFiles, references, ...shot }) => shot;
 
-const hasClip = shot => shot.takes.some(take => take.video && take.review !== 'rejected');
-
 /** Why a shot is not queued, or null when it is. `stillOf` is its default still take. */
 function skipReason(shot, { stable, rendering, onlyApproved }) {
   if (!stable.has(shot.sceneId)) return 'needs its own [[SHOT]] note before a clip can be filed under it';
   if (rendering.has(shot.sceneId)) return 'a clip is already rendering';
-  if (hasClip(shot)) return 'already has a clip';
+  if (hasUsableFilmClip(shot)) return 'already has a clip';
   const still = filmDefaultTake(shot, { kind: 'still' });
   if (!still) return shot.takes.some(take => !take.video) ? 'its still is rejected' : 'no still yet';
   if (onlyApproved && still.review !== 'approved') return 'its still is not approved';
@@ -275,5 +273,5 @@ export const listFilmClipJobs = workId => listFilmShotJobs(workId, 'video');
 
 export const cancelQueuedFilmClips = workId => cancelQueuedFilmShotJobs(workId, 'video');
 
-/** Re-queue each shot's newest failed clip; a shot that has a clip take now is skipped (see `retryFailedFilmShotJobs`). */
-export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(workId, 'video', shot => shot.takes.some(take => take.video), options);
+/** Re-queue each shot's newest failed clip; a shot that has a usable (not rejected) clip take now is skipped (see `retryFailedFilmShotJobs`). */
+export const retryFailedFilmClips = (workId, options) => retryFailedFilmShotJobs(workId, 'video', hasUsableFilmClip, options);

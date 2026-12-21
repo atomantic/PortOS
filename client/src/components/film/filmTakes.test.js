@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filmScript, filmShotStatus, setFilmTakeReview } from '../../lib/filmScript.js';
-import { hasUnsavedDefaultTake, shotChoices, shotPosters } from './filmTakes.js';
+import { failedClipShots, hasUnsavedDefaultTake, shotChoices, shotPosters } from './filmTakes.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE first.png]]', '[[TAKE second.png]]', 'Rain.'].join('\n');
 const shotOf = (text) => filmScript(text).scenes[0];
@@ -35,5 +35,16 @@ describe('a rejected take is not the one the film uses', () => {
     expect(hasUnsavedDefaultTake([shot], { pier: [audition] })).toBe(true);
     expect(hasUnsavedDefaultTake([shot], { pier: [{ src: shot.takes[1].src }] })).toBe(false);
     expect(hasUnsavedDefaultTake([shot], { pier: [{ src: shot.takes[0].src }] })).toBe(true);
+  });
+});
+
+describe('a failed clip on a shot whose only clip take was rejected', () => {
+  it('still counts as a failed clip so it can be retried', () => {
+    const clipBody = ['EXT. PIER', '[[SHOT pier 4s]]', '[[TAKE first.png]]', '[[TAKE clip.mp4 | Video Gen clip]]', 'Rain.'].join('\n');
+    const shot = shotOf(reject(clipBody, 'clip.mp4'));
+    const failed = new Map([['pier', { status: 'failed', jobId: 'job-1' }]]);
+    expect([...failedClipShots([shot], new Set(), failed).keys()]).toEqual(['pier']);
+    const usable = shotOf(clipBody);
+    expect([...failedClipShots([usable], new Set(), failed).keys()]).toEqual([]);
   });
 });
