@@ -1,3 +1,5 @@
+// Presentational checklist of what a step still needs, shared by Music Video stages and the Film shots panel.
+
 import { ArrowRight, CheckCircle2, Circle } from '../icons';
 import StaleApprovalActions from '../musicVideo/StaleApprovalActions.jsx';
 

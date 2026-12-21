@@ -1,4 +1,4 @@
-// What a film still needs before a full cut: one list over facts the board already computes in separate panels (#25001).
+// One checklist of what a film still needs before a full cut, built from facts the board computes (#25001).
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
 import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
