@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   composeSequenceTakePrompt, defaultSequenceTakeModelId, proposeSequenceTakeOffsets, sequenceTakeModelProblem,
   sequenceTakeRecord, sequenceTakeRun, sequenceTakeSelectionPatch, unionSequenceTakeReferences,
+  getSequenceTakeModel, SEQUENCE_TAKE_MODELS, sequenceTakeTooLongMessage,
 } from './musicVideoSequenceTake.js';
 
 const H3 = 'minimax/h3-max/reference-to-video';
@@ -52,6 +53,16 @@ describe('models', () => {
     expect(sequenceTakeModelProblem(SEEDANCE)).toBeNull();
     expect(sequenceTakeModelProblem('minimax/h3-max/image-to-video')).toMatch(/reference-to-video/);
     expect(sequenceTakeModelProblem('not-a-model')).toMatch(/curated/);
+  });
+
+  it('takes Grok by capability, with its fixed clip lengths, and defaults to it on a Grok project (#25028)', () => {
+    expect(sequenceTakeModelProblem('grok')).toBeNull();
+    expect(getSequenceTakeModel('grok')).toMatchObject({ startImage: true, allowedSeconds: [6, 10, 15], duration: { max: 15 }, referenceImages: { max: 8 } });
+    expect(SEQUENCE_TAKE_MODELS.at(-1).id).toBe('grok');
+    expect(defaultSequenceTakeModelId({ videoSettings: { backend: 'grok', falModelId: SEEDANCE } })).toBe('grok');
+    expect(defaultSequenceTakeModelId({ videoSettings: { backend: 'fal', falModelId: SEEDANCE } })).toBe(SEEDANCE);
+    expect(sequenceTakeTooLongMessage(getSequenceTakeModel('grok'), 20)).toBe('These shots run 20s; Grok renders one take of 6, 10 or 15s. Pick fewer shots.');
+    expect(sequenceTakeTooLongMessage(getSequenceTakeModel(H3), 40)).toMatch(/renders at most \d+s in one take/);
   });
 
   it('defaults to the project model only when it is a reference model', () => {

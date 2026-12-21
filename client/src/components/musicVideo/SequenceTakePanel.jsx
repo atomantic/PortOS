@@ -62,6 +62,8 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
   };
 
   if (ordered.length < SEQUENCE_TAKE_MIN_SHOTS || !SEQUENCE_TAKE_MODELS.length) return null;
+  const lengths = SEQUENCE_TAKE_MODELS.find((model) => model.id === modelId)?.allowedSeconds;
+  const priced = Number.isFinite(plan?.estimatedCostUsd);
   const framesMissing = shots.filter((scene) => !scene.referenceImageId);
 
   return (
@@ -92,6 +94,7 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
             </select>
           </label>
         </div>
+        {lengths && <p className="text-port-text-muted">A take renders at one of {lengths.join(', ')} seconds, the shortest that covers the shots; a longer run must be split.</p>}
         <p className="break-words text-port-text-muted">Covers: {shots.map(shotName).join(' → ') || 'no shots'}</p>
         <label htmlFor={`${ids}-prompt`} className="flex min-w-0 flex-col gap-1">Prompt (optional; replaces the composed prompt and is sent as written)
           <textarea id={`${ids}-prompt`} rows={3} value={override} disabled={disabled} onChange={edit(setOverride)} className={`${FIELD} w-full`}
@@ -106,7 +109,7 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
           </button>
           {plan && (
             <button type="button" className={`${BUTTON} border-port-accent text-port-accent`} disabled={disabled || busy != null} onClick={() => send(false)}>
-              <Film size={14} aria-hidden="true" /> {busy === 'render' ? 'Queueing…' : `Render as one take (${formatUsd(plan.estimatedCostUsd)})`}
+              <Film size={14} aria-hidden="true" /> {busy === 'render' ? 'Queueing…' : `Render as one take${priced ? ` (${formatUsd(plan.estimatedCostUsd)})` : ''}`}
             </button>
           )}
         </div>
@@ -114,7 +117,7 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
         {plan && (
           <div className="min-w-0 space-y-1 rounded border border-port-border p-2" data-testid="sequence-take-plan">
             <p className="text-port-text-muted">
-              {plan.modelLabel}: one {plan.seconds}s take{plan.resolution ? ` at ${plan.resolution}` : ''} for {plan.sceneIds.length} shots ({plan.runSec}s of shots), est. {formatUsd(plan.estimatedCostUsd)}.
+              {plan.modelLabel}: one {plan.seconds}s take{plan.allowedSeconds ? ` (it renders ${plan.allowedSeconds.join(', ')}s clips)` : ''}{plan.resolution ? ` at ${plan.resolution}` : ''} for {plan.sceneIds.length} shots ({plan.runSec}s of shots){priced ? `, est. ${formatUsd(plan.estimatedCostUsd)}` : ''}.
               {' '}{plan.references.length} of {plan.maxReferences} reference images
               {plan.omittedReferences > 0 ? `; ${plan.omittedReferences} more ${plan.omittedReferences === 1 ? 'reference was' : 'references were'} left out at the model's limit` : ''}.
             </p>

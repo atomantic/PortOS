@@ -23,6 +23,7 @@ import { isPerformanceScene } from './musicVideoShotTiming.js';
 import { isContinuingScene } from './musicVideoSourceTake.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_TIMING_FPS } from './musicVideoLayers.js';
 import { round3 } from '../primitives/roundNumber.js';
+import { GROK_CLIP_REFERENCE_LIMIT, GROK_VIDEO_DURATIONS } from '../grokVideoClip.js';
 
 export const SEQUENCE_TAKE_MIN_SHOTS = 2;
 export const SEQUENCE_TAKE_MAX_SHOTS = 6;
@@ -34,22 +35,52 @@ const text = (value) => (typeof value === 'string' ? value.trim() : '');
 
 const rendersSequenceTakes = (model) => model?.kind === 'ref2v' && Boolean(model.referenceImages);
 
-/** Hosted models that can render a sequence take: fal reference-to-video models that take reference images. */
-export const SEQUENCE_TAKE_MODELS = Object.freeze(FAL_VIDEO_MODELS.filter(rendersSequenceTakes));
+/**
+ * Grok's sequence-take capability (#25028). Its `reference_to_video` tool pins the first shot's frame as the
+ * start image and takes the other frames and cast sheets as reference images (`<IMAGE_n>`, numbered after the
+ * start frame). Clips come in fixed lengths, so a take asks for the shortest one that covers the run.
+ * `referenceImages.max` counts the start frame, like the fal models' limits do.
+ */
+export const GROK_SEQUENCE_TAKE_MODEL = Object.freeze({
+  id: 'grok',
+  label: 'Grok',
+  backend: 'grok',
+  kind: 'ref2v',
+  startImage: true,
+  referenceImages: Object.freeze({ max: GROK_CLIP_REFERENCE_LIMIT + 1 }),
+  allowedSeconds: GROK_VIDEO_DURATIONS,
+  duration: Object.freeze({ min: GROK_VIDEO_DURATIONS[0], max: GROK_VIDEO_DURATIONS.at(-1) }),
+});
+
+/** Models that can render a sequence take: fal reference-to-video models that take reference images, then Grok. */
+export const SEQUENCE_TAKE_MODELS = Object.freeze([...FAL_VIDEO_MODELS.filter(rendersSequenceTakes), GROK_SEQUENCE_TAKE_MODEL]);
+
+/** The sequence-take model `modelId` names (fal or Grok), or null. */
+export const getSequenceTakeModel = (modelId) => SEQUENCE_TAKE_MODELS.find((model) => model.id === modelId) ?? null;
 
 /** Why `modelId` cannot render a sequence take, or null when it can. */
 export function sequenceTakeModelProblem(modelId) {
+  if (modelId === GROK_SEQUENCE_TAKE_MODEL.id) return null;
   const model = getFalVideoModel(modelId);
-  if (!model) return 'Pick a curated fal.ai reference-to-video model for a sequence take.';
+  if (!model) return 'Pick Grok or a curated fal.ai reference-to-video model for a sequence take.';
   if (!rendersSequenceTakes(model)) return `${model.label} renders one shot from one frame; a sequence take needs a reference-to-video model.`;
   return null;
 }
 
-/** The model a project's sequence takes default to: its fal model when that is a reference model. */
+/** The longest run `model` renders in one take, as a refusal sentence naming its real limit. */
+export function sequenceTakeTooLongMessage(model, runSec) {
+  const limit = model.allowedSeconds
+    ? `renders one take of ${model.allowedSeconds.slice(0, -1).join(', ')} or ${model.duration.max}s`
+    : `renders at most ${model.duration.max}s in one take`;
+  return `These shots run ${runSec}s; ${model.label} ${limit}. Pick fewer shots.`;
+}
+
+/** The model a project's sequence takes default to: Grok on a Grok project, else its fal model when that is a reference model. */
 export function defaultSequenceTakeModelId(project) {
+  if (project?.videoSettings?.backend === GROK_SEQUENCE_TAKE_MODEL.id) return GROK_SEQUENCE_TAKE_MODEL.id;
   const configured = project?.videoSettings?.falModelId;
   if (configured && !sequenceTakeModelProblem(configured)) return configured;
-  return SEQUENCE_TAKE_MODELS[0]?.id ?? null;
+  return SEQUENCE_TAKE_MODELS[0].id;
 }
 
 const timelineOrder = (scenes) => (Array.isArray(scenes) ? scenes : [])
@@ -155,13 +186,16 @@ function referenceLine(name, ref) {
  * times are stretched to fill it, so the prompt never names a time past its end.
  */
 export function composeSequenceTakePrompt({ project, members, modelId, references = [], seconds = null }) {
-  const model = getFalVideoModel(modelId);
+  const model = getSequenceTakeModel(modelId);
   const planned = planSequenceTakeWindows(members);
   const runSec = planned.at(-1)?.endSec ?? 0;
   const stretch = Number.isFinite(seconds) && runSec > 0 && seconds > runSec ? seconds / runSec : 1;
   const windows = planned.map((w) => ({ ...w, startSec: round3(w.startSec * stretch), endSec: round3(w.endSec * stretch) }));
   const total = windows.at(-1)?.endSec ?? 0;
-  const nameOf = (index) => falReferenceImageName(model, index) || `Image ${index + 1}`;
+  // Grok pins the first frame apart from its images, so its references count from <IMAGE_1> after it.
+  const nameOf = (index) => (model?.backend === 'grok'
+    ? (index === 0 ? 'The first frame' : `<IMAGE_${index}>`)
+    : falReferenceImageName(model, index) || `Image ${index + 1}`);
   const frameIndex = new Map(references.map((ref, i) => [ref.kind === 'frame' ? ref.sceneId : null, i]).filter(([id]) => id));
   const additions = [];
   const add = (id, label, value) => {
@@ -188,7 +222,7 @@ export function composeSequenceTakePrompt({ project, members, modelId, reference
     const own = authoredShotPrompt(scene);
     return `Shot ${i + 1} (${fmt(window.startSec)}-${fmt(window.endSec)}s): ${frame}${[own, camera].filter(Boolean).join(' ')}`.trim();
   });
-  add('shot-headers', 'Shot numbers, times and frames', 'Each shot line starts "Shot n (start-end s): Image n." and shots are joined by "Hard cut."');
+  add('shot-headers', 'Shot numbers, times and frames', `Each shot line starts "Shot n (start-end s): ${model?.backend === 'grok' ? 'its frame' : 'Image n'}." and shots are joined by "Hard cut."`);
   const prompt = [structure, map, style, direction, castLock, shots.join('\nHard cut.\n')].filter(Boolean).join('\n');
   return { prompt, promptAdditions: additions, windows: planned };
 }

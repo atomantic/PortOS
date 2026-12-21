@@ -60,7 +60,7 @@ async function fileSequenceTake({ projectId, windows, videoHistoryId, job }, dep
       kind: 'video',
       assetId: videoHistoryId,
       source: 'generated',
-      provider: 'fal',
+      provider: job.params?.mode === 'grok' ? 'grok' : 'fal',
       jobId: typeof job.id === 'string' ? job.id : null,
       prompt: typeof job.params?.prompt === 'string' ? job.params.prompt : null,
       sourceImageId: dependencies[offset.sceneId]?.references?.[0]?.assetId ?? null,

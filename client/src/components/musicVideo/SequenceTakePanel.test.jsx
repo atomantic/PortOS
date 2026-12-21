@@ -66,3 +66,21 @@ it('ignores a preview that answers after the run was edited, and shows a refusal
   expect((await screen.findByRole('alert')).textContent).toMatch(/at most 15s/);
   expect(musicVideoSequenceTake).toHaveBeenLastCalledWith('p1', { sceneIds: ['s0', 's1'], modelId: H3, prompt: 'My own prompt', dryRun: true }, { silent: true });
 });
+
+// Uniquely catches a Grok plan rendered with a fal price line, and the fixed clip lengths going unnamed.
+it('shows Grok\'s allowed lengths and renders with no price when Grok has none (#25028)', async () => {
+  musicVideoSequenceTake.mockImplementation(async (_id, body) => ({
+    ...planFor(body), modelId: 'grok', modelLabel: 'Grok', seconds: 6, runSec: 4, resolution: null, estimatedCostUsd: null, allowedSeconds: [6, 10, 15], maxReferences: 8,
+  }));
+  render(<SequenceTakePanel project={{ ...project, videoSettings: { backend: 'grok' } }} shotName={shotName} />);
+  open();
+  expect(screen.getByLabelText('Model').value).toBe('grok');
+  expect(screen.getByText(/renders at one of 6, 10, 15 seconds/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Preview prompt and price' }));
+  await screen.findByTestId('sequence-take-plan');
+  const text = screen.getByTestId('sequence-take-plan').textContent;
+  expect(text).toContain('Grok: one 6s take (it renders 6, 10, 15s clips) for 2 shots (4s of shots).');
+  expect(text).not.toContain('est.');
+  expect(musicVideoSequenceTake).toHaveBeenLastCalledWith('p1', { sceneIds: ['s0', 's1'], modelId: 'grok', dryRun: true }, { silent: true });
+  expect(screen.getByRole('button', { name: 'Render as one take' })).toBeTruthy();
+});
