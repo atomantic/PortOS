@@ -35,7 +35,7 @@ describe('Splash launch context', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(listing(524288)));
     const env = await composeRuntimeProviderEnv({ provider: opencode });
     expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT).provider.splash.models[MODEL].limit)
-      .toMatchObject({ context: 524288, output: 8192 });
+      .toMatchObject({ context: 524288, output: 32768 });
   });
 
   it('reads the selected OpenCode model’s legacy pin', () => {
@@ -59,8 +59,8 @@ describe('Splash launch context', () => {
     expect(provider.harnessContext).toEqual({ model: QWEN, tokens: 262144 });
     const { OPENCODE_CONFIG_CONTENT } = composeProviderEnv({ provider, model });
     const { models } = JSON.parse(OPENCODE_CONFIG_CONTENT).provider.splash;
-    expect(models[QWEN].limit).toEqual({ context: 262144, output: 8192 });
-    expect(models[MODEL].limit).toEqual({ context: 65536, output: 8192 });
+    expect(models[QWEN].limit).toEqual({ context: 262144, output: 32768 });
+    expect(models[MODEL].limit).toEqual({ context: 65536, output: 16384 });
 
     const claudeProvider = await resolveSplashHarnessContext(claude, QWEN);
     const env = composeProviderEnv({ provider: claudeProvider, model: QWEN, splashClaudeMaxTokens: 2048 });

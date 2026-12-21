@@ -128,12 +128,25 @@ describe('buildOpencodeConfig', () => {
   });
 
   it('sets default limits for reviewed Splash models', () => {
-    const cfg = buildOpencodeConfig(['splash/inkling2-mini', 'splash/qwen4-35b-a3b', 'splash/custom'], null, 'splash');
+    const cfg = buildOpencodeConfig(['splash/inkling2-mini', 'splash/qwen4-35b-a3b', 'splash/muse-glimmer-1.5-30b', 'splash/custom'], null, 'splash');
     const { models } = cfg.provider.splash;
 
-    expect(models['inkling2-mini'].limit).toEqual({ context: 65536, output: 8192 });
-    expect(models['qwen4-35b-a3b'].limit).toEqual({ context: 65536, output: 8192 });
+    expect(models['inkling2-mini'].limit).toEqual({ context: 65536, output: 16384 });
+    expect(models['qwen4-35b-a3b'].limit).toEqual({ context: 65536, output: 16384 });
+    expect(models['muse-glimmer-1.5-30b'].limit).toEqual({ context: 65536, output: 16384 });
     expect(models.custom.limit).toBeUndefined();
+  });
+
+  it('sizes default Splash output to a small pin but preserves an explicit output setting', () => {
+    const model = 'qwen4-35b-a3b';
+    const provider = { command: 'opencode', splashBacked: true, defaultModel: model,
+      harnessContext: { model, tokens: 32768 } };
+    const limits = (p) => JSON.parse(buildOpencodeEnvVars(p, model).OPENCODE_CONFIG_CONTENT).provider.splash.models[model].limit;
+    expect(limits(provider)).toEqual({ context: 32768, output: 8192 });
+    const explicit = { ...provider, envVars: { OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      provider: { splash: { models: { [model]: { limit: { input: 20000, output: 3000 } } } } },
+    }) } };
+    expect(limits(explicit)).toEqual({ context: 32768, input: 20000, output: 3000 });
   });
 
   it('declares MTPLX models under provider.mtplx with its local endpoint', () => {
