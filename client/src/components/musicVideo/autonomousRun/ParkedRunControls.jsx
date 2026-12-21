@@ -2,9 +2,14 @@ import { Pause, Play, X } from '../../icons';
 import { VideoModelField } from '../ToolPicker.jsx';
 import SongLinkField from './SongLinkField.jsx';
 import { buttonClass } from '../controlClasses.js';
+import RaiseLimitFields, { limitsValid, raisedLimits } from './RaiseLimitFields.jsx';
+import useScopedDraft from './useScopedDraft.js';
 
-export default function ParkedRunControls({ run, auto, resume, videoTools, videoDraft, song, canAct, canRetry, awaiting, reopenable }) {
+export default function ParkedRunControls({ run, auto, resume, videoTools, videoDraft, song, canAct, canRetry, awaiting, reopenable, productionLimits }) {
   const { value: videoSwaps, setValue: setVideoSwaps } = videoDraft;
+  // Raised in place so Resume does not re-park on the same exhausted limit.
+  const limitDraft = useScopedDraft(run.id, null);
+  const limitsOk = !productionLimits || limitsValid(productionLimits, limitDraft.value);
   // A failed run that only has the final render left retries just that.
   const retryLabel = run.status === 'failed' && run.stage === 'produce' && (run.output?.renderJobId || run.output?.productionDone) ? 'Retry render' : run.status === 'failed' ? 'Retry' : 'Resume';
 
@@ -13,7 +18,11 @@ export default function ParkedRunControls({ run, auto, resume, videoTools, video
     const models = Object.fromEntries(Object.entries(videoSwaps)
       .filter(([tool, id]) => id !== (run.brief?.models?.[tool] || ''))
       .map(([tool, id]) => [tool, id || null]));
-    return resume(videoTools.length && Object.keys(models).length ? { models } : {});
+    const limits = productionLimits ? raisedLimits(productionLimits, limitDraft.value) : {};
+    return resume({
+      ...(videoTools.length && Object.keys(models).length ? { models } : {}),
+      ...(Object.keys(limits).length ? { limits } : {}),
+    });
   };
 
   return (
@@ -32,6 +41,10 @@ export default function ParkedRunControls({ run, auto, resume, videoTools, video
         </fieldset>
       )}
 
+      {productionLimits && canRetry && !awaiting && (
+        <RaiseLimitFields id={`mv-run-${run.id}`} limits={productionLimits} value={limitDraft.value} onChange={limitDraft.setValue} />
+      )}
+
       {song.canAdopt && (
         <div className="rounded border border-port-border p-2 space-y-2">
           <SongLinkField song={song} />
@@ -44,7 +57,7 @@ export default function ParkedRunControls({ run, auto, resume, videoTools, video
       {canAct && (
         <div className="flex flex-wrap gap-2">
           {canRetry && !awaiting && (
-            <button type="button" disabled={auto.busy} onClick={resumeParkedRun} className={buttonClass}>
+            <button type="button" disabled={auto.busy || !limitsOk} onClick={resumeParkedRun} className={buttonClass}>
               <Play size={14} aria-hidden="true" /> {retryLabel}
             </button>
           )}
