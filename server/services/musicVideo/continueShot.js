@@ -1,15 +1,14 @@
 /** Reuse the visible edge of a neighboring shot as a selected frame take. */
-import { join } from 'path';
 import { existsSync } from 'fs';
 import { ServerError } from '../../lib/errorHandler.js';
-import { ensureDir, PATHS } from '../../lib/fileUtils.js';
-import { findFfmpeg, probeVideoGeometry, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
+import { PATHS } from '../../lib/fileUtils.js';
+import { probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';
 import { nextShot, previousShot, sceneClipInFrameSec, sceneClipOutFrameSec, shotHandoffSource } from '../../lib/musicVideo/musicVideoHandoffFrame.js';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
 import { songScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
+import { extractHandoffFrame } from '../../lib/video/handoffFrame.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { writeLocalImageSidecarIfMissing } from '../imageGen/imageRecords.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { useSceneHandoffFrame } from './projects/projectBoardEdits.js';
 import { requireProject } from './requireProject.js';
 
@@ -68,27 +67,10 @@ async function useNeighborFrame(projectId, sceneId, { fromNext = false, keepStil
   const atSec = frameTime(neighbor, geometry?.durationSec, geometry?.fps, source?.edit);
   if (atSec == null) throw refuse(`Could not read where the ${direction} shot ${side} in its clip`, `${clipErrorCode}_UNREADABLE`, 422);
 
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw refuse('ffmpeg not found on PATH', 'FFMPEG_MISSING', 500);
-  await ensureDir(PATHS.images);
-  // Keyed by clip and time, so the same handoff is extracted once.
-  const imageId = `handoff-${entry.id}-${Math.round(atSec * 1000)}.png`;
-  const outPath = join(PATHS.images, imageId);
-  // One lease from the ffmpeg write through the owner stamp, so a backup snapshot never holds the frame without its sidecar.
-  await withBackupAssetPublication(async () => {
-    const extracting = !existsSync(outPath);
-    if (extracting) {
-      const result = await runFfmpegProcess({
-        bin: ffmpeg,
-        args: ['-y', '-hide_banner', '-loglevel', 'error', '-ss', String(atSec), '-i', videoPath, '-frames:v', '1', outPath],
-      });
-      if (!result.ok || !existsSync(outPath)) {
-        throw refuse(`Could not extract the ${direction} shot's ${edge} frame: ${result.reason || 'ffmpeg failed'}`, 'MUSIC_VIDEO_HANDOFF_FRAME_FAILED', 500);
-      }
-    }
-    // Name this machine as the frame's owner so deleting it reaches peers. A frame
-    // re-extracted under a reused name replaces any stale sidecar with a new createdAt.
-    await writeLocalImageSidecarIfMissing(imageId, { replace: extracting });
+  const imageId = await extractHandoffFrame({
+    videoPath, clipId: entry.id, atSec, stampSidecar: writeLocalImageSidecarIfMissing,
+    source: { handoffFrom: { clip: entry.filename, atSec } },
+    describe: `the ${direction} shot's ${edge} frame`, failureCode: 'MUSIC_VIDEO_HANDOFF_FRAME_FAILED',
   });
   console.log(`🎞️ Handoff frame for ${sceneId}: ${neighbor.sceneId} clip at ${atSec}s of ${geometry.durationSec.toFixed(2)}s`);
 

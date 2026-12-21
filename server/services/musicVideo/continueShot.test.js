@@ -62,6 +62,7 @@ describe.skipIf(!ffmpeg)('shot frame handoffs', () => {
     await continueFromPreviousShot('mv-1', 'b');
     const first = JSON.parse(readFileSync(sidecar, 'utf8'));
     expect(first.originInstanceId).toBe('local-inst');
+    expect(first.handoffFrom).toEqual({ clip: 'clip-a.mp4', atSec: 0.958 });
     expect(Number.isFinite(Date.parse(first.createdAt))).toBe(true);
     // Same name, kept frame: the sidecar is left as it is.
     await continueFromPreviousShot('mv-1', 'b');

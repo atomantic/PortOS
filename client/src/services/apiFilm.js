@@ -45,6 +45,8 @@ export const queueFilmClips = (id, input, options = {}) => request(`/writers-roo
 });
 export const cancelQueuedFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/cancel-queued`, { ...options, method: 'POST' });
 export const retryFailedFilmClips = (id, options = {}) => request(`/writers-room/works/${enc(id)}/film/clips/retry-failed`, { ...options, method: 'POST' });
+// Film "Start from previous shot" (#24998): extracts the previous shot's last frame into the gallery. Resolves `{ filename, atSec, fromShotId }`.
+export const createFilmHandoffFrame = (id, shotId, options = {}) => request(`/writers-room/works/${enc(id)}/film/shots/${enc(shotId)}/handoff-frame`, { ...options, method: 'POST' });
 
 // Film soundtrack bindings of one draft version → `{ revision, tracks, voices? }`. Omitted `voices` keeps the saved speaker voices.
 export const saveWritersRoomSoundtrack = (id, draftId, { tracks, voices, baseRevision }, options = {}) =>
