@@ -30,7 +30,7 @@ export default function PublishStage({ board }) {
     <fieldset id="mv-publish-kit" disabled={locked} className="min-w-0 space-y-3">
       {publishing && <PublishPlatformsPanel projectId={project?.id} publishing={publishing} />}
       <PublishKitPanel project={project} publishKit={publishKit} enabledTargets={publishing?.enabledTargets} />
-      {publishing && <PublishPostingPanel project={project} publishing={publishing} excerpts={excerpts} />}
+      {publishing && <PublishPostingPanel project={project} publishing={publishing} excerpts={excerpts} copySaving={!!publishKit?.saving} />}
       {publishing && <PublishCrossLinksPanel project={project} publishing={publishing} />}
       {goToStage && (
         <PublishCard projectId={project?.id} cardId="making-of" label="Making of & behind the scenes" icon={Bookmark}

@@ -89,6 +89,28 @@ describe('ShotSheetPanel', () => {
     expect(board.saveScene).toHaveBeenCalledWith('a', { shotSheet: { cameraId: 'vhs', holder: 'Ben', emotion: 'Focused', view: 'Crooked snapshot from behind and to the right' } });
   });
 
+  // Catches a typed cell being dropped when the panel unmounts (a stage switch) before any blur.
+  it('saves pending typed and picked cells when the panel unmounts, once even after a blur', () => {
+    const board = boardFor();
+    const { unmount } = render(<ShotSheetPanel board={board} />);
+    openPanel();
+    fireEvent.change(screen.getByLabelText('Shot 1 view'), { target: { value: 'Wide from the road' } });
+    fireEvent.change(screen.getByLabelText('Shot 1 emotion'), { target: { value: 'Scared' } });
+    unmount();
+    expect(board.saveScene).toHaveBeenCalledTimes(2);
+    expect(board.saveScene).toHaveBeenCalledWith('a', { shotSheet: { cameraId: 'vhs', holder: 'Ben', emotion: 'Focused', view: 'Wide from the road' } });
+    expect(board.saveScene).toHaveBeenCalledWith('a', { shotSheet: { cameraId: 'vhs', holder: 'Ben', emotion: 'Scared' } });
+
+    const blurred = boardFor();
+    const second = render(<ShotSheetPanel board={blurred} />);
+    openPanel();
+    const view = screen.getByLabelText('Shot 1 view');
+    fireEvent.change(view, { target: { value: 'Close up' } });
+    fireEvent.blur(view);
+    second.unmount();
+    expect(blurred.saveScene).toHaveBeenCalledTimes(1);
+  });
+
   // Catches an observer keeping a holder: it isn't in their world, so nobody holds it.
   it('clears the holder when a shot changes to the observer and hides the held-by picker', () => {
     const board = boardFor();

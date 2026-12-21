@@ -144,6 +144,20 @@ describe('PublishPostingPanel (#9282)', () => {
     expect(savePostOptions.mock.calls[0][2]).toMatchObject({ songwriterRole: 'lyrics' });
   });
 
+  // Catches Fill draft preparing the browser draft from stale server copy while a copy save is in flight.
+  it('holds Fill draft while the release copy is still saving', () => {
+    const publishing = hook();
+    const { rerender } = render(<PublishPostingPanel project={project()} publishing={publishing} copySaving />);
+    expandAll();
+    const fillButton = () => within(row('Reddit')).getByRole('button', { name: 'Fill draft' });
+    expect(fillButton()).toBeDisabled();
+    fireEvent.click(fillButton());
+    expect(publishing.prepare).not.toHaveBeenCalled();
+    rerender(<PublishPostingPanel project={project()} publishing={publishing} copySaving={false} />);
+    fireEvent.click(fillButton());
+    expect(publishing.prepare).toHaveBeenCalledTimes(1);
+  });
+
   it('fills a Reddit draft with the subreddit and post type, dropping blanks', () => {
     const publishing = hook();
     render(<PublishPostingPanel project={project()} publishing={publishing} />);

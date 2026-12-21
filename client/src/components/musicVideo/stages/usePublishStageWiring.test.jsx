@@ -13,7 +13,7 @@ import {
 import { listQueueMediaJobs } from '../../../services/apiMediaJobs.js';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
-import { listMusicVideoProjects, getMusicVideoFestivalPacket, getMusicVideoPublishPlatforms, draftMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js';
+import { listMusicVideoProjects, getMusicVideoFestivalPacket, getMusicVideoPublishPlatforms, draftMusicVideoPublishCopy, updateMusicVideoPublishCopy } from '../../../services/apiMusicVideo.js';
 
 installMusicVideoPageHooks();
 
@@ -25,6 +25,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     // Each opened project reads its own platform set.
     getMusicVideoPublishPlatforms.mockResolvedValue({ platforms: { youtube: { enabled: true } } });
     draftMusicVideoPublishCopy.mockResolvedValueOnce({ project: second });
+    updateMusicVideoPublishCopy.mockResolvedValue({ project: first });
     render(<MemoryRouter initialEntries={['/music-video/mv-1/publish']}>
       <NavTo to="/music-video/mv-other/publish" />
       {MV_ROUTES}
@@ -35,6 +36,8 @@ describe('MusicVideo stage tabs (#9243)', () => {
     fireEvent.change(notes, { target: { value: 'Example unsaved first story' } });
     fireEvent.click(screen.getByRole('button', { name: 'go-/music-video/mv-other/publish' }));
     await screen.findByRole('heading', { level: 2, name: second.name });
+    // The unsaved note is saved to the project it was typed in, not dropped or sent to the new one.
+    expect(updateMusicVideoPublishCopy).toHaveBeenCalledWith(first.id, { notes: 'Example unsaved first story' });
     expect(await screen.findByLabelText(/Making-of notes/)).toHaveValue('Example second story');
     // The festival packet card starts folded and reads the packet only once opened.
     expect(getMusicVideoFestivalPacket).not.toHaveBeenCalledWith(second.id, expect.anything());

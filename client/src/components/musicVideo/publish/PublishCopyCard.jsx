@@ -43,10 +43,11 @@ const fieldValue = (copy, platform, field) => {
 };
 
 function CopyField({ id, field, platformLabel, initial, onSave }) {
-  const draft = usePendingFieldEdits({ copy: initial });
+  const submit = text => onSave(field.tags ? text.split(',').map(tag => tag.trim()).filter(Boolean) : text);
+  const draft = usePendingFieldEdits({ copy: initial }, { submitOnUnmount: (_key, text) => submit(text) });
   const value = draft.value('copy');
   const over = field.max && value.length > field.max;
-  const commit = () => draft.commit('copy', text => onSave(field.tags ? text.split(',').map(tag => tag.trim()).filter(Boolean) : text));
+  const commit = () => draft.commit('copy', submit);
   const Input = field.multiline ? 'textarea' : 'input';
   return (
     <div className="space-y-0.5">
@@ -128,7 +129,12 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
     : (platformsUnknown ? [] : PUBLISH_FIELDS);
   const noPlatforms = Array.isArray(enabledTargets) && copyFields.length === 0;
   const idFor = (s) => `mv-publish-${project?.id}-${s}`;
-  const fields = usePendingFieldEdits(savedDraftFields(kit));
+  const fields = usePendingFieldEdits(savedDraftFields(kit), {
+    submitOnUnmount: (key, value) => {
+      if (key === 'notes') return save({ notes: value });
+      if (key === 'youtube' || key === 'song') return saveLink(key, value, true);
+    },
+  });
   const notes = fields.value('notes');
   const youtubeUrl = fields.value('youtube');
   const songUrl = fields.value('song');
@@ -148,9 +154,11 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
     });
   };
   const badLink = (value) => !!value.trim() && !/^https?:\/\//.test(value.trim());
-  const saveLink = (key, value) => {
+  const saveLinkText = (key, text) => save({ links: { [key]: text.trim() } });
+  const saveLink = (key, value, direct = false) => {
     if (badLink(value)) return;
-    fields.commit(key, text => save({ links: { [key]: text.trim() } }));
+    if (direct) saveLinkText(key, value);
+    else fields.commit(key, text => saveLinkText(key, text));
   };
   // Mirrors the server's copyEditedSinceDraft: a draft would replace posts written or edited by hand.
   const editedAt = Date.parse(kit.copyEditedAt || '');
