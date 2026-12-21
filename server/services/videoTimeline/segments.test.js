@@ -369,3 +369,26 @@ describe('segment cut effects', () => {
     expect(mirrored.segments[0]).toMatchObject({ outSec: 1, glitches: [glitch] });
   });
 });
+
+describe('a clip segment\'s hold', () => {
+  it('is kept when positive, bounded at 30 s and omitted when absent, so held-free projects persist unchanged', () => {
+    expect(validateSegments([{ clipId: CLIP_A, inSec: 0, outSec: 2, holdSec: 0.5 }])[0]).toMatchObject({ holdSec: 0.5 });
+    expect(validateSegments([{ clipId: CLIP_A, inSec: 0, outSec: 2, holdSec: 99 }])[0].holdSec).toBe(30);
+    expect(validateSegments([{ clipId: CLIP_A, inSec: 0, outSec: 2, holdSec: 0 }])[0]).not.toHaveProperty('holdSec');
+    expect(validateSegments([{ clipId: CLIP_A, inSec: 0, outSec: 2 }])[0]).not.toHaveProperty('holdSec');
+  });
+
+  it('lets a fade run across the held tail and counts it in the segment duration', () => {
+    const [segment] = validateSegments([{ clipId: CLIP_A, inSec: 0, outSec: 2, holdSec: 1, fadeOutSec: 2.5 }]);
+    expect(segment.fadeOutSec).toBe(2.5);
+    expect(segmentDuration(segment)).toBe(3);
+    expect(() => validateSegments([{ clipId: CLIP_A, inSec: 0, outSec: 2, fadeOutSec: 2.5 }])).toThrow(/exceeds its duration/);
+  });
+
+  it('survives normalizing a stored project and a rolled-back v1 mirror edit', () => {
+    const held = { type: 'clip', clipId: CLIP_A, inSec: 0, outSec: 2, holdSec: 1, volume: 1, fadeInSec: 0, fadeOutSec: 0 };
+    expect(normalizeProject({ id: 'p', segments: [held] }).segments[0].holdSec).toBe(1);
+    const mirrored = normalizeProject({ id: 'p', segments: [held], clips: [{ clipId: CLIP_A, inSec: 0, outSec: 1.5 }] });
+    expect(mirrored.segments[0]).toMatchObject({ outSec: 1.5, holdSec: 1 });
+  });
+});

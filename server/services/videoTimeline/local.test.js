@@ -436,4 +436,24 @@ describe('buildFfmpegArgs — an overlay clamped by the timeline end', () => {
     }), '/out.mp4').args);
     expect(filter).toContain('fade=t=out:st=5.5:d=2:alpha=1');
   });
+
+  it('freezes the last frame and pads the audio with silence for a held clip, leaving other clips untouched', () => {
+    const held = baseClip({ outSec: 4, holdSec: 0.5, duration: 4.5 });
+    const { args, totalDuration } = buildFfmpegArgs(lane([held, baseClip({ index: 1, videoPath: '/tmp/clip-2.mp4' })]), '/out.mp4');
+    const filter = args[args.indexOf('-filter_complex') + 1];
+    expect(totalDuration).toBe(8.5);
+    expect(filter).toContain('trim=start=0:end=4,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=0.5[v0]');
+    expect(filter).toContain('atrim=start=0:end=4,asetpts=PTS-STARTPTS,apad=pad_dur=0.5[a0]');
+    // The second clip has no hold, so its chain has neither filter.
+    const second = filter.split(';').filter(part => part.endsWith('[v1]') || part.endsWith('[a1]')).join(';');
+    expect(second).not.toMatch(/tpad|apad/);
+  });
+
+  it('fades out at the end of the held span and sizes a silent stub to it', () => {
+    const held = baseClip({ hasAudio: false, outSec: 4, holdSec: 1, duration: 5, fadeOutSec: 1 });
+    const { args } = buildFfmpegArgs(lane([held]), '/out.mp4');
+    const filter = args[args.indexOf('-filter_complex') + 1];
+    expect(filter).toContain('tpad=stop_mode=clone:stop_duration=1,fade=t=out:st=4:d=1');
+    expect(args.join(' ')).toContain('-t 5 -i anullsrc');
+  });
 });

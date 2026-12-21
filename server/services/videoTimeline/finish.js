@@ -25,7 +25,7 @@ const NONE = Object.freeze({ filters: [], dissolves: [], notes: [] });
  */
 export const segmentFrames = (segment, fps) => Math.max(1, segment.type === 'still'
   ? Math.round(segment.duration * fps)
-  : Math.round(segment.outSec * fps) - Math.round(segment.inSec * fps));
+  : Math.round(segment.outSec * fps) - Math.round(segment.inSec * fps) + Math.round((segment.holdSec || 0) * fps));
 
 const effectKeys = ['cutEffect', 'transitionIn', 'transitionOut', 'glitches'];
 const hasEffects = (segment) => effectKeys.some((key) => segment[key]);
@@ -73,6 +73,7 @@ export function planTimelineFinish(segments, { fps, width, height }) {
     const incoming = shots[index + 1].segment;
     const fits = blend && outgoing.type === 'clip' && incoming.type === 'clip'
       && Math.round(incoming.inSec * fps) - blend.beforeFrames >= 0
+      && !(outgoing.holdSec > 0)
       && Number.isFinite(outgoing.sourceSec)
       && Math.round(outgoing.outSec * fps) + blend.afterFrames <= Math.floor(outgoing.sourceSec * fps + 1e-6);
     if (!fits) {

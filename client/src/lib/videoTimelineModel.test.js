@@ -46,6 +46,10 @@ describe('segmentDuration / timelineDuration', () => {
     expect(segmentDuration(clip(1, 4))).toBe(3);
   });
 
+  it('counts a clip\'s held last frame after its trim', () => {
+    expect(segmentDuration({ ...clip(1, 4), holdSec: 0.5 })).toBe(3.5);
+  });
+
   it('never goes negative on an inverted trim', () => {
     expect(segmentDuration(clip(4, 1))).toBe(0);
   });
@@ -389,5 +393,20 @@ describe('resolvePlaybackLanes — the preview plays what the export renders', (
     // Fades already fit the authored span, so nothing moves.
     expect(resolved.segments[0]).toMatchObject({ outSec: 8, fadeInSec: 3, fadeOutSec: 3 });
     expect(resolved.audio.tracks[0]).toBe(lanes.audio.tracks[0]);
+  });
+});
+
+describe('a held last frame in the preview model', () => {
+  it('keeps the hold and lets a fade run across it when the source is shorter than the trim', () => {
+    const held = { ...clip(0, 4), holdSec: 1, fadeOutSec: 2 };
+    const { segments } = resolvePlaybackLanes({ segments: [held], audio: { tracks: [] } }, { sourceDurationFor: () => 3, bedDurationFor: () => null });
+    expect(segments[0]).toMatchObject({ outSec: 3, holdSec: 1, fadeOutSec: 2 });
+    expect(segmentDuration(segments[0])).toBe(4);
+  });
+
+  it('sizes a trim edit\'s fades against the held span', () => {
+    // 3 s trim + 2 s hold fits a 5 s fade, so the patch leaves it alone; without the hold it must shrink.
+    expect(clampTrim({ ...clip(0, 4), holdSec: 2, fadeOutSec: 5 }, { outSec: 3 }, 10, 24)).toEqual({ inSec: 0, outSec: 3 });
+    expect(clampTrim({ ...clip(0, 4), fadeOutSec: 5 }, { outSec: 3 }, 10, 24).fadeOutSec).toBeLessThan(5);
   });
 });

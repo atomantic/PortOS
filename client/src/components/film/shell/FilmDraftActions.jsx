@@ -99,7 +99,7 @@ export default function FilmDraftActions({
       </button>
       <FilmChapters key={revision?.id} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
         revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
-        onChange={onReplaceBody} onJump={(id) => onView(id, script)} />
+        onChange={onReplaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
       <FilmBundleMenu workId={workId} developmentCount={developmentCount} disabled={slotsBusy} />
       <Link to={editPath(workId)} className="port-studio-btn max-lg:hidden" title="Edit in Writers Room">
         Writers Room

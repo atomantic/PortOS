@@ -20,13 +20,13 @@ export function historySourceDuration(entry) {
   return entry?.numFrames && entry?.fps ? knownSeconds(entry.numFrames / entry.fps) : null;
 }
 
-/** The trim a clip segment actually plays: `outSec` clamped to the source length (when known) and the fade pair refit to what's left, so a fade authored for the stored trim can't outlast a shortened clip (ffmpeg renders a negative-start fade as an all-black segment). `duration` is never negative: an `inSec` past the end resolves to 0 and the caller decides (export rejects, preview skips). */
+/** The trim a clip segment actually plays: `outSec` clamped to the source length (when known) and the fade pair refit to what's left, so a fade authored for the stored trim can't outlast a shortened clip (ffmpeg renders a negative-start fade as an all-black segment). `duration` is the trim alone and never negative: an `inSec` past the end resolves to 0 and the caller decides (export rejects, preview skips). A segment's `holdSec` (its last frame held after the trim) is not in `duration`, but the fades fit the held span. */
 export function resolveClipSpan(segment, sourceDurationSec) {
   const source = knownSeconds(sourceDurationSec);
   const inSec = Math.max(0, segment.inSec || 0);
   const outSec = source != null ? Math.min(segment.outSec || 0, source) : (segment.outSec || 0);
   const duration = Math.max(0, outSec - inSec);
-  return { inSec, outSec, duration, ...fitFades(segment.fadeInSec, segment.fadeOutSec, duration) };
+  return { inSec, outSec, duration, ...fitFades(segment.fadeInSec, segment.fadeOutSec, duration + Math.max(0, segment.holdSec || 0)) };
 }
 
 /** A still's fade pair refit against its own hold. */

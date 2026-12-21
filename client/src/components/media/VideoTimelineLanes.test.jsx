@@ -49,6 +49,20 @@ beforeEach(() => {
   dndTouchStart.mockClear();
 });
 
+describe('TimelineBlock — held last frame', () => {
+  it('draws a hatched tail sized to the hold and counts it in the block length', () => {
+    renderBlock({ clip: { ...clip, outSec: 3, holdSec: 1 } });
+    expect(screen.getByTestId('hold-tail')).toHaveStyle({ width: '25%' });
+    expect(screen.getByText('4.00s · hold')).toBeInTheDocument();
+  });
+
+  it('draws no tail for a clip without a hold', () => {
+    renderBlock();
+    expect(screen.queryByTestId('hold-tail')).not.toBeInTheDocument();
+    expect(screen.getByText('2.00s')).toBeInTheDocument();
+  });
+});
+
 describe('TimelineBlock — remove control', () => {
   it('provides a 44px hit target and a clip-specific accessible label', () => {
     renderBlock();
