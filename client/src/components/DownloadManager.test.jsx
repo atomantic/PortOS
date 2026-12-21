@@ -4,6 +4,9 @@ import DownloadManager from './DownloadManager.jsx';
 import MediaCard from './media/MediaCard.jsx';
 import RenderStatusPanel from './musicVideo/RenderStatusPanel.jsx';
 
+// The final panel's Review export button reads its badge once; keep that off the stubbed download fetch.
+vi.mock('../services/apiExportReview.js', () => ({ listExportReviews: vi.fn(async () => []) }));
+
 const share = vi.fn();
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(query => ({ matches: query === '(pointer: coarse)', addEventListener: vi.fn(), removeEventListener: vi.fn() })));

@@ -17,7 +17,7 @@ Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../porto
 5. **Clips.** `POST /api/music-video/:id/scenes/:sceneId/clip` queues a shot's clip. Outside the board, `POST /api/video-gen` takes JSON with `sourceImageFile` (a gallery image name).
 6. **Draft excerpt.** `POST /api/music-video/:id/excerpt` renders a cheap song window to check timing and look before the full render.
 7. **Approve.** `POST /api/music-video/:id/production-review/approve` after readiness is clear. Final public posting stays with the human.
-8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state.
+8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song. `GET /api/music-video/:id/render` reports its state. To check the final against its shot actions and voice-over cues, follow [portos-review-cut](../portos-review-cut/SKILL.md).
 9. **Jobs.** `GET /api/music-video/:id/active-jobs` and `GET /api/media-jobs` list work in flight. `POST /api/media-jobs/:id/cancel` stops one.
 
 ## Known traps

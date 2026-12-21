@@ -236,12 +236,22 @@ export async function listFilmCuts(workId) {
     const seen = lastRender.get(entry.timelineProjectId);
     if (!seen || String(entry.createdAt) > String(seen.at)) lastRender.set(entry.timelineProjectId, { historyId: entry.id, at: entry.createdAt });
   }
-  return projects.filter(project => project.source?.kind === 'film' && project.source.workId === workId).map(project => ({
+  const cuts = projects.filter(project => project.source?.kind === 'film' && project.source.workId === workId);
+  // The latest export review of each cut's latest render, so the cut list shows what is still open.
+  const rendered = cuts.flatMap(project => (lastRender.has(project.id) ? [lastRender.get(project.id).historyId] : []));
+  const reviews = rendered.length
+    ? await import('../exportReview/exportReviewService.js').then(({ exportReviewBadges }) => exportReviewBadges(rendered)).catch((error) => {
+      console.warn(`⚠️ Film cut list: export reviews unreadable: ${error.message}`);
+      return new Map();
+    })
+    : new Map();
+  return cuts.map(project => ({
     projectId: project.id, name: project.name, chapterId: project.source.chapterId ?? null,
     draftId: project.source.draftId, contentHash: project.source.contentHash,
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
     ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
     ...(lastRender.has(project.id) ? { lastRender: lastRender.get(project.id) } : {}),
+    ...(reviews.has(lastRender.get(project.id)?.historyId) ? { review: reviews.get(lastRender.get(project.id).historyId) } : {}),
   }));
 }

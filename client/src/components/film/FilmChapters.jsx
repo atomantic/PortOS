@@ -12,6 +12,7 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 import { filmChapterText } from '../../../../server/lib/primitives/filmChapterText.js';
 import { filmCutIsStale } from '../../lib/filmChecklist.js';
 import { formatDateShort, formatDurationSec, plural } from '../../lib/formatters.js';
+import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
 
@@ -185,6 +186,7 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                         {stale && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
                         {item.lastRender && <Link className="port-studio-btn" aria-label={`Open render of ${item.name}`} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>Open render</Link>}
+                        {item.lastRender?.historyId && <ExportReviewButton className="port-studio-btn" historyId={item.lastRender.historyId} title={item.name} badge={item.review ?? null} />}
                       </span>
                     </li>
                   );

@@ -373,6 +373,8 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
         musicVideoProjectId: projectId,
         // The evidence travels with the file, so restoring this final later is judged against what it was made from.
         ...(evidence && { musicVideoRenderDependencies: evidence }),
+        // Where each clip plays in this file, for an export review (lib/video/exportReviewMap.js).
+        ...(!variant && encoded.editMap ? { exportEditMap: encoded.editMap } : {}),
         ...variant?.historyFields,
       });
       historyCommitted = true;
