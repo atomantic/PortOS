@@ -22,6 +22,16 @@ export default function CommitField({
     if (draft !== (value ?? '')) onCommit(draft);
   };
 
+  // Escape, a tab switch or a panel step unmounts the field before onBlur runs;
+  // flush the pending draft then. `editingRef` is cleared by commit(), so a blur
+  // that already saved is never saved twice.
+  const latestRef = useRef({});
+  useEffect(() => { latestRef.current = { draft, value, onCommit }; });
+  useEffect(() => () => {
+    const { draft: pending, value: saved, onCommit: save } = latestRef.current;
+    if (editingRef.current && pending !== (saved ?? '')) save(pending);
+  }, []);
+
   const shared = {
     id,
     value: draft,

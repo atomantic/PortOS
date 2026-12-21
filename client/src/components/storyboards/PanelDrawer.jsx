@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import {
   ChevronLeft, ChevronRight, Clapperboard, Drama, ImagePlus, ImageUp, Loader2, Mountain, Package, Palette, PenLine, Plus,
@@ -167,7 +167,9 @@ function ShotTab({ board, found, panelNumber, sketchNonce, busy, handlers, timin
   const [secondsDraft, setSecondsDraft] = useState(panel.seconds ?? '');
   useEffect(() => { setSecondsDraft(panel.seconds ?? ''); }, [panel.seconds]);
 
+  const secondsDirtyRef = useRef(false);
   const commitSeconds = () => {
+    secondsDirtyRef.current = false;
     const raw = String(secondsDraft).trim();
     const next = raw === '' ? null : Number(raw);
     if (next !== null && (!Number.isFinite(next) || next <= 0 || next > STORYBOARD_LIMITS.panelSecondsMax)) {
@@ -176,6 +178,11 @@ function ShotTab({ board, found, panelNumber, sketchNonce, busy, handlers, timin
     }
     if (next !== panel.seconds) handlers.onPatch({ seconds: next });
   };
+  // Escape, a tab switch or a panel step unmounts the input before onBlur runs;
+  // flush an edit that has not been committed yet.
+  const commitSecondsRef = useRef(commitSeconds);
+  useEffect(() => { commitSecondsRef.current = commitSeconds; });
+  useEffect(() => () => { if (secondsDirtyRef.current) commitSecondsRef.current(); }, []);
 
   // A phone stacks everything in one column (art, words, pickers, then the rest);
   // a wide side panel puts the art and words beside the pickers so the whole shot fits.
@@ -226,7 +233,7 @@ function ShotTab({ board, found, panelNumber, sketchNonce, busy, handlers, timin
           <div>
             <label htmlFor={fieldId('seconds')} className={labelClass}>Seconds (estimate)</label>
             <input id={fieldId('seconds')} type="number" inputMode="decimal" min="0.01" step="0.01" max={STORYBOARD_LIMITS.panelSecondsMax}
-              value={secondsDraft} onChange={(event) => setSecondsDraft(event.target.value)} onBlur={commitSeconds}
+              value={secondsDraft} onChange={(event) => { secondsDirtyRef.current = true; setSecondsDraft(event.target.value); }} onBlur={commitSeconds}
               onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
               className="w-full max-w-[10rem] min-h-[44px] bg-port-bg border border-port-border rounded px-2 text-sm text-white tabular-nums" />
           </div>
