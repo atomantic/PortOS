@@ -10,8 +10,18 @@ import { endingSeconds } from './musicVideoEnding.js';
 
 export const VERTICAL_SONG_LIMIT_SEC = 180;
 
-/** Master metadata includes silent ending shots. Audio analysis does not. */
-export function verticalSongSeconds(project, masterSec) {
+/**
+ * How long the song-only vertical runs. `songSec` is the song length the final
+ * recorded (its history entry's `songDurationSec`), which already leaves the
+ * cold open and the ending out. A final rendered before it was recorded falls
+ * back to guessing: master metadata includes silent ending shots, audio
+ * analysis does not.
+ */
+export function verticalSongSeconds(project, masterSec, { songSec = null, leadSec = 0 } = {}) {
+  if (Number.isFinite(songSec) && songSec > 0) {
+    const room = masterSec > 0 ? Math.max(0, masterSec - leadSec) : Infinity;
+    return Math.min(VERTICAL_SONG_LIMIT_SEC, songSec, room);
+  }
   const audio = Number(project?.audioAnalysis?.durationSec);
   const picture = masterSec > 0 ? Math.max(0, masterSec - endingSeconds(project)) : audio;
   return Math.min(VERTICAL_SONG_LIMIT_SEC, picture || 0, audio > 0 ? audio : Infinity);

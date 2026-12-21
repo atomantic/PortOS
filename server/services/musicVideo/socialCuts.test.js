@@ -93,3 +93,11 @@ describe('kitCutWindows (the windows the publishing kit cuts)', () => {
     expect(none.vertical).toEqual(none.teaser);
   });
 });
+
+describe('hook windows ignore a shot moved before the song', () => {
+  it('does not let a leftover song span stretch the song or score a window', () => {
+    const moved = { ...project, scenes: [...project.scenes, { ...scene(200, 260, 'performance', 'Chorus 9'), preMusic: { durationSec: 4 } }] };
+    expect(suggestSocialCuts(moved)).toEqual(suggestSocialCuts(project));
+    expect(kitCutWindows(moved)).toEqual(kitCutWindows(project));
+  });
+});

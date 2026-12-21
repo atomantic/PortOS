@@ -72,6 +72,13 @@ describe('musicVideoVerticalFrame', () => {
   });
 });
 
+it('uses the song length the final recorded instead of guessing from the live project', () => {
+  const project = { creditsOutro: { enabled: true, title: 'Song', durationSec: 10 } };
+  expect(verticalSongSeconds(project, 48, { songSec: 36, leadSec: 12 })).toBe(36);
+  expect(verticalSongSeconds(project, 300, { songSec: 250, leadSec: 8 })).toBe(180);
+  expect(verticalSongSeconds(project, 40, { songSec: 36, leadSec: 8 })).toBe(32);
+});
+
 it('caps the vertical song at three minutes and excludes the ending even without audio metadata', () => {
   const project = { creditsOutro: { enabled: true, title: 'Song', durationSec: 10 } };
   expect(verticalSongSeconds(project, 190.5)).toBe(180);

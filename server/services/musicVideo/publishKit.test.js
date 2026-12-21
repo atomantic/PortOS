@@ -486,6 +486,36 @@ describe('publishing kit build (#9281)', () => {
     expect(srt).not.toContain('00:00:01,000 --> ');
   });
 
+  it.skipIf(!ffmpeg)('cuts the teaser, the hook vertical and the song-only vertical on the master clock of a final with a cold open', { timeout: 120000 }, async () => {
+    const id = await renderedProject('sine=frequency=440:duration=48:sample_rate=8000');
+    const { kitCutWindows } = await import('./socialCuts.js');
+    const longer = `lead-${id.slice(3, 11)}.mp4`;
+    const made = await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=1:d=48', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=48:sample_rate=8000',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-y', join(PATHS.videos, longer)] });
+    expect(made.ok).toBe(true);
+    await saveHistory([{ id: 'render-1', filename: longer, durationSec: 48, songStartSec: 12, songDurationSec: 36 }]);
+    // A shot moved before the song keeps its old song span; it must not shape the hook windows.
+    await projects.mutateProjectRecord(id, (current) => ({ project: { ...current, scenes: [...current.scenes, { ...scene(100, 130, 'Chorus 2'), sceneId: 'mvs-cold', preMusic: { durationSec: 12 } }] } }));
+    const expected = kitCutWindows(await projects.getProject(id));
+    expect(expected.teaser.endSec).toBeLessThanOrEqual(36);
+
+    await kit.startPublishKitBuild(id, { vertical: { span: 'song' } });
+    await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).toBeTruthy(), { timeout: 90000, interval: 250 });
+    const built = (await projects.getProject(id)).publishKit;
+    const teaser = built.exports.find((e) => e.kind === 'teaser');
+    expect(teaser.startSec).toBe(expected.teaser.startSec + 12);
+    expect(teaser.endSec).toBe(expected.teaser.endSec + 12);
+    const songOnly = built.exports.find((e) => e.kind === 'vertical-9x16');
+    expect({ startSec: songOnly.startSec, endSec: songOnly.endSec }).toEqual({ startSec: 12, endSec: 48 });
+
+    await kit.startPublishKitBuild(id);
+    await vi.waitFor(async () => expect((await projects.getProject(id)).publishKit?.builtAt).not.toBe(built.builtAt), { timeout: 90000, interval: 250 });
+    const hook = (await projects.getProject(id)).publishKit.exports.find((e) => e.kind === 'vertical-9x16');
+    expect(hook.startSec).toBe(expected.vertical.startSec + 12);
+    expect(hook.endSec).toBe(expected.vertical.endSec + 12);
+  });
+
   // A document project whose final render was made from its current composition.
   const documentRendered = async () => {
     const id = await renderedProject();
@@ -1021,9 +1051,26 @@ describe('thumbnail frames', () => {
     expect(second.every((c) => c.lyric && !c.performance)).toBe(true);
     // Too many shots: an even spread across the song, at most `max`.
     const many = { scenes: Array.from({ length: 40 }, (_, i) => scene(i, i + 1, `Shot ${i}`)) };
-    const spread = frames.thumbnailCandidates(many, 40, 10);
+    const spread = frames.thumbnailCandidates(many, 40, { max: 10 });
     expect(spread).toHaveLength(10);
     expect(spread[spread.length - 1].t).toBeGreaterThan(30);
+  });
+
+  it('samples the master clock of a final with a cold open and adds the cold open as a candidate', () => {
+    const candidates = frames.thumbnailCandidates({ ...project, titleCard: undefined }, 28, { leadSec: 8 });
+    const cold = candidates.filter((c) => c.shot === 'cold-open');
+    expect(cold).toHaveLength(2);
+    for (const c of cold) { expect(c.t).toBeGreaterThan(0); expect(c.t).toBeLessThan(8); }
+    const first = candidates.filter((c) => c.shot === 'mvs-0');
+    for (const c of first) { expect(c.t).toBeGreaterThanOrEqual(14); expect(c.t).toBeLessThanOrEqual(16.5); }
+    const second = candidates.filter((c) => c.shot === 'mvs-10');
+    for (const c of second) { expect(c.t).toBeGreaterThan(19.4); expect(c.t).toBeLessThan(26.6); }
+    expect(frames.thumbnailCandidates(project, 20, { leadSec: 0.5 }).some((c) => c.shot === 'cold-open')).toBe(false);
+  });
+
+  it('ignores a shot moved before the song even when it keeps a song span', () => {
+    const moved = { ...project, scenes: [...project.scenes, { ...scene(2, 8, 'Gone'), sceneId: 'mvs-cold', preMusic: { durationSec: 4 } }] };
+    expect(frames.thumbnailCandidates(moved, 20)).toEqual(frames.thumbnailCandidates(project, 20));
   });
 
   it('excludes title and outro windows even when lyrics cover every clean span', () => {

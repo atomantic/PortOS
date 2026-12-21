@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { Pause, Play } from '../../icons';
+import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc.js';
 import { publishCropRect } from '../../../../../server/lib/musicVideo/musicVideoPublishCrop.js';
 import { verticalSafeZonesSvg, verticalSongSeconds } from '../../../../../server/lib/musicVideo/musicVideoVerticalFrame.js';
 
@@ -20,8 +21,11 @@ export default function PublishCropPreview({ project, preview, position, onPosit
   const [fullDurationSec, setFullDurationSec] = useState(0);
   const [showSafeZones, setShowSafeZones] = useState(true);
   const safeZonesUri = useMemo(() => toSvgDataUri(verticalSafeZonesSvg()), []);
-  const windowStart = span === 'hook' ? startSec : 0;
-  const windowEnd = span === 'song' ? verticalSongSeconds(project, fullDurationSec) : span === 'full' ? Math.max(endSec, fullDurationSec) : endSec;
+  // The song starts `leadSec` into a final that opens with a cold open; the hook window arrives in master time already.
+  const { songStartSec, songDurationSec } = useVideoFileSrc(project?.renderHistoryId);
+  const leadSec = songStartSec ?? 0;
+  const windowStart = span === 'hook' ? startSec : span === 'song' ? leadSec : 0;
+  const windowEnd = span === 'song' ? leadSec + verticalSongSeconds(project, fullDurationSec, { songSec: songDurationSec, leadSec }) : span === 'full' ? Math.max(endSec, fullDurationSec) : endSec;
   const rect = publishCropRect(width, height, position);
   const maxX = publishCropRect(width, height, 1).x;
   const lastStep = Math.max(0, Math.ceil((windowEnd - windowStart) * STEPS_PER_SECOND) - 1);
@@ -98,7 +102,7 @@ export default function PublishCropPreview({ project, preview, position, onPosit
               const nextSpan = e.target.value;
               onSpanChange(nextSpan);
               setScrub(0);
-              if (video.current) { video.current.pause(); setPlaying(false); video.current.currentTime = nextSpan === 'hook' ? startSec : 0; }
+              if (video.current) { video.current.pause(); setPlaying(false); video.current.currentTime = nextSpan === 'hook' ? startSec : nextSpan === 'song' ? leadSec : 0; }
             }} className="rounded border border-port-border bg-port-bg px-2 py-1 min-h-11 pointer-fine:sm:min-h-0">
               <option value="hook">Hook slice</option>
               <option value="song">Song only (max 3:00, no credits)</option>

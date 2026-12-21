@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import PublishVerticalPreview from './PublishVerticalPreview.jsx';
 
-afterEach(cleanup);
+// The final's recorded cold open and song length come from its history entry.
+const finalTiming = vi.hoisted(() => ({ songStartSec: null, songDurationSec: null }));
+vi.mock('../../../hooks/useVideoFileSrc.js', () => ({ useVideoFileSrc: () => ({ ...finalTiming }) }));
+
+afterEach(() => {
+  cleanup();
+  Object.assign(finalTiming, { songStartSec: null, songDurationSec: null });
+});
 
 // Uniquely catches TikTok safe-zone toggling, theme/text controls, and master-lyrics warning in the vertical preview.
 describe('PublishVerticalPreview', () => {
@@ -78,5 +85,24 @@ describe('PublishVerticalPreview', () => {
     expect(screen.getByLabelText('Pause vertical preview')).toBeTruthy();
     fireEvent.pause(video);
     expect(screen.getByLabelText('Play vertical preview')).toBeTruthy();
+  });
+
+  it('starts Song only at the first note after a cold open and scrubs the song from there', () => {
+    Object.assign(finalTiming, { songStartSec: 8, songDurationSec: 40 });
+    render(
+      <PublishVerticalPreview
+        project={baseProject}
+        span="song"
+        frame={baseFrame}
+        onSpanChange={vi.fn()}
+        onFrameChange={vi.fn()}
+      />,
+    );
+    const video = screen.getByLabelText('Framed vertical preview');
+    const scrub = screen.getByLabelText('Vertical preview time');
+    expect(scrub.max).toBe('40');
+    fireEvent.change(scrub, { target: { value: '5' } });
+    expect(video.currentTime).toBe(13);
+    expect(screen.getByText('0:05 / 0:40')).toBeTruthy();
   });
 });
