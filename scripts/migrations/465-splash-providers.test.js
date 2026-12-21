@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import migration from './465-splash-providers.js';
 import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
 import offerSplashQwen4 from './481-offer-splash-qwen4.js';
-import offerSplashGlimmer from './503-offer-splash-glimmer.js';
+import offerSplashGlimmer from './504-offer-splash-glimmer.js';
 
 it('seeds disabled Splash routes exactly like a fresh install without replacing the active or customized routes', async () => {
   const rootDir = await mkdtemp(join(tmpdir(), 'portos-splash-migration-'));
