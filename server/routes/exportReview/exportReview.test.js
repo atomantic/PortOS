@@ -69,6 +69,7 @@ let projectId;
 let projectsBefore;
 
 beforeAll(async () => {
+  if (!ffmpeg) return;
   mkdirSync(VIDEOS, { recursive: true });
   mkdirSync(MUSIC, { recursive: true });
   await Promise.all([source('take-a.mp4', 4), source('take-b.mp4', 3), source('take-c.mp4', 2),
@@ -118,7 +119,9 @@ const verdict = (review, itemId, body) => request(app)
   .post(`/api/export-reviews/${review.id}/items/${encodeURIComponent(itemId)}/verdict`)
   .send({ mediaRevision: review.mediaRevision, ...body });
 
-describe('export review of a rendered Film cut', () => {
+// The fixture is rendered with ffmpeg, so the suite is a visible skip where ffmpeg is absent (the
+// pure edit-map cases in lib/video/exportReviewMap.test.js run everywhere).
+describe.skipIf(!ffmpeg)('export review of a rendered Film cut', () => {
   let review;
 
   it('maps the intent through the recorded edit: reorder, trim, repeat and hold', async () => {
