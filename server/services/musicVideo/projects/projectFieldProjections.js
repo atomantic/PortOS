@@ -1,10 +1,9 @@
 /**
- * Named field projections over live Music Video projects, for summary reads that
- * need a few fields of every project and never a whole record (stored records
- * run to megabytes). Each projection has two twins that return the same shape:
- * `sql` (a JSONB expression selected as `row`) for the PG store and `pick` for
- * the file store, which has to read the record anyway. Absent fields read as
- * JSON `null` in both.
+ * Named field projections over live Music Video projects, for summary reads.
+ *
+ * Each projection has a PG `sql` twin and a file-store `pick` twin returning the
+ * same shape (absent fields are JSON `null`), so a summary read never loads whole
+ * records, which run to megabytes.
  *
  * The fixed map is deliberate: callers name a projection, never a path, so the
  * SQL stays static. Mutation-time and boot-time `listProjects()` callers (delete
