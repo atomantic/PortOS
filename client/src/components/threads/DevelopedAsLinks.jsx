@@ -1,4 +1,4 @@
-/** DevelopedAsLinks — "Developed as" links to the screenplays, Music Videos and Storyboards that open threads reference for an idea (#24598). */
+/** DevelopedAsLinks — "Developed as" links to the screenplays, Music Videos, Storyboards and Story Builder stories that open threads reference for an idea (#24598). */
 
 import { useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
@@ -13,6 +13,7 @@ const TARGET_PATH = {
   work: (id) => `/film/${encodeURIComponent(id)}`,
   'music-video': (id) => `/music-video/${encodeURIComponent(id)}/setup`,
   storyboard: (id) => `/storyboards/${encodeURIComponent(id)}`,
+  'story-builder': (id) => `/story-builder/${encodeURIComponent(id)}/idea`,
 };
 
 /** `threads` (optional) supplies a caller's batched lookup, so a list of cards issues one request instead of one each. */

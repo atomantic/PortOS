@@ -1,5 +1,5 @@
 import { useSocketResource } from '../../../hooks/useSocketResource';
-import { getFilmSpend } from '../../../services/apiWritersRoom';
+import { getFilmSpend } from '../../../services/apiFilm';
 import { projectSpend } from '../../../lib/musicVideoStages.js';
 import { formatUsd } from '../../../lib/formatters';
 import ProjectSpendPanel from '../../musicVideo/ProjectSpendPanel.jsx';

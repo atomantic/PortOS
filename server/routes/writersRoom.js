@@ -3,12 +3,11 @@
  * exercise sessions. AI analysis + Creative Director handoff land in Phase 2/3.
  */
 
-import { promoteSchema, writersRoomFilmClipsSchema, writersRoomFilmStillsSchema } from '../lib/writersRoomValidation.js';
+import { promoteSchema } from '../lib/writersRoomValidation.js';
 import { Router } from '../lib/http/index.js';
-import { emptyQuerySchema, writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
+import { writersRoomExercisesQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { requestHasOperatorHostControl } from '../lib/requestOrigin.js';
 import {
   writersRoomFolderCreateSchema, writersRoomWorkCreateSchema, writersRoomWorkUpdateSchema,
   writersRoomDraftSaveSchema, writersRoomSnapshotSchema, writersRoomExerciseCreateSchema,
@@ -17,14 +16,11 @@ import {
   writersRoomCdBridgeSuggestSchema, writersRoomCdBridgeSendSchema, writersRoomCharacterCreateSchema,
   writersRoomCharacterUpdateSchema, writersRoomPlaceCreateSchema, writersRoomPlaceUpdateSchema,
   writersRoomObjectCreateSchema, writersRoomObjectUpdateSchema, writersRoomWorksQuerySchema,
-  writersRoomSceneImageBodySchema, writersRoomSoundtrackSchema, writersRoomFinishingSchema, filmVoiceLinesRenderSchema
-} from '../lib/pipeline/pipelineValidation.js';
-import { filmChapterCutSchema } from '../lib/film/filmChapterValidation.js';
-import { writersRoomPrevizSchema } from '../lib/film/filmPrevizValidation.js';
+  writersRoomSceneImageBodySchema } from '../lib/pipeline/pipelineValidation.js';
 import {
   listFolders, createFolder, deleteFolder,
   listWorks, listWorksPage, getWorkWithBody, createWork, updateWork, deleteWork,
-  saveDraftBody, snapshotDraft, saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz, setActiveDraft,
+  saveDraftBody, snapshotDraft, setActiveDraft,
   listExercises, createExercise, finishExercise, discardExercise, promoteExercise,
 } from '../services/writersRoom/local.js';
 import {
@@ -61,10 +57,12 @@ import { promoteWorkToPipeline, ERR_NO_DRAFT_BODY } from '../services/writersRoo
 import { scanProseForIngredientRefs } from '../services/catalog/catalogExtraction.js';
 import filmBundleRoutes from './filmBundle.js';
 import filmDevelopmentRoutes from './film/filmDevelopment.js';
+import filmWorkRoutes from './film/filmWork.js';
 
 const router = Router();
 router.use(filmBundleRoutes);
 router.use(filmDevelopmentRoutes);
+router.use(filmWorkRoutes);
 
 // ---------- folders ----------
 
@@ -127,106 +125,6 @@ router.post('/works/:id/promote-to-pipeline', asyncHandler(async (req, res) => {
 
 // ---------- draft body / versions ----------
 
-router.post('/works/:id/film-chapter-cut', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const input = validateRequest(filmChapterCutSchema, req.body);
-  const { createFilmChapterCut } = await import('../services/writersRoom/filmChapterCut.js');
-  res.status(201).json(await createFilmChapterCut(req.params.id, input));
-}));
-
-// Editable timeline for another editor: the same plan and refusals as the cut above, streamed as a zip.
-router.post('/works/:id/film-otio-export', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const input = validateRequest(filmChapterCutSchema, req.body);
-  const abort = new AbortController();
-  const onClose = () => { if (!res.writableFinished) abort.abort(); };
-  res.once('close', onClose);
-  try {
-    const { streamFilmOtioExport } = await import('../services/writersRoom/filmOtioExport.js');
-    await streamFilmOtioExport(req.params.id, input, res, { signal: abort.signal });
-  } finally { res.off('close', onClose); }
-}));
-
-router.get('/works/:id/film-cuts', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { listFilmCuts } = await import('../services/writersRoom/filmChapterCut.js');
-  res.json(await listFilmCuts(req.params.id));
-}));
-
-// What the film's paid stills and clips cost (#24999): the Music Video spend summary, keyed by work.
-router.get('/works/:id/film/spend', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { readFilmSpend } = await import('../services/musicVideo/render/renderSpend.js');
-  res.json(await readFilmSpend(req.params.id));
-}));
-
-// Film stills batch (#24606): stills in flight, a no-queue preview for the confirm panel, then the queue.
-router.get('/works/:id/film/stills', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { listFilmStillJobs } = await import('../services/writersRoom/filmStills.js');
-  res.json(await listFilmStillJobs(req.params.id));
-}));
-
-// Only this work's queued stills are canceled (running ones finish); a failed still is re-queued as it ran.
-router.post('/works/:id/film/stills/cancel-queued', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { cancelQueuedFilmStills } = await import('../services/writersRoom/filmStills.js');
-  res.json(await cancelQueuedFilmStills(req.params.id));
-}));
-
-router.post('/works/:id/film/stills/retry-failed', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { retryFailedFilmStills } = await import('../services/writersRoom/filmStills.js');
-  res.json(await retryFailedFilmStills(req.params.id, { operatorHostControl: requestHasOperatorHostControl(req) }));
-}));
-
-router.post('/works/:id/film/stills/preview', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const input = validateRequest(writersRoomFilmStillsSchema, req.body ?? {});
-  const { previewFilmStills } = await import('../services/writersRoom/filmStills.js');
-  res.json(await previewFilmStills(req.params.id, input));
-}));
-
-router.post('/works/:id/film/stills', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const input = validateRequest(writersRoomFilmStillsSchema, req.body ?? {});
-  const { queueFilmStills } = await import('../services/writersRoom/filmStills.js');
-  res.status(202).json(await queueFilmStills(req.params.id, input));
-}));
-
-// Film clips batch (#24730): the same list / cancel / retry / preview / queue shape for clips made from stills.
-router.get('/works/:id/film/clips', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { listFilmClipJobs } = await import('../services/writersRoom/filmClips.js');
-  res.json(await listFilmClipJobs(req.params.id));
-}));
-
-router.post('/works/:id/film/clips/cancel-queued', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { cancelQueuedFilmClips } = await import('../services/writersRoom/filmClips.js');
-  res.json(await cancelQueuedFilmClips(req.params.id));
-}));
-
-router.post('/works/:id/film/clips/retry-failed', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const { retryFailedFilmClips } = await import('../services/writersRoom/filmClips.js');
-  res.json(await retryFailedFilmClips(req.params.id, { operatorHostControl: requestHasOperatorHostControl(req) }));
-}));
-
-router.post('/works/:id/film/clips/preview', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const input = validateRequest(writersRoomFilmClipsSchema, req.body ?? {});
-  const { previewFilmClips } = await import('../services/writersRoom/filmClips.js');
-  res.json(await previewFilmClips(req.params.id, input));
-}));
-
-router.post('/works/:id/film/clips', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const input = validateRequest(writersRoomFilmClipsSchema, req.body ?? {});
-  const { queueFilmClips } = await import('../services/writersRoom/filmClips.js');
-  res.status(202).json(await queueFilmClips(req.params.id, input));
-}));
-
 router.put('/works/:id/draft', asyncHandler(async (req, res) => {
   const { body, referencedIngredientIds, baseDraft } = validateRequest(writersRoomDraftSaveSchema, req.body);
   // Capture which catalog ingredients this version references. The client may
@@ -259,29 +157,6 @@ router.patch('/works/:id/versions/:draftId', asyncHandler(async (req, res) => {
   await setActiveDraft(req.params.id, req.params.draftId);
   const { manifest, body } = await getWorkWithBody(req.params.id);
   res.json({ ...manifest, activeDraftBody: body });
-}));
-
-router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, res) => {
-  const data = validateRequest(writersRoomSoundtrackSchema, req.body ?? {});
-  res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data));
-}));
-
-// Speak the saved draft's lines with local voices and bind one stem as its Dialogue track.
-router.post('/works/:id/versions/:draftId/soundtrack/voice-lines', asyncHandler(async (req, res) => {
-  validateRequest(emptyQuerySchema, req.query);
-  const input = validateRequest(filmVoiceLinesRenderSchema, req.body ?? {});
-  const { renderFilmVoiceLines } = await import('../services/writersRoom/filmVoiceLines.js');
-  res.json(await renderFilmVoiceLines(req.params.id, req.params.draftId, input));
-}));
-
-router.put('/works/:id/versions/:draftId/finishing', asyncHandler(async (req, res) => {
-  const data = validateRequest(writersRoomFinishingSchema, req.body ?? {});
-  res.json(await saveDraftFinishing(req.params.id, req.params.draftId, data));
-}));
-
-router.put('/works/:id/versions/:draftId/previz', asyncHandler(async (req, res) => {
-  const data = validateRequest(writersRoomPrevizSchema, req.body ?? {});
-  res.json(await saveDraftPreviz(req.params.id, req.params.draftId, data));
 }));
 
 // ---------- exercises ----------

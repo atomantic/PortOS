@@ -11,7 +11,7 @@ vi.mock('../../../services/socket', () => ({
   },
 }));
 const getFilmSpend = vi.hoisted(() => vi.fn());
-vi.mock('../../../services/apiWritersRoom', () => ({ getFilmSpend }));
+vi.mock('../../../services/apiFilm', () => ({ getFilmSpend }));
 
 const summary = (usd, unpriced = 0) => ({
   lanes: [{ lane: 'fal', usd, count: 2, unpriced, adjustmentUsd: 0, failedCount: 0, failedUsd: 0 }],
