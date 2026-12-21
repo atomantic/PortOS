@@ -27,6 +27,17 @@ vi.mock('../services/mediaRemoteDelete.js', async (original) => {
   const actual = await original();
   return { ...actual, deleteMediaAnywhere: async (kind, key, opts) => (race.ownerAnswer?.(kind, key) ?? actual.deleteMediaAnywhere(kind, key, opts)) };
 });
+// The cross-app usage index reads Postgres; `inUse.byKey` stands in for what it would answer, through the real refusal contract.
+const inUse = vi.hoisted(() => ({ byKey: {} }));
+vi.mock('../services/mediaUsage.js', async (original) => {
+  const actual = await original();
+  const { ServerError } = await import('../lib/errorHandler.js');
+  return { ...actual, assertMediaKeysDeletable: async (keys, { force = false, ignoreSources = [] } = {}) => {
+    const usages = keys.flatMap((key) => inUse.byKey[key] || []).filter((u) => !ignoreSources.includes(u.source));
+    if (force || !usages.length) return;
+    throw new ServerError('In use', { status: 409, code: 'MEDIA_IN_USE', context: { usages } });
+  } };
+});
 vi.mock('../services/galleryImageDeletion.js', async (original) => {
   const actual = await original();
   return { ...actual, deleteGalleryImage: async (...args) => {
@@ -1049,6 +1060,40 @@ describe('the shot asset manager', () => {
     expect(stored.assetMarks).toEqual({ 'image:keep.png': 'ingredient' });
     const { getCollection, musicVideoCollectionId } = await import('../services/mediaCollections.js');
     expect((await getCollection(musicVideoCollectionId(project.id))).items.map((item) => item.ref).sort()).toEqual(['b-clip', 'b-used.png', 'keep.png', 'shared.png', 'used.png']);
+  });
+});
+
+describe('deleting a pool asset another app uses', () => {
+  // Uniquely catches the asset manager deleting a still a Mood Board pins or a clip a Video Timeline cuts, leaving a broken tile there.
+  it('refuses with the usages, deletes anyway when forced, and ignores music-video uses', async () => {
+    for (const name of ['first.png', 'pinned.png', 'plain.png']) seedImage(name);
+    inUse.byKey = {
+      'image:pinned.png': [{ source: 'mood-board', label: 'Mood board', id: 'mb-1', title: 'Moods' }],
+      'image:plain.png': [{ source: 'music-video', label: 'Music video', id: 'other', title: 'Other' }],
+    };
+    try {
+      // The shot's first take is the one it uses; the rest are unused takes in its pool.
+      await addTake(sceneB.sceneId, { kind: 'image', assetId: 'first.png', source: 'generated' });
+      await addTake(sceneB.sceneId, { kind: 'image', assetId: 'pinned.png', source: 'generated' });
+      await addTake(sceneB.sceneId, { kind: 'image', assetId: 'plain.png', source: 'generated' });
+      const items = [{ kind: 'image', assetId: 'pinned.png' }];
+      const refused = await request(app).post(`${base()}/media-pool/delete`).send({ items });
+      expect(refused.status).toBe(409);
+      expect(refused.body.code).toBe('MEDIA_IN_USE');
+      expect(refused.body.context.usages).toEqual([expect.objectContaining({ source: 'mood-board', id: 'mb-1' })]);
+      expect(existsSync(join(ROOT(), 'images', 'pinned.png'))).toBe(true);
+      // One used file refuses the whole batch.
+      expect((await request(app).post(`${base()}/media-pool/delete`).send({ items: [...items, { kind: 'image', assetId: 'plain.png' }] })).status).toBe(409);
+      expect(existsSync(join(ROOT(), 'images', 'plain.png'))).toBe(true);
+      const forced = await request(app).post(`${base()}/media-pool/delete?force=1`).send({ items });
+      expect(forced.status).toBe(200);
+      expect(forced.body).toMatchObject({ deleted: 1, items: [{ assetId: 'pinned.png', status: 'deleted' }] });
+      expect(existsSync(join(ROOT(), 'images', 'pinned.png'))).toBe(false);
+      // Another music video's use is the pool's own check, not the cross-app one.
+      expect((await request(app).post(`${base()}/media-pool/delete`).send({ items: [{ kind: 'image', assetId: 'plain.png' }] })).status).toBe(200);
+    } finally {
+      inUse.byKey = {};
+    }
   });
 });
 

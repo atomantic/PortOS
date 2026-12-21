@@ -34,8 +34,9 @@ export const cancelVideoDownload = (jobId, options = {}) =>
 // The `source: 'download'` slice of video-history, newest first.
 export const listVideoDownloads = (options = {}) => request('/devtools/video-download/downloads', options);
 
-export const deleteVideoDownload = (id, options = {}) =>
-  request(`/devtools/video-download/downloads/${encodeURIComponent(id)}`, {
+// A video another record uses is refused with 409 MEDIA_IN_USE unless `force` (the user's Delete anyway).
+export const deleteVideoDownload = (id, { force = false, ...options } = {}) =>
+  request(`/devtools/video-download/downloads/${encodeURIComponent(id)}${force ? '?force=1' : ''}`, {
     method: 'DELETE',
     ...options,
   });

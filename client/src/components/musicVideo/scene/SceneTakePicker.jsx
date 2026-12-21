@@ -40,6 +40,11 @@ function otherFrameItem(scene, kind) {
   return { kind: 'image', assetId, sceneId: scene.sceneId, prompt: take?.prompt || scene[other.prompt] || null, clipIds: [], ownFrame: other.label };
 }
 export const poolKey = (item) => `${item.kind}:${item.assetId}`;
+const batchKey = (targets) => targets.map(poolKey).sort().join('|');
+/** The server's MEDIA_IN_USE refusal of a pool delete, remembered for the batch it refused; null for any other error. */
+export const poolInUseRefusal = (err, targets) => (err?.code === 'MEDIA_IN_USE' ? { batch: batchKey(targets), message: err.message } : null);
+/** The refusal text while it still describes this batch (so "Delete anyway" never forces a different pick), else null. */
+export const poolInUseFor = (refusal, targets) => (refusal?.batch === batchKey(targets) ? refusal.message : null);
 /**
  * What a pool delete response means for the listed targets: `gone` keys leave the
  * pool, `pending` maps a key to the marker an asset keeps while its owner is
@@ -106,6 +111,8 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
   const [picked, setPicked] = useState(null);
   const [markFilter, setMarkFilter] = useState('all');
   const [confirmDelete, setConfirmDelete] = useState(null);
+  // The server's refusal of a delete (other records use the media), until the user chooses Delete anyway.
+  const [refusal, setRefusal] = useState(null);
   const [working, setWorking] = useState(false);
   const [matches, setMatches] = useState(null);
 
@@ -175,7 +182,16 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
     setPicked((prev) => ({ ...prev, mark: next }));
   });
   const remove = (targets) => run(async () => {
-    const result = await deleteMusicVideoPoolAssets(projectId, targets.map(({ kind: k, assetId }) => ({ kind: k, assetId })), { silent: true });
+    const items = targets.map(({ kind: k, assetId }) => ({ kind: k, assetId }));
+    const result = await deleteMusicVideoPoolAssets(projectId, items, { silent: true, force: poolInUseFor(refusal, targets) !== null })
+      .catch((err) => {
+        const refused = poolInUseRefusal(err, targets);
+        if (!refused) throw err;
+        setRefusal(refused);
+        return null;
+      });
+    if (!result) return;
+    setRefusal(null);
     const settled = settlePoolDelete(result, targets);
     const { gone } = settled;
     setPool((prev) => applyPoolDelete(prev, settled));
@@ -249,12 +265,12 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
               </>)}
             </div>
             {confirmDelete === 'picked' && (
-              <DeleteConfirm count={1} noun={itemNoun} working={working} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
+              <DeleteConfirm count={1} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, [picked])} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
             )}
           </div>
         )}
         {badHere.length > 0 && (confirmDelete === 'bad'
-          ? <DeleteConfirm count={badHere.length} noun={itemNoun} working={working} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
+          ? <DeleteConfirm count={badHere.length} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, badHere)} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
           : (
             <button type="button" disabled={working} onClick={() => setConfirmDelete('bad')}
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded border border-port-error text-xs text-port-error disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
@@ -306,13 +322,13 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
 }
 
 /** Inline "Delete … from the media library?" with Yes, delete and Keep. */
-export function DeleteConfirm({ count, noun, working, onConfirm, onCancel }) {
+export function DeleteConfirm({ count, noun, working, inUse = null, onConfirm, onCancel }) {
   return (
     <div className="flex flex-wrap items-center gap-2 rounded border border-port-error/50 p-2 text-xs">
-      <span className="min-w-0 flex-1">Delete {count === 1 ? `this ${noun}` : `${formatCount(count)} ${noun}s`} from the media library? This can't be undone.</span>
+      <span className="min-w-0 flex-1">{inUse || `Delete ${count === 1 ? `this ${noun}` : `${formatCount(count)} ${noun}s`} from the media library? This can't be undone.`}</span>
       <button type="button" disabled={working} onClick={onConfirm}
         className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-error px-3 font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
-        {working && <Activity size={14} className="animate-spin" />}Yes, delete
+        {working && <Activity size={14} className="animate-spin" />}{inUse ? 'Delete anyway' : 'Yes, delete'}
       </button>
       <button type="button" disabled={working} onClick={onCancel} className={ACTION}>Keep</button>
     </div>

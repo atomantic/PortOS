@@ -16,6 +16,8 @@ const { historyStore, deleteMediaAnywhere, inspectDownloadedVideo } = vi.hoisted
     audio: { status: 'silent', hasAudioStream: false, durationSec: null, bpm: null, tempoSource: null, tempoConfidence: null, gridDecision: null, gridReason: null, beats: [], downbeats: [], sections: [], energy: null },
   })),
 }));
+const { assertMediaDeletable } = vi.hoisted(() => ({ assertMediaDeletable: vi.fn(async () => {}) }));
+vi.mock('./mediaUsage.js', () => ({ assertMediaDeletable }));
 vi.mock('fs/promises', async (importOriginal) => ({ ...await importOriginal(), access: vi.fn(async () => {}) }));
 vi.mock('./videoGen/history.js', () => ({
   loadHistory: vi.fn(async () => historyStore.items),
@@ -158,6 +160,17 @@ describe('listDownloads / deleteDownload', () => {
   it('deletes a download through the owner-aware media delete', async () => {
     const res = await deleteDownload('dl-1');
     expect(res).toEqual({ ok: true, status: 'deleted' });
+    expect(deleteMediaAnywhere).toHaveBeenCalledWith('video', 'dl-1');
+  });
+
+  // Uniquely catches a download delete that removes a video a Video Timeline still cuts, leaving a broken clip there.
+  it('refuses a download another record uses unless forced', async () => {
+    assertMediaDeletable.mockRejectedValueOnce(Object.assign(new Error('In use by Video timeline "Cut A"'), { status: 409, code: 'MEDIA_IN_USE' }));
+    await expect(deleteDownload('dl-1')).rejects.toMatchObject({ status: 409, code: 'MEDIA_IN_USE' });
+    expect(assertMediaDeletable).toHaveBeenCalledWith('video:dl-1', { force: false });
+    expect(deleteMediaAnywhere).not.toHaveBeenCalled();
+    await deleteDownload('dl-1', { force: true });
+    expect(assertMediaDeletable).toHaveBeenLastCalledWith('video:dl-1', { force: true });
     expect(deleteMediaAnywhere).toHaveBeenCalledWith('video', 'dl-1');
   });
 

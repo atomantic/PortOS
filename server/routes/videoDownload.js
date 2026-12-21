@@ -37,6 +37,7 @@ import {
   videoDownloadSchema,
   videoDownloadIdParamSchema,
   videoDownloadAnalysisBodySchema,
+  mediaDeleteQuerySchema,
 } from '../lib/mediaGenerationValidation.js';
 
 import { requestHasHostControl } from '../lib/requestOrigin.js';
@@ -70,7 +71,8 @@ router.post('/downloads/:id/analysis', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/downloads/:id', asyncHandler(async (req, res) => {
-  res.json(await deleteDownload(req.params.id));
+  const { force } = validateRequest(mediaDeleteQuerySchema, req.query ?? {});
+  res.json(await deleteDownload(req.params.id, { force: force === '1' }));
 }));
 
 // yt-dlp's own version and update state. A stale yt-dlp is the most common cause

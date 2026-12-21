@@ -31,6 +31,8 @@ export default function VideoDownloaderPage() {
     items: downloads, state, error, retry, setItems: setDownloads,
   } = downloadsResource;
   const [deletingId, setDeletingId] = useState(null);
+  // The server's refusal to delete a video other records use, until the user picks Delete anyway or moves on.
+  const [inUse, setInUse] = useState(null);
   // Thumbnail filenames that failed to load; keyed by value so a new thumbnail retries.
   const [failedThumbs, setFailedThumbs] = useState(() => new Set());
   const { peerNames, rememberPeerName } = usePendingDeletePeerNames(downloads);
@@ -72,10 +74,11 @@ export default function VideoDownloaderPage() {
     toast.success('Pending delete cancelled');
   };
 
-  const onDelete = (id) => confirmDelete(async () => {
+  const onDelete = (id, { force = false } = {}) => confirmDelete(async () => {
     setDeletingId(id);
-    await deleteVideoDownload(id, { silent: true })
+    await deleteVideoDownload(id, { silent: true, force })
       .then((result) => {
+        setInUse(null);
         // A peer's download is deleted on its owner; one still waiting on it stays listed.
         const outcome = mediaDeleteOutcome(result, 'video');
         if (outcome.remove) setDownloads((prev) => prev.filter((d) => d.id !== id));
@@ -85,7 +88,10 @@ export default function VideoDownloaderPage() {
         }
         if (outcome.tone === 'info') toast(outcome.notice);
       })
-      .catch((err) => toast.error(err?.message || 'Failed to delete video'))
+      .catch((err) => {
+        if (err?.code === 'MEDIA_IN_USE') setInUse({ id, message: err.message });
+        else toast.error(err?.message || 'Failed to delete video');
+      })
       .finally(() => setDeletingId(null));
   });
 
@@ -196,6 +202,7 @@ export default function VideoDownloaderPage() {
                     <span>{timeAgo(d.createdAt)}</span>
                     {d.durationSec != null && <span>· {formatTimecode(d.durationSec)}</span>}
                   </div>
+                  {inUse?.id === d.id && <p role="alert" className="text-[11px] text-port-warning mt-1">{inUse.message}</p>}
                   {d.filePath && (
                     <div className="flex items-center gap-2 mt-1 min-w-0">
                       <span className="text-[11px] text-gray-400 break-all" title={d.filePath}>File: {d.filePath}</span>
@@ -234,6 +241,15 @@ export default function VideoDownloaderPage() {
                         Cancel
                       </button>
                     </div>
+                  ) : inUse?.id === d.id ? (
+                    <ConfirmButtonPair
+                      prompt="Delete anyway?"
+                      busy={deletingId === d.id}
+                      busyText="Deleting"
+                      onConfirm={() => onDelete(d.id, { force: true })}
+                      onCancel={() => setInUse(null)}
+                      ariaLabel={`Delete ${d.title || 'video'} anyway`}
+                    />
                   ) : isConfirming(d.id) ? (
                     <ConfirmButtonPair
                       prompt="Delete?"

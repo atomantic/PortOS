@@ -164,6 +164,22 @@ describe('VideoDownloaderPage', () => {
       expect(screen.getByText('Clip B')).toBeInTheDocument();
     });
 
+    // Uniquely catches a refused delete vanishing into a toast with no way to override, or the override not reaching the server.
+    it('names what uses a download and deletes it only after Delete anyway', async () => {
+      deleteVideoDownload
+        .mockRejectedValueOnce(Object.assign(new Error('In use by Video timeline "Cut A". Swap it out there first, or use Delete anyway.'), { code: 'MEDIA_IN_USE' }))
+        .mockResolvedValueOnce({ ok: true, status: 'deleted' });
+      render(<VideoDownloaderPage />);
+      await confirmDeleteOf('Clip A');
+      expect(await screen.findByRole('alert')).toHaveTextContent('In use by Video timeline "Cut A"');
+      expect(deleteVideoDownload).toHaveBeenLastCalledWith('a', { silent: true, force: false });
+      expect(screen.getByText('Clip A')).toBeInTheDocument();
+      const group = screen.getByRole('group', { name: 'Delete Clip A anyway' });
+      await act(async () => { fireEvent.click(within(group).getByRole('button', { name: 'Delete' })); });
+      await waitFor(() => expect(screen.queryByText('Clip A')).toBeNull());
+      expect(deleteVideoDownload).toHaveBeenLastCalledWith('a', { silent: true, force: true });
+    });
+
     // Uniquely catches the page dropping a peer's download whose delete is
     // still waiting on its owner.
     it('keeps a download whose delete is pending on its owner and says so', async () => {

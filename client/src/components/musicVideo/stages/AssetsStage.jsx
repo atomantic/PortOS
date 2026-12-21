@@ -8,7 +8,7 @@ import ListLoadError from '../../ui/ListLoadError.jsx';
 import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import toast from '../../ui/Toast.jsx';
-import { DeleteConfirm, applyPoolDelete, filterPool, poolKey, settlePoolDelete, usedLabel } from '../scene/SceneTakePicker.jsx';
+import { DeleteConfirm, applyPoolDelete, filterPool, poolInUseFor, poolInUseRefusal, poolKey, settlePoolDelete, usedLabel } from '../scene/SceneTakePicker.jsx';
 import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
 import { addMusicVideoLibraryMedia, deleteMusicVideoPoolAssets, getMusicVideoMediaPool, importMusicVideoPool, listMusicVideoProjectPicker, markMusicVideoPoolAssets, searchMusicVideoLibrary, searchMusicVideoMediaPool, selectMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
@@ -85,6 +85,8 @@ export default function AssetsStage({ board }) {
   const [filter, setFilter] = useState('all');
   const [shown, setShown] = useState(PAGE);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  // The server's refusal of a delete (other records use the media), until the user chooses Delete anyway.
+  const [refusal, setRefusal] = useState(null);
   const [working, setWorking] = useState(false);
   const mounted = useMounted();
   // Answers a double click that lands before React renders the disabled controls.
@@ -188,7 +190,16 @@ export default function AssetsStage({ board }) {
     }
   });
   const remove = (targets) => run(async () => {
-    const result = await deleteMusicVideoPoolAssets(projectId, targets.map(({ kind: k, assetId }) => ({ kind: k, assetId })), { silent: true });
+    const items = targets.map(({ kind: k, assetId }) => ({ kind: k, assetId }));
+    const result = await deleteMusicVideoPoolAssets(projectId, items, { silent: true, force: poolInUseFor(refusal, targets) !== null })
+      .catch((err) => {
+        const refused = poolInUseRefusal(err, targets);
+        if (!refused) throw err;
+        setRefusal(refused);
+        return null;
+      });
+    if (!result) return;
+    setRefusal(null);
     const settled = settlePoolDelete(result, targets);
     const { gone } = settled;
     updatePool((prev) => applyPoolDelete(prev, settled), RECONCILE_PENDING);
@@ -291,12 +302,12 @@ export default function AssetsStage({ board }) {
               )}
             </div>
             {confirmDelete === 'picked' && (
-              <DeleteConfirm count={1} noun={noun} working={working} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
+              <DeleteConfirm count={1} noun={noun} working={working} inUse={poolInUseFor(refusal, [picked])} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
             )}
           </div>
         )}
         {badHere.length > 0 && (confirmDelete === 'bad'
-          ? <DeleteConfirm count={badHere.length} noun={noun} working={working} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
+          ? <DeleteConfirm count={badHere.length} noun={noun} working={working} inUse={poolInUseFor(refusal, badHere)} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
           : (
             <button type="button" disabled={working} onClick={() => setConfirmDelete('bad')}
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded border border-port-error text-xs text-port-error disabled:opacity-50 pointer-fine:sm:min-h-[32px]">

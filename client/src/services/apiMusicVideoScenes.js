@@ -150,7 +150,8 @@ export const markMusicVideoPoolAssets = (id, items, mark, options = {}) => {
   });
 };
 // Asset manager: delete unused pool items from the media library → { deleted }.
-export const deleteMusicVideoPoolAssets = (id, items, options = {}) => request(`/music-video/${encodeURIComponent(id)}/media-pool/delete`, {
+// Media other records use is refused with 409 MEDIA_IN_USE unless `force` (the user's Delete anyway).
+export const deleteMusicVideoPoolAssets = (id, items, { force = false, ...options } = {}) => request(`/music-video/${encodeURIComponent(id)}/media-pool/delete${force ? '?force=1' : ''}`, {
   method: 'POST', body: JSON.stringify({ items }), ...options,
 });
 // Asset manager: file another video's whole pool (an earlier draft) into this one → { added, total, items }.

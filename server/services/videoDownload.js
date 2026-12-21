@@ -37,6 +37,7 @@ import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '
 import { downloadVideoToDir, cleanupProducedFiles } from './ytdlpVideoImport.js';
 import { loadHistory, mutateVideoHistory } from './videoGen/history.js';
 import { deleteMediaAnywhere } from './mediaRemoteDelete.js';
+import { assertMediaDeletable } from './mediaUsage.js';
 import { videoGenEvents } from './videoGen/events.js';
 import { fileExternalMedia } from './externalMediaCollection.js';
 import { trackedRenderMap } from './renderActivity.js';
@@ -140,9 +141,10 @@ export async function listDownloads() {
  * (mediaRemoteDelete.js): a download this machine owns goes through
  * deleteHistoryItem here, one a peer owns is deleted on that peer first, since
  * a tombstone recorded here for a peer's row would make other machines drop it
- * while its owner kept it. Resolves the same `{ status }` as that delete.
+ * while its owner kept it. Resolves the same `{ status }` as that delete. A video
+ * another record still uses is refused (409 MEDIA_IN_USE) unless `force`.
  */
-export async function deleteDownload(id) {
+export async function deleteDownload(id, { force = false } = {}) {
   // Same reason as listDownloads: an unreadable history must not answer
   // "not found" (a 404 the user would read as "already gone").
   const history = await loadHistory();
@@ -150,6 +152,7 @@ export async function deleteDownload(id) {
   if (!item || item.source !== 'download') {
     throw new ServerError('Downloaded video not found', { status: 404, code: 'NOT_FOUND' });
   }
+  await assertMediaDeletable(`video:${id}`, { force });
   return deleteMediaAnywhere('video', id);
 }
 
