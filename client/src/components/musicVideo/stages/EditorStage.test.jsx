@@ -289,6 +289,31 @@ describe('MusicVideo editor page', () => {
       await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-1', { audioLayers: [] }, expect.anything()));
     });
 
+    it('cancels a pending microphone request and stops the stream even if permission arrives late', async () => {
+      listMusicVideoProjects.mockResolvedValue([PROJECT]);
+      const { container } = renderAt('/music-video/mv-1/editor?play=animatic');
+      const record = await screen.findByRole('button', { name: 'Record' });
+      const song = container.querySelector('[data-song-clock]');
+      const mic = Promise.withResolvers();
+      const stop = vi.fn();
+      const recorder = vi.fn();
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => mic.promise } });
+      vi.stubGlobal('MediaRecorder', recorder);
+      vi.stubGlobal('OfflineAudioContext', vi.fn());
+      try {
+        fireEvent.click(record);
+        expect(song.muted).toBe(true);
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(song.muted).toBe(false);
+        await act(async () => mic.resolve({ getTracks: () => [{ stop }] }));
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(recorder).not.toHaveBeenCalled();
+        expect(uploadMusicVideoAudioLayer).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('records only while the preview runs silently, releases the mic and keeps the take through a failed save', async () => {
       listMusicVideoProjects.mockResolvedValue([PROJECT]);
       const { container } = renderAt('/music-video/mv-1/editor?play=animatic');

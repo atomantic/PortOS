@@ -50,6 +50,34 @@ it('creates complete independent timeline projects for chapter and whole film us
   expect((await request(app).get(base)).body.activeDraftBody).toBe(body);
 });
 
+it('persists two voiceover takes on the same draft and prepares only the audible take alongside the master', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Test narration', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body: 'INT. ROOM\n[[SHOT a 5s]]\n[[TAKE still.png]]\nWait.' })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  const tracks = [
+    { role: 'master', filename: 'mix.wav' },
+    { role: 'voiceover', id: 'old', filename: 'old.wav', muted: true, offsetSec: 1.125 },
+    { role: 'voiceover', id: 'new', filename: 'new.wav', offsetSec: 1.125, gain: 0.75 },
+  ];
+  await mkdir(join(ROOT(), 'images'), { recursive: true });
+  await writeFile(join(ROOT(), 'images', 'still.png'), 'fixture');
+  await mkdir(join(ROOT(), 'music'), { recursive: true });
+  for (const track of tracks) await writeFile(join(ROOT(), 'music', track.filename), 'fixture');
+  const bound = await request(app).put(`${base}/versions/${draft.id}/soundtrack`).send({ baseRevision: null, tracks });
+  expect(bound.status).toBe(200);
+  const reloaded = (await request(app).get(base)).body;
+  expect(reloaded.activeDraftVersionId).toBe(draft.id);
+  const { soundtrack } = reloaded.drafts.find(item => item.id === draft.id);
+  expect(soundtrack.tracks).toMatchObject(tracks);
+  const cut = await request(app).post(`${base}/film-chapter-cut`)
+    .send({ target: 'film', draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: soundtrack.revision });
+  expect(cut.status).toBe(201);
+  expect((await getProject(cut.body.id)).audio.tracks).toMatchObject([
+    { assetFile: 'mix.wav', startSec: 0 }, { assetFile: 'new.wav', startSec: 1.125, volume: 0.75 },
+  ]);
+});
+
 it('copies the Film Look onto the prepared cut and Remove clears it from that timeline only', async () => {
   const work = (await request(app).post('/api/writers-room/works').send({ title: 'Graded Film', kind: 'screenplay' })).body;
   const base = `/api/writers-room/works/${work.id}`;

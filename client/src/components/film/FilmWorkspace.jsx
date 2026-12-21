@@ -198,9 +198,9 @@ export default function FilmWorkspace({
         : !soundtrack.canAddLayer ? 'Remove a track before adding another.' : '';
   const playback = useFilmPlayback(ready ? plan : { scenes: [], duration: 0 }, shotId, placedTracks, loopShot && !monitor.silent, clipStarts);
   const missingTracks = Object.fromEntries(soundtrack.tracks.map((track) => [soundtrackTrackKey(track), !!playback.trackErrors[track.filename]]));
-  // One Timeline row of cue markers, each from its start to where it stops (or a beat later when it plays to the end of its file).
+  // Keep the score/effects overview. Voiceovers have their own full-length rows.
   const cueRow = useMemo(() => {
-    const cues = placedTracks.filter((track) => track.id).map((track) => ({
+    const cues = placedTracks.filter((track) => track.id && track.role !== 'voiceover').map((track) => ({
       id: track.id, startSec: track.startSec, endSec: track.stopSec ?? Math.min(plan.duration, track.startSec + 1), text: track.label || track.filename,
     }));
     return cues.length ? [{ label: 'Cues', cues }] : [];
