@@ -95,3 +95,44 @@ describe('panel cast image picker', () => {
     expect(screen.getByRole('option', { name: 'Saved image missing' })).toBeTruthy();
   });
 });
+
+describe('panel shot tab unsaved edits', () => {
+  const shotPanel = { ...panel, action: '', dialogue: '', seconds: null, index: 0 };
+  const renderShot = (onPatch, extra = {}) => render(
+    <MemoryRouter initialEntries={['/storyboards/sb-example/panel/panel-1?panelTab=shot']}>
+      <PanelDrawer
+        open
+        board={{ id: 'sb-example', aspectRatio: '16:9', artStyle: 'production-sketch', beats: [{ id: 'beat-1', title: 'Rink', panels: [shotPanel] }] }}
+        found={{ panel: { ...shotPanel, ...extra }, beat: { id: 'beat-1', title: 'Rink', panels: [shotPanel] }, beatIndex: 0, index: 0 }}
+        panelNumber={1}
+        sketchNonce={() => 0}
+        busy={false}
+        onClose={() => {}}
+        handlers={{ onPatch }}
+      />
+    </MemoryRouter>,
+  );
+
+  it('saves typed Action and Seconds when the drawer closes before blur', () => {
+    const onPatch = vi.fn();
+    renderShot(onPatch);
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'She skates' } });
+    fireEvent.change(screen.getByLabelText('Seconds (estimate)'), { target: { value: '3' } });
+    cleanup();
+    expect(onPatch).toHaveBeenCalledWith({ action: 'She skates' });
+    expect(onPatch).toHaveBeenCalledWith({ seconds: 3 });
+  });
+
+  it('does not save twice when blur already saved the edit', () => {
+    const onPatch = vi.fn();
+    renderShot(onPatch);
+    const action = screen.getByLabelText('Action');
+    fireEvent.change(action, { target: { value: 'She skates' } });
+    fireEvent.blur(action);
+    const seconds = screen.getByLabelText('Seconds (estimate)');
+    fireEvent.change(seconds, { target: { value: '3' } });
+    fireEvent.blur(seconds);
+    cleanup();
+    expect(onPatch).toHaveBeenCalledTimes(2);
+  });
+});

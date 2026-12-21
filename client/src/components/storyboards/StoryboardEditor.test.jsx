@@ -22,6 +22,7 @@ const socket = vi.hoisted(() => {
 });
 vi.mock('../../services/socket', () => ({ default: socket }));
 vi.mock('../ui/Toast');
+vi.mock('../threads/RecordThreadsStrip', () => ({ default: ({ kind, id, label }) => <div data-testid="threads-strip">{`${kind}|${id}|${label}`}</div> }));
 vi.mock('./BeatSection', () => ({ default: () => null }));
 vi.mock('./PlotBeatsDrawer', () => ({ default: () => null }));
 vi.mock('./SongBriefDrawer', () => ({ default: () => null }));
@@ -39,6 +40,21 @@ const renderEditor = () => render(
 const nameShown = (name) => screen.queryByDisplayValue(name);
 
 afterEach(() => { cleanup(); api.getStoryboard.mockReset(); });
+
+describe('StoryboardEditor thread refs', () => {
+  it('shows attached threads on a standalone board, labelled with the board name', async () => {
+    api.getStoryboard.mockResolvedValueOnce(board('2026-01-02', 'Rink Day'));
+    renderEditor();
+    expect((await screen.findByTestId('threads-strip')).textContent).toBe('storyboard|sb-1|Rink Day');
+  });
+
+  it('labels the embedded Add to thread button with the board name, not the id', async () => {
+    api.getStoryboard.mockResolvedValueOnce(board('2026-01-02', 'Rink Day'));
+    render(<MemoryRouter><StoryboardEditor boardId="sb-1" boardPath="/storyboards/sb-1" embedded /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Add storyboard "Rink Day" to Brain thread' })).toBeInTheDocument();
+    expect(screen.queryByTestId('threads-strip')).toBeNull();
+  });
+});
 
 describe('StoryboardEditor storyboard:changed', () => {
   it('re-reads only for its own board and keeps the newer record', async () => {
