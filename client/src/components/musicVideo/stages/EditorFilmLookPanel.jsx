@@ -7,6 +7,7 @@ import { usePreviewFilmLook } from '../PreviewFilmLook.jsx';
 import useFilmLookPresets from '../../../hooks/useFilmLookPresets.js';
 import { isFilmLookNeutral } from '../../../lib/filmLook.js';
 import { scenePosterSrc } from '../../../lib/musicVideoPreview.js';
+import { musicVideoCompareMedia } from '../../../lib/lookCompareMedia.js';
 import { hasMusicVideoFilmLook } from '../../../../../server/lib/musicVideo/musicVideoFilmLook.js';
 
 /**
@@ -45,6 +46,8 @@ export default function EditorFilmLookPanel({
       .filter(({ src }) => Boolean(src)),
     [scenes, posters, shotName],
   );
+
+  const compareMedia = useMemo(() => musicVideoCompareMedia(scenes, shotName), [scenes, shotName]);
 
   const playheadShotPoster = playheadScene
     ? (posters?.get(playheadScene.sceneId) ?? scenePosterSrc(playheadScene, scenes))
@@ -90,6 +93,7 @@ export default function EditorFilmLookPanel({
           playheadLabel={playheadLabel}
           look={project.filmLook}
           presets={saved}
+          compareMedia={compareMedia}
           selectLabel="Preview"
           previewClassName="flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[26dvh]"
           onChange={(look) => onEditLocal({ filmLook: look })}

@@ -1,10 +1,12 @@
 /**
  * Shared Film Look studio body: sample-shot selector, sticky live preview with
- * hover override, optional caller controls, and the photochemical preset grid.
+ * hover override, optional caller controls, the photochemical preset grid, and (when the
+ * caller lists takes in `compareMedia`) the read-only Compare look panel.
  */
 import { useId, useState } from 'react';
 import FilmLookControls from './FilmLookControls.jsx';
 import FilmLookPreview from './FilmLookPreview.jsx';
+import LookComparePanel from './LookComparePanel.jsx';
 
 export default function FilmLookStudio({
   samples = [],
@@ -16,6 +18,8 @@ export default function FilmLookStudio({
   presets = null,
   selectLabel = 'Sample',
   previewClassName = 'flex items-center justify-center overflow-hidden rounded bg-black [&_img]:max-h-[28dvh]',
+  compareMedia = null,
+  onSeekCompare = null,
   children = null,
 }) {
   const selectId = useId();
@@ -60,6 +64,8 @@ export default function FilmLookStudio({
       )}
 
       {children}
+
+      {compareMedia && <LookComparePanel media={compareMedia} onSeek={onSeekCompare} />}
 
       <FilmLookControls
         look={look}
