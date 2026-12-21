@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import useAnimaticPlayback from './useAnimaticPlayback.jsx';
 import { captureAnimaticFrame } from './animaticCapture.js';
 import AnimaticStage from './AnimaticStage.jsx';
+import { FullSizeStillsContext, useWiderThanCover } from './scene/PreviewStill.jsx';
 import AnimaticTransportBar from './AnimaticTransportBar.jsx';
 
 /**
@@ -23,7 +24,8 @@ export default function StoryboardAnimatic({ project, audioUrl, seekRequest, col
   const exactRef = useRef(null);
   const captureBasis = useRef(null);
 
-  const playback = useAnimaticPlayback({ project, seekRequest, onEditShot, variant, nativeData, blender });
+  const fullSizeStills = useWiderThanCover(figureRef);
+  const playback = useAnimaticPlayback({ project, seekRequest, onEditShot, variant, nativeData, blender, fullSizeStills });
 
   captureBasis.current = {
     project,
@@ -66,14 +68,16 @@ export default function StoryboardAnimatic({ project, audioUrl, seekRequest, col
       {playback.documentVariant && !playback.nativeDrawing && (
         <p className="text-xs text-port-text-muted">The template's beat reactions, cards and HUD show only in the paused frame for now.</p>
       )}
-      <AnimaticStage
-        project={project}
-        playback={playback}
-        nativeData={nativeData}
-        blender={blender}
-        figureRef={figureRef}
-        exactRef={exactRef}
-      />
+      <FullSizeStillsContext.Provider value={fullSizeStills}>
+        <AnimaticStage
+          project={project}
+          playback={playback}
+          nativeData={nativeData}
+          blender={blender}
+          figureRef={figureRef}
+          exactRef={exactRef}
+        />
+      </FullSizeStillsContext.Provider>
       <AnimaticTransportBar
         project={project}
         audioUrl={audioUrl}
