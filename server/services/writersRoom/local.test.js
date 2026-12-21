@@ -484,6 +484,23 @@ describe('work-changed announcements', () => {
   });
 });
 
+describe('work lifecycle announcements', () => {
+  it('announces a created and a deleted work as a meta change', async () => {
+    const seen = [];
+    const record = (payload) => seen.push(payload);
+    writersRoomEvents.on('work-changed', record);
+    try {
+      const work = await createWork({ title: 'Lifecycle', kind: 'screenplay' });
+      expect(seen).toEqual([{ workId: work.id, draftId: work.activeDraftVersionId, part: 'meta' }]);
+      seen.length = 0;
+      await deleteWork(work.id);
+      expect(seen).toEqual([{ workId: work.id, draftId: null, part: 'meta' }]);
+    } finally {
+      writersRoomEvents.off('work-changed', record);
+    }
+  });
+});
+
 describe('exercise sessions', () => {
   it('creates a running exercise tied to a work', async () => {
     const work = await createWork({ title: 'Exercise Target' });
