@@ -13,6 +13,14 @@ import { installUpdateTestSupervisor } from './lib/updateTestSupervisor.js';
 import { installAdmittedUpdateFixture } from './lib/updateContractHarness.js';
 import { POSIX_DETACHED_LAUNCHER } from './lib/posixDetachedLauncher.mjs';
 
+// Synthetic process identities must never alias the test runner, which the
+// admission checks deliberately exclude from observed work.
+const previousPid = process.pid + 10;
+const workerPid = previousPid + 1;
+const launcherPid = previousPid + 2;
+const launcherChildPid = previousPid + 3;
+const launchedPid = previousPid + 4;
+
 const roots = [];
 const fixture = () => {
   const root = mkdtempSync(join(tmpdir(), 'deferred-update-test-'));
@@ -23,7 +31,7 @@ afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: 
 
 const completedLaunch = admission => (_command, _args, options) => {
   const child = new EventEmitter();
-  child.pid = 4321;
+  child.pid = launchedPid;
   child.kill = vi.fn();
   const id = options.env.PORTOS_DEFERRED_UPDATE_ID;
   admission.deferredUpdate.enter(id, child.pid);
@@ -40,8 +48,8 @@ describe('deferred update admission', () => {
     const launch = vi.fn(completedLaunch(admission));
     const command = work === 'installer' ? `bash ${join(root, 'update.sh')}` : 'psql -f /tmp/portos-restore-test/dump.sql';
     const update = runDeferredUpdate({ admission, cwd: root, policy: 'manual', launch, observeWork: async () => [],
-      legacySnapshot: async () => [{ pid: process.pid, command: 'node updater' }, ...(work === 'none' ? [] : [{ pid: 2468, command }])],
-      legacyCwds: async () => new Map([[2468, root]]), legacyGroups: async () => [], absent: () => true, emit: vi.fn() });
+      legacySnapshot: async () => [{ pid: process.pid, command: 'node updater' }, ...(work === 'none' ? [] : [{ pid: previousPid, command }])],
+      legacyCwds: async () => new Map([[previousPid, root]]), legacyGroups: async () => [], absent: () => true, emit: vi.fn() });
     if (work === 'none') { await expect(update).resolves.toBe(0); expect(launch).toHaveBeenCalledOnce(); }
     else {
       const blocker = work === 'installer' ? 'updater' : 'database-restore';
@@ -79,19 +87,19 @@ describe('deferred update admission', () => {
   it.each([false, true])('gives a transferred childless waiter time to exit while protecting real installer=%s', async realInstaller => {
     const { root, admission } = fixture();
     const previous = admission.deferredUpdate.request();
-    createMaintenanceJournal(join(root, 'data')).transaction(state => { state.operations.find(op => op.id === previous.id).pid = 2468; });
+    createMaintenanceJournal(join(root, 'data')).transaction(state => { state.operations.find(op => op.id === previous.id).pid = previousPid; });
     const reconcile = admission.deferredUpdate.reconcile;
     vi.spyOn(admission.deferredUpdate, 'reconcile').mockImplementation(options => reconcile({ ...options,
-      absent: pid => pid === 2468 ? false : processAbsent(pid) }));
+      absent: pid => pid === previousPid ? false : processAbsent(pid) }));
     let waiting = true;
     const wait = vi.fn(async () => { waiting = false; });
     const launch = vi.fn(completedLaunch(admission));
     const options = { admission, cwd: root, policy: 'interrupt', launch, emit: vi.fn(),
       legacySnapshot: async () => [
         { pid: process.pid, ppid: 1, state: 'S', command: 'node updater' },
-        ...(waiting ? [{ pid: 2468, ppid: 1, state: 'S', command: 'node scripts/deferred-update.mjs --automatic' }] : []),
-        ...(realInstaller ? [{ pid: 2469, ppid: 2468, state: 'S', command: 'npm install' }] : []),
-      ], legacyCwds: async () => new Map([[2468, root], [2469, root]]), legacyGroups: async () => [],
+        ...(waiting ? [{ pid: previousPid, ppid: 1, state: 'S', command: 'node scripts/deferred-update.mjs --automatic' }] : []),
+        ...(realInstaller ? [{ pid: workerPid, ppid: previousPid, state: 'S', command: 'npm install' }] : []),
+      ], legacyCwds: async () => new Map([[previousPid, root], [workerPid, root]]), legacyGroups: async () => [],
       wait, absent: () => true };
     if (realInstaller) {
       await expect(runDeferredUpdate(options)).rejects.toMatchObject({ code: 'MAINTENANCE_HELD' });
@@ -107,7 +115,7 @@ describe('deferred update admission', () => {
     const operation = admission.deferredUpdate.request();
     admission.deferredUpdate.acquire(operation.id, { interrupt: true }); admission.deferredUpdate.enter(operation.id, process.pid);
     const options = { admission, cwd: root, snapshot: async () => [
-      { pid: process.pid, command: 'node updater', state: 'S' }, { pid: 2468, command, state: 'S' },
+      { pid: process.pid, command: 'node updater', state: 'S' }, { pid: previousPid, command, state: 'S' },
     ], probeCwds: async () => new Map() };
     await expect(settleInterruptedUpdate(operation.id, options)).resolves.toBeUndefined();
   });
@@ -118,8 +126,8 @@ describe('deferred update admission', () => {
     admission.deferredUpdate.acquire(operation.id, { stopFirst: true }); admission.deferredUpdate.enter(operation.id, process.pid);
     const script = form === 'absolute' ? join(root, 'server/start.js') : 'server/start.js';
     await expect(settleInterruptedUpdate(operation.id, { admission, cwd: root,
-      snapshot: async () => [{ pid: process.pid, command: 'node updater' }, { pid: 2468, command: `node ${script}` }],
-      probeCwds: async () => new Map([[2468, root]]) })).rejects.toThrow('PortOS runtime PID 2468 is still running');
+      snapshot: async () => [{ pid: process.pid, command: 'node updater' }, { pid: previousPid, command: `node ${script}` }],
+      probeCwds: async () => new Map([[previousPid, root]]) })).rejects.toThrow(`PortOS runtime PID ${previousPid} is still running`);
   });
 
   it.each(['absolute', 'relative'])('allows preserved portos-browser after core shutdown: %s', async form => {
@@ -130,8 +138,8 @@ describe('deferred update admission', () => {
     const script = form === 'absolute' ? join(root, 'browser/server.js') : 'browser/server.js';
     await expect(settleInterruptedUpdate(operation.id, {
       admission, cwd: root,
-      snapshot: async () => [{ pid: process.pid, command: 'node updater', state: 'S' }, { pid: 2469, command: `node ${script}`, state: 'S' }],
-      probeCwds: async () => new Map([[2469, root]]),
+      snapshot: async () => [{ pid: process.pid, command: 'node updater', state: 'S' }, { pid: workerPid, command: `node ${script}`, state: 'S' }],
+      probeCwds: async () => new Map([[workerPid, root]]),
     })).resolves.toBeUndefined();
   });
 
@@ -158,7 +166,7 @@ describe('deferred update admission', () => {
     const saved = JSON.stringify({ jobs: [{ id: 'lost', kind: 'video', status: 'running' }, { id: 'pending', kind: 'video', status: 'queued' }] });
     writeFileSync(join(root, 'data', 'media-jobs.json'), saved);
     const launch = vi.fn((_command, _args, options) => {
-      const child = new EventEmitter(); child.pid = 4321; child.kill = vi.fn();
+      const child = new EventEmitter(); child.pid = launchedPid; child.kill = vi.fn();
       const id = options.env.PORTOS_DEFERRED_UPDATE_ID;
       admission.deferredUpdate.enter(id, child.pid);
       expect(options.env.PORTOS_UPDATE_INTERRUPT).toBeUndefined();
@@ -218,8 +226,8 @@ describe('deferred update admission', () => {
     const operation = admission.deferredUpdate.request();
     admission.deferredUpdate.acquire(operation.id, { interrupt: true });
     admission.deferredUpdate.enter(operation.id, process.pid);
-    await expect(settleInterruptedUpdate(operation.id, { admission, cwd: '/install', snapshot: async () => [{ pid: process.pid, command: 'node updater', state: 'S' }, { pid: 2468, command, state: 'S' }],
-      probeCwds: async () => new Map([[2468, '/install/server']]) })).rejects.toThrow('runtime PID 2468');
+    await expect(settleInterruptedUpdate(operation.id, { admission, cwd: '/install', snapshot: async () => [{ pid: process.pid, command: 'node updater', state: 'S' }, { pid: previousPid, command, state: 'S' }],
+      probeCwds: async () => new Map([[previousPid, '/install/server']]) })).rejects.toThrow(`runtime PID ${previousPid}`);
     expect(admission.deferredUpdate.operation().phase).toBe('running');
   });
   it('waits on positively observed legacy activity even when no work reservation remains', async () => {
@@ -469,14 +477,14 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     mkdirSync(join(root, 'data'), { recursive: true });
     const path = join(root, 'data/heavy-local-job.claim.json');
-    writeFileSync(path, JSON.stringify({ pid: 4002, token: 'handoff-token' }));
-    writeFileSync(`${path}.completed.json`, JSON.stringify({ token: 'handoff-token', pid: 4002,
+    writeFileSync(path, JSON.stringify({ pid: workerPid, token: 'handoff-token' }));
+    writeFileSync(`${path}.completed.json`, JSON.stringify({ token: 'handoff-token', pid: workerPid,
       ownerPid: process.pid, finishedAt: new Date().toISOString() }));
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => { expect(launch).not.toHaveBeenCalled(); rmSync(path); });
     await expect(runDeferredUpdate({ admission, launch, wait, legacyRunning: async () => false,
-      legacySnapshot: async () => [{ pid: 4002, state: 'S', startedAt: Date.now() - 10000 }],
-      absent: pid => pid !== 4002, emit: vi.fn() })).resolves.toBe(0);
+      legacySnapshot: async () => [{ pid: workerPid, state: 'S', startedAt: Date.now() - 10000 }],
+      absent: pid => pid !== workerPid, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).toHaveBeenCalledOnce();
   });
   it('waits for pending database restore repair before taking the update hold', async () => {
@@ -500,14 +508,14 @@ describe('deferred update admission', () => {
       params: { runId }, ...(kind === 'segment-failed' ? { videoExecutions: [{ childJobId: childId }] } : {}) }] }));
     let running = true;
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      ...(running ? [{ pid: 4002, ppid: 1, command: kind === 'render' ? `ffmpeg -i ${root}/data/videos/${id}.mp4`
+      ...(running ? [{ pid: workerPid, ppid: 1, command: kind === 'render' ? `ffmpeg -i ${root}/data/videos/${id}.mp4`
         : kind === 'trainer' ? `python ${root}/data/training-runs/${runId}/trainer.py`
           : kind === 'segment-failed' ? `python render.py --output ${root}/data/videos/${childId}.mp4`
             : kind === 'database-restore' ? 'psql -f /tmp/portos-restore-ABC123/dump.sql.replay' : 'grok -p -' }] : [])];
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => { expect(launch).not.toHaveBeenCalled(); running = false; });
     await expect(runDeferredUpdate({ admission, launch, wait, cwd: root, legacySnapshot,
-      legacyCwds: async () => kind.startsWith('grok') ? new Map([[4002, join(tmpdir(), `portos-grok-video-${id}`)]]) : new Map(),
+      legacyCwds: async () => kind.startsWith('grok') ? new Map([[workerPid, join(tmpdir(), `portos-grok-video-${id}`)]]) : new Map(),
       absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).toHaveBeenCalledOnce();
   });
@@ -547,57 +555,54 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     const control = join(root, 'data/update-detached');
     mkdirSync(control, { recursive: true });
-    writeFileSync(join(control, 'pid'), '4001');
+    writeFileSync(join(control, 'pid'), String(previousPid));
     const launch = vi.fn(completedLaunch(admission));
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      { pid: 4001, ppid: 1, command: `bash ${root}-copy/update.sh` }];
+      { pid: previousPid, ppid: 1, command: `bash ${root}-copy/update.sh` }];
     const wait = vi.fn();
     await expect(runDeferredUpdate({ admission, launch, wait, cwd: root, legacySnapshot,
-      legacyCwds: async () => new Map([[4001, `${root}-copy`]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
+      legacyCwds: async () => new Map([[previousPid, `${root}-copy`]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).not.toHaveBeenCalled();
-    expect(readFileSync(join(control, 'pid'), 'utf8')).toBe('4001');
+    expect(readFileSync(join(control, 'pid'), 'utf8')).toBe(String(previousPid));
   });
 
   it.each(['relative updater', 'relative Node updater', 'surviving npm child'])('waits for a live same-install %s despite a legacy exit file', async kind => {
     const { root, admission } = fixture();
     const control = join(root, 'data/update-detached');
     mkdirSync(control, { recursive: true });
-    writeFileSync(join(control, 'pid'), '4001');
+    writeFileSync(join(control, 'pid'), String(previousPid));
     writeFileSync(join(control, 'exit'), '1');
     if (kind === 'surviving npm child') {
       const writer = join(root, 'data/database-writers/00000000-0000-4000-8000-000000000001');
       mkdirSync(writer, { recursive: true });
       writeFileSync(join(writer, 'reservation.json'), JSON.stringify({ controlDir: control, createdAt: '2026-11-01T00:00:00Z' }));
-      writeFileSync(join(writer, 'launcher.json'), JSON.stringify({ pid: 5001 }));
-      writeFileSync(join(writer, 'launch.json'), JSON.stringify({ pid: 4001, launchedAt: '2026-11-01T00:00:01Z' }));
+      writeFileSync(join(writer, 'launcher.json'), JSON.stringify({ pid: launcherPid }));
+      writeFileSync(join(writer, 'launch.json'), JSON.stringify({ pid: previousPid, launchedAt: '2026-11-01T00:00:01Z' }));
     }
     let alive = true;
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      ...(alive && kind === 'surviving npm child' ? [{ pid: 5002, ppid: 1, pgid: 5001,
+      ...(alive && kind === 'surviving npm child' ? [{ pid: launcherChildPid, ppid: 1, pgid: launcherPid,
         startedAt: Date.parse('2026-11-01T00:00:00Z'), command: `sh supervisor ${control}` }] : []),
-      ...(alive ? [{ pid: 4002, ppid: 1, pgid: 5001,
+      ...(alive ? [{ pid: workerPid, ppid: 1, pgid: launcherPid,
         command: { 'relative updater': 'bash ./update.sh', 'relative Node updater': 'node scripts/update.mjs',
           'surviving npm child': 'npm install --no-save' }[kind] }] : [])];
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => { expect(launch).not.toHaveBeenCalled(); alive = false; });
     await expect(runDeferredUpdate({ admission, launch, wait, cwd: root, legacySnapshot,
-      legacyCwds: async () => new Map([[4002, root]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
+      legacyCwds: async () => new Map([[workerPid, root]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).toHaveBeenCalledOnce();
   });
 
   it.each(['settled shell only', 'real updater child', 'unsettled shell'])('checks legacy work after a prior refusal with %s', async scenario => {
     const { root, admission } = fixture();
-    // Synthetic updaters must not alias the test worker in the process snapshot.
-    const shellPid = process.pid + 10;
-    const childPid = shellPid + 1;
     const { id } = admission.deferredUpdate.request();
     admission.deferredUpdate.finish(id, false, { errorCode: 'UPDATE_INTERRUPTION_REQUIRED' });
     const control = join(root, 'data', 'update-detached', scenario === 'unsettled shell' ? 'other-ticket' : id);
     const script = join(root, 'scripts', 'deferred-update.mjs');
     const command = POSIX_DETACHED_LAUNCHER.trim().replaceAll('\n', ' ');
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      { pid: shellPid, ppid: 1, command: `sh -c ${command} sh ${control} node ${script}` },
-      ...(scenario === 'real updater child' ? [{ pid: childPid, ppid: shellPid, command: `node ${script}` }] : [])];
+      { pid: previousPid, ppid: 1, command: `sh -c ${command} sh ${control} node ${script}` },
+      ...(scenario === 'real updater child' ? [{ pid: workerPid, ppid: previousPid, command: `node ${script}` }] : [])];
     const launch = vi.fn(completedLaunch(admission));
     const result = runDeferredUpdate({ admission, launch, cwd: root, platform: 'linux', policy: 'interrupt',
       legacySnapshot, legacyCwds: async () => new Map(), absent: () => true, emit: vi.fn() });
@@ -619,11 +624,11 @@ describe('deferred update admission', () => {
     }
     let alive = true;
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      ...(alive ? [{ pid: 4002, ppid: 1, command: 'bash ./update.sh' }] : [])];
+      ...(alive ? [{ pid: workerPid, ppid: 1, command: 'bash ./update.sh' }] : [])];
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => { expect(launch).not.toHaveBeenCalled(); alive = false; });
     await expect(runDeferredUpdate({ admission, launch, wait, cwd: root, legacySnapshot,
-      legacyCwds: async () => new Map([[4002, root]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
+      legacyCwds: async () => new Map([[workerPid, root]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).toHaveBeenCalledOnce();
   });
 
@@ -631,7 +636,7 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     let alive = true;
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      ...(alive ? [{ pid: 4002, ppid: 1, command: 'powershell.exe -File .\\update.ps1' }] : [])];
+      ...(alive ? [{ pid: workerPid, ppid: 1, command: 'powershell.exe -File .\\update.ps1' }] : [])];
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => { expect(launch).not.toHaveBeenCalled(); alive = false; });
     await expect(runDeferredUpdate({ admission, launch, wait, cwd: root, platform: 'win32', legacySnapshot,
@@ -643,13 +648,13 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     const control = join(root, 'data/update-detached');
     mkdirSync(control, { recursive: true });
-    writeFileSync(join(control, 'pid'), '4001');
+    writeFileSync(join(control, 'pid'), String(previousPid));
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      { pid: 4002, ppid: 1, pgid: 4002, command: 'npm run dev' }];
+      { pid: workerPid, ppid: 1, pgid: workerPid, command: 'npm run dev' }];
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn();
     await expect(runDeferredUpdate({ admission, launch, wait, cwd: root, legacySnapshot,
-      legacyCwds: async () => new Map([[4002, root]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
+      legacyCwds: async () => new Map([[workerPid, root]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).not.toHaveBeenCalled();
   });
 
@@ -657,21 +662,21 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     let alive = true;
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      ...(alive ? [{ pid: 4002, ppid: 1, command: 'npm install --no-save' }] : [])];
+      ...(alive ? [{ pid: workerPid, ppid: 1, command: 'npm install --no-save' }] : [])];
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => { expect(launch).not.toHaveBeenCalled(); alive = false; });
     await expect(runDeferredUpdate({ admission, launch, wait, cwd: root, legacySnapshot,
-      legacyCwds: async () => new Map([[4002, root]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
+      legacyCwds: async () => new Map([[workerPid, root]]), absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).toHaveBeenCalledOnce();
   });
 
   it('does not attribute a nested project updater to this installation', async () => {
     const { root, admission } = fixture();
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      { pid: 4002, ppid: 1, command: 'bash ./update.sh' }];
+      { pid: workerPid, ppid: 1, command: 'bash ./update.sh' }];
     const wait = vi.fn();
     await expect(runDeferredUpdate({ admission, launch: completedLaunch(admission), wait, cwd: root,
-      legacySnapshot, legacyCwds: async () => new Map([[4002, join(root, 'other-project')]]),
+      legacySnapshot, legacyCwds: async () => new Map([[workerPid, join(root, 'other-project')]]),
       absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).not.toHaveBeenCalled();
   });
@@ -680,32 +685,31 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     const control = join(root, 'data/update-detached');
     mkdirSync(control, { recursive: true });
-    writeFileSync(join(control, 'pid'), '4001');
+    writeFileSync(join(control, 'pid'), String(previousPid));
     const writer = join(root, 'data/database-writers/00000000-0000-4000-8000-000000000001');
     mkdirSync(writer, { recursive: true });
     writeFileSync(join(writer, 'reservation.json'), JSON.stringify({ controlDir: control, createdAt: '2026-11-01T00:00:00Z' }));
-    writeFileSync(join(writer, 'launcher.json'), JSON.stringify({ pid: 5001 }));
-    writeFileSync(join(writer, 'launch.json'), JSON.stringify({ pid: 4001, launchedAt: '2026-11-01T00:00:01Z' }));
+    writeFileSync(join(writer, 'launcher.json'), JSON.stringify({ pid: launcherPid }));
+    writeFileSync(join(writer, 'launch.json'), JSON.stringify({ pid: previousPid, launchedAt: '2026-11-01T00:00:01Z' }));
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      { pid: 5002, ppid: 1, pgid: 5001, command: 'npm run dev', startedAt: Date.parse('2026-11-02T00:00:00Z') }];
+      { pid: launcherChildPid, ppid: 1, pgid: launcherPid, command: 'npm run dev', startedAt: Date.parse('2026-11-02T00:00:00Z') }];
     const wait = vi.fn();
     const emit = vi.fn();
     await expect(runDeferredUpdate({ admission, launch: completedLaunch(admission), wait, cwd: root,
-      legacySnapshot, legacyCwds: async () => new Map([[5002, root]]), absent: () => true, emit })).resolves.toBe(0);
+      legacySnapshot, legacyCwds: async () => new Map([[launcherChildPid, root]]), absent: () => true, emit })).resolves.toBe(0);
     expect(wait).not.toHaveBeenCalled();
     expect(emit).toHaveBeenCalledWith(expect.stringContaining('could not be inspected'));
   });
 
   it('reports a partial cwd inspection while honoring an observed recorded updater PID', async () => {
     const { root, admission } = fixture();
-    const priorPid = process.pid + 10;
     const control = join(root, 'data/update-detached');
     mkdirSync(control, { recursive: true });
-    writeFileSync(join(control, 'pid'), String(priorPid));
+    writeFileSync(join(control, 'pid'), String(previousPid));
     let alive = true;
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },
-      ...(alive ? [{ pid: priorPid, ppid: 1, command: 'bash ./update.sh' },
-        { pid: priorPid + 1, ppid: 1, command: 'bash ./update.sh' }] : [])];
+      ...(alive ? [{ pid: previousPid, ppid: 1, command: 'bash ./update.sh' },
+        { pid: workerPid, ppid: 1, command: 'bash ./update.sh' }] : [])];
     const emit = vi.fn();
     const wait = vi.fn(async () => { alive = false; });
     await expect(runDeferredUpdate({ admission, launch: completedLaunch(admission), wait, cwd: root,
@@ -746,8 +750,8 @@ describe('deferred update admission', () => {
     const { admission } = fixture();
     const operation = admission.deferredUpdate.request();
     admission.deferredUpdate.acquire(operation.id);
-    admission.deferredUpdate.enter(operation.id, 4321);
-    expect(processAbsent(4321, () => { throw Object.assign(new Error('unknown'), { code: 'EPERM' }); })).toBe(false);
+    admission.deferredUpdate.enter(operation.id, launchedPid);
+    expect(processAbsent(launchedPid, () => { throw Object.assign(new Error('unknown'), { code: 'EPERM' }); })).toBe(false);
     admission.deferredUpdate.reconcile({ absent: () => false });
     expect(admission.held()).toBe(true);
     admission.deferredUpdate.reconcile({ absent: pid => pid > 0, platform: 'darwin' });
@@ -760,7 +764,7 @@ describe('deferred update admission', () => {
   it('requires exact Windows terminal evidence and recovers a crash after terminal publication', async () => {
     const { admission } = fixture();
     await expect(runDeferredUpdate({ admission, platform: 'win32', legacyRunning: async () => false, emit: vi.fn(), launch: (_command, _args, options) => {
-      const child = new EventEmitter(); child.pid = 4321;
+      const child = new EventEmitter(); child.pid = launchedPid;
       admission.deferredUpdate.enter(options.env.PORTOS_DEFERRED_UPDATE_ID, child.pid);
       setImmediate(() => child.emit('close', 0));
       return child;
@@ -768,9 +772,9 @@ describe('deferred update admission', () => {
     const { operation } = admission.deferredUpdate.get();
     admission.deferredUpdate.reconcile({ absent: () => true, platform: 'win32' });
     expect(admission.held()).toBe(true);
-    expect(() => admission.deferredUpdate.terminal(operation.id, 1234, true)).toThrow();
-    expect(() => admission.deferredUpdate.terminal('stale-operation', 4321, true)).toThrow();
-    admission.deferredUpdate.terminal(operation.id, 4321, false);
+    expect(() => admission.deferredUpdate.terminal(operation.id, previousPid, true)).toThrow();
+    expect(() => admission.deferredUpdate.terminal('stale-operation', launchedPid, true)).toThrow();
+    admission.deferredUpdate.terminal(operation.id, launchedPid, false);
     admission.deferredUpdate.reconcile({ absent: () => true, platform: 'win32' });
     expect(admission.held()).toBe(false);
     expect(admission.deferredUpdate.get().result).toMatchObject({ id: operation.id, success: false, interrupted: false });
