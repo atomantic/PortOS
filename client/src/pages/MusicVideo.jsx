@@ -3,7 +3,7 @@ import useSingleFlight from '../hooks/useSingleFlight.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
-import { Plus, Film, Wand2 } from '../components/icons';
+import { Download, Plus, Film, Wand2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
@@ -520,18 +520,46 @@ export default function MusicVideo() {
       .finally(() => setCloningId(null));
   });
 
+  const editing = selected && resolveStageParam(routeStage) === 'editor';
+  const bundleExport = selectedId && (
+    <a className="port-studio-btn shrink-0 pointer-coarse:min-w-11" href={`/api/music-video/${encodeURIComponent(selectedId)}/bundle-stream`} download
+      title="Export project bundle (preview)">
+      {editing && <Download size={15} aria-hidden="true" />}
+      <span className={editing ? 'sr-only' : undefined}>Export project bundle (preview)</span>
+    </a>
+  );
+  const projectPicker = (
+    <>
+      <label htmlFor="mv-project-picker" className="sr-only">Project</label>
+      <select
+        id="mv-project-picker"
+        title={selected?.name}
+        value={selectedId || ''}
+        onChange={(e) => selectProject(e.target.value || null)}
+        onFocus={() => setSummariesWanted(true)}
+        disabled={loading || youtube.editJob.active}
+        className="w-40 min-w-0 max-w-[45vw] sm:w-56 sm:max-w-none bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm disabled:opacity-50"
+      >
+        <option value="">{loading ? 'Loading projects…' : 'Select a project…'}</option>
+        {sortedProjects.map((project) => (
+          <option key={project.id} value={project.id}>{projectPickerLabels.get(project.id)}</option>
+        ))}
+      </select>
+    </>
+  );
+
   return (
     // Below md the whole page scrolls (title bar and project header with it), so the step gets the screen.
     <div id={MUSIC_VIDEO_PAGE_ID} className="flex h-full flex-col max-md:overflow-auto">
       <MidiInstallModal {...midi.installGate} />
       <MidiGatedModal {...midi.gatedGate} />
-      <PageHeader
+      {!editing && <PageHeader
         icon={Film}
         title="Music Video"
         subtitle={selected ? null : 'Beat-aware music videos — autopilot or hands-on'}
         actions={(
           <>
-            {selectedId ? <a className="port-studio-btn" href={`/api/music-video/${encodeURIComponent(selectedId)}/bundle-stream`} download>Export project bundle (preview)</a>
+            {selectedId ? bundleExport
               : <label className="port-studio-btn">{bundleImporting ? 'Importing…' : 'Import project bundle'}
                 <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
                   const file = event.target.files?.[0]; event.target.value = '';
@@ -541,20 +569,7 @@ export default function MusicVideo() {
                   catch (error) { toast.error(error?.message || 'Could not import Music Video bundle'); }
                   finally { setBundleImporting(false); }
                 }} /></label>}
-            <label htmlFor="mv-project-picker" className="sr-only">Project</label>
-            <select
-              id="mv-project-picker"
-              value={selectedId || ''}
-              onChange={(e) => selectProject(e.target.value || null)}
-              onFocus={() => setSummariesWanted(true)}
-              disabled={loading || youtube.editJob.active}
-              className="w-40 min-w-0 max-w-[45vw] sm:w-56 sm:max-w-none bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm disabled:opacity-50"
-            >
-              <option value="">{loading ? 'Loading projects…' : 'Select a project…'}</option>
-              {sortedProjects.map((project) => (
-                <option key={project.id} value={project.id}>{projectPickerLabels.get(project.id)}</option>
-              ))}
-            </select>
+            {projectPicker}
             {!selected && (
               <>
             <button
@@ -576,7 +591,7 @@ export default function MusicVideo() {
             )}
           </>
         )}
-      />
+      />}
 
       <CreateProjectDrawer
         open={createOpen}
@@ -709,6 +724,13 @@ export default function MusicVideo() {
               onAnalyze={handleAnalyze}
               onClone={handleClone}
               onTrackImported={onTrackImported}
+              editorControls={editing && (
+                <>
+                  <h1 className="shrink-0 text-port-accent"><Film size={18} aria-hidden="true" /><span className="sr-only">Music Video</span></h1>
+                  {projectPicker}
+                  {bundleExport}
+                </>
+              )}
               onRename={handleRename}
               renameForm={renameForm}
               versionPicker={selectedVersions.length > 1 ? (

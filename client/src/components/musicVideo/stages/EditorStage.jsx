@@ -1,5 +1,6 @@
 import useCatalogCastSetsCheckin from '../../../hooks/useCatalogCastSetsCheckin.js';
 import { Suspense, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import useContainerWidth from '../../../hooks/useContainerWidth.js';
 import useFilmPlayheadFrame, { usePlayheadScene } from '../../../hooks/useFilmPlayheadFrame.js';
 import { Aperture, Film, MonitorPlay, Zap } from '../../icons';
@@ -82,40 +83,12 @@ function useScreenFill(el) {
     };
     apply();
     const observer = new ResizeObserver(apply);
-    // A width change is what rewraps the headers above, and it resizes the scroll area too.
     observer.observe(scroller);
+    const header = scroller.querySelector('header');
+    if (header) observer.observe(header);
     return () => { observer.disconnect(); cancelAnimationFrame(handle); };
   }, [el]);
   return height;
-}
-
-/**
- * The widest the preview card in `cell` may be for all of it, its controls
- * included, to fit the cell's height: the card's height less its picture's is
- * its controls, and the picture keeps its own shape. Null until measured.
- */
-function usePreviewFit(cell) {
-  const [maxWidth, setMaxWidth] = useState(null);
-  useEffect(() => {
-    if (!cell || typeof ResizeObserver === 'undefined') return undefined;
-    const apply = () => {
-      const card = cell.firstElementChild;
-      // Each player marks the box its picture fills (`data-preview-picture`).
-      const picture = card?.querySelector('[data-preview-picture]');
-      if (!card || !picture?.offsetHeight || !picture.offsetWidth) return;
-      const chrome = card.offsetHeight - picture.offsetHeight;
-      const shape = picture.offsetWidth / picture.offsetHeight;
-      const width = Math.floor((cell.clientHeight - chrome) * shape + (card.offsetWidth - picture.offsetWidth));
-      // A pixel either way is the controls rewrapping; settling on it would loop.
-      setMaxWidth((current) => (current != null && Math.abs(current - width) <= 2 ? current : width));
-    };
-    apply();
-    const observer = new ResizeObserver(apply);
-    observer.observe(cell);
-    if (cell.firstElementChild) observer.observe(cell.firstElementChild);
-    return () => observer.disconnect();
-  }, [cell]);
-  return maxWidth;
 }
 
 // The workspace keeps the board's player and shot drawer alive across pane moves.
@@ -141,7 +114,6 @@ export default function EditorStage({ board }) {
   const monitor = useEditorMonitor(project.id, ['song', 'clips', ...(project.audioLayers || []).map(l => 'layer:' + l.id)]);
   const [libraryEl, setLibraryEl] = useState(null);
   const [previewCell, setPreviewCell] = useState(null);
-  const previewWidth = usePreviewFit(wideStage ? previewCell : null);
   const [screenEl, setScreenEl] = useState(null);
   const screenHeight = useScreenFill(screenEl);
   const posters = useMemo(() => blenderShotPosters(project, board.blender), [project, board.blender]);
@@ -268,8 +240,8 @@ export default function EditorStage({ board }) {
   );
   const panels = [
     { id: 'stage', title: 'Preview', icon: MonitorPlay, padless: true, content: (
-      <div ref={setPreviewCell} className="flex min-h-0 min-w-0 flex-1 items-start justify-center overflow-auto">
-        <div className="w-full min-w-0" style={previewWidth > 0 ? { maxWidth: previewWidth } : undefined}>{board.previewDock}</div>
+      <div ref={setPreviewCell} className="mv-editor-preview min-h-0 min-w-0 flex-1 overflow-auto">
+        {board.previewDock}
       </div>
     ) },
     { id: 'timeline', title: 'Timeline', icon: Film, padless: true, content: <div className="min-h-0 flex-1 overflow-auto">{timeline}</div> },
@@ -277,14 +249,15 @@ export default function EditorStage({ board }) {
       <section ref={setLibraryEl} aria-label="Effects" className="min-h-0 flex-1 overflow-y-auto" /> }] : []),
     { id: 'look', title: 'Film Look', icon: Aperture, badge: lookActive ? 'On' : null, content: lookOpen ? filmLookPanel : null },
   ];
+  const layoutMenu = (
+    <DockLayoutMenu label="Editor layout" buttonText="Layout" panels={panels} presets={wideStage ? presets : []}
+      activePresetId={dock.activePresetId} onApplyPreset={dock.applyPreset} onFocusPanel={dock.focusPanel} onResetLayout={dock.resetLayout} />
+  );
   return (
     <div ref={stageRef} className="min-w-0">
       <div ref={setScreenEl} style={screenHeight ? { height: screenHeight } : undefined}
         className="flex h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-3rem)] min-h-[32rem] min-w-0 flex-col gap-1">
-        <div className="flex shrink-0 items-center justify-end">
-          <DockLayoutMenu label="Editor layout" buttonText="Layout" panels={panels} presets={wideStage ? presets : []}
-            activePresetId={dock.activePresetId} onApplyPreset={dock.applyPreset} onFocusPanel={dock.focusPanel} onResetLayout={dock.resetLayout} />
-        </div>
+        {board.editorMenuEl ? createPortal(layoutMenu, board.editorMenuEl) : <div className="flex justify-end">{layoutMenu}</div>}
         <VideoEditorWorkspace key={project.id} monitor={monitor} recording={{
           blocked, read: board.songClock, duration: project.audioAnalysis?.durationSec,
           add: addAudioLayer, prepare: () => dock.focusPanel('stage'),

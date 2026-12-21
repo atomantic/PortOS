@@ -108,7 +108,7 @@ function StageReady({ stage, active, onReady }) {
 export default function ProjectWorkspace({
   selected, tracks, trackLibrary, trackName, youtube, separation, lyricAlign, midi, renderJob, videoSettings, publishing, analyzing, cloning,
   replaceProject, patchProject, patchScene, openProject, prepareSong, onAnalyze, onClone, onTrackImported,
-  onRename, renameForm, versionPicker, deletion, unsavedSceneFields, takesRef, mergeFetchedProject, applyEdit, reloadOpenProject,
+  editorControls, onRename, renameForm, versionPicker, deletion, unsavedSceneFields, takesRef, mergeFetchedProject, applyEdit, reloadOpenProject,
 }) {
   const selectedId = selected.id;
   const previzRunning = usePrevizJobs(selected).running.length > 0;
@@ -330,6 +330,7 @@ export default function ProjectWorkspace({
   // proof approval (including an already-approved or stale registered proof).
   const proofRequested = activeStage === 'produce' && ['#mv-review-proof', '#mv-review-render'].includes(location.hash);
   const reviewStage = proofRequested ? 'proof' : approvalStageFor(activeStage, selected, productionReview.readiness, productionReview.proof.active);
+  const [editorMenuEl, setEditorMenuEl] = useState(null);
   const ownDock = OWN_DOCK_STAGES.has(activeStage);
   const dock = NO_DOCK_STAGES.has(activeStage) ? null : (
     <Suspense fallback={null}>
@@ -386,6 +387,8 @@ export default function ProjectWorkspace({
           previewExpanded={dockExpanded}
           onRename={onRename}
           renameForm={renameForm}
+          editorControls={editorControls}
+          editorMenuRef={setEditorMenuEl}
           versionPicker={versionPicker}
           cancelRender={renderTargetsSelected && !renderJob.pending ? { onCancel: renderJob.cancel, cancelling: renderJob.cancelling } : null}
           lead={stageHasChecklist(activeStage) ? (
@@ -415,7 +418,7 @@ export default function ProjectWorkspace({
           {storyVisited.current && <div hidden={activeStage !== 'story'}><Suspense fallback={stageFallback}><StoryStage board={board} active={activeStage === 'story'} /><StageReady stage="story" active={activeStage === 'story'} onReady={setReadyStage} /></Suspense></div>}
           {activeStage !== 'story' && (
             <Suspense fallback={stageFallback}>
-              <StageView board={ownDock ? { ...board, previewDock: dock, seekInSong, editorRange, setEditorRange } : board} />
+              <StageView board={ownDock ? { ...board, previewDock: dock, seekInSong, editorRange, setEditorRange, editorMenuEl } : board} />
               <StageReady key={activeStage} stage={activeStage} active onReady={setReadyStage} />
             </Suspense>
           )}

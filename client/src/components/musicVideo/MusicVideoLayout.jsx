@@ -160,7 +160,7 @@ const DOCK_CLASSES = 'min-w-0 max-xl:order-first max-xl:col-span-full xl:sticky 
  */
 export default function MusicVideoLayout({
   project, trackLabel, stage, onStageChange, progress, nextAction, onNextAction, spend, status = null,
-  attention = null, dock = null, notes = null, autopilot = null, onOpenSettings = null,
+  editorControls = null, editorMenuRef = null, attention = null, dock = null, notes = null, autopilot = null, onOpenSettings = null,
   playerFirst = false, previewExpanded = false, lead = null, review = null, onRename = null, renameForm = null, versionPicker = null, cancelRender = null, children,
 }) {
   const [railCollapsed, , toggleRail] = useLocalStorageBool(STEP_RAIL_COLLAPSED_KEY, false);
@@ -246,22 +246,24 @@ export default function MusicVideoLayout({
     </button>
   ) : <span title={spendTitle}>{spendPill}</span>;
   const stageEntry = [...progress.stages, ...MUSIC_VIDEO_PAGES].find((entry) => entry.id === stage);
+  const editing = stage === 'editor';
   // Play runs something; an arrow goes somewhere (a step, or a Project settings tab).
   const ActionIcon = nextAction?.kind === 'run' ? Play : ArrowRight;
 
   return (
-    <div ref={rootRef} className="space-y-3 max-md:pb-[calc(5rem+env(safe-area-inset-bottom))]">
+    <div ref={rootRef} className={`max-md:pb-[calc(5rem+env(safe-area-inset-bottom))] ${editing ? 'space-y-1.5' : 'space-y-3'}`}>
       <header
         ref={headerRef}
-        className="z-30 -mx-4 -mt-4 space-y-2 border-b border-port-border bg-port-bg px-4 py-2 md:sticky md:top-[calc(env(safe-area-inset-top)-1.5rem)] md:-mx-6 md:-mt-6 md:px-6"
+        className={`z-30 -mx-4 -mt-4 space-y-2 border-b border-port-border bg-port-bg px-4 md:sticky md:top-[calc(env(safe-area-inset-top)-1.5rem)] md:-mx-6 md:-mt-6 md:px-6 ${editing ? 'py-1' : 'py-2'}`}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="min-w-0 flex-1 basis-full sm:basis-auto">
+          <div className={`min-w-0 flex-1 basis-full sm:basis-auto ${editing ? 'flex flex-wrap items-center gap-1' : ''}`}>
+            {editorControls && <div className="flex min-w-0 items-center gap-2">{editorControls}</div>}
             {renameForm || (
               <div className="flex min-w-0 items-center gap-1">
-                <h2 className="truncate text-lg font-semibold max-sm:whitespace-normal max-sm:break-words" title={project.name}>{project.name}</h2>
-                {/* The version rides beside the name as a tag, so it costs no line of its own. */}
-                {versionPicker || <span className="ml-1 shrink-0 rounded border border-port-border px-1.5 text-xs leading-5 text-port-text-muted">v{project.version || 1}</span>}
+                <h2 className={editorControls ? 'sr-only' : 'truncate text-lg font-semibold max-sm:whitespace-normal max-sm:break-words'} title={project.name}>{project.name}</h2>
+                {/* The editor project picker already shows the name and version. */}
+                {versionPicker || (!editorControls && <span className="ml-1 shrink-0 rounded border border-port-border px-1.5 text-xs leading-5 text-port-text-muted">v{project.version || 1}</span>)}
                 {onRename && (
                   <button
                     type="button"
@@ -289,13 +291,13 @@ export default function MusicVideoLayout({
             )}
             {/* The song usually shares the project's name; name it only when it differs,
                 and not on a phone, where the line would push the step down (Song shows it). */}
-            {trackLabel && trackLabel !== project.name && (
+            {trackLabel && trackLabel !== '—' && trackLabel !== project.name && (
               <p className="flex min-w-0 items-center gap-1 text-xs text-port-text-muted max-sm:hidden">
                 <Music size={12} className="shrink-0" aria-hidden="true" />
                 <span className="truncate">{trackLabel}</span>
               </p>
             )}
-            <RecordThreadsStrip kind="music-video" id={project.id} label={project.name || project.id} className="mt-1" developedFrom />
+            <RecordThreadsStrip kind="music-video" id={project.id} label={project.name || project.id} className={editing ? 'min-w-0' : 'mt-1'} developedFrom />
           </div>
           {status && (
             // With a next action showing, the status is said by that button (and the
@@ -316,7 +318,7 @@ export default function MusicVideoLayout({
               disabled={nextAction.disabled}
               title={nextAction.reason}
               aria-label={nextAction.label}
-              className="port-btn port-btn-primary flex min-h-[44px] shrink-0 gap-1"
+              className={editing ? 'port-studio-btn port-studio-btn-primary' : 'port-btn port-btn-primary flex min-h-[44px] shrink-0 gap-1'}
             >
               <ActionIcon size={14} aria-hidden="true" />
               <span className="sm:hidden">{nextAction.shortLabel || nextAction.label}</span>
@@ -332,13 +334,14 @@ export default function MusicVideoLayout({
               onClick={() => onOpenSettings('autopilot')}
               aria-label={autopilot.label}
               // An idle autopilot is one tap away in Project settings; a phone shows the button only for a run.
-              className={`flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-sm ${autopilot.tone === 'warn' ? 'border-port-warning/50 text-port-warning' : 'border-port-border text-port-text'} ${autopilot.label === 'Autopilot' ? 'max-sm:hidden' : ''}`}
+              className={`${editing ? 'port-studio-btn' : 'flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-sm'} ${autopilot.tone === 'warn' ? 'border-port-warning/50 text-port-warning' : 'border-port-border text-port-text'} ${autopilot.label === 'Autopilot' ? 'max-sm:hidden' : ''}`}
             >
               <Bot size={15} aria-hidden="true" />
               <span className="sm:hidden">{autopilot.short || autopilot.label}</span>
               <span className="hidden sm:inline">{autopilot.label}</span>
             </button>
           )}
+          {editing && <div ref={editorMenuRef} className="flex shrink-0" />}
           {showSpend && spendBadge}
           {attention}
         </div>
