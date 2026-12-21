@@ -7,8 +7,11 @@ import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
 /** Where a shot's own length is short of the shot by less than this (seconds) is rounding, not a short clip. */
 const SHORT_CLIP_SLACK_SEC = 0.05;
 
-/** True when a saved cut was prepared from something other than the draft, soundtrack and finishing now saved. */
-export const filmCutIsStale = (cut, revision) => cut.draftId !== revision?.id || cut.contentHash !== revision?.contentHash
+/**
+ * True when a saved cut was prepared from different script text, soundtrack or finishing than are saved now.
+ * The draft id is not compared: New version copies the body and those revisions, so the cut still matches.
+ */
+export const filmCutIsStale = (cut, revision) => cut.contentHash !== revision?.contentHash
   || (cut.soundtrackRevision !== undefined && cut.soundtrackRevision !== (revision?.soundtrack?.revision ?? null))
   || (cut.finishingRevision !== undefined && cut.finishingRevision !== (revision?.finishing?.revision ?? null));
 
