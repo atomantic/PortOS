@@ -122,7 +122,7 @@ function loadClip(name, duration) {
   const video = screen.getByLabelText(name);
   let paused = true;
   Object.defineProperties(video, {
-    duration: { value: duration }, readyState: { value: 4 }, paused: { get: () => paused },
+    duration: { value: duration, configurable: true }, readyState: { value: 4 }, paused: { get: () => paused },
     currentTime: { value: 0, writable: true },
     play: { value: vi.fn(async () => { paused = false; }) },
     pause: { value: vi.fn(() => { paused = true; }) },
@@ -177,6 +177,18 @@ it('plays both comparisons and adjacent default clips on one film clock with off
     expect(Number(screen.getByLabelText('Film time').value)).toBe(9.5);
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(before.paused).toBe(false);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    try {
+      fireEvent(document, new Event('visibilitychange'));
+      expect(before.paused).toBe(true);
+      expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled();
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(Number(screen.getByLabelText('Film time').value)).toBe(2.5);
+    } finally {
+      hidden.mockRestore();
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    expect(before.paused).toBe(false);
     unmount();
     expect(before.paused).toBe(true);
   } finally {
@@ -213,4 +225,20 @@ it('scrubs through a short clip without concealing its coverage gap', () => {
   expect(right.currentTime).toBeCloseTo(3);
   expect(within(screen.getByRole('region', { name: 'Left take' })).getByText('Coverage gap · no source frame')).toBeVisible();
   expect(within(screen.getByRole('region', { name: 'Right take' })).queryByText('Coverage gap · no source frame')).not.toBeInTheDocument();
+  Object.defineProperty(left, 'duration', { value: 6 });
+  fireEvent.durationChange(left);
+  expect(left.currentTime).toBeCloseTo(3);
+  expect(within(screen.getByRole('region', { name: 'Left take' })).queryByText('Coverage gap · no source frame')).not.toBeInTheDocument();
+});
+
+it('shows cut boundaries on a still comparison as well as on a clip', () => {
+  renderEditor([saved(null), clip], { shot: middle, scenes: [prior, middle, following] });
+  openCompare();
+  const left = within(screen.getByRole('region', { name: 'Left take' }));
+  expect(left.getByText('Before cut')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Film time'), { target: { value: '6' } });
+  expect(left.queryByText('Before cut')).not.toBeInTheDocument();
+  expect(left.getByRole('img', { name: 'Still' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Film time'), { target: { value: '9' } });
+  expect(left.getByText('After cut')).toBeVisible();
 });

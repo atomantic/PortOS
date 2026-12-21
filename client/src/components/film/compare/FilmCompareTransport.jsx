@@ -12,6 +12,13 @@ export function useFilmCompareClock(shot, previous, next) {
   const playing = position.playing && time < end;
   const anchor = useRef(null);
   useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) setPosition(current => ({ ...current, playing: false }));
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+  useEffect(() => {
     if (!playing) return undefined;
     const { origin, from } = anchor.current;
     let frame;
@@ -66,16 +73,26 @@ export function FilmCompareTransport({ clock, sound, onSound }) {
   );
 }
 
+function cutMessage(shot, clock) {
+  if (clock.time < shot.startSec) return 'Before cut';
+  if (clock.time >= shot.endSec && !(clock.time === clock.end && clock.time === shot.endSec)) return 'After cut';
+  return null;
+}
+
+export function FilmCompareCutStatus({ shot, clock, message = cutMessage(shot, clock) }) {
+  return message && <div className="absolute inset-0 flex items-center justify-center bg-black p-2 text-center text-xs text-white">{message}</div>;
+}
+
 export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, ...props }) {
   const ref = useRef(null);
   const [duration, setDuration] = useState(null);
   const [playFailed, setPlayFailed] = useState(false);
   const offset = settings?.clipStartSec ?? 0;
-  const inCut = clock.time >= shot.startSec && (clock.time < shot.endSec || clock.time === clock.end && clock.time === shot.endSec);
+  const outsideCut = cutMessage(shot, clock);
   const local = offset + clamp(clock.time, shot.startSec, shot.endSec - 0.001) - shot.startSec;
   const exhausted = duration !== null && local >= duration;
   const gap = duration !== null && (offset >= duration || exhausted && !settings?.holdLastFrame);
-  const running = clock.playing && inCut && !exhausted && !playFailed;
+  const running = clock.playing && !outsideCut && !exhausted && !playFailed && !document.hidden;
   const sync = () => {
     const video = ref.current;
     if (!video || !video.readyState) return;
@@ -96,24 +113,29 @@ export function FilmCompareVideo({ shot, settings, clock, muted, onDuration, ...
   }, [clock.playing]);
   useEffect(() => {
     const video = ref.current;
-    return () => { if (!video.paused) video.pause(); };
+    const pause = () => { if (!video.paused) video.pause(); };
+    // Background tabs can suspend animation frames while native video keeps playing.
+    const onVisibility = () => { if (document.hidden) pause(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      pause();
+    };
   }, []);
-  const message = !inCut ? (clock.time < shot.startSec ? 'Before cut' : 'After cut')
-    : gap ? 'Coverage gap · no source frame' : playFailed ? 'Playback failed · pause and retry' : null;
+  const message = outsideCut || (gap ? 'Coverage gap · no source frame' : playFailed ? 'Playback failed · pause and retry' : null);
+  const measure = event => {
+    const sec = event.currentTarget.duration;
+    const finite = Number.isFinite(sec) && sec > 0 ? sec : null;
+    setDuration(finite);
+    onDuration?.(props.src, finite);
+  };
   return (
     <>
       <video {...props} ref={ref} muted={muted} playsInline preload="auto"
-        onLoadedMetadata={event => {
-          const sec = event.currentTarget.duration;
-          if (Number.isFinite(sec) && sec > 0) {
-            setDuration(sec);
-            onDuration?.(props.src, sec);
-          }
-          sync();
-        }} onLoadedData={sync}>
+        onLoadedMetadata={measure} onDurationChange={measure} onLoadedData={sync}>
         <track kind="captions" />
       </video>
-      {message && <div className="absolute inset-0 flex items-center justify-center bg-black p-2 text-center text-xs text-white">{message}</div>}
+      <FilmCompareCutStatus shot={shot} clock={clock} message={message} />
     </>
   );
 }

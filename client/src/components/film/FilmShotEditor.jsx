@@ -14,7 +14,7 @@ import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
 import useTakeRepairPin from '../../hooks/useTakeRepairPin.js';
 import { resolveTakeRepairPin, takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
-import { FilmCompareTransport, FilmCompareVideo, useFilmCompareClock } from './compare/FilmCompareTransport.jsx';
+import { FilmCompareCutStatus, FilmCompareTransport, FilmCompareVideo, useFilmCompareClock } from './compare/FilmCompareTransport.jsx';
 
 function Picture({ take, thumbnail = false, onDuration = null, playback = null }) {
   const url = useFileObjectUrl(take.file);
@@ -28,7 +28,12 @@ function Picture({ take, thumbnail = false, onDuration = null, playback = null }
     onError: () => setFailed(src),
   };
   if (!take.video && thumbnail) return <MediaImage thumbnail {...props} loading="lazy" alt="" />;
-  if (!take.video) return <img {...props} loading="eager" alt={take.name} />;
+  if (!take.video) return (
+    <>
+      <img {...props} loading="eager" alt={take.name} />
+      {playback && <FilmCompareCutStatus shot={playback.shot} clock={playback.clock} />}
+    </>
+  );
   if (playback) return <FilmCompareVideo key={src} {...props} {...playback} aria-label={take.name} onDuration={onDuration} />;
   return (
     <video {...props} controls={!thumbnail} muted={thumbnail} playsInline preload="metadata"
@@ -154,7 +159,7 @@ function FilmComparison({ shot, scenes, left, right, choices, shortfalls, travel
   const settings = finishingShots[shot.sceneId];
   const clipStart = settings?.clipStartSec ?? 0;
   const clipEnd = clipStart + shot.endSec - shot.startSec;
-  const onDuration = (src, sec) => { if (Number.isFinite(sec) && sec > 0) setDurations((current) => ({ ...current, [src]: sec })); };
+  const onDuration = (src, sec) => setDurations(current => current[src] === sec ? current : { ...current, [src]: sec });
   return (
     <div className="space-y-2 p-3">
       <FilmCompareTransport clock={clock} sound={sound} onSound={setSound} />
